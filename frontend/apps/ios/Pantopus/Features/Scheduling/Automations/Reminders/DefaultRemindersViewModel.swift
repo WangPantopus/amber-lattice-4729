@@ -85,6 +85,11 @@ final class DefaultRemindersViewModel {
         Set(reminderMinutes) != Set(lastSaved)
     }
 
+    /// The person changed something: what is picked for them on the first visit doesn't count.
+    var isTouched: Bool {
+        isDirty && !(firstOpen && Set(reminderMinutes) == Set(ReminderPreset.smartDefault))
+    }
+
     /// Custom value resolves to this many minutes-before-start, clamped to the
     /// backend's 30-day per-item ceiling (43200) so e.g. "999 hours" saves as
     /// the max instead of failing validation.
@@ -106,15 +111,15 @@ final class DefaultRemindersViewModel {
         Task { await refreshPushState() }
         do {
             let result: BookingPageResponse = try await client.request(SchedulingEndpoints.getBookingPage(owner: owner))
-            let saved = result.page.reminderMinutes ?? []
-            if saved.isEmpty {
-                firstOpen = true
-                reminderMinutes = ReminderPreset.smartDefault.sorted(by: >)
-                lastSaved = [] // dirty so first Save persists the smart default
-            } else {
+            if let saved = result.page.reminderMinutes {
+                // An empty list is an answer too: this person wants no reminders.
                 firstOpen = false
                 reminderMinutes = saved.sorted(by: >)
                 lastSaved = reminderMinutes
+            } else {
+                firstOpen = true
+                reminderMinutes = ReminderPreset.smartDefault.sorted(by: >)
+                lastSaved = [] // dirty so first Save persists the smart default
             }
             phase = .loaded
         } catch let error as SchedulingError {

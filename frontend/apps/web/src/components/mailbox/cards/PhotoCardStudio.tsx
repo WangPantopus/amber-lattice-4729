@@ -16,14 +16,19 @@ import { createPortal } from 'react-dom';
 import { ImagePlus, Loader2, X } from 'lucide-react';
 import type { CardFrame, CardShape, HolidayCards } from '@pantopus/api';
 import PhotoCardFront, { FRAME_NAMES, type PhotoFront } from './PhotoCardFront';
+import { CardStripContext } from './cardKind';
 import { TABLE_ART, WAX } from './cardArt';
 import { usePhotoStyles } from './photoStyles';
 import { useDarkPage } from './useDarkPage';
 import styles from './PhotoCardStudio.module.css';
 
-type PhotoCardConfig = NonNullable<HolidayCards['photo_card']>;
+/** The Christmas photo card's `photo_card`, or the year-round one's `photo_card_everyday` (its `styles` is empty). */
+type PhotoCardConfig = Pick<NonNullable<HolidayCards['photo_card']>, 'design' | 'frames' | 'default_frame' | 'caption_limit' | 'shapes' | 'styles'>;
 /** `frame` is the style's fallback when a decorated `style` is chosen (sent with it, for a server without styles). */
-export type PhotoCardMade = { file: File; frame: CardFrame; style: string | null; caption: string; shape: CardShape; aspect: number };
+export type PhotoCardMade = { file: File; frame: CardFrame; style: string | null; caption: string; shape: CardShape; aspect: number;
+  /** The photo it was cut from, and how: what the studio opens with again. */
+  cut: { from: File; crop: Crop };
+};
 
 const SHAPE_NAMES: Record<CardShape, string> = { portrait: 'Portrait', square: 'Square', landscape: 'Landscape' };
 
@@ -152,9 +157,19 @@ function CropArea({ src, imageRatio, boxRatio, crop, onCrop, onImage }: {
   );
 }
 
-export default function PhotoCardStudio({ config, year, busy = false, error = null, onClose, onUse }: {
+export default function PhotoCardStudio({ config, year, strip = null, cardName = 'photo card', title = `Make a ${cardName}`, action = `Use this ${cardName}`, frameNames = FRAME_NAMES,
+  initial = null, busy = false, error = null, onClose, onUse }: {
   config: PhotoCardConfig;
   year: number;
+  /** What the card prints under the photo, as the read says (the year-round photo card's `strip`); null: "CHRISTMAS, {year}". */
+  strip?: string | null;
+  /** What the read calls the card (`photo_card_everyday.name`). */
+  cardName?: string;
+  title?: string;
+  action?: string;
+  frameNames?: Record<CardFrame, string>;
+  /** Opens with a photo already chosen, and the frame and line it had. */
+  initial?: { file: File; frame?: CardFrame; caption?: string; shape?: CardShape; crop?: Crop } | null;
   /** The upload that follows "Use this photo card" (the flow's own). */
   busy?: boolean;
   error?: string | null;
@@ -165,10 +180,10 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
   const titleId = useId();
   const input = useRef<HTMLInputElement>(null);
   const image = useRef<HTMLImageElement | null>(null);
-  const [photo, setPhoto] = useState<{ url: string; ratio: number; name: string } | null>(null);
+  const [photo, setPhoto] = useState<{ url: string; ratio: number; file: File } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [shape, setShape] = useState<CardShape>(config.shapes[0]?.id ?? 'portrait');
-  const [frame, setFrame] = useState<CardFrame>(config.default_frame);
+  const [frame, setFrame] = useState<CardFrame>(initial?.frame ?? config.default_frame);
   const [styleId, setStyleId] = useState<string | null>(null);
   const [gildedWord, setGildedWord] = useState('joy');
   const offered = config.styles?.length ? config.styles : null;
@@ -176,7 +191,7 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
   const { kit, failed: stylesFailed } = usePhotoStyles(Boolean(offered));
   const chosen = kit && styleId ? kit.styleOf(styleId) : null;
   const gilded = kit && offered ? offered.map((id) => kit.styleOf(id)).filter((s) => s?.group === 'gilded') : [];
-  const [caption, setCaption] = useState('');
+  const [caption, setCaption] = useState(initial?.caption ?? '');
   const [crop, setCrop] = useState<Crop>({ zoom: 1, x: 0, y: 0 });
   const [making, setMaking] = useState(false);
   const shapeSpec = config.shapes.find((s) => s.id === shape) ?? { id: shape, w: 4, h: 5 };
@@ -189,19 +204,23 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const choose = (file: File | undefined) => {
+  const choose = (file: File | undefined, as: { shape?: CardShape; crop?: Crop } = {}) => {
     if (!file) return;
     setProblem(null);
     const url = URL.createObjectURL(file);
     const probe = new Image();
     probe.onload = () => {
-      setPhoto({ url, ratio: probe.naturalWidth / probe.naturalHeight, name: file.name });
-      setShape(shapeFor(probe.naturalWidth, probe.naturalHeight, config.shapes));
-      setCrop({ zoom: 1, x: 0, y: 0 });
+      setPhoto({ url, ratio: probe.naturalWidth / probe.naturalHeight, file });
+      setShape(as.shape ?? shapeFor(probe.naturalWidth, probe.naturalHeight, config.shapes));
+      setCrop(as.crop ?? { zoom: 1, x: 0, y: 0 });
     };
     probe.onerror = () => { URL.revokeObjectURL(url); setProblem('This photo can’t be opened here. Choose a JPEG or PNG.'); };
     probe.src = url;
   };
+  const first = useRef(initial);
+  const chooseNow = useRef(choose);
+  chooseNow.current = choose;
+  useEffect(() => { if (first.current) chooseNow.current(first.current.file, first.current); }, []);
   const onCrop = useCallback((next: Crop) => setCrop(next), []);
   const changeShape = (next: CardShape) => { setShape(next); setCrop({ zoom: 1, x: 0, y: 0 }); };
   // A style with a shape of its own (a round wreath, an arch) re-fits the crop to it; the shapes it can't take go.
@@ -222,7 +241,7 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
     try {
       const blob = await cropToShape(image.current, clampCrop(crop, photo.ratio, boxRatio), shapeSpec, 2400);
       const file = new File([blob], 'photo-card.jpg', { type: 'image/jpeg' });
-      onUse({ file, frame: chosen ? chosen.fallback : frame, style: chosen ? chosen.id : null, caption: caption.trim(), shape, aspect: boxRatio });
+      onUse({ file, frame: chosen ? chosen.fallback : frame, style: chosen ? chosen.id : null, caption: caption.trim(), shape, aspect: boxRatio, cut: { from: photo.file, crop } });
     } catch {
       setProblem('Couldn’t make the photo card from this photo. Try another photo.');
     } finally {
@@ -264,15 +283,17 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
           <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b76f]" data-testid="photoCardClose">
             <X className="h-5 w-5" aria-hidden />
           </button>
-          <h1 id={titleId} className="flex-1 text-center text-[18px] font-semibold">Make a photo card</h1>
+          <h1 id={titleId} className="flex-1 text-center text-[18px] font-semibold">{title}</h1>
           <span className="w-11" aria-hidden />
         </div>
 
         <div className={`mx-auto mt-4 w-full max-w-[340px] rotate-[-1deg] drop-shadow-[0_10px_22px_rgba(0,0,0,0.5)] ${styles.card}`}>
-          <PhotoCardFront front={front} year={year} />
+          <CardStripContext.Provider value={strip}>
+            <PhotoCardFront front={front} year={year} />
+          </CardStripContext.Provider>
         </div>
         {photo ? <p className={`mt-3 text-center text-[13px] text-[#f6ecd9]/75 ${styles.hint}`}>Drag to move it. Pinch or scroll to zoom.</p> : null}
-        <span className="sr-only" aria-live="polite">{photo ? `${SHAPE_NAMES[shape]}, ${chosen ? (chosen.groupName ? `${chosen.groupName}, ${chosen.word}` : chosen.name) : FRAME_NAMES[frame] ?? ''}` : ''}</span>
+        <span className="sr-only" aria-live="polite">{photo ? `${SHAPE_NAMES[shape]}, ${chosen ? (chosen.groupName ? `${chosen.groupName}, ${chosen.word}` : chosen.name) : frameNames[frame] ?? ''}` : ''}</span>
         {chosen?.group === 'gilded' && gilded.length > 1 ? (
           // Gilded Word's word: Joy, Noel or Peace, under the preview.
           <div className={`mt-3 flex items-center justify-center gap-2 ${styles.shapes}`} role="radiogroup" aria-label="Word" data-testid="photoCardWords">
@@ -302,7 +323,7 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
         {offered && kit ? (
           <kit.StyleRow
             frames={config.frames}
-            frameNames={FRAME_NAMES}
+            frameNames={frameNames}
             styles={offered}
             pick={{ frame, style: chosen ? chosen.id : null }}
             gildedWord={gildedWord}
@@ -322,7 +343,7 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
           {config.frames.map((f) => (
             <button key={f} type="button" role="radio" aria-checked={frame === f} onClick={() => setFrame(f)} data-testid={`photoCardFrame.${f}`}
               className={`flex min-h-12 items-center justify-center rounded-xl px-2 text-center text-[13px] font-semibold leading-4 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b76f] ${frame === f ? 'bg-[#f6ecd9] text-[#2a1c14]' : 'bg-white/10 text-[#f6ecd9] shadow-[inset_0_0_0_1px_rgba(246,236,217,0.24)]'}`}>
-              {FRAME_NAMES[f]}
+              {frameNames[f]}
             </button>
           ))}
         </div>
@@ -337,7 +358,7 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
           type="text"
           value={caption}
           onChange={(event) => setCaption(foldCaption(event.target.value, config.caption_limit))}
-          placeholder={chosen ? 'The Huber Family' : 'Merry Christmas from the Riveras'}
+          placeholder={chosen ? 'The Huber Family' : strip ? 'The two of us' : 'Merry Christmas from the Riveras'}
           autoComplete="off"
           data-testid="photoCardCaptionInput"
           aria-describedby={`${titleId}-left`}
@@ -345,13 +366,13 @@ export default function PhotoCardStudio({ config, year, busy = false, error = nu
         />
         <span id={`${titleId}-left`} className="sr-only">{left} letters left</span>
 
-        {problem || error ? <p role="alert" className="mt-3 text-center text-[14px] text-[#ffd9cf]">{problem ?? error}</p> : null}
-        <div className={`mt-auto pt-6 ${styles.use}`}>
+        <div className={`mt-auto pt-6 ${styles.use} ${initial ? styles.near : ''}`}>
+          {problem || error ? <p role="alert" className="mb-3 text-center text-[14px] text-[#ffd9cf]">{problem ?? error}</p> : null}
           <button type="button" disabled={!photo || making || busy} onClick={() => void use()} data-testid="photoCardUse"
             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[16px] font-semibold text-[#fff7ed] transition hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b76f] disabled:opacity-50"
             style={{ backgroundColor: WAX }}>
             {making || busy ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : null}
-            Use this photo card
+            {action}
           </button>
         </div>
       </div>

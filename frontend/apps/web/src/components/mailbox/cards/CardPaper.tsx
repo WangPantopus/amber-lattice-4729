@@ -10,7 +10,7 @@
 // ============================================================
 
 import { useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { cardTrimmedPicture, firstNameOf, isVerseReference, PAPER_SERIF, postmarkDay, seededRandom } from './cardArt';
+import { cardTrimmedPicture, firstNameOf, handLineSize, isVerseReference, PAPER_SERIF, postmarkDay, postmarkYear, seededRandom } from './cardArt';
 import { cardHand, cardPen } from './cardFont';
 import { SignatureInk, drawableSignature } from './cardSignature';
 import type { CardSignature } from '@pantopus/api';
@@ -119,7 +119,8 @@ export function useNoteFit(note: string): NoteFit {
     let live = true;
     const measure = () => { if (live) setFit(measureNote(note)); };
     measure();
-    void document.fonts?.load(`48px ${PEN_STACK}`).then(measure).catch(() => {});
+    // With the note's own letters: the pen may take some from another hand (cardFont).
+    void document.fonts?.load(`48px ${PEN_STACK}`, note || ' ').then(measure).catch(() => {});
     return () => { live = false; };
   }, [note]);
   return fit;
@@ -215,7 +216,7 @@ export function useNoteLeaves(note: string, number: number | null | undefined, o
     let live = true;
     const measure = () => { if (live) setCut(measureLeaves(note)); };
     measure();
-    void document.fonts?.load(`48px ${PEN_STACK}`).then(measure).catch(() => {});
+    void document.fonts?.load(`48px ${PEN_STACK}`, note || ' ').then(measure).catch(() => {});
     return () => { live = false; };
   }, [note, on]);
   return useMemo(() => {
@@ -333,10 +334,14 @@ export function PaperFront({
   // A thank-you card (Wave 5): the page's strip, unless this front was given its own.
   const pageStrip = useContext(CardStripContext);
   const text = caption || '';
-  const captionSize = Math.min(4.8, 70 / Math.max(1, text.length * 0.53));
+  const captionSize = handLineSize(text);
   const day = postmarkDay(mailedOn || new Date().toISOString());
   if (photoFront && photoFront.design === design) {
-    return <PhotoCardFront front={photoFront} year={year} mailedOn={mailedOn} className={className} style={style}>{children}</PhotoCardFront>;
+    return (
+      <CardStripContext.Provider value={strip ?? pageStrip}>
+        <PhotoCardFront front={photoFront} year={year} mailedOn={mailedOn} className={className} style={style}>{children}</PhotoCardFront>
+      </CardStripContext.Provider>
+    );
   }
   return (
     <div className={`${styles.face} ${className}`} style={{ ...SERIF_VAR, ...style }}>
@@ -345,7 +350,7 @@ export function PaperFront({
         <img src={cardTrimmedPicture(design)} alt="" className={styles.photo} draggable={false} />
         <div className={`${styles.caption} ${isVerseReference(text) ? styles.verse : cardHand.className}`} style={{ fontSize: `${captionSize}cqw` }}>{text}</div>
         <div className={styles.year}>{strip ?? pageStrip ?? `CHRISTMAS, ${year}`}</div>
-        <div className={styles.pm}><CardPostmarkSvg day={day} year={year} /></div>
+        <div className={styles.pm}><CardPostmarkSvg day={day} year={postmarkYear(mailedOn || new Date().toISOString(), year)} /></div>
         <div className={`${styles.grain} ${styles.grainFront}`} />
         <div className={styles.edges} />
         {children}

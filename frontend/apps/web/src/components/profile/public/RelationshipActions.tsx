@@ -12,8 +12,10 @@ interface RelationshipActionsProps {
   relationship: RelationshipState;
   /** False until the relationship is read: Connect waits for it, and a failed read never offers it. */
   relationshipKnown: boolean;
-  /** The read failed: only Message is offered. */
+  /** The read failed: no Connect, rather than a guess. */
   relationshipFailed?: boolean;
+  /** Message is for people you're connected to or share a home with (founder, 2026-12-24); left out for anyone else. */
+  canMessage: boolean;
   busy?: boolean;
   /** Your own profile previewed as someone else: the buttons show but do nothing. */
   inert?: boolean;
@@ -30,16 +32,17 @@ interface RelationshipActionsProps {
 const iconClass = 'w-[1.1875rem] h-[1.1875rem] shrink-0';
 
 /**
- * Connect and Message, by where the two of you stand: none → Connect + Message; request sent → Requested (withdraw)
- * + Message; request received → "<name> wants to connect" with Accept / Not now, above Message; connected → Message +
- * Connected ▾ (Disconnect). Someone you blocked gets no buttons (the ⋯ menu unblocks). While Christmas cards are open,
- * "Send a card" follows Message.
+ * Connect and Message, by where the two of you stand: none → Connect; request sent → Requested (withdraw); request
+ * received → "<name> wants to connect" with Accept / Not now; connected → Message + Connected ▾ (Disconnect). Someone
+ * you share a home with gets Message beside the first three. Someone you blocked gets no buttons (the ⋯ menu unblocks).
+ * While Christmas cards are open, "Send a card" follows.
  */
 export default function RelationshipActions({
   name,
   relationship,
   relationshipKnown,
   relationshipFailed = false,
+  canMessage,
   busy = false,
   inert = false,
   onConnect,
@@ -53,12 +56,12 @@ export default function RelationshipActions({
   if (relationship === 'blocked') return null;
   const disabled = inert || busy;
 
-  const message = (primary: boolean) => (
+  const message = (primary: boolean) => (canMessage ? (
     <button type="button" onClick={onMessage} disabled={inert} className={primary ? primaryButton : secondaryButton}>
       <MessageSquare aria-hidden="true" className={iconClass} strokeWidth={2.25} />
       Message
     </button>
-  );
+  ) : null);
   // Christmas cards (TABCARD 2c): opens the send flow with this person already chosen. The row wraps a third button.
   const sendCard = onSendCard ? (
     <button type="button" onClick={onSendCard} disabled={inert} data-testid="profile.sendCard" className={cardButton}>
@@ -84,7 +87,7 @@ export default function RelationshipActions({
             </button>
           </div>
         </section>
-        <div className={sendCard ? buttonRow : 'flex [&>button]:flex-1'}>{message(false)}{sendCard}</div>
+        {canMessage || sendCard ? <div className={buttonRow}>{message(false)}{sendCard}</div> : null}
       </div>
     );
   }
@@ -136,6 +139,9 @@ export default function RelationshipActions({
       />
     );
   }
+
+  // Where you stand couldn't be read, and there is nothing else to offer.
+  if (!relationshipButton && !canMessage && !sendCard) return null;
 
   // Connected people message first; everyone else connects first.
   const connected = relationshipKnown && relationship === 'connected';

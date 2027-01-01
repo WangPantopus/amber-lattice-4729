@@ -38,6 +38,9 @@ import app.pantopus.android.data.plans.PlanFormat
 import app.pantopus.android.data.posts.PostPrecheckRepository
 import app.pantopus.android.data.posts.PostsRepository
 import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
+import app.pantopus.android.data.pulse.MADE_FROM_KEY
+import app.pantopus.android.data.pulse.MADE_FROM_PULSE
+import app.pantopus.android.data.pulse.MADE_ON_WORDS
 import app.pantopus.android.data.upload.UploadFile
 import app.pantopus.android.data.upload.UploadRepository
 import app.pantopus.android.ui.screens.compose.listing.ListingPhotoProcessor
@@ -46,7 +49,10 @@ import app.pantopus.android.ui.screens.compose.placepicker.PostPlaceTag
 import app.pantopus.android.ui.screens.feed.pulse.PulseIntent
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCopy
 import app.pantopus.android.ui.screens.feed.pulse.PulseQuotedCard
+import app.pantopus.android.ui.screens.feed.pulse.pulseKindName
 import app.pantopus.android.ui.screens.feed.pulse.pulseQuotedPreview
+import app.pantopus.android.ui.screens.feed.reinvented.PulsePress
+import app.pantopus.android.ui.screens.feed.reinvented.PulseRefusal
 import app.pantopus.android.ui.screens.shared.form.FormAggregate
 import app.pantopus.android.ui.screens.shared.form.FormFieldState
 import app.pantopus.android.ui.screens.shared.form.FormValidator
@@ -59,9 +65,15 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -130,9 +142,13 @@ enum class PulseComposeIntent(
  * audience) lives on the view-model directly so the field map only
  * carries values the user can type into.
  */
-enum class PulseComposeField(val key: String) {
-    Title("title"),
-    Body("body"),
+enum class PulseComposeField(
+    val key: String,
+    /** What a press on Post is counted as when this field stops it. */
+    val refusal: PulseRefusal = PulseRefusal.Details,
+) {
+    Title("title", PulseRefusal.Title),
+    Body("body", PulseRefusal.Words),
     RecommendBusiness("recommendBusiness"),
     EventDate("eventDate"),
     EventEndDate("eventEndDate"),
@@ -285,6 +301,34 @@ class PulseComposeViewModel
         private val _state = MutableStateFlow<PulseComposeUiState>(PulseComposeUiState.Idle)
         val state: StateFlow<PulseComposeUiState> = _state.asStateFlow()
 
+        /** Opened from the new Pulse's +: the new post shows first in its list there, and Pulse says where it went. */
+        val fromPulse: Boolean = savedStateHandle.get<String>(MADE_FROM_KEY) == MADE_FROM_PULSE
+
+        /**
+         * "Pulse, made simple", step 2 ([PulseShortPost]): with the new Pulse, its + and "Post" elsewhere open the composer
+         * on the words. True for the draft's life, the whole form included.
+         */
+        val opensOnWords: Boolean =
+            (fromPulse || savedStateHandle.get<String>(MADE_FROM_KEY) == MADE_ON_WORDS) &&
+                savedStateHandle.get<String>(POST_ID_KEY) == null &&
+                savedStateHandle.get<String>(QUOTED_POST_KEY).isNullOrBlank()
+
+        private val _shortPost = MutableStateFlow(PulseShortPost(isShort = opensOnWords))
+
+        /** Where a post that opened on its words goes, its kind, and whether the rest of the form is still put away. */
+        val shortPost: StateFlow<PulseShortPost> = _shortPost.asStateFlow()
+
+        /** The place was looked for as the composer opened: a turned phone doesn't look again. */
+        var lookedForPlace = false
+
+        private val _presses = MutableSharedFlow<PulsePress>(extraBufferCapacity = 4)
+
+        /** What became of each press on Post, for the counting ([PulseMakeCountsViewModel]). */
+        val presses: SharedFlow<PulsePress> = _presses.asSharedFlow()
+
+        /** The post is made but its attachments weren't confirmed: once they are, it is new to the lists all the same. */
+        private var createdAwaitingMedia: PulsePostsRefreshNotifier.CreatedPost? = null
+
         /** Post id when editing an existing post; `null` in create mode. */
         var editingPostId: String? = savedStateHandle.get<String>(POST_ID_KEY)
             private set
@@ -431,7 +475,8 @@ class PulseComposeViewModel
         val safetyAlertKind: StateFlow<PulseSafetyAlertKind?> = _safetyAlertKind.asStateFlow()
 
         // New Asks start on Handyman; an edited Ask posted without a category has none selected.
-        private val _askCategory = MutableStateFlow<PulseAskCategory?>(PulseAskCategory.Handyman)
+        // The short Post never showed a question's category: none goes with it unless it is picked in the whole form.
+        private val _askCategory = MutableStateFlow(PulseAskCategory.Handyman.takeUnless { opensOnWords })
         val askCategory: StateFlow<PulseAskCategory?> = _askCategory.asStateFlow()
 
         private val _recommendRating = MutableStateFlow(DEFAULT_RECOMMEND_RATING)
@@ -586,13 +631,13 @@ class PulseComposeViewModel
         private var baselineLostFoundKind: PulseLostFoundKind = PulseLostFoundKind.Lost
         private var baselineLostFoundContactPref: PulseLostFoundContactPref = PulseLostFoundContactPref.Dm
         private var baselineAnnounceAudience: PulseAnnounceAudience = PulseAnnounceAudience.Neighbors
-        private var baselineAskCategory: PulseAskCategory? = PulseAskCategory.Handyman
+        private var baselineAskCategory: PulseAskCategory? = _askCategory.value
         private var baselineRecommendRating: Int = DEFAULT_RECOMMEND_RATING
         private var baselineDealExpiresAt = _dealExpiresAt.value
         private var baselineSafetyAlertKind = _safetyAlertKind.value
 
         private var postingTarget: PulsePostingTarget? = null
-        private var composePurpose: PulseComposePurpose? = null
+        private var composePurpose: PulseComposePurpose? = PulseComposePurpose.LocalUpdate.takeIf { opensOnWords }
         private var flowConfigured = false
         private var savedAudienceLabel: String? = null
 
@@ -614,9 +659,15 @@ class PulseComposeViewModel
         private var freshGpsFix: UserCoordinate? = null
 
         /** True when the draft screen was reached via target/purpose pickers. */
-        val isFlowMode: Boolean get() = postingTarget != null
+        val isFlowMode: Boolean get() = postingTarget != null || opensOnWords
 
         val flowPurpose: PulseComposePurpose? get() = composePurpose
+
+        /** An edited post's kind: it can be one the composer never makes (`general`, `announcement`). */
+        private var editedKindName: String? = null
+
+        /** What the new Pulse calls the kind being written or edited. */
+        val kindName: String get() = editedKindName ?: pulseKindName(draftPostType)
 
         val flowTargetLabel: String?
             get() =
@@ -666,6 +717,103 @@ class PulseComposeViewModel
                 if (target.isNetworkTarget) PulseComposeVisibility.Connections else PulseComposeVisibility.Neighbors
             baselineIdentity = _identity.value
             baselineVisibility = _visibility.value
+            checkPlaceEligibility()
+        }
+
+        /**
+         * People nearby see posts by place, and this one has none. A place picked for it counts once the server says that
+         * this person may post there.
+         */
+        private val needsPlace: Boolean
+            get() =
+                opensOnWords && !isEditing && postingTarget == null && effectiveAudience() == "nearby" &&
+                    (_selectedPlaceTag.value == null || _eligibilityBasis.value == null)
+
+        /** Post without the place it needs: "Where is this?" stands over the words, and nothing is sent yet. */
+        private fun asksWhere(): Boolean {
+            if (!needsPlace) return false
+            refused(PulseRefusal.Place)
+            _shortPost.update { it.copy(asksWhere = true, placeError = null) }
+            return true
+        }
+
+        /** The device's place, found as the composer opened. One chosen by hand meanwhile stays. */
+        fun foundPlace(target: PulsePostingTarget) {
+            if (!opensOnWords || postingTarget != null || effectiveAudience() != "nearby") return
+            // Post was pressed before the place was known: it goes out now.
+            val isPosting = _shortPost.value.asksWhere
+            _shortPost.update { it.copy(asksWhere = false, placeError = null) }
+            retarget(target, composePurpose)
+            if (isPosting) submit()
+        }
+
+        /**
+         * Who sees a post that opened on its words: people near a place, or the person's connections. With [posts], it
+         * answers "Where is this?", and the Post that was pressed goes out with it.
+         */
+        fun sendTo(
+            target: PulsePostingTarget,
+            posts: Boolean = false,
+        ) {
+            _shortPost.update { it.copy(asksWhere = false, placeError = null) }
+            retarget(target, if (target.isNetworkTarget) null else _shortPost.value.nearbyPurpose)
+            // Picked again after the whole form's "Who can see this" had it go to connections.
+            if (target.isPlaceTarget && _visibility.value == PulseComposeVisibility.Connections) {
+                _visibility.value = PulseComposeVisibility.Neighbors
+            }
+            if (posts) submit()
+        }
+
+        /** The device's place couldn't be used: "Where is this?" says so, or a toast when the post already goes somewhere. */
+        fun placeNotFound() {
+            if (needsPlace) {
+                _shortPost.update { it.copy(asksWhere = true, placeError = PulseShortPost.PLACE_ERROR) }
+            } else {
+                _toast.value = PulseComposeToast(PulseShortPost.PLACE_ERROR, isError = true)
+            }
+        }
+
+        fun selectPurpose(purpose: PulseComposePurpose) {
+            val now = _shortPost.value
+            val openedByKind = purpose.hasOwnFields && (now.isShort || now.openedByKind)
+            // Only a look at another kind had opened the whole form: a kind without fields of its own puts it away again.
+            val isShort = !purpose.hasOwnFields && (now.isShort || (now.openedByKind && !hasMoreThanWords))
+            _shortPost.update { it.copy(nearbyPurpose = purpose, isShort = isShort, openedByKind = openedByKind) }
+            retarget(postingTarget, purpose)
+        }
+
+        /** The whole form holds something that the short screen doesn't show. */
+        private val hasMoreThanWords: Boolean
+            get() =
+                trimmedValue(PulseComposeField.Title).isNotEmpty() || _penName.value != null ||
+                    _visibility.value == PulseComposeVisibility.PublicFeed
+
+        /** "More options": the whole form in its place, with everything kept. */
+        fun showWholeForm() {
+            _shortPost.update { it.copy(isShort = false, openedByKind = false) }
+        }
+
+        /** Where the post goes and its kind. What is written, picked and attached stays. */
+        private fun retarget(
+            target: PulsePostingTarget?,
+            purpose: PulseComposePurpose?,
+        ) {
+            if (target != postingTarget) {
+                _identity.value =
+                    PulseComposeIdentity.entries.firstOrNull { it.key == target?.postAs } ?: PulseComposeIdentity.Personal
+                _visibility.value =
+                    if (target?.isNetworkTarget == true) PulseComposeVisibility.Connections else PulseComposeVisibility.Neighbors
+                baselineIdentity = _identity.value
+                baselineVisibility = _visibility.value
+                // What was said about the last place ("You're posting as a visitor") isn't about this one.
+                precheckDone = false
+                _isVisitorPost.value = false
+            }
+            postingTarget = target
+            composePurpose = purpose
+            _activeIntent.value = purpose?.legacyIntent ?: PulseComposeIntent.Announce
+            _shortPost.update { it.copy(target = target, purpose = purpose) }
+            scheduleEarlierAnswers()
             checkPlaceEligibility()
         }
 
@@ -822,6 +970,8 @@ class PulseComposeViewModel
         }
 
         fun selectPlaceTag(tag: PostPlaceTag) {
+            // A place answers "Where is this?" as well; Post asks again only if this person may not post there.
+            _shortPost.update { it.copy(asksWhere = false, placeError = null) }
             _selectedPlaceTag.value = tag
         }
 
@@ -1127,10 +1277,17 @@ class PulseComposeViewModel
         private fun requiredFieldValidator(field: PulseComposeField): FormValidator =
             when (field) {
                 PulseComposeField.Title ->
-                    if (titleOptional) {
+                    // A post that opened on its words needs no headline, in the whole form too.
+                    if (titleOptional || (opensOnWords && composePurpose?.hasOwnFields != true)) {
                         FormValidator.maxLength(TITLE_MAX)
                     } else {
-                        FormValidator.all(listOf(FormValidator.required("Title"), FormValidator.maxLength(TITLE_MAX)))
+                        // The kinds call it a title or a headline.
+                        FormValidator.all(
+                            listOf(
+                                FormValidator { if (it.isBlank()) "Please fill this in." else null },
+                                FormValidator.maxLength(TITLE_MAX),
+                            ),
+                        )
                     }
                 PulseComposeField.Body ->
                     FormValidator.all(
@@ -1255,6 +1412,7 @@ class PulseComposeViewModel
             if (_state.value is PulseComposeUiState.Submitting || _state.value is PulseComposeUiState.Success) return
             val invalid = validateAll()
             if (invalid != null) {
+                refused(invalid.refusal)
                 _shakeTrigger.value = _shakeTrigger.value + 1
                 _toast.value = PulseComposeToast("Fix the highlighted field.", isError = true)
                 Analytics.track(
@@ -1266,6 +1424,7 @@ class PulseComposeViewModel
                 return
             }
             if (!networkMonitor.isOnline.value) {
+                refused(PulseRefusal.Server)
                 _toast.value =
                     PulseComposeToast("You're offline. Try again when you're back online.", isError = true)
                 Analytics.track(
@@ -1276,8 +1435,9 @@ class PulseComposeViewModel
                 )
                 return
             }
-            // A live posting restriction refuses the draft; words the AI suggested wait for "Post this?" once per draft.
-            if (isBlockedByPrecheck() || needsAIConfirmation()) return
+            // A short Post without a place asks for one. A live posting restriction refuses the draft; words the AI
+            // suggested wait for "Post this?" once per draft.
+            if (asksWhere() || isBlockedByPrecheck() || needsAIConfirmation()) return
             _penNameRefusal.value = null
             _state.value = PulseComposeUiState.Submitting
             // Earlier answers still on their way would only arrive behind the post.
@@ -1293,6 +1453,10 @@ class PulseComposeViewModel
                     handleCreate()
                 }
             }
+        }
+
+        private fun refused(why: PulseRefusal) {
+            _presses.tryEmit(PulsePress.Refused(why))
         }
 
         // MARK: - Before you ask (`GET /api/posts/before-you-ask`)
@@ -1395,6 +1559,7 @@ class PulseComposeViewModel
          */
         private fun isBlockedByPrecheck(): Boolean {
             val cooldown = _precheckCooldown.value ?: return false
+            refused(PulseRefusal.Server)
             _toast.value = PulseComposeToast(cooldown, isError = true)
             Analytics.track(
                 AnalyticsEvent.FormPulseComposeSubmit(
@@ -1612,13 +1777,17 @@ class PulseComposeViewModel
                 is NetworkResult.Success -> {
                     val postId = result.data.post?.id ?: result.data.postId
                     if (postId.isNullOrBlank()) {
+                        refused(PulseRefusal.Server)
                         val message = "Post could not be confirmed. Try again."
                         _state.value = PulseComposeUiState.Error(message)
                         _toast.value = PulseComposeToast(message, isError = true)
                         return
                     }
+                    _presses.tryEmit(PulsePress.Sent)
+                    val created = createdPost(postId, request)
                     val (toastText, toastError) = uploadPhotosIfNeeded(postId, isEditing = false)
                     if (toastError) {
+                        createdAwaitingMedia = created
                         // Creation succeeded: retain the draft and retry through the existing edit path.
                         // Repeating create would reject edits to the already-saved draft.
                         editingPostId = postId
@@ -1635,9 +1804,10 @@ class PulseComposeViewModel
                     _state.value = PulseComposeUiState.Success(postId = postId)
                     // A Connections post isn't in the Nearby feed (nor, being yours, in Connections): say where it went.
                     val successText = if (request.visibility == "connections") "Posted to your connections" else toastText
-                    _toast.value = PulseComposeToast(successText, isError = toastError)
+                    // Made from Pulse, it says so there, once.
+                    if (!created.fromPulse) _toast.value = PulseComposeToast(successText, isError = toastError)
                     _shouldDismiss.value = true
-                    postsRefresh.notifyPostsDidChange()
+                    postsRefresh.notifyPostCreated(created)
                     Analytics.track(
                         AnalyticsEvent.FormPulseComposeSubmit(
                             intent = _activeIntent.value.key,
@@ -1646,6 +1816,7 @@ class PulseComposeViewModel
                     )
                 }
                 is NetworkResult.Failure -> {
+                    refused(if (_eligibilityWarning.value != null) PulseRefusal.Place else PulseRefusal.Server)
                     // A made-up-name refusal's sentence shows as it is; PEN_NAME_NEEDED opens the name screen.
                     val refusal = PenNameRefusal.from(result.error)
                     if (refusal?.code == PenNameRefusal.NEEDED) _penNameNeeded.value = true
@@ -1672,6 +1843,20 @@ class PulseComposeViewModel
             }
         }
 
+        /** What the rest of the app hears about the post just made. */
+        private fun createdPost(
+            postId: String,
+            request: PostCreateRequest,
+        ): PulsePostsRefreshNotifier.CreatedPost =
+            PulsePostsRefreshNotifier.CreatedPost(
+                postId = postId,
+                latitude = request.latitude ?: request.gpsLatitude,
+                longitude = request.longitude ?: request.gpsLongitude,
+                toConnections = request.visibility == "connections",
+                // A repost with the person's own words stays as reposts are.
+                fromPulse = fromPulse && request.quotedPostId == null,
+            )
+
         private suspend fun handleUpdate(postId: String) {
             when (val result = repo.updatePost(postId, buildUpdateRequest())) {
                 is NetworkResult.Success -> {
@@ -1684,9 +1869,11 @@ class PulseComposeViewModel
                         return
                     }
                     _state.value = PulseComposeUiState.Success(postId = resolvedId)
-                    _toast.value = PulseComposeToast(toastText, isError = toastError)
+                    val created = createdAwaitingMedia
+                    createdAwaitingMedia = null
+                    if (created?.fromPulse != true) _toast.value = PulseComposeToast(toastText, isError = toastError)
                     _shouldDismiss.value = true
-                    postsRefresh.notifyPostsDidChange()
+                    if (created != null) postsRefresh.notifyPostCreated(created) else postsRefresh.notifyPostEdited()
                     Analytics.track(
                         AnalyticsEvent.FormPulseComposeSubmit(
                             intent = _activeIntent.value.key,
@@ -1743,6 +1930,7 @@ class PulseComposeViewModel
                     PenNameDto(id = id, name = author?.displayName.orEmpty(), avatarUrl = author?.avatarUrl)
                 }
             composePurpose = PulseComposePurpose.entries.firstOrNull { it.postType == post.postType }
+            editedKindName = pulseKindName(post.postType, post.isPlanPost)
             val intent = composePurpose?.legacyIntent ?: PulseComposeIntent.fromFeedIntent(PulseIntent.fromPostType(post.postType))
             if (composePurpose == PulseComposePurpose.HeadsUp) {
                 _safetyAlertKind.value = post.safetyAlertKind?.let(PulseSafetyAlertKind::fromKey)
@@ -2255,6 +2443,51 @@ class PulseComposeViewModel
         /** The `yyyy-MM-dd HH:mm` shape the date-and-time pickers write. */
         private fun pickerDateTime(value: LocalDateTime): String =
             "%04d-%02d-%02d %02d:%02d".format(value.year, value.monthValue, value.dayOfMonth, value.hour, value.minute)
+
+        // A post not sent yet stays on the phone ([PulseUnsentPost]).
+
+        /** A new post opened on its words, with nothing filled in for it: what is typed is kept until it goes out. */
+        private var keepsUnsent =
+            opensOnWords && prefillTitle.isNullOrBlank() && prefillBody.isNullOrBlank() && prefillDraft == null
+
+        init {
+            if (keepsUnsent) {
+                PulseUnsentPostStore.read()?.let(::takeUp)
+                viewModelScope.launch {
+                    combine(_fields, _shortPost, _visibility, _penName, _state) { _, _, _, _, _ -> unsentPost() }
+                        .distinctUntilChanged()
+                        .collect { PulseUnsentPostStore.save(it) }
+                }
+            }
+        }
+
+        /**
+         * What a closed app would lose now; null with nothing typed, and once the post is made. Under the made-up name
+         * nothing is kept: it would come back under the person's own.
+         */
+        private fun unsentPost(): PulseUnsentPost? {
+            val isOver = !keepsUnsent || isEditing || _state.value is PulseComposeUiState.Success || _penName.value != null
+            val typed = _fields.value.values.filter { it.value.isNotBlank() }.associate { it.id to it.value }
+            if (isOver || typed.isEmpty()) return null
+            return PulseUnsentPost(typed, _shortPost.value.nearbyPurpose.key, effectiveAudience() == "connections")
+        }
+
+        /** The post left unsent on this phone comes back as it was. */
+        private fun takeUp(unsent: PulseUnsentPost) {
+            PulseComposeField.entries.forEach { field -> unsent.typed[field.key]?.let { update(field, it) } }
+            val kind = PulseComposePurpose.entries.firstOrNull { it.key == unsent.kind } ?: PulseComposePurpose.LocalUpdate
+            _shortPost.update { it.copy(nearbyPurpose = kind) }
+            if (unsent.toConnections) retarget(PulsePostingTarget.Connections, null) else selectPurpose(kind)
+            // A headline shows only in the whole form.
+            if (PulseComposeField.Title.key in unsent.typed) _shortPost.update { it.copy(isShort = false) }
+        }
+
+        /** The composer closes for good, posted or discarded: nothing is left to bring back. */
+        fun dropUnsent() {
+            if (!keepsUnsent) return
+            keepsUnsent = false
+            PulseUnsentPostStore.clear()
+        }
 
         companion object {
             /** `postAs` for a post under the person's made-up name. */

@@ -23,25 +23,9 @@ extension ChatListViewModel {
 
     static func decoratingMuteState(_ rows: [ConversationRowContent], mutedKeys: Set<String>) -> [ConversationRowContent] {
         rows.map { row in
-            ConversationRowContent(
-                id: row.id,
-                variant: row.variant,
-                displayName: row.displayName,
-                initials: row.initials,
-                avatarURL: row.avatarURL,
-                identityChip: row.identityChip,
-                verified: row.verified,
-                preview: row.preview,
-                timeLabel: row.timeLabel,
-                unread: row.unread,
-                pinned: row.pinned,
-                topicKinds: row.topicKinds,
-                topics: row.topics,
-                gigId: row.gigId,
-                storageKey: row.storageKey,
-                isMuted: mutedKeys.contains(row.storageKey),
-                momentReply: row.momentReply
-            )
+            var row = row
+            row.isMuted = mutedKeys.contains(row.storageKey)
+            return row
         }
     }
 
@@ -114,7 +98,7 @@ extension ChatListViewModel {
             case .conversation: ChatConversationPreferences.personKey(dto.id)
             case .room: ChatConversationPreferences.roomKey(dto.id)
             }
-        return ConversationRowContent(
+        var row = ConversationRowContent(
             id: dto.id,
             variant: variant(for: dto),
             displayName: displayName,
@@ -133,10 +117,22 @@ extension ChatListViewModel {
                 ConversationRowTopic(id: $0.id, title: $0.title, topicType: $0.topicType)
             },
             gigId: dto.gigId,
+            windowRoomId: windowRoomId(for: dto),
             storageKey: storageKey,
             isMuted: mutedKeys.contains(storageKey),
             momentReply: ConversationMomentReply(dto.lastMessageMoment)
         )
+        row.isBusiness = dto.isBusiness
+        row.roomIds = dto.roomIds
+        return row
+    }
+
+    /// A person's row opens by their direct chat's room. The server lists a task's rooms beside it without saying which
+    /// is which, so only a row with one room, and no task, has it.
+    private static func windowRoomId(for dto: UnifiedConversation) -> String? {
+        guard dto.kind == .conversation else { return dto.id }
+        let hasTask = dto.topicKinds.contains { ["gig", "task"].contains($0) }
+        return dto.roomIds.count == 1 && !hasTask ? dto.roomIds.first : nil
     }
 
     static func variant(for dto: UnifiedConversation) -> ConversationRowVariant {
@@ -144,7 +140,7 @@ extension ChatListViewModel {
         case .conversation:
             .dm
         case .room:
-            .group(extraAvatars: [], extraCount: 0)
+            .group(extraAvatars: [], extraCount: 0, startedByPeople: dto.roomType == "group")
         }
     }
 
@@ -194,25 +190,9 @@ extension ChatListViewModel {
     static func relabelingTimes(_ rows: [ConversationRowContent], activity: [String: Date]) -> [ConversationRowContent] {
         rows.map { row in
             guard let date = activity[row.id], date != .distantPast else { return row }
-            return ConversationRowContent(
-                id: row.id,
-                variant: row.variant,
-                displayName: row.displayName,
-                initials: row.initials,
-                avatarURL: row.avatarURL,
-                identityChip: row.identityChip,
-                verified: row.verified,
-                preview: row.preview,
-                timeLabel: relative(date: date),
-                unread: row.unread,
-                pinned: row.pinned,
-                topicKinds: row.topicKinds,
-                topics: row.topics,
-                gigId: row.gigId,
-                storageKey: row.storageKey,
-                isMuted: row.isMuted,
-                momentReply: row.momentReply
-            )
+            var row = row
+            row.timeLabel = relative(date: date)
+            return row
         }
     }
 }

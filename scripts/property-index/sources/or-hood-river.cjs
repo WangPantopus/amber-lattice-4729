@@ -36,13 +36,15 @@ const count = (value, most) => {
 // Oregon's property classes: the first digit says residential (1), commercial (2), industrial (3), tract (4), farm (5), forest (6),
 // multiple housing (7) or recreation (8); exempt classes are 9xx. The class's own words come with each lot. A residential building class
 // on the lot means the Assessor records a home on it.
-function useOf(row) {
+function useOf(row, unit) {
   const words = String(row.PROP_CLASS ?? '').toUpperCase();
   const cls = Number(row.PROPERTY_C);
   const homeOnLot = Boolean(word(row.BUILD_CLASS));
   if (/CONDOMINIUM/.test(words)) return ['unit', 'condo'];
   if (homeOnLot && [1, 4, 5, 6, 8].includes(Math.floor(cls / 100))) return ['property', 'house'];
   if (Math.floor(cls / 100) === 7) return ['building', 'multi_unit'];
+  // Bedrooms in a building with a value on a business's or a public parcel: a home, of a kind the class doesn't say.
+  if (positive(row.IMPROVE_VALUE) && positive(row.BEDS)) return [unit ? 'unit' : 'property', null];
   if (/VACANT/.test(words)) return ['parcel', null];
   return ['other', null];
 }
@@ -61,7 +63,7 @@ function fromRow(row) {
   const address = siteOf(row);
   const account = word(row.ACCOUNT);
   if (!address || !account) return null;
-  const [kind, homeType] = useOf(row);
+  const [kind, homeType] = useOf(row, address.unit);
   const facts = { parcel_number: word(row.MAPTAXLOT) || account, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(row.SITUS, ''));

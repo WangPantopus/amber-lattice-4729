@@ -284,15 +284,17 @@ fun PlaceDot(
 /**
  * The claim/card composers' outcome line — parity twin of the iOS
  * sections' toast, tinted by outcome (a failed issue must never read
- * as a green confirmation). Auto-dismisses; consuming is the VM's.
+ * as a green confirmation). Shown in the [panel] it is about.
+ * Auto-dismisses; consuming is the VM's.
  */
 @Composable
 fun PlaceActionToastLine(
     viewModel: PlaceDetailViewModel,
+    panel: PlacePanel,
     retainErrors: Boolean = false,
 ) {
     val toast by viewModel.actionToast.collectAsStateWithLifecycle()
-    val current = toast ?: return
+    val current = toast?.takeIf { it.panel == panel } ?: return
     LaunchedEffect(current, retainErrors) {
         if (!retainErrors || !current.isError) {
             delay(ACTION_TOAST_MS)

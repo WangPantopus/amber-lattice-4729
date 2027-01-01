@@ -15,6 +15,8 @@ import UserNotifications
 /// The phone's own reminder at 8 pm (no push): one at a time, for the next 8 pm only.
 enum YourDayReminder {
     static let identifier = "pantopus.yourDay.reminder"
+    /// Counts what was asked for: iOS can be slow to answer, and only the last ask still stands when it does.
+    @MainActor private static var asks = 0
     /// The person's own choice, per account on this phone; on unless they turned it off.
     @MainActor
     private static var key: String? {
@@ -35,18 +37,22 @@ enum YourDayReminder {
     }
 
     /// The switch read off, or nobody is signed in: no reminder waits.
+    @MainActor
     static func cancel() {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier])
+        asks += 1
+        NotificationLine.ask { $0.removePendingNotificationRequests(withIdentifiers: [identifier]) }
     }
 
     /// Sets the next 8 pm (today's if it is still ahead and today's card wasn't decided), or takes it away. Asks for
     /// nothing: without the person's notification permission nothing shows.
     @MainActor
     static func arm() async {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        cancel()
+        let ask = asks
         guard PulseReinventedFlags.shared.isOn, isOn else { return }
-        let settings = await center.notificationSettings()
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        // Asked for again, or taken away, while iOS answered: that one counts.
+        guard ask == asks else { return }
         guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
         let calendar = Calendar.current
         let now = Date()
@@ -63,7 +69,7 @@ enum YourDayReminder {
             content: content,
             trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
         )
-        try? await center.add(request)
+        await NotificationLine.add(request)
     }
 }
 

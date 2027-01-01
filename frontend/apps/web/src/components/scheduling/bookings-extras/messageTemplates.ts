@@ -48,20 +48,28 @@ export const NUDGE_AUDIENCES: ReadonlyArray<{
   { id: "no_shows", label: "No-shows" },
 ];
 
+/** Who an audience is. */
+export function inAudience(
+  audience: NudgeAudience,
+  attendees: BookingAttendee[],
+): BookingAttendee[] {
+  switch (audience) {
+    case "confirmed":
+      return attendees.filter((a) => a.rsvp_status === "going");
+    case "no_shows":
+      return attendees.filter((a) => a.rsvp_status === "declined");
+    case "all":
+    default:
+      return attendees.filter((a) => a.rsvp_status !== "declined");
+  }
+}
+
 /** How many recipients an audience resolves to (drives "Send to N" + disabling). */
 export function audienceCount(
   audience: NudgeAudience,
   attendees: BookingAttendee[],
 ): number {
-  switch (audience) {
-    case "confirmed":
-      return attendees.filter((a) => a.rsvp_status === "going").length;
-    case "no_shows":
-      return attendees.filter((a) => a.rsvp_status === "declined").length;
-    case "all":
-    default:
-      return attendees.filter((a) => a.rsvp_status !== "declined").length;
-  }
+  return inAudience(audience, attendees).length;
 }
 
 export function charsRemaining(text: string): number {

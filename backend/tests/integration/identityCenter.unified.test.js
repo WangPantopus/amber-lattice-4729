@@ -77,7 +77,7 @@ describe('P2.6 — GET /api/identity/center unified response shape', () => {
     // the real query returns.
     seedTable('HomeOccupancy', [{
       id: 'occ-1', home_id: HOME_ID, user_id: USER_ID,
-      role: 'owner', role_base: 'owner', is_active: true,
+      role: 'owner', role_base: 'owner', is_active: true, verification_status: 'verified',
       home: { id: HOME_ID, name: 'Riverside Apt', city: 'Camas', state: 'WA', primary_photo_url: null },
     }]);
 
@@ -142,7 +142,7 @@ describe('P2.6 — GET /api/identity/center unified response shape', () => {
     seedTable('Home', [{ id: HOME_ID, name: 'Riverside Apt', city: 'Camas', state: 'WA' }]);
     seedTable('HomeOccupancy', [{
       id: 'occ-1', home_id: HOME_ID, user_id: USER_ID,
-      role: 'owner', role_base: 'owner', is_active: true,
+      role: 'owner', role_base: 'owner', is_active: true, verification_status: 'verified',
       home: { id: HOME_ID, name: 'Riverside Apt', city: 'Camas', state: 'WA', primary_photo_url: null },
     }]);
 

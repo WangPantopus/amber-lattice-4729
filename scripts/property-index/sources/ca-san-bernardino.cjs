@@ -39,7 +39,7 @@ const USES = {
   '0000': 'Vacant land', '0001': 'Manufactured home subdivision lot', '0510': 'SFR', '0511': 'Recreational cabin, non-perm, des/mtn', '0513': 'Parsonage', '0514': 'Residence on commercial', '0520': 'MH on fee land, not in MH subdivision', '0522': 'MH, in-park (leased land)', '0525': 'MH on fee land, in manufactured home subdivision', '0526': 'Manuf home on perm found(18551)', '0530': 'Condo', '0531': 'PUD', '0532': 'PUD, deminimus', '0534': 'Attached SFR (common wall)', '0535': 'Zero lot line SFR', '0599': 'Misc residential structure', '0600': 'Two SFR', '0601': 'Three SFR', '0602': 'Four SFR', '0603': 'Duplex', '0604': 'Triplex (true or combination)', '0605': 'Quad (true or combination)', '0610': 'Muli-SFR, 5-14 units', '0611': 'Apartment, 5-14 units', '0612': 'Townhouse apartment, 5-14 units', '0613': 'Senior citizen apartment, 5-14 units', '0620': 'Multi-SFR, 15 units and up', '0621': 'Apartment, 15 units and up', '0622': 'Townhouse apartment, 15 units and up', '0623': 'Senior citizen apt, 15 units and up', '0630': 'Condos used as apartments', '0631': 'Gov\'t assisted apt (HUD, 236, etc.)',
 };
 
-function useOf(code, unit) {
+function useOf(code, unit, lived) {
   if (code === '0530') return ['unit', 'condo'];
   if (code === '0531' || code === '0532') return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (code === '0534') return ['property', 'townhouse'];
@@ -47,6 +47,8 @@ function useOf(code, unit) {
   if (['0520', '0522', '0525', '0526'].includes(code)) return ['property', 'mobile_home'];
   if (['0600', '0601', '0602', '0603', '0604', '0605'].includes(code)) return ['building', 'multi_unit'];
   if (['0610', '0611', '0612', '0613', '0620', '0621', '0622', '0623', '0630', '0631'].includes(code)) return ['building', 'apartment'];
+  // A residence with bedrooms under any other code (0536, 0523, a shop's, a lot's since built on): a home whose kind isn't said.
+  if (lived) return [unit ? 'unit' : 'property', null];
   if (code === '0000' || code === '0001') return ['parcel', null];
   return ['other', null];
 }
@@ -101,7 +103,7 @@ function fromRow(row, sets, roll, valueYear) {
   if (!address || !/^\d{13}$/.test(parcel)) return null;
   const own = sets || [];
   const code = String(own[0]?.['USE-CODE'] || row.TYPEUSE || '').trim().padStart(4, '0');
-  const [kind, homeType] = useOf(code, address.unit);
+  const [kind, homeType] = useOf(code, address.unit, positive(roll?.building) && own.some((set) => positive(set['SFRS-SIZE']) && positive(set['SFRS-NBR-BDRM'])));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', [row.SITUS_NBR, row.SITUS_PREDIR, row.SITUS_NAME, row.SITUS_TYPE].map(word).filter(Boolean).join(' '));

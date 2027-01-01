@@ -353,6 +353,8 @@ private struct OwnershipConflictBlock: View {
                         Icon(.download, size: 12, color: Theme.Color.error)
                     }
                     .frame(minHeight: 44)
+                    .pointerClickArea()
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Snap to \(viewModel.availablePool) percent")
@@ -367,6 +369,8 @@ private struct OwnershipConflictBlock: View {
                         Icon(.arrowRight, size: 12, color: Theme.Color.error)
                     }
                     .frame(minHeight: 44)
+                    .pointerClickArea()
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Snap and rebalance shares")

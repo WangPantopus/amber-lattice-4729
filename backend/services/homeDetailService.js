@@ -6,7 +6,7 @@ const claimConfig = require('../config/householdClaims');
 const claimPolicy = require('./homeClaimRoutingService');
 const property = require('./ai/propertyIntelligenceService');
 const valueEstimate = require('./propertyRecords/valueEstimate');
-const { serializeCountyRecord, serializePropertyRecord, serializeEstimate } = require('../serializers/countyRecordSerializer');
+const { serializeCountyRecord, serializePropertyRecord, serializeEstimate, isThin } = require('../serializers/countyRecordSerializer');
 const homeRecords = require('./propertyRecords/homeRecord');
 const estimates = require('./propertyRecords/estimates');
 const householdFacts = require('./householdFacts');
@@ -19,6 +19,7 @@ const householdDocuments = require('./householdDocuments');
 const logger = require('../utils/logger');
 const { SAFE_CREATOR_SELECT } = require('../serializers/identitySerializers');
 const { currentOccupancy, resolveHomeRole, ROLE_RANK } = require('../utils/homeAccessPolicy');
+const { newcomerUnanswered } = require('../utils/homePermissions');
 const parsePoint = require('../utils/parsePostGISPoint');
 const { loadChatPeopleAndNames } = require('./chatPeople');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
@@ -167,11 +168,13 @@ async function shownMembers(homeId, members, { history = false, contexts = null 
 // (utils/personalUsername.js); a person with no name reads "Household member". Their handle and photo are the ones
 // they show neighbors too (localRef). Used only once the consistency recheck passes, and only for display_name, the
 // handle and the photo: the rest of each row keeps its shape.
-async function withDisplayNames(occupants) {
+// Whoever manages the members reads each one's whole name, a guest's too: they decide who has access.
+const decides = access => (access.permissions.includes('members.manage') ? { because: 'askingForAHome' } : {});
+async function withDisplayNames(occupants, access) {
   if (occupants.length === 0) return occupants;
   // Names, handles and photos come from one read of their accounts and Local Profiles.
   let read;
-  try { read = await loadChatPeopleAndNames(occupants.map(member => member.user_id)); } catch (_) { throw failure(); }
+  try { read = await loadChatPeopleAndNames(occupants.map(member => member.user_id), decides(access)); } catch (_) { throw failure(); }
   return named(occupants, read);
 }
 function named(occupants, { names, people }) {
@@ -184,11 +187,11 @@ function named(occupants, { names, people }) {
 // The members' names (withDisplayNames) and the primary owner's handle and photo (localRef), from one read of their
 // accounts and Local Profiles. Members aren't shown without their names; when that read fails and no member is shown,
 // the owner goes by their account.
-async function shownPeople(occupants, ownerId) {
+async function shownPeople(occupants, ownerId, access) {
   const none = { names: new Map(), people: new Map() };
   const ids = [...occupants.map(member => member.user_id), ...(ownerId ? [ownerId] : [])];
   if (ids.length === 0) return none;
-  try { return await loadChatPeopleAndNames(ids); } catch (error) {
+  try { return await loadChatPeopleAndNames(ids, decides(access)); } catch (error) {
     if (occupants.length) throw failure();
     logger.warn('chat.people_lookup_error', { error: error.message });
     return none;
@@ -261,9 +264,11 @@ async function detail(homeId, actorId) {
     const [ownerRead, rowsAgain, peopleRead] = await Promise.allSettled([
       primary && !memberAccount ? checked(db.from('User').select(SAFE_CREATOR_SELECT).eq('id', primary.subject_id).maybeSingle()) : null,
       homeWithRows(homeId, actorId, access, ['id']).then(again => embeddedRows(homeId, access, again, contextsAgain)),
-      shownPeople(occupants, primary?.subject_id),
+      shownPeople(occupants, primary?.subject_id, access),
     ]);
-    const ownerAccount = primary ? memberAccount || userRef(settledValue(ownerRead), primary.subject_id) : null;
+    // An owner whose account was deleted has none to show; the Home still opens for everyone else.
+    const ownerRow = settledValue(ownerRead);
+    const ownerAccount = memberAccount || (ownerRow ? userRef(ownerRow, primary.subject_id) : null);
     const canDelete = settledValue(await deleteRead).allowed;
     const again = settledValue(rowsAgain);
     if (JSON.stringify(again.owners) !== JSON.stringify(owners) || JSON.stringify(again.occupants) !== JSON.stringify(occupants)
@@ -321,6 +326,16 @@ async function estimateAnswer(home, raw, household) {
     household: await householdPart(household) };
 }
 
+// Under a county's record that gives no year built or no size: the same estimates, as a last section with its own title and
+// sources, for the rows the record doesn't answer. It goes in after the household's part, which asks about and takes
+// problem reports on the record's own sections.
+async function withEstimate(answer, raw, facts) {
+  if (!answer.county_record || !isThin(facts)) return answer;
+  const floor = serializeEstimate(await estimates.forHome(raw), raw, facts);
+  for (const shown of floor ? [answer.county_record, answer.household?.record_view] : []) shown?.sections.push(floor.sections[0]);
+  return answer;
+}
+
 // `sharedFacts`: a build that draws a record section's note is asking, so a Home at an address with several homes on
 // record can show what all of them agree on (homeRecord.js agreedCopy). Other builds get today's answer.
 async function propertyDetail(homeId, actorId, { sharedFacts = false } = {}) {
@@ -359,16 +374,16 @@ async function propertyDetail(homeId, actorId, { sharedFacts = false } = {}) {
       // always has, so a measured figure never reaches a screen that can't say it was measured.
       const shown = record.copy && !sharedFacts && (record.copy.derived || record.copy.measured) ? { ...record.copy, derived: undefined, measured: undefined } : record.copy;
       const county = shown ? serializePropertyRecord(shown, await valueEstimate.forCopy(record.copy, raw)) : serializePropertyRecord(shared);
-      // A county that stopped publishing says so; the estimate is for homes no record ever covered.
+      // A county that stopped publishing says so; the estimate alone is for homes no record ever covered.
       if (!county && record.lookup !== 'pending' && record.reason !== 'withdrawn') {
         const floor = await estimateAnswer(home, raw, { homeId, home: columns, raw, access, actorId, problems });
         if (floor) return floor;
       }
-      return { home, attom_property_detail: null, source: county ? 'cache' : 'unavailable',
+      return withEstimate({ home, attom_property_detail: null, source: county ? 'cache' : 'unavailable',
         unavailable_reason: county ? null : (record.lookup === 'pending' ? 'LOOKUP_PENDING' : (record.reason === 'withdrawn' ? 'SOURCE_WITHDRAWN' : 'NO_PROPERTY_FOUND')), county_record: county,
         ...(county ? { provenance: homeRecords.provenanceOf(record.copy || shared) } : {}),
         // While the record is still being read, nothing asks for what it may answer.
-        household: record.lookup === 'pending' ? null : await householdPart({ homeId, home: columns, raw, access, actorId, problems, copy: county ? record.copy : null, countyRecord: county }) };
+        household: record.lookup === 'pending' ? null : await householdPart({ homeId, home: columns, raw, access, actorId, problems, copy: county ? record.copy : null, countyRecord: county }) }, raw, (record.copy || shared)?.facts);
     }
     const avm = await property.getCachedAttomValue(homeId);
     const result = await property.getHomeAttomPropertyDetail(raw);
@@ -495,34 +510,64 @@ async function members(homeId, actorId, { history = false } = {}) {
     const [membersAgain, invitesAgain, namedOccupants] = await Promise.allSettled([
       readMembers(homeId, { history }),
       manage ? invitations.list(actorId, homeId) : null,
-      withDisplayNames(occupants),
+      withDisplayNames(occupants, access),
     ]);
     if (JSON.stringify(settledValue(membersAgain)) !== JSON.stringify(occupants)) throw failure();
     if (manage && JSON.stringify(settledValue(invitesAgain)) !== JSON.stringify(invites)) throw failure();
     const named = settledValue(namedOccupants);
-    return { occupants: history ? named : await withClaimReview(homeId, actorId, named), pendingInvites };
+    if (history) return { occupants: named, pendingInvites };
+    const reviewed = await withClaimReview(homeId, actorId, named);
+    return { occupants: manage ? await withRoleQuestion(homeId, reviewed) : reviewed, pendingInvites };
   });
+}
+// Whoever manages members is asked about somebody invited as "Tenant / Roommate": the documents stay closed for them until
+// it is said which of the two they are (20261229400000_household_roles). A role given on Members is the answer: the member's
+// again for a roommate, lease_resident for a tenant.
+async function withRoleQuestion(homeId, occupants) {
+  const { data, error } = await db.rpc('home_tenants_or_roommates', { p_home_id: homeId }) || {};
+  // Without the answer the list still stands; the documents stay closed.
+  if (error || !Array.isArray(data) || data.length === 0) return occupants;
+  return occupants.map(member => (data.includes(member.user_id) ? { ...member, role_question: 'tenant_or_roommate' } : member));
 }
 // Home claims PR 3: a proof always beats a claim. For a viewer who proved the address, the rows of people whose access
 // is a claim say what the viewer may do about them: confirm them while their claim steps back for proof
-// (home_claim_set_aside), and remove them up to lease_resident (home_member_rank_ceiling). Nobody else sees this.
+// (home_claim_set_aside), and remove them up to lease_resident (home_member_rank_ceiling). Whoever proved the address, or
+// answers requests to join, also sees who was let in because nobody answered (home_newcomer_unanswered) and can say yes to
+// them, unless the viewer is waiting for that themselves. Nobody else sees any of this.
 async function withClaimReview(homeId, actorId, occupants) {
-  const claims = occupants.filter(member => member.verification_source === 'claim' && member.user_id !== actorId);
-  if (claims.length === 0) return occupants;
-  const proof = await checked(db.rpc('home_proof_holder', { p_home_id: homeId, p_user_id: actorId }));
-  if (typeof proof !== 'boolean') throw failure();
-  if (!proof) return occupants;
-  const review = new Map(await Promise.all(claims.map(async member => {
-    const setAside = await checked(db.rpc('home_claim_set_aside', { p_home_id: homeId, p_user_id: member.user_id }));
-    if (typeof setAside !== 'boolean') throw failure();
-    return [member.user_id, { set_aside: setAside, can_confirm: setAside,
+  const others = occupants.filter(member => member.user_id !== actorId);
+  const claims = others.filter(member => member.verification_source === 'claim');
+  const newcomers = others.some(member => member.verification_source === 'address') ? await unansweredNewcomers(homeId, actorId) : [];
+  if (claims.length === 0 && newcomers.length === 0) return occupants;
+  const asks = async (name, id = actorId) => {
+    const answer = await checked(db.rpc(name, { p_home_id: homeId, [name === 'home_residency_review_authority' ? 'p_actor_id' : 'p_user_id']: id }));
+    if (typeof answer !== 'boolean') throw failure();
+    return answer;
+  };
+  const [proof, waits] = await Promise.all([asks('home_proof_holder'), asks('home_newcomer_unanswered')]);
+  const review = new Map(proof ? await Promise.all(claims.map(async member => {
+    const setAside = await asks('home_claim_set_aside', member.user_id);
+    return [member.user_id, { set_aside: setAside, can_confirm: setAside && !waits,
       can_remove: (ROLE_RANK[member.role] || ROLE_RANK.owner) <= ROLE_RANK.lease_resident }];
-  })));
+  })) : []);
+  if (newcomers.length > 0 && !waits && (proof || await asks('home_residency_review_authority'))) {
+    // `reason`: the apps say who this is. Removing them stays with whoever manages members.
+    for (const id of newcomers) review.set(id, { set_aside: true, can_confirm: true, can_remove: false, reason: 'unanswered' });
+  }
   return occupants.map(member => (review.has(member.user_id) ? { ...member, claim_review: review.get(member.user_id) } : member));
+}
+// Who at this home was let in at the end of the seven days and still waits for a yes, the viewer left out.
+async function unansweredNewcomers(homeId, actorId) {
+  const people = await checked(db.from('HomeOccupancy').select('home_id, user_id, verification_source, verified_at, challenge_window_ends_at')
+    .eq('home_id', homeId).eq('is_active', true).eq('verification_status', 'verified').eq('verification_source', 'address')
+    .neq('user_id', actorId).not('challenge_window_ends_at', 'is', null));
+  if (!Array.isArray(people)) throw failure();
+  const waiting = await Promise.all(people.map(newcomerUnanswered));
+  return people.filter((_, index) => waiting[index]).map(person => person.user_id);
 }
 function sendError(res, error) {
   if (['HOME_DASHBOARD_DENIED', 'HOME_DASHBOARD_ACCESS_CHANGED', 'HOME_RESOURCE_DENIED'].includes(error?.code)) return authority.sendError(res, error);
   const safe = ['HOME_DETAIL_UNAVAILABLE', 'HOME_MEMBER_HISTORY_DENIED', 'HOME_RECORD_PROBLEM_DENIED', 'HOME_RECORD_PROBLEM_INVALID', 'HOME_FACTS_INVALID', 'HOME_FLOOR_PLAN_OFF', 'HOME_FLOOR_PLAN_DENIED', 'HOME_FLOOR_PLAN_INVALID'].includes(error?.code) ? error : failure();
-  return res.status(safe.statusCode).json({ error: safe.message, code: safe.code });
+  return res.status(safe.statusCode).json({ error: safe.message, code: safe.code, ...(safe.fact ? { fact: safe.fact } : {}) });
 }
 module.exports = { detail, propertyDetail, members, factChange, reportRecordProblem, answerFloorPlan, sendError };

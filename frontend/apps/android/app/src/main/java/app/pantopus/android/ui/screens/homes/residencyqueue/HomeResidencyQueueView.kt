@@ -51,10 +51,9 @@ fun HomeResidencyQueueView(
             state.claims.isEmpty() ->
                 EmptyState(
                     icon = PantopusIcon.CheckCheck,
-                    headline = "No pending residency claims",
+                    headline = "Nobody is waiting",
                     subcopy =
-                        "People asking to join this household will show up here " +
-                            "with the role they requested.",
+                        "People who ask to join your home show up here.",
                     modifier = Modifier.weight(1f).testTag("homeClaimReview_residencyEmpty"),
                     tint = PantopusColors.successBg,
                     accent = PantopusColors.success,
@@ -74,7 +73,7 @@ fun HomeResidencyQueueView(
             TextButton(
                 onClick = model::reload,
                 modifier = Modifier.testTag("homeResidencyQueue.reload"),
-            ) { Text("Reload current requests") }
+            ) { Text("Reload") }
         }
     }
 }

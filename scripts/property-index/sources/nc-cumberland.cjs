@@ -2,14 +2,16 @@
 // Cumberland County, North Carolina: the county's tax parcels with each building's assessment facts, on its own GIS server, one row per building.
 // The county's GIS terms of use disclaim any warranty and call the site a public service to the county's citizens and the Internet community; they
 // state no limit on use and ask for none of the no-resale agreement G.S. 132-10 lets a county require. Year built, heated area, bedrooms, baths,
-// stories, acres, values and last sale. The owner and mailing columns are never asked for. Parcels carry no site ZIP, so the county's ZIPs come
-// from the Census. The server sits behind a firewall that refuses some filters, so rows are paged on the object ID alone.
+// stories, acres, values and last sale. The owner and mailing columns are never asked for. Parcels carry no site ZIP: each is looked up by the
+// ZIP and town of its address on the state's own list (lib/nc-addresses.cjs), beside the Census's ZIPs for the county. The server sits behind a
+// firewall that refuses some filters, so rows are paged on the object ID alone. It doesn't work out parcels' middles, so rough outlines are asked for.
 
 const path = require('node:path');
 const { layerRows, cached } = require('../lib/services.cjs');
 const { streetParts, year, isoDate, onRecord } = require('../lib/addresses.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { addressList, fillPlaces, STATE_PLANE_FEET } = require('../lib/nc-addresses.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { log } = require('../lib/log.cjs');
@@ -21,12 +23,15 @@ const COLUMNS = ['REID', 'PIN', 'PHYADDR_STR_NUM', 'PHYADDR_DIR_PFX', 'PHYADDR_S
 
 // The county's building types: R1 a single-family house (RL a log home, RM a modular one), R5 a townhouse, RH half of a duplex on its own parcel, R2,
 // RT and RQ two to four units, R3 and RS manufactured homes.
-function useOf(type, land) {
+function useOf(type, land, bedrooms) {
   const code = String(type || '').trim().toUpperCase().slice(0, 2);
   if (code === 'R1' || code === 'RL' || code === 'RM') return ['property', 'house'];
   if (code === 'R5' || code === 'RH') return ['property', 'townhouse'];
   if (code === 'R2' || code === 'RT' || code === 'RQ') return ['building', 'multi_unit'];
   if (code === 'R3' || code === 'RS') return ['property', 'mobile_home'];
+  // Land class A101 is apartments. Bedrooms in a building of any other type make it a home, of a kind the type doesn't say.
+  if (/APART/i.test(String(land || ''))) return ['building', 'apartment'];
+  if (bedrooms) return ['property', null];
   if (!code && /VACANT/i.test(String(land || ''))) return ['parcel', null];
   return ['other', null];
 }
@@ -40,7 +45,7 @@ function fromRow(row) {
   const address = streetParts({ number: row.PHYADDR_STR_NUM, pre: word(row.PHYADDR_DIR_PFX) || '', name: word(row.PHYADDR_STR) || '', suffix: word(row.PHYADDR_STR_TYPE) || '' });
   const parcel = word(row.REID);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.BLDG_TYPE, row.LAND_CLASS);
+  const [kind, homeType] = useOf(row.BLDG_TYPE, row.LAND_CLASS, positive(row.BEDROOMS));
   const facts = { parcel_number: word(row.PIN) || parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property';
   put(facts, 'address_on_record', onRecord([row.PHYADDR_STR_NUM, row.PHYADDR_DIR_PFX, row.PHYADDR_STR, row.PHYADDR_STR_TYPE].map(word).filter(Boolean).join(' ')));
@@ -81,7 +86,7 @@ function fromRow(row) {
 async function* build({ work, today }) {
   // A parcel's facts come from its largest heated building; the rest are counted.
   const parcels = new Map();
-  for await (const row of cached(path.join(work, 'nc-cumberland', 'buildings.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { where: 'OBJECTID > 0' }))) {
+  for await (const row of cached(path.join(work, 'nc-cumberland', 'buildings.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { where: 'OBJECTID > 0', centroids: STATE_PLANE_FEET, outlines: true }))) {
     const key = word(row.REID);
     if (!key) continue;
     const was = parcels.get(key);
@@ -93,15 +98,20 @@ async function* build({ work, today }) {
       else was.buildings = buildings;
     }
   }
+  const addresses = addressList(work, 'cumberland');
+  const places = new Map();
   const records = [];
   let noAddress = 0;
   for (const row of parcels.values()) {
     const record = fromRow(row);
-    if (record) records.push(record);
-    else noAddress += 1;
+    if (record) {
+      records.push(record);
+      places.set(record.id, addresses.placeOf(record.address, row.centroid));
+    } else noAddress += 1;
   }
   log(`${COUNTY}: ${records.length} parcels, ${noAddress} without a street number`);
   for (const building of condoBuildings(records, { fips: FIPS, county: COUNTY })) records.push(building);
+  fillPlaces(records, places);
   yield {
     fips: FIPS, state: 'NC', name: COUNTY, publisher: 'Cumberland County', dataset: 'tax parcels and buildings', method: 'county', source: 'nc-cumberland', as_of: isoDate(today.getTime()), stale_after_days: 450, extra_zips: zipsByCounty(work, ['37']).get(FIPS) || [], records,
   };

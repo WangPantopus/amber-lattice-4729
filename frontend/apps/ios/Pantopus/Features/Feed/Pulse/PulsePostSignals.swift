@@ -188,6 +188,7 @@ struct PulseSignalPill: View {
         Button { if !pending { isPicking = true } } label: {
             label(signals)
                 .hitArea(horizontal: 6, vertical: 12)
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .opacity(pending ? 0.5 : 1)
@@ -266,6 +267,7 @@ struct PulseSignalPicker: View {
             .padding(.horizontal, Spacing.s3)
             .frame(minWidth: 180, minHeight: 44)
             .background(isChosen ? Theme.Color.primary50 : Color.clear, in: RoundedRectangle(cornerRadius: Radii.md))
+            .pointerCardHover(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -323,6 +325,7 @@ struct PostSignalChips: View {
                     .stroke(on ? Theme.Color.primary700.opacity(0.25) : Theme.Color.appBorder, lineWidth: 1)
             }
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }

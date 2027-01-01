@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.links.LinkPreviewRepository
 import app.pantopus.android.data.profile.AttachmentRef
+import app.pantopus.android.data.profile.LinkProofReturns
 import app.pantopus.android.data.profile.PieceFields
 import app.pantopus.android.data.profile.ProfilePageRepository
 import app.pantopus.android.data.profile.ProfilePieceRepository
@@ -23,6 +24,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -63,7 +67,17 @@ data class EditorProof(
     val checking: Boolean = false,
     /** The server's own words when a check didn't find the line (or failed). */
     val problem: String? = null,
+    /** Signing in to the page's site, where the server offers it. */
+    val signIn: LinkSignIn? = null,
+    val signInStep: SignInStep = SignInStep.Idle,
+    /** The site's address, for the screen to open once ([SignInStep.Opening]). */
+    val signInUrl: String? = null,
+    /** How signing in ended, when it proved nothing. */
+    val signInProblem: String? = null,
 )
+
+/** Signing in to a link's site: not started, getting the address, at the site, and handing in what came back. */
+enum class SignInStep { Idle, Opening, AtSite, Finishing }
 
 /** Board 10: a new piece or a piece being changed. */
 data class PieceEditorState(
@@ -94,12 +108,15 @@ data class PieceEditorState(
     /** Anything changed since it opened: closing then asks first. */
     val dirty: Boolean = false,
     val removed: Boolean = false,
+    /** A link was proven here (kept at once, not part of Save): the piece behind is read again on the way out. */
+    val proven: Boolean = false,
     /** Who was on it (P2.5), changed at once (not part of Save): each person and where their credit stands. */
     val credits: List<PieceCredit> = emptyList(),
     /** People the owner can ask right now (p2.6), such as the person who hired them. */
     val suggested: List<SuggestedCredit> = emptyList(),
     /** The owner's connections, for "Add a person"; read when the sheet opens. */
     val connections: List<CreditCandidate> = emptyList(),
+    val connectionsFailed: Boolean = false,
     val creditSaving: Boolean = false,
     val creditNotice: String? = null,
     /** Counts each person added: the add sheet closes when it moves. */
@@ -229,7 +246,8 @@ class ProfilePieceEditorViewModel
         fun loadConnections() {
             if (_state.value.connections.isNotEmpty()) return
             viewModelScope.launch {
-                val result = relationships.list(status = "accepted", limit = CONNECTIONS_MOST)
+                val result = relationships.accepted()
+                _state.update { it.copy(connectionsFailed = result is NetworkResult.Failure) }
                 if (result is NetworkResult.Success) {
                     val people =
                         result.data.relationships.mapNotNull { row ->
@@ -404,7 +422,7 @@ class ProfilePieceEditorViewModel
         fun startProof(link: PieceLinkCard) {
             val id = _state.value.id ?: return
             val linkId = link.id ?: return
-            _state.update { it.copy(proof = EditorProof(linkId, link.site, null)) }
+            _state.update { it.copy(proof = EditorProof(linkId, link.site, null, signIn = link.signIn)) }
             viewModelScope.launch {
                 when (val result = pieces.proof(id, linkId)) {
                     is NetworkResult.Success -> _state.update { it.copy(proof = it.proof?.copy(proof = result.data)) }
@@ -420,18 +438,99 @@ class ProfilePieceEditorViewModel
             _state.update { it.copy(proof = proof.copy(checking = true, problem = null)) }
             viewModelScope.launch {
                 when (val result = pieces.check(id, proof.linkId)) {
-                    is NetworkResult.Success -> {
-                        val card = result.data
-                        _state.update { s ->
-                            s.copy(
-                                proof = null,
-                                links = s.links.map { if (it.card?.id == card.id) it.copy(card = card) else it },
-                                notice = "The page is proven yours. The card shows as Seen.",
-                            )
-                        }
-                    }
+                    is NetworkResult.Success -> showProven(result.data)
                     is NetworkResult.Failure ->
                         _state.update { s -> s.copy(proof = s.proof?.copy(checking = false, problem = result.error.message)) }
+                }
+            }
+        }
+
+        private fun showProven(card: PieceLinkCard) =
+            _state.update { s ->
+                s.copy(
+                    proof = null,
+                    links = s.links.map { if (it.card?.id == card.id) it.copy(card = card) else it },
+                    notice = "The page is proven yours. The card shows as Seen.",
+                    proven = true,
+                )
+            }
+
+        /** Signs in to the link's site in the person's browser; [LinkProofReturns] brings them back to this piece. */
+        fun startSignIn() {
+            val id = _state.value.id ?: return
+            val proof = _state.value.proof ?: return
+            if (proof.signIn == null || proof.signInStep == SignInStep.Opening || proof.signInStep == SignInStep.Finishing) return
+            _state.update { it.copy(proof = proof.copy(signInStep = SignInStep.Opening, signInUrl = null, signInProblem = null)) }
+            viewModelScope.launch {
+                val result = pieces.startSignIn(id, proof.linkId)
+                _state.update { s ->
+                    val open = s.proof?.takeIf { it.linkId == proof.linkId } ?: return@update s
+                    s.copy(
+                        proof =
+                            when (result) {
+                                is NetworkResult.Success -> open.copy(signInUrl = result.data)
+                                is NetworkResult.Failure -> open.copy(signInStep = SignInStep.Idle, signInProblem = result.error.message)
+                            },
+                    )
+                }
+            }
+        }
+
+        /** The screen opened the site ([opened]), or no browser could. */
+        fun siteOpened(opened: Boolean) =
+            _state.update { s ->
+                val proof = s.proof ?: return@update s
+                s.copy(
+                    proof =
+                        proof.copy(
+                            signInUrl = null,
+                            signInStep = if (opened) SignInStep.AtSite else SignInStep.Idle,
+                            signInProblem = if (opened) null else "No browser could open ${proof.signIn?.name ?: "the site"}.",
+                        ),
+                )
+            }
+
+        /** On screen again with nothing back from the site: the person closed it. A return that still comes is taken. */
+        fun backOnScreen() {
+            val now = _state.value
+            // Only a return for this piece is worth waiting for: one left behind for another piece never comes here.
+            if (now.proof?.signInStep != SignInStep.AtSite || LinkProofReturns.isFor(LinkProofReturns.waiting.value, now.id)) return
+            _state.update { s ->
+                val proof = s.proof ?: return@update s
+                s.copy(
+                    proof =
+                        proof.copy(
+                            signInStep = SignInStep.Idle,
+                            signInProblem = "You closed ${proof.signIn?.name ?: "the site"} before it finished. Nothing changed.",
+                        ),
+                )
+            }
+        }
+
+        /**
+         * Takes what comes back from a link's site for this piece, once the piece is read (an app Android stopped behind
+         * the browser reads it again first). The editor on screen calls this: an editor closed earlier keeps its view
+         * model, which must not take the answer meant for the open one.
+         */
+        suspend fun followReturns() {
+            // The return itself is watched, not the piece: one left waiting for another piece must not hide a later one.
+            combine(LinkProofReturns.waiting, _state) { back, s -> back?.takeIf { !s.loading && LinkProofReturns.isFor(it, s.id) } }
+                .distinctUntilChanged()
+                .filterNotNull()
+                .collect { waiting -> LinkProofReturns.take(waiting.pieceId)?.let { back -> viewModelScope.launch { finishSignIn(back) } } }
+        }
+
+        private suspend fun finishSignIn(back: LinkProofReturns.Return) {
+            if (_state.value.links.none { it.card?.id.equals(back.linkId, ignoreCase = true) }) return
+            _state.update { s -> s.copy(proof = s.proof?.copy(signInStep = SignInStep.Finishing, signInProblem = null)) }
+            when (val result = pieces.finishSignIn(back.pieceId, back.linkId, back.ticket)) {
+                is NetworkResult.Success -> showProven(result.data)
+                is NetworkResult.Failure -> {
+                    val words = result.error.message
+                    _state.update { s ->
+                        val proof = s.proof?.copy(signInStep = SignInStep.Idle, signInProblem = words)
+                        if (proof == null) s.copy(notice = words) else s.copy(proof = proof)
+                    }
                 }
             }
         }
@@ -578,7 +677,6 @@ class ProfilePieceEditorViewModel
         private companion object {
             const val PREVIEW_WAIT_MS = 700L
             const val PLACE_MOST = 80
-            const val CONNECTIONS_MOST = 100
             const val SKILL_MOST = 60
             const val MIN_URL = 11
             const val MAX_BYTES = 100L * 1024 * 1024

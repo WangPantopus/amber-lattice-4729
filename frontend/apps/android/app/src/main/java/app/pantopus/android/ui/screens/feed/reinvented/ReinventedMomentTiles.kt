@@ -68,7 +68,7 @@ internal data class ReinventedCell(
     val moment: MomentDto,
     val why: String? = null,
 ) {
-    val key: String get() = "moment-${moment.id}"
+    val key: String get() = momentRowKey(moment.id)
 }
 
 /** One line of the list as drawn: a row by itself, or fading Moments side by side. */
@@ -150,6 +150,8 @@ internal data class ReinventedTileHooks(
     val onOpenMoment: (MomentDto) -> Unit,
     /** The face and the name: the author's profile (a business's page). Null leaves them plain. */
     val onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
+    /** The key of the person's own new row, while it stands out. */
+    val standsOut: String? = null,
 )
 
 /**
@@ -371,7 +373,8 @@ internal fun ReinventedMomentTile(
                     .testTag("reinventedPulse.moment.${moment.id}"),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            TilePicture(moment, hooks.nowMs, modifier = Modifier.fillMaxWidth())
+            val shape = RoundedCornerShape(Radii.xl)
+            TilePicture(moment, hooks.nowMs, modifier = Modifier.fillMaxWidth().standsOut(hooks.standsOut == cell.key, shape))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TileAuthor(moment, hooks, 6.dp) {
                     TileFace(moment, 16.dp)
@@ -443,7 +446,8 @@ internal fun ReinventedMomentLead(
                     .testTag("reinventedPulse.moment.${moment.id}"),
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
-            TilePicture(moment, hooks.nowMs, Modifier.weight(1f))
+            val shape = RoundedCornerShape(Radii.xl)
+            TilePicture(moment, hooks.nowMs, Modifier.weight(1f).standsOut(hooks.standsOut == cell.key, shape))
             LeadWords(moment, distance, hooks, Modifier.weight(1f).padding(start = Spacing.s1, top = Spacing.s1))
         }
         cell.why?.let { WhyLine(it, Modifier) }

@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.place
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.routing.PlacePendingStore
@@ -11,6 +12,7 @@ import app.pantopus.android.data.api.models.notifications.personalBellCount
 import app.pantopus.android.data.api.models.place.PlacePreview
 import app.pantopus.android.data.api.models.saved_places.SavePlaceBody
 import app.pantopus.android.data.api.models.saved_places.SavedPlaceDto
+import app.pantopus.android.data.api.models.saved_places.placeRootOf
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
@@ -45,6 +47,8 @@ class HomeTabHostViewModel
         private val placeRepository: PlaceRepository,
         private val authRepository: AuthRepository,
         private val notificationsRepository: NotificationsRepository,
+        // Last, so callers that build the host by position still do.
+        private val savedState: SavedStateHandle = SavedStateHandle(),
     ) : ViewModel() {
         private val _landing = MutableStateFlow<HomeLanding>(HomeLanding.Loading)
 
@@ -59,8 +63,15 @@ class HomeTabHostViewModel
         private val _unreadCount = MutableStateFlow(0)
         val unreadCount = _unreadCount.asStateFlow()
 
-        /** The Home chosen in this session (the homes sheet, Add Home, a link). Until one is, the landing rule picks. */
-        private var currentHomeId: String? = null
+        /**
+         * The Home chosen in this session (the homes sheet, Add Home, a link). Until one is, the landing rule picks. Kept
+         * with the screens above it, which come back when Android ends the app in the background.
+         */
+        private var currentHomeId: String?
+            get() = savedState[CURRENT_HOME_KEY]
+            set(value) {
+                savedState[CURRENT_HOME_KEY] = value
+            }
 
         /** Homes whose Place stopped answering this session (left, removed): not landed on again unless chosen. */
         private val unreadableHomeIds = mutableSetOf<String>()
@@ -68,6 +79,7 @@ class HomeTabHostViewModel
         /** A newer resolution (a switch, a link, a retry) wins over an older one still reading. */
         private var generation = 0L
         private var resolveJob: Job? = null
+        private var switchJob: Job? = null
 
         /** The read in flight was forced: the kept list is known to be out of date (Add Home, a Home gone). */
         private var forcedRead = false
@@ -110,7 +122,8 @@ class HomeTabHostViewModel
             if (!forceHomes) keptRoot()?.let { _landing.value = it }
             resolveJob =
                 viewModelScope.launch {
-                    val homes = homesRepository.myHomesStored(forceHomes)
+                    val homes =
+                        homesRepository.myHomesStored(forceHomes).let { if (it.dropped) homesRepository.myHomesStored(true) else it }
                     if (current != generation) return@launch
                     val homesData = homes.data
                     if (homesData == null) {
@@ -179,18 +192,20 @@ class HomeTabHostViewModel
          */
         private fun landingHome(openable: List<MyHome>): MyHome? = defaultHomeOf(openable)
 
-        /** The newest address saved as a home, else the newest one looked up. Work and other spots aren't their place. */
-        private fun savedRootFor(places: List<SavedPlaceDto>): HomeLanding {
-            val place = places.firstOrNull { it.placeType == "home" } ?: places.firstOrNull { it.placeType == "searched" }
-            return place?.let { HomeLanding.SavedPlace(it) } ?: HomeLanding.FirstRun
-        }
+        private fun savedRootFor(places: List<SavedPlaceDto>): HomeLanding =
+            placeRootOf(places)?.let { HomeLanding.SavedPlace(it) } ?: HomeLanding.FirstRun
 
         /** A Home chosen in the homes sheet, or by a link to a Home the person can open: it replaces the root. */
         fun switchHome(homeId: String) {
             currentHomeId = homeId
             unreadableHomeIds -= homeId
-            _landing.value = HomeLanding.Home(homeId)
-            resolve()
+            switchJob?.cancel()
+            switchJob =
+                viewModelScope.launch {
+                    placeRepository.preparePlace(homeId)
+                    _landing.value = HomeLanding.Home(homeId)
+                    resolve()
+                }
         }
 
         /**
@@ -198,6 +213,7 @@ class HomeTabHostViewModel
          * one doesn't have it yet) says it can be opened. Until then the root stays as it is.
          */
         fun landOnAddedHome(homeId: String) {
+            switchJob?.cancel()
             currentHomeId = homeId
             unreadableHomeIds -= homeId
             resolve(forceHomes = true)
@@ -208,6 +224,7 @@ class HomeTabHostViewModel
          * empty state, as a relaunch would.
          */
         fun replaceUnavailable(homeId: String) {
+            switchJob?.cancel()
             unreadableHomeIds += homeId
             if (currentHomeId == homeId) currentHomeId = null
             resolve(forceHomes = true)
@@ -268,13 +285,22 @@ class HomeTabHostViewModel
             }
             _arrival.value = state.copy(isSaving = true, error = null)
             viewModelScope.launch {
+                val point = placeRepository.pointOf(draft)
+                if (point == null) {
+                    _arrival.value =
+                        _arrival.value.copy(
+                            isSaving = false,
+                            error = "We couldn’t look up where this address is. Your preview is still here — please try again.",
+                        )
+                    return@launch
+                }
                 val result =
                     savedPlacesRepository.save(
                         SavePlaceBody(
                             label = draft.label,
                             placeType = "searched",
-                            latitude = draft.latitude,
-                            longitude = draft.longitude,
+                            latitude = point.first,
+                            longitude = point.second,
                             expectedUserId = draft.userId,
                         ),
                     )
@@ -309,6 +335,7 @@ class HomeTabHostViewModel
         private companion object {
             /** How long a bare link with a section waits for the root to have an answer. */
             const val ROOT_WAIT_MS = 15_000L
+            const val CURRENT_HOME_KEY = "place.currentHome"
         }
     }
 
@@ -360,3 +387,19 @@ private fun claimLanding(
 
 private fun NetworkError?.landingMessage(): String =
     this?.displayMessage("Couldn't load your place. Please try again.") ?: "Couldn't load your place. Please try again."
+
+/** Where the address is: kept with one picked from the list, looked up now for one typed in full (the preview never says). */
+private suspend fun PlaceRepository.pointOf(draft: PlacePendingStore.Pending): Pair<Double, Double>? {
+    val latitude = draft.latitude
+    val longitude = draft.longitude
+    if (latitude != null && longitude != null) return latitude to longitude
+    val found = (geoAutocomplete(draft.label) as? NetworkResult.Success)?.data?.suggestions.orEmpty()
+    // Another house on the street isn't it, nor the same street in another town.
+    val house = draft.label.substringBefore(' ')
+    val zip = ZIP_AT_END.find(draft.label)?.value.orEmpty()
+    return found
+        .filter { it.label.substringBefore(' ').equals(house, ignoreCase = true) && zip in it.label }
+        .firstNotNullOfOrNull { match -> match.latitude?.let { lat -> match.longitude?.let { lng -> lat to lng } } }
+}
+
+private val ZIP_AT_END = Regex("\\d{5}$")

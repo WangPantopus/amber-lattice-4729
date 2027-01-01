@@ -30,6 +30,7 @@ import app.pantopus.android.ui.components.closesKeyboardOnTapOrScroll
 import app.pantopus.android.ui.screens.profile.OwnerNavigation
 import app.pantopus.android.ui.screens.profile.PublicProfileScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -66,6 +67,10 @@ fun YouScreen(
     viewModel: YouViewModel = hiltViewModel(),
     expandMonthlyReceipt: Boolean = false,
     onClose: () -> Unit = {},
+    /** The bar's Profile tab (founder, 2026-12-03): ☰ opens the side menu where the cover has ✕. */
+    onOpenMenu: (() -> Unit)? = null,
+    /** The Profile tab tapped again: the page goes back to its top. */
+    scrollToTop: Flow<Unit>? = null,
     onOpenPublicProfile: (String) -> Unit = {},
     onOpenPulsePost: (String) -> Unit = {},
     onOpenGig: (String) -> Unit = {},
@@ -77,6 +82,8 @@ fun YouScreen(
     onOpenCeremonialMailOpen: (String) -> Unit = {},
     onOpenEditProfile: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    /** Edit profile's "Who sees your city", from Who sees what's city note. */
+    onOpenCitySetting: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
     onOpenMyPosts: () -> Unit = {},
     onOpenConnections: () -> Unit = {},
@@ -86,6 +93,8 @@ fun YouScreen(
     onQuotePost: ((String) -> Unit)? = null,
     /** "View" on the "Saved." toast: My posts on its Saved tab. */
     onOpenSavedPosts: (() -> Unit)? = null,
+    /** A card left for you, written back (P3.3): the conversation with its visitor. */
+    onOpenConversation: (userId: String, name: String?, draft: String?) -> Unit = { _, _, _ -> },
 ) {
     // The debug "Invite owner" dialog fills in the signed-in email.
     val signedIn = viewModel.authState.collectAsStateWithLifecycle().value as? AuthRepository.State.SignedIn
@@ -111,9 +120,12 @@ fun YouScreen(
         onOpenPost = onOpenPulsePost,
         onEditProfile = onOpenEditProfile,
         ownerCover = true,
+        onOpenMenu = onOpenMenu,
+        scrollToTop = scrollToTop,
         expandMonthlyReceipt = expandMonthlyReceipt,
         onQuotePost = onQuotePost,
         onOpenSavedPosts = onOpenSavedPosts,
+        onOpenConversation = onOpenConversation,
         ownerNavigation =
             OwnerNavigation(
                 onSeeAllPosts = onOpenMyPosts,
@@ -121,6 +133,7 @@ fun YouScreen(
                 onOpenSupportTrains = onOpenSupportTrains,
                 onOpenSavedPlaces = onOpenSavedPlaces,
                 onOpenSettings = onOpenSettings,
+                onOpenCitySetting = onOpenCitySetting,
                 onOpenHelp = onOpenHelp,
                 onLogOut = { viewModel.signOut() },
                 debugRows = if (BuildConfig.DEBUG) debugRows() else emptyList(),

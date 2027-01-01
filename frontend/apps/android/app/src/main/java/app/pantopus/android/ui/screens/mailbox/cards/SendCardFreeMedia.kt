@@ -21,7 +21,52 @@ internal data class CardMediaWords(
     val buyStamp: Boolean,
     val needsStampLine: String = MEDIA_NEEDS_BOUGHT_STAMP,
     val freeHint: String? = null,
+    /** The same for the photo alone: false while the card may go by link, where a photo needs no stamp. */
+    val photoBuysStamp: Boolean = buyStamp,
 )
+
+/** What a card by link costs its sender (`link_free`): the same words on the web and iPhone. */
+internal const val LINK_IS_FREE = "A card you send by link is free."
+
+/** With no stamp left: what still goes (`link_free`). */
+internal const val OUT_BUT_BY_LINK = "You’re out of stamps. A card by link is still free."
+
+/**
+ * This card goes by link with no greeting on it, so it takes no stamp whatever is left (founder, 2026-12-23, "Yes, links
+ * free"). Its sender's own photo on it needs none either; a voice greeting does, as on any card.
+ */
+internal fun HolidayCardsResponse.goesFree(form: SendCardForm): Boolean = linkFree && form.to is CardRecipient.Link && form.voice == null
+
+/**
+ * The stamps left, and "Buy stamps", don't stand over a card that takes none: once it goes by link, and while the link's
+ * envelope is being named.
+ */
+internal fun HolidayCardsResponse.hidesStamps(form: SendCardForm): Boolean =
+    goesFree(form) || (linkFree && form.step == SendCardStep.To && form.byLink)
+
+/**
+ * A photo needs no stamp here: the card goes by link, or it isn't known yet who it's for. One we deliver with a photo on
+ * it says what it needs before it's sent.
+ */
+internal fun HolidayCardsResponse.photoGoesFree(form: SendCardForm): Boolean =
+    linkFree && (form.to == null || form.to is CardRecipient.Link)
+
+/**
+ * What is free by link, under the photo and greeting: said for a link, and, when no free or bought stamp covers a photo
+ * ([needsBought]), before it's known who the card is for. Null: the lines from before.
+ */
+internal fun HolidayCardsResponse.linkMediaLine(
+    to: CardRecipient?,
+    needsBought: Boolean,
+): String? =
+    when {
+        !linkFree -> null
+        to is CardRecipient.Link ->
+            "On a card by link your photo is free. A voice greeting ${if (needsBought) "needs a bought stamp" else "takes a stamp"}."
+        to == null && needsBought ->
+            "By link, your photo is free. If we deliver the card, a photo or voice greeting needs a bought stamp."
+        else -> null
+    }
 
 /**
  * [CardMediaWords] for this read of `GET /cards`, the stamps left ([stamps], once read) and the card's people. Without
@@ -31,6 +76,20 @@ internal data class CardMediaWords(
  * stamp and no bought one, the free line shows, as on the web and iPhone.
  */
 internal fun HolidayCardsResponse.mediaWords(
+    stamps: StampBalance?,
+    form: SendCardForm,
+): CardMediaWords {
+    val words = deliveredMediaWords(stamps, form)
+    val byLink = linkMediaLine(form.to, words.buyStamp)
+    return words.copy(
+        needsStampLine = byLink ?: words.needsStampLine,
+        freeHint = byLink ?: words.freeHint,
+        photoBuysStamp = words.buyStamp && !photoGoesFree(form),
+    )
+}
+
+/** [mediaWords] for a card we deliver. */
+private fun HolidayCardsResponse.deliveredMediaWords(
     stamps: StampBalance?,
     form: SendCardForm,
 ): CardMediaWords {
@@ -82,7 +141,7 @@ internal fun MediaFreeHint(text: String) {
  * one again (`media.bought_stamp` is left out while free photo cards are left). Off: false, so the line is as before.
  */
 internal fun HolidayCardsResponse.mediaSpendsBoughtStamp(form: SendCardForm): Boolean =
-    improved && form.carriesMedia && media?.boughtStamp != null
+    improved && form.carriesMedia && !goesFree(form) && media?.boughtStamp != null
 
 /** Of [count] cards on a list, those whose photo or greeting spends a bought stamp: the ones past the free photo cards. */
 internal fun HolidayCardsResponse.mediaBoughtCards(

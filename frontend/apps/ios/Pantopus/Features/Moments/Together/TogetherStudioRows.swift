@@ -127,6 +127,7 @@ struct TogetherStudioRows: View {
                                 .padding(.horizontal, 12)
                                 .frame(height: 34)
                                 .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
+                                .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .disabled(off)

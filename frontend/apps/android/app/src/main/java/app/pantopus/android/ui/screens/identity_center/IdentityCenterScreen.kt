@@ -46,6 +46,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.shared.identity.IdentitySwitcherCard
 import app.pantopus.android.ui.screens.shared.identity.IdentitySwitcherSheet
 import app.pantopus.android.ui.theme.PantopusColors
@@ -537,7 +538,7 @@ private fun BridgesCard(
                             checkedTrackColor = PantopusColors.primary600,
                             checkedThumbColor = PantopusColors.appTextInverse,
                         ),
-                    modifier = Modifier.testTag("identityCenterBridge_${row.id}"),
+                    modifier = Modifier.switchName(row.label).testTag("identityCenterBridge_${row.id}"),
                 )
             }
             if (index < rows.lastIndex) {

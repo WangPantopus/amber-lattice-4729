@@ -38,14 +38,14 @@ fun DataExportScreen(
                 verticalArrangement = Arrangement.spacedBy(Spacing.s2),
             ) {
                 Text(
-                    text = "Download your data",
+                    text = "Get a copy of your data",
                     style = PantopusTextStyle.h2,
                     color = PantopusColors.appText,
                 )
                 Text(
                     text =
-                        "You can request a copy of the personal data Pantopus stores about you. " +
-                            "Automated ZIP export is coming soon — for now we process requests by email.",
+                        "You can ask for a copy of the personal data Pantopus keeps about you. " +
+                            "For now a person answers each request by email.",
                     style = PantopusTextStyle.small,
                     color = PantopusColors.appTextSecondary,
                 )
@@ -63,14 +63,13 @@ fun DataExportScreen(
                 InfoCard(
                     title = "What's included",
                     body =
-                        "Profile, homes, gigs, messages metadata, wallet history, and settings " +
-                            "preferences — packaged as human-readable files.",
+                        "Your profile, homes, posts, wallet history and settings, and when you sent messages, " +
+                            "as files you can read.",
                 )
                 InfoCard(
-                    title = "Timing",
+                    title = "How long it takes",
                     body =
-                        "We respond within 30 days. You'll receive a secure download link at the " +
-                            "email on your account.",
+                        "We answer within 30 days, at the email address of your account.",
                 )
             }
         },
@@ -83,7 +82,7 @@ fun DataExportScreen(
                         .padding(horizontal = Spacing.s4, vertical = Spacing.s3),
             ) {
                 PrimaryButton(
-                    title = "Email privacy team",
+                    title = "Email the privacy team",
                     onClick = onEmailPrivacy,
                     modifier = Modifier.testTag("dataExportRequestCTA"),
                 )

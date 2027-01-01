@@ -225,9 +225,8 @@ export default function ConfirmStep({ mode, businessId, candidate, enrich, enric
         public_phone: fields.public_phone.value.trim(),
         public_email: fields.public_email.value.trim(),
         website: websiteUrl(fields.website.value),
-        ...(goesToCustomers && city && location?.lat != null && location?.lng != null
-          ? { service_area: { radius_miles: 15, center_lat: location.lat, center_lng: location.lng, city, state: state || null } }
-          : {}),
+        // The city and how far they travel, never the point: it is often their home.
+        ...(goesToCustomers && city ? { service_area: { radius_miles: 15, city, state: state || null } } : {}),
       });
 
       // Only what this screen showed is saved: nothing the owner didn't see reaches the page (plan rule 4).
@@ -291,7 +290,7 @@ export default function ConfirmStep({ mode, businessId, candidate, enrich, enric
 
       <div className="mt-5">
         <StepHeading title={fieldsBySource ? 'We filled in your page' : 'Your page'}>
-          {fieldsBySource ? `From ${sourceSummary}. Change anything before you publish.` : 'Check what your page says before you publish.'}
+          {fieldsBySource ? `From ${sourceSummary.replace(/\bYour website\b/, 'your website')}. Change anything before you publish.` : 'Check what your page says before you publish.'}
         </StepHeading>
       </div>
 
@@ -391,13 +390,16 @@ export default function ConfirmStep({ mode, businessId, candidate, enrich, enric
               <div className="mt-2"><TextButton onClick={() => setAddingAddress(true)} testId="claim-add-address">{street ? 'Use another address' : 'Add an address'}</TextButton></div>
             </>
           )}
-          {location && <div className="mt-2"><SourceBadge source={candidate.source} label={candidate.source === 'map_place' ? 'On the map' : candidate.source_label} date={candidate.checked_on} /></div>}
+          {location && (city || street) && <div className="mt-2"><SourceBadge source={candidate.source} label={candidate.source === 'map_place' ? 'On the map' : candidate.source_label} date={candidate.checked_on} /></div>}
         </div>
       </div>
 
       {enrich?.official && enrich.official.length > 0 && (
         <>
-          <h2 className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Shown on your page</h2>
+          <h2 className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-app-text-secondary">
+            {/* The public page gets these lines only once a proof links the record: skipped, they wait for it. */}
+            {proof?.result.verified ? 'Shown on your page' : 'Shown once you prove it’s yours'}
+          </h2>
           <TrustLinesList lines={enrich.official} />
         </>
       )}
@@ -406,7 +408,7 @@ export default function ConfirmStep({ mode, businessId, candidate, enrich, enric
       <div className="rounded-xl border border-app-border bg-app-surface p-4" data-testid="claim-hours">
         {hours.length === 0 ? (
           <div>
-            <p className="text-sm text-app-text">No public record has your hours.</p>
+            <p className="text-sm text-app-text">We didn&apos;t find your hours.</p>
             <TextButton onClick={() => setHours(usualWeek())} testId="claim-add-hours">Add your hours</TextButton>
           </div>
         ) : (

@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.mailbox.HolidayCardStamps
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
-import app.pantopus.android.data.api.models.mailbox.thankYouNow
+import app.pantopus.android.data.api.models.mailbox.onlyEntry
 import app.pantopus.android.ui.components.CompactButton
 import app.pantopus.android.ui.components.CompactButtonSize
 import app.pantopus.android.ui.components.EmptyState
@@ -52,6 +52,7 @@ import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.guidance.GuidanceTarget
 import app.pantopus.android.ui.guidance.guidanceAnchor
 import app.pantopus.android.ui.screens.mailbox.cards.CardButton
+import app.pantopus.android.ui.screens.mailbox.cards.OUT_BUT_BY_LINK
 import app.pantopus.android.ui.screens.mailbox.cards.PaintedStamp
 import app.pantopus.android.ui.screens.mailbox.cards.stampsHeldWords
 import app.pantopus.android.ui.screens.mailbox.components.MailPiece
@@ -180,9 +181,9 @@ fun MailboxEmptyDayCard(
                 )
             }
         }
-        stamps?.let { EmptyDayStamps(it) }
+        stamps?.let { EmptyDayStamps(it, linkFree = cards?.linkFree == true) }
         // Once only thank-you cards are open, their entry (cards-next Wave 5).
-        val entry = cards?.thankYouNow?.takeIf { it.only }?.entry ?: "Send a Christmas card"
+        val entry = cards?.onlyEntry ?: "Send a Christmas card"
         CardButton(entry, onClick = onSend, modifier = Modifier.testTag("mail.emptyDayCard.send"))
         Text(
             hero.detail,
@@ -209,7 +210,11 @@ fun MailboxEmptyDayCard(
 
 /** The day-with-no-mail card's stamps line: three painted stamps and how many the person holds, in the stamp screens' words. */
 @Composable
-private fun EmptyDayStamps(stamps: HolidayCardStamps) {
+private fun EmptyDayStamps(
+    stamps: HolidayCardStamps,
+    /** A card by link needs none (`link_free`): said when there are none left. */
+    linkFree: Boolean = false,
+) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         verticalAlignment = Alignment.CenterVertically,
@@ -220,7 +225,11 @@ private fun EmptyDayStamps(stamps: HolidayCardStamps) {
             PaintedStamp(stamp, width = 30.dp, height = 36.dp)
         }
         Text(
-            stampsHeldWords(stamps.available, stamps.freeRemaining, stamps.paidRemaining),
+            if (linkFree && stamps.available <= 0) {
+                OUT_BUT_BY_LINK
+            } else {
+                stampsHeldWords(stamps.available, stamps.freeRemaining, stamps.paidRemaining)
+            },
             fontSize = 14.sp,
             lineHeight = 20.sp,
             fontWeight = FontWeight.SemiBold,

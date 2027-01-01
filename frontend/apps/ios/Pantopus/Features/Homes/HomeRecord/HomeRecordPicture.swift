@@ -46,7 +46,7 @@ struct HomeRecordPictureBlock: View {
                         aboveView(above)
                     }
                 }
-                .frame(height: 230)
+                .homeRecordPhotoHeight(230)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 if let caption = picture.caption, !caption.isEmpty, shows == .above {
                     Text(caption)
@@ -179,6 +179,7 @@ struct HomeRecordLookAround: View {
         }
         // Apple's snapshot carries its own Maps mark.
         .contentShape(Rectangle())
+        .pointerCardHover(cornerRadius: 0)
         .onTapGesture { opensViewer = true }
         .lookAroundViewer(isPresented: $opensViewer, initialScene: scene, pointsOfInterest: .excludingAll)
         .accessibilityElement(children: .ignore)
@@ -229,6 +230,7 @@ struct HomeRecordSegmented<Value: Hashable>: View {
                                 .fill(isOn ? Theme.Color.appSurface : Color.clear)
                                 .shadow(color: .black.opacity(isOn ? 0.08 : 0), radius: 3, x: 0, y: 1)
                         )
+                        .pointerControl(filled: isOn, cornerRadius: 9)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

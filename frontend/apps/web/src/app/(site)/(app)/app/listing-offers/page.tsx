@@ -11,6 +11,8 @@ import { toast } from '@/components/ui/toast-store';
 import ErrorState from '@/components/ui/ErrorState';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { formatTimeAgo } from '@pantopus/ui-utils';
+import { offersPath } from '@/components/deals/items/paths';
+import { useDealItems } from '@/lib/takenCareOf';
 
 const STATUS_META: Record<string, { icon: typeof Clock; color: string; label: string }> = {
   pending:   { icon: Clock,         color: '#f59e0b', label: 'Pending' },
@@ -217,4 +219,13 @@ function ListingOffersContent() {
   );
 }
 
-export default function ListingOffersPage() { return <Suspense><ListingOffersContent /></Suspense>; }
+/** With `deal_items` on, one listing's offers are a page of their own; this older address leads there. */
+function ListingOffers() {
+  const router = useRouter();
+  const listingId = useSearchParams().get('listingId');
+  const moved = useDealItems().on && !!listingId;
+  useEffect(() => { if (moved) router.replace(offersPath(listingId)); }, [moved, listingId, router]);
+  return moved ? null : <ListingOffersContent />;
+}
+
+export default function ListingOffersPage() { return <Suspense><ListingOffers /></Suspense>; }

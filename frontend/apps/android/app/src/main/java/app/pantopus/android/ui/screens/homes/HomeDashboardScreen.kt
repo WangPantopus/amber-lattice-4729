@@ -91,6 +91,10 @@ fun HomeDashboardScreen(
     onOpenEmergency: ((String) -> Unit)? = null,
     onOpenPackages: ((String) -> Unit)? = null,
     onOpenAccessCodes: ((homeId: String, homeName: String?) -> Unit)? = null,
+    /** `☰` beside the settings, while this home is chosen in the side menu: its menu is open to its own pages only. */
+    onOpenMenu: (() -> Unit)? = null,
+    /** The "Guest passes" tile. */
+    onOpenGuestPasses: ((String) -> Unit)? = null,
     onOpenTasks: ((String) -> Unit)? = null,
     onOpenMaintenance: ((String) -> Unit)? = null,
     onOpenIssues: ((String) -> Unit)? = null,
@@ -122,6 +126,10 @@ fun HomeDashboardScreen(
     onOpenOwnership: ((String) -> Unit)? = null,
     /** "Your home's record" near the top: the Home's record page. */
     onOpenRecord: ((String) -> Unit)? = null,
+    /** "Residency status", for someone who can't open this home yet: what happens next with their request. */
+    onOpenResidencyStatus: ((String) -> Unit)? = null,
+    /** The question after a recorded sale (its notification opens this page); draws nothing for other homes. */
+    saleQuestion: @Composable (homeId: String, address: String) -> Unit = { _, _ -> },
     viewModel: HomeDashboardViewModel = hiltViewModel(),
 ) {
     RefreshOnStoreChange(viewModel::recheck)
@@ -309,6 +317,14 @@ fun HomeDashboardScreen(
                     onOpenAccessCodes?.invoke(homeId, viewModel.currentHomeName())
                         ?: openPlaceholder(actionId)
                 }
+            "guest_passes" ->
+                viewModel.currentHomeId()?.let { homeId ->
+                    onOpenGuestPasses?.invoke(homeId) ?: openPlaceholder(actionId)
+                }
+            "view_owners" ->
+                viewModel.currentHomeId()?.let { homeId ->
+                    onOpenOwnership?.invoke(homeId) ?: openPlaceholder(actionId)
+                }
             "view_tasks" ->
                 viewModel.currentHomeId()?.let { homeId ->
                     onOpenTasks?.invoke(homeId) ?: openPlaceholder(actionId)
@@ -383,6 +399,7 @@ fun HomeDashboardScreen(
         )
     }
 
+    val saleSlot: @Composable (String) -> Unit = { address -> viewModel.currentHomeId()?.let { saleQuestion(it, address) } }
     val openRecord: (() -> Unit)? =
         onOpenRecord?.let { handler -> { viewModel.currentHomeId()?.let { homeId -> handler(homeId) } } }
 
@@ -413,6 +430,8 @@ fun HomeDashboardScreen(
                             },
                         onSecurityAction = ::handleSecurityAction,
                         onOpenRecord = openRecord,
+                        onOpenMenu = onOpenMenu,
+                        saleQuestion = saleSlot,
                         canPerform = viewModel::canPerform,
                         can = viewModel::can,
                     )
@@ -433,6 +452,8 @@ fun HomeDashboardScreen(
                             },
                         onSecurityAction = ::handleSecurityAction,
                         onOpenRecord = openRecord,
+                        onOpenMenu = onOpenMenu,
+                        saleQuestion = saleSlot,
                         canPerform = viewModel::canPerform,
                         can = viewModel::can,
                     )
@@ -455,6 +476,8 @@ fun HomeDashboardScreen(
                             },
                         onSecurityAction = ::handleSecurityAction,
                         onOpenRecord = openRecord,
+                        onOpenMenu = onOpenMenu,
+                        saleQuestion = saleSlot,
                         canPerform = viewModel::canPerform,
                         can = viewModel::can,
                     )
@@ -468,6 +491,11 @@ fun HomeDashboardScreen(
                         onTasks = { viewModel.currentHomeId()?.let { onOpenTasks?.invoke(it) } },
                         onOwnership = { viewModel.currentHomeId()?.let { onClaimOwnership?.invoke(it) } },
                         onOpenRecord = openRecord,
+                        onOpenMenu = onOpenMenu,
+                        onResidencyStatus =
+                            onOpenResidencyStatus?.let { handler ->
+                                { viewModel.currentHomeId()?.let { homeId -> handler(homeId) } }
+                            },
                     )
             }
         }
@@ -522,6 +550,10 @@ fun HomeDashboardScreenContent(
     }
 }
 
+/** A home's menu opens from its own page: past the home's pages the menu is the person's own again (December 26). */
+private fun homeMenuAction(open: () -> Unit) =
+    ContentDetailTopBarAction(icon = PantopusIcon.Menu, contentDescription = "Menu", testTag = "homeDashboard_menu", onClick = open)
+
 @Composable
 private fun DashboardLayout(
     content: HomeDashboardContent,
@@ -536,6 +568,8 @@ private fun DashboardLayout(
     onSecurityAction: (HomeSecurityBannerAction) -> Unit = {},
     /** "Your home's record" card; none in preview/snapshot hosts. */
     onOpenRecord: (() -> Unit)? = null,
+    /** `☰`, while this home is the one chosen in the side menu. */
+    onOpenMenu: (() -> Unit)? = null,
     /** H1 — Home Intelligence stack slot (health ring, seasonal checklist,
      *  property value, bill trends). Empty in preview/snapshot hosts. */
     intelligence: @Composable () -> Unit = {},
@@ -543,6 +577,8 @@ private fun DashboardLayout(
     can: (String) -> Boolean = { true },
     /** Instant Screens contract §3: the copy stays; one quiet line says a refresh failed. */
     refreshNotice: RefreshNotice? = null,
+    /** The question after a recorded sale, given the home's address. Empty in preview/snapshot hosts. */
+    saleQuestion: @Composable (address: String) -> Unit = {},
 ) {
     val actions =
         listOf(
@@ -564,6 +600,7 @@ private fun DashboardLayout(
                     onClick = it,
                 )
             },
+        topBarSecondaryAction = onOpenMenu?.let(::homeMenuAction),
         // The + button floats over the page, which runs to the bottom of the screen (founder request 2026-11-07, as on
         // iPhone); a band behind it took a fifth of the screen.
         cta = { if (actions.isNotEmpty()) FabCreateCTA(actions = actions, onSelect = onFabAction) },
@@ -573,6 +610,7 @@ private fun DashboardLayout(
         body = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
                 refreshNotice?.let { RefreshFailedLine(it) }
+                saleQuestion(content.address)
                 content.securityBanner?.let { banner ->
                     HomeSecurityStatusBanner(
                         content = banner,
@@ -916,7 +954,7 @@ private fun OverviewSection(
             }
         }
         if (can("maintenance.view")) IssuesRow(onClick = onOpenIssues)
-        if (can("sensitive.view")) EmergencyInfoRow(info = content.overview.emergency, onOpen = onOpenEmergency)
+        if (can("emergency.view")) EmergencyInfoRow(info = content.overview.emergency, onOpen = onOpenEmergency)
     }
 }
 
@@ -1213,8 +1251,10 @@ private fun LimitedLayout(
     onTasks: () -> Unit,
     onOwnership: () -> Unit,
     onOpenRecord: (() -> Unit)? = null,
+    onOpenMenu: (() -> Unit)? = null,
+    onResidencyStatus: (() -> Unit)? = null,
 ) {
-    ContentDetailShell(title = "Home", onBack = onBack, header = {}, body = {
+    ContentDetailShell(title = "Home", onBack = onBack, topBarAction = onOpenMenu?.let(::homeMenuAction), header = {}, body = {
         Column(
             Modifier.fillMaxWidth().padding(Spacing.s4).testTag("homeDashboard_limited"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s4),
@@ -1224,7 +1264,7 @@ private fun LimitedLayout(
                 when (state.verificationKind) {
                     "residency" -> if (state.canOpenTasks) "Your private setup" else "Your residency request"
                     "ownership" -> "Home ownership verification"
-                    else -> "Home access unavailable"
+                    else -> state.refused?.let { "${it.home?.street ?: "Your home"}: not approved" } ?: "Home access unavailable"
                 },
                 style = PantopusTextStyle.body,
                 fontWeight = FontWeight.SemiBold,
@@ -1239,7 +1279,7 @@ private fun LimitedLayout(
                         }
                     "ownership" -> "Complete your ownership verification to request access to this Home."
                     // The server answered: this account has no shared access. Say so plainly (as web Place does).
-                    else -> "You don't have access to this Home."
+                    else -> state.refused?.allWords() ?: "You don't have access to this Home."
                 },
                 style = PantopusTextStyle.small,
                 color = PantopusColors.appTextSecondary,
@@ -1254,6 +1294,18 @@ private fun LimitedLayout(
                     onClick = onTasks,
                     modifier = Modifier.testTag("homeDashboard_limitedTasks"),
                 ) { Text("Open your Tasks") }
+            }
+            if (state.verificationKind == "residency" && onResidencyStatus != null) {
+                Button(
+                    onClick = onResidencyStatus,
+                    modifier = Modifier.testTag("homeDashboard_residencyStatus"),
+                ) { Text("Residency status") }
+            }
+            if (state.verificationKind == null && state.refused != null && state.refused.waits() == null) {
+                Button(
+                    onClick = { if (state.refused.isResident) onResidencyStatus?.invoke() else onOwnership() },
+                    modifier = Modifier.testTag("homeDashboard_sendAnotherDocument"),
+                ) { Text("Send another document") }
             }
             if (state.verificationKind == "ownership") {
                 Button(

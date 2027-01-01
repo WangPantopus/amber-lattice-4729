@@ -25,6 +25,8 @@ export interface Author {
   initials: string;
   verified: boolean;
   kind: 'person' | 'business' | 'pantopus';
+  /** Public business handle (`kind === 'business'`) for `/b/:username` navigation. */
+  username?: string | null;
   /** Posted under a made-up name: `id` and `name` are the made-up name's, never the account's. */
   made_up_name?: boolean;
 }
@@ -57,6 +59,87 @@ interface Weather {
   kind: string;
   label: string;
 }
+export type BusinessMomentActionType = 'plan' | 'pay_link' | 'catalog_item' | 'booking' | 'coupon' | 'message' | 'order_item';
+export interface BusinessMomentAction {
+  type: BusinessMomentActionType;
+  id: string | null;
+  label: string;
+  cta: string;
+  status: 'active' | 'ended' | 'sold_out';
+  href: string | null;
+  /** With `order_item` (Wave D): what goes in the bag. Null once it can't be ordered. */
+  item?: {
+    id: string;
+    name: string;
+    price_cents: number | null;
+    price_text: string | null;
+    image_url: string | null;
+    has_modifiers: boolean;
+    in_stock: boolean;
+    business_id: string;
+    business_username: string;
+  } | null;
+}
+export interface BusinessMomentDailyCap {
+  used: number;
+  limit: number;
+  remaining: number;
+  resets_at: string | null;
+}
+export interface BusinessMomentLocationOption {
+  id: string;
+  label: string;
+  is_primary: boolean;
+  location_type: string;
+  address: string;
+  place_ref: string | null;
+  latitude: number;
+  longitude: number;
+  daily_cap: BusinessMomentDailyCap;
+}
+export interface BusinessMomentOption {
+  id: string;
+  name: string;
+  username: string | null;
+  avatar_url: string | null;
+  verified: boolean;
+  locations: BusinessMomentLocationOption[];
+}
+export interface BusinessMomentActionChoices {
+  plans: { id: string; label: string; event_date: string | null }[];
+  pay_links: { id: string; total_cents: number; label: string }[];
+  catalog_items: { id: string; name: string; price_cents: number | null; label: string }[];
+  bookings: { id: string; name: string; default_duration: number; label: string }[];
+  /** The business's mail coupons still running ("20% OFF · Winter tune-up"). Absent from older servers. */
+  coupons?: { id: string; label: string; ends_at: string | null }[];
+  /** Items people can order for pickup (Wave D). Absent until the business turns ordering on, and from older servers. */
+  order_items?: { id: string; name: string; price_cents: number | null; label: string; in_stock?: boolean }[];
+}
+export interface BusinessPlacePreview {
+  post_as: 'business';
+  place_label: string;
+  area_label: string;
+  at_home: false;
+  can_show_height: false;
+  adult_confirmed: boolean;
+  business: {
+    id: string;
+    name: string;
+    username: string | null;
+    location_id: string;
+    location_label: string;
+    place_ref: string | null;
+    latitude: number;
+    longitude: number;
+    within_live_radius: boolean;
+    daily_cap: BusinessMomentDailyCap;
+  };
+  allowed_hours: (6 | 24)[];
+  available_action_types: BusinessMomentActionType[];
+  action_choices: BusinessMomentActionChoices;
+  weather?: Weather | null;
+}
+
 export interface Moment extends Brief {
   author: Author;
   state: 'uploading' | 'checking' | 'held' | 'scheduled' | 'live' | 'ended';
@@ -89,6 +172,14 @@ export interface Moment extends Brief {
   my_reaction: string | null;
   viewer_count: number | null;
   reaction_counts: { emoji: string; count: number }[] | null;
+  /** Wave B2: Business Moment storefront metadata & hydrated Action Chip. */
+  business?: {
+    id: string;
+    location_id: string | null;
+    place_ref: string | null;
+    username?: string | null;
+  } | null;
+  action?: BusinessMomentAction | null;
 }
 export interface MapResult {
   rings: Ring[];
@@ -120,14 +211,20 @@ export interface Preview {
 }
 export type Location =
   | { source: 'none' }
+  /** Words only: a town from `towns`, shown as its area. */
+  | { source: 'town'; town_id: string }
   | (Point & { source: 'gps'; fix_at: string })
   | (Point & { source: 'capture'; taken_at: string });
 export interface NewMoment {
   client_request_id: string;
+  post_as?: 'personal' | 'pen_name' | 'business';
+  business_user_id?: string;
+  business_location_id?: string;
+  action?: { type: BusinessMomentActionType; id?: string | null } | null;
   kind: Kind;
   hours: Hours;
   audience: Audience;
-  location: Location;
+  location?: Location;
   text?: string;
   background?: Background;
   caption?: string;
@@ -157,7 +254,23 @@ export interface Viewer {
 export const readMap = (box: Box, signal?: AbortSignal) => get<MapResult>(root + '/map', box, { signal });
 export const unseen = (box: Box, since?: string) =>
   get<{ count: number }>(root + '/unseen', { ...box, include_unplaced: true, since });
-export const mine = () => get<{ moments: Moment[] }>(root + '/mine');
+export const mine = (businessUserId?: string) =>
+  get<{ moments: Moment[] }>(root + '/mine', businessUserId ? { business_user_id: businessUserId } : undefined);
+export const businessOptions = () =>
+  get<{ enabled: boolean; businesses: BusinessMomentOption[] }>(root + '/business-options');
+export const previewBusiness = (
+  body: {
+    post_as: 'business';
+    business_user_id: string;
+    business_location_id: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    weather?: boolean;
+  },
+  signal?: AbortSignal,
+) => post<BusinessPlacePreview>(root + '/place-preview', body, { signal });
+export const recordActionTap = (id: string) =>
+  post<{ ok: boolean; recorded: boolean }>(item(id) + '/action-tap', {});
 export const people = (ids: string[]) => get<{ rings: Ring[] }>(root + '/people', { ids: ids.join(',') });
 export const batch = (ids: string[]) => get<{ moments: Moment[] }>(root + '/batch', { ids: ids.join(',') });
 export const read = (id: string, signal?: AbortSignal) =>
@@ -174,6 +287,9 @@ export const remove = (id: string) => del(item(id));
 export const mute = (id: string) => put(root + '/authors/' + encodeURIComponent(id) + '/mute', {});
 export const unmute = (id: string) => del(root + '/authors/' + encodeURIComponent(id) + '/mute');
 export const limits = () => get<{ video: VideoLimits; daily_limit: number }>(root + '/limits');
+/** Up to 8 towns for a few letters or a ZIP code: where a Moment of words may go ({ source: 'town' }). */
+export const towns = (q: string, signal?: AbortSignal) =>
+  get<{ towns: { id: string; label: string }[] }>(root + '/towns', { q }, { signal });
 export const preview = (point: Point | null, weather = false, signal?: AbortSignal) =>
   post<Preview>(root + '/place-preview', { ...point, weather }, { signal });
 export const confirmAdult = () => post(root + '/adult-confirm', {});

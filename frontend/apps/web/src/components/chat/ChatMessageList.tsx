@@ -9,6 +9,8 @@ import { chatReplyRoomHref } from './chatOutbox';
 import ChatDateSeparator from './ChatDateSeparator';
 import ChatMessageBubble from './ChatMessageBubble';
 import type { ChatMessage, ChatReplyQuote } from './ChatMessageBubble';
+import { MediaViewerProvider } from './messages/media/MediaViewerContext';
+import { QuoteDialogsProvider } from '@/components/quotes/QuoteContext';
 
 interface ChatMessageListProps {
   currentUserId?: string | null;
@@ -28,8 +30,6 @@ interface ChatMessageListProps {
   headerContent?: React.ReactNode;
   /** Optional topic divider renderer */
   renderTopicDivider?: (msg: ChatMessage, prevMsg: ChatMessage | null) => React.ReactNode | null;
-  /** Called when an image attachment is clicked */
-  onImageClick?: (url: string, title?: string, roomId?: string, messageId?: string) => void;
   /** Called when a user reacts to a message */
   onReact?: (messageId: string, emoji: string) => void;
   /** Explicitly retry a failed send or a retained person reply after a refusal. */
@@ -40,6 +40,12 @@ interface ChatMessageListProps {
   canChangeMessage?: (message: ChatMessage) => boolean;
   onEdit?: (message: ChatMessage) => void;
   onDelete?: (message: ChatMessage) => void;
+  /** Something was sent from over the list (a quote, a final bill): read the newest messages. */
+  onRefresh?: () => void;
+  /** Opens the conversation at a message that isn't loaded here. */
+  onOpenMessage?: (messageId: string) => void;
+  /** Said in place of the empty conversation when nothing can be written here. */
+  closedText?: string;
 }
 
 /** Within this distance of the bottom, the list follows new messages. */
@@ -54,6 +60,23 @@ function replyQuote(original: ChatMessage, isMine: boolean): ChatReplyQuote {
     senderName: isMine ? 'You' : chatPersonName(original.sender) || 'Message',
     text: original.message_text || original.message || original.content || '',
   };
+}
+
+// Where the reader was in a conversation when they opened something from it (a card, a profile, a link): Back returns
+// them there, not to the newest message. Kept by the page's own entry in the browser's history, so opening the same
+// conversation anew starts at its newest message.
+type Place = { id: string; top: number };
+const leftAt = new Map<string, Place>();
+const historyEntry = (): string | null => {
+  const kept = typeof window === 'undefined' ? null : (window.history.state as { chatEntry?: unknown } | null)?.chatEntry;
+  return typeof kept === 'string' ? kept : null;
+};
+
+function placeIn(root: HTMLElement): Place | null {
+  const top = root.getBoundingClientRect().top;
+  const visible = Array.from(root.querySelectorAll<HTMLElement>('[data-chat-message-id]'))
+    .find((element) => element.getBoundingClientRect().bottom > top);
+  return visible?.dataset.chatMessageId ? { id: visible.dataset.chatMessageId, top: visible.getBoundingClientRect().top - top } : null;
 }
 
 export default function ChatMessageList({
@@ -71,7 +94,6 @@ export default function ChatMessageList({
   isOwnMessage,
   headerContent,
   renderTopicDivider,
-  onImageClick,
   onReact,
   onRetry,
   onRemovePending,
@@ -79,6 +101,9 @@ export default function ChatMessageList({
   canChangeMessage,
   onEdit,
   onDelete,
+  onRefresh,
+  onOpenMessage,
+  closedText,
 }: ChatMessageListProps) {
   const scrollRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -94,6 +119,21 @@ export default function ChatMessageList({
   const prependAnchorRef = useRef<{ id: string; top: number } | null>(null);
   const anchorFrameRef = useRef<number | null>(null);
   const focusedAnchorRef = useRef<string | null>(null);
+  const returnToRef = useRef<Place | undefined>(undefined);
+  const openedRef = useRef(false);
+  if (!openedRef.current) {
+    openedRef.current = true;
+    returnToRef.current = leftAt.get(historyEntry() ?? '');
+  }
+  useLayoutEffect(() => {
+    const root = scrollRef.current;
+    const entry = historyEntry() ?? `${Date.now()}-${Math.random()}`;
+    if (!historyEntry()) window.history.replaceState({ ...window.history.state, chatEntry: entry }, '');
+    return () => {
+      const place = root && !followingRef.current ? placeIn(root) : null;
+      if (place) leftAt.set(entry, place); else if (!returnToRef.current) leftAt.delete(entry);
+    };
+  }, []);
   // Loaded originals provide the quote; older ones retain an explicit link
   // to the existing authorized context view.
   const messagesById = useMemo(() => new Map(messages.map((m) => [String(m.id), m])), [messages]);
@@ -147,12 +187,7 @@ export default function ChatMessageList({
 
   const handleLoadOlder = useCallback(() => {
     const root = scrollRef.current;
-    if (root) {
-      const top = root.getBoundingClientRect().top;
-      const visible = Array.from(root.querySelectorAll<HTMLElement>('[data-chat-message-id]'))
-        .find((element) => element.getBoundingClientRect().bottom > top);
-      if (visible?.dataset.chatMessageId) prependAnchorRef.current = { id: visible.dataset.chatMessageId, top: visible.getBoundingClientRect().top - top };
-    }
+    if (root) prependAnchorRef.current = placeIn(root) ?? prependAnchorRef.current;
     onLoadOlder();
   }, [onLoadOlder]);
 
@@ -187,7 +222,33 @@ export default function ChatMessageList({
       }
     } else if (el && messages.length > 0) {
       const sameConversation = messages.some((m) => m.id === before.lastId || m.id === before.firstId);
-      if (!sameConversation) {
+      // Holds a message where it was on the screen, once the rows around it have their real heights.
+      const hold = (index: number, anchor: Place, held?: () => void) => {
+        if (anchorFrameRef.current !== null) cancelAnimationFrame(anchorFrameRef.current);
+        followingRef.current = false;
+        virtualizer.scrollToIndex(index, { align: 'start' });
+        // Variable-height rows settle after measurement. Restore the actual
+        // visible bubble, rather than an estimated total-height difference.
+        let attempts = 0;
+        let settled = 0;
+        const restore = () => {
+          const element = Array.from(el.querySelectorAll<HTMLElement>('[data-chat-message-id]'))
+            .find((node) => node.dataset.chatMessageId === anchor.id);
+          if (element) {
+            const difference = element.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.top;
+            if (Math.abs(difference) > 1) { el.scrollTop += difference; settled = 0; } else settled += 1;
+          } else virtualizer.scrollToIndex(index, { align: 'start' }); // Not laid out yet, on a list that just opened.
+          if (++attempts < 24 && settled < 3) anchorFrameRef.current = requestAnimationFrame(restore);
+          else { anchorFrameRef.current = null; held?.(); }
+        };
+        anchorFrameRef.current = requestAnimationFrame(restore);
+      };
+      // Back from something opened here: where the reader was, until the list holds there.
+      const place = returnToRef.current;
+      const placeIndex = place ? messages.findIndex((message) => String(message.id) === place.id) : -1;
+      if (place && placeIndex >= 0) {
+        hold(placeIndex, place, () => { returnToRef.current = undefined; });
+      } else if (!sameConversation) {
         // First page, or another conversation: open at the newest message.
         scrollToNewest();
       } else if (lastId === before.lastId && firstId !== before.firstId) {
@@ -195,25 +256,8 @@ export default function ChatMessageList({
         const anchor = prependAnchorRef.current;
         prependAnchorRef.current = null;
         const index = anchor ? messages.findIndex((message) => String(message.id) === anchor.id) : -1;
-        if (anchor && index >= 0) {
-          followingRef.current = false;
-          virtualizer.scrollToIndex(index, { align: 'start' });
-          // Variable-height rows settle after measurement. Restore the actual
-          // visible bubble, rather than an estimated total-height difference.
-          let attempts = 0;
-          let settled = 0;
-          const restore = () => {
-            const element = Array.from(el.querySelectorAll<HTMLElement>('[data-chat-message-id]'))
-              .find((node) => node.dataset.chatMessageId === anchor.id);
-            if (element) {
-              const difference = element.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.top;
-              if (Math.abs(difference) > 1) { el.scrollTop += difference; settled = 0; } else settled += 1;
-            }
-            if (++attempts < 12 && settled < 3) anchorFrameRef.current = requestAnimationFrame(restore);
-            else anchorFrameRef.current = null;
-          };
-          anchorFrameRef.current = requestAnimationFrame(restore);
-        } else el.scrollTop += el.scrollHeight - before.height;
+        if (anchor && index >= 0) hold(index, anchor);
+        else el.scrollTop += el.scrollHeight - before.height;
       } else if (lastId !== before.lastId && messages.length > before.count) {
         // A new message: follow it if the reader is at the bottom or sent it,
         // and otherwise say it's there instead of pulling them away.
@@ -228,15 +272,25 @@ export default function ChatMessageList({
     const el = scrollRef.current;
     const content = contentRef.current;
     if (!el || !content || typeof ResizeObserver === 'undefined') return;
-    // Photos and videos grow the list as they load: stay at the newest
-    // message if the reader was there.
+    // Photos and videos grow the list as they load, and its window shrinks when
+    // a phone's address bar comes back or the message box grows: stay at the
+    // newest message if the reader was there.
     const observer = new ResizeObserver(() => {
       if (followingRef.current) el.scrollTop = el.scrollHeight;
       laidOutRef.current.height = el.scrollHeight;
     });
     observer.observe(content);
+    observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  // "See the new quote": to the message if it is loaded, else the conversation opens there.
+  const showMessage = useCallback((messageId: string) => {
+    const index = messages.findIndex((message) => String(message.id) === messageId);
+    if (index < 0) { onOpenMessage?.(messageId); return; }
+    followingRef.current = index === messages.length - 1;
+    virtualizer.scrollToIndex(index, { align: 'center' });
+  }, [messages, onOpenMessage, virtualizer]);
 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
@@ -278,6 +332,8 @@ export default function ChatMessageList({
   }, [messages, onVisibleMessage, renderedIds]);
 
   return (
+    <QuoteDialogsProvider onSent={onRefresh} showMessage={showMessage}>
+    <MediaViewerProvider>
     <section
       ref={scrollRef}
       onScroll={handleScroll}
@@ -292,7 +348,7 @@ export default function ChatMessageList({
     >
       <div ref={contentRef} className="max-w-3xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4">
         {onReturnToLatest && <div className="sticky top-0 z-10 flex justify-center mb-3"><button onClick={onReturnToLatest} className="rounded-full border border-app bg-surface px-3 py-1.5 text-xs text-primary-700 shadow-sm">Back to latest messages ↓</button></div>}
-        {error && (
+        {error && !(closedText && messages.length === 0) && (
           <div className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             {error}
           </div>
@@ -302,6 +358,8 @@ export default function ChatMessageList({
           <div className="flex items-center justify-center py-20">
             <div className="text-sm text-app-muted">Loading messages…</div>
           </div>
+        ) : messages.length === 0 && closedText ? (
+          <p role="status" className="py-20 text-center text-sm text-app-text-secondary">{closedText}</p>
         ) : messages.length === 0 ? (
           <div className="flex items-center justify-center py-20">
             <div className="text-center">
@@ -347,8 +405,8 @@ export default function ChatMessageList({
                       transform: `translateY(${row.start - scrollMargin}px)` }}>
                     {startsDate && <ChatDateSeparator label={formatDateLabel(dateKey)} />}
                     {renderTopicDivider?.(msg, previous)}
-                    <ChatMessageBubble msg={msg} isMine={isMine} showSender={!isMine && (startsDate || senderId !== previousSenderId)} reply={reply}
-                      currentUserId={currentUserId} onEdit={!canChangeMessage || canChangeMessage(msg) ? onEdit : undefined} onDelete={!canChangeMessage || canChangeMessage(msg) ? onDelete : undefined} onImageClick={onImageClick} onReact={onReact} onRetry={onRetry} onRemovePending={onRemovePending}
+                    <ChatMessageBubble msg={msg} isMine={isMine} showSender={!isMine && (startsDate || senderId !== previousSenderId || (previous?.message_type || previous?.type) === 'system')} reply={reply}
+                      currentUserId={currentUserId} onEdit={!canChangeMessage || canChangeMessage(msg) ? onEdit : undefined} onDelete={!canChangeMessage || canChangeMessage(msg) ? onDelete : undefined} onReact={onReact} onRetry={onRetry} onRemovePending={onRemovePending}
                       onReply={onReply ? handleReply : undefined} />
                   </div>
                 );
@@ -369,5 +427,7 @@ export default function ChatMessageList({
         </div>
       )}
     </section>
+    </MediaViewerProvider>
+    </QuoteDialogsProvider>
   );
 }

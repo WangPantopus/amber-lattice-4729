@@ -11,6 +11,7 @@ import SwiftUI
 
 public struct ConnectionsView: View {
     @State private var viewModel: ConnectionsViewModel
+    @Environment(\.openBeside) private var openBeside
 
     public init(viewModel: ConnectionsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -18,29 +19,47 @@ public struct ConnectionsView: View {
 
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
+            // On a big screen a person's profile opens beside the list. A blocked row has none to open.
+            .opensBeside(
+                openBeside,
+                placeholder: viewModel.selectedTab == ConnectionsTab.blocked ? "" : "Pick someone to see their profile here.",
+                icon: .users
+            ) { row in
+                guard let userId = row.momentsUserId else { return [] }
+                return [HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId)]
+            }
+            .rowDialogs { row in AnyView(removalQuestion(ofRow: row.id)) }
             .accessibilityIdentifier("connections")
             .refreshesOnStoreChange(affects: { $0.names(topic: ScreenTopic.connections) }, perform: { await viewModel.load() })
-            .confirmationDialog(
-                "Remove connection?",
-                isPresented: Binding(
-                    get: { viewModel.pendingRemoval != nil },
-                    set: { presented in if !presented { viewModel.cancelRemoval() } }
-                ),
-                titleVisibility: .visible,
-                presenting: viewModel.pendingRemoval
-            ) { request in
-                Button("Remove", role: .destructive) {
-                    Task { @MainActor in await viewModel.confirmRemoval(request) }
-                }
-                .accessibilityIdentifier("connections.removeConfirm")
-                Button("Cancel", role: .cancel) { viewModel.cancelRemoval() }
-                    .accessibilityIdentifier("connections.removeCancel")
-            } message: { request in
-                Text(
-                    "\(request.displayName) will be removed from your connections. " +
-                        "You can send a new request later."
-                )
-            }
+    }
+
+    /// Asked at the connection's own row, which a swipe or a long press removes.
+    private func removalQuestion(ofRow id: String) -> some View {
+        Color.clear.confirmationDialog(
+            "Remove connection?",
+            isPresented: DialogPlace.button(id).isPresented(viewModel.pendingRemoval?.id) { viewModel.cancelRemoval() },
+            titleVisibility: .visible,
+            presenting: viewModel.pendingRemoval,
+            actions: removalAnswers,
+            message: removalMessage
+        )
+    }
+
+    @ViewBuilder
+    private func removalAnswers(_ request: ConnectionRemovalRequest) -> some View {
+        Button("Remove", role: .destructive) {
+            Task { @MainActor in await viewModel.confirmRemoval(request) }
+        }
+        .accessibilityIdentifier("connections.removeConfirm")
+        Button("Cancel", role: .cancel) { viewModel.cancelRemoval() }
+            .accessibilityIdentifier("connections.removeCancel")
+    }
+
+    private func removalMessage(_ request: ConnectionRemovalRequest) -> some View {
+        Text(
+            "\(request.displayName) will be removed from your connections. " +
+                "You can send a new request later."
+        )
     }
 }
 

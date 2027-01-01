@@ -59,6 +59,7 @@ import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.rememberAddressSuggestions
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.shared.form.FORM_COMMIT_BUTTON_TAG
 import app.pantopus.android.ui.screens.shared.form.FormFieldGroup
 import app.pantopus.android.ui.screens.shared.form.FormFieldState
@@ -88,6 +89,8 @@ fun EditProfileScreen(
     onBack: () -> Unit,
     /** "Home address": your homes live in My Homes (the address itself is never shown). */
     onOpenMyHomes: () -> Unit = {},
+    /** Opens with "Who sees your city" up (Who sees what's "Change it"), once the setting has loaded. */
+    openCity: Boolean = false,
     viewModel: EditProfileViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -122,7 +125,7 @@ fun EditProfileScreen(
     val prompts = viewModel.prompts.collectAsStateWithLifecycle().value
     val pinnedPosts = viewModel.pins.state.collectAsStateWithLifecycle().value
     val unpinning = viewModel.unpinning.collectAsStateWithLifecycle().value
-    var showCitySheet by rememberSaveable { mutableStateOf(false) }
+    var showCitySheet by rememberSaveable { mutableStateOf(openCity) }
     var showPromptPicker by rememberSaveable { mutableStateOf(false) }
     var answeringPrompt by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -225,6 +228,12 @@ fun EditProfileScreen(
                         EditorExtras(
                             preview = editPreview(fields, neighbors, avatarUrl, ownFacts, cityAudience),
                             neighborsAvailable = neighbors != null,
+                            nameHelp =
+                                neighborNameHelp(
+                                    short = neighbors?.shownToOthers,
+                                    saved = neighbors?.profile?.displayName,
+                                    typed = fields[EditProfileField.NeighborName]?.value,
+                                ),
                             neighborPhotoSlot = {
                                 neighbors?.let { view ->
                                     NeighborPhotoRow(
@@ -295,7 +304,7 @@ fun EditProfileScreen(
                 onDismiss = { answeringPrompt = null },
             )
         }
-        if (showCitySheet) {
+        if (showCitySheet && (cityAudience != null || !openCity)) {
             CityAudienceSheet(
                 selected = cityAudience ?: CityAudience.Connections,
                 onPick = { choice ->
@@ -398,6 +407,18 @@ internal fun EditProfileLoaded(
     }
 }
 
+/** Who reads the whole name, while it is the account's ([short] is what the others read); else what may stand in the field. */
+internal fun neighborNameHelp(
+    short: String? = null,
+    saved: String? = null,
+    typed: String? = null,
+): String =
+    if (short != null && (typed == null || typed.trim() == saved)) {
+        "Your connections and the people you live with see the whole name. Others see “$short”"
+    } else {
+        "A first name or nickname is fine. Your account name stays private."
+    }
+
 /**
  * What the PRF editor adds around the form (`Edit.dc.html`): the live preview, the photo neighbors see, and the rows
  * that open Home address and "Who sees your city". Defaults keep older callers (and snapshots) on the account form.
@@ -406,6 +427,8 @@ internal data class EditorExtras(
     val preview: EditPreview? = null,
     /** The server keeps Local Profiles: the name and photo neighbors see are edited here. */
     val neighborsAvailable: Boolean = false,
+    /** Under "Name others see". */
+    val nameHelp: String = neighborNameHelp(),
     val neighborPhotoSlot: @Composable () -> Unit = {},
     /** The neighbors' photo still follows the account photo, so changing that one changes theirs too. */
     val accountPhotoFollows: Boolean = false,
@@ -475,7 +498,7 @@ private fun EditProfileSections(
                 fields = fields,
                 onUpdate = onUpdate,
             )
-            FieldHelp("A first name or nickname is fine. Your account name stays private.")
+            FieldHelp(extras.nameHelp)
         } else {
             // No Local Profiles on this server: neighbors see the account photo, edited here.
             avatarSlot()
@@ -602,7 +625,7 @@ private fun EditProfileSections(
         TextRow(
             field = EditProfileField.PhoneNumber,
             label = "Phone (optional)",
-            placeholder = "+15555550123",
+            placeholder = "360 555 0123",
             keyboardType = KeyboardType.Phone,
             fields = fields,
             onUpdate = onUpdate,
@@ -722,7 +745,7 @@ private fun ContactVisibilityToggle(
         Switch(
             checked = isOn,
             onCheckedChange = { onUpdate(field, if (it) "true" else "false") },
-            modifier = Modifier.testTag("field_${field.key}"),
+            modifier = Modifier.switchName(label).testTag("field_${field.key}"),
         )
     }
 }
@@ -1080,6 +1103,11 @@ private fun ReadOnlyEmailRow(
                 )
             }
         }
+        Text(
+            text = "To change it, write to support@pantopus.com from this address.",
+            style = PantopusTextStyle.caption,
+            color = PantopusColors.appTextSecondary,
+        )
     }
 }
 

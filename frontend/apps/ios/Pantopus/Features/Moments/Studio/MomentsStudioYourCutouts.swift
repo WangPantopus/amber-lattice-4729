@@ -44,6 +44,7 @@ struct MomentsStudioYourCutouts: View {
                                 .frame(width: 56, height: 56)
                                 .background(RoundedRectangle(cornerRadius: 12).fill(Theme.Color.appSurfaceSunken))
                                 .contentShape(RoundedRectangle(cornerRadius: 12))
+                                .pointerLift(cornerRadius: 12)
                         }
                         .buttonStyle(.plain)
                         .contextMenu {

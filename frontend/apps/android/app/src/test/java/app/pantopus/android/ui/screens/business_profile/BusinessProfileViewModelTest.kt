@@ -54,6 +54,7 @@ class BusinessProfileViewModelTest {
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         every { profiles.publicProfileCopy(any()) } returns Stored()
+        coEvery { businesses.followStatus(any()) } returns null
     }
 
     @After fun tearDown() {
@@ -86,7 +87,7 @@ class BusinessProfileViewModelTest {
                     averageRating = 4.7,
                     reviewCount = 12,
                     followersCount = 240,
-                    gigsCompleted = 0,
+                    gigsCompleted = 18,
                     createdAt = "2023-04-10T00:00:00.000Z",
                 ),
             profile =
@@ -173,7 +174,7 @@ class BusinessProfileViewModelTest {
     fun load_projectsHeaderStatsCategoriesHoursServicesAndReviews() =
         runTest {
             coEvery { businesses.business("biz-1") } returns NetworkResult.Success(sampleDetail())
-            coEvery { businesses.publicBusiness("elmpark-coffee") } returns NetworkResult.Success(samplePublic())
+            coEvery { businesses.publicBusiness("elmpark-coffee", any(), any()) } returns NetworkResult.Success(samplePublic())
             coEvery { profiles.publicProfile("biz-1") } returns NetworkResult.Success(samplePublicProfile())
             coEvery { businesses.followBusiness("biz-1") } returns NetworkResult.Success(BusinessFollowResponse(following = true))
 
@@ -225,7 +226,7 @@ class BusinessProfileViewModelTest {
         runTest {
             coEvery { businesses.business("biz-1") } returns
                 NetworkResult.Success(sampleDetail().copy(access = BusinessAccessDto(hasAccess = true, isOwner = true)))
-            coEvery { businesses.publicBusiness("elmpark-coffee") } returns NetworkResult.Success(samplePublic())
+            coEvery { businesses.publicBusiness("elmpark-coffee", any(), any()) } returns NetworkResult.Success(samplePublic())
             coEvery { profiles.publicProfile("biz-1") } returns NetworkResult.Success(samplePublicProfile())
 
             val vm = makeVm()
@@ -240,7 +241,7 @@ class BusinessProfileViewModelTest {
     fun load_emptyPublicResponseLeavesServicesAndHoursEmpty() =
         runTest {
             coEvery { businesses.business("biz-1") } returns NetworkResult.Success(sampleDetail())
-            coEvery { businesses.publicBusiness("elmpark-coffee") } returns
+            coEvery { businesses.publicBusiness("elmpark-coffee", any(), any()) } returns
                 NetworkResult.Success(BusinessPublicResponse(emptyList(), emptyList()))
             coEvery { profiles.publicProfile("biz-1") } returns NetworkResult.Success(samplePublicProfile())
 
@@ -251,18 +252,6 @@ class BusinessProfileViewModelTest {
             assertTrue(c.services.isEmpty())
             assertTrue(c.hours.isEmpty())
             assertNull(c.status)
-        }
-
-    @Test
-    fun save_callsFollowEndpointAndEmitsToast() =
-        runTest {
-            coEvery { businesses.followBusiness("biz-1") } returns NetworkResult.Success(BusinessFollowResponse(following = true))
-
-            val vm = makeVm()
-            vm.save()
-
-            assertEquals(BusinessProfileSaveState.Saved, vm.saveState.value)
-            assertEquals("Saved", vm.toastMessage.value)
         }
 
     @Test
@@ -281,7 +270,7 @@ class BusinessProfileViewModelTest {
             val emptyProfile =
                 samplePublicProfile().copy(reviewCount = 0, averageRating = null, reviews = emptyList())
             coEvery { businesses.business("biz-1") } returns NetworkResult.Success(newDetail)
-            coEvery { businesses.publicBusiness("elmpark-coffee") } returns
+            coEvery { businesses.publicBusiness("elmpark-coffee", any(), any()) } returns
                 NetworkResult.Success(BusinessPublicResponse(emptyList(), emptyList()))
             coEvery { profiles.publicProfile("biz-1") } returns NetworkResult.Success(emptyProfile)
 
@@ -290,10 +279,10 @@ class BusinessProfileViewModelTest {
 
             val c = (vm.state.value as BusinessProfileUiState.Loaded).content
             assertTrue(c.isNewlyClaimed)
-            assertEquals(listOf("No reviews yet", "Jobs done", "On Pantopus"), c.stats.map { it.label })
+            assertEquals(listOf("No reviews yet", "On Pantopus"), c.stats.map { it.label })
             assertEquals("—", c.stats[0].value)
-            assertEquals("New", c.stats[2].value)
-            assertEquals(BusinessStatTint.Business, c.stats[2].tint)
+            assertEquals("New", c.stats[1].value)
+            assertEquals(BusinessStatTint.Business, c.stats[1].tint)
             assertNull(c.reviewSummary)
             assertEquals(BusinessActionDock.Secondary.Call, c.dock.secondary)
         }
@@ -303,7 +292,7 @@ class BusinessProfileViewModelTest {
         runTest {
             coEvery { businesses.business("biz-1") } returns NetworkResult.Failure(NetworkError.NotFound)
             // "biz-1" isn't a UUID, so the not-found detail read also tries it as a `/b/` username.
-            coEvery { businesses.publicBusiness("biz-1") } returns NetworkResult.Failure(NetworkError.NotFound)
+            coEvery { businesses.publicBusiness("biz-1", any(), any()) } returns NetworkResult.Failure(NetworkError.NotFound)
 
             val vm = makeVm()
             vm.load()
@@ -359,18 +348,22 @@ class BusinessProfileViewModelTest {
     }
 
     @Test
-    fun save_movesIdleToSavedAndEmitsToast() =
+    fun toggleFollow_followsThenStopsFollowing() =
         runTest {
             coEvery { businesses.business("biz-1") } returns NetworkResult.Success(sampleDetail())
-            coEvery { businesses.publicBusiness("elmpark-coffee") } returns NetworkResult.Success(samplePublic())
+            coEvery { businesses.publicBusiness("elmpark-coffee", any(), any()) } returns NetworkResult.Success(samplePublic())
             coEvery { profiles.publicProfile("biz-1") } returns NetworkResult.Success(samplePublicProfile())
+            coEvery { businesses.followStatus("biz-1") } returns BusinessFollowResponse(following = false, followerCount = 3)
             coEvery { businesses.followBusiness("biz-1") } returns NetworkResult.Success(BusinessFollowResponse(following = true))
+            coEvery { businesses.unfollowBusiness("biz-1") } returns NetworkResult.Success(BusinessFollowResponse(following = false))
 
             val vm = makeVm()
             vm.load()
-            vm.save()
+            vm.toggleFollow()
+            assertEquals(true, vm.actions.value.following)
+            assertEquals("Following Elm Park Coffee", vm.toastMessage.value)
 
-            assertEquals(BusinessProfileSaveState.Saved, vm.saveState.value)
-            assertEquals("Saved", vm.toastMessage.value)
+            vm.toggleFollow()
+            assertEquals(false, vm.actions.value.following)
         }
 }

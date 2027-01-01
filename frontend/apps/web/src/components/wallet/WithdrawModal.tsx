@@ -4,6 +4,7 @@ import { useState, useCallback, useId, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { wallet as walletApi, AUTH_SESSION_CHANGE_KEY, getApiBaseUrl, onTokenChange } from '@pantopus/api';
 import { getErrorMessage } from '@pantopus/utils';
+import { parseDollars } from '@/components/money/money';
 
 type PendingWithdrawal = {
   key: string | null;
@@ -104,7 +105,8 @@ export default function WithdrawModal({ balance, onClose, onSuccess, onUnsettled
     return () => { retired = true; unsubscribe(); window.removeEventListener('storage', changed); };
   }, [readAttempt]);
 
-  const amountCents = Math.round(parseFloat(amount || '0') * 100);
+  // Read as text into whole cents, never through a float ("1e3" and a third decimal are not amounts).
+  const amountCents = parseDollars(amount) ?? 0;
   // A retry of the withdrawal in progress may exceed the refreshed balance: its held debit is that money.
   const isValid = amountCents >= 100 && (pendingWithdrawal ? pendingWithdrawal.amountCents === amountCents : amountCents <= balance);
   const pendingNotice = pendingWithdrawal && pendingWithdrawal.amountCents !== amountCents

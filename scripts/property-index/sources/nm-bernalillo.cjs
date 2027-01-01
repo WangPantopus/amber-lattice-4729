@@ -26,6 +26,10 @@ function useOf(row, unit) {
   if (/APARTMENT/.test(commercial)) return ['building', 'apartment'];
   if (propertyClass === 'V') return ['parcel', null];
   if (propertyClass === 'R' && style) return unit ? ['unit', 'condo'] : ['property', 'house'];
+  // The use's own words name homes where the style or the class doesn't. A short-term rental is a house taxed as a business.
+  const words = String(row.LUC_MSG || '').toUpperCase();
+  if (/APARTMENTS/.test(words)) return ['building', 'apartment'];
+  if (positive(row.IMPTVALUE) && /^(SHORT TERM RENTAL|RESIDENTIAL IMPROVED|CONDOMINIUMS|TOWNHOUSE)/.test(words)) return [unit ? 'unit' : 'property', null];
   return ['other', null];
 }
 

@@ -31,7 +31,7 @@ function clip(text, max) {
 
 /**
  * After a reply on an Around you post is stored. `skipUserIds` already have a direct notice about it (the parent
- * reply's author). Returns how many people were told. Never throws: a notice is not worth failing a reply for.
+ * reply's author). `replierName` is a name, or answers one for the person who is told. Returns how many people were told. Never throws: a notice is not worth failing a reply for.
  */
 async function replyCreated({ post, reply, replierName, skipUserIds = [], now = Date.now() }) {
   try {
@@ -55,7 +55,7 @@ async function replyCreated({ post, reply, replierName, skipUserIds = [], now = 
       const notice = await notificationService.createNotification({
         userId,
         type: 'comment_replied',
-        title: `${replierName || 'Someone'} replied to a story you replied to`,
+        title: `${(typeof replierName === 'function' ? await replierName(userId) : replierName) || 'Someone'} replied to a story you replied to`,
         body: clip(reply.comment, 100),
         icon: '💬',
         link: `/posts/${post.id}`,

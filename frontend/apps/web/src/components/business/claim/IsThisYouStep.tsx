@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { Mail, Smartphone, Store } from 'lucide-react';
-import { namesReadAlike, type FindResult } from './claimApi';
+import { isFromWebsite, namesReadAlike, type FindResult } from './claimApi';
 import { Notice, PrimaryButton, SecondaryButton, SourceBadge } from './parts';
 import { placeLine } from './FindStep';
 
@@ -31,7 +31,7 @@ export default function IsThisYouStep({ result, busy, refusal, onConfirm, onNotM
   const askName = !!businessName && !mine && !claimed && !namesReadAlike(businessName, result.name);
 
   const rows: { label: string; value: ReactNode }[] = [];
-  if (result.licence) rows.push({ label: 'Licence', value: result.licence });
+  if (result.licence) rows.push({ label: 'License', value: result.licence });
   if (result.category) rows.push({ label: 'Type', value: result.category });
   if (result.status) {
     const active = /^(active|current|good|unconditional|exempt)/i.test(result.status);
@@ -143,7 +143,9 @@ function ProofHint({ result }: { result: FindResult }) {
       break;
     default:
       phone = false;
-      text = "To prove it's yours, you upload its licence or registration and a person at Pantopus checks it.";
+      text = isFromWebsite(result)
+        ? 'Next, look over the page we filled in. It gets the Verified mark later, once you upload your license or registration.'
+        : "To prove it's yours, you upload its license or registration and a person at Pantopus checks it.";
   }
   const Icon = phone ? Smartphone : Mail;
   return (

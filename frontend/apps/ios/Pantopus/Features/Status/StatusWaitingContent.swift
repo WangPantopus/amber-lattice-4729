@@ -408,7 +408,7 @@ public extension StatusWaitingContent {
     // MARK: Auth frames (password reset)
 
     /// Reset link sent — Forgot-password success state used by
-    /// `ForgotPasswordView`. Primary is "Resend"; ghost is "Back to login".
+    /// `ForgotPasswordView`. Primary is "Resend"; ghost is "Back to sign in".
     static func resetLinkSent(
         email: String,
         resendLabel: String = "Resend",
@@ -421,7 +421,7 @@ public extension StatusWaitingContent {
             subcopy: "If this email is eligible, check \(recipient) for a password reset link.",
             bodyEmphasis: email.isEmpty ? nil : email,
             primaryCta: StatusCTA(label: resendLabel, actionKey: "resend_reset", isDisabled: resendDisabled),
-            secondaryCta: StatusCTA(label: "Back to login", actionKey: "back_to_login")
+            secondaryCta: StatusCTA(label: "Back to sign in", actionKey: "back_to_login")
         )
     }
 
@@ -448,7 +448,7 @@ public extension StatusWaitingContent {
         // this is the way on once the email is confirmed there.
         let confirmed = StatusActionButton(
             id: "confirmedLogIn",
-            label: "Already confirmed? Log in",
+            label: "Already confirmed? Sign in",
             actionKey: "confirmed_log_in",
             style: .underline
         )

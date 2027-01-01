@@ -82,10 +82,12 @@ class MailboxSearchViewModel
         }
 
         fun onQueryChange(value: String) {
+            val sameWords = value.trim() == _query.value.trim()
             _query.value = value
+            // A space at the end asks nothing new.
+            if (sameWords) return
             search?.cancel()
             _error.value = null
-            _results.value = emptyList()
             _isLoadingMore.value = false
             _hasMore.value = false
             nextOffset = 0
@@ -94,6 +96,7 @@ class MailboxSearchViewModel
                 _isLoading.value = false
                 return
             }
+            // What the letters before found stays until these words are answered, so the list doesn't blink.
             _isLoading.value = true
             search =
                 viewModelScope.launch {

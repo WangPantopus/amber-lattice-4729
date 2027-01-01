@@ -12,8 +12,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
 
 /**
- * Concrete List-of-Rows screen backed by [ReceivedInvoicesViewModel]: the invoices businesses sent you, opened from
- * the Wallet's Invoices row. Wired to `GET /api/businesses/invoices/received` — `backend/routes/businesses.js:4747`.
+ * Concrete List-of-Rows screen backed by [ReceivedInvoicesViewModel]: "To pay", what businesses and people asked you
+ * to pay, opened from the side menu's "To pay" row (money loop, Dec 3) and from the Wallet's Invoices row. Wired to `GET /api/businesses/invoices/received` — `backend/routes/businesses.js:4747`.
  *
  * @param onOpenInvoice Invoked with the invoice id when a row is tapped.
  * @param onBack Back to the Wallet.
@@ -36,7 +36,7 @@ fun ReceivedInvoicesScreen(
 
     Box(modifier = Modifier.fillMaxSize().testTag("receivedInvoices")) {
         ListOfRowsScreen(
-            title = "Invoices",
+            title = "To pay",
             state = state,
             onRefresh = { viewModel.refresh() },
             onEndReached = { },

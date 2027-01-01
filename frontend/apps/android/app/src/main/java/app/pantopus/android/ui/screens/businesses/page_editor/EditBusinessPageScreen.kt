@@ -112,6 +112,8 @@ fun EditBusinessPageScreen(
     onBack: () -> Unit,
     onPreview: () -> Unit = {},
     onBusinessClosed: () -> Unit = onBack,
+    /** The business's payouts, when the catalog says a service needs them to be booked online. */
+    onOpenPayments: () -> Unit = {},
     viewModel: EditBusinessPageViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -150,7 +152,11 @@ fun EditBusinessPageScreen(
     }
     if (showsCatalog) {
         BackHandler(onBack = viewModel::closeCatalog)
-        BusinessCatalogScreen(onBack = viewModel::closeCatalog)
+        BusinessCatalogScreen(
+            onBack = viewModel::closeCatalog,
+            // Hours and the address are edited on this page, under the catalog.
+            onFixBooking = { fix -> if (fix == "payouts") onOpenPayments() else viewModel.closeCatalog() },
+        )
         return
     }
 
@@ -206,6 +212,7 @@ fun EditBusinessPageScreen(
                         } else {
                             null
                         },
+                    ownerLetter = { OwnerLetterSetting() },
                     uploadingMedia = uploadingMedia,
                     onPickMedia = pickMedia,
                     access = access,
@@ -359,6 +366,8 @@ internal fun EditBusinessPageLoadedFrame(
     onPickMedia: (EditBusinessMediaKind) -> Unit = {},
     access: EditBusinessPageAccess = EditBusinessPageAccess.Full,
     onRetryAccess: () -> Unit = {},
+    /** The owner's letter setting ([OwnerLetterSetting]); it draws nothing for anyone else. */
+    ownerLetter: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isSetup = content.mode is EditBusinessPageMode.Setup
@@ -442,6 +451,7 @@ internal fun EditBusinessPageLoadedFrame(
                         }
                     }
                 }
+                ownerLetter()
                 onCloseBusiness?.let { close ->
                     TextButton(onClick = close, modifier = Modifier.padding(horizontal = Spacing.s4)) {
                         Text("Close business", color = PantopusColors.error)

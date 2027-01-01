@@ -86,6 +86,7 @@ struct HouseholdCountyPageLink: View {
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.primary600)
                     .multilineTextAlignment(.leading)
+                    .pointerHighlight(outset: Spacing.s1)
             }
             .buttonStyle(.plain)
             .accessibilityRemoveTraits(.isButton)
@@ -267,12 +268,24 @@ struct HouseholdFactEditorSheet: View {
     /// Opened from "Is this right?" after the county's page: what's saved is checked there, the facts left as they were too.
     var checkGroup: String?
     let onSave: ([HouseholdFactChange]) async -> Bool
+    /// What the server said when it refused the save, read right after it.
+    var refusal: () -> String? = { nil }
 
     @Environment(\.dismiss) private var dismiss
+    /// The refusal's words, and the one of many boxes they are about: "Year built: Use a year between 1600 and 2100."
+    @State private var wrong: (key: String, words: String)?
     @State private var drafts: [String: String] = [:]
     @State private var typing: Set<String> = []
     @State private var saving = false
     @State private var failed = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The Duo's fold where it runs down the sheet.
+    @State private var hinge: PlaceHinge?
+
+    /// More than a few facts: the sheet is page-wide on an iPad, with the facts two across.
+    static func laysOutAcross(_ group: HouseholdGroupDTO) -> Bool {
+        group.facts.count > 3
+    }
 
     private var changes: [HouseholdFactChange] {
         group.facts.compactMap { fact in
@@ -284,24 +297,28 @@ struct HouseholdFactEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s5) {
-                    Text(group.lead ?? "Tap what's right. The county's own record stays as it is.")
-                        .pantopusTextStyle(.small)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if failed {
-                        Text("Couldn't save that. Check it and try again.")
+            ScrollViewReader { page in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.s5) {
+                        Text(group.lead ?? "Tap what's right. The county's own record stays as it is.")
                             .pantopusTextStyle(.small)
-                            .foregroundStyle(Theme.Color.error)
-                            .accessibilityIdentifier("household_editor_error")
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if failed, wrong == nil {
+                            Text("Couldn't save that. Check it and try again.")
+                                .pantopusTextStyle(.small)
+                                .foregroundStyle(Theme.Color.error)
+                                .accessibilityIdentifier("household_editor_error")
+                        }
+                        facts
                     }
-                    ForEach(group.facts) { fact in
-                        factField(fact)
-                    }
+                    .padding(Spacing.s4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(Spacing.s4)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // A form of many boxes may have the wrong one out of sight.
+                .onChange(of: wrong?.key) { _, key in
+                    if let key { withAnimation { page.scrollTo(key, anchor: .center) } }
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg.ignoresSafeArea())
@@ -310,23 +327,61 @@ struct HouseholdFactEditorSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .disabled(saving)
                         .accessibilityIdentifier("household_editor_cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { await save(checkGroup.map { changes + [.confirm(group: $0)] } ?? changes) } }
+                    Button("Save", action: saveChanges)
                         .disabled(changes.isEmpty || saving)
                         .accessibilityIdentifier("household_editor_save")
                 }
             }
         }
+        // Not over something changed; nor, on a phone too, while it is being saved: only it says when that failed.
+        .keepsTypedWords(!changes.isEmpty, isBusy: saving)
+        .closesOnEscape(enabled: changes.isEmpty && !saving) { dismiss() }
+        .sendsOnCommandReturn("Save", enabled: !changes.isEmpty, isSending: saving, perform: saveChanges)
+    }
+
+    /// One under the other on phones; two across where a big screen's sheet holds them.
+    @ViewBuilder private var facts: some View {
+        if WideLayout.mayBeBigScreen, Self.laysOutAcross(group) {
+            // Down the left and then down the right, one side of the Duo's fold each; a fact that opens to be typed in
+            // pushes only what is under it.
+            let left = (group.facts.count + 1) / 2
+            PlaceColumnsLayout(
+                splits: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize,
+                hinge: hinge,
+                minimumColumn: 288
+            ) {
+                ForEach(Array(group.facts.enumerated()), id: \.element.id) { index, fact in
+                    let gap = index == 0 ? 0 : Spacing.s5
+                    factField(fact)
+                        .padding(.top, gap)
+                        .placeColumn(index < left ? .leading : .trailing, order: index, trimsTop: gap)
+                }
+            }
+            .readsPlaceHinge($hinge)
+        } else {
+            ForEach(group.facts) { factField($0) }
+        }
+    }
+
+    private func saveChanges() {
+        Task { await save(checkGroup.map { changes + [.confirm(group: $0)] } ?? changes) }
     }
 
     private func save(_ changes: [HouseholdFactChange]) async {
         saving = true
         failed = false
+        wrong = nil
         let saved = await onSave(changes)
         saving = false
-        if saved { dismiss() } else { failed = true }
+        if saved { return dismiss() }
+        failed = true
+        guard let words = refusal(), let fact = group.facts.first(where: { words.hasPrefix("\($0.label): ") }) else { return }
+        wrong = (fact.key, words)
+        AccessibilityNotification.Announcement(words).post()
     }
 
     private func factField(_ fact: HouseholdFactDTO) -> some View {
@@ -377,12 +432,20 @@ struct HouseholdFactEditorSheet: View {
                 .accessibilityLabel(fact.label)
                 .accessibilityIdentifier("household_fact_\(fact.key)_field")
             }
+            if let wrong, wrong.key == fact.key {
+                Text(wrong.words)
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("household_fact_\(fact.key)_wrong")
+            }
             if let note = fact.note {
                 Text(note)
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextMuted)
             }
         }
+        .id(fact.key)
     }
 
     private func chipSelection(_ fact: HouseholdFactDTO, value: String, known: Bool, showsField: Bool) -> Binding<String?> {
@@ -400,86 +463,5 @@ struct HouseholdFactEditorSheet: View {
                 }
             }
         )
-    }
-}
-
-/// "Report a problem": it reaches review, and the page stays as it is.
-struct HouseholdReportSheet: View {
-    let section: PropertyRecordSection
-    let onSend: (String?, String?) async -> Bool
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var field: String?
-    @State private var note = ""
-    @State private var sending = false
-    @State private var failed = false
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    Text("We'll check it against the county's record. This page stays as it is until the county's record changes.")
-                        .pantopusTextStyle(.small)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if failed {
-                        Text("Couldn't send that. Please try again.")
-                            .pantopusTextStyle(.small)
-                            .foregroundStyle(Theme.Color.error)
-                    }
-                    Text("What looks wrong?")
-                        .pantopusTextStyle(.small)
-                        .foregroundStyle(Theme.Color.appText)
-                    ChipPicker(
-                        options: section.rows.map { ChipPicker.Option(id: $0.id, label: $0.label) },
-                        selection: $field,
-                        identifier: "household_report_field"
-                    )
-                    Text("Anything to add? (optional)")
-                        .pantopusTextStyle(.small)
-                        .foregroundStyle(Theme.Color.appText)
-                    TextField("", text: $note, axis: .vertical)
-                        .lineLimit(3...6)
-                        .font(Theme.Font.role(.small))
-                        .foregroundStyle(Theme.Color.appText)
-                        .padding(Spacing.s3)
-                        .typesInFieldOnTap()
-                        .background(Theme.Color.appSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                                .stroke(Theme.Color.appBorder, lineWidth: 1)
-                        }
-                        .accessibilityLabel("Anything to add")
-                        .accessibilityIdentifier("household_report_note")
-                }
-                .padding(Spacing.s4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.Color.appBg.ignoresSafeArea())
-            .navigationTitle("Report a problem")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .accessibilityIdentifier("household_report_cancel")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Send") { Task { await send() } }
-                        .disabled(sending)
-                        .accessibilityIdentifier("household_report_send")
-                }
-            }
-        }
-    }
-
-    private func send() async {
-        sending = true
-        failed = false
-        let text = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
-        let sent = await onSend(field, text.isEmpty ? nil : text)
-        sending = false
-        if sent { dismiss() } else { failed = true }
     }
 }

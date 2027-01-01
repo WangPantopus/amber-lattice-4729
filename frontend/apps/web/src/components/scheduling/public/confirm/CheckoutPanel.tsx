@@ -1,5 +1,4 @@
-// W6 · D2 (paid) — the checkout panel. Behind webFeatureFlags.schedulingPaid +
-// Stripe TEST mode. Reuses the read-only components/payments/StripeProvider and
+// W6 · D2 (paid) — the checkout panel. Reuses the read-only components/payments/StripeProvider and
 // the Stripe PaymentElement (the web equivalent of the native PaymentSheet — we
 // never hand-draw a card form). The booking is created first (status pending
 // payment); this panel confirms the PaymentIntent with the returned
@@ -17,12 +16,19 @@ import {
   useStripe,
 } from "@stripe/react-stripe-js";
 import StripeProvider from "@/components/payments/StripeProvider";
+import { leavingForBank } from "@/lib/guestPurchase";
 import { pillarTokens, type Pillar } from "@/components/scheduling";
 
 interface CheckoutInnerProps {
   payLabel: string;
   pillar: Pillar;
-  onPaid: () => void;
+  /** Stripe took the card: ask the server. A rejection's message is shown and Pay stays. */
+  onPaid: () => Promise<void>;
+  onPaymentStart?: () => boolean | Promise<boolean>;
+  /** Where a bank's own page returns to. */
+  returnUrl: string;
+  /** A guest's purchase (lib/guestPurchase), so a bank's page that comes back in another tab can finish it there. */
+  purchaseScope?: string;
   cardError: string | null;
   setCardError: (v: string | null) => void;
 }
@@ -31,23 +37,58 @@ function CheckoutInner({
   payLabel,
   pillar,
   onPaid,
+  onPaymentStart,
+  returnUrl,
+  purchaseScope,
   cardError,
   setCardError,
 }: CheckoutInnerProps) {
   const stripe = useStripe();
   const elements = useElements();
   const [submitting, setSubmitting] = useState(false);
+  // Once Stripe has the card, pressing again only asks the server: never a second payment.
+  const [accepted, setAccepted] = useState(false);
   const tk = pillarTokens(pillar);
 
+  const finish = async () => {
+    try {
+      await onPaid();
+    } catch (err) {
+      setCardError(
+        err instanceof Error && err.message
+          ? err.message
+          : "We couldn't check the payment. Try again in a moment.",
+      );
+      setSubmitting(false);
+    }
+  };
+
   const handlePay = async () => {
-    if (!stripe || !elements) return;
+    if (!stripe || !elements || submitting) return;
     setSubmitting(true);
     setCardError(null);
+    if (accepted) {
+      await finish();
+      return;
+    }
+    if (onPaymentStart) {
+      try {
+        if (!await onPaymentStart()) {
+          setSubmitting(false);
+          return;
+        }
+      } catch {
+        setCardError("We couldn’t check your sign-in. Try again.");
+        setSubmitting(false);
+        return;
+      }
+    }
     try {
-      const { error, paymentIntent } = await stripe.confirmPayment({
+      const { error, paymentIntent } = await leavingForBank(purchaseScope, () => stripe.confirmPayment({
         elements,
+        confirmParams: { return_url: returnUrl },
         redirect: "if_required",
-      });
+      }));
       if (error) {
         setCardError(
           error.message || "We couldn't confirm the payment. Try another card.",
@@ -61,7 +102,8 @@ function CheckoutInner({
         status === "processing" ||
         status === "requires_capture"
       ) {
-        onPaid();
+        setAccepted(true);
+        await finish();
         return;
       }
       // requires_action handled by Stripe (3DS) within confirmPayment; any
@@ -92,7 +134,7 @@ function CheckoutInner({
           />
           <div className="min-w-0">
             <p className="text-[12px] font-bold text-app-warning">
-              Your card needs another step
+              {accepted ? "Your card was accepted" : "Your card needs another step"}
             </p>
             <p className="mt-0.5 text-[11px] leading-4 text-app-warning">
               {cardError}
@@ -121,7 +163,7 @@ function CheckoutInner({
         ) : (
           <>
             <Lock className="h-4 w-4" aria-hidden />
-            {payLabel}
+            {accepted ? "Check again" : payLabel}
           </>
         )}
       </button>
@@ -141,11 +183,17 @@ export default function CheckoutPanel({
   payLabel,
   pillar,
   onPaid,
+  onPaymentStart,
+  returnUrl,
+  purchaseScope,
 }: {
   clientSecret: string;
   payLabel: string;
   pillar: Pillar;
-  onPaid: () => void;
+  onPaid: () => Promise<void>;
+  onPaymentStart?: () => boolean | Promise<boolean>;
+  returnUrl: string;
+  purchaseScope?: string;
 }) {
   const [cardError, setCardError] = useState<string | null>(null);
 
@@ -176,6 +224,9 @@ export default function CheckoutPanel({
         payLabel={payLabel}
         pillar={pillar}
         onPaid={onPaid}
+        onPaymentStart={onPaymentStart}
+        returnUrl={returnUrl}
+        purchaseScope={purchaseScope}
         cardError={cardError}
         setCardError={setCardError}
       />

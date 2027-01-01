@@ -60,7 +60,10 @@ function isPublicStorageUrl(url) {
 
 // Files kept in the same bucket that are never public: served only by the API, to the people they belong to (a chat's
 // files to its room, the assistant's photos to their owner, a card's photo or voice to the card's reader).
-const PRIVATE_KEY_PREFIXES = ['chat/', 'ai-chat/', 'holiday-card-media/'];
+const PRIVATE_KEY_PREFIXES = ['chat/', 'ai-chat/', 'holiday-card-media/', 'card-guest-photo/'];
+
+/** A key as the log may say it. The picture on a card made without an account ends in a secret of the server's: not that. */
+const keyForLog = (key) => String(key).replace(/^(card-guest-photo\/[0-9a-f-]{36})_.*$/, '$1');
 
 /**
  * The storage key of a public file from its URL, or null: a URL into this deployment's public storage whose key is
@@ -105,8 +108,8 @@ const PRIVATE_NO_STORE = 'private, no-store';
 // `privateFile`: a file meant for its owner and the few people they give it to (a voice postscript, a photo of a
 // parcel, a document), stored here by address: the viewer's own browser may keep it, shared caches and the CDN may not.
 function cacheControl(key, privateFile = false) {
-  // A card's own photo or voice is served only by the API to the card's reader (services/holidayCardMedia).
-  if (key.startsWith('ai-chat/') || key.startsWith('holiday-card-media/')) return PRIVATE_NO_STORE;
+  // A card's own photo or voice is served only by the API to the card's reader (services/holidayCardMedia, guestCardPhoto).
+  if (key.startsWith('ai-chat/') || key.startsWith('holiday-card-media/') || key.startsWith('card-guest-photo/')) return PRIVATE_NO_STORE;
   return privateFile || key.startsWith('chat/') ? PRIVATE_IMMUTABLE : PUBLIC_IMMUTABLE;
 }
 
@@ -129,7 +132,7 @@ async function uploadToS3(buffer, key, contentType, objectMetadata, { contentLen
   );
   try { await s3Client.send(cmd, { abortSignal }); }
   finally { if (typeof buffer.destroy === 'function') buffer.destroy(); }
-  logger.info('S3 upload success', { key, size: contentLength ?? buffer.length });
+  logger.info('S3 upload success', { key: keyForLog(key), size: contentLength ?? buffer.length });
   return { key, url: getPublicUrl(key) };
 }
 
@@ -434,31 +437,37 @@ async function uploadGeneral(buffer, originalFilename, userId, folder, mimeType,
 async function deleteFromS3(key, bucket = S3_BUCKET) {
   try {
     await s3Client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
-    logger.info('S3 delete success', { key });
+    logger.info('S3 delete success', { key: keyForLog(key) });
     return true;
   } catch (err) {
     // A key that is already gone is deleted: AWS answers success, Supabase Storage answers NoSuchKey. Callers retry a
     // cleanup that stopped partway, and the keys it removed before stopping must not fail the retry.
     if (err.$metadata?.httpStatusCode === 404 && err.name === 'NoSuchKey') {
-      logger.info('S3 delete: already absent', { key });
+      logger.info('S3 delete: already absent', { key: keyForLog(key) });
       return true;
     }
-    logger.error('S3 delete error', { key, error: err.message });
+    logger.error('S3 delete error', { key: keyForLog(key), error: err.message });
     return false;
   }
+}
+
+/** Every key under `prefix` last written before `before` (epoch ms), a page of up to 1000 at a time, however many there are. */
+async function* pagesOfKeysWrittenBefore(prefix, before, bucket = S3_BUCKET) {
+  let token;
+  do {
+    const page = await s3Client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
+    yield (page.Contents || []).filter((object) => object.LastModified && object.LastModified.getTime() < before).map((object) => object.Key);
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
 }
 
 /** Keys under `prefix` last written before `before` (epoch ms), at most `limit` of them. */
 async function listKeysWrittenBefore(prefix, before, limit = 1000, bucket = S3_BUCKET) {
   const keys = [];
-  let token;
-  do {
-    const page = await s3Client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
-    for (const object of page.Contents || []) {
-      if (object.LastModified && object.LastModified.getTime() < before) keys.push(object.Key);
-    }
-    token = page.IsTruncated ? page.NextContinuationToken : undefined;
-  } while (token && keys.length < limit);
+  for await (const page of pagesOfKeysWrittenBefore(prefix, before, bucket)) {
+    keys.push(...page);
+    if (keys.length >= limit) break;
+  }
   return keys.slice(0, limit);
 }
 
@@ -510,6 +519,6 @@ module.exports = {
   uploadPrivateGigCompletionFile, downloadPrivateGigCompletionFile, removePrivateGigCompletionFile,
   createPrivateGigCompletionFile, readAuthorizedGigCompletionFile,
   uploadHomeTaskMedia, uploadReviewMedia, uploadListingMedia, uploadGeneral,
-  deleteFromS3, listKeysWrittenBefore, getPresignedDownloadUrl, getObjectStream, getObjectAsString, getPresignedUploadUrl,
+  deleteFromS3, listKeysWrittenBefore, pagesOfKeysWrittenBefore, getPresignedDownloadUrl, getObjectStream, getObjectAsString, getPresignedUploadUrl,
   ALL_ALLOWED_TYPES, ALLOWED_IMAGE_TYPES, ALLOWED_VIDEO_TYPES, ALLOWED_DOC_TYPES, MAX_FILE_SIZES,
 };

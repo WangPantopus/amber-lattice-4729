@@ -49,7 +49,11 @@ class ChatSearchViewModel
 
         fun setQuery(value: String) {
             if (_query.value == value) return
-            _query.value = value.take(200)
+            val text = value.take(LONGEST_SEARCH)
+            val sameWords = _query.value.trim() == text.trim()
+            _query.value = text
+            // A space at the end asks nothing new.
+            if (sameWords) return
             generation++
             searchJob?.cancel()
             searchJob = null
@@ -59,11 +63,14 @@ class ChatSearchViewModel
             messagesRemaining = true
             nameResults.clear()
             messageResults.clear()
-            _results.value = emptyList()
             _error.value = null
             _hasMore.value = false
             _isLoading.value = _query.value.isNotBlank()
-            if (_query.value.isBlank()) return
+            if (_query.value.isBlank()) {
+                _results.value = emptyList()
+                return
+            }
+            // What the letters before found stays until these words are answered, so the list doesn't blink.
             val current = generation
             searchJob =
                 viewModelScope.launch {
@@ -204,5 +211,10 @@ class ChatSearchViewModel
             val parts = name.split(" ").take(2)
             val result = parts.mapNotNull { it.firstOrNull()?.toString() }.joinToString("").uppercase()
             return result.ifEmpty { "?" }
+        }
+
+        private companion object {
+            /** The most the inbox's own search takes; more than that is refused. */
+            const val LONGEST_SEARCH = 160
         }
     }

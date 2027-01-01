@@ -237,7 +237,7 @@ internal fun RosterContent(
             ExtrasOverline("Seated · ${data.seated.size}")
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 data.seated.forEach { person ->
-                    RosterRow(person = person, verified = true, accent = data.pillar.accent) {
+                    RosterRow(person = person, accent = data.pillar.accent) {
                         SchedulingStatusPill(status = person.status.orEmpty())
                         SeatedKebab(person = person, onRowNoShow = onRowNoShow)
                     }

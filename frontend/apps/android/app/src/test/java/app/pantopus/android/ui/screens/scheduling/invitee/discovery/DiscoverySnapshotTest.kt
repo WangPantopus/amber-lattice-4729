@@ -97,7 +97,6 @@ class DiscoverySnapshotTest {
         paparazzi.snapshot {
             Frame {
                 Column(Modifier.padding(Spacing.s3), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    OpenInAppBanner(onOpen = {})
                     SectionOverline("Book a time")
                     EventTypeRow(row = introRow, onClick = {})
                     EventTypeRow(

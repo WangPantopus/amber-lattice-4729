@@ -10,6 +10,7 @@ import { Eye, EyeOff, Lock, Mail, Sparkles, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { User } from '@pantopus/types';
 import { PantopusMark } from '@/components/brand/PantopusMark';
+import { carryAuthEmail } from '@/lib/auth-email';
 import { extractApiError, normalizeEmail, oauthRedirectParamForWeb } from '@/lib/auth-utils';
 import { OAUTH_ATTEMPT_UNAVAILABLE_ERROR, beginOAuthAttempt } from '@/lib/oauth-attempt';
 import { rememberPendingSignIn } from '@/lib/pending-sign-in';
@@ -414,7 +415,7 @@ export default function PublicInlineAuthSheet({
                   <button type="button" onClick={() => { setError(''); setMode('register'); }} className="font-semibold text-[var(--p-primary)] hover:underline">
                     Need an account? Sign up
                   </button>
-                  <Link href="/forgot-password" className="text-[var(--p-ink-muted)] hover:underline">
+                  <Link href="/forgot-password" onClick={() => carryAuthEmail(email)} className="text-[var(--p-ink-muted)] hover:underline">
                     Forgot password?
                   </Link>
                 </div>

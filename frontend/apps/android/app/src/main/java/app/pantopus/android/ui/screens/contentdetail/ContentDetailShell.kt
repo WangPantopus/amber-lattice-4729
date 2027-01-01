@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -49,9 +51,11 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -62,6 +66,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.routing.MapsPlace
+import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -82,6 +88,8 @@ fun ContentDetailShell(
     onBack: () -> Unit,
     onPrimaryAction: () -> Unit = {},
     onSecondaryAction: (() -> Unit)? = null,
+    /** The dock's text button ([ContentDetailDock.quiet]). */
+    onQuietAction: () -> Unit = {},
     onRetry: () -> Unit = {},
     onMessageCounterparty: (() -> Unit)? = null,
     /** Opens the counterparty's profile from their photo and name. */
@@ -94,6 +102,8 @@ fun ContentDetailShell(
     onGlassAction: ((PantopusIcon) -> Unit)? = null,
     /** Glass chips drawn in their "on" state (a saved bookmark). */
     activeGlassActions: Set<PantopusIcon> = emptySet(),
+    /** Something this person should know first, over the title. */
+    notice: (@Composable () -> Unit)? = null,
     scrollFooter: @Composable () -> Unit = {},
 ) {
     Box(
@@ -118,6 +128,7 @@ fun ContentDetailShell(
                     onBack = onBack,
                     onPrimaryAction = onPrimaryAction,
                     onSecondaryAction = onSecondaryAction,
+                    onQuietAction = onQuietAction,
                     onMessageCounterparty = onMessageCounterparty,
                     onOpenCounterparty = onOpenCounterparty,
                     overflowItems = overflowItems,
@@ -125,6 +136,7 @@ fun ContentDetailShell(
                     topBarAccessory = topBarAccessory,
                     onGlassAction = onGlassAction,
                     activeGlassActions = activeGlassActions,
+                    notice = notice,
                     scrollFooter = scrollFooter,
                 )
         }
@@ -212,6 +224,7 @@ private fun LoadedFrame(
     onBack: () -> Unit,
     onPrimaryAction: () -> Unit,
     onSecondaryAction: (() -> Unit)?,
+    onQuietAction: () -> Unit,
     onMessageCounterparty: (() -> Unit)?,
     onOpenCounterparty: ((String) -> Unit)?,
     overflowItems: List<ContentDetailOverflowItem>,
@@ -219,6 +232,7 @@ private fun LoadedFrame(
     topBarAccessory: (@Composable () -> Unit)?,
     onGlassAction: ((PantopusIcon) -> Unit)?,
     activeGlassActions: Set<PantopusIcon>,
+    notice: (@Composable () -> Unit)?,
     scrollFooter: @Composable () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -237,6 +251,7 @@ private fun LoadedFrame(
                     accessory = topBarAccessory,
                 )
             }
+            notice?.invoke()
             HeroBlock(content = content)
             if (content.statStrip.isNotEmpty()) {
                 StatStrip(content.statStrip)
@@ -261,7 +276,7 @@ private fun LoadedFrame(
             }
             content.modules.forEach { module ->
                 Spacer(modifier = Modifier.height(22.dp))
-                ModuleView(module = module, renderLocationMaps = renderLocationMaps)
+                ModuleView(module = module, renderLocationMaps = renderLocationMaps, onOpenProfile = onOpenCounterparty)
             }
             if (content.trustCapsules.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(Spacing.s5))
@@ -285,6 +300,7 @@ private fun LoadedFrame(
             dock = content.dock,
             onPrimary = onPrimaryAction,
             onSecondary = onSecondaryAction,
+            onQuiet = onQuietAction,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
@@ -672,8 +688,13 @@ private fun PriceBlock(
             kind == ContentDetailKind.Listing -> PantopusColors.primary600
             else -> PantopusColors.appText
         }
+    val spoken = hero.priceSpoken?.let { words -> modifier.clearAndSetSemantics { contentDescription = words } } ?: modifier
+    hero.priceBeside?.let {
+        PriceAndBeside(hero.priceLine.orEmpty(), it, priceColor, spoken)
+        return
+    }
     Row(
-        modifier = modifier,
+        modifier = spoken,
         verticalAlignment = if (hero.priceCheckDisc) Alignment.CenterVertically else Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
@@ -704,6 +725,27 @@ private fun PriceBlock(
             Spacer(modifier = Modifier.weight(1f))
             Text(text = it, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appTextSecondary)
         }
+    }
+}
+
+/** At the largest text the second goes under the first. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PriceAndBeside(
+    price: String,
+    beside: String,
+    priceColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    FlowRow(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        Text(text = price, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, color = priceColor)
+        Text(
+            text = beside,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appTextSecondary,
+            modifier = Modifier.align(Alignment.Bottom).padding(bottom = 5.dp),
+        )
     }
 }
 
@@ -907,6 +949,7 @@ private fun IdentityChip(kind: String) {
 private fun ModuleView(
     module: ContentDetailModule,
     renderLocationMaps: Boolean = true,
+    onOpenProfile: ((String) -> Unit)? = null,
 ) {
     when (module) {
         is ContentDetailModule.Description ->
@@ -928,16 +971,23 @@ private fun ModuleView(
                             .clip(RoundedCornerShape(10.dp))
                             .background(PantopusColors.appSurfaceSunken)
                             .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(10.dp))
+                            .opensMaps(module.mapsAddress)
                             .padding(horizontal = Spacing.s3, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
                 ) {
                     PantopusIconImage(icon = module.rowIcon, contentDescription = null, size = 14.dp, tint = PantopusColors.primary600)
-                    Text(text = module.label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = module.label,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PantopusColors.appText,
+                        modifier = Modifier.weight(1f),
+                    )
                     module.trailing?.let {
                         Text(text = it, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appTextSecondary)
                     }
+                    if (module.mapsAddress != null) OpenInMapsLabel()
                 }
             }
         is ContentDetailModule.CaptionedText ->
@@ -963,6 +1013,10 @@ private fun ModuleView(
             ) {
                 module.capsules.forEach { PillView(it) }
             }
+        is ContentDetailModule.Included ->
+            SectionCard(title = module.title, icon = module.icon) { IncludedRows(module.rows) }
+        is ContentDetailModule.Facts ->
+            SectionCard(title = module.title, icon = null) { TaskFacts(module) }
         is ContentDetailModule.DetailsGrid ->
             SectionCard(title = module.title, icon = module.icon) {
                 DetailsGrid(module.rows)
@@ -1055,7 +1109,7 @@ private fun ModuleView(
                             .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg)),
                 ) {
                     module.bids.forEachIndexed { index, bid ->
-                        BidRow(bid)
+                        BidRow(bid, onOpenProfile)
                         if (index < module.bids.size - 1) {
                             Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder.copy(alpha = 0.5f)))
                         }
@@ -1311,6 +1365,30 @@ private fun SummaryCard(
 
 // MARK: - Two-stop / details grid / callout / bid row
 
+/** Shows the way to an address in the person's map app, or in the browser on a phone without one. */
+@Composable
+private fun Modifier.opensMaps(address: String?): Modifier {
+    if (address.isNullOrBlank()) return this
+    val context = LocalContext.current
+    return heightIn(min = 48.dp)
+        .clickable(onClickLabel = "Open in Maps", role = Role.Button) {
+            // A phone with neither a maps app nor a browser: the address is on the page.
+            context.openInMapsApp(MapsPlace.words(address))
+        }.testTag("contentDetailOpenInMaps")
+}
+
+/** Seen beside an address; a screen reader hears it as what a double tap does. */
+@Composable
+private fun OpenInMapsLabel() {
+    Text(
+        text = "Open in Maps",
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = PantopusColors.primary600,
+        modifier = Modifier.clearAndSetSemantics {},
+    )
+}
+
 @Composable
 private fun TwoStopCard(stops: List<ContentDetailModule.TwoStop.Stop>) {
     Column(
@@ -1325,7 +1403,7 @@ private fun TwoStopCard(stops: List<ContentDetailModule.TwoStop.Stop>) {
     ) {
         stops.forEachIndexed { index, stop ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().opensMaps(stop.address),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
             ) {
@@ -1356,11 +1434,17 @@ private fun TwoStopCard(stops: List<ContentDetailModule.TwoStop.Stop>) {
                         color = letterColor,
                     )
                 }
-                Text(text = stop.address, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = stop.address,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appText,
+                    modifier = Modifier.weight(1f),
+                )
                 stop.distance?.let {
                     Text(text = it, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appTextSecondary)
                 }
+                OpenInMapsLabel()
             }
             if (index < stops.size - 1) {
                 Box(modifier = Modifier.padding(start = 6.dp).width(1.dp).height(10.dp).background(PantopusColors.appBorder))
@@ -1572,7 +1656,11 @@ private fun CalloutIconDisc(
 }
 
 @Composable
-private fun BidRow(bid: ContentDetailBidRow) {
+private fun BidRow(
+    bid: ContentDetailBidRow,
+    onOpenProfile: ((String) -> Unit)?,
+) {
+    val openProfile = bid.userId?.let { userId -> onOpenProfile?.let { open -> { open(userId) } } }
     val amountColor =
         when {
             bid.won -> PantopusColors.success
@@ -1584,7 +1672,13 @@ private fun BidRow(bid: ContentDetailBidRow) {
             Modifier
                 .fillMaxWidth()
                 .background(if (bid.won) PantopusColors.successBg else Color.Transparent)
-                .alpha(if (bid.dimmed) 0.55f else 1f)
+                .then(
+                    openProfile?.let {
+                        Modifier
+                            .clickable(onClickLabel = "Open profile", role = Role.Button, onClick = it)
+                            .testTag("contentDetailBidProfile")
+                    } ?: Modifier,
+                ).alpha(if (bid.dimmed) 0.55f else 1f)
                 .padding(horizontal = Spacing.s3, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1618,7 +1712,7 @@ private fun BidRow(bid: ContentDetailBidRow) {
 @Composable
 private fun BidRowTag(bid: ContentDetailBidRow) {
     if (bid.won) {
-        BidTagPill("Winner", PantopusColors.success, PantopusColors.successBg)
+        BidTagPill("Picked", PantopusColors.success, PantopusColors.successBg)
     } else {
         bid.tag?.let { BidTagPill(it, PantopusColors.primary700, PantopusColors.primary50) }
     }
@@ -1662,18 +1756,21 @@ private fun StickyDock(
     dock: ContentDetailDock,
     onPrimary: () -> Unit,
     onSecondary: (() -> Unit)?,
+    onQuiet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(PantopusColors.appSurface.copy(alpha = 0.97f))
+                // With words of its own in it, what lies behind doesn't show through.
+                .background(PantopusColors.appSurface.copy(alpha = if (dock.note == null && dock.quiet == null) 0.97f else 1f))
                 .testTag("contentDetailDock"),
     ) {
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
+        val bottom = if (dock.quiet == null) Spacing.s6 else 0.dp
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3, bottom = Spacing.s6),
+            modifier = Modifier.fillMaxWidth().padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3, bottom = bottom),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1704,26 +1801,34 @@ private fun StickyDock(
                 }
             }
             val primaryEnabled = dock.primary.enabled
-            val primaryFg = if (primaryEnabled) PantopusColors.appTextInverse else PantopusColors.appTextSecondary
+            val primaryFilled = primaryEnabled && !dock.primary.outlined
+            val primaryFg =
+                when {
+                    primaryFilled -> PantopusColors.appTextInverse
+                    primaryEnabled -> PantopusColors.appText
+                    else -> PantopusColors.appTextSecondary
+                }
             Row(
                 modifier =
                     Modifier
                         .weight(1f)
+                        // The shadow goes under the button: drawn after its color, it darkened the button's own edges.
+                        .then(if (primaryFilled) Modifier.shadow(8.dp, RoundedCornerShape(Radii.lg)) else Modifier)
                         .clip(RoundedCornerShape(Radii.lg))
                         .then(
-                            if (primaryEnabled) {
-                                Modifier
-                                    .background(PantopusColors.primary600)
-                                    .shadow(elevation = 8.dp, shape = RoundedCornerShape(Radii.lg))
+                            if (primaryFilled) {
+                                Modifier.background(PantopusColors.primary600)
                             } else {
                                 Modifier
-                                    .background(PantopusColors.appSurfaceSunken)
+                                    .background(if (primaryEnabled) PantopusColors.appSurface else PantopusColors.appSurfaceSunken)
                                     .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
                             },
                         )
                         .heightIn(min = 48.dp)
                         .testTag("contentDetailDockPrimary")
-                        .clickable(enabled = primaryEnabled, role = Role.Button, onClick = onPrimary),
+                        .clickable(enabled = primaryEnabled, role = Role.Button, onClick = onPrimary)
+                        // At the largest text its words take two lines: in the middle, and off the edge.
+                        .padding(horizontal = Spacing.s2, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
@@ -1737,9 +1842,46 @@ private fun StickyDock(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
-                Text(text = dock.primary.label, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = primaryFg)
+                Text(
+                    text = dock.primary.label,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = primaryFg,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
             }
         }
+        dock.quiet?.let { quiet -> QuietDockButton(quiet, onQuiet) }
+        dock.note?.let {
+            Text(
+                text = it,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = PantopusColors.appTextSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(start = Spacing.s5, end = Spacing.s5, bottom = Spacing.s3),
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuietDockButton(
+    button: ContentDetailDockButton,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(enabled = button.enabled, role = Role.Button, onClick = onClick)
+                .heightIn(min = 48.dp)
+                .padding(bottom = Spacing.s2)
+                .testTag("contentDetailDockQuiet"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = button.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary600)
     }
 }
 

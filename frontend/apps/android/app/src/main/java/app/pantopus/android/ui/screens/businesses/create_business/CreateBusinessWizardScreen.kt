@@ -107,6 +107,7 @@ fun CreateBusinessWizardScreen(
                     callbacks =
                         ProfileStepCallbacks(
                             onAddressChange = viewModel::setAddress,
+                            onSuiteChange = viewModel::setSuite,
                             onCityChange = viewModel::setCity,
                             onStateChange = viewModel::setState,
                             onZipChange = viewModel::setZip,

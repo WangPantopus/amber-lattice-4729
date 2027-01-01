@@ -1,5 +1,7 @@
 'use client';
 
+import { InfoCard } from '@/components/deals/parts';
+import { useDealPrivate } from '@/lib/takenCareOf';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
@@ -8,9 +10,11 @@ import type { ListingStatus } from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import ErrorState from '@/components/ui/ErrorState';
+import { changeListingStatus } from '@/lib/listingStatus';
 import { Tag } from 'lucide-react';
 import type { Listing } from '@pantopus/types';
 import { ListArchetype } from '@/components/archetypes';
+import { listingDollars } from '@/lib/listingPrice';
 
 // ── Status config ─────────────────────────────────────────────
 type FilterStatus = 'all' | 'active' | 'pending_pickup' | 'sold' | 'archived' | 'draft';
@@ -44,6 +48,7 @@ function formatDate(d: string) {
 }
 
 export default function MyListingsPage() {
+  const sellingOn = useDealPrivate().on;
   const router = useRouter();
   // The full set, fetched once; the tabs bucket it client-side so every
   // tab's count stays honest (as the iOS and Android My listings do).
@@ -83,10 +88,12 @@ export default function MyListingsPage() {
 
   const handleQuickStatus = async (listingId: string, status: string) => {
     try {
-      await api.listings.updateListingStatus(listingId, status as ListingStatus);
+      if (!(await changeListingStatus(listingId, status as ListingStatus))) return;
       loadListings();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to update status');
+      // Refused: the listing stands differently now, such as sold while its buyer's card payment goes through.
+      if ((err as { statusCode?: number } | null)?.statusCode === 409) loadListings();
     }
   };
 
@@ -103,6 +110,8 @@ export default function MyListingsPage() {
   return (
     <div className="min-h-[calc(100vh-64px)]">
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {/* Private matches and every offer beside them (docs/product/deal-agent/08-private-matches-contract.md, section 5). */}
+        {sellingOn ? <div className="mb-4"><InfoCard title="Everything you sell, in one place" line="Public listings and private matches, with every offer." href="/app/marketplace/selling" testId="myListings.selling" /></div> : null}
         <ListArchetype<Listing>
           title="My listings"
           subtitle={loadError ? undefined : `${allListings.length} total · ${counts.active} active`}
@@ -110,6 +119,7 @@ export default function MyListingsPage() {
             label: 'New listing',
             onClick: () => router.push('/app/marketplace?create=true'),
           }}
+          secondaryActions={allListings.length ? [{ label: 'Insights', onClick: () => router.push('/app/insights/listings') }] : undefined}
           tabs={STATUS_TABS.map((t) => ({
             key: t.key,
             label: t.label,
@@ -211,7 +221,7 @@ function ListingRow({
               {/* Price + condition */}
               <div className="flex items-center gap-2 text-sm mb-1">
                 <span className={`font-semibold ${item.is_free ? 'text-green-600' : 'text-app-text'}`}>
-                  {item.is_free ? 'FREE' : item.price != null ? `$${Number(item.price).toFixed(0)}` : '—'}
+                  {item.is_wanted ? (Number(item.budget_max) > 0 ? `Budget: ${listingDollars(item.budget_max!)}` : 'WANTED') : item.is_free ? 'FREE' : Number(item.price) > 0 ? listingDollars(item.price!) : 'No price set'}
                 </span>
                 {item.condition && (
                   <>
@@ -232,10 +242,6 @@ function ListingRow({
                 <span title="Saves">
                   <svg className="w-3.5 h-3.5 inline mr-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" /></svg>
                   {item.save_count || 0}
-                </span>
-                <span title="Messages">
-                  <svg className="w-3.5 h-3.5 inline mr-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
-                  {item.message_count || 0}
                 </span>
               </div>
             </div>

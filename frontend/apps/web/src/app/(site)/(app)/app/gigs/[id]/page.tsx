@@ -1,10 +1,12 @@
 // @ts-nocheck
 'use client';
 
+import InsightsLink from '@/components/insights/InsightsLink';
+import { useGigListSession } from '@/hooks/useGigListSession';
 import { useBusinessGigAccess } from '@/hooks/useBusinessGigAccess';
 import { usePaymentRedirectCleanup } from '@/hooks/usePaymentRedirectCleanup';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 // The mini map below renders react-leaflet directly, so it brings Leaflet's stylesheet itself.
@@ -21,22 +23,40 @@ import PaymentStatusBadge from '@/components/payments/PaymentStatusBadge';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import GigTimeline from '@/components/gig-detail/GigTimeline';
+import { gigChatHref } from '@/components/gig-detail/gigChatHref';
 import MediaLightbox from '@/components/gig-detail/MediaLightbox';
 import DetailRow from '@/components/gig-detail/DetailRow';
+import TaskInquiry from '@/components/gig-detail/TaskInquiry';
 import QASection from '@/components/gig-detail/QASection';
 import ChangeOrdersSection from '@/components/gig-detail/ChangeOrdersSection';
 import BidPanel from '@/components/gig-detail/BidPanel';
 import InstantAcceptButton from '@/components/gig-detail-v2/InstantAcceptButton';
 import OffersPanel from '@/components/gig-detail/OffersPanel';
+import SetPriceOffer from '@/components/gigs/SetPriceOffer';
+import OfferPicks from '@/components/gigs/OfferPicks';
+import NewPrice from '@/components/gigs/NewPrice';
 import CompletionFlow, { type CompletionFlowHandle } from '@/components/gig-detail/CompletionFlow';
 import GigStopRecoveryEntry from '@/components/gig-detail/GigStopRecoveryEntry';
 import GigHeader from '@/components/gig-detail/GigHeader';
+import { useGigScope } from '@/lib/takenCareOf';
+import JobRows from '@/components/deals/JobRows';
+import PosterCard from '@/components/deals/PosterCard';
+import ScopedBid from '@/components/deals/ScopedBid';
+import ToYourBid from '@/components/deals/ToYourBid';
+import { whenText } from '@/components/deals/times';
+import { bidGigOf } from '@/components/deals/bid';
+import { bidsPath } from '@/components/deals/paths';
 import PaymentSection from '@/components/gig-detail/PaymentSection';
+import TaskAnswers from '@/components/gig-detail/TaskAnswers';
 import { launchFeatures } from '@/lib/featureFlags';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
 import type { GigWithDetails, UserProfile } from '@pantopus/types';
 import { chosenUsername } from '@pantopus/utils';
 import { fetchMe } from '@/lib/me';
+import ShareButton from '@/components/chat/send/ShareButton';
+import NewTime from '@/components/gig-detail/NewTime';
+import PayoutSetupCard from '@/components/payments/PayoutSetupCard';
+import { buildGigShareUrl } from '@pantopus/utils';
 
 // ─── Lazy Leaflet mini map (SSR-disabled) ───────────────────────────
 // Same pattern as gigs-v2/[id]/page.tsx — dynamically imports react-leaflet only on the client.
@@ -117,6 +137,7 @@ interface GigActorSummary {
  * Extends GigWithDetails with additional optional fields the backend may return.
  */
 interface GigFullRecord extends GigWithDetails {
+  scope_version?: number;
   [key: string]: unknown;
   user_id?: string;
   poster_user_id?: string;
@@ -150,17 +171,24 @@ interface GigMediaItem {
 
 export default function GigDetailsPage() {
   usePaymentRedirectCleanup();
-  const router = useRouter();
-  const params = useParams();
-  const searchParams = useSearchParams();
-  const gigId = params.id as string;
-  const { socket, connected: socketConnected } = useBadges();
+  const { id } = useParams<{ id: string }>();
+  return <GigDetails key={id} gigId={id} />;
+}
 
-  const [gig, setGig] = useState<GigFullRecord | null>(null);
+function GigDetails({ gigId }: { gigId: string }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { socket, connected: socketConnected } = useBadges();
+  const { isCurrent, active: sessionActive, retired } = useGigListSession();
+  const detailRead = useRef(0);
+
+  // Undefined until the latest initial read settles. Null is an authoritative absence or error.
+  const [gig, setGig] = useState<GigFullRecord | null>();
+  const [refundReturned, setRefundReturned] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   // A load that failed for any reason but "not found": the page can't say the task is gone.
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [detailFailed, setDetailFailed] = useState(false);
 
   // Media gallery state
   const [gigMedia, setGigMedia] = useState<GigMediaItem[]>([]);
@@ -174,9 +202,9 @@ export default function GigDetailsPage() {
 
   // ---------- Loaders ----------
   useEffect(() => {
-    void init();
+    if (!retired) void init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gigId]);
+  }, [gigId, isCurrent, retired]);
 
   const init = async () => {
     const token = getAuthToken();
@@ -184,49 +212,57 @@ export default function GigDetailsPage() {
       router.push('/login');
       return;
     }
+    if (!isCurrent()) return;
     setLoading(true);
-    setLoadError(null);
+    setGig(undefined);
+    // A socket refresh can supersede this read before the viewer and media arrive.
+    void loadGigDetails();
     try {
-      await Promise.all([loadCurrentUser(), loadGigDetails(), loadGigMedia()]);
+      await Promise.all([loadCurrentUser(), loadGigMedia()]);
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 
   const loadCurrentUser = async () => {
     try {
       const userData = await fetchMe();
-      setUser(userData as UserProfile);
+      if (isCurrent()) setUser(userData as UserProfile);
     } catch (err) {
+      if (!isCurrent()) return;
       console.error('Failed to load user:', err);
       setUser(null);
-      // Without the viewer the page can't tell a poster from a bidder (it would offer the poster a bid form).
-      setLoadError("Couldn't load this task. Check your connection and try again.");
     }
   };
 
-  const loadGigDetails = async () => {
+  const loadGigDetails = useCallback(async () => {
+    if (!isCurrent()) return;
+    const read = ++detailRead.current;
+    const current = () => isCurrent() && read === detailRead.current;
     try {
       const gigData = await api.gigs.getGigById(gigId);
+      if (!current()) return;
+      if (gigData?.id !== gigId) throw new Error('Unexpected task response');
+      // Replace the whole task: a release or reassignment can remove the previous worker's update.
       setGig(gigData as GigFullRecord);
+      setDetailFailed(false);
     } catch (err) {
+      if (!current()) return;
       console.error('Failed to load gig:', err);
       setGig(null);
-      if ((err as { statusCode?: number })?.statusCode !== 404) {
-        setLoadError("Couldn't load this task. Check your connection and try again.");
-      }
+      setDetailFailed((err as { statusCode?: number })?.statusCode !== 404);
     }
-  };
+  }, [gigId, isCurrent]);
 
   const loadGigMedia = async () => {
     setMediaLoading(true);
     try {
       const result = await api.upload.getGigMedia(gigId);
-      setGigMedia(result.media ?? []);
+      if (isCurrent()) setGigMedia(result.media ?? []);
     } catch {
-      setGigMedia([]);
+      if (isCurrent()) setGigMedia([]);
     } finally {
-      setMediaLoading(false);
+      if (isCurrent()) setMediaLoading(false);
     }
   };
 
@@ -261,6 +297,11 @@ export default function GigDetailsPage() {
   const isMyGig = isPoster || asBusiness;
 
   const budget = gig?.price || gig?.budget_min || 0;
+  const setPrice = gig?.price_style === 'set_price';
+  const newPriceHere = setPrice || gig?.price_style === 'need_now';
+  // What the job includes, a bid's answers and Compare bids (`gig_scope`). A task from before has no list and works as it did.
+  const scope = useGigScope().on;
+  const scoped = scope && Array.isArray(gig?.requirements) && gig?.price_style !== 'need_now';
   const budgetMax = gig?.budget_max;
   const paymentStatusFromGig = String(gig?.payment_status || 'none');
 
@@ -309,17 +350,36 @@ export default function GigDetailsPage() {
 
   // Real-time updates via Socket.IO (replaces 12s polling)
   useEffect(() => {
-    if (!gigId || !socket) return;
+    if (!gigId || !socket || !sessionActive) return;
+    // A reconnect creates a new room membership. Reread changes missed
+    // between the initial request and joining, or during a disconnect.
+    const join = () => {
+      if (!isCurrent()) return;
+      socket.emit('gig:join', { gigId });
+      void loadGigDetails();
+    };
+    socket.on('connect', join);
+    if (socket.connected) join();
+    return () => {
+      socket.off('connect', join);
+      if (socket.connected) socket.emit('gig:leave', { gigId });
+    };
+  }, [gigId, socket, sessionActive, isCurrent, loadGigDetails]);
 
-    socket.emit('gig:join', { gigId });
+  useEffect(() => {
+    if (!gigId || !socket || !sessionActive) return;
 
-    const onStatusChange = () => void loadGigDetails();
+    const onStatusChange = () => { void loadGigDetails(); setOffersRefreshKey((k) => k + 1); };
     const onBidUpdate = () => { void loadGigDetails(); setOffersRefreshKey((k) => k + 1); };
     const onBidAccepted = () => { void loadGigDetails(); setOffersRefreshKey((k) => k + 1); };
     const onPaymentUpdate = () => void loadGigDetails();
     const onCompletionUpdate = () => void loadGigDetails();
     const onQaUpdate = () => void loadGigDetails();
 
+    const onWorkerAck = (event: { gigId?: string }) => {
+      if (event?.gigId === gigId) void loadGigDetails();
+    };
+    socket.on('gig:worker-ack', onWorkerAck);
     socket.on('gig:status-change', onStatusChange);
     socket.on('gig:bid-update', onBidUpdate);
     socket.on('gig:bid-accepted', onBidAccepted);
@@ -328,7 +388,7 @@ export default function GigDetailsPage() {
     socket.on('gig:qa-update', onQaUpdate);
 
     return () => {
-      socket.emit('gig:leave', { gigId });
+      socket.off('gig:worker-ack', onWorkerAck);
       socket.off('gig:status-change', onStatusChange);
       socket.off('gig:bid-update', onBidUpdate);
       socket.off('gig:bid-accepted', onBidAccepted);
@@ -336,19 +396,17 @@ export default function GigDetailsPage() {
       socket.off('gig:completion-update', onCompletionUpdate);
       socket.off('gig:qa-update', onQaUpdate);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gigId, socket]);
+  }, [gigId, socket, sessionActive, loadGigDetails]);
 
   // Fallback: poll every 60s when socket is disconnected
   useEffect(() => {
-    if (!gigId || !currentUserId || socketConnected) return;
+    if (!gigId || !currentUserId || socketConnected || !sessionActive) return;
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       void loadGigDetails();
     }, 60000);
     return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gigId, currentUserId, socketConnected]);
+  }, [gigId, currentUserId, socketConnected, sessionActive, loadGigDetails]);
 
   // After the owner confirms, read whether the viewer already reviewed this task so the
   // timeline's Reviewed step completes instead of asking again. A failed read keeps the ask;
@@ -387,16 +445,13 @@ export default function GigDetailsPage() {
 
   const handleOpenGigChat = async () => {
     try {
-      const resp = await api.gigs.getGigChatRoom(gigId);
-      const roomId = resp?.roomId;
-      if (!roomId) {
+      const href = gigChatHref(await api.gigs.getGigChatRoom(gigId));
+      if (!href) {
         const { toast } = await import('@/components/ui/toast-store');
-        toast.info('Chat thread not available yet for this gig.');
+        toast.info('There’s no chat for this task yet.');
         return;
       }
-      // A business's owner and staff answer its task's room as the business.
-      const asBusiness = resp.asBusinessUserId ? `?asBusinessUserId=${encodeURIComponent(resp.asBusinessUserId)}` : '';
-      router.push(`/app/chat/${roomId}${asBusiness}`);
+      router.push(href);
     } catch (err: unknown) {
       console.error('Open gig chat failed:', err);
       const { toast } = await import('@/components/ui/toast-store');
@@ -446,21 +501,23 @@ export default function GigDetailsPage() {
   const documentMedia = allMediaUrls.filter((m) => m.type === 'document');
 
   // ---------- Render ----------
-  if (loading) {
+  if (retired) return <ErrorState message="Your session changed. Reopen this task to continue." onRetry={() => window.location.reload()} />;
+  if (loading || !sessionActive || gig === undefined) {
     return (
       <div className="flex items-center justify-center py-20">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600 mx-auto" />
-          <p className="mt-4 text-app-text-secondary">Loading gig details...</p>
+          <p className="mt-4 text-app-text-secondary">Loading the task…</p>
         </div>
       </div>
     );
   }
 
-  if (loadError) {
+  // Without the viewer the page could offer a poster their own bid form.
+  if (detailFailed || !user) {
     return (
       <>
-        <ErrorState message={loadError} onRetry={() => void init()} />
+        <ErrorState message="Couldn't load this task. Check your connection and try again." onRetry={() => void init()} />
         <GigStopRecoveryEntry key={gigId} gigId={gigId} />
       </>
     );
@@ -470,8 +527,8 @@ export default function GigDetailsPage() {
     return (
       <div className="flex items-center justify-center py-20">
         <div className="text-center">
-          <h2 className="text-2xl font-bold text-app-text mb-2">Gig not found</h2>
-          <p className="text-app-text-secondary mb-4">This gig may have been removed or doesn&apos;t exist.</p>
+          <h2 className="text-2xl font-bold text-app-text mb-2">Task not found</h2>
+          <p className="text-app-text-secondary mb-4">It may have been taken down.</p>
           <GigStopRecoveryEntry key={gigId} gigId={gigId} />
           <button onClick={() => router.push('/app')} className="bg-primary-600 text-white px-6 py-2 rounded-lg hover:bg-primary-700">
             Back to Home
@@ -503,6 +560,7 @@ export default function GigDetailsPage() {
                     case 'confirm_complete': completionRef.current?.confirmCompletion(); break;
                     case 'cancel': completionRef.current?.openCancelModal(); break;
                     case 'message': handleOpenGigChat(); break;
+                    case 'compare_bids': if (scope) router.push(bidsPath(gigId)); break;
                     case 'leave_review': router.push(`/app/gigs/${gigId}/review`); break;
                   }
                 }}
@@ -510,8 +568,9 @@ export default function GigDetailsPage() {
             </ErrorBoundary>
 
             <div>
-              <div className="flex items-start justify-between gap-4">
-                <h1 className="text-3xl font-bold text-app-text mb-2">{gig.title}</h1>
+              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 sm:flex-nowrap">
+                <h1 className="w-full text-3xl font-bold text-app-text mb-2 sm:w-auto">{gig.title}</h1>
+                <ShareButton kind="task" id={String(gig.id)} title={gig.title} url={buildGigShareUrl(String(gig.id))} className="mb-2" />
                 <GigHeader
                   gigId={gigId}
                   isOwner={isMyGig}
@@ -519,18 +578,23 @@ export default function GigDetailsPage() {
                   initialSaved={Boolean(gig?.viewer_has_saved)}
                 />
               </div>
+              {launchFeatures.openGigs && (isPoster || iAmWorker) ? <InsightsLink path={isPoster ? `task/${gigId}` : 'tasks?view=did'} /> : null}
               <div className="flex items-center gap-2 text-sm text-app-text-secondary">
                 <span>Posted {gigCreatedAt ? timeAgo(gigCreatedAt) : 'recently'}</span>
                 <span>•</span>
                 <span className="font-medium text-primary-600">{gig.category || 'General'}</span>
               </div>
+              {scoped && !isMyGig && currentUserId && gigStatus === 'open' ? <ToYourBid /> : null}
             </div>
+
+            {(isMyGig || iAmWorker) && gig.new_time?.state === 'asked' && <NewTime gigId={gigId} view={gig.new_time} onChanged={handleRefresh} />}
+            {iAmWorker && <PayoutSetupCard setup={gig.payout_setup} gigId={gigId} onReady={handleRefresh} />}
 
             <div className="bg-app-surface rounded-xl p-6 border border-app-border">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm text-app-text-secondary mb-1">
-                    {openToOffers ? 'Open to offers' : 'Budget'}
+                    {openToOffers ? 'Open to offers' : newPriceHere ? 'Price' : 'Budget'}
                   </p>
                   {openToOffers && aiBudgetRange ? (
                     <>
@@ -555,7 +619,7 @@ export default function GigDetailsPage() {
               {paymentStatusFromGig !== 'none' && (
                 <div className="mt-3 pt-3 border-t border-app-border-subtle flex items-center gap-2">
                   <span className="text-xs text-app-text-secondary">Payment:</span>
-                  <PaymentStatusBadge status={paymentStatusFromGig} />
+                  <PaymentStatusBadge status={refundReturned ? 'refund_came_back' : paymentStatusFromGig} />
                 </div>
               )}
             </div>
@@ -563,7 +627,10 @@ export default function GigDetailsPage() {
             <div className="bg-app-surface rounded-xl p-6 border border-app-border">
               <h2 className="text-xl font-semibold text-app-text mb-4">Description</h2>
               <p className="text-app-text-strong whitespace-pre-wrap leading-relaxed">{gig.description}</p>
+              {scope ? <JobRows rows={gig.requirements} className="mt-5 border-t border-app-border-subtle pt-5" /> : null}
             </div>
+
+            <TaskAnswers answers={gig.answers} note={gig.answers_note} showLocks={isPoster} />
 
             {/* ─── Media Gallery ─── */}
             {allMediaUrls.length > 0 && (
@@ -708,7 +775,9 @@ export default function GigDetailsPage() {
                   );
                 })()}
 
-                {gig.scheduled_start && (
+                {scope && gig.time_window_end && (gig.time_window_start || gig.scheduled_start) ? (
+                  <DetailRow label="Scheduled for" value={whenText(new Date(gig.time_window_start || gig.scheduled_start), new Date(gig.time_window_end), gig.time_zone)} />
+                ) : gig.scheduled_start && (
                   <DetailRow
                     label="Scheduled for"
                     value={new Date(gig.scheduled_start).toLocaleString('en-US', {
@@ -728,7 +797,7 @@ export default function GigDetailsPage() {
                     value={new Date(gig.deadline).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
                   />
                 )}
-                {gig.estimated_duration && <DetailRow label="Estimated Duration" value={`${gig.estimated_duration} hours`} />}
+                {gig.estimated_duration && <DetailRow label="Estimated duration" value={`${gig.estimated_duration} ${Number(gig.estimated_duration) === 1 ? 'hour' : 'hours'}`} />}
                 {gig.cancellation_policy && (
                   <div className="py-2 border-b border-app-border-subtle last:border-0">
                     <div className="flex justify-between items-center">
@@ -750,7 +819,7 @@ export default function GigDetailsPage() {
                         ({
                           flexible: 'Free cancellation anytime before work starts.',
                           standard: 'Free within 1 hour of acceptance. 5% fee after.',
-                          strict: '10% fee after acceptance. 50% after work starts.',
+                          strict: 'Free within 10 minutes of acceptance. 10% fee after.',
                         } as Record<string, string>)[gig.cancellation_policy] || ''
                       }
                     </p>
@@ -758,6 +827,17 @@ export default function GigDetailsPage() {
                 )}
               </div>
             </div>
+
+            {launchFeatures.openGigs && isPoster && currentUserId && gigStatus === 'open' &&
+              gig?.id === gigId && gig.user_id === currentUserId && gig.updated_at &&
+              (gig.scope_version === undefined || (Number.isSafeInteger(gig.scope_version) && gig.scope_version > 0)) && (
+              <ErrorBoundary>
+                <TaskInquiry refreshKey={offersRefreshKey} job={{
+                  gigId, actorId: currentUserId, scopeVersion: gig.scope_version, updatedAt: gig.updated_at,
+                  start: gig.scheduled_start ?? undefined, fixedPrice: setPrice ? gig.price : undefined,
+                }} />
+              </ErrorBoundary>
+            )}
 
             {/* ─── Q&A Section ─── */}
             {/* Launch cut #4 (Open Gigs): task Q&A is hidden. */}
@@ -776,6 +856,7 @@ export default function GigDetailsPage() {
                   currentUserId={currentUserId}
                   paymentId={gig?.payment_id}
                   paymentStatus={gig?.payment_status}
+                  newPriceElsewhere={newPriceHere}
                 />
               </ErrorBoundary>
             )}
@@ -820,12 +901,15 @@ export default function GigDetailsPage() {
                   )}
                 </div>
               </div>
-              <button
-                onClick={handleOpenGigChat}
-                className="w-full bg-app-surface-sunken text-app-text-strong py-2 rounded-lg hover:bg-app-hover font-medium"
-              >
-                Send Message
-              </button>
+              {/* On their own task the poster writes to the helper they picked; before that there is nobody to write to. */}
+              {(!isMyGig || gig.accepted_by) && (
+                <button
+                  onClick={handleOpenGigChat}
+                  className="w-full bg-app-surface-sunken text-app-text-strong py-2 rounded-lg hover:bg-app-hover font-medium"
+                >
+                  Send Message
+                </button>
+              )}
             </div>
 
             {/* Completion/cancellation/worker/owner panels */}
@@ -855,12 +939,24 @@ export default function GigDetailsPage() {
                 isOwner={isMyGig}
                 isWorker={iAmWorker}
                 paymentStatusFromGig={paymentStatusFromGig}
+                gigStatus={gigStatus}
+                onRefundReturned={setRefundReturned}
               />
             </ErrorBoundary>
 
             {/* Offers panel (owner only) */}
             {/* Launch cut #4 (Open Gigs): offers, bids and instant-accept are hidden; the lifecycle above stays. */}
-            {launchFeatures.openGigs && <ErrorBoundary>
+            {newPriceHere && <ErrorBoundary>
+              <NewPrice gigId={gigId} price={budget} assigned={gigStatus === 'assigned'} isPoster={isMyGig} isWorker={iAmWorker}
+                currentUserId={currentUserId} onChanged={handleRefresh} refreshKey={offersRefreshKey} />
+            </ErrorBoundary>}
+            {scope && isMyGig && gig?.price_style !== 'need_now' && <ErrorBoundary>
+              <PosterCard gigId={gigId} setPrice={setPrice} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />
+            </ErrorBoundary>}
+            {launchFeatures.openGigs && setPrice && isMyGig && <ErrorBoundary>
+              <OfferPicks gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} compare={scope} />
+            </ErrorBoundary>}
+            {launchFeatures.openGigs && !setPrice && <ErrorBoundary>
               <OffersPanel
                 actorId={currentUserId}
                 gigId={gigId}
@@ -871,6 +967,7 @@ export default function GigDetailsPage() {
                 onStatusChange={handleRefresh}
                 onOpenChat={handleOpenGigChat}
                 refreshKey={offersRefreshKey}
+                compare={scope}
               />
             </ErrorBoundary>}
 
@@ -878,12 +975,18 @@ export default function GigDetailsPage() {
                 not bid on, as on the apps and gigs-v2: the first helper to accept gets it. */}
             {launchFeatures.openGigs && <ErrorBoundary>
               {gig?.engagement_mode === 'instant_accept' && gigStatus === 'open' && !isMyGig && currentUserId ? (
-                <InstantAcceptButton gigId={gigId} onAccepted={handleRefresh} />
-              ) : (
+                <InstantAcceptButton gigId={gigId} price={budget} onAccepted={handleRefresh} />
+              ) : scoped && !isMyGig ? (
+                <ScopedBid gig={bidGigOf(gig)} currentUserId={currentUserId} onChanged={handleRefresh} onOpenChat={handleOpenGigChat} refreshKey={offersRefreshKey} />
+              ) : setPrice ? (!isMyGig && (
+                <SetPriceOffer gigId={gigId} gigStatus={gigStatus} price={budget} currentUserId={currentUserId}
+                  onChanged={handleRefresh} onOpenChat={handleOpenGigChat} refreshKey={offersRefreshKey} />
+              )) : (
                 <BidPanel
                   gigId={gigId}
                   gigStatus={gigStatus}
                   gigPrice={budget}
+                  quotes={gig?.engagement_mode === 'quotes'}
                   isOwner={isMyGig}
                   currentUserId={currentUserId}
                   onBidChange={handleRefresh}

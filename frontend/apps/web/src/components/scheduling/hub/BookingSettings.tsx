@@ -7,7 +7,8 @@
 // group with an auto-confirm vs approve-first control.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
 import {
   Bell,
@@ -23,12 +24,7 @@ import {
   Users,
 } from "lucide-react";
 import * as api from "@pantopus/api";
-import type {
-  BookingPage,
-  CancellationPolicyValue,
-  SchedulingOwnerRef,
-} from "@pantopus/types";
-import { resolvePolicyValue } from "@/components/scheduling/policyValue";
+import type { BookingPage, SchedulingOwnerRef } from "@pantopus/types";
 import { useSchedulingOwner } from "@/components/scheduling/SchedulingOwnerProvider";
 import { PillarThemeProvider } from "@/components/scheduling/PillarThemeProvider";
 import {
@@ -64,19 +60,6 @@ function isPillar(v: string | null): v is Pillar {
   return v === "personal" || v === "home" || v === "business";
 }
 
-// Tolerates the string wire shape (iOS preset name / free text).
-function cancellationLabel(
-  value: CancellationPolicyValue | null,
-): string | null {
-  const p = resolvePolicyValue(value);
-  if (!p) return null;
-  const cutoff = typeof p.cutoff_min === "number" ? p.cutoff_min : null;
-  if (cutoff == null) return p.notes ? "Custom policy" : null;
-  if (cutoff % 1440 === 0) return `${cutoff / 1440}-day notice`;
-  if (cutoff % 60 === 0) return `${cutoff / 60}-hour notice`;
-  return `${cutoff} min notice`;
-}
-
 function reminderSummary(minutes: number[] | undefined): string | null {
   if (!minutes || minutes.length === 0) return null;
   return [...minutes]
@@ -86,7 +69,7 @@ function reminderSummary(minutes: number[] | undefined): string | null {
 }
 
 export default function BookingSettings() {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const sp = useSearchParams();
   const routeOwner = useSchedulingOwner();
   const { owners, loading: ownersLoading } = useHubOwners();
@@ -352,26 +335,6 @@ export default function BookingSettings() {
                   href={`${BASE}/availability`}
                   right={<Chevron />}
                 />
-                {/* The policy editor and payments pages only say "Paid
-                    scheduling is turned off" until paid scheduling is on,
-                    so their entries are hidden with it (native does the same). */}
-                {webFeatureFlags.schedulingPaid && (
-                  <Row
-                    icon={CalendarX}
-                    label="Cancellation policy"
-                    sub={cancellationLabel(page.cancellation_policy) ?? undefined}
-                    href={`${BASE}/payments/policy`}
-                    right={
-                      cancellationLabel(page.cancellation_policy) ? (
-                        <Chevron />
-                      ) : (
-                        <ChipChevron>
-                          <Chip tone="warning">Set up</Chip>
-                        </ChipChevron>
-                      )
-                    }
-                  />
-                )}
               </Card>
             </section>
 

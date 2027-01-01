@@ -89,4 +89,42 @@ function sameBusinessName(a, b) {
   return false;
 }
 
-module.exports = { sameBusinessName, nameWords };
+// Words that say what a shop is or roughly where, not which one it is.
+const PLAIN_WORDS = new Set(`
+  a an and at by for from in of on or the to with restaurant cafe coffee espresso tea bar grill pub tavern taproom tap
+  lounge saloon pizza pizzeria bakery bake baking cookie deli delicatessen kitchen bistro diner eatery cuisine food
+  teriyaki sushi noodle pho poke taqueria taco mexican chinese thai japanese korean vietnamese indian italian
+  mediterranean halal bbq burger sandwich hot pot ice cream donut doughnut bagel brew brewery brewing brewhouse brewpub
+  winery wine cellar vineyard distillery juice steakhouse seafood chicken farmer market mart grocery supermarket store
+  shop shoppe boutique outlet gallery mercantile convenience gas station fuel liquor cannabis dispensary marijuana smoke
+  vape tobacco auto automotive car truck tire wheel alignment frame motor repair service garage body collision sale part
+  towing storage wash salon hair barber barbershop haircut cut nail spa beauty lash brow threading wax waxing tanning
+  massage tattoo tattooing piercing hotel motel inn suite lodge resort casino gym fitness yoga pilates training athletic
+  martial art taekwondo karate academy school studio dance design furniture mattress jeweler jewelry flower florist
+  nursery hardware lumber supply equipment book bookstore toy gift clothing thrift antique vintage cleaner laundry
+  laundromat rental bike bicycle cycle phone mobile wireless electronic factory pet grooming dog museum zoo theater
+  theatre cinema mini self american northwest pacific north south east west northeast southeast southwest downtown usa
+  washington oregon wa pdx new old big little great first best good fresh natural classic country family center centre
+  club house home garden town city county plaza mall building square point`.split(/\s+/));
+
+const singular = (word) => (word.length > 3 && /[^s]s$/.test(word) ? word.slice(0, -1) : word);
+
+/**
+ * Two names for one shop, where the address and the kind of shop already agree: "Jones Creek Brewery" and "Jones Creek
+ * Brewing", "Quik Trip" and "QUIKTRIP GAS & FOOD". Only the words that are the shop's own count, so not those of
+ * `where`, its street and town either.
+ */
+function nearlySameName(a, b, where = '') {
+  const around = new Set(nameWords(where).map(singular));
+  const own = (name) => nameWords(name).map(singular).filter((word) => !PLAIN_WORDS.has(word) && !around.has(word));
+  const [fewer, more] = [own(a), own(b)].sort((x, y) => x.length - y.length);
+  if (!fewer.length) return false;
+  const shared = fewer.filter((word) => more.includes(word));
+  const telling = shared.filter((word) => word.length > 1 && !/^\d{1,2}$/.test(word)).length;
+  if (telling >= 1 && shared.length === fewer.length) return true;
+  if (telling >= 2 && shared.length * 2 >= fewer.length) return true;
+  const [short, long] = [fewer.join(''), more.join('')];
+  return short.length >= 3 && (short === more[0] || long === fewer[0] || (short.length >= 6 && long.startsWith(short)));
+}
+
+module.exports = { sameBusinessName, nearlySameName, nameWords };

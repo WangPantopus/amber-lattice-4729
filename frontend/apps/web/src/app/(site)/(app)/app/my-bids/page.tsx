@@ -14,6 +14,7 @@ import {
   CheckSquare, Mailbox,
 } from 'lucide-react';
 import SearchInput from '@/components/SearchInput';
+import { matchesTyped } from '@/lib/searchText';
 import { BID_STATUS, statusClasses } from '@/components/statusColors';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
 import ErrorState from '@/components/ui/ErrorState';
@@ -22,7 +23,8 @@ import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { ListArchetype } from '@/components/archetypes';
 import { ProBadge } from '@/components/ProBadge';
-import type { GigBidWithUser } from '@pantopus/types';
+import type { Gig, GigBidWithUser } from '@pantopus/types';
+import Badge from '@/components/deals/Badge';
 
 type FilterStatus = 'all' | 'pending' | 'accepted' | 'rejected' | 'countered' | 'withdrawn' | 'expired';
 
@@ -103,12 +105,12 @@ export default function MyBidsPage() {
     }
   };
 
-  const handleAcceptCounter = async (gigId: string, bidId: string) => {
+  const handleAcceptCounter = async (gigId: string, bidId: string, also: { key: string; label: string }[] = []) => {
     if (!session.isCurrent()) return;
-    const yes = await confirmStore.open({ title: 'Accept this counter-offer?', description: 'Your bid amount will be updated to match the counter-offer.', confirmLabel: 'Accept', variant: 'primary' });
+    const yes = await confirmStore.open({ title: 'Accept this counter-offer?', description: also.length ? `Your bid amount will be updated, and you also agree to: ${also.map((item) => item.label).join(' · ')}.` : 'Your bid amount will be updated to match the counter-offer.', confirmLabel: 'Accept', variant: 'primary' });
     if (!yes || !session.isCurrent()) return;
     try {
-      await api.gigs.acceptCounter(gigId, bidId);
+      await (also.length ? api.gigs.acceptCounter(gigId, bidId, also.map((item) => item.key)) : api.gigs.acceptCounter(gigId, bidId));
       loadBids();
     } catch (err: unknown) {
       if (session.isCurrent()) toast.error(err instanceof Error ? err.message : 'Failed to accept counter-offer');
@@ -158,36 +160,49 @@ export default function MyBidsPage() {
     }
   };
 
-  const handleMarkCompleted = async (gigId: string, workerId: string) => {
+  const handleMarkCompleted = async (bid: GigBidWithUser & { gig?: Gig | null }) => {
     if (!session.isCurrent()) return;
     const yes = await confirmStore.open({ title: 'Mark this gig as completed?', description: 'This will notify the gig owner for confirmation.', confirmLabel: 'Complete', variant: 'primary' });
     if (!yes || !session.isCurrent()) return;
     try {
-      if (!workerId) throw new Error('Reopen My bids to confirm your current task.');
-      const response = await api.gigs.markGigCompleted(gigId);
+      // Keep the assignment the worker confirmed, even if the list refetched
+      // while the dialog was open. A missing field is not a known null.
+      const { gig, gig_id: gigId, user_id: workerId } = bid;
+      if (!workerId || !gigId || gig?.id !== gigId || gig.accepted_by !== workerId
+        || gig.status !== 'in_progress' || gig.accepted_at === undefined || gig.started_at === undefined
+        || gig.payment_id === undefined || gig.price === undefined) {
+        throw new Error('Reopen the task to confirm your current assignment.');
+      }
+      const response = await api.gigs.markGigCompleted(gigId, undefined, {
+        expectedAcceptedAt: gig.accepted_at,
+        expectedStartedAt: gig.started_at,
+        expectedPrice: gig.price,
+        expectedPaymentId: gig.payment_id,
+      });
       if (!session.isCurrent()) return;
       const receipt = response?.gig;
       if (!receipt || receipt.id !== gigId || receipt.status !== 'completed' || receipt.accepted_by !== workerId
+        || receipt.accepted_at !== gig.accepted_at || receipt.started_at !== gig.started_at
+        || receipt.payment_id !== gig.payment_id || receipt.price !== gig.price
         || !Number.isFinite(Date.parse(receipt.worker_completed_at || ''))
-        || (receipt.completion_note ?? null) !== null || (receipt.completion_photos ?? []).length !== 0) {
+        || (receipt.completion_note ?? null) !== null || (receipt.completion_photos ?? []).length !== 0
+        || (receipt.completion_checklist ?? []).length !== 0) {
         throw new Error('Completion could not be confirmed. Reopen the task to check its status.');
       }
       loadBids();
     } catch (err: unknown) {
-      if (session.isCurrent()) toast.error(err instanceof Error ? err.message : 'Failed to mark gig completed');
+      if (!session.isCurrent()) return;
+      // A changed assignment is safe to refresh. An unconfirmed receipt
+      // must not silently replace the card the helper just acted on.
+      const code = (err as { data?: { code?: string } } | null)?.data?.code;
+      if (code === 'ASSIGNMENT_CHANGED' || code === 'COMPLETION_CHANGED') loadBids();
+      toast.error(err instanceof Error ? err.message : 'Reopen the task to check whether completion was saved.');
     }
   };
 
   const filteredBids = bids.filter(bid => {
     if (filter !== 'all' && bid.status !== filter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const gig = bid.gig || {};
-      const title = (gig.title || bid.gig_title || '').toLowerCase();
-      const desc = (gig.description || '').toLowerCase();
-      if (!title.includes(q) && !desc.includes(q)) return false;
-    }
-    return true;
+    return matchesTyped(search, bid.gig?.title || bid.gig_title, bid.gig?.description);
   });
 
   const stats = {
@@ -200,8 +215,9 @@ export default function MyBidsPage() {
     expired: bids.filter(b => b.status === 'expired').length,
   };
 
+  // What the tasks they have now pay: work marked done still counts until its poster has confirmed it, and one that was called off pays nothing more.
   const totalEarnings = bids
-    .filter(b => b.status === 'accepted')
+    .filter(b => b.status === 'accepted' && (['assigned', 'in_progress'].includes(b.gig?.status ?? '') || (b.gig?.status === 'completed' && b.gig.owner_confirmed_at === null)))
     .reduce((sum, b) => {
       const amt = Number(b.amount ?? b.bid_amount ?? 0);
       return sum + (Number.isFinite(amt) ? amt : 0);
@@ -214,6 +230,7 @@ export default function MyBidsPage() {
           title={<span className="inline-flex items-center gap-2">My bids{session.active && <ProBadge />}</span>}
           subtitle={loadFailedMessage ? undefined : `${stats.pending} pending${stats.countered ? ` · ${stats.countered} countered` : ''} · $${totalEarnings} potential earnings`}
           primaryAction={{ label: 'Browse tasks', onClick: () => router.push('/app/gigs') }}
+          secondaryActions={[{ label: 'Insights', onClick: () => router.push('/app/insights/tasks?view=did') }]}
           headerFilters={
             <SearchInput
               value={search}
@@ -231,7 +248,7 @@ export default function MyBidsPage() {
                 <SummaryCard label="Total bids" value={stats.all} tone="neutral" />
                 <SummaryCard label="Pending" value={stats.pending} tone="warning" />
                 <SummaryCard label="Accepted" value={stats.accepted} tone="info" />
-                <SummaryCard label="Potential earnings" value={`$${totalEarnings}`} tone="success" />
+                <SummaryCard label="Potential earnings, before fees" value={`$${totalEarnings}`} tone="success" />
               </div>
 
               {/* Filter pills */}
@@ -256,10 +273,10 @@ export default function MyBidsPage() {
               bid={bid}
               onViewGig={() => handleViewGig(bid.gig_id || bid.gig?.id)}
               onWithdraw={() => openWithdrawModal(bid.gig_id || bid.gig?.id, bid.id)}
-              onAcceptCounter={() => handleAcceptCounter(bid.gig_id || bid.gig?.id, bid.id)}
+              onAcceptCounter={() => handleAcceptCounter(bid.gig_id || bid.gig?.id, bid.id, (bid as unknown as Pick<api.deals.ScopedBid, 'counter_include'>).counter_include)}
               onDeclineCounter={() => handleDeclineCounter(bid.gig_id || bid.gig?.id, bid.id)}
               onStartWork={() => handleStartWork(bid)}
-              onMarkCompleted={() => handleMarkCompleted(bid.gig_id || bid.gig?.id, bid.user_id)}
+              onMarkCompleted={() => handleMarkCompleted(bid)}
             />
           )}
           emptyState={{
@@ -455,6 +472,10 @@ function BidCard({
   const gig = bid.gig || {};
   const gigTitle = gig.title || bid.gig_title || 'Untitled Gig';
   const gigStatus = gig.status || '';
+  // What a counter also asks for, and whether the task changed since (`gig_scope`): missing on a bid without a list.
+  const scoped = bid as unknown as Pick<api.deals.ScopedBid, 'counter_include' | 'scope_outdated' | 'badge'>;
+  /** Its time ran out, or the task went on without it: nobody waits any more, and there is nothing to withdraw. */
+  const over = ['ended', 'canceled'].includes(scoped.badge?.key ?? '');
 
   return (
     <div className="bg-app-surface rounded-xl border border-app-border p-6 hover:shadow-md transition shadow-sm">
@@ -463,10 +484,10 @@ function BidCard({
         <div className="flex-1">
           <div className="flex items-center gap-3 mb-1">
             <h3 className="text-lg font-semibold text-app-text">{gigTitle}</h3>
-            <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1 ${statusClasses(BID_STATUS, bid.status)}`}>
+            {scoped.badge ? <Badge badge={scoped.badge} /> : <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1 ${statusClasses(BID_STATUS, bid.status)}`}>
               <StatusIcon status={bid.status} />
-              <span>{(bid.status || 'pending').toUpperCase()}</span>
-            </span>
+              <span>{bid.status === 'pending_payment' ? 'BEING BOOKED' : (bid.status || 'pending').toUpperCase()}</span>
+            </span>}
           </div>
 
           {gig.description && (
@@ -500,11 +521,18 @@ function BidCard({
       </div>
 
       {/* Status-specific messages */}
-      {bid.status === 'pending' && (
+      {bid.status === 'pending' && (!scoped.badge || scoped.badge.key === 'sent') && (
         <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-3">
           <p className="text-sm text-amber-800 inline-flex items-center gap-1"><Clock className="w-4 h-4" /> Waiting for poster to review your bid</p>
         </div>
       )}
+
+      {scoped.scope_outdated && !over && ['pending', 'countered'].includes(bid.status) ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3" data-testid="myBids.outdated">
+          <p className="text-sm font-semibold text-app-warning">The task changed. Check your bid.</p>
+          <button type="button" onClick={onViewGig} className="min-h-[44px] rounded-lg px-3 text-sm font-semibold text-primary-600 hover:underline">Check it</button>
+        </div>
+      ) : null}
 
       {bid.status === 'countered' && bid.counter_status === 'pending' && (
         <div className="bg-purple-50 border border-purple-200 rounded-lg p-4 mb-3">
@@ -519,6 +547,7 @@ function BidCard({
               {bid.counter_message && (
                 <p className="text-sm text-purple-700 italic mb-3">&ldquo;{bid.counter_message}&rdquo;</p>
               )}
+              {scoped.counter_include?.length ? <p className="text-sm text-purple-800 mb-3">They also ask you to: <span className="font-medium">{scoped.counter_include.map((item) => item.label).join(' · ')}</span></p> : null}
               <div className="flex gap-2">
                 <button
                   onClick={onAcceptCounter}
@@ -538,10 +567,19 @@ function BidCard({
         </div>
       )}
 
-      {bid.status === 'accepted' && (
+      {bid.status === 'accepted' && gigStatus === 'cancelled' && (
+        <div className="bg-app-surface-raised border border-app-border rounded-lg p-3 mb-3">
+          <p className="text-sm text-app-text-secondary">
+            <Ban className="w-4 h-4 inline-block" /> This task was called off. There is nothing left to do.
+          </p>
+        </div>
+      )}
+
+      {bid.status === 'accepted' && gigStatus !== 'cancelled' && (
         <div className="bg-teal-50 border border-teal-200 rounded-lg p-3 mb-3">
           <p className="text-sm text-teal-800">
-            <PartyPopper className="w-4 h-4 inline-block" /> Congratulations! Your bid was accepted.
+            <PartyPopper className="w-4 h-4 inline-block" />{' '}
+            {gigStatus === 'completed' ? 'You did this task.' : 'Congratulations! Your bid was accepted.'}
             {gigStatus === 'assigned' && ' Click "Start Work" when you\'re ready!'}
             {gigStatus === 'in_progress' && ' Mark as complete when you\'re done.'}
           </p>
@@ -577,7 +615,7 @@ function BidCard({
           View Gig
         </button>
 
-        {(bid.status === 'pending' || bid.status === 'countered') && (
+        {(bid.status === 'pending' || bid.status === 'countered') && !over && (
           <button
             onClick={onWithdraw}
             className="px-4 py-2 border border-red-300 text-red-700 rounded-lg hover:bg-red-50 font-medium text-sm"

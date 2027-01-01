@@ -28,6 +28,7 @@ public struct OfflineBanner: View {
             Button(action: onDismiss) {
                 Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                     .frame(width: 32, height: 32)
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .accessibilityLabel("Dismiss offline banner")
         }

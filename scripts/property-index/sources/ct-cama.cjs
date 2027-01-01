@@ -105,10 +105,13 @@ function useOf(row) {
   if (/MOBILE|MANUF/.test(text)) return ['property', 'mobile_home'];
   if (/\b(TWO|2|THREE|3|FOUR|4)[ -]*(FAM|UNIT)|DUPLEX|TRIPLEX|MULTI ?FAM/.test(text)) return ['building', 'multi_unit'];
   if (/\bAPT|APARTMENT/.test(text)) return ['building', 'apartment'];
-  if (/VACANT|\bVAC\b|LAND ONLY|UNDEVEL|EXCESS LAND/.test(text)) return ['parcel', null];
-  if (/COMM|INDUS|EXEMPT|UTIL|MIXED|OFFICE|RETAIL|STORE|GARAGE|OUTBUILD|PUBLIC|MUNICIP|CHURCH|SCHOOL/.test(text)) return ['other', null];
-  if (/SINGLE|ONE[ -]*FAM|\b1[ -]*FAM|\bRES/.test(text)) return ['property', 'house'];
-  return ['other', null];
+  // Bedrooms in a building worth something, on a farm, over a shop or on a lot still called vacant: a home, of a kind the words don't say. So is a building where a town gives no words at all.
+  const worth = number(row.appraised_building) >= 20000;
+  const home = worth && number(row.number_of_bedroom);
+  if (/VACANT|\bVAC\b|LAND ONLY|UNDEVEL|EXCESS LAND/.test(text)) return home ? ['property', null] : ['parcel', null];
+  if (/COMM|INDUS|EXEMPT|UTIL|MIXED|OFFICE|RETAIL|STORE|GARAGE|OUTBUILD|PUBLIC|MUNICIP|CHURCH|SCHOOL/.test(text)) return home ? ['property', null] : ['other', null];
+  if (/SINGLE|ONE[ -]*FAM|\b1[ -]*FAM|\bRES|\bSF[RD]?\b|\bS ?FAM\b/.test(text)) return ['property', 'house'];
+  return home || (worth && !/[A-Z]{3}/.test(text)) ? ['property', null] : ['other', null];
 }
 
 const said = (text) => {

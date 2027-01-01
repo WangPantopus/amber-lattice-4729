@@ -27,6 +27,7 @@ import app.pantopus.android.ui.screens.shared.list_of_rows.RowTrailing
 import app.pantopus.android.ui.screens.shared.list_of_rows.TopBarAction
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -152,10 +153,11 @@ class DocumentsViewModel
             _canUpload.value = false
             val requestId = ++loadId
             viewModelScope.launch {
+                val documentsRead = async { repo.getHomeDocuments(homeId) }
                 val access = adminRepo.myAccess(homeId)
-                if (requestId != loadId) return@launch
+                if (requestId != loadId) return@launch documentsRead.cancel()
                 _canUpload.value = (access as? NetworkResult.Success)?.data?.can("docs.upload") == true
-                when (val result = repo.getHomeDocuments(homeId)) {
+                when (val result = documentsRead.await()) {
                     is NetworkResult.Success -> if (requestId == loadId) applySuccess(result.data.documents)
                     is NetworkResult.Failure -> {
                         if (requestId != loadId) return@launch

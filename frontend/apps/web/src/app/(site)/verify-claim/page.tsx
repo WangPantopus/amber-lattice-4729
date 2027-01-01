@@ -7,7 +7,8 @@
 
 import type { Viewport } from 'next';
 import VerifyClaim from '@/components/place/verify-claim/VerifyClaim';
-import { breadcrumbLd, jsonLd } from '@/lib/site/jsonLd';
+import VerifyExplainer from '@/components/place/VerifyExplainer';
+import SiteFooter from '@/components/site/SiteFooter';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
 
 export const metadata = publicPageMetadata({
@@ -26,11 +27,9 @@ export const viewport: Viewport = {
 export default function VerifyClaimPage() {
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbLd([{ name: 'Verify residency claim', path: '/verify-claim' }])) }}
-      />
       <VerifyClaim />
+      <VerifyExplainer mode="claim" />
+      <SiteFooter />
     </>
   );
 }

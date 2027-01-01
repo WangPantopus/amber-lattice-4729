@@ -282,7 +282,7 @@ final class SchedulingHubModel {
             phase = .error("Couldn't load your bookings. Try again.")
         } else {
             phase = eventTypes.isEmpty ? .empty : .loaded
-            if !eventTypes.isEmpty { await refreshPreviewTimes(owner: fetchOwner, generation: generation) }
+            if isLive, !eventTypes.isEmpty { await refreshPreviewTimes(owner: fetchOwner, generation: generation) }
         }
     }
 
@@ -348,7 +348,7 @@ final class SchedulingHubModel {
     // MARK: Pause / resume
 
     func setPaused(_ paused: Bool) async {
-        guard canEdit else { return }
+        guard canEdit, isLive else { return }
         let requestOwner = owner
         let generation = fetchGeneration
         let previous = isPaused
@@ -411,6 +411,26 @@ final class SchedulingHubModel {
         push(.insightsDashboard(owner: owner))
     }
 
+    func openOneOffLink() {
+        push(.oneOffLinkGenerator(owner: owner))
+    }
+
+    func openManualBooking() {
+        push(.manualBooking(owner: owner))
+    }
+
+    func openTeamAvailability() {
+        push(.teamBookingAvailability(owner: owner, tz: SchedulingTime.deviceTimeZoneIdentifier))
+    }
+
+    func openBookingRules() {
+        push(.businessSchedulingSettings(owner: owner))
+    }
+
+    func openPackages() {
+        push(.packagesList(owner: owner))
+    }
+
     /// Empty-state CTA — personal launches A2; home/business launch A6.
     func startSetup() {
         if owner.isPersonal {
@@ -427,7 +447,12 @@ final class SchedulingHubModel {
         return slug.isEmpty ? "pantopus.com/book/…" : "pantopus.com/book/\(slug)"
     }
 
+    var isLive: Bool {
+        page?.isLive == true
+    }
+
     var bookingShareURL: String {
+        guard isLive else { return "" }
         let slug = page?.slug ?? ""
         return slug.isEmpty ? "" : "https://pantopus.com/book/\(slug)"
     }
@@ -582,7 +607,7 @@ final class SchedulingHubModel {
 
     private func resolveFirstHomeId() async -> String? {
         let r: MyHomesResponse? = try? await api.request(HomesEndpoints.myHomes())
-        return r?.homes.first?.home.id
+        return r?.defaultHomeId ?? r?.homes.first?.home.id
     }
 
     private func resolveFirstBusinessId() async -> String? {
@@ -608,7 +633,7 @@ final class SchedulingHubModel {
         switch mode {
         case "video": (.video, Theme.Color.primary100, Theme.Color.primary600)
         case "phone": (.phone, Theme.Color.personalBg, Theme.Color.primary700)
-        case "in_person": (.mapPin, Theme.Color.homeBg, Theme.Color.homeDark)
+        case "in_person": (.mapPin, Theme.Color.homeBg, Theme.Color.home)
         default: (.clipboardList, Theme.Color.magicBg, Theme.Color.magic)
         }
     }
@@ -622,10 +647,10 @@ final class SchedulingHubModel {
     static func avatarTone(for name: String) -> (bg: Color, fg: Color) {
         let tones: [(Color, Color)] = [
             (Theme.Color.primary100, Theme.Color.primary700),
-            (Theme.Color.homeBg, Theme.Color.homeDark),
+            (Theme.Color.homeBg, Theme.Color.home),
             (Theme.Color.warmAmberBg, Theme.Color.warmAmber),
             (Theme.Color.roseBg, Theme.Color.rose),
-            (Theme.Color.businessBg, Theme.Color.businessDark)
+            (Theme.Color.businessBg, Theme.Color.businessInk)
         ]
         let hash = name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
         return tones[hash % tones.count]
@@ -712,5 +737,17 @@ extension SchedulingTime {
     static func timeZoneOrCurrent(_ identifier: String?) -> TimeZone {
         if let identifier, let tz = TimeZone(identifier: identifier) { return tz }
         return .current
+    }
+}
+
+extension SchedulingHubModel {
+    var repeatServices: [EventTypeDTO] {
+        guard owner == .personal, canEdit else { return [] }
+        return eventTypes.filter { $0.isActive == true && ($0.defaultDuration ?? 0) > 0 }
+    }
+
+    func openRepeatVisits(for service: EventTypeDTO) {
+        guard repeatServices.contains(service) else { return }
+        push(.recurringSetup(owner: owner, eventTypeId: service.id))
     }
 }

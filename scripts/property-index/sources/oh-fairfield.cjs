@@ -2,8 +2,9 @@
 // Fairfield County, Ohio: the Auditor's parcel boundaries with each parcel's appraisal facts, on the county's GIS open data service. The Auditor's
 // GIS downloads page says its data was developed from public records, isn't warranted for content, completeness or accuracy or fit for any
 // particular use, and asks to hear of discrepancies; it states no license and no limit on use. Year built, living area, bedrooms, baths, rooms,
-// stories, walls, heating, basement, acres and appraised values. Owner and mailing columns are never asked for. Parcels carry no site city or ZIP,
-// so the county's ZIPs come from the Census. Style and sale validity are codes the county publishes no words for, so sales and styles are left out.
+// stories, walls, heating, basement, acres and appraised values. Owner and mailing columns are never asked for. Parcels carry no site city or ZIP:
+// each is looked up by those of its address in Pantopus's own address registry (lib/address-places.cjs), beside the Census's ZIPs for the county.
+// Style and sale validity are codes the county publishes no words for, so sales and styles are left out.
 
 const path = require('node:path');
 const { parse } = require('../../../backend/services/propertyRecords/addressKey');
@@ -12,6 +13,7 @@ const { streetParts, year, isoDate, onRecord } = require('../lib/addresses.cjs')
 const { positive, put, word } = require('../lib/values.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { placeRecords } = require('../lib/address-places.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { log } = require('../lib/log.cjs');
 
@@ -26,13 +28,15 @@ const BASEMENTS = { 2: 'Crawl space', 3: 'Part basement', 4: 'Full basement' };
 
 // Ohio's land use codes: 510-515 a one-family dwelling (by lot size), 550 a condominium unit, 560 a mobile home, 520 and 530 two and three
 // families, 401-403 apartments, 500-505 residential vacant land.
-function useOf(code, unit) {
+function useOf(code, unit, dwelling) {
   const c = String(code || '').trim();
   if (/^51[0-5]$/.test(c)) return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === '550') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c === '560') return ['property', 'mobile_home'];
   if (c === '520' || c === '530') return ['building', 'multi_unit'];
   if (/^40[1-3]$/.test(c)) return ['building', 'apartment'];
+  // A farm, a lot called vacant or a shop whose card has a dwelling: a home, of a kind the class doesn't say.
+  if (dwelling) return unit ? ['unit', null] : ['property', null];
   if (/^50[0-5]$/.test(c)) return ['parcel', null];
   return ['other', null];
 }
@@ -57,7 +61,7 @@ function fromRow(row) {
   const address = siteOf(row);
   const parcel = word(row.PARID) || word(row.PIN);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.LUC, address.unit);
+  const [kind, homeType] = useOf(row.LUC, address.unit, positive(row.APRBLDG) && (positive(row.SFLA) || positive(row.RMBED)));
   const facts = { parcel_number: word(row.PIN) || parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(row.PADDR1, ''));
@@ -103,17 +107,22 @@ function fromRow(row) {
 
 async function* build({ work, today }) {
   const records = new Map();
+  const points = new Map();
   let noAddress = 0;
   let repeated = 0;
-  for await (const row of cached(path.join(work, 'oh-fairfield', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { pageSize: 1000 }))) {
+  for await (const row of cached(path.join(work, 'oh-fairfield', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { pageSize: 1000, centroids: '4326', outlines: true }))) {
     const record = fromRow(row);
     if (!record) noAddress += 1;
     else if (records.has(record.id)) repeated += 1;
-    else records.set(record.id, record);
+    else {
+      records.set(record.id, record);
+      points.set(record.id, row.centroid);
+    }
   }
   const list = [...records.values()];
   log(`${COUNTY}: ${list.length} parcels, ${noAddress} without a street number, ${repeated} repeated`);
   for (const building of condoBuildings(list, { fips: FIPS, county: COUNTY })) list.push(building);
+  placeRecords(list, ({ id }) => points.get(id), { work, fips: FIPS, state: 'OH', name: COUNTY });
   yield {
     fips: FIPS, state: 'OH', name: COUNTY, publisher: 'Fairfield County Auditor', dataset: 'parcel boundaries with appraisal data', method: 'county', source: 'oh-fairfield', as_of: isoDate(today.getTime()), stale_after_days: 450, extra_zips: zipsByCounty(work, ['39']).get(FIPS) || [], records: list,
   };

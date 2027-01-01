@@ -282,6 +282,7 @@ private struct SenderCard: View {
                 onOpenProfile(userId)
             }
         }
+        .mailSenderHover(opens: onOpenProfile != nil && content.senderUserId != nil, cornerRadius: Radii.lg)
         .background(Theme.Color.appSurface)
         .overlay(
             RoundedRectangle(cornerRadius: Radii.lg)
@@ -333,6 +334,7 @@ private struct CouponActionsRow: View {
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .opacity(redeemInFlight ? 0.6 : 1)
+            .pointerLift(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .disabled(redeemInFlight)
@@ -397,6 +399,7 @@ private struct CouponActionsRow: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailDetail_coupon_action_\(id)")

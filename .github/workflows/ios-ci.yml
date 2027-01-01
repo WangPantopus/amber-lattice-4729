@@ -23,17 +23,19 @@ env:
 jobs:
   lint:
     name: Lint (SwiftLint + SwiftFormat)
-    runs-on: macos-15
+    # On Linux, not a Mac: nothing here builds the app, and GitHub can leave a job without a Mac for hours
+    # (on 2026-12-23 one pull request's lint was dropped four times without starting).
+    runs-on: ubuntu-24.04
     env:
       # Keep these in sync with the versions used locally.
       SWIFTLINT_VERSION: "0.63.3"
       SWIFTFORMAT_VERSION: "0.61.1"
-      # SHA-256 of each version's release zip (the release page lists it) and of the tool inside it
+      # SHA-256 of each version's Linux (x86-64) release zip (the release page lists it) and of the tool inside it
       # (`shasum -a 256`). A version change replaces both of its hashes.
-      SWIFTLINT_ZIP_SHA256: fb045e85e7cb3374f42a4840b6b85a0106302afa69035c0c6f29af4a44c810b6
-      SWIFTLINT_SHA256: a7d9c3861a2c252aa645203a7a14c5c8035c685625b3b988449056189cf16ae2
-      SWIFTFORMAT_ZIP_SHA256: b990400779aceb7d7020796eb9ba814d4480543f671d38fc0ff48cb72f04c584
-      SWIFTFORMAT_SHA256: d14c7131931da8c37c670c73b9c58f5bb09ef0f99d73e6630b1d98d5e321b1ce
+      SWIFTLINT_ZIP_SHA256: 26db741d43f2f2dc26c0cf16911100a3e186c3d1dbb59e55ad3ac87b0de4538f
+      SWIFTLINT_SHA256: eb52b0b602f51dccc8be5e09a9bdd1d0b04147cfa782f5a3e1ee407b4b793d0b
+      SWIFTFORMAT_ZIP_SHA256: 7bc8706e3fd51963f1f29eb99098ebdf482f3497fa527c68e6cf75cbee29c77a
+      SWIFTFORMAT_SHA256: 48733c194fbafb7dc6eea44b9b0225c3710026fa12deb4052d3dcfe0799ba309
     steps:
       - uses: actions/checkout@v5
 
@@ -74,14 +76,17 @@ jobs:
             return 1
           }
           mkdir -p "$RUNNER_TEMP/pinned-tools"
-          fetch realm/SwiftLint "$SWIFTLINT_VERSION" portable_swiftlint.zip "$RUNNER_TEMP/swiftlint.zip"
+          fetch realm/SwiftLint "$SWIFTLINT_VERSION" swiftlint_linux_amd64.zip "$RUNNER_TEMP/swiftlint.zip"
           echo "$SWIFTLINT_ZIP_SHA256  $RUNNER_TEMP/swiftlint.zip" | shasum -a 256 -c -
+          # The zip also holds `swiftlint-static`. Not that one: it can't use SourceKit, so it skips five of our rules
+          # (statement_position, multiline_function_chains and literal_expression_end_indentation with a warning,
+          # unavailable_condition and void_function_in_ternary without a word).
           unzip -o -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint-bin"
           install "$RUNNER_TEMP/swiftlint-bin/swiftlint" "$RUNNER_TEMP/pinned-tools/swiftlint"
-          fetch nicklockwood/SwiftFormat "$SWIFTFORMAT_VERSION" swiftformat.zip "$RUNNER_TEMP/swiftformat.zip"
+          fetch nicklockwood/SwiftFormat "$SWIFTFORMAT_VERSION" swiftformat_linux.zip "$RUNNER_TEMP/swiftformat.zip"
           echo "$SWIFTFORMAT_ZIP_SHA256  $RUNNER_TEMP/swiftformat.zip" | shasum -a 256 -c -
           unzip -o -q "$RUNNER_TEMP/swiftformat.zip" -d "$RUNNER_TEMP/swiftformat-bin"
-          install "$RUNNER_TEMP/swiftformat-bin/swiftformat" "$RUNNER_TEMP/pinned-tools/swiftformat"
+          install "$RUNNER_TEMP/swiftformat-bin/swiftformat_linux" "$RUNNER_TEMP/pinned-tools/swiftformat"
 
       - name: Save pinned SwiftLint & SwiftFormat (master only)
         # Like the Swift packages below: a pull request's copy would be visible
@@ -91,6 +96,19 @@ jobs:
         with:
           path: ${{ runner.temp }}/pinned-tools
           key: ${{ steps.lint-tools.outputs.cache-primary-key }}
+
+      - name: Find SourceKit for SwiftLint
+        # Some rules need it. It comes with the Swift on GitHub's Ubuntu image; if an image ever leaves it out, the job
+        # stops here and says so.
+        run: |
+          set -euo pipefail
+          swift --version
+          lib="$(dirname "$(dirname "$(readlink -f "$(command -v swift)")")")/lib"
+          if [[ ! -f "$lib/libsourcekitdInProc.so" ]]; then
+            echo "::error::No SourceKit in $lib, so SwiftLint can't check every rule."
+            exit 1
+          fi
+          echo "LINUX_SOURCEKIT_LIB_PATH=$lib" >> "$GITHUB_ENV"
 
       - name: Put the pinned tools first on PATH
         # So any swiftlint preinstalled on the runner can't shadow them in the
@@ -106,7 +124,22 @@ jobs:
         run: swiftlint lint --strict
 
       - name: SwiftFormat (lint only)
-        run: swiftformat --lint .
+        # One file per process, as many at once as there are cores. SwiftFormat gives each rule a second plus a
+        # millisecond per token on a file, with no option to change it, and its Linux build is slow enough when it
+        # takes the whole folder at once that our longest files ran out ("wrap rule timed out") in four runs of six.
+        # A file that fails prints its lines in one go, so two at once don't mix; the rest print nothing. Not `--quiet`:
+        # that hides the file, line and rule too.
+        run: |
+          set -euo pipefail
+          check() {
+            local out
+            out=$(swiftformat --lint "$1" 2>&1) && return 0
+            { flock 9; grep "error:" <<< "$out" || echo "$1: $out"; } 9> "$RUNNER_TEMP/swiftformat.lock"
+            return 1
+          }
+          export -f check
+          git ls-files -z '*.swift' | xargs -0 -n 1 -P "$(nproc)" bash -c 'check "$1"' _
+          echo "✓ SwiftFormat: $(git ls-files '*.swift' | wc -l) files, none to change."
 
       # One of the two guards `make lint` runs locally: feature code goes
       # through the PantopusIcon enum. (verify-tokens.sh is not gated here

@@ -29,4 +29,14 @@ public enum PulseSafetyAlertKind: String, CaseIterable, Sendable, Hashable {
         case .other: "Other"
         }
     }
+
+    /// What a stored kind is about, in words; nil for `other` or none, which say nothing. An older stored kind reads in
+    /// sentence case, like the known labels ("Crime incident").
+    static func words(for stored: String?) -> String? {
+        guard let stored = stored?.trimmingCharacters(in: .whitespacesAndNewlines), !stored.isEmpty,
+              stored != PulseSafetyAlertKind.other.rawValue else { return nil }
+        if let known = PulseSafetyAlertKind(rawValue: stored) { return known.label }
+        let words = stored.replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
 }

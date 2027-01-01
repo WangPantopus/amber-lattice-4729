@@ -148,7 +148,7 @@ describe('no-show report admission matches the existing timing preview', () => {
 
   test('a retry after a failed cancellation applies the reliability rule exactly once', async () => {
     const supabaseAdmin = require('../__mocks__/supabaseAdmin');
-    seedTable('Gig', [{ ...base, accepted_at: new Date(now - 24 * 60 * 60_000 - 1).toISOString(), scheduled_start: null }]);
+    seedTable('Gig', [{ ...base, accepted_at: new Date(now - 24 * 60 * 60_000 - 1).toISOString(), scheduled_start: new Date(now - 60 * 60_000).toISOString() }]);
     seedTable('User', [{ id: payer, no_show_count: 0, late_cancel_count: 0, reliability_score: 100 }, { id: worker, name: 'Synthetic worker' }]);
     const realFrom = supabaseAdmin.from; let failNextCancel = true;
     const spy = jest.spyOn(supabaseAdmin, 'from').mockImplementation(table => {

@@ -32,11 +32,12 @@ import app.pantopus.android.ui.screens.auth.AuthValidation
 import app.pantopus.android.ui.screens.shared.form.FormAggregate
 import app.pantopus.android.ui.screens.shared.form.FormFieldState
 import app.pantopus.android.ui.screens.shared.form.FormValidator
+import app.pantopus.android.ui.screens.shared.form.PhoneAsTyped
 import app.pantopus.android.ui.screens.shared.form.all
-import app.pantopus.android.ui.screens.shared.form.e164Phone
 import app.pantopus.android.ui.screens.shared.form.isoDateOrEmpty
 import app.pantopus.android.ui.screens.shared.form.maxLength
 import app.pantopus.android.ui.screens.shared.form.optionalLength
+import app.pantopus.android.ui.screens.shared.form.phone
 import app.pantopus.android.ui.screens.shared.form.required
 import app.pantopus.android.ui.screens.shared.form.urlOrEmpty
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -864,16 +865,23 @@ class EditProfileViewModel
 
         private fun validator(field: EditProfileField): FormValidator = VALIDATORS[field] ?: FormValidator { null }
 
-        /** A save the server refused because of the username (taken since the check, reserved, malformed)
-         *  shows on the username field. */
+        /** A save the server refused because of the username (taken since the check, reserved, malformed) or of a
+         *  phone number somebody else has shows on that field. */
         private fun markUsernameError(
             code: Int?,
             message: String,
         ) {
-            val snapshot = _fields.value[EditProfileField.Username] ?: return
+            // The refusal stands at the field it is about until that field changes, not only in a message that goes away.
+            val field =
+                when {
+                    message == "Phone number already in use" -> EditProfileField.PhoneNumber
+                    code == 409 || message.contains("username", ignoreCase = true) || message.startsWith("Use 3 to 30") ->
+                        EditProfileField.Username
+                    else -> return
+                }
+            val snapshot = _fields.value[field] ?: return
             if (!snapshot.isDirty) return
-            if (code != 409 && !message.contains("username", ignoreCase = true) && !message.startsWith("Use 3 to 30")) return
-            _fields.value = _fields.value + (EditProfileField.Username to snapshot.copy(error = message, touched = true))
+            _fields.value = _fields.value + (field to snapshot.copy(error = message, touched = true))
         }
 
         /**
@@ -905,7 +913,7 @@ class EditProfileViewModel
                 firstName = trimmed(EditProfileField.FirstName),
                 middleName = trimmed(EditProfileField.MiddleName),
                 lastName = trimmed(EditProfileField.LastName),
-                phoneNumber = trimmed(EditProfileField.PhoneNumber),
+                phoneNumber = trimmed(EditProfileField.PhoneNumber)?.let { PhoneAsTyped.stored(it) ?: it },
                 address = trimmed(EditProfileField.Address),
                 city = trimmed(EditProfileField.City),
                 state = trimmed(EditProfileField.State),
@@ -993,7 +1001,7 @@ class EditProfileViewModel
                         FormValidator.optionalLength("Middle name", min = 1, max = 255),
                     EditProfileField.Bio to FormValidator.maxLength(2000),
                     EditProfileField.Tagline to FormValidator.maxLength(255),
-                    EditProfileField.PhoneNumber to FormValidator.e164Phone(),
+                    EditProfileField.PhoneNumber to FormValidator.phone(),
                     EditProfileField.DateOfBirth to FormValidator.isoDateOrEmpty(),
                     EditProfileField.Address to FormValidator.optionalLength("Address", min = 5, max = 255),
                     EditProfileField.City to FormValidator.optionalLength("City", min = 2, max = 100),

@@ -8,6 +8,7 @@ import type { ProfileAsk, ProfileMyPieces, ProfilePieceOffer } from '@pantopus/a
 import { extractApiError } from '@/lib/auth-utils';
 import { card, overline } from './blocks';
 import Picture from './Picture';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 /** Initials for a named face with no picture. */
 function initials(name: string): string {
@@ -43,7 +44,7 @@ function AskRow({ ask, onDone }: { ask: ProfileAsk; onDone: () => void }) {
     } catch (err) { setNote(extractApiError(err, 'Couldn’t sign. Try again.')); setBusy(false); }
   };
   const decline = async () => {
-    if (!window.confirm(`Not you on “${what}”? ${from.split(/\s+/)[0]} will see that you didn’t confirm it; nobody else will.`)) return;
+    if (!(await askFirst({ title: `Not you on “${what}”?`, description: `${from.split(/\s+/)[0]} will see that you didn’t confirm it; nobody else will.`, confirmLabel: 'Not me', cancelLabel: 'Not now', givesUp: true }))) return;
     setBusy(true); setNote(null);
     try {
       await api.profilePage.declineAsk(ask.id);
@@ -188,8 +189,9 @@ export default function OwnerWork({ round, onAdd, onAddRole, onOffer, onCounts, 
             <h2 className={`${overline} px-5 pt-4 pb-1`}>Pantopus saw these</h2>
             <ul className="divide-y divide-app">
               {offered.map((offer) => (
-                <li key={`${offer.kind}-${offer.id}`} className="flex items-center gap-3 px-5 py-3">
-                  <span className="min-w-0 flex-1">
+                // The button goes under the words where large text leaves no room beside them.
+                <li key={`${offer.kind}-${offer.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3">
+                  <span className="min-w-0 grow basis-[9rem]">
                     <span className="block text-[0.9375rem] leading-5 font-semibold text-app [overflow-wrap:anywhere]">{offer.title}</span>
                     <span className="block text-[0.8125rem] leading-[1.125rem] text-app-secondary [overflow-wrap:anywhere]">{offer.text}</span>
                   </span>

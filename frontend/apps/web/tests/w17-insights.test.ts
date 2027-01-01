@@ -113,8 +113,8 @@ describe("insightsParams / bookingListParams", () => {
       f({ preset: "7d", eventTypeId: "evt_1" }),
       NOW,
     );
-    expect(params.from).toBe("2026-06-09");
-    expect(params.to).toBe("2026-06-15");
+    expect(params.from).toBe(new Date(2026, 5, 9).toISOString());
+    expect(params.to).toBe(new Date(2026, 5, 15, 23, 59, 59, 999).toISOString());
     expect(params.event_type_id).toBe("evt_1");
   });
 

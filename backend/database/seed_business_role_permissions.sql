@@ -152,7 +152,37 @@ VALUES
   ('staff', 'plans.post',        false),
   ('staff', 'plans.manage',      false),
   ('viewer', 'plans.post',       false),
-  ('viewer', 'plans.manage',     false)
+  ('viewer', 'plans.manage',     false),
+
+  -- ============================================================
+  -- WAVE B (Pulse replies, Business Moments, Inbox replies)
+  -- (matches supabase/migrations/20261207100100_wave_b_pulse_replies_and_moments.sql)
+  -- ============================================================
+  ('admin',  'pulse.reply',      true),
+  ('admin',  'moments.post',     true),
+  ('admin',  'inbox.reply',      true),
+  ('editor', 'pulse.reply',      true),
+  ('editor', 'moments.post',     true),
+  ('editor', 'inbox.reply',      true),
+  ('staff',  'pulse.reply',      false),
+  ('staff',  'moments.post',     false),
+  ('staff',  'inbox.reply',      true),
+  ('viewer', 'pulse.reply',      false),
+  ('viewer', 'moments.post',     false),
+  ('viewer', 'inbox.reply',      false),
+
+  -- ============================================================
+  -- WAVE C (quotes, bookings)
+  -- (matches supabase/migrations/20261209100100_wave_c_business_role_defaults.sql)
+  -- ============================================================
+  ('admin',  'quotes.manage',    true),
+  ('admin',  'bookings.manage',  true),
+  ('editor', 'quotes.manage',    true),
+  ('editor', 'bookings.manage',  true),
+  ('staff',  'quotes.manage',    false),
+  ('staff',  'bookings.manage',  false),
+  ('viewer', 'quotes.manage',    false),
+  ('viewer', 'bookings.manage',  false)
 
 ON CONFLICT ("role_base", "permission") DO UPDATE
   SET "allowed" = EXCLUDED."allowed";

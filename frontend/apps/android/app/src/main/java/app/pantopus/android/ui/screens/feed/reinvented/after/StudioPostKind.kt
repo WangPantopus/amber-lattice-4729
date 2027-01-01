@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.feed.reinvented.after
 import androidx.compose.runtime.mutableStateOf
 import app.pantopus.android.data.moments.MomentMediaFile
 import app.pantopus.android.ui.screens.compose.pulse.PulseSafetyAlertKind
+import app.pantopus.android.ui.screens.feed.reinvented.PulseRefusal
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -26,12 +27,12 @@ enum class StudioPostKind(
     ALERT("alert", "Heads-up", "Shows first, in red, on the map", "heads_up"),
     LOST_FOUND("lost_found", "Lost and found", "Stays until it's claimed", "lost_found"),
     SPOT("recommendation", "Spot", "Stays on the map and in your Atlas", "recommend"),
-    LEARNING("local_update", "Learning", "Stays on the map and in your Atlas", "local_update"),
+    LEARNING("local_update", "Update", "Stays on the map and in your Atlas", "local_update"),
     EVENT("event", "Event", "Shows on the map until it happens", "event"),
     LOCAL_WIN("neighborhood_win", "Local win", "Stays on the map and in your Atlas", "neighborhood_win"),
     ;
 
-    /** A Spot, Learning or Event may also go to Explore (CONTRACT 6d, 6f); the others stay tied to the place. */
+    /** A Spot, Update or Event may also go to Explore (CONTRACT 6d, 6f); the others stay tied to the place. */
     val mayGoToExplore: Boolean get() = this == SPOT || this == LEARNING || this == EVENT
 
     companion object {
@@ -113,6 +114,23 @@ internal fun MomentsComposeUiState.studioPostKind(draft: StudioPostDraft): Studi
 /** What the post says: the text card's words, or what was written for the picture. */
 internal fun MomentsComposeUiState.studioPostWords(draft: StudioPostDraft): String = if (media == null) text else draft.words ?: caption
 
+/**
+ * The place a post from the Studio names: the venue or the name the person picked, else the one of the spot it is pinned
+ * at (an album photo's own, never where the phone is now). Only the town while they are at home, show the area or write
+ * under a made-up name, and in place of a street's name: someone who never set a Home may be standing in it. An automatic
+ * name with a number in it could be an address and never goes. Null: it names no place.
+ */
+internal fun MomentsComposeUiState.studioPlaceName(): String? {
+    if (noLocationOn) return null
+    val townOnly = place?.atHome == true || showArea || madeUp
+    val picked = pickedVenue?.name ?: pickedPlace?.label?.takeIf { !townOnly }
+    if (picked != null) return picked.trim().ifEmpty { null }
+    val first = placeChoices.firstOrNull()?.key
+    val namesAPlace = first != null && first != STREET_KEY
+    val automatic = if (namesAPlace && !townOnly) place?.placeLabel else place?.areaLabel
+    return automatic?.trim()?.takeIf { it.isNotEmpty() && it != UNNAMED_PLACE && it.none(Char::isDigit) }
+}
+
 /** The pill's first line for a post (CONTRACT 6d), or null for a Moment (the pill's own words stay). */
 fun MomentsComposeUiState.studioPostPill(now: LocalDateTime = LocalDateTime.now()): String? {
     val draft = StudioPostState.draft.value
@@ -143,18 +161,18 @@ internal fun untilLabel(
     return "$day $time"
 }
 
-/** What stops Post for a post, in today's composer's words; null when it can go. */
-internal fun MomentsComposeUiState.studioKindBlocker(draft: StudioPostDraft): String? {
+/** What stops Post for a post, in today's composer's words, and what that is counted as; null when it can go. */
+internal fun MomentsComposeUiState.studioKindBlocker(draft: StudioPostDraft): Pair<PulseRefusal, String>? {
     val kind = studioPostKind(draft) ?: return null
     val placed = !noLocationOn && (audience == "nearby" || madeUp)
     return when {
-        placed && pin == null -> "Turn on location for Pantopus in Settings, or choose Friends."
-        studioPostWords(draft).isBlank() -> "Write what the ${kind.title.lowercase(Locale.US)} is about."
-        kind == StudioPostKind.EVENT && draft.eventStart == null -> "Add when the event starts."
+        placed && pin == null -> PulseRefusal.Place to "Turn on location for Pantopus in Settings, or choose Friends."
+        studioPostWords(draft).isBlank() -> PulseRefusal.Words to "Write what the ${kind.title.lowercase(Locale.US)} is about."
+        kind == StudioPostKind.EVENT && draft.eventStart == null -> PulseRefusal.Details to "Add when the event starts."
         kind == StudioPostKind.EVENT && draft.eventEnd?.let { !it.isAfter(draft.eventStart) } == true ->
-            "The event end time must be after its start time."
+            PulseRefusal.Details to "The event end time must be after its start time."
         kind == StudioPostKind.LOST_FOUND && draft.contact == "phone" && draft.phone.count(Char::isDigit) !in PHONE_DIGITS ->
-            "Enter a valid phone number."
+            PulseRefusal.Details to "Enter a valid phone number."
         else -> null
     }
 }
@@ -168,3 +186,7 @@ internal fun eventStartDefault(now: LocalDateTime = LocalDateTime.now()): LocalD
 internal fun LocalDate.atSameTime(of: LocalDateTime): LocalDateTime = atTime(of.toLocalTime())
 
 private val PHONE_DIGITS = 7..15
+
+/** A street's name among the preview's names, and what the server answers where nobody knows one (`momentPlace.js`). */
+private const val STREET_KEY = "street"
+private const val UNNAMED_PLACE = "Nearby"

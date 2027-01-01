@@ -384,7 +384,9 @@ async function verifyByCode(code) {
     .select('id, home_id, user_id, status, resident_name, address_line1, city, state, zipcode, purpose, issued_at, revoked_at, expires_at, verify_count')
     .eq('letter_code', normalized)
     .maybeSingle();
-  if (error || !data) return { valid: false };
+  // A failed read says nothing about the document: the route answers "try again", never "not genuine".
+  if (error) throw new Error(error.message);
+  if (!data) return { valid: false };
 
   // SEC-10: a residency letter is consumed outside our trust boundary and
   // carries the resident's legal name and full street address. It used to

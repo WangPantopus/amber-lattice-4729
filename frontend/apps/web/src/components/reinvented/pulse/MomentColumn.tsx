@@ -92,7 +92,8 @@ export default function MomentColumn({
 
   const m = read.isError ? undefined : read.data?.moment;
   if (!m || m.state === 'ended' || Date.parse(m.expires_at) <= now) return null;
-  const own = m.author.id === account;
+  // A business's Moment is its team's own (only they read how many watched).
+  const own = m.author.id === account || m.viewer_count != null;
   const left = Math.ceil((Date.parse(m.expires_at) - now) / 60_000);
   const where = [
     m.place_label,
@@ -171,7 +172,7 @@ export default function MomentColumn({
             <MomentFace author={m.author} />
             <div>
               <strong>
-                {own ? 'Your Moment' : m.author.name} {m.author.verified && <BadgeCheck size={14} aria-label="Verified" />}
+                {own && m.author.kind !== 'business' ? 'Your Moment' : m.author.name} {m.author.verified && <BadgeCheck size={14} aria-label="Verified" />}
               </strong>
               <small>{where}</small>
             </div>
@@ -232,11 +233,13 @@ export default function MomentColumn({
           {room && note === 'Reply sent in Messages' ? <Link href={'/app/chat/' + encodeURIComponent(room)}>{note}</Link> : note}
         </p>
       )}
-      {replies?.shown ? (
+      {replies?.shown && (
         <div className="rp-mcol-replies">
           <RepliesPanel moment={m} info={replies} />
         </div>
-      ) : (
+      )}
+      {/* A business's Moment takes both: a question everyone can read, and a message only its team reads. */}
+      {(!replies?.shown || m.author.kind === 'business') &&
         !own &&
         m.author.kind !== 'pantopus' && (
           <form
@@ -248,7 +251,7 @@ export default function MomentColumn({
           >
             <input
               aria-label={`Reply to ${m.author.first_name}`}
-              placeholder={`Reply to ${m.author.first_name}…`}
+              placeholder={replies?.shown ? `Message ${m.author.first_name} privately…` : `Reply to ${m.author.first_name}…`}
               value={reply}
               maxLength={1000}
               disabled={busy}
@@ -258,8 +261,7 @@ export default function MomentColumn({
               <Send size={16} aria-hidden />
             </button>
           </form>
-        )
-      )}
+        )}
     </div>
   );
 }

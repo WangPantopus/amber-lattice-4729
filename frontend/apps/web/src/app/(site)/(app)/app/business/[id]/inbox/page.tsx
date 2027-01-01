@@ -39,6 +39,7 @@ export default function BusinessInboxPage() {
       </div>
 
       <input
+        autoCorrect="off"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         placeholder={hasMore ? "Search loaded conversations..." : "Search inbox..."}

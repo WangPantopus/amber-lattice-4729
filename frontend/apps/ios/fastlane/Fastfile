@@ -39,6 +39,9 @@ def app_store_export_options
   { provisioningProfiles: APP_STORE_TARGETS.values.to_h { |id| [id, app_store_profile_name(id)] } }
 end
 
+# Where store_build leaves the signed build and store_upload takes it from.
+STORE_BUILD_DIRECTORY = File.expand_path("../build/store", __dir__)
+
 # App Store Connect takes one to three period-separated integers.
 APP_STORE_VERSION = /\d+(?:\.\d+){0,2}/
 
@@ -88,7 +91,9 @@ platform :ios do
 
   desc "Build a signed Release archive without uploading (CI dry run / verification)"
   lane :build_release do
-    setup_ci if is_ci
+    # No keychain time-out: it locks after an hour by default, and a longer build then waits at signing for a
+    # password nobody can type (ios-v3.0.0, December 27, 2026).
+    setup_ci(timeout: 0) if is_ci
     api_key = appstore_api_key
     app_store_signing(api_key: api_key)
 
@@ -105,8 +110,16 @@ platform :ios do
 
   desc "Build and upload to TestFlight (via match for signing)"
   lane :beta do
+    store_build
+    store_upload
+  end
+
+  # The release workflow runs `beta`'s two halves as two steps, with the finished build kept in between, so an upload
+  # that fails is tried again without compiling.
+  desc "Sign and export the App Store build, without uploading it"
+  lane :store_build do
     version = tag_marketing_version
-    setup_ci if is_ci
+    setup_ci(timeout: 0) if is_ci # as in build_release
     api_key = appstore_api_key
     app_store_signing(api_key: api_key)
 
@@ -124,16 +137,31 @@ platform :ios do
       export_options: app_store_export_options,
       # Sets CFBundleShortVersionString for the app and its extensions.
       xcargs: ("MARKETING_VERSION=#{version}" if version),
+      output_directory: STORE_BUILD_DIRECTORY,
+      output_name: "Pantopus",
       clean: true
     )
+  end
+
+  desc "Upload the build that store_build left to TestFlight"
+  lane :store_upload do
+    ipa = File.join(STORE_BUILD_DIRECTORY, "Pantopus.ipa")
+    UI.user_error!("No build at #{ipa}. Run `fastlane store_build` first.") unless File.exist?(ipa)
+    version = get_ipa_info_plist_value(ipa: ipa, key: "CFBundleShortVersionString")
+    build_number = get_ipa_info_plist_value(ipa: ipa, key: "CFBundleVersion")
+    UI.message("Uploading #{version} (#{build_number})")
+
+    # Made here, not before the build: Apple's tokens last 20 minutes at most.
+    api_key = appstore_api_key
+    newest = latest_testflight_build_number(version: version, initial_build_number: 0, api_key: api_key)
+    if newest.to_i >= build_number.to_i
+      UI.user_error!("TestFlight already has build #{newest} of #{version}, so it won't take build #{build_number}. If " \
+                     "#{newest} is this one, an earlier try got through and nothing is left to do. If it came from " \
+                     "somewhere else, start a new run: it builds with the next number.")
+    end
 
     upload_dsyms_to_sentry
-
-    upload_to_testflight(
-      api_key: api_key,
-      skip_waiting_for_build_processing: true,
-      changelog: last_git_commit[:message]
-    )
+    upload_store_build(ipa: ipa, api_key: api_key)
   end
 
   # Keep App Review information in App Store Connect. A notes-only metadata
@@ -223,6 +251,41 @@ platform :ios do
         profile_name: app_store_profile_name(identifier)
       )
     end
+    add_nfc_reading
+  end
+
+  # A handshake between an iPhone and an Android phone held together: the iPhone reads the other over NFC, which takes
+  # Apple's "NFC Tag Reading" capability. An entitlement the profile doesn't have stops the archive, so it goes in only
+  # when the app's store profile carries it. Until then the app ships without it and doesn't offer it.
+  private_lane :add_nfc_reading do
+    identifier = APP_STORE_TARGETS.fetch("Pantopus")
+    profile = ENV["sigh_#{identifier}_appstore_profile-path"].to_s
+    app_root = File.expand_path("..", __dir__)
+    next if !profile.empty? && system(File.join(app_root, "scripts/add-nfc-reading.sh"), "--if-profile-has-it", profile)
+
+    # An extra, never a reason to stop a release: the script changes nothing when it can't read the profile.
+    UI.important("Could not look for NFC Tag Reading in the app's store profile: this build ships without it.")
+  end
+
+  # One more try when sending the file fails: the runner's connection to Apple is the least steady part of a release.
+  # What comes after it (waiting for Apple, "What to Test") isn't tried again, because the build is there by then.
+  private_lane :upload_store_build do |options|
+    tries = 0
+    begin
+      tries += 1
+      upload_to_testflight(
+        ipa: options[:ipa],
+        api_key: options[:api_key],
+        skip_waiting_for_build_processing: true,
+        changelog: last_git_commit[:message]
+      )
+    rescue StandardError => e
+      raise if tries > 1 || !e.message.include?("Error uploading")
+
+      UI.important("The upload failed: #{e.message}. Trying once more in a minute.")
+      sleep(60)
+      retry
+    end
   end
 
   # Upload the freshly-built dSYMs to Sentry so release crashes symbolicate
@@ -242,10 +305,13 @@ platform :ios do
       next
     end
 
-    # build_app sets this only when it zipped the archive's dSYMs. Without a
-    # path, the plugin would search the whole app folder instead.
-    dsym_path = lane_context[SharedValues::DSYM_OUTPUT_PATH]
-    UI.user_error!("build_app left no dSYM zip to upload to Sentry") if dsym_path.to_s.empty?
+    # The zip build_app made of the archive's dSYMs. Without a path, the plugin would search the whole app folder. A
+    # retry has only the .ipa, whose symbols go to Apple with it.
+    dsym_path = File.join(STORE_BUILD_DIRECTORY, "Pantopus.app.dSYM.zip")
+    unless File.exist?(dsym_path)
+      UI.important("Sentry dSYM upload skipped: no dSYM zip beside this build. App Store Connect has its symbols.")
+      next
+    end
 
     # fastlane-plugin-sentry 2.0 replaced sentry_upload_dsym with this action.
     sentry_debug_files_upload(

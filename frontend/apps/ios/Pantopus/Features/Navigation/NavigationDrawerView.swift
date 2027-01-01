@@ -7,8 +7,8 @@
 //
 //  A left side panel (82% width, at most 400 pt on a wide screen such as the
 //  iPhone Duo open) sliding over a dimmed scrim, opened from the Hub top-bar
-//  menu button. The context pill opens the existing Identity Center; body
-//  rows dispatch semantic destinations the host maps to routes.
+//  menu button. The context pill drops down the switcher (Personal, Homes,
+//  Businesses); body rows dispatch semantic destinations the host maps to routes.
 //
 
 import SwiftUI
@@ -17,19 +17,45 @@ struct NavigationDrawerView: View {
     let viewModel: NavigationDrawerViewModel
     @Binding var isPresented: Bool
     let onSelect: @MainActor (NavigationDrawerDestination) -> Void
-    let onOpenIdentityCenter: @MainActor () -> Void
+    /// A pick in the pill's switcher: open that Home's or Business's overview,
+    /// Place for Personal, or start adding one.
+    let onSwitch: @MainActor (NavigationDrawerSwitchChoice) -> Void
     let onBackToHub: @MainActor () -> Void
-    /// Opens the viewer's profile from the Personal pill's name. Without it
-    /// the whole pill opens the Identity Center.
-    var onOpenProfile: (@MainActor () -> Void)?
+    /// The switcher dropped down: the host reads the person's Homes and Businesses again.
+    var onSwitcherOpened: (@MainActor () -> Void)?
     /// "Send a Christmas card" above Manage in the personal menu, while cards
     /// are open (TABCARD): the send flow. Nil leaves the row out.
     var onSendChristmasCard: (@MainActor () -> Void)?
+    /// The person's own photo, on the Personal card and in the switcher.
+    var personalPhoto: URL?
+    /// "Live page" under a business's name: its public page.
+    var onOpenLivePage: (@MainActor () -> Void)?
+
+    /// The menu as a sidebar beside the tabs (`RootSideMenuHost`): always open, with no scrim, and a pick opens its screen
+    /// beside it instead of closing it.
+    var pinned = false
+    /// The row whose screen is on view, lit in the sidebar.
+    var litRow: NavigationDrawerDestination?
+    /// The sidebar's sub-tabs of the Business Mode tab on screen, and a pick of one.
+    var onBusinessSubTab: (@MainActor (BusinessSubTab) -> Void)?
+    var businessSubTabs: BusinessSidebarSection?
+    /// Picks that take screens off a stack go through here, in the sidebar and in the menu that slides over: a form
+    /// there may hold something unfinished, and the person is asked first. Nil runs them at once.
+    var onClearing: (@MainActor (NavigationDrawerClearing, @escaping @MainActor () -> Void) -> Void)?
 
     /// The panel's widest: more than it is on any iPhone (440 × 0.82 = 361 pt), so only a wide screen is capped.
     private static let maxPanelWidth: CGFloat = 400
 
     var body: some View {
+        if pinned {
+            sidebar
+        } else {
+            drawer
+        }
+    }
+
+    /// The menu sliding over the screen, on its scrim.
+    private var drawer: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 if isPresented {
@@ -37,7 +63,14 @@ struct NavigationDrawerView: View {
                     panel(bottomInset: geo.safeAreaInsets.bottom)
                         .frame(width: min(geo.size.width * 0.82, Self.maxPanelWidth))
                         .frame(maxHeight: .infinity, alignment: .top)
+                        .menuSwipesAway { dismiss() }
                         .transition(.move(edge: .leading))
+                        // Each opening, and each Home or Business picked: what
+                        // the person may open there decides its rows.
+                        .task(id: viewModel.accessKey) { await viewModel.loadAccess() }
+                        .task(id: viewModel.accessKey) { await viewModel.loadOrdersNow() }
+                        // Over the scrim while both leave, too: without it the menu went dark as it closed.
+                        .zIndex(1)
                 }
             }
             .animation(.easeOut(duration: 0.22), value: isPresented)
@@ -48,6 +81,9 @@ struct NavigationDrawerView: View {
         // Hub's scroll view and breaks XCUITest's scroll-to-visible actions.
         .accessibilityHidden(!isPresented)
         .accessibilityIdentifier("navDrawer")
+        .closesOnEscape("Close menu", enabled: isPresented) { dismiss() }
+        // Every way out folds the pill's drop-down, a tab picked with the keyboard too.
+        .onChange(of: isPresented) { _, open in if !open { viewModel.isSwitcherOpen = false } }
     }
 
     // MARK: Scrim
@@ -68,152 +104,171 @@ struct NavigationDrawerView: View {
     /// screen edge; the scroll content adds it back so the last row can
     /// scroll clear of the tab bar.
     private func panel(bottomInset: CGFloat) -> some View {
+        menu(bottomInset: bottomInset)
+            .background(Theme.Color.appSurface)
+            .clipShape(
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 0,
+                    bottomLeadingRadius: 0,
+                    bottomTrailingRadius: Radii.xl2,
+                    topTrailingRadius: Radii.xl2
+                )
+            )
+            .shadow(color: Color.black.opacity(0.28), radius: 20, x: 8, y: 0)
+            .ignoresSafeArea(edges: .bottom)
+    }
+
+    private var isOnHome: Bool {
+        if case .home = viewModel.context { true } else { false }
+    }
+
+    /// The pill over its rows.
+    func menu(bottomInset: CGFloat) -> some View {
         VStack(spacing: Spacing.s0) {
             contextPill
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s0) {
-                    if case .personal = viewModel.context, let onSendChristmasCard {
-                        christmasCardRow(onSendChristmasCard)
-                    }
-                    ForEach(viewModel.sections) { section in
-                        sectionView(section)
-                    }
-                    if viewModel.showsBackToHub {
-                        backToHub
+                    if viewModel.isSwitcherOpen {
+                        switcherList
+                    } else {
+                        if case .personal = viewModel.context {
+                            businessChip
+                            if let onSendChristmasCard { christmasCardRow(onSendChristmasCard) }
+                            activeNowPill
+                        }
+                        // The way out of a business (spec 3.3) or a Home (founder, 2026-12-26), first under the pill.
+                        if case .business = viewModel.context {
+                            backToPersonal(from: .business)
+                            if let businessSubTabs { businessSubTabRows(businessSubTabs) }
+                        }
+                        if isOnHome { backToPersonal(from: .place) }
+                        ForEach(viewModel.sections) { section in
+                            sectionView(section)
+                        }
+                        if case .personal = viewModel.context {
+                            moreGroup
+                            settingsHelpFoot
+                        }
                     }
                     // Bottom inset so the last row clears the home indicator —
                     // otherwise it renders flush against the screen edge where
                     // XCUITest's scroll-to-visible can't settle.
-                    Spacer(minLength: Spacing.s10 + bottomInset)
+                    Spacer(minLength: isOnHome ? Spacing.s4 : Spacing.s10 + bottomInset)
                 }
             }
             .accessibilityIdentifier("navDrawer.scroll")
+            // A Home's rows are more than a screen: Settings and Help stay in view under them.
+            if isOnHome, !viewModel.isSwitcherOpen {
+                Rectangle()
+                    .fill(Theme.Color.appBorderSubtle)
+                    .frame(height: 1)
+                settingsHelpFoot
+                    .padding(.bottom, max(bottomInset, Spacing.s4))
+            }
         }
-        .background(Theme.Color.appSurface)
-        .clipShape(
-            UnevenRoundedRectangle(
-                topLeadingRadius: 0,
-                bottomLeadingRadius: 0,
-                bottomTrailingRadius: Radii.xl2,
-                topTrailingRadius: Radii.xl2
-            )
-        )
-        .shadow(color: Color.black.opacity(0.28), radius: 20, x: 8, y: 0)
-        .ignoresSafeArea(edges: .bottom)
     }
 
     // MARK: Context pill
 
-    @ViewBuilder
+    /// The pill drops the switcher down (and folds it back up): Personal, the
+    /// person's Homes and Businesses (founder, 2026-12-03). In a business, its
+    /// state is on a line under it (spec 3.3).
     private var contextPill: some View {
         let pillar = viewModel.pillar
-        if viewModel.pillOpensProfile, let onOpenProfile {
-            // Same layout as the single-button pill: the name opens the
-            // profile, and the Switch chip opens the Identity Center.
-            HStack(spacing: Spacing.s3) {
-                Button {
-                    dismiss()
-                    onOpenProfile()
-                } label: {
-                    HStack(spacing: Spacing.s3) {
-                        pillIdentity(pillar: pillar)
-                        Spacer(minLength: Spacing.s2)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("navDrawer.contextPill.profile")
-                .accessibilityLabel(viewModel.headerSubtitle)
-                .accessibilityHint("Opens your profile")
-                // Launch cut #2 (Personas): the identity Switch into the
-                // Identity Center is hidden for the first launch.
-                if LaunchFeatures.personas {
-                    Button {
-                        dismiss()
-                        onOpenIdentityCenter()
-                    } label: {
-                        switchChip(pillar: pillar)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("navDrawer.contextPill.switch")
-                    .accessibilityLabel("Switch context")
-                    .accessibilityHint("Opens the Identity Center")
-                }
-            }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.vertical, Spacing.s2)
-            .background(pillar.tintBackground)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
-            .padding(.horizontal, Spacing.s3)
-            .padding(.top, Spacing.s12)
-            .padding(.bottom, Spacing.s3)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("navDrawer.contextPill")
-        } else {
+        let open = viewModel.isSwitcherOpen
+        return VStack(alignment: .leading, spacing: Spacing.s0) {
             Button {
-                dismiss()
-                onOpenIdentityCenter()
+                withAnimation(.easeOut(duration: 0.18)) { viewModel.isSwitcherOpen.toggle() }
+                if !open { onSwitcherOpened?() }
             } label: {
-                HStack(spacing: Spacing.s3) {
-                    pillIdentity(pillar: pillar)
-                    Spacer(minLength: Spacing.s2)
-                    // Launch cut #2 (Personas): no identity Switch chip.
-                    if LaunchFeatures.personas {
-                        switchChip(pillar: pillar)
+                // The whole name: "Switch" beside it where both fit on a line, else under it.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.s3) {
+                        pillAvatar(pillar)
+                        pillNames(pillar, lines: 1)
+                        Spacer(minLength: Spacing.s2)
+                        switchCue(pillar, open: open)
+                    }
+                    HStack(alignment: .top, spacing: Spacing.s3) {
+                        pillAvatar(pillar)
+                        VStack(alignment: .leading, spacing: Spacing.s2) {
+                            pillNames(pillar, lines: 2)
+                            switchCue(pillar, open: open)
+                        }
+                        Spacer(minLength: Spacing.s0)
                     }
                 }
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, Spacing.s2)
-                .background(pillar.tintBackground)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+                .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, Spacing.s3)
-            .padding(.top, Spacing.s12)
-            .padding(.bottom, Spacing.s3)
             .accessibilityIdentifier("navDrawer.contextPill")
-            .accessibilityLabel("Switch context")
-            .accessibilityHint("Opens the Identity Center")
+            .accessibilityLabel("\(viewModel.headerTitle), \(viewModel.headerSubtitle)")
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            .accessibilityHint(open ? "Closes the list" : "Switch between Personal, your homes and your businesses")
+            businessState
         }
+        .background(pillar.tintBackground)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radii.lg)
+                .stroke(open ? pillar.tint : Color.clear, lineWidth: 1)
+        }
+        .padding(.horizontal, Spacing.s3)
+        // The menu that slides over clears the status bar here; the sidebar starts under it.
+        .padding(.top, pinned ? Spacing.s2 : Spacing.s12)
+        .padding(.bottom, Spacing.s3)
     }
 
-    /// The pill's avatar, context title and subtitle.
-    private func pillIdentity(pillar: NavigationDrawerPillar) -> some View {
-        HStack(spacing: Spacing.s3) {
-            Circle()
-                .fill(pillar.tint)
-                .frame(width: 38, height: 38)
-                .overlay {
-                    Icon(pillar.icon, size: 19, strokeWidth: 2.2, color: Theme.Color.appTextInverse)
-                }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(viewModel.headerTitle)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(1)
-                Text(viewModel.headerSubtitle)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(pillar.tint)
-                    .lineLimit(1)
-            }
-        }
-    }
-
-    private func switchChip(pillar: NavigationDrawerPillar) -> some View {
+    /// The explicit "Switch ⌄" cue (spec NAV-4, 2026-12-20).
+    private func switchCue(_ pillar: NavigationDrawerPillar, open: Bool) -> some View {
         HStack(spacing: 3) {
             Text("Switch")
-                .font(.system(size: 11, weight: .bold))
-            Icon(.chevronRight, size: 13, strokeWidth: 2.8, color: pillar.tint)
+                .font(.system(size: 12.5, weight: .bold))
+                .foregroundStyle(pillar.tint)
+                .lineLimit(1)
+                .fixedSize()
+            Icon(open ? .chevronUp : .chevronDown, size: 14, strokeWidth: 2.6, color: pillar.tint)
         }
-        .foregroundStyle(pillar.tint)
-        .padding(.leading, Spacing.s3)
-        .padding(.trailing, Spacing.s2)
-        .padding(.vertical, 4)
-        .background(Theme.Color.appSurface)
-        .clipShape(Capsule())
-        .overlay {
-            Capsule().stroke(pillar.tint, lineWidth: 1)
+        .padding(.horizontal, Spacing.s2)
+        .frame(minHeight: 28)
+        .background(Theme.Color.appSurface.opacity(0.7), in: Capsule())
+        .overlay(Capsule().stroke(pillar.tint.opacity(0.35), lineWidth: 1))
+        .accessibilityHidden(true)
+    }
+
+    /// The person's photo or the business's logo (2026-12-21); a Home keeps its icon.
+    private func pillAvatar(_ pillar: NavigationDrawerPillar) -> NavigationDrawerFace {
+        switch viewModel.context {
+        case let .personal(name):
+            NavigationDrawerFace(pillar: pillar, name: name, photo: personalPhoto, isCard: true)
+        case .home:
+            NavigationDrawerFace(pillar: pillar, isCard: true)
+        case let .business(id, title, _):
+            NavigationDrawerFace(
+                pillar: pillar,
+                name: title,
+                photo: viewModel.businesses.first { $0.id == id }?.logo,
+                isCard: true
+            )
         }
+    }
+
+    /// The pill's context title and subtitle.
+    private func pillNames(_ pillar: NavigationDrawerPillar, lines: Int) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(viewModel.headerTitle)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.Color.appText)
+                .lineLimit(lines)
+            Text(viewModel.headerSubtitle)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(pillar.tint)
+                .lineLimit(lines)
+        }
+        .multilineTextAlignment(.leading)
     }
 
     // MARK: Sections
@@ -238,23 +293,37 @@ struct NavigationDrawerView: View {
         }
     }
 
-    private func rowView(_ item: NavigationDrawerItem) -> some View {
-        Button {
-            dismiss()
-            onSelect(item.destination)
+    func rowView(_ item: NavigationDrawerItem) -> some View {
+        let isLit = pinned ? item.destination == litRow : item.isActive
+        return Button {
+            clearing(NavigationDrawerClearing(row: item.destination, in: viewModel.context)) {
+                dismiss()
+                onSelect(item.destination)
+            }
         } label: {
             HStack(spacing: Spacing.s3) {
                 Icon(
                     item.icon,
                     size: 20,
                     strokeWidth: 2,
-                    color: item.isActive ? Theme.Color.primaryInk : Theme.Color.appTextSecondary
+                    color: isLit ? Theme.Color.primaryInk : Theme.Color.appTextSecondary
                 )
-                Text(item.label)
-                    .font(.system(size: 14.5, weight: item.isActive ? .bold : .medium))
-                    .foregroundStyle(item.isActive ? Theme.Color.primaryInkStrong : Theme.Color.appText)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.label)
+                        .font(.system(size: 14.5, weight: isLit ? .bold : .medium))
+                        .foregroundStyle(isLit ? Theme.Color.primaryInkStrong : Theme.Color.appText)
+                    if let hint = item.hint {
+                        Text(hint)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Theme.Color.home)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, item.hint == nil ? 0 : 6)
                 Spacer(minLength: Spacing.s2)
-                if item.isActive {
+                NavigationDrawerCountPill(number: item.count ?? 0, slug: item.slug, isQuiet: item.destination == .takenCareOf)
+                if isLit {
                     Circle()
                         .fill(Theme.Color.primary600)
                         .frame(width: 6, height: 6)
@@ -263,22 +332,61 @@ struct NavigationDrawerView: View {
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 46)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(item.isActive ? Theme.Color.primary50 : Color.clear)
+            .background(isLit ? Theme.Color.primary50 : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+            .pointerRowHover(cornerRadius: Radii.md)
             .padding(.horizontal, Spacing.s2)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("navDrawer.item.\(item.slug)")
+        .accessibilityValue(item.count.map { $0 > 0 ? "\($0)" : "" } ?? "")
+        .accessibilityAddTraits(pinned && isLit ? .isSelected : [])
+    }
+}
+
+extension NavigationDrawerView {
+    // MARK: Actions
+
+    func dismiss() {
+        isPresented = false
+        // The sidebar stays where it is, so its own drop-down folds here.
+        viewModel.isSwitcherOpen = false
+    }
+}
+
+// MARK: - Christmas card
+
+private extension NavigationDrawerView {
+    /// The cream row with the red envelope (drawing SideMenu): the card flow. Its ✕ puts it away until next
+    /// Christmas on this phone; cards stay in Mail (2026-12-21).
+    func christmasCardRow(_ action: @escaping @MainActor () -> Void) -> some View {
+        HStack(spacing: Spacing.s0) {
+            christmasCardButton(action)
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) { HolidayCardDoors.shared.hideMenuRow() }
+            } label: {
+                Icon(.x, size: 14, strokeWidth: 2.4, color: MailPaper.cardTextSoft)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlight()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Hide until next season")
+            .accessibilityIdentifier("navDrawer.item.send-a-christmas-card.hide")
+        }
+        .background(MailPaper.cardNote, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.cardRowLine, lineWidth: 1))
+        .padding(.horizontal, Spacing.s3)
+        .padding(.top, Spacing.s1)
     }
 
-    // MARK: Christmas card
-
-    /// The cream row with the red envelope (drawing SideMenu): the card flow.
-    private func christmasCardRow(_ action: @escaping @MainActor () -> Void) -> some View {
+    func christmasCardButton(_ action: @escaping @MainActor () -> Void) -> some View {
         Button {
-            dismiss()
-            action()
+            clearing(.mail) {
+                dismiss()
+                action()
+            }
         } label: {
             HStack(spacing: Spacing.s3) {
                 ChristmasMailIcon(size: 20)
@@ -293,72 +401,18 @@ struct NavigationDrawerView: View {
                             .foregroundStyle(MailPaper.cardTextSoft)
                     }
                 }
-                Spacer(minLength: Spacing.s2)
+                Spacer(minLength: Spacing.s0)
             }
-            .padding(.horizontal, Spacing.s3)
+            .padding(.leading, Spacing.s3)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(MailPaper.cardNote, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.cardRowLine, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, Spacing.s3)
-        .padding(.top, Spacing.s1)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("navDrawer.item.send-a-christmas-card")
-    }
-
-    // MARK: Back to Hub
-
-    private var backToHub: some View {
-        VStack(spacing: Spacing.s0) {
-            Rectangle()
-                .fill(Theme.Color.appBorderSubtle)
-                .frame(height: 1)
-                .padding(.top, Spacing.s2)
-            Button {
-                dismiss()
-                onBackToHub()
-            } label: {
-                HStack(spacing: Spacing.s3) {
-                    Circle()
-                        .fill(Theme.Color.appSurface)
-                        .frame(width: 32, height: 32)
-                        .overlay {
-                            Icon(.arrowLeft, size: 17, strokeWidth: 2.4, color: Theme.Color.primaryInk)
-                        }
-                        .overlay {
-                            Circle().stroke(Theme.Color.primary100, lineWidth: 1)
-                        }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Back to Place")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Theme.Color.primaryInkStrong)
-                        Text("Return to Your Place")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                    Spacer(minLength: Spacing.s2)
-                    Icon(.undo2, size: 16, strokeWidth: 2.2, color: Theme.Color.primaryInk)
-                }
-                .padding(Spacing.s3)
-                .background(Theme.Color.primary50)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("navDrawer.backToHub")
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.top, Spacing.s2)
-    }
-
-    // MARK: Actions
-
-    private func dismiss() {
-        isPresented = false
     }
 }
 
@@ -367,7 +421,7 @@ struct NavigationDrawerView: View {
         viewModel: NavigationDrawerViewModel(context: .personal(name: "Maria Lopez")),
         isPresented: .constant(true),
         onSelect: { _ in },
-        onOpenIdentityCenter: {},
+        onSwitch: { _ in },
         onBackToHub: {}
     )
 }
@@ -379,7 +433,7 @@ struct NavigationDrawerView: View {
         ),
         isPresented: .constant(true),
         onSelect: { _ in },
-        onOpenIdentityCenter: {},
+        onSwitch: { _ in },
         onBackToHub: {}
     )
 }
@@ -391,7 +445,7 @@ struct NavigationDrawerView: View {
         ),
         isPresented: .constant(true),
         onSelect: { _ in },
-        onOpenIdentityCenter: {},
+        onSwitch: { _ in },
         onBackToHub: {}
     )
 }

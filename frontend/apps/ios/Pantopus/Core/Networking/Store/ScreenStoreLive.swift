@@ -87,6 +87,10 @@ enum ScreenStoreLive {
                 changed(topics: noticeTopics(notice), in: store)
                 // New mail: the Mail tab's badge reads its count again.
                 if MailBadgeStore.isMailNotice(notice.type) { MailBadgeStore.shared.refresh() }
+                // An invoice or a request: the side menu's "To pay" number reads again.
+                if ToPayCountStore.isMoneyNotice(notice.type) { ToPayCountStore.shared.moneyChanged() }
+                // A business's order: the Orders tab's badge, Home's banner and the menu read their count again.
+                if ActiveNowStore.isOrderNotice(notice.type) { ActiveNowStore.shared.ordersMoved() }
             }
         })
         tasks.append(Task {
@@ -122,6 +126,8 @@ enum ScreenStoreLive {
     static func pushArrived(type: String?) {
         if isConnectionNotice(type) { connectionNoticed() }
         if MailBadgeStore.isMailNotice(type) { MailBadgeStore.shared.refresh() }
+        if ToPayCountStore.isMoneyNotice(type) { ToPayCountStore.shared.moneyChanged() }
+        if ActiveNowStore.isOrderNotice(type) { ActiveNowStore.shared.ordersMoved() }
     }
 
     /// A connection request, or the viewer's request accepted (types from
@@ -323,6 +329,23 @@ private final class WindowProbe {
             controller = parent
         }
         return true
+    }
+}
+
+/// Whether a screen is the one on top of its stack, for one that reads again by the clock: asked each time, since a covered
+/// screen can be told that it appears (`WindowProbe`).
+@MainActor
+final class ScreenOnTop {
+    fileprivate let probe = WindowProbe()
+
+    var isOnTop: Bool {
+        probe.isTopNavigationScreen
+    }
+}
+
+extension View {
+    func watched(by screen: ScreenOnTop) -> some View {
+        background(WindowProbeView(probe: screen.probe, onAttach: {}, onDetach: {}))
     }
 }
 

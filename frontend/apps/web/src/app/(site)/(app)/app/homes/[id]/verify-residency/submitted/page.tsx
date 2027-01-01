@@ -1,11 +1,15 @@
 'use client';
 
 // A return link can be reopened after a review, or without a submission.
-// Send people to their saved status instead of asserting that a review exists.
+// It says "We're reading your document" only when the saved claim says so, and points to My Homes otherwise.
 
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, Hourglass, Mail, Upload } from 'lucide-react';
+import { placeHomeQuery } from '@/components/archetypes/place';
+import { useResidencyProgress } from '@/components/homes/useResidencyProgress';
+import { billInReview, myClaimsQuery } from '@/lib/myHomes';
 
 export default function VerifyResidencySubmittedPage() {
   const params = useParams<{ id: string }>();
@@ -13,7 +17,10 @@ export default function VerifyResidencySubmittedPage() {
   const searchParams = useSearchParams();
   const homeId = params?.id ?? '';
   const returnQuery = searchParams?.get('return') === 'place' ? '?return=place' : '';
-  const backHref = returnQuery ? '/app/place' : `/app/homes/${homeId}/dashboard`;
+  const backHref = returnQuery ? `/app/place${placeHomeQuery(homeId)}` : `/app/homes/${homeId}/dashboard`;
+
+  const inReview = !!billInReview(useQuery(myClaimsQuery()).data, homeId);
+  const mailAvailable = useResidencyProgress(homeId).progress?.mail_available === true;
 
   return (
     <div className="min-h-screen bg-app-surface-raised">
@@ -28,15 +35,14 @@ export default function VerifyResidencySubmittedPage() {
             <Hourglass className="w-10 h-10 text-blue-600 dark:text-blue-400" />
           </div>
 
-          <h1 className="text-2xl font-bold text-app-text mb-3">Check your residency verification</h1>
-          <p className="text-app-text-secondary text-base leading-relaxed mb-2 max-w-sm">
-            Open My Homes to confirm your document was received and see the latest review status.
+          <h1 className="text-2xl font-bold text-app-text mb-3">{inReview ? 'We’re reading your document' : 'Check where your request stands'}</h1>
+          <p className="text-app-text-secondary text-base leading-relaxed mb-10 max-w-sm">
+            {inReview ? 'A person at Pantopus checks it, and we’ll let you know. You don’t need to send it again.' : 'My Homes shows the latest answer.'}
           </p>
-          <p className="text-sm text-app-text-muted mb-10">Submitted documents are reviewed by a person. Household access depends on your current verification and role.</p>
 
           <div className="flex flex-col gap-3 w-full max-w-xs">
             <Link href="/app/homes" className="flex items-center justify-center py-3 px-4 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold">
-              Check current status
+              Open My Homes
             </Link>
             <button
               type="button"
@@ -44,16 +50,16 @@ export default function VerifyResidencySubmittedPage() {
               className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-app-border text-app-text font-medium hover:bg-app-surface-sunken"
             >
               <Upload className="w-4 h-4" />
-              Review or upload documents
+              {inReview ? 'See what you sent' : 'Send a document'}
             </button>
-            <button
+            {mailAvailable && <button
               type="button"
               onClick={() => router.push(`/app/homes/${homeId}/verify-postcard${returnQuery}`)}
               className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-app-border text-app-text font-medium hover:bg-app-surface-sunken"
             >
               <Mail className="w-4 h-4" />
               Also mail me a code
-            </button>
+            </button>}
             <Link href={backHref} className="flex items-center justify-center py-3 px-4 text-sm text-app-text-secondary hover:text-app-text">
               Back to your place
             </Link>

@@ -128,6 +128,11 @@ function isDeviceToken(token) {
   return typeof token === 'string' && DEVICE_TOKEN_RE.test(token);
 }
 
+/** A live card's own token: hex like a device's, and longer (Apple says not to count on its length). */
+function isCardToken(token) {
+  return typeof token === 'string' && /^[0-9a-f]{64,2048}$/i.test(token);
+}
+
 /**
  * Map an APNs HTTP response to an action. Pure — exported for tests.
  * `invalid` → the device token is dead and should be pruned.
@@ -159,7 +164,8 @@ function getSession() {
   return _session;
 }
 
-function sendOne(session, token, payloadString, providerToken, bundleId, collapseId) {
+/** `topic`, `pushType` and `priority` are an ordinary alert's unless the caller says otherwise (sendCard). */
+function sendOne(session, token, payloadString, providerToken, { topic, pushType = 'alert', priority = '10', collapseId, expiration } = {}) {
   return new Promise((resolve) => {
     let settled = false;
     const finish = (value) => {
@@ -181,10 +187,11 @@ function sendOne(session, token, payloadString, providerToken, bundleId, collaps
         ':method': 'POST',
         ':path': `/3/device/${encodeURIComponent(token)}`,
         authorization: `bearer ${providerToken}`,
-        'apns-topic': bundleId,
-        'apns-push-type': 'alert',
-        'apns-priority': '10',
+        'apns-topic': topic,
+        'apns-push-type': pushType,
+        'apns-priority': priority,
         ...(collapseId ? { 'apns-collapse-id': collapseId } : {}),
+        ...(expiration === undefined ? {} : { 'apns-expiration': String(expiration) }),
         'content-type': 'application/json',
       });
     } catch (err) {
@@ -248,11 +255,66 @@ async function sendMany(tokens, message) {
   // At most MAX_CONCURRENCY in flight; each send takes the current session, so the ones after Apple closes a
   // connection go out on the new one, and a send that times out holds back its own slot only.
   const results = await runLimited(tokens, MAX_CONCURRENCY,
-    (token) => sendOne(getSession(), token, payloadString, providerToken, bundleId, collapseId));
+    (token) => sendOne(getSession(), token, payloadString, providerToken, { topic: bundleId, collapseId }));
 
   const invalidTokens = results.filter((r) => r.action === 'invalid').map((r) => r.token);
   const acceptedTokens = results.filter((r) => r.action === 'ok').map((r) => r.token);
   return { invalidTokens, acceptedTokens };
+}
+
+/**
+ * The JSON of one step of a live card (an iPhone's Live Activity). `state` is the card's ContentState, key for key; the
+ * times are epoch seconds, which is what ActivityKit reads. Apple keeps the update with the latest `timestamp`.
+ * With an end, `dismissAt` is when the finished card leaves the Lock Screen. An end needs a `state` too: iOS throws away one without.
+ * Of several cards an iPhone puts the one with the highest score on top: one that is going on, before one that is over.
+ */
+function buildCardPayload({ state, timestamp, staleAt = null, over = false, dismissAt = null }, event = over ? 'end' : 'update') {
+  return {
+    aps: {
+      timestamp,
+      event,
+      'relevance-score': over ? 0 : 1,
+      'content-state': state,
+      ...(staleAt ? { 'stale-date': staleAt } : {}),
+      ...(event === 'end' && dismissAt ? { 'dismissal-date': dismissAt } : {}),
+    },
+  };
+}
+
+/**
+ * One step to one live card. Its token is the card's own, never the phone's, so it can't go through sendMany.
+ * Answers 'ok', 'invalid' (the card is gone from that phone) or 'retry'.
+ */
+async function sendCard(token, card) {
+  if (!isConfigured()) return 'retry';
+  const { bundleId } = getConfig();
+  const push = (event) => sendOne(getSession(), token, JSON.stringify(buildCardPayload(card, event)), getProviderToken(),
+    { topic: `${bundleId}.push-type.liveactivity`, pushType: 'liveactivity' });
+  // An end keeps the score of the last update, so a finished card that stays a while hears that it is over before it ends.
+  if (card.over && card.dismissAt > card.timestamp) await push('update');
+  const { action, status, reason } = await push(card.over ? 'end' : 'update');
+  if (action === 'retry') logger.warn('APNs live card send failed', { status, reason: reason || null });
+  return action;
+}
+
+/**
+ * A voice call to iPhones (PushKit). `tokens` are PushKit's own, which take nothing else. iOS starts the app for it, and
+ * stops delivering them to an app that doesn't report a call each time: send one only when a call rings. Apple drops it
+ * once the ringing is over. Same answer as sendMany.
+ */
+async function sendCall(tokens, data, secondsLeft) {
+  if (!isConfigured() || !tokens.length) return { invalidTokens: [], acceptedTokens: [] };
+  const { bundleId } = getConfig();
+  const payload = JSON.stringify({ aps: {}, ...data });
+  const results = await runLimited(tokens, MAX_CONCURRENCY, (token) => sendOne(getSession(), token, payload, getProviderToken(),
+    { topic: `${bundleId}.voip`, pushType: 'voip', expiration: Math.floor(Date.now() / 1000) + secondsLeft }));
+  for (const { action, status, reason } of results) {
+    if (action !== 'ok') logger.warn('APNs call send failed', { status, reason: reason || null });
+  }
+  return {
+    invalidTokens: results.filter((r) => r.action === 'invalid').map((r) => r.token),
+    acceptedTokens: results.filter((r) => r.action === 'ok').map((r) => r.token),
+  };
 }
 
 /** Close the shared HTTP/2 session (used on graceful shutdown / tests). */
@@ -265,9 +327,13 @@ function close() {
 module.exports = {
   isConfigured,
   isDeviceToken,
+  isCardToken,
   buildPayload,
   classifyApnsFailure,
   getProviderToken,
+  buildCardPayload,
+  sendCard,
+  sendCall,
   sendMany,
   close,
 };

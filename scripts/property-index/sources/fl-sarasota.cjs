@@ -34,7 +34,7 @@ const said = (text) => {
   return value && !/^(none|no walls|global style|not used.*)$/i.test(value) ? value : null;
 };
 
-function useOf(code, hasUnit) {
+function useOf(code, hasUnit, bedrooms) {
   const c = String(code ?? '').trim();
   if (c === '0101' || c === '0102') return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c.startsWith('01')) return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
@@ -43,7 +43,8 @@ function useOf(code, hasUnit) {
   if (c.startsWith('08')) return ['building', 'multi_unit'];
   if (c.startsWith('03')) return ['building', 'apartment'];
   if (c.startsWith('00')) return ['parcel', null];
-  return ['other', null];
+  // Bedrooms on a farm, over a shop or in another use, but not a hotel's (39), a hospital's (73) or a care home's (74, 78): a home, of a kind the use doesn't say.
+  return bedrooms && (hasUnit || !/^(?:39|73|74|78)/.test(c)) ? [hasUnit ? 'unit' : 'property', null] : ['other', null];
 }
 
 const inRange = (value, most) => {
@@ -80,7 +81,7 @@ function fromRow(row, uses, subdivisions, details, words) {
   const parcel = word(row.ACCOUNT);
   if (!address || !parcel) return null;
   const code = String(row.STCD ?? '').trim();
-  const [kind, homeType] = useOf(code, address.unit);
+  const [kind, homeType] = useOf(code, address.unit, positive(row.BEDR));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(street, row.UNIT));

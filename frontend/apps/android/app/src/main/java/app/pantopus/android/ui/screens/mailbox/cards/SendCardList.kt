@@ -384,13 +384,13 @@ internal fun ListSentSection(
             if (again) {
                 CardButton("Send the rest", onClick = onSendRest, busy = form.sending, modifier = Modifier.testTag("sendCardSendRest"))
                 CardButton(
-                    "Back to your mail",
+                    "Done",
                     onClick = onClose,
                     kind = CardButtonKind.Paper,
                     modifier = Modifier.testTag("sendCardBackToMail"),
                 )
             } else {
-                CardButton("Back to your mail", onClick = onClose, modifier = Modifier.testTag("sendCardBackToMail"))
+                CardButton("Done", onClick = onClose, modifier = Modifier.testTag("sendCardBackToMail"))
             }
             CardButton(
                 "See them in Sent",

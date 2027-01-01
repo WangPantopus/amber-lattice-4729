@@ -68,6 +68,7 @@ struct PlanButtonStyle: ButtonStyle {
             .shadow(color: kind == .primary ? Theme.Color.primary600.opacity(0.18) : .clear, radius: 8, x: 0, y: 6)
             .opacity(configuration.isPressed ? 0.85 : isEnabled ? 1 : 0.5)
             .contentShape(Rectangle())
+            .modifier(PlanButtonPointer(isWordsOnly: kind == .text || kind == .textDanger, radius: radius))
     }
 
     private var height: CGFloat {
@@ -101,6 +102,20 @@ struct PlanButtonStyle: ButtonStyle {
         if kind == .secondary {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
+        }
+    }
+}
+
+/// The iPad's pointer: a filled or bordered button lifts, words alone take the pointer's platter.
+private struct PlanButtonPointer: ViewModifier {
+    let isWordsOnly: Bool
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        if isWordsOnly {
+            content.pointerHighlight(cornerRadius: radius)
+        } else {
+            content.pointerLift(cornerRadius: radius)
         }
     }
 }

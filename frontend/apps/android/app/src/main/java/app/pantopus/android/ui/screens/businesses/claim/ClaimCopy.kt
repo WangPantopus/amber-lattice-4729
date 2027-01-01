@@ -81,6 +81,9 @@ internal object ClaimCopy {
             ClaimProof.Document, null -> null
         }
 
+    /** Over the state's lines. The public page gets them only once a proof links the record: skipped, they wait for it. */
+    fun officialTitle(verified: Boolean): String = if (verified) "Shown on your page" else "Shown once you prove it's yours"
+
     /** K4's banner line: how the proof matched, then "<name> is yours." */
     fun verifiedText(
         proof: ClaimProof?,
@@ -104,6 +107,15 @@ internal object ClaimCopy {
             "public_record" -> "State record · ${result.sourceLabel ?: "Public record"}"
             "map_place" -> "On the map"
             else -> result.sourceLabel ?: "Business listing"
+        }
+
+    /** Where the picked result comes from, under "Is this you?". */
+    fun foundIn(picked: BusinessFindResult): String =
+        when {
+            picked.isFromWebsite -> "We read this on your website. You can change any of it later."
+            picked.source == "public_record" -> "We found this in ${picked.sourceLabel ?: "public records"}."
+            picked.source == "map_place" -> "We found this place on the map."
+            else -> "We found this business listing."
         }
 
     /** "Camas, WA · General contractor". */
@@ -143,7 +155,12 @@ internal object ClaimCopy {
                 "To prove it's yours, we'll email a code to an address at ${picked.websiteDomain ?: "your website's domain"}."
             ClaimProof.DnsTxt -> "To prove it's yours, you'll add a short line to ${picked.websiteDomain ?: "your website"}."
             ClaimProof.MailCode -> "To prove it's yours, we'll mail a code to the business's address. It takes about a week."
-            ClaimProof.Document, null -> "To prove it's yours, upload your licence or registration. A person at Pantopus checks it."
+            ClaimProof.Document, null ->
+                if (picked.isFromWebsite) {
+                    "Next, look over the page we filled in. It gets the Verified mark later, once you upload your license or registration."
+                } else {
+                    "To prove it's yours, upload your license or registration. A person at Pantopus checks it."
+                }
         }
     }
 
@@ -231,7 +248,7 @@ internal object ClaimCopy {
             ClaimProof.DnsTxt ->
                 "Add a short line to ${domain ?: "your website"}'s DNS or home page. For sites without email at the domain."
             ClaimProof.MailCode -> "A postcard with a code goes to your business address. About a week."
-            ClaimProof.Document -> "Upload your licence or registration. A person at Pantopus checks it."
+            ClaimProof.Document -> "Upload your license or registration. A person at Pantopus checks it."
         }
     }
 

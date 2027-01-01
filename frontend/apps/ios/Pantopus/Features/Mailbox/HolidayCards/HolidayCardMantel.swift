@@ -15,6 +15,12 @@ struct HolidayCardMantel: View {
     struct Card: Identifiable, Equatable {
         /// The mail piece, which a tap opens.
         let id: String
+        /// Its name on the shelf. The Mailbox goes back to a piece by the piece's own, which found the card up here instead
+        /// and left the list at its top.
+        var shelfId: String {
+            "mantel.\(id)"
+        }
+
         let design: String
         let number: Int?
         let caption: String
@@ -24,6 +30,8 @@ struct HolidayCardMantel: View {
         let fromFirstName: String
         /// A photo card's own front (the round on), drawn in place of the stock picture when shown.
         var thumb: CardFrontThumb?
+        /// What the card's read says to print under its picture, verbatim; nil prints "CHRISTMAS, {year}".
+        var strip: String?
     }
 
     let cards: [Card]
@@ -98,7 +106,7 @@ struct HolidayCardMantel: View {
         ScrollView(.horizontal, showsIndicators: false) {
             ZStack(alignment: .topLeading) {
                 HStack(alignment: .bottom, spacing: 13) {
-                    ForEach(cards) { card in
+                    ForEach(cards, id: \.shelfId) { card in
                         standing(card)
                     }
                 }
@@ -125,6 +133,7 @@ struct HolidayCardMantel: View {
         return Button { onOpen(card.id) } label: {
             face(card)
                 .frame(width: Self.cardWidth, height: Self.cardHeight)
+                .pointerCardHover(cornerRadius: 3)
                 // Tipped back 11° about its lower edge (a perspective of 520), and turned by its own number.
                 .rotation3DEffect(
                     .degrees(11),
@@ -161,9 +170,16 @@ struct HolidayCardMantel: View {
     @ViewBuilder
     private func face(_ card: Card) -> some View {
         if let thumb = CardFrontThumb.shown(card.thumb) {
-            CardFrontThumbFace(thumb: thumb, year: card.year, mailedOn: card.mailedOn)
+            CardFrontThumbFace(thumb: thumb, year: card.year, mailedOn: card.mailedOn, strip: card.strip)
         } else {
-            CardTableFrontPage(design: card.design, caption: card.caption, paper: card.paper, year: card.year, mailedOn: card.mailedOn)
+            CardTableFrontPage(
+                design: card.design,
+                caption: card.caption,
+                paper: card.paper,
+                year: card.year,
+                mailedOn: card.mailedOn,
+                strip: card.strip
+            )
         }
     }
 
@@ -212,7 +228,8 @@ extension HolidayCardMantel {
                 year: card.year,
                 mailedOn: mailedOn,
                 fromFirstName: HolidayCardWords.firstName(item.senderDisplay),
-                thumb: card.frontThumb
+                thumb: card.frontThumb,
+                strip: card.strip
             )
         }
     }

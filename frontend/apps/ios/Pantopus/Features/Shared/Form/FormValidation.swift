@@ -39,16 +39,9 @@ public extension FormValidator {
         }
     }
 
-    /// E.164 phone-number format (`^\+[1-9]\d{1,14}$`). Empty is allowed.
-    /// Mirrors `updateProfileSchema.phoneNumber` at `backend/routes/users.js:330`.
-    static func e164Phone() -> FormValidator {
-        FormValidator { value in
-            let trimmed = value.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty else { return nil }
-            let pattern = #"^\+[1-9]\d{1,14}$"#
-            let matches = trimmed.range(of: pattern, options: .regularExpression) != nil
-            return matches ? nil : "Phone must be in E.164 format, e.g. +15555550123."
-        }
+    /// A phone number as people type it (`PhoneAsTyped`). Empty is allowed.
+    static func phone() -> FormValidator {
+        FormValidator { value in PhoneAsTyped.problem(value) }
     }
 
     /// RFC-5322-ish email check. Mirrors the `Joi.string().email()` rule
@@ -144,5 +137,26 @@ public extension FormValidator {
             }
             return nil
         }
+    }
+}
+
+/// A phone number as people type it: "(360) 555-0123", "360 555 0123" or "+44 20 7946 0958".
+public enum PhoneAsTyped {
+    /// What the server keeps (`^\+[1-9]\d{1,14}$`), "+13605550123"; nil when it is no phone number. Ten digits are a US one.
+    public static func stored(_ typed: String) -> String? {
+        let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.allSatisfy({ "0123456789 +()-.\u{00A0}".contains($0) }) else { return nil }
+        let digits = trimmed.filter { "0123456789".contains($0) }
+        if trimmed.hasPrefix("+") {
+            return (7...15).contains(digits.count) && !digits.hasPrefix("0") ? "+\(digits)" : nil
+        }
+        if digits.count == 10, let first = digits.first, first > "1" { return "+1\(digits)" }
+        return digits.count == 11 && digits.hasPrefix("1") ? "+\(digits)" : nil
+    }
+
+    /// Why it can't be saved, in plain words; nil when it can, or when nothing is typed.
+    public static func problem(_ typed: String) -> String? {
+        let empty = typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return empty || stored(typed) != nil ? nil : "Enter the number with its area code, like 360 555 0123."
     }
 }

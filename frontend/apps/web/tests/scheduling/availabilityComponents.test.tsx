@@ -11,7 +11,10 @@ jest.mock("@pantopus/api", () => ({
     updateEventType: jest.fn(),
   },
 }));
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn() }),
+  usePathname: () => "/app/scheduling/availability",
+}));
 
 import ScheduleList from "@/components/scheduling/availability/ScheduleList";
 import WeeklyHoursGrid from "@/components/scheduling/availability/WeeklyHoursGrid";

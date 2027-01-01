@@ -155,7 +155,7 @@ final class HomeTaskMediaViewModel: Identifiable {
             removedUploadId = nil
             attemptedUpload = false
             error = nil
-            notice = "Private attachment saved."
+            notice = "Saved."
         } catch {
             if current(revision), self.pendingUpload?.id == id,
                case let APIError.clientError(status, message) = error,
@@ -170,12 +170,15 @@ final class HomeTaskMediaViewModel: Identifiable {
         guard visible, isCurrent, !busy, pendingRemoval == nil, media.contains(record), record.available else { return }
         busy = true
         let revision = generation
+        let listed = records
         hideContent()
         defer { finish() }
         do {
             let bytes = try await client.download(record)
             guard current(revision) else { return }
-            records = [record]
+            // The task still answers for this file, so its list comes back with it (the one-column page draws the open
+            // file's own entry alone).
+            records = listed
             accessConfirmed = true
             preview = Preview(record: record, bytes: bytes)
             error = nil
@@ -206,7 +209,7 @@ final class HomeTaskMediaViewModel: Identifiable {
             accept(result)
             self.pendingRemoval = nil
             error = nil
-            notice = "Attachment removed. Its history remains."
+            notice = "Removed."
         } catch { fail(error, revision: revision) }
     }
 

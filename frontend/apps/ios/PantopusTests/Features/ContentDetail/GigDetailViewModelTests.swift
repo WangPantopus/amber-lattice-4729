@@ -32,7 +32,11 @@ final class GigDetailViewModelTests: XCTestCase {
     /// Viewer is NOT the owner so `load()` issues exactly two requests:
     /// detail + questions (no owner-only bids fetch).
     private func makeVM() -> GigDetailViewModel {
-        GigDetailViewModel(gigId: "g1", api: makeAPI(), currentUserId: "viewer-1")
+        // Use the fixture's session for worker refreshes, even on a signed-in simulator.
+        let identity: () -> GigStopViewModel.Identity? = {
+            .init(actor: "viewer-1", session: "viewer-session", origin: "synthetic-origin")
+        }
+        return GigDetailViewModel(gigId: "g1", api: makeAPI(), currentUserId: "viewer-1", tipIdentity: identity)
     }
 
     private static func gigEnvelope(saved: Bool) -> String {
@@ -334,9 +338,15 @@ final class GigDetailViewModelTests: XCTestCase {
         XCTAssertEqual(vm.activePhase, .assigned)
         XCTAssertTrue(vm.showWorkerAck)
         XCTAssertTrue(vm.canStartTask)
-        let error = await vm.sendWorkerAck()
+        guard let target = vm.workerAckTarget else { return XCTFail("Missing assignment") }
+        let error = await vm.sendWorkerAck(target)
         XCTAssertNil(error)
-        XCTAssertTrue(SequencedURLProtocol.capturedRequests.contains { $0.url?.path == "/api/gigs/g1/worker-ack" })
+        let ack = SequencedURLProtocol.capturedRequests.first { $0.url?.path == "/api/gigs/g1/worker-ack" }
+        let body = String(data: ack?.httpBodyData() ?? Data(), encoding: .utf8) ?? ""
+        XCTAssertTrue(body.contains(#""expected_assignment":{"#))
+        XCTAssertTrue(body.contains(#""accepted_at":null"#))
+        XCTAssertTrue(body.contains(#""worker_ack_updated_at":null"#))
+        XCTAssertTrue(body.contains(#""worker_ack_status":null"#))
         XCTAssertFalse(vm.showWorkerAck, "Ack affordance hides once acknowledged.")
     }
 
@@ -611,7 +621,8 @@ final class GigDetailViewModelTests: XCTestCase {
         let vm = await ownerConfirmationVM(reply: .status(200, body: "{}"))
         let error = await vm.confirmCompletion()
         guard case .failed = error else { return XCTFail("Missing receipt cannot report success") }
-        XCTAssertEqual(SequencedURLProtocol.capturedRequests.filter { $0.url?.path == "/api/gigs/g1" }.count, 1)
+        // The page is read once more: the bank may have ended the hold, and then it says how to hold the amount again.
+        XCTAssertEqual(SequencedURLProtocol.capturedRequests.filter { $0.url?.path == "/api/gigs/g1" }.count, 2)
     }
 
     func testOwnerLateSessionReplyDoesNotRefresh() async {
@@ -1020,10 +1031,15 @@ final class GigDetailViewModelTests: XCTestCase {
     // MARK: - Phase 5b — running late
 
     func testRunningLatePostsEtaAndSurfacesBadgeForBothRoles() async {
+        let accepted = #","accepted_at":"2026-09-15T12:00:00.123456+00:00""#
+        let previous = #","worker_ack_status":"starting_now","worker_ack_updated_at":"2026-09-15T12:01:10.654321+00:00""#
         stubRoutes([
             "/api/gigs/g1": [
-                .status(200, body: workerGig("assigned")),
-                .status(200, body: workerGig("assigned", extra: #","worker_ack_status":"running_late","worker_ack_eta_minutes":20"#))
+                .status(200, body: workerGig("assigned", extra: accepted + previous)),
+                .status(
+                    200,
+                    body: workerGig("assigned", extra: accepted + #","worker_ack_status":"running_late","worker_ack_eta_minutes":20"#)
+                )
             ],
             "/api/gigs/g1/questions": [
                 .status(200, body: Self.questionsJSON),
@@ -1045,12 +1061,16 @@ final class GigDetailViewModelTests: XCTestCase {
         await vm.load()
         XCTAssertTrue(vm.canReportRunningLate)
         XCTAssertNil(vm.runningLateLabel)
-        let error = await vm.sendRunningLate(etaMinutes: 20, note: "Stuck in traffic")
+        guard let target = vm.workerAckTarget else { return XCTFail("Missing assignment") }
+        let error = await vm.sendWorkerAck(target, etaMinutes: 20, note: "Stuck in traffic")
         XCTAssertNil(error)
         let ackRequest = SequencedURLProtocol.capturedRequests.first { $0.url?.path == "/api/gigs/g1/worker-ack" }
         XCTAssertEqual(ackRequest?.httpMethod, "POST")
         let body = String(data: ackRequest?.httpBodyData() ?? Data(), encoding: .utf8) ?? ""
         XCTAssertTrue(body.contains(#""status":"running_late""#))
+        XCTAssertTrue(body.contains(#""accepted_at":"2026-09-15T12:00:00.123456+00:00""#))
+        XCTAssertTrue(body.contains(#""worker_ack_status":"starting_now""#))
+        XCTAssertTrue(body.contains(#""worker_ack_updated_at":"2026-09-15T12:01:10.654321+00:00""#))
         XCTAssertTrue(body.contains(#""eta_minutes":20"#))
         XCTAssertTrue(body.contains("Stuck in traffic"))
         XCTAssertEqual(vm.runningLateLabel, "Running ~20 min late")
@@ -1084,44 +1104,39 @@ final class GigDetailViewModelTests: XCTestCase {
         XCTAssertFalse(worker.canReportRunningLate, "Worker-ack is pre-start only (gigs.js:5838).")
     }
 
-    // MARK: - Phase 6b — reschedule
+    // MARK: - Phase 6b — a new time
 
-    func testReschedulePostsIsoStartAndNoteThenRefreshes() async {
+    func testNewTimeIsSuggestedAndTheOldOneStands() async {
+        let suggest = #""status":"assigned","user_id":"owner-1","accepted_by":"w1","scheduled_start":"2026-06-20T15:00:00Z""#
+            + #","new_time":{"id":null,"state":"none","mine":true,"can":["suggest"],"line":null}"#
+        let asked = #""status":"assigned","user_id":"owner-1","accepted_by":"w1","scheduled_start":"2026-06-20T15:00:00Z""#
+            + #","new_time":{"id":"n1","state":"asked","mine":true,"can":["suggest","withdraw"],"line":"You suggested another day."}"#
         stubRoutes([
-            "/api/gigs/g1": [
-                .status(200, body: Self.gigJSON(#""status":"assigned","user_id":"owner-1","accepted_by":"w1""#)),
-                .status(200, body: Self.gigJSON(
-                    #""status":"assigned","user_id":"owner-1","accepted_by":"w1","scheduled_start":"2026-06-20T15:00:00Z""#
-                ))
-            ],
+            "/api/gigs/g1": [.status(200, body: Self.gigJSON(suggest)), .status(200, body: Self.gigJSON(asked))],
             "/api/gigs/g1/bids": [.status(200, body: #"{"bids":[]}"#), .status(200, body: #"{"bids":[]}"#)],
-            "/api/gigs/g1/questions": [
-                .status(200, body: Self.questionsJSON),
-                .status(200, body: Self.questionsJSON)
-            ],
+            "/api/gigs/g1/questions": [.status(200, body: Self.questionsJSON), .status(200, body: Self.questionsJSON)],
             "/api/gigs/g1/no-show-check": [
                 .status(200, body: #"{"can_report":false}"#),
                 .status(200, body: #"{"can_report":false}"#)
             ],
-            "/api/gigs/g1/reschedule": [
-                .status(200, body: #"{"message":"Task rescheduled","gig":{"id":"g1","title":"Hang 3 shelves","status":"assigned"}}"#)
-            ]
+            "/api/gigs/g1/new-time": [.status(200, body: #"{"gig":{"id":"g1","title":"Hang 3 shelves","status":"assigned"}}"#)]
         ])
         let vm = makeOwnerVM()
         await vm.load()
-        XCTAssertTrue(vm.canRescheduleTask)
+        XCTAssertTrue(vm.canSuggestNewTime)
         let newStart = Date(timeIntervalSince1970: 1_787_230_800) // 2026-08-20T13:00:00Z
-        let error = await vm.rescheduleTask(scheduledStart: newStart, note: "Pushed a day, sorry!")
-        XCTAssertNil(error)
-        let request = SequencedURLProtocol.capturedRequests.first { $0.url?.path == "/api/gigs/g1/reschedule" }
+        let outcome = await vm.suggestNewTime(newStart, note: "Pushed a day, sorry!")
+        XCTAssertEqual(outcome, .done(over: false))
+        let request = SequencedURLProtocol.capturedRequests.first { $0.url?.path == "/api/gigs/g1/new-time" }
         XCTAssertEqual(request?.httpMethod, "POST")
         let body = String(data: request?.httpBodyData() ?? Data(), encoding: .utf8) ?? ""
-        XCTAssertTrue(body.contains(#""scheduled_start":"2026-08-20T13:00:00Z""#), "ISO-8601 UTC start: \(body)")
+        XCTAssertTrue(body.contains(#""start":"2026-08-20T13:00:00Z""#), "ISO-8601 UTC start: \(body)")
         XCTAssertTrue(body.contains("Pushed a day, sorry!"))
-        XCTAssertEqual(vm.rawGig?.scheduledStart, "2026-06-20T15:00:00Z", "Silent refresh lands the new start.")
+        XCTAssertEqual(vm.rawGig?.scheduledStart, "2026-06-20T15:00:00Z", "The time they agreed on stands.")
+        XCTAssertEqual(vm.rawGig?.words?.newTime?.allows("withdraw"), true)
     }
 
-    func testRescheduleGateClosedForWorkerAndNonAssigned() async {
+    func testNewTimeIsOnlyOfferedWhereTheServerSaysSo() async {
         stubRoutes([
             "/api/gigs/g1": [.status(200, body: workerGig("assigned"))],
             "/api/gigs/g1/questions": [.status(200, body: Self.questionsJSON)],
@@ -1130,23 +1145,7 @@ final class GigDetailViewModelTests: XCTestCase {
         ])
         let worker = makeVM()
         await worker.load()
-        XCTAssertFalse(worker.canRescheduleTask, "Reschedule is poster-only (gigs.js:6405).")
-        let workerError = await worker.rescheduleTask(scheduledStart: Date(), note: nil)
-        XCTAssertNil(workerError)
-        XCTAssertFalse(
-            SequencedURLProtocol.capturedRequests.contains { $0.url?.path == "/api/gigs/g1/reschedule" },
-            "Closed gate never hits the network."
-        )
-
-        SequencedURLProtocol.reset()
-        stubRoutes([
-            "/api/gigs/g1": [.status(200, body: Self.gigJSON(#""status":"open","user_id":"owner-1""#))],
-            "/api/gigs/g1/bids": [.status(200, body: #"{"bids":[]}"#)],
-            "/api/gigs/g1/questions": [.status(200, body: Self.questionsJSON)]
-        ])
-        let owner = makeOwnerVM()
-        await owner.load()
-        XCTAssertFalse(owner.canRescheduleTask, "Open gigs use PATCH edit, not reschedule.")
+        XCTAssertFalse(worker.canSuggestNewTime)
     }
 
     // MARK: - Phase 6b — live activity wiring

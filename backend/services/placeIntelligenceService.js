@@ -54,7 +54,7 @@ const { isConnecticutPlanningRegion } = require('../data/connecticutTowns');
 const exemptionCheckService = require('./exemptionCheckService');
 const propertyRecordsConfig = require('../config/propertyRecords');
 const propertyEstimates = require('./propertyRecords/estimates');
-const { serializeEstimate } = require('../serializers/countyRecordSerializer');
+const { serializeEstimate, isThin } = require('../serializers/countyRecordSerializer');
 const homeRecords = require('./propertyRecords/homeRecord');
 const similarHomes = require('./propertyRecords/similarHomes');
 const propertyRecordsRouter = require('./propertyRecords/router');
@@ -189,7 +189,7 @@ function appealPacketLink(homeId) {
   return web.startsWith('https://') ? `${web}/app/homes/${homeId}/appeal-packet` : `/homes/${homeId}/appeal-packet`;
 }
 
-async function propertyTaxCheck(recordRow) {
+async function propertyTaxCheck(recordRow, userId, surface) {
   const { data: stored } = await recordRow();
   const copy = stored ? await homeRecords.liveCopy(stored) : null;
   const on = Boolean(copy && propertyRecordsRouter.similarHomesFor(copy.jurisdiction));
@@ -202,9 +202,12 @@ async function propertyTaxCheck(recordRow) {
     card.notes = [...card.notes, appeal.note];
     card.action = { label: `Official page: ${appeal.source.name}`, url: appeal.source.url };
   }
-  // The packet to file it oneself, where the county is switched on for it. It is on the web, so a phone opens the page there.
-  const packet = appeal && propertyRecordsRouter.appealPacketFor(copy.jurisdiction)
-    ? appealPacket.card({ state: recordStateCode(stored.state) }, appealPacketLink(stored.id)) : null;
+  // The packet to file it oneself, where the county is switched on for it and this home has what its state's boards go by, or
+  // this owner has already bought it. It is on the web, so a phone opens the page there.
+  const packet = await appealPacket.card(stored, appealPacket.SELLS_ON.has(surface) ? appealPacketLink(stored.id) : null, userId).catch((err) => {
+    logger.warn('placeIntelligence: appeal packet card failed', { error: err.message });
+    return null;
+  });
   return { on, cards: packet ? [card, packet] : [card] };
 }
 
@@ -213,8 +216,8 @@ async function propertyTaxCheck(recordRow) {
  * insurance check (homeInsuranceCheck.js), which is the household's own policy page as the assistant read it. Each
  * check stands alone: one that fails or has nothing to say is no card, and the other still shows.
  */
-async function ownerMoneyCards(recordRow, { home, userId }) {
-  const taxRead = propertyTaxCheck(recordRow).catch((err) => {
+async function ownerMoneyCards(recordRow, { home, userId, surface }) {
+  const taxRead = propertyTaxCheck(recordRow, userId, surface).catch((err) => {
     logger.warn('placeIntelligence: property tax check failed', { error: err.message });
     return { on: false, cards: [] };
   });
@@ -250,14 +253,20 @@ async function hasPendingOwnership(homeId, userId) {
   }
 }
 
-// The viewer's own open claim on this Home, of either kind: an ownership claim
-// or a renter's residency document. Throws when the claims can't be read.
-async function hasOpenClaim(homeId, userId) {
+// Which claims of the viewer's own on this Home are open: an ownership claim, a
+// renter's residency document, or both. Throws when the claims can't be read.
+async function openClaims(homeId, userId) {
   const { data, error } = await supabaseAdmin.from('HomeOwnershipClaim')
-    .select('id, state, claim_phase_v2, merged_into_claim_id')
+    .select('id, claim_type, state, claim_phase_v2, merged_into_claim_id')
     .eq('home_id', homeId).eq('claimant_user_id', userId);
   if (error) throw new Error(error.message || 'Could not read claims');
-  return (data || []).some(isOpenClaim);
+  const open = (data || []).filter(isOpenClaim);
+  return { ownership: open.some((claim) => claim.claim_type !== 'resident'), residency: open.some((claim) => claim.claim_type === 'resident') };
+}
+
+async function hasOpenClaim(homeId, userId) {
+  const open = await openClaims(homeId, userId);
+  return open.ownership || open.residency;
 }
 
 // Who may read a Home's Place sections (GET /api/homes/:id/intelligence and the
@@ -270,7 +279,14 @@ async function hasOpenClaim(homeId, userId) {
 async function readAccess(homeId, userId) {
   const access = await checkHomePermission(homeId, userId, 'home.view');
   if (access.hasAccess) return { access, privateSetup: null, claimant: false };
-  const state = await homeListService.readAccessState(homeId, userId);
+  let state;
+  try {
+    state = await homeListService.readAccessState(homeId, userId);
+  } catch (err) {
+    // A deleted Home is nobody's: refused like any other, not a "please retry" that can never work.
+    if (await homeListService.homeDeleted(err, homeId)) return null;
+    throw err;
+  }
   if (state.mode === 'private_setup') return { access, privateSetup: state, claimant: false };
   if (!state.blocked && await hasOpenClaim(homeId, userId)) return { access, privateSetup: null, claimant: true };
   return null;
@@ -971,6 +987,8 @@ async function composeFlood(home, budgetMs = null) {
   }
   return [serializePlaceSection('flood', {
     access: 'available',
+    // FEMA couldn't be asked again: the zone it gave before, marked as older.
+    status: zone.stale ? 'stale' : 'ready',
     asOf: zone.fetched_at || null,
     data: {
       zone: zone.flood_zone,
@@ -1014,21 +1032,18 @@ async function floodPremiums(home, ll, zoneLookup) {
   return null;
 }
 
-// Homes here: the Census tract's medians, from the tract-keyed neighborhood
-// profile.
+// Homes here: the Census tract's medians. Only the tract and its figures are
+// asked for: the whole neighborhood profile also waits for FEMA and gives the
+// street address to Walk Score, and this card shows nothing from either.
 async function composeCensusContext(home) {
   const ll = homeLatLng(home);
   let profile = null;
   if (ll) {
     try {
-      const result = await neighborhoodProfileService.getProfile({
-        latitude: ll.lat,
-        longitude: ll.lng,
-        address: home.address || '',
-      });
-      profile = result && result.profile;
+      profile = await neighborhoodProfileService.getTractMedians(ll.lat, ll.lng);
     } catch (err) {
-      logger.warn('placeIntelligence: neighborhoodProfile failed', { homeId: home.id, error: err.message });
+      logger.warn('placeIntelligence: census medians failed', { homeId: home.id, error: err.message });
+      return [serializePlaceSection('census_context', { access: 'available', status: 'error' })];
     }
   }
 
@@ -1073,18 +1088,18 @@ async function composeDensity(home) {
 // entries are never labeled as county records. Profiles cached before
 // `county_record` existed keep the default label.
 function yourHomeProvenance(profile) {
-  if (profile.source === 'fallback') return { source: 'Details you entered', coverage: 'partial' };
+  if (profile.source === 'fallback') return { source: 'Details your household entered', coverage: 'partial' };
   // A record that names its source is never labeled as ATTOM's.
   if (profile.provenance) return { source: profile.provenance.publisher };
   const ownFacts = Array.isArray(profile.household_fields) && profile.household_fields.length > 0;
   if (profile.county_record === false) {
     // ATTOM answered with a value model or the ZIP trend only.
     return {
-      source: ownFacts ? 'Details you entered · value estimate from ATTOM' : 'Value estimate · ATTOM',
+      source: ownFacts ? 'Details your household entered · value estimate from ATTOM' : 'Value estimate · ATTOM',
       coverage: 'partial',
     };
   }
-  if (ownFacts) return { source: 'County records · ATTOM, with details you entered', coverage: 'partial' };
+  if (ownFacts) return { source: 'County records · ATTOM, with details your household entered', coverage: 'partial' };
   return {};
 }
 
@@ -1132,8 +1147,11 @@ async function composeYourHome(home, tier, viewerAccess, wantsRecordVocabulary, 
     : null);
   // No record of this home: the labeled estimates, never in a field below. New builds draw them; the sky's outline
   // uses the footprint on every build that gets this section's data.
-  const floor = !profile.provenance && profile.source === 'fallback' && result.lookup !== 'pending' ? await propertyEstimates.forHome(home) : null;
-  const floorEstimate = floor ? serializeEstimate(floor, home) : null;
+  // Beside a county's record with no year built or no size they stay, for the rows it doesn't answer.
+  const onRecord = profile.provenance ? { year_built: profile.year_built, living_sqft: profile.sqft ?? profile.size_on_record, bedrooms: profile.bedrooms } : null;
+  const wantsFloor = onRecord ? isThin(onRecord) : profile.source === 'fallback' && result.lookup !== 'pending';
+  const floor = wantsFloor ? await propertyEstimates.forHome(home) : null;
+  const floorEstimate = floor ? serializeEstimate(floor, home, onRecord || {}) : null;
   const estimateData = floorEstimate ? { title: floorEstimate.sections[0].title, rows: floorEstimate.sections[0].rows, note: floorEstimate.sections[0].note, footer: floorEstimate.footer } : null;
   if (nothingYet && estimateData && wantsRecordVocabulary) {
     return [serializePlaceSection('your_home', {
@@ -1362,21 +1380,20 @@ async function composeHomeSystems(home, tier, viewerAccess = null) {
   }
 
   try {
-    const ledger = await getSystemsLedger(home);
-    if (!ledger) {
-      return [serializePlaceSection('home_systems', { access, status: 'unavailable' })];
-    }
     // Service dates only for someone who may read the maintenance log; for anyone else the field is left out.
     const seesLog = Boolean(viewerAccess && viewerAccess.hasAccess
       && (viewerAccess.permissions || []).includes('maintenance.view'));
-    if (seesLog) {
-      try {
-        const service = await lastServiceBySystem(home.id);
-        ledger.systems = ledger.systems.map((system) => ({ ...system, last_service: service[system.key] || null }));
-      } catch (err) {
+    const [ledger, service] = await Promise.all([
+      getSystemsLedger(home),
+      seesLog ? lastServiceBySystem(home.id).catch((err) => {
         logger.warn('placeIntelligence: maintenance log read failed', { homeId: home.id, error: err.message });
-      }
+        return null;
+      }) : null,
+    ]);
+    if (!ledger) {
+      return [serializePlaceSection('home_systems', { access, status: 'unavailable' })];
     }
+    if (service) ledger.systems = ledger.systems.map((system) => ({ ...system, last_service: service[system.key] || null }));
     return [serializePlaceSection('home_systems', { access, data: ledger })];
   } catch (err) {
     logger.warn('placeIntelligence: home_systems failed', { homeId: home.id, error: err.message });
@@ -1634,7 +1651,10 @@ function buildPlaceRef(home, privacy) {
  * @param {boolean} [params.claimant]  The viewer only has an open claim on this Home
  *                                     (`readAccess`): the public view, about the address
  *                                     and not the household's own entries.
+ * @param {string} [params.surface]  web, ios or android (utils/clientSurface.js): what a money card may link to there
+ * @param {Promise<boolean>} [params.ownershipPendingRead]  hasPendingOwnership, started beside the access check.
  * @returns {Promise<object|null>} The PlaceIntelligence response, or null if the home is missing.
+ * @throws When the Home couldn't be read: the apps drop their copy of a Home that is missing.
  */
 // The Home row this response is composed from. The route starts it alongside
 // its access check (one round trip fewer) and uses it only once access holds.
@@ -1651,16 +1671,15 @@ function readHome(homeId, { sectionIds } = {}) {
     .catch((error) => ({ data: null, error }));
 }
 
-async function composeHomeIntelligence({ homeId, userId, access, sectionIds, ballot = false, wantsRecordVocabulary = false, homeRead = null, claimant = false }) {
+async function composeHomeIntelligence({ homeId, userId, access, sectionIds, ballot = false, wantsRecordVocabulary = false, homeRead = null, claimant = false, ownershipPendingRead = null, surface = 'web' }) {
   // Owner-only sections depend on whether the viewer's ownership is still
-  // pending; read it alongside the Home.
-  const ownershipPending = access && access.isOwner ? Promise.resolve(false) : hasPendingOwnership(homeId, userId);
+  // pending; read it alongside the Home. A confirmed owner's isn't, and a guest's changes nothing.
+  const ownershipPending = access && (access.isOwner || nonResidentViewer(access))
+    ? Promise.resolve(false) : ownershipPendingRead || hasPendingOwnership(homeId, userId);
   const { data: row, error, record } = await (homeRead || readHome(homeId));
 
-  if (error || !row) {
-    if (error) logger.warn('placeIntelligence: home fetch failed', { homeId, error: error.message });
-    return null;
-  }
+  if (error) throw new Error(`Home read failed: ${error.message}`);
+  if (!row) return null;
   // The record's sections read its columns from `recordRow`: this row when it
   // came with them, else one read for all of them. The composers get the row
   // without them.
@@ -1758,7 +1777,12 @@ async function composeHomeIntelligence({ homeId, userId, access, sectionIds, bal
   // Beside the composers, so the locked card's line costs the response no time of its own.
   const teaserRead = viewer.role === 'owner' && setupLocked.includes('your_home') && !claimant ? similarHomesTeaser(recordRow) : Promise.resolve(null);
   // The money page's cards ride with its sections, and only to the owner whose ownership is confirmed.
-  const moneyCardsRead = viewer.ownership === 'confirmed' && requested.has('exemption_check') ? ownerMoneyCards(recordRow, { home, userId }) : Promise.resolve([]);
+  // On the sections' budget too: the page never waits longer for a card than for the sections themselves.
+  const moneyCardsRead = viewer.ownership === 'confirmed' && requested.has('exemption_check')
+    ? withinBudget(ownerMoneyCards(recordRow, { home, userId, surface }), budgetMs).catch((err) => {
+      logger.warn('placeIntelligence: money cards left out', { homeId, error: err.message });
+      return [];
+    }) : Promise.resolve([]);
   const late = [];
   // When the budget fallbacks ran (near budgetMs unless the process itself was
   // held up) and when every section had answered, for the over-budget log.
@@ -1863,9 +1887,11 @@ async function composeSavedPlaceToday(place) {
   // Weather, air, alerts and daylight only. A saved place has no household, so
   // it shows no address calendar: no city pickup days and no tax or council
   // dates (pilot brief WP2 and section 13).
+  // Each source has the same time budget as on a Home's Place.
+  const budgetMs = sectionBudgetMs();
   const sections = await Promise.all([
-    composeTodayForPoint(anchor.latitude, anchor.longitude),
-    placeSectionAdapters.composeSunriseSunset(address),
+    composeTodayForPoint(anchor.latitude, anchor.longitude, { budgetMs }),
+    withBudget(() => placeSectionAdapters.composeSunriseSunset(address), budgetMs, failedSections(['sunrise_sunset'])),
   ]);
   return serializePlaceIntelligence({
     place: { label: place.label, line1: place.label, city: place.city, state: place.state },
@@ -1878,9 +1904,13 @@ async function composeSavedPlaceToday(place) {
 module.exports = {
   composeSavedPlaceToday,
   composeHomeIntelligence,
+  // Pay & Wallet says how one bill compares, in the same numbers (services/insights/moneyPage).
+  composeBillBenchmark,
   readAccess,
   // The home record page's promise names the viewer's own next step (services/homeRecord).
   hasPendingOwnership,
+  hasOpenClaim,
+  openClaims,
   readHome,
   composeTodayForPoint,
   // The per-section time budget, shared with the anonymous preview.
@@ -1890,6 +1920,9 @@ module.exports = {
   failedSections,
   // The nine weather kinds, shared with a Moment's weather stamp (moments/momentWeather.js).
   mapConditionCode,
+  // Tax appeal asks the same questions of a Home (services/taxAppeal.js).
+  resolveViewer,
+  similarHomesTeaser,
   // Exported for unit testing.
   resolveTier,
   bandAccess,

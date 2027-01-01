@@ -15,17 +15,19 @@ const COUNTY = 'San Joaquin County';
 const LAYER = 'https://services2.arcgis.com/GQhSReJEO6f7tsvy/arcgis/rest/services/Parcels/FeatureServer/0';
 const COLUMNS = ['APN', 'TRA', 'VALUE_ROLL_YEAR', 'LAND_VALUE', 'STRUCTURE_VALUE', 'LANDSIZE_SQFT', 'LANDSIZE_ACRES', 'YEAR_BUILT', 'STORIES', 'BEDROOMS', 'BATHROOM_WHOLE', 'BATHROOM_HALF', 'FIREPLACE', 'TOTALLIV_AREA', 'POOL_SPA', 'GARAGE', 'USECODE', 'NUMBER_UNITS', 'SITUSNUMBER', 'SITUSDIRECTION', 'SITUSTREET', 'SITUSTYPE', 'SITUSCITY', 'SITUSZIP', 'SITUSUNIT', 'FULL_ADDRESS', 'DESCRIPTION', 'CATEGORY'];
 
-function useOf(words, unit, built) {
+function useOf(words, unit, built, bedrooms) {
   const use = String(words || '').toUpperCase();
-  if (/^VAC|COMMON AREA/.test(use)) return ['parcel', null];
+  if (/^VAC|COMMON AREA/.test(use) && !bedrooms) return ['parcel', null];
   if (/^CONDOMINIUM/.test(use)) return ['unit', 'condo'];
   if (/COMMON WAL|ZERO LOT LINE/.test(use)) return ['property', 'townhouse'];
-  if (/DUPLEX|TRIPLEX|FOURPLEX|TWO SFDS|2 OR MORE RESI|MULTIPLE/.test(use)) return ['building', 'multi_unit'];
-  if (/APARTMENT|\d+ ?UNITS/.test(use)) return ['building', 'apartment'];
+  if (/DUPLEX|TRIPLEX|FOURPLEX|TWO SFDS|2 OR MORE RESI|MULTIPLE|(THREE|FOUR) UNITS/.test(use)) return ['building', 'multi_unit'];
+  if (/APARTMENT|\d+ ?UNITS|RES UNITS/.test(use)) return ['building', 'apartment'];
   if (/MOBILE|MANUFACTURED/.test(use)) return ['property', 'mobile_home'];
   if (/PLANNED UNIT/.test(use)) return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (/SINGLE FAMILY|^SFD|RURAL RES|W\/RESID/.test(use)) return built || !/RURAL RES - VAC/.test(use) ? ['property', 'house'] : ['parcel', null];
-  return ['other', null];
+  // Bedrooms in a building on an orchard, a vineyard or a shop's parcel: a home, of a kind the use doesn't say.
+  if (bedrooms) return [unit ? 'unit' : 'property', null];
+  return /W\/ ?RES UNIT/.test(use) ? ['building', null] : ['other', null];
 }
 
 const inRange = (value, most) => {
@@ -39,7 +41,7 @@ function fromRow(row) {
   const parcel = word(row.APN);
   if (!address || !parcel) return null;
   const living = positive(row.TOTALLIV_AREA);
-  const [kind, homeType] = useOf(row.DESCRIPTION, address.unit, Boolean(living));
+  const [kind, homeType] = useOf(row.DESCRIPTION, address.unit, Boolean(living), positive(row.STRUCTURE_VALUE) && positive(row.BEDROOMS));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   const zip = word(row.SITUSZIP) || /(\d{5})\s*$/.exec(row.FULL_ADDRESS || '')?.[1] || '';

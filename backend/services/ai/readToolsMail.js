@@ -28,12 +28,14 @@ const {
 } = require('../../utils/homeMailAccess');
 const mailDelivery = require('../mailDelivery');
 const mailPiece = require('../mailPiece');
+const mailSearch = require('../mailSearch');
 const holidayCards = require('../holidayCards');
 const mailEnclosures = require('../mailEnclosures');
 const mailObjects = require('../mailObjectStorage');
 const { attachInvoices } = require('../invoiceBills');
 const { loadChatPeople } = require('../chatPeople');
 const { presentMailSender, nameMailSenders } = require('../../utils/mailSenderView');
+const { holdsWord } = require('../../utils/typedWords');
 const { OTHERS_WORDS, isUuid, clip, dayLabel, todayIn, zoneOr } = require('./assistantKit');
 
 const LIST_MAX = 15;
@@ -225,9 +227,10 @@ function pieceForModel(piece, { zone, today, folders, full = false }) {
     due_date: full && piece.due_date ? String(piece.due_date).slice(0, 10) : null,
     due_in_days: piece.due_date ? daysFrom(today, piece.due_date) : null,
     urgency: URGENCY_WORDS[piece.urgency] || null,
-    // A bill from a business invoice, read live (invoiceBills.attachInvoices): paid and void bills are done. Its
-    // total is the amount due, so the key facts' amount is only given without one.
-    bill: piece.invoice ? { status: piece.invoice.status, total: money(piece.invoice.total_cents, piece.invoice.currency) } : null,
+    // A bill from a business invoice, read live (invoiceBills.attachInvoices): paid and void bills are done,
+    // and one whose money came back says refunded or partly_refunded. Its total is the amount due, so the key facts'
+    // amount is only given without one.
+    bill: piece.invoice ? { status: piece.invoice.state || piece.invoice.status, total: money(piece.invoice.total_cents, piece.invoice.currency) } : null,
     amount_due_text: piece.invoice ? null : amountDue(facts),
     summary_text: clip(piece.summary?.text, full ? 600 : 100),
     unread: !piece.viewed && !piece.opened_at,
@@ -270,9 +273,7 @@ const LIST_SELECT = [
 ].join(', ');
 const ITEM_SELECT = `${LIST_SELECT}, content, object_id`;
 
-// What the search matches (SEARCH_FIELDS, routes/mailboxV2.js:507), and its page limit (SEARCH_MAX_PAGES).
-const SEARCH_FIELDS = ['subject', 'display_title', 'sender_display', 'sender_business_name', 'preview_text', 'content',
-  'mail_extracted->>summary'];
+// The Mail tab search's page limit (SEARCH_MAX_PAGES, routes/mailboxV2.js); what it matches is services/mailSearch.js.
 const SEARCH_MAX_PAGES = 10;
 
 /**
@@ -282,22 +283,8 @@ const SEARCH_MAX_PAGES = 10;
 function searchTerms(query) {
   const text = query.normalize('NFKC').replace(/[\u0000-\u001f]/g, ' ').trim();
   if (text.length > 100) return { error: 'Search for 100 characters or fewer.' };
-  const terms = [...new Set(text.toLowerCase().split(/\s+/)
-    .map((t) => t.replace(/[^\p{L}\p{N}$.@'&-]/gu, '').replace(/^[.'&-]+|[.'&-]+$/g, ''))
-    .filter((t) => t.length > 0))].slice(0, 6);
+  const terms = mailSearch.typedWords(text);
   return terms.length ? { terms } : { error: 'Search with letters or numbers.' };
-}
-
-// The search's own check after naming senders (routes/mailboxV2.js:547): a letter a person sent matches only
-// by the name they show now, never one they no longer show.
-const matchesNow = (item, term) => [item.sender_display, item.sender_business_name && !item.sender_user_id ? item.sender_business_name : null,
-  item.subject, item.display_title, item.preview_text, item.content, item.mail_extracted?.summary]
-  .some((value) => typeof value === 'string' && value.toLowerCase().includes(term));
-
-// An English stem the plain check can't see (matchesStem, routes/mailboxV2.js:586).
-function matchesStem(item, term) {
-  const stem = term.slice(0, Math.max(4, Math.min(5, term.length)));
-  return typeof item.content === 'string' && new RegExp(`\\b${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(item.content);
 }
 
 /**
@@ -344,9 +331,7 @@ function receivedQuery({ userId, homeIds, drawer, tab, terms, unreadOnly, dueBy 
     // Due and still waiting: in the box, as the Counter keeps it (filed or archived pieces are done).
     if (!tab) query = query.in('lifecycle', ['delivered', 'opened']).eq('archived', false);
   }
-  for (const term of terms) {
-    query = query.or([...SEARCH_FIELDS.map((field) => `${field}.ilike.*${term}*`), `content.wfts(english).${term}`].join(','));
-  }
+  query = mailSearch.holding(query, terms);
 
   // The Counter soonest due first, undated last; every list then newest delivery first (routes/mailboxV2.js:405-409).
   if (tab === 'counter' || dueBy) query = query.order('due_date', { ascending: true, nullsFirst: false });
@@ -377,8 +362,7 @@ async function listReceived(options, userId) {
     count = result.count || 0;
     nextOffset += found.length;
     const named = await nameMailSenders(found, userId);
-    kept = named.filter((item) => (item.sender_user_id
-      ? options.terms.every((term) => matchesNow(item, term) || matchesStem(item, term)) : true));
+    kept = named.filter((item) => mailSearch.stillHolds(item, options.terms));
     excluded += named.length - kept.length;
     if (!found.length) break;
     pages += 1;
@@ -548,8 +532,8 @@ function sentStatusWords(piece, zone) {
   const day = dateLabel(piece.arrives_on, zone) || dayWithYear(piece.arrives_at, zone);
   if (piece.by_link) {
     if (piece.status === 'claimed') return 'Someone opened your link and has your card';
-    if (piece.status === 'expired') return 'Nobody opened your link in 90 days';
-    if (piece.status === 'email_waiting') return 'Waiting for someone to open your link';
+    if (piece.status === 'expired') return 'Nobody saved it to a mailbox in 90 days';
+    if (piece.status === 'email_waiting') return 'Waiting for someone to save it to a mailbox';
   }
   switch (piece.status) {
     case 'waiting':
@@ -557,9 +541,9 @@ function sentStatusWords(piece, zone) {
       return `Arrives with their 7 a.m. mail${day ? ` on ${day}` : ''}${piece.sealed ? ', sealed until Christmas' : ''}`;
     case 'picked_up': return 'Arrives on Christmas morning';
     case 'delivered': return piece.sealed ? 'In their mailbox, sealed until Christmas' : `In their mailbox${day ? ` since ${day}` : ''}`;
-    case 'email_waiting': return letter ? 'Waiting for them to claim it' : 'Waiting for them to open the email';
+    case 'email_waiting': return letter ? 'Waiting for them to claim it' : 'Waiting for them to save it to a mailbox';
     case 'claimed': return letter ? 'They claimed your letter' : 'They joined Pantopus and have it';
-    case 'expired': return letter ? 'The claim link expired' : 'They didn’t open the email in 90 days';
+    case 'expired': return letter ? 'The claim link expired' : 'They didn’t save it to a mailbox in 90 days';
     case 'not_delivered': return 'Couldn’t be delivered';
     default: return null;
   }
@@ -611,8 +595,8 @@ async function findSent(filters, ctx) {
   if (words.length) {
     matched = matched.filter(({ mail, name }) => {
       const text = [mail.subject, mail.display_title, name.toName, holidayCards.cardView(mail)?.caption]
-        .filter((value) => typeof value === 'string').join(' ').toLowerCase();
-      return words.every((word) => text.includes(word));
+        .filter((value) => typeof value === 'string');
+      return words.every((word) => holdsWord(text, word));
     });
   }
   const page = matched.slice(0, LIST_MAX);

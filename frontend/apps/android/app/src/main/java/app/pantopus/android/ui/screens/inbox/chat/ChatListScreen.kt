@@ -33,6 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +51,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.perf.ReportContentShown
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.ToastAction
+import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.screens.root.PullToRefreshUnderHeader
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderLayout
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderPage
@@ -76,19 +82,21 @@ fun ChatListScreen(
     onBack: (() -> Unit)? = null,
     backLabel: String = "",
     viewModel: ChatListViewModel = hiltViewModel(),
+    unsentMessages: UnsentMessagesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val unsent by unsentMessages.lines.collectAsStateWithLifecycle()
     ReportContentShown("messages", state is ChatListUiState.Loaded || state == ChatListUiState.Empty)
     val activeFilter by viewModel.activeFilter.collectAsStateWithLifecycle()
     val unreadByFilter by viewModel.unreadByFilter.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val actionError by viewModel.actionError.collectAsStateWithLifecycle()
     val paging by viewModel.paging.collectAsStateWithLifecycle()
-    actionError?.let { message ->
+    actionError?.let { error ->
         AlertDialog(
             onDismissRequest = viewModel::dismissActionError,
-            title = { Text("Couldn't update notifications") },
-            text = { Text(message) },
+            title = { Text(error.title) },
+            text = { Text(error.message) },
             confirmButton = { TextButton(onClick = viewModel::dismissActionError) { Text("OK") } },
         )
     }
@@ -140,7 +148,11 @@ fun ChatListScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     PopulatedFrame(
-                        rows = s.rows,
+                        // A message that still waits on this phone stands where the last one does.
+                        rows =
+                            remember(s.rows, unsent) {
+                                s.rows.map { row -> unsent.lineOf(row)?.let { row.copy(preview = it) } ?: row }
+                            },
                         onTap = onOpenConversation,
                         onMute = viewModel::toggleMute,
                         onHide = viewModel::hideConversation,
@@ -153,7 +165,54 @@ fun ChatListScreen(
                 }
             is ChatListUiState.Error -> ErrorFrame(message = s.message, onRetry = viewModel::refresh, top = top)
         }
+        HiddenChatToast(viewModel)
+        MuteToast(viewModel)
     }
+}
+
+/** What muting or unmuting a chat did. */
+@Composable
+private fun MuteToast(viewModel: ChatListViewModel) {
+    val notice by viewModel.muteNotice.collectAsStateWithLifecycle()
+    val toasts = remember { ToastController() }
+    LaunchedEffect(notice) {
+        notice?.let {
+            toasts.show(it)
+            viewModel.muteNoticeSaid()
+        }
+    }
+    ToastHost(controller = toasts)
+}
+
+/** What hiding a chat did, here or in the conversation's details, with Undo. */
+@Composable
+private fun HiddenChatToast(viewModel: ChatListViewModel) {
+    val justHidden by viewModel.justHidden.collectAsStateWithLifecycle()
+    val toasts = remember { ToastController() }
+    var person by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(justHidden) {
+        justHidden?.let {
+            person = it
+            toasts.show("Chat hidden, not deleted. It comes back with a new message.")
+            viewModel.justHiddenSaid()
+        }
+    }
+    ToastHost(
+        controller = toasts,
+        action = {
+            person?.let { id ->
+                ToastAction(
+                    label = "Undo",
+                    onClick = {
+                        person = null
+                        toasts.dismiss()
+                        viewModel.bringBack(id) { toasts.error("Couldn't bring the chat back. Search still finds it.") }
+                    },
+                    testTag = "chatHiddenUndo",
+                )
+            }
+        },
+    )
 }
 
 @Composable

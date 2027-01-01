@@ -186,8 +186,9 @@ function sanitizeStreet(line1) {
 
 /**
  * Assign (or return) the home's permanent founding rank in its cell.
- * First-come: rank = current row count + 1, retried on the unique
- * constraint when instances race — the loser takes the next number.
+ * First-come: one past the highest rank given, retried on the unique
+ * constraint when instances race — the loser takes the next number, so
+ * no rank is skipped.
  * @returns {Promise<object|null>} the BlockFounder row, or null when
  *   the home has no usable coordinates.
  */
@@ -203,11 +204,14 @@ async function ensureFounderRank({ home, userId }) {
   if (existing) return existing;
 
   for (let attempt = 0; attempt < RANK_RETRY_LIMIT; attempt += 1) {
-    const { count } = await supabaseAdmin
+    const { data: last } = await supabaseAdmin
       .from('BlockFounder')
-      .select('id', { count: 'exact', head: true })
-      .eq('geohash6', geohash6);
-    const rank = (count || 0) + 1 + attempt;
+      .select('rank')
+      .eq('geohash6', geohash6)
+      .order('rank', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const rank = (last?.rank || 0) + 1;
 
     const { data: inserted, error } = await supabaseAdmin
       .from('BlockFounder')
@@ -282,6 +286,8 @@ async function getBlockStatus({ home, userId }) {
     }),
     invites_remaining: Math.max(0, WEEKLY_INVITE_CAP - (weekCount || 0)),
     invites_weekly_cap: WEEKLY_INVITE_CAP,
+    // False while no printer is set up or invitations are paused: the apps leave the form out.
+    invites_by_mail: mailVendorService.blockFoundersMailEnabled(),
     founding: {
       is_founding: isFounding,
       slot: isFounding ? founder.rank : null,

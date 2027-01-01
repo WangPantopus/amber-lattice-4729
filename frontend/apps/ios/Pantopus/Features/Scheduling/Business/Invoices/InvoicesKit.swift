@@ -6,13 +6,9 @@
 //  `line_items` jsonb (gig-system shape varies) into renderable rows, and groups
 //  invoices by created day for the list.
 //
-//  Backend/Foundation note: the shared `InvoiceDTO` exposes id / business_user_id
-//  / recipient_user_id / total_cents / currency / line_items / created_at only.
-//  The BusinessInvoice table additionally has status / subtotal_cents / fee_cents
-//  / due_date / memo / paid_at — but those aren't in the DTO, so the design's
-//  status pills, status filters, subtotal+fee breakdown, due date, payment
-//  timeline, sender note, and payer display names can't be rendered yet. This is
-//  flagged as a Foundation DTO gap (see the PR) rather than patched locally.
+//  Backend/Foundation note: the shared `InvoiceDTO` has no subtotal_cents /
+//  fee_cents / due_date / memo or payer name, so the design's subtotal+fee
+//  breakdown, due date, sender note and payer display names aren't rendered.
 //
 
 import Foundation
@@ -67,15 +63,15 @@ enum InvoiceParsing {
 /// Tone-coloured uppercase pill for invoice status used in the list row trailing
 /// slot (`invoiceslist-frames.jsx` STATUS map, line 57-58) and the detail top-bar
 /// (`invoicedetail-frames.jsx` PILL, line 159).
-/// Tones: paid=green, sent/draft=sky-blue, overdue/partial=amber,
-///        refunded=business-violet, void/unknown=neutral.
+/// Tones: paid=green, sent/viewed/draft/partly refunded=sky-blue,
+///        overdue/partial=amber, refunded=business-violet, void/unknown=neutral.
 struct InvoiceStatusChip: View {
     let status: String
 
     var tone: PkgChip.Tone {
         switch status.lowercased() {
         case "paid": .success
-        case "sent", "draft": .sky
+        case "sent", "viewed", "draft", "partly_refunded": .sky
         case "overdue", "partial": .warning
         case "refunded": .business
         default: .neutral
@@ -85,7 +81,7 @@ struct InvoiceStatusChip: View {
     var chipLabel: String {
         switch status.lowercased() {
         case "partial": "Deposit paid"
-        default: status.prefix(1).uppercased() + status.dropFirst()
+        default: status.prefix(1).uppercased() + status.dropFirst().replacingOccurrences(of: "_", with: " ")
         }
     }
 

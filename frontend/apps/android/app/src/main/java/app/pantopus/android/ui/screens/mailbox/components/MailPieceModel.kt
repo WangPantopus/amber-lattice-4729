@@ -155,6 +155,8 @@ data class MailPieceCard(
     val replyFrom: String? = null,
     /** A thank-you card's name (cards-next Wave 5): it says so in lists and stands on no mantel. */
     val name: String? = null,
+    /** The line under its picture as the server sent it (any card may carry one); null: CHRISTMAS and the year. */
+    val strip: String? = null,
     val frontThumb: MailCardFrontThumb? = null,
     val mailedOn: String? = null,
 )

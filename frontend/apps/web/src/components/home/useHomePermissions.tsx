@@ -67,6 +67,8 @@ interface HomePermissionsContextType {
   access: HomeAccess | null;
   loading: boolean;
   error: string | null;
+  /** The server said this person has no part in the home (any more), or there is no such home: nothing to try again. */
+  denied?: boolean;
   /** Check if the current user has a specific permission */
   can: (permission: string) => boolean;
   /** Check if user has at least a minimum role level */
@@ -80,6 +82,11 @@ interface HomePermissionsContextType {
   /** Reload permissions */
   reload: () => Promise<void>;
 }
+
+/** Whether these permissions include one. Emergency information has a right of its own (`emergency.view`); a server from
+ * before it knows only `sensitive.view`, which opens it too. */
+export const holdsPermission = (permissions: string[], permission: string) => permissions.includes(permission)
+  || (permission === 'emergency.view' && permissions.includes('sensitive.view'));
 
 // ============================================================
 // Role hierarchy
@@ -144,6 +151,7 @@ export function HomePermissionsProvider({
   const [access, setAccess] = useState<HomeAccess | null>(copied);
   const [loading, setLoading] = useState(!copied);
   const [error, setError] = useState<string | null>(null);
+  const [denied, setDenied] = useState(false);
   const generation = useRef(0);
   const scopeHome = useRef(homeId);
   const copyHome = useRef(copied ? homeId : null);
@@ -203,11 +211,13 @@ export function HomePermissionsProvider({
       });
       if (!current()) return;
       ready.current = current;
+      setDenied(false);
       setAccess(confirmed);
     } catch (err: unknown) {
       if (!current()) return;
       if (background) { if (!transientFailure(err)) void load(); return; }
       setError(err instanceof Error ? err.message : 'Failed to load permissions');
+      setDenied([403, 404].includes((err as { statusCode?: number } | null)?.statusCode ?? 0));
       setAccess({
         hasAccess: false,
         isOwner: false,
@@ -277,7 +287,7 @@ export function HomePermissionsProvider({
   const can = useCallback(
     (permission: string) => {
       if (!opening?.() || !visibleAccess?.hasAccess) return false;
-      return visibleAccess.permissions.includes(permission);
+      return holdsPermission(visibleAccess.permissions, permission);
     },
     [visibleAccess, opening]
   );
@@ -312,7 +322,7 @@ export function HomePermissionsProvider({
 
   return (
     <HomePermissionsContext.Provider
-      value={{ access: visibleAccess, loading, error, can, hasRoleAtLeast, canSeeTab, needsVerification, isProvisional, reload }}
+      value={{ access: visibleAccess, loading, error, denied, can, hasRoleAtLeast, canSeeTab, needsVerification, isProvisional, reload }}
     >
       {children}
     </HomePermissionsContext.Provider>

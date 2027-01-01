@@ -43,6 +43,9 @@ async function mailEscrowExpiry() {
           .update({ escrow_status: 'expired' })
           .eq('id', mail.id);
 
+        // A card made before signing up (or one whose sender's account is gone) has nobody to tell.
+        if (!mail.sender_user_id) { totalExpired++; continue; }
+
         // Mask the contact for the notification (e.g., j***@gmail.com or +1***456)
         const contact = mail.escrow_recipient_contact || 'the recipient';
         const maskedContact = maskContact(contact);
@@ -55,8 +58,8 @@ async function mailEscrowExpiry() {
           type: 'holiday_card_expired',
           title: `Your ${holidayCards.cardWords(mail.mail_extracted?.card).name} came back`,
           body: holidayCards.isByLink(mail)
-            ? 'Nobody opened your link in 90 days. Your card stays in Sent.'
-            : `They didn’t open the email in 90 days. Your card to ${maskedContact} stays in Sent.`,
+            ? 'Nobody saved it to a mailbox in 90 days. Your card stays in Sent.'
+            : `They didn’t save it to a mailbox in 90 days. Your card to ${maskedContact} stays in Sent.`,
           icon: '📭',
           link: `/app/mailbox/sent/${mail.id}`,
           metadata: {

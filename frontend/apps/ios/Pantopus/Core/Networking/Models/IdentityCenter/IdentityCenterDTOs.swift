@@ -41,7 +41,8 @@ public struct IdentityCenterResponse: Decodable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case privateAccount = "private_account"
+        // The account comes in camel case; under the old name nobody's email read as verified (Android reads this one too).
+        case privateAccount
         case localProfile = "local_profile"
         case audienceProfile = "audience_profile"
         case bridges, homes
@@ -164,6 +165,8 @@ public struct BlockCountsDTO: Decodable, Sendable, Hashable {
 public struct ViewAsResponse: Decodable, Sendable, Hashable {
     public let viewer: String?
     public let viewerLabel: String?
+    /// False when this viewer can't open the profile at all: nothing is `visible` then.
+    public var canOpen: Bool?
     public let visible: ViewAsVisibleProfile?
     public let hidden: [String]?
     public let context: ViewAsContextDTO?
@@ -176,6 +179,7 @@ public struct ViewAsResponse: Decodable, Sendable, Hashable {
         public let locality: Locality?
         public let stats: Stats?
         public let viewer: ViewerRelationship?
+        public var avatarUrl: String?
 
         public struct Locality: Decodable, Sendable, Hashable {
             public let city: String?

@@ -65,6 +65,7 @@ public enum ListingsEndpoints {
         condition: String? = nil,
         minPrice: Double? = nil,
         maxPrice: Double? = nil,
+        isWanted: Bool? = nil,
         search: String? = nil,
         sort: String = "newest",
         limit: Int = 30,
@@ -85,6 +86,7 @@ public enum ListingsEndpoints {
         if let condition { query["condition"] = condition }
         if let minPrice { query["minPrice"] = String(minPrice) }
         if let maxPrice { query["maxPrice"] = String(maxPrice) }
+        if let isWanted { query["isWanted"] = isWanted ? "true" : "false" }
         if let search, !search.isEmpty { query["search"] = search }
         return Endpoint(method: .get, path: "/api/listings/nearby", query: query)
     }
@@ -145,6 +147,12 @@ public enum ListingsEndpoints {
         Endpoint(method: .patch, path: "/api/listings/\(id)", body: body)
     }
 
+    /// `PATCH /api/listings/:id/status` — its seller puts it back on sale (`active`). Sent twice, it changes nothing more.
+    /// Route `backend/routes/listings.js:1789`.
+    public static func putBackOnSale(id: String) -> Endpoint {
+        Endpoint(method: .patch, path: "/api/listings/\(id)/status", body: ["status": "active"])
+    }
+
     /// `GET /api/listings/:id` — single-listing detail wrapper.
     public static func detail(id: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/listings/\(id)")
@@ -156,15 +164,27 @@ public enum ListingsEndpoints {
         Endpoint(method: .post, path: "/api/listings/\(id)/message", body: body)
     }
 
-    /// `POST /api/listings/:id/save` — bookmark. Route
-    /// `backend/routes/listings.js:1611`.
-    public static func save(id: String) -> Endpoint {
-        Endpoint(method: .post, path: "/api/listings/\(id)/save")
+    /// `POST /api/listings/:id/save` — saves it, or takes the save back: the state asked for, so a request sent twice
+    /// changes nothing. Route `backend/routes/listings.js:1857`.
+    public static func save(id: String, saved: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/\(id)/save", body: PostSaveStateRequest(saved: saved))
     }
 
-    /// `DELETE /api/listings/:id/save` — un-bookmark.
-    public static func unsave(id: String) -> Endpoint {
-        Endpoint(method: .delete, path: "/api/listings/\(id)/save")
+    /// `POST /api/listings/:id/report` — to Pantopus, never to its seller; one open report for each person.
+    /// Route `backend/routes/listings.js:2067`.
+    public static func report(id: String, body: ReportListingBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/\(id)/report", body: body)
+    }
+}
+
+/// Body for `POST /api/listings/:id/report`. Details cap at 1000 chars server-side.
+public struct ReportListingBody: Encodable, Sendable {
+    public let reason: String
+    public let details: String?
+
+    public init(reason: String, details: String? = nil) {
+        self.reason = reason
+        self.details = details
     }
 }
 

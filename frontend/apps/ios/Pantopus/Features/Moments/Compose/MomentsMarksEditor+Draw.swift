@@ -26,6 +26,7 @@ extension MomentsMarksEditor {
                         .background(Circle().fill(Color.black.opacity(0.42)))
                         .overlay(Circle().strokeBorder(Color.white.opacity(selected ? 1 : 0.4), lineWidth: selected ? 2 : 1))
                         .contentShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(width.name)
@@ -91,6 +92,7 @@ extension MomentsMarksEditor {
                 .padding(selected ? 2 : 0)
                 .overlay { if selected { Circle().strokeBorder(Color.white, lineWidth: 2) } }
                 .frame(width: selected ? 40 : 30, height: selected ? 40 : 30)
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

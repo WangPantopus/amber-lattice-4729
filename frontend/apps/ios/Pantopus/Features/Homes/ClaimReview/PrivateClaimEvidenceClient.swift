@@ -124,7 +124,8 @@ final class PrivateClaimEvidenceClient {
         claimId: String,
         uploadId: String,
         type: String,
-        file: ClaimPickedFile
+        file: ClaimPickedFile,
+        readByPerson: Bool = false
     ) async throws -> PrivateClaimEvidenceDTO {
         _ = try await list(homeId: homeId, claimId: claimId)
         try requireCurrent()
@@ -140,7 +141,8 @@ final class PrivateClaimEvidenceClient {
                 filename: file.safeFilename,
                 mimeType: file.mimeType,
                 data: file.data
-            )
+            ),
+            readByPerson: readByPerson
         )
         try requireCurrent()
         lastFastCheck = result.fastCheck

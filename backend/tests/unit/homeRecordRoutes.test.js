@@ -19,7 +19,7 @@ test.each(['tasks','events'])('%s list and detail use the exact actor and curren
   for (const suffix of ['', '/:recordId']) {
     const res = response(); await handler(home, 'get', '/:id/'+path+suffix)(request,res);
     expect(res.statusCode).toBe(200);
-    expect(rpc.mock.calls.at(-1)[0]).toBe('get_home_records');
+    expect(rpc.mock.calls.at(-1)[0]).toBe('read_home_records');
     expect(rpc.mock.calls.at(-1)[1]).toMatchObject({ p_home_id: 'home', p_actor_id: 'actor', p_record_id: suffix ? 'record' : null });
   }
 });

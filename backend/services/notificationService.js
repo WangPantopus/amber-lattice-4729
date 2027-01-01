@@ -10,6 +10,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { lookAs } = require('../utils/shownNames');
 const badgeService = require('./badgeService');
 const pushService = require('./pushService');
 const { readableNotifications } = require('./pulse/notificationAccess');
@@ -80,9 +81,10 @@ const PERSONAL_TEMPLATES = [
   { name: 'household_access_request', pushTitle: 'Household access request', pushBody: '{actor.displayName} requested access to your home.' },
   { name: 'household_access_request_rejected', pushTitle: 'Household request not approved', pushBody: 'Your request for {home.name} was not approved.' },
   { name: 'home_member_removed', pushTitle: 'Removed from a household', pushBody: "You're no longer a member of {home.name} on Pantopus." },
+  { name: 'home_access_end', pushTitle: 'Your access to {home.name} has a last day', pushBody: '{message}' },
   { name: 'business_verification_approved', pushTitle: 'Your business is verified', pushBody: '{business.displayName} is now verified on Pantopus.' },
   { name: 'business_verification_rejected', pushTitle: 'Verification document not accepted', pushBody: '{reason}' },
-  { name: 'nonprofit_verified', pushTitle: 'Nonprofit Status Verified', pushBody: 'Your 501(c)(3) nonprofit status has been verified.' },
+  { name: 'nonprofit_verified', pushTitle: 'Your nonprofit is verified', pushBody: 'We checked its 501(c)(3) status.' },
 ];
 
 for (const tpl of PERSONAL_TEMPLATES) {
@@ -206,19 +208,30 @@ async function isPushEnabled(userId) {
   }
 }
 
-// Notification types that map to each preference toggle.
-// Types NOT in any set fall through to always-allowed (social, system, etc.)
+// Notification types that map to each preference toggle: what the toggle's words on the settings pages say, nothing more.
+// Types NOT in any set fall through to always-allowed (social, system, etc.). So does what needs the person whatever
+// they turned off: money that failed or waits for them (GIG_NEEDS_PERSON), and who lives in or owns their home (an
+// invitation, a request, a claim, a review, a vote). The push switch of the account still stops all of them.
+const GIG_NEEDS_PERSON = new Set([
+  'payment_auth_failed', 'payment_action_required', 'payment_setup_failed', 'payment_auth_expiring',
+  'payout_failed', 'payout_reversed',
+  // Somebody suggests ending a task under way, and an answer is waited for (services/gigEnding.js).
+  'gig_ending',
+  // A new time for a booked task: the old one stands until somebody answers (services/gigNewTime.js).
+  'gig_new_time',
+  'dispute_created', 'dispute_resolved', 'dispute_evidence_failed',
+]);
 const GIG_TYPES = new Set([
   // Bidding
   'bid_received', 'bid_accepted', 'bid_rejected', 'bid_withdrawn',
   'bid_on_standby', 'bid_reopened',
-  'bid_countered', 'counter_accepted', 'counter_declined', 'counter_withdrawn',
+  'bid_countered', 'counter_accepted', 'counter_declined', 'counter_withdrawn', 'bid_reserved',
   'gig_offer',
   // Gig lifecycle
   'gig_started', 'gig_completed', 'gig_confirmed',
   'gig_cancelled', 'gig_auto_cancelled', 'gig_reminder', 'gig_start_reminder',
   'task_accepted', 'worker_starting', 'worker_running_late', 'review_received',
-  'gig_question', 'gig_question_answered',
+  'gig_question', 'gig_question_answered', 'bid_task_changed', 'deal_talk',
   'no_show_reported', 'urgent_status_update',
   // P6 — saved-search alerts ("new task matches your saved search").
   'gig_saved_search_match',
@@ -226,47 +239,30 @@ const GIG_TYPES = new Set([
   'gig_rescheduled',
   // Change orders
   'change_order', 'change_order_approved', 'change_order_rejected',
-  // Payments
-  'payment_auth_failed', 'payment_captured', 'payment_released',
-  'payment_action_required', 'payment_setup_failed',
-  'payout_sent', 'payout_onboarding_nudge', 'payment_completed', 'payout_failed', 'payout_reversed',
-  // Disputes
-  'dispute_created', 'dispute_resolved', 'dispute_evidence_failed',
+  // Payments that went through
+  'payment_captured', 'payment_released',
+  'payout_sent', 'payout_onboarding_nudge', 'payment_completed',
   // Worker coordination
   'worker_cant_make_it',
   // Retention nudges
   'no_bid_gig_nudge',
 ]);
 const HOME_TYPES = new Set([
-  // Household
-  'home_invite', 'home_invite_accepted',
-  'member_moved_out', 'access_challenged', 'member_challenged', 'residency_probation_started', 'residency_probation_household',
-  'home_access_request', 'home_access_request_rejected', 'home_member_removed',
-  'home_removal_vote_opened', 'home_removal_vote_about_you', 'home_removal_vote_ended',
   // Tasks
-  'task_assigned', 'task_completed',
+  'task_assigned', 'task_completed', 'task_repeat_stopped',
   'bill_reminder', 'home_update',
-  // Ownership / residency
-  'residency_claim', 'residency_approved', 'residency_rejected',
-  'ownership_verification_needed', 'ownership_claim_approved',
-  'ownership_claim_rejected', 'ownership_claim_needs_more_info',
-  'new_ownership_claim', 'ownership_dispute',
-  'challenge_window_opened', 'challenge_window_passed', 'claim_window_expiring', 'ownership_transfer_received',
-  'tenant_request',
-  // A proof beats a claim (home claims PR 3): someone proved the address, someone should confirm a claim, confirmed.
-  'home_claim_set_aside', 'home_claim_to_review', 'home_claim_confirmed',
   // Home Record Watch (Wave 2b) — governed by the home-reminders toggle.
   'rate_watch',
-  // The Home Money Check's yearly watch (services/propertyTaxWatch.js): the county values a home above similar homes.
+  // The Home Money Check's yearly watch (services/propertyTaxWatch.js): the county values a home above similar homes, or above what they sold for.
   'property_tax_check',
   // A household letter another member deleted or dismissed (with Restore).
   'home_mail_removed',
 ]);
-const MAIL_TYPES = new Set([
-  'mail_new', 'mail_summary', 'mail_urgent', 'mail_interrupt',
-]);
+const MAIL_TYPES = new Set(['mail_summary']);
 
-function prefFieldForType(type) {
+function prefFieldForType(type, contextType = null) {
+  // A review of a business, told to its team, isn't a task of theirs: their Gig Updates switch says nothing about it.
+  if (type === 'review_received' && contextType === 'business') return null;
   if (GIG_TYPES.has(type)) return 'gig_updates_enabled';
   if (HOME_TYPES.has(type)) return 'home_reminders_enabled';
   if (MAIL_TYPES.has(type)) return 'mail_summary_enabled';
@@ -279,9 +275,9 @@ function prefFieldForType(type) {
  * via granular UserNotificationPreferences toggles.
  * Returns true by default if no preferences row exists.
  */
-async function isTypeEnabled(userId, type) {
+async function isTypeEnabled(userId, type, contextType = null) {
   try {
-    const prefField = prefFieldForType(type);
+    const prefField = prefFieldForType(type, contextType);
 
     // If not a categorized type, allow by default
     if (!prefField) return true;
@@ -358,6 +354,8 @@ async function publishStoredNotification(data) {
  * @param {string} [opts.link] - in-app link to navigate to
  * @param {Object} [opts.metadata] - extra data (home_id, gig_id, etc.)
  * @param {string} [opts.idempotencyKey] - stable event identity; existing notices are never re-emitted
+ * @param {string|null} [opts.notAfter] - an ISO time after which it isn't stored any more
+ * @param {boolean} [opts.orThrow] - throw when the notice couldn't be saved, for a caller that tries again
  * @param {boolean} [opts.sendPush] - false leaves transport to the caller's durable quiet-hours queue
  * @param {string} [opts.id] - the row's id, for a caller whose link or metadata names it (assistant nudges)
  * @param {string} [opts.contextType] - 'personal' or 'business' (Identity Firewall)
@@ -370,7 +368,7 @@ async function publishStoredNotification(data) {
  *   than the stored row may keep: content read for this recipient now (homeTaskPushText). The bell row keeps title/body.
  * @returns {Promise<Object|null>} notification or null on error
  */
-async function createNotification({ id, userId: addressedTo, type, title, body, icon, link, metadata, contextType, contextId, context, idempotencyKey, sendPush = true, pushText = null }) {
+async function createNotification({ id, userId: addressedTo, type, title, body, icon, link, metadata, contextType, contextId, context, idempotencyKey, notAfter = null, sendPush = true, pushText = null, orThrow = false }) {
   // A notice to the account a made-up-name post or reply is stored under goes to the person who wrote it, or to
   // nobody (services/penName/notices.js). Lazy-required: this file is loaded everywhere.
   // eslint-disable-next-line global-require
@@ -396,6 +394,9 @@ async function createNotification({ id, userId: addressedTo, type, title, body, 
     if (await shouldSuppressAudienceNotification(userId, type, metadata)) return null;
   }
 
+  // Asked last, right where it is stored: whoever was held up too long doesn't store it any more.
+  if (notAfter && Date.now() > Date.parse(notAfter)) return null;
+
   try {
     const { data, error } = await supabaseAdmin
       .from('Notification')
@@ -420,6 +421,7 @@ async function createNotification({ id, userId: addressedTo, type, title, body, 
       // The existing unique index is the concurrency boundary. A retry must
       // preserve read state and cannot repeat badge, socket or push emission.
       if (idempotencyKey && error.code === '23505') return null;
+      if (orThrow) throw new Error(error.message);
       logger.error('Failed to create notification', { error: error.message, userId, type });
       return null;
     }
@@ -429,7 +431,7 @@ async function createNotification({ id, userId: addressedTo, type, title, body, 
     // Send push notification only if:
     // 1. User has global push enabled (MailPreferences.push_notifications)
     // 2. User hasn't disabled this specific notification type (UserNotificationPreferences)
-    if (sendPush) Promise.all([isPushEnabled(userId), isTypeEnabled(userId, type)])
+    if (sendPush) Promise.all([isPushEnabled(userId), isTypeEnabled(userId, type, contextType)])
       .then(async ([pushEnabled, typeEnabled]) => {
         if (!pushEnabled || !typeEnabled) return;
         if (!(await readableNotifications([data])).length) return;
@@ -450,6 +452,7 @@ async function createNotification({ id, userId: addressedTo, type, title, body, 
     return data;
   } catch (err) {
     logger.error('Notification creation error', { error: err.message, userId, type });
+    if (orThrow) throw err;
     return null;
   }
 }
@@ -523,7 +526,7 @@ async function createBulkNotifications(notifications, { sendPush = true } = {}) 
       (async () => {
         const pushEnabledByUser = new Map();
         const typePrefsByUser = new Map();
-        const neededPrefFields = new Set(readable.map((n) => prefFieldForType(n.type)).filter(Boolean));
+        const neededPrefFields = new Set(readable.map((n) => prefFieldForType(n.type, n.context_type)).filter(Boolean));
         const typePrefSelect = ['user_id', ...neededPrefFields].join(', ');
 
         for (let i = 0; i < uniqueUserIds.length; i += CHUNK_SIZE) {
@@ -562,7 +565,7 @@ async function createBulkNotifications(notifications, { sendPush = true } = {}) 
         const eligible = readable.filter((notif) => {
           const uid = String(notif.user_id);
           if (!pushEnabledByUser.get(uid)) return false;
-          const prefField = prefFieldForType(notif.type);
+          const prefField = prefFieldForType(notif.type, notif.context_type);
           if (!prefField) return true;
           const prefRow = typePrefsByUser.get(uid);
           if (prefRow === null) return false; // fail closed on read error
@@ -628,15 +631,16 @@ async function notifyHomeInvite({ inviteeUserId, inviterName, homeName, homeId, 
 /**
  * Notify the inviter that their invite was accepted.
  */
-async function notifyHomeInviteAccepted({ inviterUserId, accepterName, homeName, homeId }) {
+async function notifyHomeInviteAccepted({ inviterUserId, accepterId, accepterName, homeName, homeId }) {
   return createNotification({
     userId: inviterUserId,
     type: 'home_invite_accepted',
     title: `${accepterName} joined your home`,
-    body: `${accepterName} accepted your invitation to ${homeName}.`,
+    // A home without a name of its own arrives as "A home": the title says which home already.
+    body: `${accepterName} accepted your invitation${homeName && homeName !== 'A home' ? ` to ${homeName}` : ''}.`,
     icon: '🎉',
     link: `/app/homes/${homeId}/dashboard?tab=members`,
-    metadata: { home_id: homeId, accepter_name: accepterName },
+    metadata: { home_id: homeId, accepter_name: accepterName, ...(accepterId ? { accepter_id: accepterId } : {}) },
   });
 }
 
@@ -667,11 +671,38 @@ async function homeTaskPushText({ homeId, taskId, recipientId, actorId, action }
     const { records } = await require('./homeRecordService').list({ homeId, actorId: recipientId, kind: 'task', recordId: taskId });
     const task = String(records[0]?.title || '').trim();
     if (!task) return null;
-    const names = actorId ? await require('../utils/identityProfiles').localDisplayNames([actorId]) : new Map();
-    return { title: `${names.get(String(actorId)) || 'A household member'} ${action}`, body: task };
+    const name = actorId ? await lookAs(recipientId, async () => (await require('../utils/identityProfiles').localDisplayNames([actorId])).get(String(actorId))) : null;
+    return { title: `${name || 'A household member'} ${action}`, body: task };
   } catch {
     return null;
   }
+}
+
+/**
+ * Task notices in the person's own list say who and which task, read for them now: the stored rows stay generic, so
+ * nothing about a task outlives somebody's place in the home. At most `limit` tasks a page; a task they can't read any
+ * more, and every row on a failed read, keeps the generic words.
+ */
+async function withHomeTaskWords(rows, userId, limit = 8) {
+  const named = (rows || []).filter((row) => ['task_assigned', 'task_completed'].includes(row.type)
+    && row.metadata?.home_id && row.metadata?.task_id).slice(0, limit);
+  if (!named.length) return rows;
+  const words = new Map();
+  try {
+    const events = named.map((row) => row.metadata.assignment_event_id).filter(Boolean);
+    const { data: assigned } = events.length
+      ? await supabaseAdmin.from('HomeTaskAssignmentDelivery').select('id, actor_id').in('id', events) : { data: [] };
+    const byWhom = new Map((assigned || []).map((row) => [String(row.id), row.actor_id]));
+    await Promise.all(named.map(async (row) => {
+      const text = await homeTaskPushText({ homeId: row.metadata.home_id, taskId: row.metadata.task_id, recipientId: userId,
+        actorId: row.type === 'task_assigned' ? byWhom.get(String(row.metadata.assignment_event_id)) : row.metadata.completed_by,
+        action: row.type === 'task_assigned' ? 'assigned you a task' : 'completed a task' });
+      if (text) words.set(row.id, text);
+    }));
+  } catch (error) {
+    logger.warn('Task notices kept their generic words', { userId, error: error.message });
+  }
+  return rows.map((row) => (words.has(row.id) ? { ...row, ...words.get(row.id) } : row));
 }
 
 /**
@@ -685,7 +716,7 @@ async function notifyTaskCompleted({ creatorUserId, homeId, taskId, completedAt,
     title: 'A Home task was completed',
     icon: '✅',
     link: `/app/homes/${homeId}/dashboard?tab=tasks`,
-    metadata: { home_id: homeId, task_id: taskId },
+    metadata: { home_id: homeId, task_id: taskId, ...(completedById ? { completed_by: completedById } : {}) },
     idempotencyKey: `home-task-completed:${taskId}:${completedAt}`,
     pushText: await homeTaskPushText({ homeId, taskId, recipientId: creatorUserId, actorId: completedById, action: 'completed a task' }),
   });
@@ -694,7 +725,7 @@ async function notifyTaskCompleted({ creatorUserId, homeId, taskId, completedAt,
 /**
  * Notify the gig owner that they received a bid.
  */
-async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFirstBid }) {
+async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFirstBid, idempotencyKey = null }) {
   const title = isFirstBid
     ? 'Your first response! 🎉'
     : `New bid on "${gigTitle}"`;
@@ -702,14 +733,14 @@ async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFi
     ? `${bidderName} wants to help with '${gigTitle}'`
     : `${bidderName} placed a bid on your gig.`;
 
-  return createNotification({
-    userId: gigOwnerId,
+  return require('./gigSides').tellPoster({ id: gigId, user_id: gigOwnerId }, {
     type: isFirstBid ? 'first_bid_received' : 'bid_received',
     title,
     body,
     icon: isFirstBid ? '🎉' : '💰',
     link: `/gigs/${gigId}`,
     metadata: { gig_id: gigId, bidder_name: bidderName, is_first_bid: !!isFirstBid },
+    ...(idempotencyKey ? { idempotencyKey } : {}),
   });
 }
 
@@ -840,18 +871,19 @@ async function notifyPaymentAuthFailed({ userId, gigId, gigTitle }) {
 }
 
 /**
- * Notify user that payment was captured (funds held).
+ * Notify user that payment was captured (funds held). `about`: what it was for (services/paymentSubject.js).
  */
-async function notifyPaymentCaptured({ userId, gigId, gigTitle, amount }) {
+async function notifyPaymentCaptured({ userId, about, amount }) {
+  if (!userId) return null; // paid by a guest: no account to notify
   const amountFormatted = amount ? `$${(amount / 100).toFixed(2)}` : '';
   return createNotification({
     userId,
     type: 'payment_captured',
     title: `Payment captured${amountFormatted ? ': ' + amountFormatted : ''}`,
-    body: `Payment for "${gigTitle || 'a gig'}" has been captured. Provider payout will follow after the review period.`,
+    body: `Payment for ${about.words} has been captured. Provider payout will follow after the review period.`,
     icon: '💳',
-    link: `/gigs/${gigId}`,
-    metadata: { gig_id: gigId, amount },
+    link: about.link,
+    metadata: { ...about.ids, amount },
   });
 }
 
@@ -872,12 +904,13 @@ async function notifyTransferCompleted({ userId, gigId, gigTitle, amount }) {
 }
 
 /**
- * Notify user about a dispute on their payment.
+ * Notify user about a dispute on their payment. `about`: what it was for (services/paymentSubject.js). Whoever was paid
+ * for anything but a task opens their wallet. A guest who paid has no account, so there is nobody to notify.
  */
-async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, walletLink = '/app/wallet' }) {
+async function notifyDisputeCreated({ userId, about, role, walletLink = '/app/wallet' }) {
+  if (!userId) return null;
   const isProvider = role === 'provider';
-  // An invoice payment has no gig: the notice names the invoice and opens it (the payer) or the wallet (the owner).
-  const subject = invoiceId ? 'an invoice' : `"${gigTitle || 'a gig'}"`;
+  const { words: subject, link, ids } = about;
   return createNotification({
     userId,
     type: 'dispute_created',
@@ -886,8 +919,8 @@ async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, 
       ? `A dispute has been filed for ${subject}. Funds are frozen while we investigate.`
       : `Your payment for ${subject} is under dispute. We'll keep you updated.`,
     icon: '⚖️',
-    link: invoiceId ? (isProvider ? walletLink : `/app/invoice/${invoiceId}`) : `/gigs/${gigId}`,
-    metadata: invoiceId ? { invoice_id: invoiceId, role } : { gig_id: gigId, role },
+    link: isProvider && !ids.gig_id ? walletLink : link,
+    metadata: { ...ids, role },
   });
 }
 
@@ -895,9 +928,10 @@ async function notifyDisputeCreated({ userId, gigId, gigTitle, role, invoiceId, 
  * Notify user about a dispute resolution.
  */
 async function notifyDisputeResolved({
-  userId, gigId, gigTitle, won, invoiceId, isProvider, owedCents = 0, collectedCents = 0, walletLink = '/app/wallet',
+  userId, about, won, isProvider, owedCents = 0, collectedCents = 0, walletLink = '/app/wallet',
 }) {
-  const subject = invoiceId ? 'an invoice' : `"${gigTitle || 'a gig'}"`;
+  if (!userId) return null; // paid by a guest: no account to notify
+  const { words: subject, link, ids } = about;
   // A lost dispute the payee's wallet couldn't cover: they owe the rest, paid from their next earnings.
   const owed = !won && isProvider && owedCents > 0 ? `$${(owedCents / 100).toFixed(2)}` : null;
   const taken = collectedCents > 0 ? `$${(collectedCents / 100).toFixed(2)} came out of your wallet and ` : '';
@@ -912,8 +946,8 @@ async function notifyDisputeResolved({
           + 'earnings, and withdrawals wait until it is paid.'
         : `The dispute for ${subject} has been resolved. Funds have been adjusted.`,
     icon: won ? '✅' : '📋',
-    link: invoiceId ? (isProvider ? walletLink : `/app/invoice/${invoiceId}`) : `/gigs/${gigId}`,
-    metadata: invoiceId ? { invoice_id: invoiceId, won } : { gig_id: gigId, won },
+    link: isProvider && !ids.gig_id ? walletLink : link,
+    metadata: { ...ids, won },
   });
 }
 
@@ -1324,8 +1358,8 @@ async function notifyBusinessVerificationDecision({ businessId, businessName, ap
   const quote = quotedNote(note);
   const notices = [];
   const notice = nonprofit && approved
-    ? { type: 'nonprofit_verified', title: 'Nonprofit Status Verified',
-      body: 'Your 501(c)(3) nonprofit status has been verified. Your platform fee is now 0%.', icon: '✅',
+    ? { type: 'nonprofit_verified', title: 'Your nonprofit is verified',
+      body: 'We checked its 501(c)(3) status. Its Pantopus fee is 0% from now on.', icon: '✅',
       metadata: { business_user_id: businessId, fee_override_pct: 0 } }
     : { type: approved ? 'business_verification_approved' : 'business_verification_rejected',
       title: approved ? 'Your business is verified' : 'Verification document not accepted',
@@ -1487,11 +1521,13 @@ async function notifyMailDelivered({
  * services/cardNotice): the checks and the alert createNotification makes, from the stored row. The marks a held
  * push keeps on the row (push_deferred_until, push_sent_at, push_skipped) stay out of what the phone gets. Answers
  * whether a push was asked for. Throws when it can't be sent.
+ * A caller whose permission can change while these reads run can check it again just before either alert.
  */
-async function pushStoredNotification(row) {
-  const [pushEnabled, typeEnabled] = await Promise.all([isPushEnabled(row.user_id), isTypeEnabled(row.user_id, row.type)]);
+async function pushStoredNotification(row, { canSend } = {}) {
+  const [pushEnabled, typeEnabled] = await Promise.all([isPushEnabled(row.user_id), isTypeEnabled(row.user_id, row.type, row.context_type)]);
   if (!pushEnabled || !typeEnabled) return false;
   if (!(await readableNotifications([row])).length) return false;
+  if (canSend && !(await canSend())) return false;
   emitDesktopAlert(row);
   const { push_deferred_until: _until, push_sent_at: _sent, push_skipped: _skipped, ...metadata } = row.metadata || {};
   await pushService.sendToUser(row.user_id, {
@@ -1653,7 +1689,8 @@ async function deliverStoredGigNotification(notification, { pushAllowedAtCapture
   // A suppressed event stays in-app and is never replayed when push is enabled.
   const suppressed = (notification.type === 'tip_received' && !pushAllowedAtCapture)
     || pushAllowedAtCompletion === false
-    || !pushSwitchOn(global.data) || granular.data?.gig_updates_enabled === false;
+    || !pushSwitchOn(global.data)
+    || (granular.data?.gig_updates_enabled === false && !GIG_NEEDS_PERSON.has(notification.type));
   if (!suppressed) emitDesktopAlert(notification);
   const result = suppressed ? { acceptedCount: 0, unresolvedCount: 0 }
     : await sendUnsettledPush(userId, {
@@ -1673,6 +1710,11 @@ async function deliverStoredGigNotification(notification, { pushAllowedAtCapture
     for (const eventType of events) _io.to(`gig:${gigId}`).emit(`gig:${eventType}`, { gigId, eventType, timestamp: Date.now() });
   }
   return { ...result, suppressed };
+}
+
+/** Tells open screens of a task to read it again, from a service or a job; a process without sockets says nothing. */
+function emitGigChanged(gigId, eventType) {
+  if (_io) _io.to(`gig:${gigId}`).emit(`gig:${eventType}`, { gigId, eventType, timestamp: Date.now() });
 }
 
 /** Deliver an existing exact assignment notice; never insert a second one. */
@@ -1723,12 +1765,14 @@ module.exports = {
   emitDesktopAlert,
   isPushEnabled,
   deliverStoredGigNotification,
+  emitGigChanged,
   deliverStoredHomeTaskNotification,
   createBulkNotifications,
   notifyHomeInvite,
   notifyHomeInviteAccepted,
   notifyTaskAssigned,
   notifyTaskCompleted,
+  withHomeTaskWords,
   notifyBidReceived,
   notifyBidAccepted,
   notifyBidRejected,

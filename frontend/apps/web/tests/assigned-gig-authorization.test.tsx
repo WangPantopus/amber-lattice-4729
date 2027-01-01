@@ -4,13 +4,17 @@ import * as api from '@pantopus/api';
 import AssignedGigAuthorization from '../src/components/payments/AssignedGigAuthorization';
 import { toast } from '../src/components/ui/toast-store';
 import CompletionFlow, { type CompletionFlowHandle } from '../src/components/gig-detail/CompletionFlow';
+import PaymentSection from '../src/components/gig-detail/PaymentSection';
 
 const listeners = new Set<() => void>();
 const confirmPayment = jest.fn();
 const stripe = { confirmPayment, confirmSetup: jest.fn() };
 const elements = {};
 const router = { push: jest.fn() };
-jest.mock('next/navigation', () => ({ useRouter: () => router }));
+jest.mock('next/navigation', () => ({ useRouter: () => router, useSearchParams: () => new URLSearchParams() }));
+jest.mock('../src/components/gig-detail/GigBidCheckout', () => () => null);
+jest.mock('../src/components/payments/PaymentBreakdown', () => () => null);
+jest.mock('../src/components/payments/GigPaymentRefundPanel', () => () => null);
 jest.mock('@stripe/react-stripe-js', () => ({
   useStripe: () => stripe, useElements: () => elements,
   PaymentElement: () => <div data-testid="provider-card-form">Provider card form</div>,
@@ -21,6 +25,7 @@ jest.mock('@pantopus/api', () => ({
   onTokenChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
   payments: { getPaymentForGig: jest.fn(), refreshPaymentStatus: jest.fn(), continueAuthorization: jest.fn() },
   gigs: { checkNoShow: jest.fn().mockResolvedValue(null), startGig: jest.fn() },
+  businesses: { getBusinessOwnerPrompt: jest.fn().mockResolvedValue({ show_gig_prompt: false }) },
 }));
 
 jest.mock('../src/components/ui/toast-store', () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
@@ -176,8 +181,10 @@ test('closing the payment form does not cancel the gig or claim authorization', 
   expect(screen.queryByTestId('provider-card-form')).not.toBeInTheDocument();
   expect(onAuthorized).not.toHaveBeenCalled(); expect(confirmPayment).not.toHaveBeenCalled();
 });
-test.each(['authorize_pending', 'canceled'])('the assigned completion panel exposes %s recovery and retains its parent action callbacks', async (paymentStatus) => {
+test.each(['authorize_pending', 'authorization_failed'])('the assigned payment section exposes %s recovery and the completion panel keeps its action callbacks', async (paymentStatus) => {
   const ref = createRef<CompletionFlowHandle>();
+  jest.mocked(api.payments.getPaymentForGig).mockResolvedValue({ payment: { ...payment, payment_status: paymentStatus }, stateInfo: null } as unknown as Awaited<ReturnType<typeof api.payments.getPaymentForGig>>);
+  render(<PaymentSection gigId={gig} gigPrice={12.34} isOwner isWorker={false} actorId={actor} gigStatus="assigned" paymentStatusFromGig={paymentStatus} />);
   render(<CompletionFlow ref={ref} gigId={gig} gig={{ price: 12.34, accepted_by: worker, payment_status: paymentStatus }}
     isOwner isWorker={false} currentUserId={actor} gigStatus="assigned" paymentLifecycleStatus={paymentStatus}
     onOpenChat={() => {}} />);

@@ -17,12 +17,18 @@
 //   - propertyRecordsDaily       → daily at 00:20 UTC (county lookups, vendor calls)
 //   - recomputeUtilityScores     → every 15 minutes (Social Layer)
 //   - monthlyReceiptJob          → 1st of month at 9:00 AM PT (17:00 UTC)
+//   - ownerLetters               → every day at 10:20 and 11:20 UTC
 //   - propertyTaxWatch           → Fridays at 02:20 UTC (the Home Money Check's yearly watch)
 //   - authRegistryPrune          → hourly at :50 (persistent login)
 //   - nearbyNudges               → hourly at :27 (AI assistant phase 2)
 //   - assistantPickupRules       → hourly at :12 (AI assistant phase 3 standing rules)
 //   - processQuorumActions       → hourly at :33 (owner votes nobody opened)
+//   - homeVerifyV2OwnerChecks    → hourly at :27 (VERIFY2, home_verify_v2 only: owner checks whose 7 days are over)
+//   - homeVerifyV2SaleQuestions  → daily at 18:10 UTC (VERIFY2, home_verify_v2 only: "do you still live here?" after a sale)
 //   - fastCheckLocationLapse     → hourly at :17 (FASTVERIFY: a location check that missed its second match, told once)
+//   - closedReportsCleanup       → daily at 4:50 AM UTC (the words kept in reports, 90 days after those were closed)
+//   - homeRolesNotice            → daily at 18:20 UTC (owners are told once what the roles in their home may open since December 2026)
+//   - payoutSetupReminders       → daily at 17:40 UTC (paid tasks: add your bank account, three days after the last word, then weekly four times, then monthly)
 //   - momentsCleanup             → every 10 minutes (Moments: checks left behind, files 7 days after the end)
 //   - pulseStrands               → every 10 minutes (Pulse, reinvented: strands, "went because of you")
 //   - pulseMorningMail           → every hour (Pulse, reinvented: tomorrow's mail, at 7 in the morning)
@@ -32,9 +38,18 @@
 //   - pulseBeams                 → every 10 minutes (Pulse, reinvented: a heading goes when its Moment ends)
 //   - momentsShareLater          → every minute (Moments shared later: the push to connections at their time)
 //   - cardMediaCleanup           → daily at 04:50 UTC (a card's own photo or voice nobody can read any more)
+//   - catalogImportCleanup       → daily at 05:10 UTC (Wave D: a catalog import's items, seven days after it was made)
 //   - aroundYouFeeds             → hourly at :36 (Around you: wildfires, federal notices, road projects, calendars)
 //   - publicRecordsLoad          → daily at 10:40 UTC (fast business onboarding: state and federal registries; off until PUBLIC_RECORDS_LOAD)
+//   - verifyFlaggedListings      → daily at 09:20 UTC, staging 13:20 (business map: what a listing's own website gives as its address)
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
+//   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
+//   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
+//   - crewDayExtras              → every minute (reminders and expiry for proposed extra work)
+//   - crewDaySeasons             → hourly (opted-in reminders for next season)
+//   - posSyncSweep               → hourly at :40 (Square and Shopify registers not read whole for 20 hours)
+//   - dispatchGoodsSweeper       → every 5 minutes (item dispatches: offers, approvals, handoffs and watches that ran out)
+//   - dispatchSweep              → every 5 minutes (Real-World Dispatch: held invite pushes, requests nobody took, the day-after capture)
 // ============================================================
 
 const cron = require('node-cron');
@@ -111,18 +126,29 @@ const mailEscrowExpiry = require('./mailEscrowExpiry');
 const cardEmailSend = require('./cardEmailSend');
 const cardNotice = require('../services/cardNotice');
 const mailDeletedPurge = require('./mailDeletedPurge');
+const closedReportsCleanup = require('./closedReportsCleanup');
+const homeRolesNotice = require('./homeRolesNotice');
+const payoutSetupReminders = require('./payoutSetupReminders');
 // Home intelligence jobs
 const nfipTractWarm = require('./nfipTractWarm');
 const rateWatchEvaluate = require('./rateWatchEvaluate');
 const propertyTaxWatch = require('./propertyTaxWatch');
 // Monthly receipt
 const monthlyReceiptJob = require('./monthlyReceiptJob');
+const ownerLetters = require('./ownerLetters');
 // Neighborhood density
 const neighborhoodPreviewRefresh = require('./neighborhoodPreviewRefresh');
 // Assignment coordination jobs
 const autoRemindWorker = require('./autoRemindWorker');
+const remindToConfirm = require('./remindToConfirm');
+const remindAboutHolds = require('./remindAboutHolds');
+const confirmByTime = require('./confirmByTime');
+const { sweep: gigEndings } = require('../services/gigEnding');
+const { sweep: gigNewTimes } = require('../services/gigNewTime');
+const settleHoldRenewals = require('./settleHoldRenewals');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
+const lapseGigOffers = require('./lapseGigOffers');
 const deliverGigAcceptance = require('./deliverGigAcceptance');
 const deliverWalletSettlement = require('./deliverWalletSettlement');
 const reconcileGigAuthorizationExpiry = require('./reconcileGigAuthorizationExpiry');
@@ -147,13 +173,25 @@ const pulseConvergence = require('./pulseConvergence');
 const pulseSearchIndex = require('./pulseSearchIndex');
 const pulseBeams = require('./pulseBeams');
 const fastCheckLocationLapse = require('./fastCheckLocationLapse');
+const homeVerifyV2 = require('./homeVerifyV2');
 const momentsShareLater = require('./momentsShareLater');
 const cardMediaCleanup = require('./cardMediaCleanup');
+// The catalog importer's week-old reviews
+const catalogImportCleanup = require('./catalogImportCleanup');
 const aroundYouFeeds = require('./aroundYouFeeds');
 // Fast business onboarding: public registries into PublicBusinessRecord
 const publicRecordsLoad = require('./publicRecordsLoad');
+// The business map: flagged listings against their own websites
+const verifyFlaggedListings = require('./verifyFlaggedListings');
 // Fast business onboarding: the business file's expiry and status alerts (F2)
 const businessFileAlerts = require('./businessFileAlerts');
+const sweepOverdueInvoices = require('./sweepOverdueInvoices');
+const businessOrderSweeper = require('./businessOrderSweeper');
+const posSyncSweep = require('./posSyncSweep');
+const dispatchGoodsSweeper = require('./dispatchGoodsSweeper');
+// Real-World Dispatch (Stage 2): what the clock does for a dispatch
+const { runDispatchSweep } = require('./dispatchSweep');
+const crewDayJobs = require('./crewDayJobs');
 // Assistant nudges and briefs: pushes held for quiet hours
 const { releaseHeldNudges } = require('../services/ai/nudges/engine');
 const { runBookingReminders } = require('./bookingReminders');
@@ -179,6 +217,7 @@ const PGBOSS_BACKED_CRON_JOBS = new Set([
   'organicMatch',
   'refreshDiscoveryCache',
   'expirePendingPaymentBids',
+  'lapseGigOffers',
   'deliverGigAcceptance',
   'deliverWalletSettlement',
   'reconcileGigAuthorizationExpiry',
@@ -325,6 +364,19 @@ function startJobs(options = {}) {
     scheduled: true,
     timezone: 'UTC',
   });
+
+  // ─── Crew Day ───
+  // Card holds 24 to 48 hours before a visit, and charges once the work is reviewed. Each home is claimed first, so runs
+  // that overlap never ask a card twice.
+  scheduleCron('2,12,22,32,42,52 * * * *', wrapJob('crewDayHolds', crewDayJobs.crewDayHolds), { scheduled: true, timezone: 'UTC' });
+  scheduleCron('7,17,27,37,47,57 * * * *', wrapJob('crewDayCharges', crewDayJobs.crewDayCharges), { scheduled: true, timezone: 'UTC' });
+  // The evening-before reminder, and everything with a time to answer by (group minimums, quotes, new dates, cards).
+  scheduleCron('4,19,34,49 * * * *', wrapJob('crewDayReminders', crewDayJobs.crewDayReminders), { scheduled: true, timezone: 'UTC' });
+  scheduleCron('8,23,38,53 * * * *', wrapJob('crewDayDeadlines', crewDayJobs.crewDayDeadlines), { scheduled: true, timezone: 'UTC' });
+  // A proposal can expire before the next visit reminder, including after a restart.
+  scheduleCron('* * * * *', wrapJob('crewDayExtras', crewDayJobs.crewDayExtras), { scheduled: true, timezone: 'UTC' });
+  // The season handler checks its own switch and the local time at each home.
+  scheduleCron('31 * * * *', wrapJob('crewDaySeasons', crewDayJobs.crewDaySeasons), { scheduled: true, timezone: 'UTC' });
 
   scheduleCron('*/5 * * * *', wrapJob('reconcilePaymentRefunds', reconcilePaymentRefunds), { scheduled: true, timezone: 'UTC' });
   scheduleCron('*/5 * * * *', wrapJob('reconcileMailPieces', reconcileMailPieces), { scheduled: true, timezone: 'UTC' });
@@ -494,6 +546,28 @@ function startJobs(options = {}) {
     scheduled: true,
     timezone: 'UTC',
   });
+
+  // ─── Marketplace sales that wait for Stripe ───
+  // Every 2 minutes: a charge or a let-go hold whose answer was never clear, or that a restart left, is asked about again under the same key.
+  scheduleCron('*/2 * * * *', wrapJob('sale-endings', () => require('../services/marketplace/listingOfferService').settleEndings()), { scheduled: true, timezone: 'UTC' });
+
+  // ─── A card that Pantopus may hold by itself ───
+  // Every 2 minutes, and nothing while nobody has allowed it: what was settled is sent, yeses that waited for the buyer's hours are placed, and whatever a restart
+  // left half done is finished with Stripe's word for it. And apart from that, once an hour, a second look at all of them that shares no code with it.
+  scheduleCron('*/2 * * * *', wrapJob('item-holds', () => require('./jobLock').withJobLock('item-holds', 10 * 60, async () => {
+    // What finishes a hold never waits for what sends an offer.
+    const [sent, swept] = await Promise.allSettled([require('../services/deals/spend/reserve').runAll(), require('../services/deals/spend/hold').sweep()]);
+    for (const one of [sent, swept]) if (one.status === 'rejected') throw one.reason;
+  })), { scheduled: true, timezone: 'UTC' });
+  scheduleCron('29 * * * *', wrapJob('item-hold-watchman', () => require('./jobLock').withJobLock('item-hold-watchman', 30 * 60, () => require('../services/marketplace/holdWatchman').watch())), { scheduled: true, timezone: 'UTC' });
+
+  // ─── Marketplace handovers that wait for a person ───
+  // Every 10 minutes: said again when half of the time is over and nobody has begun, and when all of it is.
+  scheduleCron('7,17,27,37,47,57 * * * *', wrapJob('handover-problems', () => require('../services/marketplace/handoverProblems').remind()), { scheduled: true, timezone: 'UTC' });
+
+  // ─── "Watch for this" ───
+  // Every 10 minutes: a new item of a shop near somebody who watches for one like it.
+  scheduleCron('9,19,29,39,49,59 * * * *', wrapJob('shop-watches', () => require('./jobLock').withJobLock('shop-watches', 10 * 60, () => require('../services/marketplace/shopWatches').tellOfNewItems())), { scheduled: true, timezone: 'UTC' });
 
   // ─── Compute Reputation Scores (Marketplace) ───
   // Runs every 30 minutes at :07/:37.
@@ -803,6 +877,28 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Home Roles Notice ───
+  // Runs daily at 18:20 UTC, for a week after the roles' new rights arrived.
+  scheduleCron('20 18 * * *', wrapJob('homeRolesNotice', homeRolesNotice), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Payout Setup Reminders ───
+  // Runs daily at 17:40 UTC. Each person hears of it once a week at most.
+  scheduleCron('40 17 * * *', wrapJob('payoutSetupReminders', () => payoutSetupReminders()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Closed Reports Cleanup ───
+  // Runs daily at 4:50 AM UTC.
+  // Empties the words and the person kept in a report, 90 days after the admin closed it.
+  scheduleCron('50 4 * * *', wrapJob('closedReportsCleanup', closedReportsCleanup), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // Bill comparisons use current SQL snapshots; the legacy cache writer is retired.
 
   // ─── NFIP Tract Warm (Home Intelligence) ───
@@ -837,6 +933,14 @@ function startJobs(options = {}) {
   // Computes personalized monthly summaries for active users,
   // stores receipts, sends notification + push + email.
   scheduleCron('0 17 1 * *', wrapJob('monthlyReceiptJob', monthlyReceiptJob), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Owner's letter ───
+  // Every day at 10:20 and 11:20 UTC: past midnight from Hawaii to the East Coast, and before the morning's mail. The second run
+  // is for a business the first one couldn't count.
+  scheduleCron('20 10,11 * * *', wrapJob('ownerLetters', ownerLetters), {
     scheduled: true,
     timezone: 'UTC',
   });
@@ -893,6 +997,14 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Lapse Task Offers ───
+  // Runs every 10 minutes.
+  // Offers nobody picked within 12 hours lapse and the helper is told; the poster is reminded 3 hours before.
+  scheduleCron('*/10 * * * *', wrapJob('lapseGigOffers', lapseGigOffers), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Auto-Remind Assigned Workers ───
   // Runs every 5 minutes at :02/:07/:12/...
   // Sends automatic start-work reminders to workers approaching their
@@ -900,6 +1012,44 @@ function startJobs(options = {}) {
   scheduleCron('2,7,12,17,22,27,32,37,42,47,52,57 * * * *', wrapJob('autoRemindWorker', autoRemindWorker), {
     scheduled: true,
     timezone: 'UTC',
+  });
+
+  // ─── Remind to confirm ───
+  // 9:20 AM and 2:20 PM Pacific. A task marked done and not confirmed: its poster is reminded after one day, and a last
+  // time before it counts as confirmed.
+  scheduleCron('20 9,14 * * *', wrapJob('remindToConfirm', () => remindToConfirm()), {
+    scheduled: true,
+    timezone: 'America/Los_Angeles',
+  });
+
+  // ─── Confirm by time ───
+  // Every 15 minutes at :08/:23/:38/:53. Work marked done whose poster was reminded and never answered counts as
+  // confirmed three days later, and is charged.
+  scheduleCron('8,23,38,53 * * * *', wrapJob('confirmByTime', () => confirmByTime()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Task endings ───
+  // Every 15 minutes at :12/:27/:42/:57. A suggestion to end a task that nobody answered within a day goes to support, an
+  // end that stopped halfway is finished, and support hears when a hold ends on a task that waits for them.
+  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => Promise.all([gigEndings(), gigNewTimes()])), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Remind about holds ───
+  // 9:25 AM and 2:25 PM Pacific. A task's card hold ends before the work has started, or is gone: its poster is asked
+  // to renew it or to hold the amount again, and the helper hears when the money isn't held.
+  scheduleCron('25 9,14 * * *', wrapJob('remindAboutHolds', () => remindAboutHolds()), {
+    scheduled: true,
+    timezone: 'America/Los_Angeles',
+  });
+
+  // ─── Settle hold renewals ───
+  // Every 15 minutes. A renewed hold took over and the old one is still to be let go, or a renewal wasn't finished.
+  scheduleCron('4,19,34,49 * * * *', wrapJob('settleHoldRenewals', () => settleHoldRenewals()), {
+    scheduled: true,
   });
 
   // ─── Support Train Reminders ───
@@ -929,6 +1079,13 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Catalog import cleanup ───
+  // Daily at 5:10 AM UTC: the items an import read go seven days after it was made (services/catalogImport).
+  scheduleCron('10 5 * * *', wrapJob('catalogImportCleanup', catalogImportCleanup), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Around you feeds ───
   // Hourly at minute 36, off the busy minutes: public feeds for every active region (wildfires, federal disaster
   // notices, state road projects, calendar files) into the list Around you reads. Does nothing while Around you is off.
@@ -946,6 +1103,16 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Listing addresses against their websites (business map) ───
+  // Daily at 09:20 UTC (1:20 AM Pacific): the next listings the monthly catalog flagged, at most 3 hours. A site that
+  // gives another address corrects the listing, and an admin decides where nothing shows that it isn't somebody's home.
+  // Nothing to do once a catalog's list is done, or with a catalog that has no flags; one server at a time. Staging
+  // shares production's host and the pages it read, so it goes four hours later: no site is asked by both at once.
+  scheduleCron(process.env.APP_ENV === 'staging' ? '20 13 * * *' : '20 9 * * *', wrapJob('verifyFlaggedListings', verifyFlaggedListings), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Business file alerts (fast business onboarding, F2) ───
   // Daily at 15:30 UTC (7:30 AM Pacific, after the night's load): a business's owners hear when a licence, bond or
   // insurance linked to it by a proof ends within 30 days or changes status; once per fact and date. Does nothing
@@ -955,9 +1122,50 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Overdue invoices ───
+  // Daily at 17:05 UTC (9:05 AM Pacific, early afternoon Eastern): a business's invoices and pay-links whose due day has
+  // passed are marked overdue, and each customer gets one reminder. Never about one more than 14 days late.
+  scheduleCron('5 17 * * *', wrapJob('sweepOverdueInvoices', sweepOverdueInvoices), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Storefront orders (Wave D) ───
+  // Every minute: a card checkout nobody finished in 15 minutes ends; an order nobody answered in two minutes is
+  // brought up again; an order nobody accepted by its deadline ends, its card hold let go and its stock returned.
+  scheduleCron('* * * * *', wrapJob('businessOrderSweeper', businessOrderSweeper), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Registers (Wave D) ───
+  // Hourly at :40: a Square or Shopify register nobody has read whole for 20 hours is read again, so a missed notice of a
+  // sale or a price is put right within a day. Nothing to do while neither is set up.
+  scheduleCron('40 * * * *', wrapJob('posSyncSweep', posSyncSweep), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Dispatch goods (Stage 2, Sub-Wave 2C) ───
+  // Every 5 minutes: item offers and approvals that ran out, handoffs and returns nobody confirmed, things not
+  // brought back, pickups nobody came for, and items and watches that lapsed.
+  scheduleCron('*/5 * * * *', wrapJob('dispatchGoodsSweeper', dispatchGoodsSweeper), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Faster home verification ───
   // Hourly at :17: tell once each person whose location check missed its second match (FASTVERIFY).
   scheduleCron('17 * * * *', wrapJob('fastCheckLocationLapse', fastCheckLocationLapse), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  // Hourly at :27 and daily at 18:10 UTC (VERIFY2; home_verify_v2 only).
+  scheduleCron('27 * * * *', wrapJob('homeVerifyV2OwnerChecks', homeVerifyV2.ownerChecks), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  scheduleCron('10 18 * * *', wrapJob('homeVerifyV2SaleQuestions', homeVerifyV2.saleQuestions), {
     scheduled: true,
     timezone: 'UTC',
   });
@@ -1014,10 +1222,51 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Real-World Dispatch (Stage 2) ───
+  // Every 5 minutes: invite pushes held through quiet hours, requests nobody answered in time (unfilled, the card
+  // hold let go), and work reported done that was neither confirmed nor questioned (a Crew Day a day after its proof,
+  // paid help three days after). A no-op while the switch is off for everyone (jobs/dispatchSweep.js).
+  scheduleCron('*/5 * * * *', wrapJob('dispatchSweep', () => runDispatchSweep()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Assistant follow-ups ───
   // Every 5 minutes: check-backs the person asked for that are due, each claimed first so two
   // servers never run one, sent as requested nudges (services/ai/followUps.js).
   scheduleCron('*/5 * * * *', wrapJob('assistantFollowUps', () => require('../services/ai/followUps').runFollowUps()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Asking someone at home ───
+  // Every 5 minutes: closes the requests nobody answered in time and notes how the others ended
+  // (services/homeAsks.js). Whatever the switch your_week says: the other person was told when it ends.
+  scheduleCron('*/5 * * * *', wrapJob('homeAsks', () => require('../services/homeAsks').runHomeAsks()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Home while you're away ───
+  // Hourly, after the travel dates are brought up to date: forgets what was kept of trips that are long over
+  // (services/away). Whatever the switch home_while_away says.
+  scheduleCron('40 * * * *', wrapJob('homeWhileAway', () => require('../services/away').tidy()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Refunds asked for on an order ───
+  // Every 5 minutes: ends the requests a shop didn't answer in time and reminds it a day before
+  // (services/businessCommerce/orderHelp.js). Whatever the switch order_help says: both sides were told when it ends.
+  scheduleCron('*/5 * * * *', wrapJob('orderHelp', () => require('../services/businessCommerce/orderHelp').runOrderHelp()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Tables asked for at a café ───
+  // Every 5 minutes: ends requests and holds whose time has come, and reminds the person an hour before a hold ends
+  // (services/tables). Whatever the switch table_requests says: both sides were told when it ends.
+  scheduleCron('*/5 * * * *', wrapJob('tables', () => require('../services/tables').runTables()), {
     scheduled: true,
     timezone: 'UTC',
   });
@@ -1031,10 +1280,23 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Deals (docs/product/deal-agent) ───
+  // Every 10 minutes: searches and comparisons people turned on (services/deals/job.js). It looks and tells its owner; it never
+  // bids, hires or pays. Each is claimed first, so two servers never run one. Nothing is due while the switch is off.
+  scheduleCron('4-59/10 * * * *', wrapJob('deals', () => require('../services/deals/job').runDeals()), { scheduled: true, timezone: 'UTC' });
+  // Every 2 minutes: negotiations that ran out end, and people who said "Negotiate for me" are answered for (services/deals/talk/run.js),
+  // always the same time after an offer came. The database lets one answer through for each step, however many servers try.
+  scheduleCron('1-59/2 * * * *', wrapJob('deal-talks', () => require('../services/deals/talk/run').runTalks()), { scheduled: true, timezone: 'UTC' });
+
   // ─── Nearby nudges (AI assistant phase 2) ───
   // Hourly at :27: lost-and-found pairs judged by the model (a pair at most once in 7
   // days), and open questions that got answers. They go out through the nudge engine.
-  scheduleCron('27 * * * *', wrapJob('nearbyNudges', () => require('../services/ai/nudges/nearby').runNearbyNudges()), {
+  // First, "How was your visit?" to people who paid a business or came to a booking a day ago
+  // (services/businessReviews.js; never throws).
+  scheduleCron('27 * * * *', wrapJob('nearbyNudges', async () => {
+    await require('../services/businessReviews').sendNudges();
+    return require('../services/ai/nudges/nearby').runNearbyNudges();
+  }), {
     scheduled: true,
     timezone: 'UTC',
   });

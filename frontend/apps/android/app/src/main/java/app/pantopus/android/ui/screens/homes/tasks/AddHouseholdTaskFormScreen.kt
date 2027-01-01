@@ -414,11 +414,11 @@ private fun AssigneePicker(
             )
         }
         // Someone this viewer can't see in the list (they may not list members, or the person left)
-        // stays selected under the same short label the task list uses.
+        // stays selected as "Someone else".
         if (selectedId != null && members.none { it.id == selectedId }) {
             AssigneeRow(
                 id = selectedId,
-                title = HouseholdTasksListViewModel.assigneeDisplay(selectedId) ?: "Current assignee",
+                title = "Someone else",
                 initials = "··",
                 selected = true,
                 onClick = { onSelect(selectedId) },

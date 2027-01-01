@@ -69,7 +69,7 @@ export default function SentRow({
           {piece.card.design && photo ? (
             // A photo card: the sender's own photo in its frame (the card round), sealed for them or not.
             <span className="block w-[30px] flex-shrink-0 -rotate-3 overflow-hidden rounded-[2px] shadow-[0_2px_6px_rgba(60,40,10,0.25)]" data-testid={`mailSentPhoto.${piece.id}`}>
-              <CardThumbFace design={piece.card.design} year={piece.card.year} thumb={photo} mailedOn={piece.envelope.postmarked_on ?? piece.sent_at} />
+              <CardThumbFace design={piece.card.design} year={piece.card.year} thumb={photo} mailedOn={piece.envelope.postmarked_on ?? piece.sent_at} strip={piece.card.strip ?? null} />
             </span>
           ) : piece.card.design ? (
             // eslint-disable-next-line @next/next/no-img-element

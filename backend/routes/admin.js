@@ -17,6 +17,7 @@ const { getRequestSessionScope, requireExpectedSessionScope } = require('../util
 const funnelReport = require('../services/funnelReport');
 const propertyRecordsReport = require('../services/propertyRecords/report');
 const creatorLinks = require('../services/creatorLinks');
+const crewDayHouseholds = require('../services/businessMoney/crewDayHouseholds');
 
 // All admin routes require auth + admin role
 router.use(verifyToken, requireAdmin);
@@ -122,6 +123,15 @@ router.get('/funnel/summary', async (req, res) => {
   }
 });
 
+/** GET /api/admin/deals/measure?days=30: how the deal agent does, in counts (services/deals/measure.js). Nobody is named and no limit is read. */
+router.get('/deals/measure', async (req, res, next) => {
+  try {
+    res.json(await require('../services/deals/measure').measure({ days: req.query.days }));
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ── GET /property-records/report?days=7 — county records: what was asked for, who answered ──
 // Per county: lookups answered and unanswered, what to build next, what's ready to go live,
 // and calls to each vendor (ATTOM's must be zero). Counts only.
@@ -171,6 +181,31 @@ router.post('/creators', async (req, res) => {
     res.status(500).json({ error: 'Failed to save the code' });
   }
 });
+
+// ── Households of a Crew Day arranged by hand (services/businessMoney/crewDayHouseholds.js) ──
+// GET    /crew-days/:crew                    — the crew (its business username), the rate, and everyone Pantopus brought it
+// POST   /crew-days/:crew/households { people } — marks people by exact email address or username (in the body, never in
+//                                              the address), so the crew's first invoice to each carries that rate
+// DELETE /crew-days/:crew/households/:userId — takes a mark back until they have paid
+// POST   /crew-days/:crew/links { what, price_cents, tax_cents, where, last_day } — makes a payment link every house on the
+//                                              street can pay, with no account (services/businessMoney/crewDayLinks.js)
+// DELETE /crew-days/:crew/links/:linkId      — stops one
+function crewDayAnswer(what, work) {
+  return async (req, res) => {
+    try {
+      res.json(await work(req));
+    } catch (err) {
+      if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}) });
+      logger.error('admin.crew_days.error', { what, error: err.message });
+      res.status(500).json({ error: 'Something went wrong. Please try again.' });
+    }
+  };
+}
+router.get('/crew-days/:crew', crewDayAnswer('read', (req) => crewDayHouseholds.readCrewDay(req.params.crew)));
+router.post('/crew-days/:crew/households', crewDayAnswer('mark', (req) => crewDayHouseholds.markHouseholds(req.params.crew, req.body?.people, req.user.id)));
+router.delete('/crew-days/:crew/households/:userId', crewDayAnswer('unmark', (req) => crewDayHouseholds.unmarkHousehold(req.params.crew, req.params.userId, req.user.id)));
+router.post('/crew-days/:crew/links', crewDayAnswer('make link', (req) => crewDayHouseholds.makeLink(req.params.crew, req.body, req.user.id)));
+router.delete('/crew-days/:crew/links/:linkId', crewDayAnswer('stop link', (req) => crewDayHouseholds.stopLink(req.params.crew, req.params.linkId, req.user.id)));
 
 router.get('/pending-claims', async (req, res) => {
   try {
@@ -327,6 +362,27 @@ router.get('/claims/counts', async (_req, res) => {
 // CLAIM DETAIL — View a specific claim + its evidence
 // ============================================================
 
+// Who approving would affect: the current owners (approving a sale ends their ownership) and how many other people live
+// there (a new owner sees the household's records). Null when it couldn't be read.
+async function householdFor(homeId, claimantId) {
+  try {
+    const [owners, members] = await Promise.all([
+      supabaseAdmin.from('HomeOwner').select('subject_id, subject_type').eq('home_id', homeId).eq('owner_status', 'verified'),
+      supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', homeId).eq('is_active', true).eq('verification_status', 'verified'),
+    ]);
+    if (owners.error || members.error) return null;
+    const others = (owners.data || []).filter(owner => owner.subject_id !== claimantId);
+    const people = others.filter(owner => owner.subject_type === 'user').map(owner => owner.subject_id);
+    const { data: users } = people.length
+      ? await supabaseAdmin.from('User').select('id, name, username').in('id', people) : { data: [] };
+    const names = new Map((users || []).map(user => [user.id, user.name || user.username]));
+    return {
+      current_owners: others.map(owner => ({ id: owner.subject_id, name: names.get(owner.subject_id) || null })),
+      other_members: (members.data || []).filter(member => member.user_id !== claimantId && !people.includes(member.user_id)).length,
+    };
+  } catch (_) { return null; }
+}
+
 /**
  * GET /api/admin/claims/:claimId
  * Returns the current claim snapshot and safe evidence metadata.
@@ -338,9 +394,10 @@ router.get('/claims/:claimId', async (req, res) => {
     const archived = !homeClaimRoutingService.isOpenForReview(result.claim);
     const approval = !archived
       ? await homeClaimIdentityService.reviewerApprovalOrNull(result.claimId) : null;
+    const household = archived ? null : await householdFor(result.homeId, result.claim.claimant_user_id);
     res.set('Cache-Control', 'private, no-store');
     res.json({ claim: { ...result.claim, evidence: homeClaimIdentityService.withoutIdentityEvidence(result.claim.evidence) },
-      home: result.home, claimant: result.claimant, evidence: homeClaimIdentityService.withoutIdentityEvidence(result.evidence), evidence_archived: archived, approval,
+      home: result.home, claimant: result.claimant, evidence: homeClaimIdentityService.withoutIdentityEvidence(result.evidence), evidence_archived: archived, approval, household,
       claim_session: { ...getRequestSessionScope(req), home_id: result.homeId, claim_id: result.claimId } });
   } catch (error) { homeClaimReviewService.sendError(res, error); }
 });
@@ -349,19 +406,19 @@ router.get('/claims/:claimId', async (req, res) => {
 const APPROVE_AS_ROLES = ['owner', 'admin', 'manager', 'member', 'lease_resident', 'restricted_member', 'guest'];
 
 router.post('/claims/:claimId/review', async (req, res) => {
-  const { action, approve_as: approveAs = null, identity_confirmed: identityConfirmed = false } = req.body;
+  const { action, approve_as: approveAs = null, identity_confirmed: identityConfirmed = false, home_sold: homeSold = false } = req.body;
   if (!['approve', 'reject', 'request_more_info'].includes(action)) {
     return res.status(400).json({ error: 'Invalid claim review action.' });
   }
   if ((approveAs !== null && !APPROVE_AS_ROLES.includes(approveAs)) || typeof identityConfirmed !== 'boolean'
-    || ((approveAs !== null || identityConfirmed) && action !== 'approve')) {
+    || typeof homeSold !== 'boolean' || ((approveAs !== null || identityConfirmed || homeSold) && action !== 'approve')) {
     return res.status(400).json({ error: 'Invalid claim review action.' });
   }
   try {
     if (!requireExpectedSessionScope(req, res)) return;
     const result = await homeClaimReviewService.mutate({ claimId: req.params.claimId, actorId: req.user.id,
       action, reviewToken: req.body.review_token, note: req.body.note, platformAdmin: true,
-      role: approveAs, identityConfirmed });
+      role: approveAs, identityConfirmed, homeSold });
     res.json({ ...result, message: 'Claim review saved.' });
   } catch (error) { homeClaimReviewService.sendError(res, error); }
 });

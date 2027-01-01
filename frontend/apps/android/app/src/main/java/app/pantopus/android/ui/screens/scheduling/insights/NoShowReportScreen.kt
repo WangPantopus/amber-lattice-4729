@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -73,7 +74,12 @@ fun NoShowReportScreen(
             is NoShowReportUiState.Loading -> InsightsSkeleton(InsightsSkeletonKind.ReportList)
             is NoShowReportUiState.Celebratory -> CelebratoryBody(windowDays = current.windowDays)
             is NoShowReportUiState.Loaded ->
-                LoadedBody(data = current.data, accent = accent, onSetPolicy = { onNavigate(viewModel.policyRoute()) })
+                LoadedBody(
+                    data = current.data,
+                    accent = accent,
+                    // A business's services each have their own, with their online booking.
+                    onSetPolicy = { onNavigate(viewModel.policyRoute()) }.takeIf { viewModel.pillar != SchedulingPillar.Business },
+                )
             is NoShowReportUiState.Error -> InsightsErrorView(message = current.message, onRetry = viewModel::refresh)
         }
     }
@@ -94,7 +100,7 @@ fun NoShowReportScreen(
 private fun LoadedBody(
     data: NoShowData,
     accent: Color,
-    onSetPolicy: () -> Unit,
+    onSetPolicy: (() -> Unit)?,
 ) {
     Column(
         modifier =
@@ -143,39 +149,47 @@ private fun LoadedBody(
             }
         }
 
-        // Policy callout
-        InsightsCard {
-            Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                Box(
-                    modifier = Modifier.size(32.dp).clip(RoundedCornerShape(Radii.md)).background(accent.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PantopusIconImage(PantopusIcon.Shield, contentDescription = null, size = 16.dp, tint = accent)
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Reduce no-shows", color = PantopusColors.appText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Require a deposit or a cancellation window for this event type.",
-                        color = PantopusColors.appTextSecondary,
-                        fontSize = 11.5.sp,
-                    )
-                    Text(
-                        "Set a policy",
-                        color = accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier =
-                            Modifier
-                                .padding(top = 2.dp)
-                                .clip(RoundedCornerShape(Radii.sm))
-                                .clickable(onClick = onSetPolicy)
-                                .testTag("scheduling.insights.setPolicy"),
-                    )
-                }
-            }
-        }
+        if (onSetPolicy != null) PolicyCallout(accent, onSetPolicy)
 
         Spacer(Modifier.height(Spacing.s6))
+    }
+}
+
+/** "Set a policy", for a person or a home. */
+@Composable
+private fun PolicyCallout(
+    accent: Color,
+    onSetPolicy: () -> Unit,
+) {
+    InsightsCard {
+        Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+            Box(
+                modifier = Modifier.size(32.dp).clip(RoundedCornerShape(Radii.md)).background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                PantopusIconImage(PantopusIcon.Shield, contentDescription = null, size = 16.dp, tint = accent)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Reduce no-shows", color = PantopusColors.appText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Require a deposit or a cancellation window for this event type.",
+                    color = PantopusColors.appTextSecondary,
+                    fontSize = 11.5.sp,
+                )
+                Text(
+                    "Set a policy",
+                    color = accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier =
+                        Modifier
+                            .padding(top = 2.dp)
+                            .clip(RoundedCornerShape(Radii.sm))
+                            .clickable(onClick = onSetPolicy)
+                            .testTag("scheduling.insights.setPolicy"),
+                )
+            }
+        }
     }
 }
 

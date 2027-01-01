@@ -46,7 +46,7 @@ struct SkyHouseTargets: View {
 
     private func target(at point: CGPoint, label: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Color.clear.frame(width: 44, height: 44).contentShape(Rectangle())
+            Color.clear.frame(width: 44, height: 44).contentShape(Rectangle()).pointerHighlight()
         }
         .buttonStyle(.plain)
         .position(point)

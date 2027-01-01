@@ -8,9 +8,6 @@
 
 package app.pantopus.android.ui.screens.mailbox.mailbox_map
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -80,6 +77,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.MapsPlace
+import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.shared.map_list_hybrid.MapListHybridDetent
 import app.pantopus.android.ui.screens.shared.map_list_hybrid.MapListHybridDetentResolver
@@ -115,7 +114,7 @@ fun MailboxMapScreen(
         onSelectSpot = viewModel::select,
         onBackToList = viewModel::backToList,
         onRetry = viewModel::refresh,
-        onDirections = { spot -> openDirections(context, spot) },
+        onDirections = { spot -> context.openInMapsApp(MapsPlace.words(spot.address)) },
     )
 }
 
@@ -1493,13 +1492,4 @@ private fun PaginationDots(
             )
         }
     }
-}
-
-private fun openDirections(
-    context: Context,
-    spot: MailboxSpot,
-) {
-    val uri = Uri.parse("geo:0,0?q=${Uri.encode(spot.address)}")
-    val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { context.startActivity(intent) }
 }

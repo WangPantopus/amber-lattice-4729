@@ -62,6 +62,7 @@ struct PlansAreaPicker: View {
                 }
             }
         }
+        .closesOnEscape("Done", perform: onClose)
     }
 
     private var places: [PlanChoiceOption<PlansCenterSource>] {

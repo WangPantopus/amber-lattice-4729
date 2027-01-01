@@ -59,6 +59,28 @@ public enum GigsEndpoints {
         return Endpoint(method: .get, path: "/api/gigs", query: query)
     }
 
+    /// The one search for tasks, in the Tasks search and in the main one: `list` by the words typed. It looks everywhere,
+    /// the nearest first where the phone already knows where it is.
+    static func search(
+        _ words: String,
+        category: String? = nil,
+        near point: UserCoordinate?,
+        limit: Int = 20,
+        offset: Int = 0
+    ) -> Endpoint {
+        list(
+            category: category,
+            sort: point == nil ? nil : "distance",
+            latitude: point?.latitude,
+            longitude: point?.longitude,
+            // Around the world: the server's widest.
+            radiusMiles: point == nil ? nil : 25000,
+            search: words,
+            limit: limit,
+            offset: offset
+        )
+    }
+
     /// `GET /api/gigs/browse` — sectioned browse feed (best matches /
     /// urgent / clusters / high paying / new today / quick jobs) around
     /// `lat`/`lng`. `radius` is **meters** to match the backend
@@ -76,14 +98,17 @@ public enum GigsEndpoints {
     }
 
     /// `GET /api/gigs/price-benchmark` — low/median/high price benchmark
-    /// for a category, optionally geo-scoped. Route
-    /// `backend/routes/gigs.js:2985`.
+    /// for a category, optionally geo-scoped. With `durationHours`: finished
+    /// tasks nearby of about that length, else our starting range. Route
+    /// `backend/routes/gigs.js:3314`.
     public static func priceBenchmark(
         category: String,
         lat: Double? = nil,
-        lng: Double? = nil
+        lng: Double? = nil,
+        durationHours: Double? = nil
     ) -> Endpoint {
         var query: [String: String] = ["category": category]
+        if let durationHours { query["duration_hours"] = String(durationHours) }
         if let lat { query["lat"] = String(lat) }
         if let lng { query["lng"] = String(lng) }
         return Endpoint(method: .get, path: "/api/gigs/price-benchmark", query: query)
@@ -259,13 +284,6 @@ public enum GigsEndpoints {
         Endpoint(method: .put, path: "/api/gigs/\(gigId)/bids/\(bidId)", body: body)
     }
 
-    /// `POST /api/gigs/:gigId/bids/:bidId/accept` — poster accepts a bid.
-    /// Paid gigs return PaymentSheet params and require `finalizeAcceptBid`
-    /// after the sheet completes.
-    public static func acceptBid(gigId: String, bidId: String) -> Endpoint {
-        Endpoint(method: .post, path: "/api/gigs/\(gigId)/bids/\(bidId)/accept")
-    }
-
     /// `POST /api/gigs/:gigId/bids/:bidId/finalize-accept` — completes a
     /// paid bid acceptance after PaymentSheet authorizes the charge.
     public static func finalizeAcceptBid(gigId: String, bidId: String) -> Endpoint {
@@ -382,14 +400,6 @@ public enum GigsEndpoints {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/bids/\(bidId)/counter", body: body)
     }
 
-    /// `POST /api/gigs/:gigId/bids/:bidId/counter/accept` — bidder
-    /// accepts the poster's counter: `bid_amount` becomes the counter
-    /// amount and the bid reverts to `pending`. Returns `{bid}`.
-    /// Route `backend/routes/gigs.js:5187`.
-    public static func acceptCounter(gigId: String, bidId: String) -> Endpoint {
-        Endpoint(method: .post, path: "/api/gigs/\(gigId)/bids/\(bidId)/counter/accept")
-    }
-
     /// `POST /api/gigs/:gigId/bids/:bidId/counter/decline` — bidder
     /// declines the counter; the original pending bid stands. Returns
     /// `{bid}`. Route `backend/routes/gigs.js:5263`.
@@ -397,11 +407,10 @@ public enum GigsEndpoints {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/bids/\(bidId)/counter/decline")
     }
 
-    /// `POST /api/gigs/:gigId/instant-accept` — helper claims an
-    /// `instant_accept` open gig (viewer ≠ owner). Atomic open→assigned
-    /// transition; paid gigs may ride PaymentSheet params for the
-    /// *poster* (`requiresPaymentSetup`). Route
-    /// `backend/routes/gigsV2.js:64`.
+    /// `POST /api/gigs/:gigId/instant-accept` — helper with a verified home
+    /// claims an `instant_accept` (Need now) open gig. Atomic open→assigned
+    /// transition; the price is held on the poster's saved card at once
+    /// (`paymentHeld`). Route `backend/routes/gigsV2.js:69`.
     public static func instantAccept(gigId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/instant-accept")
     }
@@ -411,8 +420,12 @@ public enum GigsEndpoints {
     /// `running_late` (+ optional `eta_minutes` 1–480, `note`). Only
     /// while the gig is `assigned` and not yet started. Route
     /// `backend/routes/gigs.js:5840`.
-    public static func workerAck(gigId: String, body: WorkerAckBody) -> Endpoint {
-        Endpoint(method: .post, path: "/api/gigs/\(gigId)/worker-ack", body: body)
+    public static func workerAck(
+        gigId: String,
+        body: WorkerAckBody,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+    ) -> Endpoint {
+        Endpoint(method: .post, path: "/api/gigs/\(gigId)/worker-ack", body: body, dispatchGuard: dispatchGuard)
     }
 
     /// `POST /api/gigs/:gigId/start` — the **assigned worker** starts
@@ -455,16 +468,6 @@ public enum GigsEndpoints {
         Endpoint(method: .get, path: "/api/gigs/\(gigId)/cancellation-preview")
     }
 
-    /// `POST /api/gigs/:gigId/reschedule` — poster moves an `assigned`
-    /// gig to a new future `scheduled_start` instead of cancelling (the
-    /// preview's `can_reschedule` path; zone <= 1). Resets the worker's
-    /// on-my-way ack, notifies them (`gig_rescheduled`), and fires the
-    /// `gig:rescheduled` room event. Returns `{message, gig}`. Route
-    /// `backend/routes/gigs.js:6405`.
-    public static func reschedule(gigId: String, body: RescheduleGigBody) -> Endpoint {
-        Endpoint(method: .post, path: "/api/gigs/\(gigId)/reschedule", body: body)
-    }
-
     // MARK: - Phase 5b — payment + change orders
 
     /// `GET /api/gigs/:gigId/payment` — `{payment, stateInfo}` for the
@@ -490,8 +493,9 @@ public enum GigsEndpoints {
     }
 
     /// `POST .../change-orders/:orderId/approve` — the counterparty
-    /// approves; price deltas apply to the gig. Route
-    /// `backend/routes/gigs.js:6828`.
+    /// approves. For a new price the poster agrees to: releases the hold and
+    /// answers `next`, the offer to accept (202 `HOLD_RELEASING`: ask again).
+    /// Route `backend/routes/gigs.js:6549`.
     public static func approveChangeOrder(gigId: String, orderId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/change-orders/\(orderId)/approve")
     }
@@ -507,6 +511,33 @@ public enum GigsEndpoints {
     /// their own pending request. Route `backend/routes/gigs.js:6994`.
     public static func withdrawChangeOrder(gigId: String, orderId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/change-orders/\(orderId)/withdraw")
+    }
+}
+
+public extension GigsEndpoints {
+    /// `POST /api/gigs/:gigId/bids/:bidId/accept` — poster accepts a bid.
+    /// Paid gigs return PaymentSheet params and require `finalizeAcceptBid`
+    /// after the sheet completes.
+    /// `expected`: the bid as it was on the screen (Compare bids); one that moved since answers `409 BID_CHANGED`.
+    static func acceptBid(gigId: String, bidId: String, expected: GigExpectedBid? = nil) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/gigs/\(gigId)/bids/\(bidId)/accept",
+            body: expected.map(AcceptBidBody.init(expected:))
+        )
+    }
+
+    /// `POST /api/gigs/:gigId/bids/:bidId/counter/accept` — bidder
+    /// accepts the poster's counter: `bid_amount` becomes the counter
+    /// amount and the bid reverts to `pending`. Returns `{bid}`.
+    /// Route `backend/routes/gigs.js:5187`.
+    /// `include`: the rows the counter also asks for, as they were shown; nil where it asks for a price alone.
+    static func acceptCounter(gigId: String, bidId: String, include: [String]? = nil) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/gigs/\(gigId)/bids/\(bidId)/counter/accept",
+            body: include.map(AcceptCounterBody.init(include:))
+        )
     }
 }
 
@@ -609,10 +640,13 @@ public struct MarkCompletedBody: Encodable, Sendable {
 public struct CounterBidBody: Encodable, Sendable {
     public let amount: Double
     public let message: String?
+    /// The rows it also asks for, by their keys.
+    public let include: [String]?
 
-    public init(amount: Double, message: String? = nil) {
+    public init(amount: Double, message: String? = nil, include: [String]? = nil) {
         self.amount = amount
         self.message = message
+        self.include = include
     }
 }
 
@@ -621,8 +655,10 @@ public struct WorkerAckBody: Encodable, Sendable {
     public let status: String
     public let etaMinutes: Int?
     public let note: String?
+    public let expectedAssignment: Assignment?
 
-    public init(status: String = "starting_now", etaMinutes: Int? = nil, note: String? = nil) {
+    public init(status: String = "starting_now", etaMinutes: Int? = nil, note: String? = nil, expectedAssignment: Assignment? = nil) {
+        self.expectedAssignment = expectedAssignment
         self.status = status
         self.etaMinutes = etaMinutes
         self.note = note
@@ -631,6 +667,37 @@ public struct WorkerAckBody: Encodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case status, note
         case etaMinutes = "eta_minutes"
+        case expectedAssignment = "expected_assignment"
+    }
+
+    /// Preserve fractional seconds and offsets. A missing value is an explicit null, including on the first update.
+    public struct Assignment: Encodable, Equatable, Sendable {
+        let acceptedAt: String?
+        let scheduledStart: String?
+        let status: String?
+        let updatedAt: String?
+
+        init(_ gig: GigDTO) {
+            acceptedAt = gig.acceptedAt
+            scheduledStart = gig.scheduledStart
+            status = gig.workerAckStatus
+            updatedAt = gig.workerAckUpdatedAt
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case acceptedAt = "accepted_at"
+            case scheduledStart = "scheduled_start"
+            case status = "worker_ack_status"
+            case updatedAt = "worker_ack_updated_at"
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var values = encoder.container(keyedBy: CodingKeys.self)
+            try values.encode(acceptedAt, forKey: .acceptedAt)
+            try values.encode(scheduledStart, forKey: .scheduledStart)
+            try values.encode(status, forKey: .status)
+            try values.encode(updatedAt, forKey: .updatedAt)
+        }
     }
 }
 
@@ -742,16 +809,39 @@ public struct PlaceBidBody: Encodable, Sendable {
     public let bidAmount: Double
     public let message: String?
     public let proposedTime: String?
+    /// A yes to the price on the screen: refused if the price has moved since,
+    /// instead of read as another price.
+    public let atPostedPrice: Bool?
+    /// The helper's own time, both or neither, and what the bid says about the task's rows (`gig_scope`).
+    public let startsAt: String?
+    public let endsAt: String?
+    public let scope: GigBidScope?
 
-    public init(bidAmount: Double, message: String? = nil, proposedTime: String? = nil) {
+    public init(
+        bidAmount: Double,
+        message: String? = nil,
+        proposedTime: String? = nil,
+        atPostedPrice: Bool? = nil,
+        startsAt: String? = nil,
+        endsAt: String? = nil,
+        scope: GigBidScope? = nil
+    ) {
         self.bidAmount = bidAmount
         self.message = message
         self.proposedTime = proposedTime
+        self.atPostedPrice = atPostedPrice
+        self.startsAt = startsAt
+        self.endsAt = endsAt
+        self.scope = scope
     }
 
     enum CodingKeys: String, CodingKey {
         case bidAmount = "bid_amount"
         case message
         case proposedTime = "proposed_time"
+        case atPostedPrice = "at_posted_price"
+        case startsAt = "starts_at"
+        case endsAt = "ends_at"
+        case scope
     }
 }

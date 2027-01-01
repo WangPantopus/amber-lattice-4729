@@ -48,6 +48,11 @@ media3 = "1.4.1"
 # QR encoding (booking-link share sheet)
 zxing = "3.5.3"
 
+# Voice calls: the sound (Google's WebRTC built monthly, BSD, 16 KB pages) and the phone's own knowledge of a call. Telecom
+# 1.1 needs compileSdk 36.
+webrtc = "150.7871.10"
+coreTelecom = "1.0.1"
+
 # Realtime + payments + maps
 socketio = "2.1.1"
 stripe = "21.2.0"
@@ -155,6 +160,7 @@ kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "ko
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 
 # Image loading
+coil = { group = "io.coil-kt", name = "coil", version.ref = "coil" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
@@ -166,6 +172,8 @@ media3-effect = { group = "androidx.media3", name = "media3-effect", version.ref
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 
 # Realtime
+webrtc = { group = "io.github.webrtc-sdk", name = "android", version.ref = "webrtc" }
+androidx-core-telecom = { group = "androidx.core", name = "core-telecom", version.ref = "coreTelecom" }
 socketio-client = { group = "io.socket", name = "socket.io-client", version.ref = "socketio" }
 
 # Payments
@@ -233,6 +241,7 @@ networking = [
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

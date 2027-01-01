@@ -1,0 +1,265 @@
+//
+//  ReinventedPulsePosting.swift
+//  Pantopus
+//
+//  Connects `MomentsUploader` to the reinvented Pulse tab: brings newly started or live Moments into view,
+//  spotlights newly posted pins above clusters so they never disappear behind older pins, refreshes map, list
+//  and strip as soon as an upload finishes, and clears the optimistic posting ring only after the real ring lands.
+//
+
+import CoreLocation
+import MapKit
+import SwiftUI
+
+extension ReinventedMapModel.Item {
+    /// The viewer's own Moment or Post published in the last 15 minutes: leads its cluster so it never hides.
+    func isFreshOwn(at now: Date) -> Bool {
+        let age = now.timeIntervalSince(newest)
+        guard age >= -60, age <= 15 * 60 else { return false }
+        switch self {
+        case let .ring(ring): return ring.mine
+        case let .mark(mark): return mark.post.viewerIsAuthor
+        case .kept, .ticket: return false
+        }
+    }
+
+    /// Matches a spotlighted Moment or Post id (just published by the viewer).
+    func matches(spotlight: String?) -> Bool {
+        guard let spotlight else { return false }
+        switch self {
+        case let .ring(ring): return ring.moments.contains { $0.id == spotlight }
+        case let .mark(mark): return mark.post.id == spotlight
+        case let .kept(kept): return kept.moment.id == spotlight
+        case .ticket: return false
+        }
+    }
+}
+
+extension ReinventedMapModel {
+    /// Spotlights a newly published Moment or Post for 20 seconds: it leads its group (`ReinventedPinGroup.make`) and is
+    /// lit. Never a pin of its own over the group it left: MapKit draws the pin further south on top, and of two at
+    /// one point either one (measured 2026-12-07), so the group it left covered it.
+    func spotlight(_ id: String?) {
+        guard let id, !id.isEmpty else { return }
+        spotlightId = id
+        spotlightTask?.cancel()
+        spotlightTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            guard !Task.isCancelled, let self, spotlightId == id else { return }
+            spotlightId = nil
+        }
+    }
+
+    /// Flies (and zooms in when zoomed far out) so `coordinate` is comfortably visible; returns the destination region when
+    /// flying. `open`: the part of the map not under the top line or the list's sheet; a spot outside it is not visible,
+    /// and the flight puts the spot in its middle.
+    @discardableResult
+    func bringIntoView(_ coordinate: CLLocationCoordinate2D, into open: ReinventedMapBox? = nil) -> MKCoordinateRegion? {
+        let tooWide: Bool = if let region = shownRegion {
+            region.span.latitudeDelta > 0.35 || region.span.longitudeDelta > 0.35
+        } else {
+            true
+        }
+        let visible: Bool = if let open {
+            // A pin stands above its spot, as wide as it is tall: clear of the open part's sides and top, not just in it.
+            open.holds(coordinate) && open.holds(CLLocationCoordinate2D(
+                latitude: coordinate.latitude + (open.north - open.south) * 0.15,
+                longitude: coordinate.longitude
+            )) && abs(coordinate.longitude - (open.west + open.east) / 2) <= (open.east - open.west) * 0.4
+        } else if let region = shownRegion {
+            abs(coordinate.latitude - region.center.latitude) <= region.span.latitudeDelta * 0.4 &&
+                abs(coordinate.longitude - region.center.longitude) <= region.span.longitudeDelta * 0.4
+        } else {
+            false
+        }
+        guard !visible || tooWide else { return nil }
+        let span = if let current = shownRegion?.span, !tooWide {
+            current
+        } else {
+            MKCoordinateSpan(latitudeDelta: 0.035, longitudeDelta: 0.035)
+        }
+        var centre = coordinate
+        if let open, let now = shownRegion {
+            // The open part keeps its place on screen: its middle's offset from the map's, at the span flown to.
+            let whole = open.centre(putting: coordinate, in: now)
+            let north = (whole.latitude - coordinate.latitude) * span.latitudeDelta / max(now.span.latitudeDelta, 1e-9)
+            var east = whole.longitude - coordinate.longitude
+            east = (east - 360 * (east / 360).rounded()) * span.longitudeDelta / max(now.span.longitudeDelta, 1e-9)
+            centre = CLLocationCoordinate2D(latitude: coordinate.latitude + north, longitude: coordinate.longitude + east)
+        }
+        let destination = MKCoordinateRegion(center: centre, span: span)
+        fly(destination)
+        return destination
+    }
+}
+
+/// Observes `MomentsUploader` on the reinvented Pulse tab: frames newly posted Moments, refreshes map/list/strip
+/// once upload + picture check settle, clears live posting rings without flicker, and shows the live status pill.
+struct ReinventedMomentPostingHost: ViewModifier {
+    let model: ReinventedPulseModel
+    let map: ReinventedMapModel
+    let strip: ReinventedStripModel
+    let firstLook: ReinventedFirstLook
+    @Binding var inAtlas: Bool
+    @Binding var height: ReinventedPulseView.Height
+    let topOffset: CGFloat
+
+    @State private var uploads = MomentsUploader.shared
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: uploads.postings.map(\.id)) { before, _ in
+                // With two windows, only the one in use goes to it: the other keeps its place.
+                guard AppScenes.shared.takesLinks(in: sceneID) else { return }
+                // The posting just started (new ones go in at the front, `MomentsUploader.start`): never one that is
+                // only left over when another ends or is discarded.
+                // One shared later is on no map until its time: nothing goes to it.
+                guard let latest = uploads.postings.first(where: { !before.contains($0.id) && !$0.noLocation && !$0.later })
+                else { return }
+                let open = prepareForSpot(rereadIfTimeChanged: true)
+                map.bringIntoView(CLLocationCoordinate2D(latitude: latest.latitude, longitude: latest.longitude), into: open)
+            }
+            .onChange(of: uploads.finished) { _, _ in
+                handleFinished()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { change in
+                guard let created = change.userInfo?[PulsePostsRefresh.createdKey] as? PulsePostCreated else { return }
+                handlePostCreated(created)
+            }
+            .overlay(alignment: .top) {
+                if let note = uploads.liveNote ?? uploads.plainNote ?? uploads.notice {
+                    ReinventedMomentLivePill(text: note, confirms: uploads.liveNote != nil)
+                        // Half folded like a book, it stands on one side of the Duo's crease; elsewhere as before.
+                        .besideFoldKeepingSize()
+                        .padding(.top, topOffset + Spacing.s2)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .task(id: note) {
+                            // Its four seconds start once nothing is over Pulse, in the window in use where there are two.
+                            await ReinventedFront.wait()
+                            try? await Task.sleep(for: .seconds(4))
+                            guard !Task.isCancelled else { return }
+                            if uploads.liveNote != nil { GuidanceCenter.shared.pend(.doneFirstMoment) }
+                            uploads.liveNote = nil
+                            uploads.plainNote = nil
+                            uploads.notice = nil
+                        }
+                }
+            }
+            .animation(.easeOut(duration: 0.25), value: uploads.liveNote ?? uploads.plainNote ?? uploads.notice)
+    }
+
+    /// Makes the map ready to show a new spot. Answers the part of the map left open for it (not under the top line or
+    /// the list's sheet), as the list last followed it: the sheet's at half when it steps down from full here.
+    @discardableResult
+    private func prepareForSpot(rereadIfTimeChanged: Bool, stepDownSheet: Bool = true, raises: Bool = false) -> ReinventedMapBox? {
+        let searched = map.searched
+        let toHalf = stepDownSheet && height == .full || raises && height == .peek
+        let open = toHalf ? searched.halfOpen ?? searched.lastOpen : searched.lastOpen
+        let time = map.time
+        firstLook.moved()
+        if rereadIfTimeChanged {
+            if map.time == "tonight" || map.time == "weekend" {
+                map.pick(time: ReinventedMapModel.defaultTime, persist: false)
+            }
+        } else {
+            map.ensureShowingNow()
+        }
+        if inAtlas {
+            inAtlas = false
+            map.show(atlas: false)
+        }
+        if map.time != time { model.place.appChangesTime = true }
+        if toHalf { height = .half }
+        return open
+    }
+
+    private func handlePostCreated(_ created: PulsePostCreated) {
+        // Another window keeps its place, and only reads again.
+        guard AppScenes.shared.takesLinks(in: sceneID) else { return map.reread() }
+        let placed = created.latitude != nil && created.longitude != nil
+        let open = prepareForSpot(rereadIfTimeChanged: false, stepDownSheet: placed, raises: created.fromPulse)
+        map.spotlight(created.postId)
+        let destination: MKCoordinateRegion? = if let lat = created.latitude, let lng = created.longitude {
+            map.bringIntoView(CLLocationCoordinate2D(latitude: lat, longitude: lng), into: open)
+        } else {
+            nil
+        }
+        map.reread(in: destination)
+    }
+
+    /// A Moment made from Pulse leads the list it went to: Around me with a place, else Close circle, which its line
+    /// names when that is another list than the one on the screen. Nil for any other.
+    private func ownFirst(_ momentId: String?, placed: Bool) -> ReinventedOwnFirst? {
+        guard let momentId, ReinventedOwnPost.shared.takes(moment: momentId) else { return nil }
+        let first = ReinventedOwnFirst(id: momentId, reach: placed ? "around" : "close")
+        if model.reach != first.reach {
+            uploads.liveNote = "Your Moment is live. It's here \(placed ? "in Around me" : "under Connections")."
+        }
+        ReinventedOwnPost.shared.wait(for: momentId, in: sceneID)
+        return first
+    }
+
+    private func readList(leading own: ReinventedOwnFirst?, leavingExplore: Bool, miles: Int) async {
+        if let own {
+            await model.lead(with: own)
+        } else if leavingExplore {
+            await model.pick(reach: "around", miles: miles)
+        } else {
+            await model.refresh(forgettingKept: true)
+        }
+    }
+
+    private func handleFinished() {
+        // One window goes to it: the one in use. The others only read again.
+        let goes = AppScenes.shared.takesLinks(in: sceneID)
+        let (spot, momentId) = uploads.takeLive(in: sceneID)
+        let own = goes ? ownFirst(momentId, placed: spot != nil) : nil
+        // Only a Moment that went live at a spot moves the map, the time, My Atlas or Explore. One held for review,
+        // shared later, without a place or in while the app was closed has no new pin: the lists are only read again.
+        let destination: MKCoordinateRegion? = if let spot {
+            map.bringIntoView(spot, into: prepareForSpot(rereadIfTimeChanged: false, raises: own != nil))
+        } else {
+            nil
+        }
+        if own != nil, spot == nil { prepareForSpot(rereadIfTimeChanged: false, stepDownSheet: false, raises: true) }
+        if let momentId {
+            map.spotlight(momentId)
+        }
+        let leaveExplore = spot != nil && model.reach == "explore"
+        let miles = model.miles
+        Task {
+            async let mapDone: Void = map.rereadAndAwait(in: destination)
+            async let listDone: Void = readList(leading: own, leavingExplore: leaveExplore, miles: miles)
+            async let stripDone: Void = strip.read()
+            _ = await (mapDone, listDone, stripDone)
+            // The flight's landing cancels the read above (`moved(to:)`) and the map reads again where it rests. Until
+            // it has the real ring the posting ring stays: the map hides it then, and the uploader lets it go by itself.
+            if let momentId, spot != nil, !map.containsMoment(momentId) { return }
+            // A window that didn't go there is done first: the ring is still needed on the map of the one that did.
+            if goes { uploads.clearLive() }
+        }
+    }
+}
+
+private struct ReinventedMomentLivePill: View {
+    let text: String
+    let confirms: Bool
+
+    var body: some View {
+        HStack(spacing: Spacing.s2) {
+            if confirms { Icon(.check, size: 16, strokeWidth: 2.75, color: Theme.Color.success) }
+            Text(text)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.Color.appText)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.vertical, 10)
+        .momentsGlass(Capsule())
+        .padding(.horizontal, Spacing.s6)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("reinventedPulse.liveNote")
+    }
+}

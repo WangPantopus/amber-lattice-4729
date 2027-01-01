@@ -193,7 +193,7 @@ public final class BusinessLegalViewModel {
     private var sensitiveGeneration = UUID()
     private var loadedDraft = PrivateDraft()
 
-    private struct PrivateDraft {
+    private struct PrivateDraft: Equatable {
         var legalName = ""
         var taxIdLast4 = ""
         var supportEmail = ""
@@ -207,11 +207,14 @@ public final class BusinessLegalViewModel {
         }
     }
 
+    /// The legal details typed aren't the saved ones.
+    public var hasUnsavedDetails: Bool {
+        currentDraft != loadedDraft
+    }
+
     private var currentDraft: PrivateDraft {
         var draft = PrivateDraft()
-        draft.legalName = legalName
-        draft.taxIdLast4 = taxIdLast4
-        draft.supportEmail = supportEmail
+        (draft.legalName, draft.taxIdLast4, draft.supportEmail) = (legalName, taxIdLast4, supportEmail)
         return draft
     }
 

@@ -1,5 +1,5 @@
 {
-  "_TODO": "REPLACE THIS PLACEHOLDER WITH THE REAL google-services.json FROM https://console.firebase.google.com/ — Project Settings → General → 'Your apps' → Download google-services.json. The values below are stubs that satisfy the com.google.gms.google-services Gradle plugin so debug builds compile; FCM will NOT deliver messages until the real file is in place. Keep both the debug and release applicationIds (com.pantopus.app and com.pantopus.app.debug) registered in the Firebase console.",
+  "_TODO": "REPLACE THIS PLACEHOLDER WITH THE REAL google-services.json FROM https://console.firebase.google.com/ \u2014 Project Settings \u2192 General \u2192 'Your apps' \u2192 Download google-services.json. The values below are stubs that satisfy the com.google.gms.google-services Gradle plugin so debug builds compile; FCM will NOT deliver messages until the real file is in place. Keep both the debug and release applicationIds (com.pantopus.app and com.pantopus.app.debug) registered in the Firebase console.",
   "project_info": {
     "project_number": "000000000000",
     "project_id": "pantopus-placeholder",
@@ -30,6 +30,25 @@
         "mobilesdk_app_id": "1:000000000000:android:1111111111111111111111",
         "android_client_info": {
           "package_name": "com.pantopus.app.debug"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyPLACEHOLDER_REPLACE_WITH_REAL_KEY_FROM_FIREBASE_CONSOLE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+        "android_client_info": {
+          "package_name": "app.pantopus.android.debug"
         }
       },
       "oauth_client": [],

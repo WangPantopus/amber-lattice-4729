@@ -13,10 +13,16 @@ import UIKit
 
 struct EarnOffersTab: View {
     let viewModel: EarnOffersViewModel
+    /// How many offers lie side by side, for the arrow keys.
+    @State private var across = 1
+    /// The code's alert is up. The code itself stays with the model until one of its buttons puts it away.
+    @State private var showsCode = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
             content
+                // Earn gives the offers a big iPad window's width (`readableColumnWidens`): up to three cards across.
+                .mailPadFormWidth(MailPadLayout.cardScreenWidth)
             if let toast = viewModel.toast {
                 ToastView(message: toast)
                     .padding(.bottom, Spacing.s10)
@@ -26,16 +32,23 @@ struct EarnOffersTab: View {
         }
         .background(Theme.Color.appBg)
         .task { await viewModel.loadIfNeeded() }
+        .onChange(of: viewModel.revealedCode?.id) { _, id in showsCode = id != nil }
+        // Drawn anew with a code open (the Duo turned): up again once the page before has put its own away.
+        .task {
+            guard viewModel.revealedCode != nil else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            showsCode = viewModel.revealedCode != nil
+        }
         .alert(
             "Offer code",
-            isPresented: Binding(
-                get: { viewModel.revealedCode != nil },
-                set: { if !$0 { viewModel.dismissRevealedCode() } }
-            ),
+            isPresented: $showsCode,
             presenting: viewModel.revealedCode
         ) { revealed in
             if let code = revealed.code {
-                Button("Copy code") { UIPasteboard.general.string = code }
+                Button("Copy code") {
+                    UIPasteboard.general.string = code
+                    viewModel.dismissRevealedCode()
+                }
             }
             Button("Done", role: .cancel) { viewModel.dismissRevealedCode() }
         } message: { revealed in
@@ -70,13 +83,9 @@ struct EarnOffersTab: View {
                 hero(balance)
                 capBanner
                 sectionOverline("Offers for you")
-                if WideLayout.isPad {
-                    // On an iPad, as many offers across as fit at a phone card's width.
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 340), spacing: Spacing.s3, alignment: .top)],
-                        alignment: .leading,
-                        spacing: Spacing.s3
-                    ) {
+                if WideLayout.mayBeBigScreen {
+                    // On a big screen, as many offers across as fit at a phone card's width.
+                    MailCardGrid(across: $across) {
                         offerCards(offers)
                     }
                 } else {
@@ -91,7 +100,9 @@ struct EarnOffersTab: View {
             .padding(.bottom, Spacing.s10)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
         .accessibilityIdentifier("earnOffersWall")
+        .modifier(MailCardKeys(grids: [offers.map(\.id)], across: across) { id in Task { await viewModel.open(id) } })
     }
 
     private func offerCards(_ offers: [EarnOfferItem]) -> some View {
@@ -103,6 +114,7 @@ struct EarnOffersTab: View {
                 onSave: { Task { await viewModel.save(offer.id) } },
                 onReveal: { Task { await viewModel.reveal(offer.id) } }
             )
+            .listOfRowsKeyHighlight(offer.id, cornerRadius: Radii.lg + 2)
         }
     }
 
@@ -177,6 +189,7 @@ struct EarnOffersTab: View {
                 Spacer(minLength: Spacing.s2)
                 Button { viewModel.dismissCapNotice() } label: {
                     Icon(.x, size: 16, color: Theme.Color.appTextMuted)
+                        .mailWordHighlight(vertical: 6, cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss daily cap notice")
@@ -222,14 +235,15 @@ struct EarnOffersTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 Shimmer(height: 168, cornerRadius: Radii.xl + 2)
-                Shimmer(height: 132, cornerRadius: Radii.xl)
-                Shimmer(height: 132, cornerRadius: Radii.xl)
-                Shimmer(height: 132, cornerRadius: Radii.xl)
+                MailLoadingGrid(count: 3, spacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s4) {
+                    Shimmer(height: 132, cornerRadius: Radii.xl)
+                }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s8)
         }
+        .mailCardGridWidens()
         .accessibilityIdentifier("earnOffersLoading")
     }
 }

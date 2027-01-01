@@ -46,7 +46,7 @@ final class HomeAddressEntryJourneyUITests: XCTestCase {
         keepScreen("Manual actual address entry")
         _ = try await fixture("mode", method: "POST", body: ["mode": "provider_outage"])
         try press(element("wizardPrimaryCTA"))
-        try reveal(label("Address verification is unavailable"))
+        try reveal(label("We can't check addresses right now"))
         XCTAssertFalse(element("wizardPrimaryCTA").isEnabled)
         keepScreen("Unavailable validation stays retryable")
         _ = try await fixture("mode", method: "POST", body: ["mode": "current"])

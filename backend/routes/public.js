@@ -2,11 +2,14 @@ const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
 const geo = require('../services/geo');
 const signedOutBudget = require('../services/geo/signedOutBudget');
 const optionalAuth = require('../middleware/optionalAuth');
+const rateLimit = require('express-rate-limit');
+const { clientIpKey } = require('../utils/clientIpKey');
 const { placeLookupKey, placeLookupLimiter, shareCardRenderLimiter } = require('../middleware/rateLimiter');
-const { bucketForCount } = require('../services/place/densityReader');
+const { getDensityBucket } = require('../services/place/densityReader');
 const {
   geocodeToTractCached,
   fetchCensusACS,
@@ -21,6 +24,7 @@ const { GeoCache } = require('../utils/geoCache');
 const placePreviewService = require('../services/placePreviewService');
 const lookupMoney = require('../services/place/lookupMoney');
 const lookupReading = require('../services/ai/lookupReading');
+const { nextAppealDeadline } = require('../data/appealPrograms');
 const homeRecordService = require('../services/homeRecord');
 const homeRecordAerial = require('../services/homeRecord/aerial');
 const { withinBudget } = require('../services/placeIntelligenceService');
@@ -28,6 +32,7 @@ const { foundingSlotsOpen } = require('../services/place/foundingWindow');
 const { recordFunnelEvent, CLIENT_POSTABLE_EVENT_TYPES } = require('../services/funnelEvents');
 const { resolveUsState } = require('../utils/usState');
 const featureFlagService = require('../services/featureFlagService');
+const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const ballotSummary = require('../services/ballot/summary');
 const ballotGovernments = require('../services/ballot/governments');
 const { publicPlan } = require('../services/plans/planPublic');
@@ -39,6 +44,40 @@ const planGuests = require('../services/plans/planGuests');
 // No authentication required. Returns sanitized data only —
 // no user IDs, no exact addresses, no PII.
 // ============================================================
+
+// ── A purchase made without an account (services/guestCheckout.js) ──────────
+// POST /api/public/guest-receipt { guest_receipt_token }: the paid screen again, and the token that saves it.
+// POST /api/public/guest-claim/preview { claim_token }: what is being saved, before signing in.
+// POST /api/public/guest-claim { claim_token }, signed in: saves it to the account, once.
+// Tokens ride in the body only, so they stay out of URLs and logs.
+const guestCheckout = require('../services/guestCheckout');
+
+const guestAnswer = (label, handler) => async (req, res) => {
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.set('Referrer-Policy', 'no-referrer');
+  try {
+    return res.json(await handler(req));
+  } catch (err) {
+    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.code, message: err.message });
+    console.error(`[public/${label}] failed:`, err.message);
+    return res.status(503).json({ error: 'UNAVAILABLE', message: 'Something went wrong. Please try again.' });
+  }
+};
+router.post('/guest-receipt', guestAnswer('guest-receipt', (req) => guestCheckout.openReceipt(req.body?.guest_receipt_token, req.body?.guest_proof)));
+router.post('/guest-claim/preview', guestAnswer('guest-claim/preview', (req) => guestCheckout.claimPreview(req.body?.claim_token)));
+router.post('/guest-claim', require('../middleware/verifyToken'), guestAnswer('guest-claim', (req) => guestCheckout.saveToAccount(req.body?.claim_token, req.user.id)));
+
+// ── GET /api/public/deals-in-use ─────────────────────────────
+// What the privacy page speaks of, of the deal agent's parts: whether each is in use at all. Never for whom.
+router.get('/deals-in-use', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    return res.json(await require('../services/deals/switches').inUse());
+  } catch (err) {
+    logger.warn('public.deals_in_use_unread', { error: err.message });
+    return res.status(503).json({ error: 'This can’t be read right now.' });
+  }
+});
 
 // ── GET /api/public/plans/:id[?invite=<token>] ──────────────
 // Nearby Plans share page (web /plans/:id). Area only: no host user id, no
@@ -61,7 +100,9 @@ router.get('/plans/:id', async (req, res) => {
     // A private plan without a live invitation: the page says it is private, and nothing else is read or counted.
     if (plan.private && !plan.kind) return res.json({ private: true });
     const invite = token ? await planInvites.publicInvite(req.params.id, token) : null;
-    recordFunnelEvent('plan_share_opened', { meta: { plan_id: req.params.id, kind: plan.kind, ...(invite ? { invite: invite.channel } : {}) } });
+    // A picture for a link preview (the web's own server, with the edge secret) is not someone opening the plan.
+    const shareCard = req.viaWebEdge === true && req.get('x-pantopus-share-card') === '1';
+    if (!shareCard) recordFunnelEvent('plan_share_opened', { meta: { plan_id: req.params.id, kind: plan.kind, ...(invite ? { invite: invite.channel } : {}) } });
     return res.json(invite ? { ...plan, invite } : plan);
   } catch (err) {
     console.error('[public/plans] failed:', err.message);
@@ -216,6 +257,25 @@ router.delete('/plans/:id/chip-in/paid', async (req, res) => {
   }
 });
 
+// ── A paid spot without an account (services/plans/planGuestSpots.js) ──────
+// POST /api/public/plans/:id/spots/quote { party_size, kids_count? }: the price. .../pay { guest_email, guest_name,
+// client_request_id, party_size, kids_count? }: the payment sheet and a receipt token. .../confirm and .../leave
+// { guest_receipt_token }: { spot }.
+const spotRoute = (what, ...limits) => router.post(`/plans/:id/spots/${what}`, ...limits, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    return res.json(await require('../services/plans/planGuestSpots')[what](req.params.id, req.body || {}, { io: req.app.get('io') }));
+  } catch (err) {
+    // What guestCheckout itself refuses (an email, a limit), in the plans' shape.
+    if (err?.statusCode && err.code) return res.status(err.statusCode).json({ error: err.code, message: err.message, ...(err.field ? { field: err.field } : {}) });
+    return planError(res, err, `spots_${what}`);
+  }
+});
+spotRoute('quote');
+spotRoute('pay', guestCheckout.guestStartLimiter);
+spotRoute('confirm');
+spotRoute('leave');
+
 // ── POST /api/public/plans/invites/unsubscribe ──────────────
 // "Don't send me invitations" from a Plans invitation email: { token } from the
 // web page, or the mail app's one-click POST to …/unsubscribe/:token (RFC 8058).
@@ -232,86 +292,6 @@ async function unsubscribeInvites(token, res) {
 }
 router.post('/plans/invites/unsubscribe', (req, res) => unsubscribeInvites(req.body?.token, res));
 router.post('/plans/invites/unsubscribe/:token', (req, res) => unsubscribeInvites(req.params.token, res));
-
-// ── GET /api/public/gigs/:id ────────────────────────────────
-router.get('/gigs/:id', async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    const { data: gig, error } = await supabaseAdmin
-      .from('Gig')
-      .select('id, title, description, category, price, price_max, city, state, status, created_at')
-      .eq('id', id)
-      .single();
-
-    if (error || !gig) {
-      return res.status(404).json({ error: 'Not found' });
-    }
-
-    const isExpired = gig.status === 'completed' || gig.status === 'cancelled' || gig.status === 'expired';
-
-    res.json({
-      id: gig.id,
-      title: gig.title,
-      description: isExpired ? null : (gig.description || '').slice(0, 300),
-      category: gig.category,
-      price_min: gig.price || null,
-      price_max: gig.price_max || null,
-      city: gig.city,
-      state: gig.state,
-      status: gig.status,
-      is_expired: isExpired,
-      created_at: gig.created_at,
-    });
-  } catch (err) {
-    console.error('[public/gigs] Error:', err.message);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-// ── GET /api/public/listings/:id ────────────────────────────
-router.get('/listings/:id', async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    const { data: listing, error } = await supabaseAdmin
-      .from('Listing')
-      .select('id, title, description, price, currency, condition, city, state, status, photos, created_at')
-      .eq('id', id)
-      .single();
-
-    if (error || !listing) {
-      return res.status(404).json({ error: 'Not found' });
-    }
-
-    const isSold = listing.status === 'sold' || listing.status === 'removed' || listing.status === 'expired';
-
-    // Only expose the first photo
-    let photoUrl = null;
-    if (listing.photos && Array.isArray(listing.photos) && listing.photos.length > 0) {
-      const first = listing.photos[0];
-      photoUrl = typeof first === 'string' ? first : first?.url || first?.uri || null;
-    }
-
-    res.json({
-      id: listing.id,
-      title: listing.title,
-      description: isSold ? null : (listing.description || '').slice(0, 300),
-      price: listing.price,
-      currency: listing.currency || 'USD',
-      condition: listing.condition,
-      city: listing.city,
-      state: listing.state,
-      status: listing.status,
-      is_sold: isSold,
-      photo_url: photoUrl,
-      created_at: listing.created_at,
-    });
-  } catch (err) {
-    console.error('[public/listings] Error:', err.message);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
 
 // ============================================================
 // GET /api/public/place — anonymous T0 "Place" preview
@@ -475,6 +455,7 @@ async function geocodeUsAddress(address, { signedOut = false } = {}) {
 //   L1 in-memory (24 h)  → hot path, per instance
 //   L2 PlaceSectionCache (90 d, DB) → shared across instances/restarts,
 //      with the expired row served if FEMA is down (database-first).
+// Null: no flood map covers the point. FEMA that couldn't be asked throws.
 // The typed ADDRESS and its geocode still never touch the database
 // (§4 anti-leak + Mapbox temporary-result terms).
 async function fetchFloodCached(lat, lng) {
@@ -491,7 +472,7 @@ async function fetchFloodCached(lat, lng) {
       sectionId: '_flood_zone_v2',
       ttlMs: 90 * 24 * 60 * 60 * 1000,
       fetch: async () => {
-        const flood = await fetchFloodZone(lat, lng);
+        const flood = await fetchFloodZone(lat, lng, { throwOnFailure: true });
         return flood && flood.flood_zone ? flood : null;
       },
     });
@@ -499,7 +480,7 @@ async function fetchFloodCached(lat, lng) {
     return payload;
   } catch (err) {
     console.warn('[public/place] flood lookup failed:', err.message);
-    return null;
+    throw err;
   }
 }
 
@@ -693,26 +674,6 @@ async function fetchMoneyLeadCached(lat, lng, resolveTract) {
   return lead;
 }
 
-// Read the verified-homes count for the area and return ONLY its bucket.
-// A read, never a write. Any failure degrades to 'none'.
-async function readDensityBucket(geohash) {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('NeighborhoodPreview')
-      .select('verified_users_count')
-      .eq('geohash', geohash)
-      .maybeSingle();
-    if (error) {
-      console.warn('[public/place] density read error:', error.message);
-      return 'none';
-    }
-    return bucketForCount(data?.verified_users_count ?? 0);
-  } catch (err) {
-    console.warn('[public/place] density read exception:', err.message);
-    return 'none';
-  }
-}
-
 // The free preview for a located US point: the Band-A sections, the aha card
 // and the wall. GET /place builds it for a geocoded address; a saved place
 // builds it for its stored point (routes/savedPlaces.js), because a saved
@@ -754,10 +715,12 @@ async function buildPlacePreview(place) {
   // The area's price index (the money card's curve): one small state file the
   // index service holds in memory, answering null rather than waiting.
   const trendFileP = lookupMoney.trendFile(place.state);
+  // The money card's county, on the same budget as everything else.
+  const tractInTime = withinBudget(resolveTract(), budgetMs).catch(() => null);
   const [floodSettled, areaSettled, bucketSettled, moneySettled, remoteSettled, foundingSettled, trendSettled] = await Promise.allSettled([
     withinBudget(fetchFloodCached(place.lat, place.lng), budgetMs),
     withinBudget(fetchCensusTeaserCached(place.lat, place.lng, resolveTract), budgetMs),
-    readDensityBucket(geohash),
+    getDensityBucket(geohash),
     withinBudget(fetchMoneyLeadCached(place.lat, place.lng, resolveTract), budgetMs),
     // The rest of Band A (today / seismic / wildfire / health / rent /
     // civic), each on its own time budget — a slow provider degrades
@@ -773,11 +736,11 @@ async function buildPlacePreview(place) {
 
   const flood = floodSettled.status === 'fulfilled' ? floodSettled.value : null;
   const area = areaSettled.status === 'fulfilled' ? areaSettled.value : null;
-  const bucket = bucketSettled.status === 'fulfilled' ? bucketSettled.value : 'none';
+  const bucket = bucketSettled.status === 'fulfilled' ? bucketSettled.value.bucket : 'none';
   const money = moneySettled.status === 'fulfilled' ? moneySettled.value : null;
   const remote = remoteSettled.status === 'fulfilled' ? remoteSettled.value : [];
   const foundingOpen = foundingSettled.status === 'fulfilled' ? Boolean(foundingSettled.value) : true;
-  // The flood and Census lookups never reject: a rejection is the budget.
+  // A rejection is a lookup that failed or ran past its budget: retryable, not "not available here".
   const late = [
     ...(floodSettled.status === 'rejected' ? ['flood'] : []),
     ...(areaSettled.status === 'rejected' ? ['census_context'] : []),
@@ -792,7 +755,7 @@ async function buildPlacePreview(place) {
 
   // The money card: area figures already in hand (the Census teaser, the
   // index file), and the county the radon layer names.
-  const tract = await resolveTract();
+  const tract = await tractInTime;
   const radon = allSections.find((env) => env && env.id === 'lead_radon');
   const moneyCard = lookupMoney.buildMoney({
     area,
@@ -1031,7 +994,9 @@ router.get('/place', optionalAuth, classifyPlaceLookup, placeLookupLimiter, shar
     const preview = await placePreviewWithBallot(place);
     // The reading's ticket (SPEC 5.1a): issued only by a lookup a visitor made, never for a share-card render.
     const ticket = !req.placeLookup.shareCard && lookupReading.enabled() ? lookupReading.issueTicket(place) : null;
-    return res.json(ticket ? { ...preview, reading_ticket: ticket } : preview);
+    // When a county's value has to be questioned by, where the state prints a date (the property tax check offers a reminder).
+    const taxAppeal = nextAppealDeadline(place.state);
+    return res.json({ ...preview, ...(ticket ? { reading_ticket: ticket } : {}), ...(taxAppeal ? { tax_appeal: taxAppeal } : {}) });
   } catch (err) {
     console.error('[public/place] Error:', err.message);
     res.status(500).json({ error: 'Internal server error' });
@@ -1345,6 +1310,7 @@ router.post('/place/reading', optionalAuth, express.json({ limit: '4kb' }), asyn
   }
 });
 
+const CARD_KINDS = new Set(require('../services/cardSheet').KINDS.map((row) => row.kind));
 // ── POST /api/public/funnel-events ──────────────────────────
 // Client-side funnel beacons for the anonymous stretch of the wedge
 // ladder. Whitelisted event types only (server-owned events like
@@ -1353,7 +1319,12 @@ router.post('/place/reading', optionalAuth, express.json({ limit: '4kb' }), asyn
 // a beacon must never surface an error to the funnel UI.
 router.post('/funnel-events', express.json({ limit: '2kb' }), (req, res) => {
   const eventType = typeof req.body?.event_type === 'string' ? req.body.event_type : '';
-  if (CLIENT_POSTABLE_EVENT_TYPES.includes(eventType)) {
+  if (eventType === 'card_door_viewed' && req.body?.meta?.page === 'search') {
+    // An occasion someone looked for and there is no card of its own for: one of our own list (services/cardSheet), and
+    // never the words or the visitor's id, whatever was sent.
+    const { wanted } = req.body.meta;
+    recordFunnelEvent(eventType, { meta: { page: 'search', wanted: CARD_KINDS.has(wanted) ? wanted : 'other' } });
+  } else if (CLIENT_POSTABLE_EVENT_TYPES.includes(eventType)) {
     recordFunnelEvent(eventType, {
       anonId: typeof req.body?.anon_id === 'string' ? req.body.anon_id : null,
       meta:
@@ -1428,6 +1399,184 @@ router.post('/block-invites/opt-out/:code', async (req, res) => {
   } catch (err) {
     console.error('[public/block-invites] Error:', err.message);
     return res.status(500).json({ error: 'Could not process the request. Try again.' });
+  }
+});
+
+// ============================================================
+// GET /api/public/businesses/find?q=&city=&state= — signed-out
+// preview search over the public business catalog & registries
+// (Track G2: /businesses hero + homepage Business door).
+//
+// Strict signed-out privacy contract:
+//   - Reuses services/businessClaim/find.js (which excludes
+//     private_people / individual credentials from name search).
+//   - Rejects pure phone-number queries so personal phones can
+//     never be reverse-searched without signing in.
+//   - Strips every phone, street address, website domain, and
+//     proof detail from the response: returns only business name,
+//     category, city/state/zip, official badge labels/status/date,
+//     claimed state (and published username when live), and a
+//     safe claim handoff candidate id.
+// ============================================================
+const publicBizFindMinuteLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `pub-biz-find-m:${clientIpKey(req)}`,
+  message: { error: 'Too many searches. Wait a moment and try again.', code: 'rate_limited' },
+});
+const publicBizFindHourLimiter = rateLimit({
+  windowMs: 60 * 60_000,
+  limit: 200,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `pub-biz-find-h:${clientIpKey(req)}`,
+  message: { error: 'Hourly search limit reached. Sign in to keep searching.', code: 'rate_limited' },
+});
+
+const CAT_ID_RE = /^cat:biz_[a-z0-9]{1,40}$/;
+const PROOF_LABEL = {
+  registry_phone: 'Phone on record',
+  listing_phone: 'Business phone',
+  domain_email: 'Domain email',
+  dns_txt: 'Website DNS / meta tag',
+  mail_code: 'Commercial postcard',
+  document: 'Official document',
+};
+
+function sanitizePublicBusinessCandidate(r, claimedUsernames) {
+  const catId = CAT_ID_RE.test(String(r.candidate_id || ''))
+    ? r.candidate_id
+    : (Array.isArray(r.also) ? r.also.find((a) => CAT_ID_RE.test(String(a?.candidate_id || '')))?.candidate_id || null : null);
+  const badges = [];
+  if (r.source_label) {
+    badges.push({
+      label: r.source_label,
+      status: r.status || null,
+      checked_on: r.checked_on || null,
+    });
+  }
+  for (const extra of Array.isArray(r.also) ? r.also : []) {
+    if (!extra?.source_label || extra.source_label === 'Business listing') continue;
+    if (!badges.some((b) => b.label === extra.source_label)) {
+      badges.push({ label: extra.source_label, status: null, checked_on: null });
+    }
+  }
+  const proofMethods = [...new Set(
+    (Array.isArray(r.available_proofs) ? r.available_proofs : [])
+      .map((p) => PROOF_LABEL[p?.method])
+      .filter(Boolean),
+  )];
+  return {
+    candidate_id: r.candidate_id,
+    claim_candidate_id: catId,
+    name: r.name,
+    category: r.category || null,
+    kind: r.kind || null,
+    city: r.city || null,
+    state: r.state || null,
+    zipcode: r.zipcode || null,
+    already_claimed: Boolean(r.already_claimed),
+    claimed_username: (catId && claimedUsernames.get(catId)) || null,
+    badges: badges.slice(0, 4),
+    has_website: Boolean(r.website_domain),
+    proof_methods: proofMethods,
+  };
+}
+
+async function publishedUsernamesForCatalogIds(catIds) {
+  const out = new Map();
+  const ids = [...new Set(catIds.filter((id) => CAT_ID_RE.test(String(id || ''))).map((id) => id.slice(4)))];
+  if (!ids.length) return out;
+  try {
+    const { data: profiles } = await supabaseAdmin
+      .from('BusinessProfile')
+      .select('business_user_id, attributes')
+      .eq('is_published', true)
+      .in('attributes->catalog_ids->>pantopus_id', ids)
+      .limit(20);
+    if (!profiles?.length) return out;
+    const userIds = profiles.map((p) => p.business_user_id).filter(Boolean);
+    const { data: users } = await supabaseAdmin
+      .from('User')
+      .select('id, username')
+      .in('id', userIds)
+      .limit(20);
+    const byId = new Map((users || []).map((u) => [u.id, u.username]));
+    for (const p of profiles) {
+      const pid = p.attributes?.catalog_ids?.pantopus_id;
+      const uname = byId.get(p.business_user_id);
+      if (pid && uname) out.set(`cat:${pid}`, uname);
+    }
+  } catch (err) {
+    console.warn('[public/businesses/find] username lookup skipped:', err.message);
+  }
+  return out;
+}
+
+router.get('/businesses/find', publicBizFindMinuteLimiter, publicBizFindHourLimiter, async (req, res) => {
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.set('Cache-Control', 'private, max-age=60');
+  try {
+    const on = await featureFlagService.isFeatureEnabled('business_claim', null);
+    if (!on) return res.status(404).json({ error: 'Not found' });
+
+    const businessClaimFind = require('../services/businessClaim/find');
+    const q = String(req.query?.q || '').trim().slice(0, 100);
+    const city = String(req.query?.city || '').trim().slice(0, 80);
+    const state = /^[A-Za-z]{2}$/.test(String(req.query?.state || '').trim())
+      ? String(req.query.state).trim().toUpperCase()
+      : '';
+
+    const parsed = businessClaimFind.readQuery(q);
+    // Block anonymous reverse phone lookup so personal phones can never be probed signed out. Read from the digits
+    // alone: the records search ignores how a number is spaced, so this does too.
+    const phoneOnly = !/\p{L}/u.test(q) && Boolean(require('../utils/businessTieRule').normalizePhone(q));
+    if (phoneOnly || (parsed.phone && !parsed.isName)) {
+      return res.json({
+        results: [],
+        phone_requires_signin: true,
+        sources: { records: 'ok', catalog: 'ok', map: 'ok' },
+      });
+    }
+    if (!parsed.isName && !parsed.number) {
+      return res.json({
+        results: [],
+        phone_requires_signin: false,
+        sources: { records: 'ok', catalog: 'ok', map: 'ok' },
+      });
+    }
+
+    const found = await businessClaimFind.find({
+      q,
+      city: city || undefined,
+      state: state || undefined,
+      individuals: false,
+    });
+    const raw = (found.results || []).slice(0, 6);
+    // Nothing found while the catalog or the public records couldn't answer isn't "no match": the page would tell an
+    // owner to list a business that is already here.
+    if (!raw.length && (found.sources?.catalog === 'unavailable' || found.sources?.records === 'unavailable')) {
+      res.set('Cache-Control', 'no-store');
+      return res.status(503).json({ error: 'Could not search businesses right now. Try again.', code: 'SEARCH_UNAVAILABLE' });
+    }
+    const claimedCatIds = raw
+      .filter((r) => r.already_claimed)
+      .map((r) => (CAT_ID_RE.test(String(r.candidate_id || ''))
+        ? r.candidate_id
+        : (r.also || []).find((a) => CAT_ID_RE.test(String(a?.candidate_id || '')))?.candidate_id))
+      .filter(Boolean);
+    const claimedUsernames = await publishedUsernamesForCatalogIds(claimedCatIds);
+
+    return res.json({
+      results: raw.map((r) => sanitizePublicBusinessCandidate(r, claimedUsernames)),
+      phone_requires_signin: false,
+      sources: found.sources,
+    });
+  } catch (err) {
+    console.error('[public/businesses/find] Error:', err.message);
+    return res.status(500).json({ error: 'Could not search businesses right now. Try again.' });
   }
 });
 

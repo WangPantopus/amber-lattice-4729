@@ -34,7 +34,7 @@ public enum HomeClaimReviewActionMode: Sendable, Equatable, Hashable {
     /// Verified household authority resolving a newcomer:
     /// invite / continue review / flag unknown person.
     case relationship
-    /// Claim already sits on the challenge path — owners can't decide it.
+    /// A claim against the people already here — Pantopus decides it, never the owner.
     case adminReviewRequired
     /// Plain approve / reject / flag verdict.
     case verdict
@@ -425,13 +425,17 @@ public final class HomeClaimReviewViewModel {
     ) -> HomeClaimReviewOwnershipItem {
         let phase = claim.claimPhaseV2 ?? ""
         let claimType = claim.claimType ?? "owner"
-        let isChallenged = phase == "challenged"
+        let isChallenged = isAgainstHousehold(
+            routing: claim.routingClassification,
+            phase: claim.claimPhaseV2,
+            challenge: claim.challengeState
+        )
         let mode: HomeClaimReviewActionMode = {
-            if hasVerifiedOwner, relationshipPhases.contains(phase) { return .relationship }
             if isChallenged { return .adminReviewRequired }
+            if hasVerifiedOwner, relationshipPhases.contains(phase) { return .relationship }
             return .verdict
         }()
-        let name = displayName(
+        let name = isChallenged ? unnamedClaimant : displayName(
             name: claim.claimant?.name,
             username: claim.claimant?.username
         )
@@ -445,13 +449,13 @@ public final class HomeClaimReviewViewModel {
         return HomeClaimReviewOwnershipItem(
             id: claim.id,
             displayName: name,
-            initials: initials(for: name),
-            subtitle: claim.claimant?.email?.nilIfEmpty,
+            initials: isChallenged ? "?" : initials(for: name),
+            subtitle: isChallenged ? nil : claim.claimant?.email?.nilIfEmpty,
             metaChips: chips,
             accountAgeLabel: accountAgeLabel(from: claim.claimant?.createdAt),
             methodLabel: claim.method.flatMap { methodLabel($0) },
             riskLabel: riskLabel(claim.riskScore),
-            evidenceLabel: evidenceLabel(claim.evidence?.count ?? 0),
+            evidenceLabel: isChallenged ? nil : evidenceLabel(claim.evidence?.count ?? 0),
             submittedLabel: submittedLabel(claim.createdAt),
             isChallenged: isChallenged,
             claimType: claimType,
@@ -463,7 +467,12 @@ public final class HomeClaimReviewViewModel {
         let claimType = claim.claimType ?? "owner"
         // The list endpoint masks the claimant outright
         // (`homeOwnership.js:513`), so there is no name to render.
-        let name = "Masked claimant"
+        let isChallenged = isAgainstHousehold(
+            routing: claim.routingClassification,
+            phase: claim.claimPhaseV2,
+            challenge: claim.challengeState
+        )
+        let name = isChallenged ? unnamedClaimant : "Masked claimant"
         var chips: [String] = [claimType == "owner" ? "Owner claim" : humanise(claimType)]
         chips.append("Status: \(humanise(claim.state))")
         return HomeClaimReviewOwnershipItem(
@@ -477,10 +486,19 @@ public final class HomeClaimReviewViewModel {
             riskLabel: riskLabel(claim.claimant?.riskScore ?? claim.riskScore),
             evidenceLabel: evidenceLabel(claim.evidence?.count ?? 0),
             submittedLabel: submittedLabel(claim.createdAt),
-            isChallenged: false,
+            isChallenged: isChallenged,
             claimType: claimType,
-            actionMode: .verdict
+            actionMode: isChallenged ? .adminReviewRequired : .verdict
         )
+    }
+
+    /// What the people at a Home call whoever made a claim against them.
+    static let unnamedClaimant = "Someone"
+
+    /// A claim against the people already at the Home (`homeClaimRoutingService.isAgainstHousehold`): Pantopus reviews
+    /// it, and the household sees that it exists, never who made it or their documents.
+    static func isAgainstHousehold(routing: String?, phase: String?, challenge: String?) -> Bool {
+        routing == "challenge_claim" || phase == "challenged" || challenge == "challenged"
     }
 
     static func comparison(from dto: HomeClaimComparisonDTO) -> HomeClaimReviewComparison {
@@ -505,7 +523,12 @@ public final class HomeClaimReviewViewModel {
             )
         }
         let challengers = dto.claims.map { claim -> HomeClaimReviewPartyCard in
-            let name = displayName(
+            let isKeptPrivate = isAgainstHousehold(
+                routing: claim.routingClassification,
+                phase: claim.claimPhaseV2,
+                challenge: claim.challengeState
+            )
+            let name = isKeptPrivate ? unnamedClaimant : displayName(
                 name: claim.claimant?.name,
                 username: claim.claimant?.username
             )
@@ -515,12 +538,15 @@ public final class HomeClaimReviewViewModel {
                 lines.append("Strength: \(humanise(strength))")
             }
             let evidenceCount = claim.evidence?.count ?? 0
-            lines.append(evidenceCount == 1 ? "1 evidence file" : "\(evidenceCount) evidence files")
+            lines.append(
+                isKeptPrivate ? "Documents stay with Pantopus"
+                    : (evidenceCount == 1 ? "1 evidence file" : "\(evidenceCount) evidence files")
+            )
             if let submitted = submittedLabel(claim.createdAt) { lines.append(submitted) }
             return HomeClaimReviewPartyCard(
                 id: claim.id,
                 name: name,
-                initials: initials(for: name),
+                initials: isKeptPrivate ? "?" : initials(for: name),
                 lines: lines
             )
         }

@@ -6,11 +6,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -19,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +39,9 @@ import app.pantopus.android.ui.theme.Spacing
  * button beside a ghost secondary ("Book" when open, "Call" when
  * newly-claimed / closed), with an optional closed note above.
  *
+ * With [onBookTimes] (Wave C) the primary is "Book": a business whose times can be booked online is booked. Otherwise,
+ * with [onAskForQuote], it is "Ask for a quote". Either way Contact and Call are the quiet buttons beside it.
+ *
  * Mirror of iOS `Features/BusinessProfile/Components/ActionBar.swift`.
  */
 @Composable
@@ -45,6 +51,8 @@ fun ActionBar(
     onBook: () -> Unit,
     onCall: () -> Unit,
     modifier: Modifier = Modifier,
+    onAskForQuote: (() -> Unit)? = null,
+    onBookTimes: (() -> Unit)? = null,
 ) {
     Column(
         modifier =
@@ -84,21 +92,69 @@ fun ActionBar(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                dock.secondary?.let { secondary ->
-                    SecondaryButton(
-                        secondary = secondary,
-                        onClick = if (secondary == BusinessActionDock.Secondary.Book) onBook else onCall,
+                if (onBookTimes != null || onAskForQuote != null) {
+                    if (dock.secondary == BusinessActionDock.Secondary.Call) {
+                        QuietIconButton(icon = PantopusIcon.Phone, label = "Call", tag = "businessProfile.call", onClick = onCall)
+                    }
+                    QuietIconButton(
+                        icon = PantopusIcon.MessageCircle,
+                        label = "Contact",
+                        tag = "businessProfile.contact",
+                        onClick = onContact,
+                    )
+                    MainButton(onBookTimes = onBookTimes, onAskForQuote = onAskForQuote, modifier = Modifier.weight(1f))
+                } else {
+                    dock.secondary?.let { secondary ->
+                        SecondaryButton(
+                            secondary = secondary,
+                            onClick = if (secondary == BusinessActionDock.Secondary.Book) onBook else onCall,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    PrimaryButton(
+                        label = "Contact",
+                        icon = PantopusIcon.MessageCircle,
+                        tag = "businessProfile.contact",
+                        onClick = onContact,
                         modifier = Modifier.weight(1f),
                     )
                 }
-                PrimaryButton(onClick = onContact, modifier = Modifier.weight(1f))
             }
         }
     }
 }
 
+/** The one filled button of a business that does work for people: Book where its times are online, else Ask for a quote. */
+@Composable
+private fun MainButton(
+    onBookTimes: (() -> Unit)?,
+    onAskForQuote: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    if (onBookTimes != null) {
+        PrimaryButton(
+            label = "Book",
+            icon = PantopusIcon.CalendarPlus,
+            tag = "businessProfile.book",
+            onClick = onBookTimes,
+            modifier = modifier,
+        )
+    } else if (onAskForQuote != null) {
+        PrimaryButton(
+            label = "Ask for a quote",
+            icon = PantopusIcon.FileText,
+            tag = "businessProfile.askQuote",
+            onClick = onAskForQuote,
+            modifier = modifier,
+        )
+    }
+}
+
 @Composable
 private fun PrimaryButton(
+    label: String,
+    icon: PantopusIcon,
+    tag: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -109,25 +165,49 @@ private fun PrimaryButton(
                 .clip(RoundedCornerShape(Radii.lg))
                 .background(PantopusColors.business)
                 .clickable(onClick = onClick)
-                .testTag("businessProfile.contact")
-                .semantics { contentDescription = "Contact" },
+                .testTag(tag)
+                .semantics { contentDescription = label },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         PantopusIconImage(
-            icon = PantopusIcon.MessageCircle,
+            icon = icon,
             contentDescription = null,
             size = 16.dp,
             tint = PantopusColors.appTextInverse,
         )
         Text(
-            text = "Contact",
+            text = label,
             color = PantopusColors.appTextInverse,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = (-0.1).sp,
             modifier = Modifier.padding(start = Spacing.s1),
         )
+    }
+}
+
+/** A quiet button that leaves its room to the primary one. */
+@Composable
+private fun QuietIconButton(
+    icon: PantopusIcon,
+    label: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier =
+            Modifier
+                .size(width = 52.dp, height = 44.dp)
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                .clickable(role = Role.Button, onClick = onClick)
+                .testTag(tag)
+                .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        PantopusIconImage(icon = icon, contentDescription = null, size = 18.dp, tint = PantopusColors.appText)
     }
 }
 

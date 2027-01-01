@@ -39,11 +39,18 @@ public final class ChatListViewModel {
     private var serverTotalUnread: Int = 0
     private var serverTotalUnmutedUnread: Int?
     private var pendingMuteKeys: Set<String> = []
+    /// What muting or unmuting did, over the list for a moment.
+    var muteNotice: ToastMessage?
     private var preferencesTask: Task<Void, Never>?
     private var hiddenKeys: Set<String> = []
+    /// Chats with a person whose hiding the server hasn't answered yet.
+    private var hidingKeys: Set<String> = []
     private var mutedKeys: Set<String> = []
     private var badgeTask: Task<Void, Never>?
     private var messageTask: Task<Void, Never>?
+    private var unsentTask: Task<Void, Never>?
+    /// What still waits on this phone to go out, by the chat's key: its last line in the list until it has.
+    private var unsent: [String: String] = [:]
     /// When the list's latest read that answered was sent. A new screen for
     /// the list (a fold or a turn), or the list back on screen, reads again
     /// only if a change signal named Messages since (`load()`).
@@ -207,6 +214,8 @@ public final class ChatListViewModel {
         fetchGeneration += 1
         badgeTask?.cancel()
         messageTask?.cancel()
+        unsentTask?.cancel()
+        unsentTask = nil
         badgeTask = nil
         messageTask = nil
         preferencesTask?.cancel()
@@ -215,14 +224,36 @@ public final class ChatListViewModel {
         refreshTask = nil
     }
 
-    /// Swipe action — remove the conversation from the list until new unread arrives.
+    /// Swipe action — remove the conversation from the list until new unread arrives. A chat with a person is hidden by
+    /// the server, so on every device, and never kept hidden on this phone too: it would hold back the next messages by
+    /// what was unread before. A group's is hidden on this phone alone.
     public func hideConversation(storageKey: String) {
         guard storageKey != aiRow.storageKey else { return }
-        let unreadBaseline = allRows.first { $0.storageKey == storageKey }?.unread ?? 0
-        preferences.hide(storageKey, unreadBaseline: unreadBaseline)
-        hiddenKeys.insert(storageKey)
+        guard let row = allRows.first(where: { $0.storageKey == storageKey }), storageKey == "person:\(row.id)" else {
+            preferences.hide(storageKey, unreadBaseline: allRows.first { $0.storageKey == storageKey }?.unread ?? 0)
+            hiddenKeys.insert(storageKey)
+            applyFilter()
+            publishBadgeCount()
+            return
+        }
+        hidingKeys.insert(storageKey)
         applyFilter()
-        publishBadgeCount()
+        let session = AuthManager.shared.requestSessionGeneration
+        Task { [self] in
+            let hidden = await HiddenChats.shared.hide(otherUserId: row.id, api: api)
+            hidingKeys.remove(storageKey)
+            guard session == AuthManager.shared.requestSessionGeneration else { return }
+            guard hidden else {
+                refreshFailureMessage = "Couldn't hide this chat. Please try again."
+                applyFilter()
+                return
+            }
+            // The server leaves it out from here on, and brings it back with the next message.
+            allRows.removeAll { $0.storageKey == storageKey }
+            applyFilter()
+            await fetch(force: true)
+            await ChatBadgeStore.shared.refresh()
+        }
     }
 
     /// Mute is confirmed by the server so other devices and push agree.
@@ -254,6 +285,10 @@ public final class ChatListViewModel {
                 mutedKeys = preferences.mutedKeys()
                 decorateRowsWithMuteState()
                 applyFilter()
+                muteNotice = ToastMessage(
+                    text: response.notificationsEnabled ? "Notifications from \(row.displayName) are on again."
+                        : "Muted. Messages from \(row.displayName) arrive without a notification."
+                )
                 store.markStale(topics: [ScreenTopic.chats])
                 await fetch(force: true)
                 await ChatBadgeStore.shared.refresh()
@@ -409,7 +444,7 @@ public final class ChatListViewModel {
 
     private func applyFilter() {
         autoUnhideConversationsWithUnread()
-        let visibleRows = allRows.filter { !hiddenKeys.contains($0.storageKey) }
+        let visibleRows = allRows.filter { !hiddenKeys.contains($0.storageKey) && !hidingKeys.contains($0.storageKey) }
         let filtered: [ConversationRowContent] =
             switch activeFilter {
             case .all: visibleRows
@@ -484,6 +519,37 @@ public final class ChatListViewModel {
                 }
             }
         }
+        listenForUnsent()
+    }
+
+    private func listenForUnsent() {
+        guard unsentTask == nil else { return }
+        unsentTask = Task { [weak self] in
+            for await _ in ChatOutbox.shared.events() {
+                guard let self, !Task.isCancelled else { return }
+                let lines = Self.unsentLines(ChatOutbox.shared.messages, isOnline: NetworkMonitor.shared.isOnline)
+                if lines != unsent { unsent = lines }
+            }
+        }
+    }
+
+    /// The newest waiting message of each chat, in the person's own name.
+    private static func unsentLines(_ messages: [ChatOutboxMessage], isOnline: Bool) -> [String: String] {
+        var lines: [String: String] = [:]
+        for message in messages.sorted(by: { $0.queuedAt < $1.queuedAt }) where message.businessUserId == nil {
+            guard let line = message.unsentLine(isOnline: isOnline) else { continue }
+            lines["\(message.destination.rawValue):\(message.targetId)"] = line
+        }
+        return lines
+    }
+
+    /// The row as it shows: a message that still waits stands where the last one does.
+    func shown(_ row: ConversationRowContent) -> ConversationRowContent {
+        guard !unsent.isEmpty,
+              let line = unsent[row.storageKey] ?? row.roomIds.lazy.compactMap({ self.unsent["room:\($0)"] }).first else { return row }
+        var row = row
+        row.preview = line
+        return row
     }
 
     private func handleMessage(_ event: ChatMessageEvent) {
@@ -512,27 +578,13 @@ public final class ChatListViewModel {
         let preview = isLatest ? (event.preview ?? original.preview) : original.preview
         let time = isLatest ? (event.createdAt.flatMap(Self.relative(timestamp:)) ?? "now") : original.timeLabel
         if isLatest { activityDates[targetId] = eventDate }
-        let updated = ConversationRowContent(
-            id: original.id,
-            variant: original.variant,
-            displayName: original.displayName,
-            initials: original.initials,
-            avatarURL: original.avatarURL,
-            identityChip: original.identityChip,
-            verified: original.verified,
-            preview: preview,
-            timeLabel: time,
-            unread: nextUnread,
-            pinned: original.pinned,
-            topicKinds: original.topicKinds,
-            topics: original.topics,
-            gigId: original.gigId,
-            storageKey: original.storageKey,
-            isMuted: original.isMuted,
-            // A newer message took the row's last line: the Moment it named was the older one's
-            // (the next read of the list says whether the new one names a Moment too).
-            momentReply: isLatest ? nil : original.momentReply
-        )
+        var updated = original
+        updated.preview = preview
+        updated.timeLabel = time
+        updated.unread = nextUnread
+        // A newer message took the row's last line: the Moment it named was the older one's
+        // (the next read of the list says whether the new one names a Moment too).
+        if isLatest { updated.momentReply = nil }
         allRows[index] = updated
         serverTotalUnread = max(0, serverTotalUnread + nextUnread - original.unread)
         applyFilter()

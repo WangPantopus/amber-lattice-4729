@@ -13,7 +13,9 @@ const homeRecordService = require('../homeRecordService');
 const homeListService = require('../homeListService');
 const mailDelivery = require('../mailDelivery');
 const logger = require('../../utils/logger');
+const { quietFor } = require('../week/quiet');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
 /**
  * @typedef {Object} InternalContext
@@ -39,7 +41,7 @@ async function resolveHomeIds(userId, homeId) {
     .from('HomeOccupancy')
     .select('home_id')
     .eq('user_id', userId)
-    .eq('is_active', true);
+    .eq('is_active', true).or(notEndedYet());
 
   if (error) {
     logger.warn('internalContextCollector: HomeOccupancy query failed', { userId, error: error.message });
@@ -96,7 +98,8 @@ async function collectInternalContext(userId, homeId = null, timezone = 'UTC') {
     tasks: hasHomes
       ? Promise.all(homeIds.map(id => homeRecordService.visibleRecords({ homeId: id, actorId: userId, kind: 'task' })))
           .then(groups => ({ data: groups.flat().filter(t => !['done', 'canceled'].includes(t.status)
-            && t.due_at && Date.parse(t.due_at) >= now.getTime() && Date.parse(t.due_at) <= twoDaysOut.getTime())
+            && t.due_at && Date.parse(t.due_at) >= now.getTime() && Date.parse(t.due_at) <= twoDaysOut.getTime()
+            && !quietFor(t, userId))
             .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at)).slice(0, 10)
             .map(({ id, title, due_at, priority, status, details }) => ({ id, title, due_at, priority, status,
               is_suggestion: Boolean(details?.suggestion) })) }))

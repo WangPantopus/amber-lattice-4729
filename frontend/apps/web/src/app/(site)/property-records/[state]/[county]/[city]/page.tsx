@@ -22,6 +22,7 @@ import {
   statePath,
   type GuideCityPage,
 } from '../../../_lib/guide';
+import { fetchNewsSitemap, hubPathsOf, newsHubPath, newsStatePath, stateCodesOf } from '@/lib/site/news';
 
 export const revalidate = 86400;
 export const dynamicParams = true;
@@ -44,7 +45,7 @@ function words(page: GuideCityPage) {
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { state, county, city } = await params;
   const page = await cityPage(state, county, city);
-  if (!page) return {};
+  if (!page) return { title: { absolute: 'Property records not found | Pantopus' }, robots: { index: false, follow: true } };
   const { title, description } = words(page);
   const path = cityPath(page.state.slug, page.county.slug, page.city.slug);
   const ogUrl = `/api/og/property-records?state=${encodeURIComponent(page.state.slug)}&county=${encodeURIComponent(page.county.slug)}&city=${encodeURIComponent(page.city.slug)}`;
@@ -54,7 +55,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     title: `${title} | Pantopus`,
     description,
     alternates: { canonical: path },
-    robots: { index: true, follow: true },
+    robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } },
     openGraph: { type: 'website', url: path, siteName: 'Pantopus', title, description, images: [ogImage] },
     twitter: { card: 'summary_large_image', title, description, images: [ogUrl] },
   };
@@ -97,10 +98,14 @@ function OtherCities({ page }: { page: GuideCityPage }) {
 
 export default async function CityPage({ params }: Params) {
   const { state, county, city } = await params;
-  const page = await cityPage(state, county, city);
+  const [page, newsSitemap] = await Promise.all([cityPage(state, county, city), fetchNewsSitemap()]);
   if (!page) notFound();
   const { title, description } = words(page);
   const path = cityPath(page.state.slug, page.county.slug, page.city.slug);
+  const stateCode = page.state.abbr.toLowerCase();
+  const cityNewsPath = newsHubPath(stateCode, page.city.slug);
+  const hasCityNews = Boolean(hubPathsOf(newsSitemap)?.has(cityNewsPath));
+  const hasStateNews = Boolean(stateCodesOf(newsSitemap)?.has(stateCode));
   return (
     <div className="min-h-screen bg-app-surface">
       <SiteNav />
@@ -128,6 +133,26 @@ export default async function CityPage({ params }: Params) {
         <Questions questions={page.questions} />
         <HelpfulGuides hasTax />
         <CountyRecords page={page} />
+        {hasCityNews || hasStateNews ? (
+          <Section id="local-news" title={`Local news for ${page.city.name}`}>
+            <ul className="flex flex-wrap gap-2">
+              {hasCityNews ? (
+                <li>
+                  <Link href={cityNewsPath} className="inline-flex rounded-full border border-app-border-subtle px-3 py-1.5 text-sm font-medium text-app-text dark:text-white hover:border-primary-300">
+                    {page.city.name}, {page.state.abbr} local news
+                  </Link>
+                </li>
+              ) : null}
+              {hasStateNews ? (
+                <li>
+                  <Link href={newsStatePath(stateCode)} className="inline-flex rounded-full border border-app-border-subtle px-3 py-1.5 text-sm text-app-text dark:text-white hover:border-primary-300">
+                    {page.state.name} local news
+                  </Link>
+                </li>
+              ) : null}
+            </ul>
+          </Section>
+        ) : null}
         <OtherCities page={page} />
         <script
           type="application/ld+json"
@@ -138,6 +163,7 @@ export default async function CityPage({ params }: Params) {
                 name: title,
                 description,
                 placeName: `${page.city.name}, ${page.state.name}`,
+                containedInPlace: page.state.name,
                 built: page.built,
               }),
             ),

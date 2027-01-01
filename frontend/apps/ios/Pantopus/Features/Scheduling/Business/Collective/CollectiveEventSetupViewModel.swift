@@ -31,6 +31,15 @@ final class CollectiveEventSetupViewModel {
         var checked: Bool
     }
 
+    /// Everything the sheet lets someone choose.
+    private struct Choices: Equatable {
+        let requireMultiple: Bool
+        let requiredStaff: Int
+        let selectionMode: SelectionMode
+        let seatsPerAppointment: Int
+        let picks: [Pick]
+    }
+
     // MARK: Inputs
 
     let owner: SchedulingOwner
@@ -45,6 +54,8 @@ final class CollectiveEventSetupViewModel {
     var selectionMode: SelectionMode = .specific
     var seatsPerAppointment = 1
     private(set) var picks: [Pick] = []
+    /// What the sheet opened with; nil until it is read.
+    private var opened: Choices?
     private(set) var isSaving = false
     private(set) var saveError: String?
     /// Frame 3: no-overlap warning. Set true when the checked members share no
@@ -52,6 +63,21 @@ final class CollectiveEventSetupViewModel {
     /// team-availability probe). Set externally by the scheduler once
     /// availability data is available.
     var noOverlap: Bool = false
+
+    private var choices: Choices {
+        Choices(
+            requireMultiple: requireMultiple,
+            requiredStaff: requiredStaff,
+            selectionMode: selectionMode,
+            seatsPerAppointment: seatsPerAppointment,
+            picks: picks
+        )
+    }
+
+    /// Nothing here differs from what the sheet opened with.
+    var isUntouched: Bool {
+        opened == nil || choices == opened
+    }
 
     var checkedCount: Int {
         picks.filter(\.checked).count
@@ -82,6 +108,7 @@ final class CollectiveEventSetupViewModel {
                 )
             }
             requiredStaff = max(2, checkedCount)
+            opened = choices
             phase = .ready
         } catch let error as SchedulingError {
             phase = .error(error.userMessage ?? "Couldn't load collective setup.")

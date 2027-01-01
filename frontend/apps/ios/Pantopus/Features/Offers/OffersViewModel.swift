@@ -268,6 +268,8 @@ public final class OffersViewModel: ListOfRowsDataSource {
 
     private var received: [BidDTO] = []
     private var sent: [BidDTO] = []
+    /// Each offer's task, kept once read: a task open beside the list stays when its offer leaves the rows.
+    @ObservationIgnored private var gigIds: [String: String] = [:]
     private var loadedAtLeastOnce = false
 
     init(
@@ -303,6 +305,11 @@ public final class OffersViewModel: ListOfRowsDataSource {
     /// `loadMoreIfNeeded` is a no-op for now.
     public func loadMoreIfNeeded() async {}
 
+    /// The task an offer's row opens; nil for an offer that names none.
+    func gigId(ofOffer id: String) -> String? {
+        gigIds[id]
+    }
+
     // MARK: - Fetching
 
     private func fetchAll() async {
@@ -315,6 +322,9 @@ public final class OffersViewModel: ListOfRowsDataSource {
         case let (.success(r), .success(s)):
             received = r
             sent = s
+            for offer in r + s {
+                gigIds[offer.id] = offer.gigId ?? offer.gig?.id
+            }
             loadedAtLeastOnce = true
             rebuild()
         case let (.failure(error), _), let (_, .failure(error)):
@@ -449,21 +459,21 @@ public final class OffersViewModel: ListOfRowsDataSource {
     /// Confirm copy for Accept. Paid offers authorize a hold first, so
     /// the dialog quotes the exact amount (RN `handleAcceptBid`).
     public static func acceptConfirmTitle(for dto: BidDTO) -> String {
-        (dto.bidAmount ?? 0) > 0 ? "Authorize payment method?" : "Accept offer"
+        (dto.bidAmount ?? 0) > 0 ? "Hold the money for this offer?" : "Accept offer"
     }
 
     public static func acceptConfirmMessage(for dto: BidDTO) -> String {
         guard let amount = dto.bidAmount, amount > 0 else {
             return "Accept this offer?"
         }
-        return "Pantopus will place a temporary authorization hold of "
-            + formatUSD(amount)
-            + ". You are charged only after you confirm the task is completed. "
-            + "If canceled per policy, the hold is released (or only applicable fees apply)."
+        return formatUSD(amount)
+            + " is held on your card now, and charged when you confirm the work. If you don’t answer or report a problem within "
+            + "three days after it’s marked done, it counts as confirmed. If you call the task off before it starts, the hold is "
+            + "released; a late cancellation can cost a fee, which you see first."
     }
 
     public static func acceptConfirmCTA(for dto: BidDTO) -> String {
-        (dto.bidAmount ?? 0) > 0 ? "Continue to Payment" : "Accept"
+        (dto.bidAmount ?? 0) > 0 ? "Go on" : "Accept"
     }
 
     /// `$120.00` — the accept dialog quotes cents, unlike the row's
@@ -475,8 +485,10 @@ public final class OffersViewModel: ListOfRowsDataSource {
     /// Poster accepts a received bid: `POST .../bids/:bidId/accept`;
     /// paid gigs return PaymentSheet params → present → `finalize-accept`
     /// (or `abort-accept` on explicit cancellation). Mirrors the gig-detail flow.
-    public func confirmAccept() async {
-        guard let dto = acceptCandidate else { return }
+    /// The dialog passes the offer it presented, here as in Reject and Withdraw:
+    /// its dismissal clears the candidate before this runs.
+    public func confirmAccept(_ presented: BidDTO? = nil) async {
+        guard let dto = presented ?? acceptCandidate else { return }
         acceptCandidate = nil
         guard let gigId = dto.gigId ?? dto.gig?.id else {
             toast = ToastMessage(text: "Gig not found for this offer.", kind: .error)
@@ -517,8 +529,8 @@ public final class OffersViewModel: ListOfRowsDataSource {
     }
 
     /// Poster rejects a received bid — `POST .../bids/:bidId/reject`.
-    public func confirmReject() async {
-        guard let dto = rejectCandidate else { return }
+    public func confirmReject(_ presented: BidDTO? = nil) async {
+        guard let dto = presented ?? rejectCandidate else { return }
         rejectCandidate = nil
         guard let gigId = dto.gigId ?? dto.gig?.id else {
             toast = ToastMessage(text: "Gig not found for this offer.", kind: .error)
@@ -535,8 +547,8 @@ public final class OffersViewModel: ListOfRowsDataSource {
     /// Bidder withdraws their own sent offer —
     /// `DELETE /api/gigs/:gigId/bids/:bidId` with `reason=other`, exactly
     /// as RN's `withdrawBid(gigId, bidId, 'other')`.
-    public func confirmWithdraw() async {
-        guard let dto = withdrawCandidate else { return }
+    public func confirmWithdraw(_ presented: BidDTO? = nil) async {
+        guard let dto = presented ?? withdrawCandidate else { return }
         withdrawCandidate = nil
         guard let gigId = dto.gigId ?? dto.gig?.id else {
             toast = ToastMessage(text: "Gig not found for this offer.", kind: .error)
@@ -662,7 +674,8 @@ public final class OffersViewModel: ListOfRowsDataSource {
             guard status == "pending" || status == "countered" else { return nil }
             return RowFooter(actions: [
                 RowFooterAction(
-                    title: "Withdraw",
+                    // The deal agent's one word, also on a set price.
+                    title: dto.postedPrice == nil || dto.badge != nil ? "Withdraw" : "Take it back",
                     icon: .x,
                     variant: .destructive,
                     identifier: "offers.\(dto.id).withdraw"

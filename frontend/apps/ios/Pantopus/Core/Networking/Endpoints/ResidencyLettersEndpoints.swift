@@ -38,16 +38,4 @@ public enum ResidencyLettersEndpoints {
     public static func revoke(homeId: String, letterId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/homes/\(homeId)/residency-letters/\(letterId)/revoke")
     }
-
-    /// `GET /api/public/residency-letters/:code` — route
-    /// `backend/routes/public.js:479`. Anonymous third-party check;
-    /// unknown codes come back as a uniform `{ valid: false }`.
-    public static func publicVerify(code: String) -> Endpoint {
-        let encoded = code.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? code
-        return Endpoint(
-            method: .get,
-            path: "/api/public/residency-letters/\(encoded)",
-            authenticated: false
-        )
-    }
 }

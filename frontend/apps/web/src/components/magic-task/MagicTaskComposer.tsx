@@ -13,6 +13,7 @@ import {
   MessageCircle,
 } from 'lucide-react';
 import * as api from '@pantopus/api';
+import { askingAdult } from '@/lib/askingAdult';
 import type {
   MagicDraftResponse,
   SmartTemplate,
@@ -162,14 +163,14 @@ export default function MagicTaskComposer({
     };
 
     try {
-      const result = await api.magicTask.magicPost({
+      const result = await askingAdult(() => api.magicTask.magicPost({
         text,
         draft,
         location,
         source_flow: 'magic',
         ai_confidence: draftResult.confidence,
         ai_draft_json: draftResult.draft as Record<string, any>,
-      });
+      }));
 
       // Show undo toast
       setUndoGig({

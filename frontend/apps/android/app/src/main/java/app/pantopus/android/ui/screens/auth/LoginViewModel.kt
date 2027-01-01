@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.services.TokenAcceptApi
 import app.pantopus.android.data.auth.AccountHint
 import app.pantopus.android.data.auth.AuthError
 import app.pantopus.android.data.auth.AuthRepository
@@ -11,6 +12,7 @@ import app.pantopus.android.data.auth.OAuthBrowserCommand
 import app.pantopus.android.data.auth.OAuthProvider
 import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.data.auth.SessionEndReason
+import app.pantopus.android.ui.screens.token_accept.parkedInvitation
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -35,7 +37,13 @@ class LoginViewModel
     @Inject
     constructor(
         private val authRepository: AuthRepository,
+        private val invitations: TokenAcceptApi?,
     ) : ViewModel() {
+        internal constructor(authRepository: AuthRepository) : this(authRepository, null)
+
+        /** Who sent the invitation waiting for sign-in and to which address, once the server has answered. */
+        suspend fun waitingInvitationLine(): String? = invitations?.let { parkedInvitation(it) }?.signInNote
+
         data class UiState(
             val email: String = "",
             val password: String = "",

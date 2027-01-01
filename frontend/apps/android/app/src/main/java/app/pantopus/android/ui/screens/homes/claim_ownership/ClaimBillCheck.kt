@@ -123,7 +123,8 @@ internal fun BillCheckContent(
                 modifier = Modifier.padding(top = 2.dp),
             )
             Text(
-                "Cover account numbers if you like. We only read the name, address and date.",
+                "Cover account numbers if you like. Pantopus AI reads it for the name, address and date. " +
+                    "It runs on Claude, made by Anthropic.",
                 style = PantopusTextStyle.caption,
                 color = PantopusColors.appTextSecondary,
             )

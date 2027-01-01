@@ -236,6 +236,7 @@ public struct SenderBlock: View {
         if let onAvatarTap, let userId = content.senderUserId {
             Button(action: { onAvatarTap(userId) }) {
                 avatarRing
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .frame(minWidth: 44, minHeight: 44)

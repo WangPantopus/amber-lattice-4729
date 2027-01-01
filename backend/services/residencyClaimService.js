@@ -379,7 +379,9 @@ async function verifyClaimByCode(code, { userAgent } = {}) {
     .select('id, home_id, user_id, scope, statement, holder_name, status, issued_at, expires_at, revoked_at, residency_verified_at, view_count')
     .eq('claim_code', normalized)
     .maybeSingle();
-  if (error || !data) return { valid: false };
+  // A failed read says nothing about the document: the route answers "try again", never "not genuine".
+  if (error) throw new Error(error.message);
+  if (!data) return { valid: false };
 
   let status = effectiveStatus(data);
   if (status === 'active' && !(await isStillVerifiedResident(data.home_id, data.user_id))) {

@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  startTransition,
   useContext,
   useEffect,
   useMemo,
@@ -19,8 +20,13 @@ import { launchFeatures } from '@/lib/featureFlags';
 import { afterInboxRows } from '@/lib/shellReads';
 
 // Launch cut #10 (Mailbox): the Mail tab's count. Loaded only while Mailbox is
-// on, so the shell's first scripts leave the Mailbox's queries out.
-const MailUnreadReader = dynamic(() => import('@/components/mailbox/MailUnreadReader'), { ssr: false });
+// on, so the shell's first scripts leave the Mailbox's queries out. If its code
+// can't be fetched (a saved chat opened offline), there's no count until the next
+// load; without the catch the whole page would fall to the error screen.
+const MailUnreadReader = dynamic<{ onCount: (count: number, known: boolean) => void }>(
+  () => import('@/components/mailbox/MailUnreadReader').catch(() => ({ default: () => null })),
+  { ssr: false },
+);
 
 // ── Types ────────────────────────────────────────────────────
 export interface BadgeCounts {
@@ -43,6 +49,8 @@ export interface BadgeCounts {
 interface BadgeContextValue extends BadgeCounts {
   /** Unopened mail in Me, Home and Biz: the Mail tab badge (0 while Mailbox is off). */
   unreadMail: number;
+  /** That count was read. False until then, after a read that failed, and while Mailbox is off. */
+  mailKnown: boolean;
   /** true when the socket is connected */
   connected: boolean;
   /** the underlying socket instance (for gig detail real-time, etc.) */
@@ -62,6 +70,7 @@ const defaultCounts: BadgeCounts = {
 const BadgeContext = createContext<BadgeContextValue>({
   ...defaultCounts,
   unreadMail: 0,
+  mailKnown: false,
   connected: false,
   socket: null,
   setUnreadMessages: () => {},
@@ -76,7 +85,10 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
   const connected = useSocketConnected();
   const [counts, setCounts] = useState<BadgeCounts>(defaultCounts);
   // The Mail tab's count, from MailUnreadReader (rendered below while Mailbox is on).
-  const [unreadMail, setUnreadMail] = useState(0);
+  const [mail, setMail] = useState({ unreadMail: 0, mailKnown: false });
+  // Counts that arrive on their own are transitions, as the socket is (SocketContext): one that came before the page's
+  // scripts made React throw away the page the server drew.
+  const takeMail = useCallback((unreadMail: number, mailKnown: boolean) => startTransition(() => setMail({ unreadMail, mailKnown })), []);
   const socketNotifications = useRef<number | null>(null);
   // When this session's last full badge read succeeded, and the notification
   // total it saw. The socket's own badge:update on connect carries the same
@@ -111,7 +123,7 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
         const value = notifRes.value as { count?: number; total?: number };
         polledNotifications.current = Number(value.total ?? value.count) || 0;
       }
-      setCounts((previous) => {
+      startTransition(() => setCounts((previous) => {
         const next = { ...previous };
         if (notifRes.status === 'fulfilled' && notifRes.value) {
           const value = notifRes.value as { count?: number; total?: number; byContext?: { personal?: number; audience?: number; platform?: number } };
@@ -128,7 +140,7 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
         }
         if (offersRes.status === 'fulfilled' && Array.isArray(offersRes.value?.offers)) next.pendingOffers = offersRes.value.offers.filter((offer: { status?: string }) => offer.status === 'pending').length;
         return next;
-      });
+      }));
       return succeeded;
     })().finally(() => { if (pollInFlight.current?.promise === promise) pollInFlight.current = null; });
     pollInFlight.current = { marker, promise };
@@ -149,13 +161,13 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
             count?: number; total?: number; byContext?: { personal?: number; audience?: number; platform?: number };
           };
           if (!active.current || marker !== api.authSessionMarker() || !value) return;
-          if (!notificationAgain.current) setCounts((previous) => ({ ...previous,
+          if (!notificationAgain.current) startTransition(() => setCounts((previous) => ({ ...previous,
             notifications: Number(value.total ?? value.count ?? previous.notifications) || 0,
             notificationsByContext: value.byContext ? {
               personal: Number(value.byContext.personal ?? 0) || 0,
               audience: Number(value.byContext.audience ?? 0) || 0,
               platform: Number(value.byContext.platform ?? 0) || 0,
-            } : previous.notificationsByContext }));
+            } : previous.notificationsByContext })));
         } catch { /* The next foreground or badge signal retries. */ }
       } while (notificationAgain.current && navigator.onLine && document.visibilityState === 'visible' && marker === api.authSessionMarker());
     })().finally(() => { if (notificationInFlight.current === promise) notificationInFlight.current = null; });
@@ -214,12 +226,12 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
           if (!repeatsRead) void refreshNotificationContexts();
         }
       }
-      setCounts((prev) => ({
+      startTransition(() => setCounts((prev) => ({
         ...prev,
         unreadMessages: Number(data?.unmutedUnreadMessages ?? data?.unreadMessages ?? prev.unreadMessages) || 0,
         totalMessages: Number(data?.totalMessages ?? prev.totalMessages) || 0,
         pendingOffers: Number(data?.pendingOffers ?? prev.pendingOffers) || 0,
-      }));
+      })));
     };
 
     socket.on('badge:update', handleBadgeUpdate);
@@ -262,13 +274,13 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
   }, [connected, pollBadges]);
 
   const contextValue = useMemo(
-    () => ({ ...counts, unreadMail, connected, socket, setUnreadMessages, setTotalMessages }),
-    [counts, unreadMail, connected, socket, setUnreadMessages, setTotalMessages],
+    () => ({ ...counts, ...mail, connected, socket, setUnreadMessages, setTotalMessages }),
+    [counts, mail, connected, socket, setUnreadMessages, setTotalMessages],
   );
 
   return (
     <BadgeContext.Provider value={contextValue}>
-      {launchFeatures.mailbox && <MailUnreadReader onCount={setUnreadMail} />}
+      {launchFeatures.mailbox && <MailUnreadReader onCount={takeMail} />}
       {children}
     </BadgeContext.Provider>
   );

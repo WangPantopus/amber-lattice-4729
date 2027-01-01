@@ -43,6 +43,8 @@ struct PlanTeamsSheet: View {
                 .disabled(model.saving)
             }
         }
+        // Search, suggestions and leagues: page-sized on an iPad, not a tall narrow form; phones keep their sheet.
+        .presentationSizingPageOnIPad()
         .background(Theme.Color.appBg)
         .task { await model.load() }
         .task(id: model.query) {

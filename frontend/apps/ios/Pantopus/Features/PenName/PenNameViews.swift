@@ -130,6 +130,7 @@ struct PostAsRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHover(cornerRadius: Radii.md)
         .disabled(disabled)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)

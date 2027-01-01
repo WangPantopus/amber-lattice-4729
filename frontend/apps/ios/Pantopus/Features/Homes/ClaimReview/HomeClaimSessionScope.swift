@@ -51,7 +51,7 @@ enum HomeClaimReviewError: LocalizedError {
         switch self {
         case .sessionChanged: "Your session changed. Reopen the claim to continue."
         case .snapshotChanged: "The claim changed. Reopen it and review the current evidence."
-        case .disputeReview: "This disputed claim needs the dedicated dispute review flow."
+        case .disputeReview: "Only Pantopus can review this claim, because this home already has an owner or the claim is disputed."
         case .pendingDecision: "Retry the previous decision or reload the claim before choosing another action."
         }
     }
@@ -69,7 +69,7 @@ enum HomeClaimReviewError: LocalizedError {
     static func message(for error: any Error) -> String {
         if case let APIError.clientError(status, body) = error, status == 409 {
             if APIError.code(in: body) == "CLAIM_CHALLENGE_REVIEW_REQUIRED" {
-                return "This disputed claim needs the dedicated dispute review flow."
+                return HomeClaimReviewError.disputeReview.localizedDescription
             }
             if APIError.code(in: body) == "CLAIM_REVIEW_CHANGED" { return snapshotChanged.localizedDescription }
             return error.localizedDescription

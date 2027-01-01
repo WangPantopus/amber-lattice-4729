@@ -76,7 +76,7 @@ fun MyPackagesScreen(
         PkgTopBar(title = "My packages", onBack = onBack)
         MyPackagesContent(
             state = state,
-            onUseCredit = viewModel::useCredit,
+            onUseCredit = { credit -> viewModel.bookRoute(credit)?.let(onNavigate) ?: viewModel.useCredit(credit) },
             onBuyAgain = { credit -> viewModel.buyAgainRoute(credit)?.let(onNavigate) },
             onBrowse = { onNavigate(viewModel.browseRoute()) },
             onRetry = viewModel::load,
@@ -163,8 +163,9 @@ private fun CreditCard(
     val remaining = credit.remaining ?: 0
     val total = maxOf(credit.bookingPackage?.sessionsCount ?: remaining, remaining)
     val spent = remaining == 0
+    val expired = !spent && credit.usable == false
     val progress = if (total > 0) remaining.toFloat() / total else 0f
-    val ownerName = "${pillar.providerLabel()} provider"
+    val ownerName = credit.ownerName?.takeIf { it.isNotBlank() } ?: "${pillar.providerLabel()} provider"
     val purchased = PackagesFormat.dayString(credit.purchasedAt)
 
     Column(
@@ -227,9 +228,7 @@ private fun CreditCard(
                 fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.weight(1f),
             )
-            if (spent) {
-                PkgChip(text = "All used", tone = PkgChipTone.Neutral, uppercased = true)
-            }
+            OverChip(spent, expired)
         }
         // Meter
         Box(
@@ -276,7 +275,7 @@ private fun CreditCard(
                     fontWeight = FontWeight.Bold,
                 )
             }
-        } else if (LaunchFeatures.publicScheduling) {
+        } else if (LaunchFeatures.publicScheduling && !expired) {
             // Launch cut #5 (Public scheduling): applying a credit to a booking is hidden; "Buy again" stays.
             Row(
                 modifier =
@@ -306,6 +305,21 @@ private fun CreditCard(
             }
         }
     }
+}
+
+/** Why no session of it can be booked; nothing while one can. */
+@Composable
+private fun OverChip(
+    spent: Boolean,
+    expired: Boolean,
+) {
+    val words =
+        when {
+            spent -> "All used"
+            expired -> "Expired"
+            else -> return
+        }
+    PkgChip(text = words, tone = PkgChipTone.Neutral, uppercased = true)
 }
 
 @Composable

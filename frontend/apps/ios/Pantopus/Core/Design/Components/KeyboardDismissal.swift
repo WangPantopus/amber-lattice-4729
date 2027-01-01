@@ -13,8 +13,8 @@
 //  tap or a drag (chat's Send and its thread) opt out with
 //  `keepsKeyboardOnTap()`; a list under a search box, or a post while its reply
 //  is typed, takes only the closing tap with `closesKeyboardFirst`. The keyboard's Done closes it whichever field has it
-//  (`Keyboard.close()`). When the keyboard moves (the iPhone Duo folded or
-//  turned while typing), the text being typed scrolls back into view.
+//  (`Keyboard.close()`). A menu, opened or chosen from, leaves the keyboard as it is. When the keyboard moves (the iPhone
+//  Duo folded or turned while typing), the text being typed scrolls back into view.
 //
 
 // UIKit comes in through its gesture-recognizer submodule, which lets `ClosingTap` set its own state.
@@ -109,22 +109,38 @@ private struct TypesInFieldInsideOnTap: ViewModifier {
 
 private struct ClosesKeyboardFirstWhileTyping: ViewModifier {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.appSceneID) private var sceneID
     var isTyping: Bool?
 
     func body(content: Content) -> some View {
         // Disabling hit testing also removes the controls from VoiceOver.
         // Its explicit activation can open a result while the field is focused.
-        content.allowsHitTesting(voiceOverEnabled || !(isTyping ?? TextEditingState.shared.isEditing))
+        content.allowsHitTesting(voiceOverEnabled || !(isTyping ?? TextEditingState.shared.isEditing(in: sceneID)))
     }
 }
 
-/// Whether a text box anywhere in the app is being typed in.
+/// Whether a text box is being typed in: anywhere in the app, or in one of its windows.
 @Observable
 @MainActor
 final class TextEditingState {
     static let shared = TextEditingState()
 
+    /// Anywhere in the app. A view asks for its own window (`isEditing(in:)`): typing in one of two side by side
+    /// leaves the other's buttons and keys alone.
     private(set) var isEditing = false
+    /// The windows with a text box being typed in; each keeps its own.
+    private var typedIn: Set<String> = []
+    /// The text boxes that were typed in.
+    @ObservationIgnored private let boxes = NSHashTable<UIView>.weakObjects()
+
+    /// The same for the window `sceneID` (`\.appSceneID`). With one window, or while it isn't known, it is `isEditing`.
+    func isEditing(in sceneID: String?) -> Bool {
+        // Read first: a view that asked with one window open hears of this too.
+        let typedIn = typedIn
+        guard isEditing || !typedIn.isEmpty else { return false }
+        guard let sceneID, AppScenes.windowScenes.count > 1 else { return isEditing }
+        return typedIn.contains(sceneID)
+    }
 
     private init() {
         let center = NotificationCenter.default
@@ -133,17 +149,31 @@ final class TextEditingState {
             UITextField.textDidEndEditingNotification, UITextView.textDidEndEditingNotification
         ]
         for name in changes {
+            let begins = name == UITextField.textDidBeginEditingNotification || name == UITextView.textDidBeginEditingNotification
             // The observers live as long as the app; typing can move straight
             // from one box to another, so ask the responder chain each time.
-            _ = center.addObserver(forName: name, object: nil, queue: .main) { _ in
+            _ = center.addObserver(forName: name, object: nil, queue: .main) { note in
+                MainActor.assumeIsolated {
+                    // Not as it ends: the box may be on its way out with its screen, and a weak table can't take it then.
+                    if begins, let box = note.object as? UIView { TextEditingState.shared.boxes.add(box) }
+                    if begins { (note.object as? UITextField)?.opensWholeKeyboard() }
+                }
                 Task { @MainActor in TextEditingState.shared.refresh() }
             }
+        }
+        // A window closed while it was typed in: the one that is left must not go on as typed in.
+        _ = center.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in TextEditingState.shared.refresh() }
         }
     }
 
     private func refresh() {
-        let editing = FirstResponder.current is UITextInput
+        let editing = FirstResponder.textBox != nil
         if editing != isEditing { isEditing = editing }
+        let scenes = Set(boxes.allObjects.filter(\.isFirstResponder).compactMap {
+            $0.window?.windowScene?.session.persistentIdentifier
+        })
+        if scenes != typedIn { typedIn = scenes }
     }
 }
 
@@ -198,7 +228,7 @@ final class KeyboardTapDismissal: NSObject, UIGestureRecognizerDelegate {
                 if field !== editing { field.becomeFirstResponder() }
                 return
             }
-            window.endEditing(true)
+            tap.closesKeyboard = true
         }
         window.addGestureRecognizer(tap)
     }
@@ -226,7 +256,8 @@ final class KeyboardTapDismissal: NSObject, UIGestureRecognizerDelegate {
               let window = tap.view as? UIWindow,
               let editing = FirstResponder.current as? UIView,
               editing is UITextInput,
-              editing.window === window else { return false }
+              editing.window === window,
+              !Self.isInAMenu(touch) else { return false }
         // A text box under the finger: the outermost one, so its own scrolling
         // (a long note, a field's line of text) isn't taken for the page's.
         var textBox: UIView?
@@ -239,7 +270,7 @@ final class KeyboardTapDismissal: NSObject, UIGestureRecognizerDelegate {
         if kept != .tapsAndDrags { armPages(around: textBox ?? touch.view, in: window) }
         // A touch in a text box places the cursor or moves typing to it; one
         // in a field's box types in that field.
-        guard textBox == nil, kept == nil else { return false }
+        guard textBox == nil, kept == nil, !Self.opensAMenu(touch) else { return false }
         tap.editing = editing
         return true
     }
@@ -249,6 +280,24 @@ final class KeyboardTapDismissal: NSObject, UIGestureRecognizerDelegate {
         shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer
     ) -> Bool {
         true
+    }
+
+    // A menu leaves the keyboard as it is. Closed while one is up, the keyboard would leave its Done bar behind: over the
+    // bottom bar of the screen that comes next, where no tab could be pressed any more.
+
+    /// Whether the touch is in an open menu, which lies over every screen and belongs to none.
+    private static func isInAMenu(_ touch: UITouch) -> Bool {
+        !responders(of: touch).contains { $0 is UIViewController }
+    }
+
+    /// Whether a tap here opens a menu.
+    private static func opensAMenu(_ touch: UITouch) -> Bool {
+        responders(of: touch).contains { ($0 as? UIControl)?.showsMenuAsPrimaryAction == true }
+    }
+
+    private static func responders(of touch: UITouch) -> [UIResponder] {
+        guard let view = touch.view else { return [] }
+        return Array(sequence(first: view as UIResponder) { $0.next })
     }
 
     /// Notes the scroll views around `view`, and follows their drags. A text
@@ -283,6 +332,10 @@ private final class ClosingTap: UIGestureRecognizer {
     weak var editing: UIView?
     /// The tap, and where in the window the finger lifted.
     var onTap: (@MainActor (ClosingTap, CGPoint) -> Void)?
+    /// Set by `onTap` to close the keyboard once the button under the finger has had the tap too. Any sooner and a
+    /// button in a bar above the keyboard can drop away from the finger; any later and a screen it opened is already
+    /// on its way, and the keyboard comes back on return.
+    var closesKeyboard = false
 
     /// How far a finger may move and still tap, as UIKit's own tap allows.
     private static let slop: CGFloat = 10
@@ -320,6 +373,8 @@ private final class ClosingTap: UIGestureRecognizer {
 
     override func reset() {
         super.reset()
+        if closesKeyboard, let editing, FirstResponder.current === editing { view?.endEditing(true) }
+        closesKeyboard = false
         finger = nil
         editing = nil
     }
@@ -345,13 +400,11 @@ final class FocusedTextKeeper {
     }
 
     private func revealTypedText() {
-        guard let box = FirstResponder.current as? UIView, let input = box as? UITextInput, box.window != nil else {
-            return
-        }
+        guard let box = FirstResponder.textBox, box.window != nil else { return }
         // A one-line field shows whole; in a longer text view, the line being typed.
         var target = box.bounds
-        if box is UITextView, let selection = input.selectedTextRange {
-            target = input.caretRect(for: selection.end).insetBy(dx: 0, dy: -Spacing.s3)
+        if let text = box as? UITextView, let selection = text.selectedTextRange {
+            target = text.caretRect(for: selection.end).insetBy(dx: 0, dy: -Spacing.s3)
         }
         var view = box.superview
         while let current = view {
@@ -367,28 +420,8 @@ final class FocusedTextKeeper {
     }
 }
 
-/// The responder the keyboard is typing into, found by asking the responder
-/// chain (an action sent to no target goes to the first responder).
-@MainActor
-private enum FirstResponder {
-    weak static var found: UIResponder?
-
-    static var current: UIResponder? {
-        found = nil
-        UIApplication.shared.sendAction(#selector(UIResponder.pantopusReportFirstResponder), to: nil, from: nil, for: nil)
-        return found
-    }
-}
-
-private extension UIResponder {
-    @objc func pantopusReportFirstResponder() {
-        FirstResponder.found = self
-    }
-}
-
-/// An area where a tap leaves the keyboard up, and with `alsoWhileScrolling`
-/// a drag too. Only touches on this screen count, not ones on a sheet that
-/// covers it.
+/// An area where a tap leaves the keyboard up, and with `alsoWhileScrolling` a drag too. Only touches on this screen
+/// count, not ones on a sheet that covers it.
 private struct KeepsKeyboardRegion: UIViewRepresentable {
     let alsoWhileScrolling: Bool
 

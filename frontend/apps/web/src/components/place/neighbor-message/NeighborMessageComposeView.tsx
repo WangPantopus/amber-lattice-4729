@@ -26,7 +26,7 @@ import {
   Home as HomeIcon,
 } from 'lucide-react';
 import type { NeighborMessageTemplate } from '@pantopus/api';
-import { DetailHeader, DetailSectionLabel } from '@/components/archetypes/place';
+import { DetailHeader, DetailSectionLabel, HIT_AREA } from '@/components/archetypes/place';
 import Chip from '@/components/archetypes/primitives/Chip';
 import { templateIcon } from './icons';
 
@@ -39,6 +39,8 @@ export interface ComposeRecipient {
 
 export interface NeighborMessageComposeViewProps {
   templates: NeighborMessageTemplate[];
+  /** Where the header's back goes: the place the person came from. */
+  backHref?: string;
   recipient: ComposeRecipient | null;
   /** The chosen address's apartment or unit, when one can be typed. */
   unit?: string;
@@ -78,7 +80,7 @@ function RecipientCard({
         <button
           type="button"
           onClick={onChange}
-          className="shrink-0 px-1 py-1 text-sm font-semibold text-primary-600 hover:text-primary-700 transition-colors"
+          className={`shrink-0 px-1 py-1 text-sm font-semibold text-primary-600 hover:text-primary-700 transition-colors ${HIT_AREA.text}`}
         >
           Change
         </button>
@@ -91,7 +93,7 @@ function RecipientCard({
           placeholder="Apt or unit (optional)"
           maxLength={30}
           autoComplete="off"
-          className="mt-3 w-full h-11 px-3 text-[14px] text-app-text bg-app-surface-sunken border border-app-border rounded-[10px] outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10"
+          className="mt-3 w-full h-11 px-3 text-[16px] md:text-[14px] text-app-text bg-app-surface-sunken border border-app-border rounded-[10px] outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10"
         />
       )}
     </div>
@@ -211,6 +213,7 @@ function SafetyCard() {
 
 export default function NeighborMessageComposeView({
   templates,
+  backHref,
   recipient,
   unit,
   onUnitChange,
@@ -228,7 +231,7 @@ export default function NeighborMessageComposeView({
   return (
     <div className="flex flex-col min-h-[calc(100vh-3.5rem)]">
       <div className="flex-1">
-        <DetailHeader title="New message" address="To a home on your block" />
+        <DetailHeader title="New message" address="To a home on your block" backHref={backHref} />
 
         <div className="px-4 sm:px-5 pt-1 pb-28">
           <DetailSectionLabel>To</DetailSectionLabel>
@@ -286,8 +289,8 @@ export default function NeighborMessageComposeView({
         </div>
       </div>
 
-      {/* Pinned send bar */}
-      <div className="sticky bottom-[var(--fab-lift,0px)] px-4 sm:px-5 pt-3 pb-6 bg-app-bg/90 supports-[backdrop-filter]:bg-app-bg/75 backdrop-blur-md border-t border-app-border">
+      {/* Pinned send bar. In a short window (a phone on its side) it would leave no room to read, so it ends the page. */}
+      <div className="sticky [@media(max-height:480px)]:static bottom-[var(--fab-lift,0px)] px-4 sm:px-5 pt-3 pb-6 bg-app-bg/90 supports-[backdrop-filter]:bg-app-bg/75 backdrop-blur-md border-t border-app-border">
         <button
           type="button"
           onClick={onSend}

@@ -5,6 +5,8 @@ package app.pantopus.android.ui.screens.mailbox.cards
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.ai.AIComposerDraft
+import app.pantopus.android.data.ai.AIComposerDrafts
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
 import app.pantopus.android.data.api.models.mailbox.CardFrontBody
 import app.pantopus.android.data.api.models.mailbox.CardMediaFile
@@ -43,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -150,6 +153,9 @@ sealed interface CardSearch {
     ) : CardSearch
 }
 
+/** Someone to pick is showing. */
+internal val CardSearch.hasPeople: Boolean get() = this is CardSearch.Found && people.isNotEmpty()
+
 /** Where the person is in sending today's card, and what they've chosen so far. */
 data class SendCardForm(
     val step: SendCardStep = SendCardStep.To,
@@ -252,13 +258,13 @@ data class SendCardForm(
     /** A new card with [sent]'s picture kept, for "Send this card to someone else"; null [sent]: this card as it is. */
     fun withPictureOf(sent: SendCardForm?): SendCardForm =
         // A photo card's photo went with that card (cards-next 4.2): the next starts in the studio, empty.
-        if (sent?.design == null || sent.design == PhotoFront.DESIGN) this else copy(design = sent.design, samePicture = true)
+        if (sent?.design == null || PhotoFront.isPhoto(sent.design)) this else copy(design = sent.design, samePicture = true)
 
     /** Only the print under a note may carry motion. A photo-card front is always a still. */
-    val photoLive: String? get() = photo?.motion?.sentId?.takeIf { design != PhotoFront.DESIGN && photo?.fileId != null }
+    val photoLive: String? get() = photo?.motion?.sentId?.takeIf { !PhotoFront.isPhoto(design) && photo?.fileId != null }
 
     /** The photo card's front as it goes; null for any other card. */
-    val sentFront: CardFrontBody? get() = photoFront?.takeIf { design == PhotoFront.DESIGN }
+    val sentFront: CardFrontBody? get() = photoFront?.takeIf { PhotoFront.isPhoto(design) }
 }
 
 /** The send flow's route flag: "Send this card to someone else" from Sent keeps the named picture (plan Part 6). */
@@ -330,6 +336,9 @@ private const val TOOK_BACK = "You took your card back. You can send a card agai
 /** Step 1 once a card was taken back, with digital stamps on: the stamp it used is back. */
 private const val TOOK_BACK_STAMP = "You took your card back, and its stamp is back with you."
 
+/** The same for a card by link, which took no stamp (`link_free`). */
+private const val TOOK_BACK_FREE = "You took your card back."
+
 /** Step 4 when the server can't show the look; "Seal and send" is then on step 4. */
 private const val LOOK_UNAVAILABLE = "Pantopus can’t show how your card will look yet. You can still seal and send it."
 
@@ -362,7 +371,18 @@ class SendCardViewModel
         private val _load = MutableStateFlow<SendCardLoad>(SendCardLoad.Loading)
         val load: StateFlow<SendCardLoad> = _load.asStateFlow()
 
-        private val _form = MutableStateFlow(restoredForm())
+        /**
+         * The card the assistant drafted ("Open the card" in the Pantopus AI thread), on first opening only: after that
+         * the flow saved with the screen stands, with whatever the person changed.
+         */
+        private val assistantDraft: AIComposerDraft.ChristmasCard? =
+            if (saved.contains(KEY_STEP)) {
+                null
+            } else {
+                AIComposerDrafts.take(saved.get<String>(AIComposerDrafts.KEY)) as? AIComposerDraft.ChristmasCard
+            }
+
+        private val _form = MutableStateFlow(assistantDraft?.let(::draftForm) ?: restoredForm())
         val form: StateFlow<SendCardForm> = _form.asStateFlow()
 
         /** The account's saved signature (founder, 2026-11-16): a new card starts signed with it (CardSignaturePad.kt). */
@@ -420,6 +440,9 @@ class SendCardViewModel
         private val _search = MutableStateFlow<CardSearch>(CardSearch.Idle)
         val search: StateFlow<CardSearch> = _search.asStateFlow()
 
+        /** Counts "Try again" after a search that failed: the same name is looked for again. */
+        private val searchTries = MutableStateFlow(0)
+
         private val _fromName =
             MutableStateFlow(
                 (auth.state.value as? AuthRepository.State.SignedIn)?.user?.displayName?.takeIf { it.isNotBlank() } ?: "You",
@@ -433,6 +456,9 @@ class SendCardViewModel
 
         private var theirsJob: Job? = null
 
+        /** The flow opened on the assistant's draft and its look hasn't been read yet ([lookOverDraft]). */
+        private var looksAtDraft = assistantDraft != null
+
         init {
             viewModelScope.launch {
                 val profile = (localProfiles.me() as? NetworkResult.Success)?.data?.profile
@@ -440,14 +466,15 @@ class SendCardViewModel
             }
             // The name search, a quarter second after the typing stops.
             viewModelScope.launch {
-                _query.collectLatest { raw ->
+                combine(_query, searchTries) { raw, _ -> raw }.collectLatest { raw ->
                     val query = raw.trim()
                     if (query.length < 2) {
                         _search.value = CardSearch.Idle
                         return@collectLatest
                     }
+                    // The people found for the letters before stay until the new ones come, so the list doesn't blink.
+                    if (!_search.value.hasPeople) _search.value = CardSearch.Looking
                     delay(SEARCH_PAUSE_MS)
-                    _search.value = CardSearch.Looking
                     _search.value =
                         when (val result = repo.searchPeople(query)) {
                             is NetworkResult.Success -> CardSearch.Found(result.data)
@@ -465,6 +492,24 @@ class SendCardViewModel
             reload()
             readTheirs()
             if (lookAgain) look()
+        }
+
+        /**
+         * The assistant's draft once the cards are read: its arrival while that's open for who it's for (else the first
+         * that is), then "Look it over", the step where the person sees the card as it will arrive. A refusal stays on
+         * step 4 with the server's sentence, as a tap on "Look it over" would. A draft from a thread can be old: its
+         * picture may be gone (Pick a card, the rest kept), or Christmas cards over (the screen says what's open now). A
+         * card that would first ask where it starts its travels waits on step 4 too, as on the web.
+         */
+        private suspend fun lookOverDraft() {
+            val read = cards.value ?: return
+            // With digital stamps on, who it's for is a list of one, as picking them by hand leaves it.
+            if (maxRecipients > 1) _form.update { it.copy(listed = listOfNotNull(it.to), byEmail = false, email = "") }
+            if (read.designs.none { it.id == _form.value.design }) dropDesign()
+            if (!read.open || read.todaysCard != null) return
+            theirsJob?.join()
+            _form.update { form -> form.to?.let { form.copy(arrival = arrivalFor(it, form.arrival, form.theirs)) } ?: form }
+            if (_form.value.step == SendCardStep.Seal && !town.needsTown(_form.value)) look()
         }
 
         /** Read the cards again (and Try again). */
@@ -485,12 +530,18 @@ class SendCardViewModel
                                 },
                             )
                     }
+                if (looksAtDraft && loaded is NetworkResult.Success) {
+                    looksAtDraft = false
+                    lookOverDraft()
+                }
             }
         }
 
         fun onQueryChange(text: String) {
             _query.value = text
         }
+
+        fun retrySearch() = searchTries.update { it + 1 }
 
         fun showEmail(show: Boolean) {
             _form.update { it.copy(byEmail = show, byLink = false) }
@@ -948,7 +999,10 @@ class SendCardViewModel
                 when (val result = repo.takeBack(card.id)) {
                     is NetworkResult.Success -> {
                         _query.value = ""
-                        _form.value = SendCardForm(signature = signatureKeeper.saved, tookBack = true).inOrder(improved)
+                        // A card by link took no stamp, so none comes back.
+                        val note = TOOK_BACK_FREE.takeIf { card.noStamp }
+                        _form.value =
+                            SendCardForm(signature = signatureKeeper.saved, tookBack = true, takenBackNote = note).inOrder(improved)
                     }
                     is NetworkResult.Failure ->
                         _form.update { it.copy(takingBack = false, takeBackError = takeBackMessage(result.error)) }
@@ -1002,6 +1056,33 @@ class SendCardViewModel
             if (saved.get<String>(KEY_STEP) != null) return null
             val userId = saved.get<String>(SEND_CARD_TO_USER_KEY)?.takeIf { it.isNotBlank() } ?: return null
             return CardRecipient.Person(userId, saved.get<String>(SEND_CARD_TO_NAME_KEY).orEmpty())
+        }
+
+        /**
+         * The flow with [draft]'s picture, person or address, note and arrival chosen, on "Seal it for the day"; "Look it
+         * over" opens from there once the cards are read ([lookOverDraft]). Signing, a photo or voice greeting, stamps and
+         * "Seal and send" stay the person's.
+         */
+        private fun draftForm(draft: AIComposerDraft.ChristmasCard): SendCardForm {
+            val to =
+                draft.toUserId?.let { CardRecipient.Person(it, draft.toName.orEmpty()) }
+                    ?: draft.toEmail?.let { CardRecipient.Email(it) }
+            val message = draft.message.takeLetters(cards.value?.messageLimit ?: DEFAULT_LIMIT)
+            val step =
+                when {
+                    to == null -> SendCardStep.To
+                    message.isBlank() -> SendCardStep.Write
+                    else -> SendCardStep.Seal
+                }
+            return SendCardForm(
+                step = step,
+                byEmail = to is CardRecipient.Email,
+                email = draft.toEmail.orEmpty(),
+                to = to,
+                design = draft.design,
+                message = message,
+                arrival = draft.arrival,
+            )
         }
 
         /** The step saved with the screen (step 5 is read again from step 4); none saved: the first, or [opensAtPick]. */
@@ -1134,8 +1215,8 @@ class SendCardViewModel
             // A card on its way isn't a draft any more: the server's today's card shows it.
             val step = if (form.step == SendCardStep.Sent) SendCardStep.To else form.step
             saved[KEY_STEP] = step.name
-            saved[KEY_BY_EMAIL] = form.byEmail
-            saved[KEY_EMAIL] = form.email
+            saved[KEY_BY_EMAIL] = form.byEmail.takeIf { form.step != SendCardStep.Sent }
+            saved[KEY_EMAIL] = form.email.takeIf { form.step != SendCardStep.Sent }
             saved[KEY_TO_USER] = (form.to as? CardRecipient.Person)?.userId
             saved[KEY_TO_NAME] = (form.to as? CardRecipient.Person)?.name
             saved[KEY_TO_EMAIL] = (form.to as? CardRecipient.Email)?.email

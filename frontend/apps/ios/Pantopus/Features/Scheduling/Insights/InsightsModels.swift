@@ -206,7 +206,7 @@ struct DayBar: Identifiable, Hashable {
 
 /// One segment of a stacked reliability bar.
 struct BreakdownSegment: Identifiable, Hashable {
-    enum Kind: String, Hashable { case honored, lateCancel, noShow }
+    enum Kind: String, Hashable { case honored, cancelled, noShow }
     let kind: Kind
     let label: String
     let count: Int
@@ -279,8 +279,8 @@ enum HostSort: String, Hashable, CaseIterable {
 /// Side-effect-free builders. Kept separate from the view-models so the math is
 /// directly unit-testable.
 enum InsightsMath {
-    /// Bars from the summary's 30-day sparkline (most recent `maxBars`).
-    static func dailyBars(sparkline: [InsightsSummary.SparkPoint]?, maxBars: Int = 14) -> [DayBar] {
+    /// Bars from the summary's 30-day sparkline: every day of it.
+    static func dailyBars(sparkline: [InsightsSummary.SparkPoint]?, maxBars: Int = 30) -> [DayBar] {
         let points = (sparkline ?? []).suffix(maxBars)
         let maxValue = max(1, points.map { $0.count ?? 0 }.max() ?? 0)
         let tz = TimeZone.current.identifier
@@ -298,42 +298,39 @@ enum InsightsMath {
         }
     }
 
-    /// Bars from raw bookings, bucketed by local day across the window.
-    static func dailyBars(bookings: [BookingDTO], tz: String, days span: Int, now: Date = Date(), maxBars: Int = 14) -> [DayBar] {
+    /// Bars from raw bookings across the whole window: a day each, or a few days each when there are more than `maxBars`
+    /// (the last bar ends today). Never only the end of a longer window.
+    static func dailyBars(bookings: [BookingDTO], tz: String, days span: Int, now: Date = Date(), maxBars: Int = 30) -> [DayBar] {
         guard let zone = TimeZone(identifier: tz) else { return [] }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
+        let labels = DateFormatter()
+        labels.timeZone = zone
+        labels.dateFormat = "MMM d"
+        let today = calendar.startOfDay(for: now)
+        let window = max(span, 1)
+        let size = (window + maxBars - 1) / maxBars
+        let bars = (window + size - 1) / size
 
-        let keyFormatter = DateFormatter()
-        keyFormatter.timeZone = zone
-        keyFormatter.dateFormat = "yyyy-MM-dd"
-        let labelFormatter = DateFormatter()
-        labelFormatter.timeZone = zone
-        labelFormatter.dateFormat = "MMM d"
-
-        var counts: [String: Int] = [:]
+        var counts = Array(repeating: 0, count: bars)
         for booking in bookings {
-            guard let iso = booking.startAt, let date = SchedulingTime.parseUTC(iso) else { continue }
-            counts[keyFormatter.string(from: date), default: 0] += 1
+            guard let iso = booking.startAt, let date = SchedulingTime.parseUTC(iso),
+                  let ago = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day,
+                  ago >= 0, ago < window else { continue }
+            counts[bars - 1 - ago / size] += 1
         }
-
-        let windowDays = min(max(span, 1), maxBars)
-        // swiftlint:disable:next large_tuple
-        var buckets: [(key: String, label: String, value: Int)] = []
-        for offset in stride(from: windowDays - 1, through: 0, by: -1) {
-            guard let day = calendar.date(byAdding: .day, value: -offset, to: now) else { continue }
-            let key = keyFormatter.string(from: day)
-            buckets.append((key: key, label: labelFormatter.string(from: day), value: counts[key] ?? 0))
-        }
-
-        let maxValue = max(1, buckets.map(\.value).max() ?? 0)
-        return buckets.enumerated().map { index, entry in
-            DayBar(
-                id: "\(entry.key)-\(index)",
-                dateLabel: entry.label,
-                value: entry.value,
-                proportion: Double(entry.value) / Double(maxValue),
-                accessibilityLabel: "\(entry.label): \(entry.value) booking\(entry.value == 1 ? "" : "s")"
+        let most = max(1, counts.max() ?? 0)
+        return counts.enumerated().map { index, value in
+            let ago = min(window - 1, (bars - index) * size - 1)
+            let first = labels.string(from: calendar.date(byAdding: .day, value: -ago, to: today) ?? today)
+            let last = labels.string(from: calendar.date(byAdding: .day, value: -(bars - 1 - index) * size, to: today) ?? today)
+            let label = first == last ? first : "\(first) to \(last)"
+            return DayBar(
+                id: "\(first)-\(index)",
+                dateLabel: index == bars - 1 ? last : first,
+                value: value,
+                proportion: Double(value) / Double(most),
+                accessibilityLabel: "\(label): \(value) booking\(value == 1 ? "" : "s")"
             )
         }
     }
@@ -386,7 +383,7 @@ enum InsightsMath {
         let total = max(1, completed + cancelled + noShow)
         return [
             BreakdownSegment(kind: .honored, label: "Honored", count: completed, fraction: Double(completed) / Double(total)),
-            BreakdownSegment(kind: .lateCancel, label: "Late cancel", count: cancelled, fraction: Double(cancelled) / Double(total)),
+            BreakdownSegment(kind: .cancelled, label: "Cancelled", count: cancelled, fraction: Double(cancelled) / Double(total)),
             BreakdownSegment(kind: .noShow, label: "No-show", count: noShow, fraction: Double(noShow) / Double(total))
         ]
     }

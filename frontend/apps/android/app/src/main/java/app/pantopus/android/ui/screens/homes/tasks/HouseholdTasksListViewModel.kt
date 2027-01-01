@@ -909,7 +909,7 @@ class HouseholdTasksListViewModel
                 memberNames: Map<String, String> = emptyMap(),
             ): String? {
                 if (assigneeId.isNullOrEmpty()) return null
-                return memberNames[assigneeId] ?: "Member ${assigneeId.take(4).uppercase(Locale.US)}"
+                return memberNames[assigneeId] ?: "someone else"
             }
 
             /**

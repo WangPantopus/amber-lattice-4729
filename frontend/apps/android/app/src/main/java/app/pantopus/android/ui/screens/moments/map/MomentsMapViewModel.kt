@@ -74,9 +74,12 @@ data class MomentRingUi(
     val anyNew: Boolean get() = seen.any { !it }
     val mine: Boolean get() = ring.mine
 
+    /** The person's own Moments: a business's go by its name, for its own team too (Wave B). */
+    val yours: Boolean get() = mine && author.kind != "business"
+
     /** The strip's line under the face: your own ring is "You", others go by first name. */
     val stripLabel: String
-        get() = if (mine) "You" else author.firstName?.takeIf { it.isNotBlank() } ?: author.name?.substringBefore(' ') ?: ""
+        get() = if (yours) "You" else author.firstName?.takeIf { it.isNotBlank() } ?: author.name?.substringBefore(' ') ?: ""
 
     /** "Aisha M., 1 Moment, new, at Esther Short Park, verified resident" (board M1). */
     val spoken: String get() = spoken(null)
@@ -84,7 +87,7 @@ data class MomentRingUi(
     /** The same with the height its pin shows: "…, at Silver Star Mountain, 4,390 feet above sea level". */
     fun spoken(height: MomentShownHeight?): String {
         val count = if (seen.size == 1) "1 Moment" else "${seen.size} Moments"
-        val name = if (mine) "Your Moments" else author.name ?: author.firstName ?: "Someone"
+        val name = if (yours) "Your Moments" else author.name ?: author.firstName ?: "Someone"
         return listOfNotNull(
             name,
             count,
@@ -92,7 +95,11 @@ data class MomentRingUi(
             if (live) "live" else null,
             placeLabel?.let { "at $it" },
             height?.spoken,
-            if (author.verified) "verified resident" else null,
+            if (author.verified) {
+                if (author.kind == "business") "verified business" else "verified resident"
+            } else {
+                null
+            },
         ).joinToString(", ")
     }
 }
@@ -116,13 +123,17 @@ data class MomentStripPerson(
         get() {
             if (rings.size == 1) return first.spoken
             val count = seen.size
-            val name = if (first.mine) "Your Moments" else author.name ?: author.firstName ?: "Someone"
+            val name = if (first.yours) "Your Moments" else author.name ?: author.firstName ?: "Someone"
             return listOfNotNull(
                 name,
                 if (count == 1) "1 Moment" else "$count Moments",
                 if (seen.any { !it }) "new" else "watched",
                 "at ${rings.size} places",
-                if (author.verified) "verified resident" else null,
+                if (author.verified) {
+                    if (author.kind == "business") "verified business" else "verified resident"
+                } else {
+                    null
+                },
             ).joinToString(", ")
         }
 }

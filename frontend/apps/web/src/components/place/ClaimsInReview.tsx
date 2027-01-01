@@ -3,6 +3,14 @@
 import Link from 'next/link';
 import { claimStatusLabel } from '@/components/homes/ClaimApprovalChecklist';
 import { claimAddress, type MyClaim } from '@/lib/myHomes';
+import { claimHasDocument, claimOwnerCheck, ownerLabel } from './fastVerify/ownerCheck';
+
+/** The claim's kind and what it waits on; an owner's ID and title check has its own words (VERIFY2). */
+function claimLabel(claim: MyClaim): string {
+  const owner = claimOwnerCheck(claim);
+  const waiting = owner ? ownerLabel(owner, claimHasDocument(claim)) : null;
+  return waiting ? `Ownership claim · ${waiting}` : claimStatusLabel(claim);
+}
 
 /**
  * The Place overview with no Home to open yet, while claims are in review: the address you claimed and
@@ -22,7 +30,7 @@ export default function ClaimsInReview({ claims }: { claims: MyClaim[] }) {
               <p className="font-semibold text-app-text break-words">{line}</p>
               {city ? <p className="text-sm text-app-text-secondary">{city}</p> : null}
               <span className="mt-2 inline-flex items-center rounded-full bg-violet-100 dark:bg-violet-900/50 px-2.5 py-1 text-xs font-semibold text-violet-800 dark:text-violet-200">
-                {claimStatusLabel(claim)}
+                {claimLabel(claim)}
               </span>
             </li>
           );

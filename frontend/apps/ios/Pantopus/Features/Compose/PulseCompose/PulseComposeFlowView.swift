@@ -2,7 +2,9 @@
 //  PulseComposeFlowView.swift
 //  Pantopus
 //
-//  Three-step Pulse post composer: target → purpose → draft.
+//  Three-step Pulse post composer: target → purpose → draft. While the new
+//  Pulse is on, its + and "Post" in Create or ask open it on the words
+//  instead (`PulseComposeViewModel+Short`).
 //  Edit mode skips straight to the draft step, and so does "Repost with
 //  your words" (PULSEREPOST contract §8), on a Connections draft with the
 //  quoted post under the text box; its "Change" goes back to the first step.
@@ -14,6 +16,8 @@ private enum PulseComposeFlowStep: Equatable {
     case targetPicker
     case purposePicker(PulsePostingTarget)
     case draft(PulsePostingTarget, PulseComposePurpose?)
+    /// The new Pulse's Post: the words first, with who sees it, its kind and the place beside them.
+    case words
 }
 
 /// Where a composer is in its flow, and its draft. A screen that a fold or a
@@ -33,19 +37,24 @@ public final class PulseComposeSession {
     /// - Parameters:
     ///   - editing: The composer edits a saved post, which opens on its draft.
     ///   - quoting: "Repost with your words": it opens on a Connections draft, what Repost reaches.
-    public init(editing: Bool = false, quoting: Bool = false) {
-        step = editing || quoting ? .draft(.connections, nil) : .targetPicker
+    ///   - onWords: It opens on the words, as the new Pulse's + does, without the switch to a Moment.
+    public init(editing: Bool = false, quoting: Bool = false, onWords: Bool = false) {
+        step = editing || quoting ? .draft(.connections, nil) : onWords ? .words : .targetPicker
     }
 
     /// Opened from the new Pulse's + (Moment | Post, `ReinventedCreateSwitch`): what the Studio held when the person
     /// chose Post (nothing, after a long press on +). The composer shows the switch back to the Studio.
     private(set) var studioDraft: ReinventedPostDraft?
 
-    /// Starts on what the Studio handed over: a Moment for connections opens on a Connections draft; one for people
-    /// nearby picks where it is posted first, as any post does.
+    /// Starts on the words, with what the Studio handed over. One written under the made-up name keeps the steps, whose
+    /// form names who it is posted as.
     func start(with draft: ReinventedPostDraft) {
         studioDraft = draft
-        if draft.toConnections { step = .draft(.connections, nil) }
+        if !draft.underMadeUpName {
+            step = .words
+        } else if draft.toConnections {
+            step = .draft(.connections, nil)
+        }
     }
 
     /// What the composer holds now, for "Moment" to take to the Studio: the draft step's words and pictures, or what
@@ -58,6 +67,21 @@ public final class PulseComposeSession {
             held.toConnections = model.postingTarget?.isNetworkTarget == true
         }
         return held
+    }
+
+    /// The composer is gone from the screen for good. Posted, or gone on as a Moment, that counts for nothing here.
+    func closed() {
+        let at: ReinventedMaking.Step = switch step {
+        case .targetPicker: .place
+        case .purposePicker: .purpose
+        case .draft, .words: .form
+        }
+        studioDraft?.making?.closed(at: at)
+    }
+
+    /// Something is written or picked in it that its own ✕ asks about, also while "Change" on a quote shows the first step.
+    var holdsChanges: Bool {
+        draft?.model.isDirty == true
     }
 
     /// The post is going out: "Moment" waits. Taken then, the composer closed over a send that went on behind it, and
@@ -78,6 +102,11 @@ public final class PulseComposeSession {
         guard let model = draft?.model else { return held.place != nil }
         let title = model.fields[.title]?.value.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return !title.isEmpty || model.selectedPlaceTag != nil || model.postLayers?.bar(several: false).any == true
+    }
+
+    /// Closed for good, discarded or gone on as a Moment: nothing is left to bring back.
+    fileprivate func dropUnsent() {
+        if draft?.model.keepsUnsent == true { PulseUnsentPostStore.clear() }
     }
 
     /// "Moment" was taken: what the bar placed on the first photo goes with the draft, as on ✕.
@@ -166,13 +195,15 @@ public struct PulseComposeFlowView: View {
         prefillDraft: PulseComposeDraft? = nil,
         prefillPhotos: [PulseComposePhoto] = [],
         quoting: PulseComposeQuote? = nil,
+        opensOnWords: Bool = false,
         session: PulseComposeSession? = nil,
         onCancel: @escaping @MainActor () -> Void = {},
         onPosted: @escaping @MainActor (String?) -> Void = { _ in }
     ) {
         _ownSession = State(initialValue: PulseComposeSession(
             editing: editingPostId != nil,
-            quoting: quoting != nil && editingPostId == nil
+            quoting: quoting != nil && editingPostId == nil,
+            onWords: opensOnWords
         ))
         self.session = session
         self.prefillFeedIntent = prefillFeedIntent
@@ -192,6 +223,14 @@ public struct PulseComposeFlowView: View {
     }
 
     public var body: some View {
+        steps
+            .background(Theme.Color.appBg)
+            .accessibilityIdentifier("pulseComposeFlow")
+            // Its steps keep their Back when a page open beside a list ("Share to the feed" on a task) shows it over itself.
+            .environment(\.isOpenedBesideList, false)
+    }
+
+    private var steps: some View {
         Group {
             switch current.step {
             case .targetPicker:
@@ -216,6 +255,8 @@ public struct PulseComposeFlowView: View {
                 .swipeBackDisabled()
             case let .draft(target, purpose):
                 draftView(target: target, purpose: purpose)
+            case .words:
+                draftView(target: current.studioDraft?.toConnections == true ? .connections : nil, purpose: nil, onWords: true)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -226,48 +267,60 @@ public struct PulseComposeFlowView: View {
                 ReinventedPostMomentBar {
                     // Never while the post is going out; and over more than a Moment takes, the form's own question
                     // first: the tap closed the composer as ✕ does, without the question ✕ asks.
-                    guard !current.isSending else { return }
+                    guard !current.isSending, ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
                     if current.momentLeavesBehind { asksMomentSwitch = true } else { switchToMoment() }
                 }
+                .dialogsOpenHere { momentQuestion($0, at: .button(Self.momentSwitch)) }
             }
         }
-        .confirmationDialog("Discard changes?", isPresented: $asksMomentSwitch, titleVisibility: .visible) {
+    }
+
+    private static let momentSwitch = "moment"
+
+    /// "Discard changes?" on the way to a Moment, from the Moment | Post switch.
+    private func momentQuestion(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            "Discard changes?",
+            isPresented: place.isPresented(asksMomentSwitch ? Self.momentSwitch : nil) { asksMomentSwitch = false },
+            titleVisibility: .visible
+        ) {
             Button("Discard", role: .destructive) { switchToMoment() }
             Button("Keep editing", role: .cancel) {}
         } message: {
             Text("You'll lose any unsaved edits.")
         }
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("pulseComposeFlow")
     }
 
     /// "Moment" on the bar: the composer closes and the Studio opens with the first picture and the words.
     private func switchToMoment() {
+        // A Moment is being made in another window: the words stay here, and the person is told.
+        guard ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
         let held = current.heldForStudio
         current.dropPostLayers()
+        current.dropUnsent()
         onCancel()
         ReinventedCreateSwitch.shared.openMoment(held)
     }
 
     @ViewBuilder
-    private func draftView(target: PulsePostingTarget, purpose: PulseComposePurpose?) -> some View {
+    private func draftView(target: PulsePostingTarget?, purpose: PulseComposePurpose?, onWords: Bool = false) -> some View {
         // The words the Studio handed over (Moment | Post), on the first draft made.
         let studioWords = current.studioDraft?.body.trimmingCharacters(in: .whitespacesAndNewlines)
         let studioBody = studioWords?.isEmpty == false ? studioWords : nil
-        let resolvedPurpose = purpose ?? prefillPurpose(for: target)
+        let resolvedPurpose = purpose ?? (onWords ? wordsPurpose(for: target) : target.flatMap(prefillPurpose))
         let initialIntent = resolvedPurpose?.legacyIntent
             ?? prefillFeedIntent.flatMap { PulseComposeIntent.from(feedIntent: $0) }
             ?? .ask
 
         PulseComposeView(
-            viewModel: current.draftModel(for: .draft(target, purpose)) { replaced in
+            viewModel: current.draftModel(for: current.step) { replaced in
                 // A quote moved to another audience or kind keeps the words and photos written so far; so does a post
                 // that came from the Studio (Moment | Post).
                 let carried = quoting == nil && current.studioDraft == nil ? nil : replaced
                 let carriedBody = carried?.fields[.body]?.value.trimmingCharacters(in: .whitespacesAndNewlines)
                 let model = PulseComposeViewModel(
                     intent: initialIntent,
-                    identity: identity(for: target),
+                    identity: target.map(identity) ?? .personal,
                     postingTarget: target,
                     composePurpose: resolvedPurpose,
                     postId: editingPostId,
@@ -275,7 +328,8 @@ public struct PulseComposeFlowView: View {
                     prefillTitle: prefillTitle,
                     prefillBody: carriedBody?.isEmpty == false ? carriedBody : studioBody ?? prefillBody,
                     prefillDraft: prefillDraft,
-                    quote: quoting
+                    quote: quoting,
+                    opensOnWords: onWords
                 )
                 // From the Studio (Moment | Post): its pictures, its picked place, and the made-up name it was under.
                 let studio = replaced == nil ? current.studioDraft : nil
@@ -285,19 +339,36 @@ public struct PulseComposeFlowView: View {
                 } else {
                     model.setPhotos(studioPhotos.isEmpty ? prefillPhotos : studioPhotos)
                 }
-                if let place = studio?.place, target.isPlaceTarget { model.selectPlaceTag(place) }
+                if let place = studio?.place, target?.isPlaceTarget ?? true { model.selectPlaceTag(place) }
                 if studio?.underMadeUpName == true, studioPhotos.isEmpty { model.selectVoice(.penName) }
                 // Stamp, Play and Illuminate on the first photo: only on a composer the new Pulse's + opened.
                 if current.studioDraft != nil, editingPostId == nil, quoting == nil {
                     model.postLayers = replaced?.postLayers ?? ReinventedPostLayers()
+                    model.fromPulse = true
+                    model.making = current.studioDraft?.making
+                }
+                if onWords, startsEmpty {
+                    model.keepsUnsent = true
+                    // Nothing came with it: the post left unsent on this phone comes back.
+                    let isEmpty = studioBody == nil && studioPhotos.isEmpty && studio?.place == nil && target == nil
+                    if isEmpty, let unsent = PulseUnsentPostStore.read() { model.takeUp(unsent) }
                 }
                 return model
             },
             managesDismiss: false,
-            onCancel: onCancel,
+            onCancel: {
+                current.dropUnsent()
+                onCancel()
+            },
             onPosted: onPosted,
             onChangeTarget: changeTarget
         )
+    }
+
+    /// The person's own new post, with nothing filled in for it.
+    private var startsEmpty: Bool {
+        editingPostId == nil && quoting == nil && taskShare == nil
+            && prefillTitle == nil && prefillBody == nil && prefillDraft == nil && prefillPhotos.isEmpty
     }
 
     /// The first step reached by a quote's "Change": Back returns to the words, where X there would drop them. Nil for
@@ -345,6 +416,11 @@ public struct PulseComposeFlowView: View {
         guard let postType = prefillFeedIntent?.postType,
               let candidate = PulseComposePurpose.allCases.first(where: { $0.postType == postType }) else { return nil }
         return PulseComposePurpose.allowed(for: target).contains(candidate) ? candidate : nil
+    }
+
+    /// A post that opens on its words is an Update to begin with; connections have no kinds.
+    private func wordsPurpose(for target: PulsePostingTarget?) -> PulseComposePurpose? {
+        target?.isNetworkTarget == true ? nil : .localUpdate
     }
 
     private func identity(for target: PulsePostingTarget) -> PulseComposeIdentity {

@@ -250,6 +250,7 @@ extension BookletPager {
                 .frame(width: 32, height: 32)
                 .background(Theme.Color.appSurfaceSunken)
                 .clipShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -294,6 +295,7 @@ extension BookletPager {
             .padding(.vertical, Spacing.s1)
             .background(Theme.Color.primary50)
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -421,6 +423,7 @@ extension BookletPager {
                             isCurrent: idx == currentIndex,
                             hasNextPage: idx < pageCount - 1
                         )
+                        .pointerLift(cornerRadius: Radii.sm)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Jump to page \(idx + 1)")
@@ -453,6 +456,7 @@ extension BookletPager {
             .padding(.vertical, Spacing.s1)
             .background(Theme.Color.primary50)
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }

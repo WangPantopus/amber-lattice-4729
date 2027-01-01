@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +63,7 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.screens.auth.AuthLegalSentence
 import app.pantopus.android.ui.screens.auth.AuthOAuthTermsLine
+import app.pantopus.android.ui.screens.auth.AuthValidation
 import app.pantopus.android.ui.screens.auth.OAuthButtonGroup
 import app.pantopus.android.ui.screens.auth.openOAuthUrl
 import app.pantopus.android.ui.screens.settings.legal.LegalDocument
@@ -84,14 +87,13 @@ object SignUpScreenTags {
     const val MIDDLE_NAME = "signUpMiddleNameField"
     const val LAST_NAME = "signUpLastNameField"
     const val DATE_OF_BIRTH = "signUpDateOfBirthField"
-    const val PHONE = "signUpPhoneField"
     const val ADDRESS = "signUpAddressField"
     const val CITY = "signUpCityField"
     const val STATE = "signUpStateField"
     const val ZIPCODE = "signUpZipField"
     const val INVITE_CODE = "signUpInviteCodeField"
+    const val INVITE_CODE_BUTTON = "signUpInviteCodeButton"
     const val INVITED_BANNER = "signUpInvitedBanner"
-    const val ACCOUNT_TYPE = "signUpAccountTypePicker"
     const val TERMS = "signUpTermsCheckbox"
     const val STRENGTH = "signUpPasswordStrengthMeter"
     const val GOOGLE_BUTTON = "signUpGoogleButton"
@@ -109,7 +111,9 @@ fun SignUpScreen(
     onOpenLegal: (LegalDocument) -> Unit = {},
     // "Already have an account? Log in" — back to Log in.
     onLogIn: (() -> Unit)? = null,
-    onSuccess: (String) -> Unit = {},
+    // The form comes along, for "Change email" to open again as it was filled in ([form]).
+    onSuccess: (String, SignUpViewModel.UiState) -> Unit = { _, _ -> },
+    form: SignUpViewModel.UiState? = null,
     viewModel: SignUpViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -117,6 +121,8 @@ fun SignUpScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val termsRequester = remember { BringIntoViewRequester() }
     var submitAttempt by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) { form?.let(viewModel::startFrom) }
 
     LaunchedEffect(submitAttempt) {
         if (submitAttempt > 0 && !state.agreedToTerms) termsRequester.bringIntoView()
@@ -126,7 +132,7 @@ fun SignUpScreen(
         if (state.didSucceed) {
             val email = state.email.trim().lowercase()
             viewModel.acknowledgeSuccess()
-            onSuccess(email)
+            onSuccess(email, state)
         }
     }
 
@@ -183,6 +189,8 @@ fun SignUpScreen(
 
             if (viewModel.arrivedByInvite && state.inviteSender != SignUpViewModel.InviteSender.Invalid) {
                 InvitedNote(SignUpViewModel.invitedLine(state.inviteSender))
+            } else {
+                state.invitationNote?.let { InvitedNote(it) }
             }
 
             OAuthButtonGroup(
@@ -212,7 +220,7 @@ fun SignUpScreen(
                         color = PantopusColors.appTextSecondary,
                     )
                     Text(
-                        text = "Log in",
+                        text = "Sign in",
                         style = PantopusTextStyle.small.copy(fontWeight = FontWeight.SemiBold),
                         color = PantopusColors.primary600,
                         modifier = Modifier.clickable(onClick = logIn).testTag(SignUpScreenTags.LOG_IN_LINK),
@@ -284,33 +292,7 @@ fun SignUpScreen(
                 )
             }
 
-            FormFieldGroup("Account type") {
-                AccountTypePicker(
-                    selection = state.accountType,
-                    onSelect = viewModel::onAccountTypeChange,
-                )
-            }
-
-            FormFieldGroup("Optional") {
-                FieldWithLiveError(state, SignUpField.PhoneNumber) {
-                    PantopusTextField(
-                        label = "Phone (optional)",
-                        value = state.phoneNumber,
-                        onValueChange = viewModel::onPhoneChange,
-                        placeholder = "+15555550123",
-                        state = fieldState(state, SignUpField.PhoneNumber),
-                        keyboardType = KeyboardType.Phone,
-                        fieldTestTag = SignUpScreenTags.PHONE,
-                    )
-                }
-                PantopusTextField(
-                    label = "Invite code (optional)",
-                    value = state.inviteCode,
-                    onValueChange = viewModel::onInviteCodeChange,
-                    placeholder = "abc123",
-                    fieldTestTag = SignUpScreenTags.INVITE_CODE,
-                )
-            }
+            InviteCodeSection(state, onChange = viewModel::onInviteCodeChange)
 
             Column(
                 modifier =
@@ -344,6 +326,52 @@ fun SignUpScreen(
  * (`pantopus/frontend/apps/mobile/src/app/(auth)/register.tsx:174`). Mirrors
  * iOS `SignUpView.invitedNote`.
  */
+
+/**
+ * Few people have a code, so its field stays folded away behind "I have an invite code". One typed before (the form comes
+ * back for "Change email") shows at once; one that a friend's link brought rides along without the field.
+ */
+@Composable
+private fun InviteCodeSection(
+    state: SignUpViewModel.UiState,
+    onChange: (String) -> Unit,
+) {
+    var opened by rememberSaveable { mutableStateOf(false) }
+    if (opened || (state.inviteCode.isNotEmpty() && state.inviteCode != state.suggestedInviteCode)) {
+        FormFieldGroup("Optional") {
+            PantopusTextField(
+                label = "Invite code (optional)",
+                value = state.inviteCode,
+                onValueChange = onChange,
+                placeholder = "abc123",
+                fieldTestTag = SignUpScreenTags.INVITE_CODE,
+            )
+        }
+    } else {
+        InviteCodeButton { opened = true }
+    }
+}
+
+/** "I have an invite code": opens the field for one. */
+@Composable
+private fun InviteCodeButton(onOpen: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier =
+            Modifier
+                .padding(horizontal = Spacing.s4)
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .testTag(SignUpScreenTags.INVITE_CODE_BUTTON),
+    ) {
+        Text(
+            text = "I have an invite code",
+            style = PantopusTextStyle.small.copy(fontWeight = FontWeight.SemiBold),
+            color = PantopusColors.primary600,
+        )
+    }
+}
+
 @Composable
 private fun InvitedNote(text: String) {
     Row(
@@ -356,7 +384,7 @@ private fun InvitedNote(text: String) {
                 .padding(Spacing.s3)
                 .testTag(SignUpScreenTags.INVITED_BANNER),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
         PantopusIconImage(
             icon = PantopusIcon.UserPlus,
@@ -398,51 +426,6 @@ private fun FieldWithLiveError(
     content()
 }
 
-/**
- * Token-styled segmented control for Personal / Business. Local to SignUp
- * for now; promote to `ui/components/` when a second screen needs it.
- */
-@Composable
-private fun AccountTypePicker(
-    selection: SignUpAccountTypeChoice,
-    onSelect: (SignUpAccountTypeChoice) -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .background(
-                    color = PantopusColors.appSurfaceSunken,
-                    shape = RoundedCornerShape(Radii.md),
-                ).padding(Spacing.s1)
-                .testTag(SignUpScreenTags.ACCOUNT_TYPE),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s0),
-    ) {
-        SignUpAccountTypeChoice.values().forEach { choice ->
-            val isSelected = choice == selection
-            Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(Radii.md))
-                        .background(
-                            if (isSelected) PantopusColors.primary600 else PantopusColors.appSurface,
-                        ).clickable { onSelect(choice) }
-                        .semantics { contentDescription = choice.label },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = choice.label,
-                    style = PantopusTextStyle.small,
-                    color =
-                        if (isSelected) PantopusColors.appTextInverse else PantopusColors.appText,
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun PasswordStrengthMeter(state: SignUpViewModel.UiState) {
     val color =
@@ -480,7 +463,7 @@ private fun PasswordStrengthMeter(state: SignUpViewModel.UiState) {
             )
         }
         Text(
-            text = "Min 12 chars · letters + numbers. Symbols make it stronger.",
+            text = AuthValidation.passwordHint(state.password),
             style = PantopusTextStyle.caption,
             color = PantopusColors.appTextSecondary,
         )

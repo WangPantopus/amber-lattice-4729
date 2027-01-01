@@ -14,6 +14,7 @@ const logger = require('../../utils/logger');
 const ngeohash = require('ngeohash');
 const { timezoneFromCoordinates: inferTimezone, validTimezone, coordinates } = require('../../utils/timezone');
 const parseHomeLocation = require('../../utils/parsePostGISPoint');
+const { currentOccupancy, CURRENT_COLUMNS } = require('../../utils/homeAccessPolicy');
 
 const GEOHASH_PRECISION = 5;
 const HOME_LOCATION_SELECT = 'id, name, address, city, state, map_center_lat, map_center_lng, location';
@@ -137,40 +138,6 @@ function fallbackHomeCandidates(ownerRows, legacyRows) {
   return dedupeHomeCandidates((ownerRows || []).filter((row) => row?.home), legacyRows || []);
 }
 
-async function loadFallbackHomeCandidates(userId, report = null) {
-  const [ownerResult, legacyResult] = await Promise.all([
-    supabaseAdmin
-      .from('HomeOwner')
-      .select(`home_id, home:home_id(${HOME_LOCATION_SELECT})`)
-      .eq('subject_id', userId)
-      .eq('owner_status', 'verified')
-      .order('created_at', { ascending: true }),
-    supabaseAdmin
-      .from('Home')
-      .select(HOME_LOCATION_SELECT)
-      .eq('owner_id', userId)
-      .order('created_at', { ascending: true }),
-  ]);
-
-  if (ownerResult.error) {
-    markDegraded(report);
-    logger.warn('locationResolver: owner fallback query error', {
-      userId,
-      error: ownerResult.error.message,
-    });
-  }
-
-  if (legacyResult.error) {
-    markDegraded(report);
-    logger.warn('locationResolver: legacy owner fallback query error', {
-      userId,
-      error: legacyResult.error.message,
-    });
-  }
-
-  return fallbackHomeCandidates(ownerResult.data, legacyResult.data);
-}
-
 // A read's outcome held until it is used: { value } or { error }, so a reply nobody waits for never rejects.
 const settle = (read) => read.then((value) => ({ value }), (error) => ({ error }));
 const outcome = async (pending) => {
@@ -187,7 +154,19 @@ const outcome = async (pending) => {
  * `reads`: prefs() and savedPlace() return a read's reply ({ data, error }) when called; viewing, homes ([occupancy
  * reply, fallback home candidates]) and defaultHome are settled outcomes ({ value } or { error }).
  */
+// The location, with what Today's brief watches for (UserNotificationPreferences.brief_interests) from the same
+// preferences read, so Today's long brief needs no read of its own: `briefInterests` is null when never asked, and left
+// out when that read failed (the brief then reads it itself).
 async function chooseLocation(userId, reads, report) {
+  let prefsRead = null;
+  // A query builder runs its request again on every await: hold the one answer as a promise.
+  const once = { ...reads, prefs: () => { prefsRead = prefsRead || Promise.resolve(reads.prefs()); return prefsRead; } };
+  const location = await chooseFromReads(userId, once, report);
+  const { data, error } = await once.prefs();
+  return error ? location : { ...location, briefInterests: data?.brief_interests ?? null };
+}
+
+async function chooseFromReads(userId, reads, report) {
   // ── Step 1: Read preferences ──
   const { data: prefs, error: prefsErr } = await reads.prefs();
 
@@ -228,8 +207,11 @@ async function chooseLocation(userId, reads, report) {
 
   const { value: defaultHome, error: defaultHomeError } = await reads.defaultHome;
   if (defaultHomeError || defaultHome?.error) markDegraded(report);
+  // By the home's own access rule: a place there that is over, or hasn't begun, is none, whatever else still names them there.
+  const current = (occupancies || []).filter((row) => currentOccupancy(row));
+  const over = new Set((occupancies || []).filter((row) => !currentOccupancy(row)).map((row) => row.home_id));
   const homeCandidates = preferDefaultHome(
-    dedupeHomeCandidates(occupancies || [], fallbackHomes),
+    dedupeHomeCandidates(current, fallbackHomes.filter((row) => !over.has(row.home_id))),
     defaultHome?.error ? null : defaultHome?.data?.default_home_id || null,
   );
 
@@ -355,12 +337,13 @@ const LOCATION_SQL = `
 select
   (select json_build_object('location_mode', p.location_mode, 'custom_latitude', p.custom_latitude,
      'custom_longitude', p.custom_longitude, 'custom_label', p.custom_label,
-     'daily_briefing_timezone', p.daily_briefing_timezone, 'default_home_id', p.default_home_id)
+     'daily_briefing_timezone', p.daily_briefing_timezone, 'default_home_id', p.default_home_id,
+     'brief_interests', p.brief_interests)
    from "UserNotificationPreferences" p where p.user_id = $1) as prefs,
   (select json_build_object('latitude', v.latitude, 'longitude', v.longitude, 'label', v.label, 'is_pinned', v.is_pinned,
      'type', v.type, 'updated_at', v.updated_at)
    from "UserViewingLocation" v where v.user_id = $1) as viewing,
-  (select coalesce(json_agg(json_build_object('home_id', o.home_id,
+  (select coalesce(json_agg(json_build_object('home_id', o.home_id, ${CURRENT_COLUMNS.split(', ').map((column) => `'${column}', o.${column}`).join(', ')},
      'home', case when h.id is null then null else ${homeJson('h')} end) order by o.created_at), '[]')
    from "HomeOccupancy" o left join "Home" h on h.id = o.home_id
    where o.user_id = $1 and o.is_active = true) as occupancies,
@@ -391,40 +374,51 @@ async function directLocationReads(userId) {
   };
 }
 
-// The Data API path (DIRECT_DB_READS off, a fallback, or the answer in shadow mode).
+// The Data API path (DIRECT_DB_READS off, a fallback, or the answer in shadow mode): the person's row with what it holds
+// embedded (their preferences, viewing location, active occupancies and the Homes that name them their owner), and their
+// verified ownership rows, which have no link to it. Two reads, started together; Today resolves twice per load. The
+// saved place is a third, only for somebody without any of those.
+function personRead(userId) {
+  return supabaseAdmin
+    .from('User')
+    .select('id, preferences:UserNotificationPreferences!user_id(location_mode, custom_latitude, custom_longitude, custom_label, '
+      + 'daily_briefing_timezone, brief_interests, default_home_id), '
+      + 'viewing:UserViewingLocation!user_id(latitude, longitude, label, is_pinned, type, updated_at), '
+      + `occupancies:HomeOccupancy!user_id(home_id, ${CURRENT_COLUMNS}, home:home_id(${HOME_LOCATION_SELECT})), legacy:Home!owner_id(${HOME_LOCATION_SELECT})`)
+    .eq('id', userId)
+    .eq('occupancies.is_active', true)
+    .order('created_at', { referencedTable: 'occupancies', ascending: true })
+    .order('created_at', { referencedTable: 'legacy', ascending: true })
+    .maybeSingle();
+}
+// One row a person: PostgREST gives such a row itself, or a list where it can't tell.
+const onlyRow = (embedded) => [embedded].flat()[0] || null;
+
 async function apiLocation(userId, report) {
   try {
-    // The viewing location and the homes don't depend on the preferences, so
-    // all three reads start together: one round trip instead of three (Today
-    // resolves twice per load). Until awaited, the two early reads hold their
-    // outcome rather than reject, so a custom location still returns without
-    // them and a thrown error surfaces where it always did.
+    const person = settle(Promise.resolve(personRead(userId)));
+    const owners = settle(Promise.resolve(supabaseAdmin
+      .from('HomeOwner')
+      .select(`home_id, home:home_id(${HOME_LOCATION_SELECT})`)
+      .eq('subject_id', userId)
+      .eq('owner_status', 'verified')
+      .order('created_at', { ascending: true })));
+    // Until awaited, each part holds its outcome rather than reject, so a thrown error surfaces where it is used. When
+    // the person's row can't be read, each of its parts couldn't.
+    const part = (pick) => settle(outcome(person).then(({ data, error }) => ({ data: error ? null : pick(data || {}), error })));
     const reads = {
-      viewing: settle(supabaseAdmin
-        .from('UserViewingLocation')
-        .select('latitude, longitude, label, is_pinned, type, updated_at')
-        .eq('user_id', userId)
-        .single()),
-      homes: settle(Promise.all([
-        supabaseAdmin
-          .from('HomeOccupancy')
-          .select(`home_id, home:home_id(${HOME_LOCATION_SELECT})`)
-          .eq('user_id', userId)
-          .eq('is_active', true)
-          .order('created_at', { ascending: true }),
-        loadFallbackHomeCandidates(userId, report),
-      ])),
-      // Read on its own so a database without the column (before its migration) keeps every other preference.
-      defaultHome: settle(supabaseAdmin
-        .from('UserNotificationPreferences')
-        .select('default_home_id')
-        .eq('user_id', userId)
-        .maybeSingle()),
-      prefs: () => supabaseAdmin
-        .from('UserNotificationPreferences')
-        .select('location_mode, custom_latitude, custom_longitude, custom_label, daily_briefing_timezone')
-        .eq('user_id', userId)
-        .maybeSingle(),
+      prefs: () => outcome(part((row) => onlyRow(row.preferences))),
+      viewing: part((row) => onlyRow(row.viewing)),
+      homes: settle((async () => {
+        const [occupancies, legacy, owned] = await Promise.all([
+          outcome(part((row) => row.occupancies || [])), outcome(part((row) => row.legacy || [])), outcome(owners)]);
+        if (owned.error) {
+          markDegraded(report);
+          logger.warn('locationResolver: owner fallback query error', { userId, error: owned.error.message });
+        }
+        return [occupancies, fallbackHomeCandidates(owned.data, legacy.data)];
+      })()),
+      defaultHome: part((row) => onlyRow(row.preferences)),
       savedPlace: () => supabaseAdmin
         .from('SavedPlace')
         .select('id, label, latitude, longitude, state')
@@ -517,7 +511,7 @@ async function resolveNotificationTimezones(userIds) {
     // The list reads say how many rows matched, so a reply cut short by the row cap is noticed.
     settle(supabaseAdmin
       .from('HomeOccupancy')
-      .select(`user_id, home_id, home:home_id(${HOME_LOCATION_SELECT})`, { count: 'exact' })
+      .select(`user_id, home_id, ${CURRENT_COLUMNS}, home:home_id(${HOME_LOCATION_SELECT})`, { count: 'exact' })
       .in('user_id', ids)
       .eq('is_active', true)
       .order('created_at', { ascending: true })),
@@ -572,7 +566,7 @@ async function resolveNotificationTimezones(userIds) {
   const legacyFor = replyFor(legacyRead, 'owner_id', (rows) => ({ data: rows, error: null }));
   const savedFor = replyFor(savedRead, 'user_id', oneRow); // newest first, so the first row is the one limit(1) gives
 
-  // The owner fallback reads count as failed for everyone, as loadFallbackHomeCandidates counts them for one person.
+  // The owner fallback reads count as failed for everyone, as apiLocation counts them for one person.
   for (const [read, message] of [[ownerRead, 'owner fallback query error'], [legacyRead, 'legacy owner fallback query error']]) {
     if (!read.error && read.value.error) {
       logger.warn(`locationResolver: ${message}`, { people: ids.length, error: read.value.error.message });

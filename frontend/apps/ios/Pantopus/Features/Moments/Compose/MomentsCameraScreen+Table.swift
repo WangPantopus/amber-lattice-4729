@@ -29,7 +29,7 @@ extension MomentsCameraScreen {
                 ZStack(alignment: .topLeading) {
                     Color.black
                     if camera.ready == true {
-                        MomentsCameraPreview(session: camera.controller.session)
+                        MomentsCameraPreview(controller: camera.controller)
                     }
                     // Outside the tall frame the picture is shaded: only what is inside becomes the Moment.
                     Color.black.opacity(0.58)
@@ -109,7 +109,8 @@ extension MomentsCameraScreen {
                 .frame(width: duo.size.width)
                 .opacity(busy ? 0 : 1)
                 .allowsHitTesting(!busy)
-                .offset(y: top + 372.5)
+                // With Moment | Post under them (48 pt), both end where the tabs alone do.
+                .offset(y: top + (postUnderTabs ? 326 : 372.5))
         }
     }
 
@@ -135,6 +136,7 @@ extension MomentsCameraScreen {
                 .frame(height: 34)
                 .background(Capsule().fill(selected ? Color.white : Color.clear))
                 .contentShape(Capsule())
+                .pointerControl(filled: selected, cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -160,6 +162,7 @@ extension MomentsCameraScreen {
                         .frame(height: 36)
                         .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.12)))
                         .contentShape(Capsule())
+                        .pointerControl(filled: selected, cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(seconds == 0 ? "Timer off" : "Timer \(seconds) seconds")
@@ -213,6 +216,7 @@ extension MomentsCameraScreen {
             }
             .frame(width: 96, height: 96)
             .contentShape(Circle())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .opacity(camera.ready == true ? 1 : 0.4)
@@ -229,6 +233,7 @@ extension MomentsCameraScreen {
             Icon(icon, size: 22, strokeWidth: icon == .x ? 2.2 : 2, color: .white)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Color.white.opacity(0.12)))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

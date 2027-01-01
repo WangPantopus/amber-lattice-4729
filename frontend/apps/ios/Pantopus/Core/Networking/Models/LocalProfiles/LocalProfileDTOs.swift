@@ -18,6 +18,8 @@ public struct OwnLocalProfileResponse: Decodable, Sendable, Hashable {
     public let account: Account
     /// Whether each still follows your account: true until you choose another one for neighbors.
     public let followsAccount: Follows
+    /// "Lena H.": the name for whoever isn't a connection and doesn't live with you, where it differs from yours.
+    public var shownToOthers: String?
 
     public struct Profile: Decodable, Sendable, Hashable {
         public let id: String

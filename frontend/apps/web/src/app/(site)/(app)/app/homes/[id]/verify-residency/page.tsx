@@ -14,9 +14,16 @@ import { useClaimUploadSession } from '@/components/home/useClaimUploadSession';
 import { openInfoRequest } from '@/components/homes/ClaimApprovalChecklist';
 import ClaimInfoRequestNote from '@/components/homes/ClaimInfoRequestNote';
 import { myClaimsQuery } from '@/lib/myHomes';
+import DocumentInReviewNote from '@/components/homes/DocumentInReviewNote';
+import { NextDocumentNote } from '@/components/homes/RefusedHomes';
 import { toast } from '@/components/ui/toast-store';
+import { placeHomeQuery } from '@/components/archetypes/place';
 import { useMailAvailable, useVerifyOptions, invalidateVerifyOptions } from '@/components/place/fastVerify/useVerifyOptions';
-import { FAST_VERIFY_WORDS } from '@/components/place/fastVerify/fastVerifyWords';
+import { CONFIRM_WORDS, FAST_VERIFY_WORDS } from '@/components/place/fastVerify/fastVerifyWords';
+import { isVersion2 } from '@/components/place/fastVerify/version2';
+import ConfirmWays from '@/components/place/fastVerify/ConfirmWays';
+import PrivateAddress from '@/components/place/fastVerify/PrivateAddress';
+import { clearReadByPerson, readByPerson } from '@/components/place/fastVerify/readByPerson';
 
 type EvidenceType = 'utility_bill' | 'lease';
 
@@ -64,11 +71,18 @@ export default function VerifyResidencyPage() {
   const mailAvailable = useMailAvailable(homeId);
   const verifyOptions = useVerifyOptions(homeId).data;
   const [billOutcome, setBillOutcome] = useState<'review' | 'unreadable' | null>(null);
+  const [privateView, setPrivateView] = useState<'open' | 'back' | null>(null);
+  // Added from "Keeping your address private": today's reviewed upload, and nothing but a person reads it.
+  const [personOnly, setPersonOnly] = useState(false);
+  useEffect(() => { setPersonOnly(readByPerson(homeId)); }, [homeId]);
   // Once the Bill check has answered it stays on screen (the refreshed options then say the document is in review).
   const documentOption = verifyOptions?.options.find((o) => o.id === 'document');
-  const billMode = billOutcome !== null || (!existingClaimId && documentOption?.available === true
+  const billMode = !personOnly && (billOutcome !== null || (!existingClaimId && documentOption?.available === true
     // The server says whether the photo is read at once; older answers had no hint (a claim then meant yes).
-    && (documentOption.fast ?? verifyOptions?.level === 'added'));
+    && (documentOption.fast ?? verifyOptions?.level === 'added')));
+  // A document added to a claim that exists is read at once too, where the server says so. Version 2 keeps some from
+  // the reader (one sent for a person only) and its answer doesn't say which, so nothing is claimed there.
+  const aiReads = !personOnly && !isVersion2(verifyOptions) && documentOption?.fast === true;
 
   // What a Pantopus reviewer asked for on this claim (Request info), until a document answers it.
   const myClaims = useQuery({ ...myClaimsQuery(), ...(existingClaimId ? { staleTime: 0 } : {}) });
@@ -126,7 +140,7 @@ export default function VerifyResidencyPage() {
     try {
       await uploadSession.assertCurrent();
       let claimId = savedClaim.current || existingClaimId;
-      let claimCreateErr: { statusCode?: number; data?: { code?: string } } | null = null;
+      let claimCreateErr: { statusCode?: number; data?: { code?: string; error?: string } } | null = null;
 
       if (!claimId) {
         try {
@@ -138,7 +152,7 @@ export default function VerifyResidencyPage() {
           await uploadSession.assertCurrent();
           savedClaim.current = claimId;
         } catch (claimErr: unknown) {
-          claimCreateErr = claimErr as { statusCode?: number; data?: { code?: string } };
+          claimCreateErr = claimErr as { statusCode?: number; data?: { code?: string; error?: string } };
           console.warn('[Evidence] Failed to create claim:', claimErr);
         }
       }
@@ -165,6 +179,7 @@ export default function VerifyResidencyPage() {
         toast.error(
           blockedByOther
             ? 'A verification for this address is already in progress. If that is yours, wait for the decision; otherwise contact Support.'
+            : code === 'CLAIM_TOO_SOON' && claimCreateErr?.data?.error ? claimCreateErr.data.error
             : 'A new residency request cannot be started right now. Check your requests in My Homes or contact Support.'
         );
         setSubmitting(false);
@@ -177,9 +192,11 @@ export default function VerifyResidencyPage() {
         uploadOperation.current = { file: pickedFile, type: selectedDoc, id: crypto.randomUUID() };
       }
       setUploading(true);
-      const uploaded = await api.upload.uploadOwnershipEvidence(homeId, claimId, pickedFile, selectedDoc, uploadOperation.current.id, uploadSession.scope.session_scope);
+      const uploaded = await api.upload.uploadOwnershipEvidence(homeId, claimId, pickedFile, selectedDoc, uploadOperation.current.id, uploadSession.scope.session_scope,
+        personOnly || readByPerson(homeId) ? { readBy: 'person' } : undefined);
       await uploadSession.assertCurrent();
       setUploading(false);
+      if (personOnly) clearReadByPerson();
 
       // The Bill check's answer: verified at once (B3), or a person reviews it as today.
       const read = billMode ? uploaded?.fast_check?.result : undefined;
@@ -214,7 +231,7 @@ export default function VerifyResidencyPage() {
       submitInFlight.current = false;
       setSubmitting(false);
     }
-  }, [homeId, existingClaimId, selectedDoc, pickedFile, uploadSession, router, returnQuery, billMode, queryClient]);
+  }, [homeId, existingClaimId, selectedDoc, pickedFile, uploadSession, router, returnQuery, billMode, personOnly, queryClient]);
 
   if (existingClaimId && !claimForNote && uploadSession.scope) {
     if (myClaims.isFetching) return <p className="p-6" role="status">Checking your claim…</p>;
@@ -226,8 +243,18 @@ export default function VerifyResidencyPage() {
   if (!uploadSession.scope) return <div className="p-6"><p role="status">{uploadSession.error || 'Verifying your current session…'}</p>
     {uploadSession.error && <button type="button" onClick={uploadSession.retry}>Retry</button>}</div>;
 
+  const back = returnQuery ? `/app/place${placeHomeQuery(homeId)}` : `/app/homes/${homeId}/dashboard`;
+  // VERIFY2: a bill that can't be read leaves the other ways, as after any check.
+  const ways = isVersion2(verifyOptions) && billOutcome ? (
+    <div>
+      <p className="mb-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-app-text-muted">{CONFIRM_WORDS.otherWays}</p>
+      <ConfirmWays homeId={homeId} options={verifyOptions} without="document" onOpen={(href) => router.push(href)} onPrivate={() => setPrivateView('open')} focusPrivate={privateView === 'back'} />
+    </div>
+  ) : null;
+  if (billMode && ways && privateView === 'open') {
+    return <div className="min-h-screen bg-app-surface-raised"><main className="max-w-xl mx-auto px-4 py-6"><PrivateAddress homeId={homeId} onAdd={() => { setPrivateView(null); setBillOutcome(null); setPersonOnly(true); }} onBack={() => setPrivateView('back')} /></main></div>;
+  }
   if (billMode) {
-    const back = returnQuery ? '/app/place' : `/app/homes/${homeId}/dashboard`;
     const fileInput = (
       <input ref={fileInputRef} type="file" accept={ACCEPT_TYPES} onChange={handleFileChange} className="hidden" />
     );
@@ -246,9 +273,9 @@ export default function VerifyResidencyPage() {
               <p role="status" className="rounded-2xl border border-app-border bg-app-surface p-5 text-[15px] leading-[22px]">
                 We couldn&apos;t read this clearly, so a person will review it. You can also verify another way.
               </p>
-              {mailAvailable && <Link href={`/app/homes/${homeId}/verify-postcard${returnQuery}`} className="w-full min-h-[52px] rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold flex items-center justify-center">
+              {ways ?? (mailAvailable && <Link href={`/app/homes/${homeId}/verify-postcard${returnQuery}`} className="w-full min-h-[52px] rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold flex items-center justify-center">
                 {FAST_VERIFY_WORDS.mailMeACode}
-              </Link>}
+              </Link>)}
               <Link href={`/app/homes/${homeId}/verify-residency/submitted${returnQuery}`} className="w-full min-h-[48px] rounded-xl text-primary-600 dark:text-primary-300 font-semibold flex items-center justify-center hover:bg-app-hover">
                 {FAST_VERIFY_WORDS.notNow}
               </Link>
@@ -260,6 +287,8 @@ export default function VerifyResidencyPage() {
                   We couldn&apos;t read this photo. Take another one, or verify another way.
                 </p>
               ) : null}
+              {!pickedFile && <DocumentInReviewNote homeId={homeId} />}
+              <NextDocumentNote homeId={homeId} claimType="resident" />
               <div>
                 <h1 className="text-[26px] font-bold -tracking-[0.02em]">Take a photo of a bill</h1>
                 <p className="mt-1 text-[15px] text-app-text-secondary">A utility bill, bank statement or lease from the last 90 days.</p>
@@ -289,7 +318,7 @@ export default function VerifyResidencyPage() {
                 <Info size={16} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />If the document matches your name and home address, you may be verified right away. Otherwise, a reviewer will check it.
               </p>
               <p className="flex items-start gap-2 text-[13px] text-app-text-secondary">
-                <Lock size={15} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />Cover account numbers if you like. We only read the name, address and date.
+                <Lock size={15} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />Cover account numbers if you like. Pantopus AI reads it for the name, address and date. It runs on Claude, made by Anthropic.
               </p>
               <button
                 type="button"
@@ -304,6 +333,7 @@ export default function VerifyResidencyPage() {
                   Retake
                 </button>
               ) : null}
+              {billOutcome === 'unreadable' ? ways : null}
             </>
           )}
         </main>
@@ -315,7 +345,7 @@ export default function VerifyResidencyPage() {
     <div className="min-h-screen bg-app-surface-raised">
       <main className="max-w-xl mx-auto px-4 py-8">
         <Link
-          href={returnQuery ? '/app/place' : `/app/homes/${homeId}/dashboard`}
+          href={back}
           className="inline-flex items-center gap-1 text-sm text-app-text-secondary hover:text-app-text mb-6"
         >
           <ChevronLeft className="w-4 h-4" />
@@ -327,14 +357,15 @@ export default function VerifyResidencyPage() {
           Upload one document with this address on it. A person reviews it. Nothing you have now is taken away while
           you wait.
         </p>
+        <NextDocumentNote homeId={homeId} claimType="resident" className="mb-6" />
 
         {asked ? <ClaimInfoRequestNote request={asked} className="mb-6" /> : null}
 
         <div className="flex gap-3 p-4 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl mb-6">
           <FileText className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
           <p className="text-sm text-blue-800 dark:text-blue-200">
-            Your document is seen by one reviewer, never by others, and deleted once your claim is decided. Cover account numbers if you like; we only
-            need your name and this address. Own this home? Use the ownership flow instead.
+            Your document is seen only by Pantopus, never by others, and deleted once your claim is decided. Cover account numbers if you like; we only
+            need your name and this address. {aiReads ? 'Pantopus AI reads it for the name, address and date. It runs on Claude, made by Anthropic. ' : null}Own this home? Use the ownership flow instead.
           </p>
         </div>
 

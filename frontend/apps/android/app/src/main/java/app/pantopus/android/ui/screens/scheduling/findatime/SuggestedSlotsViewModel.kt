@@ -143,7 +143,7 @@ class SuggestedSlotsViewModel
         private suspend fun resolveDefault(): FindATimeCriteria? {
             val home =
                 when (val r = homes.myHomes()) {
-                    is NetworkResult.Success -> r.data.homes.firstOrNull()
+                    is NetworkResult.Success -> r.data.livingIn
                     is NetworkResult.Failure -> null
                 } ?: return null
             val roster =

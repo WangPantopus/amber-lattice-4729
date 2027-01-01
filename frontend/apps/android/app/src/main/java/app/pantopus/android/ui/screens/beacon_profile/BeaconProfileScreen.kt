@@ -240,6 +240,7 @@ internal fun BeaconProfileLoadedFrame(
                                     posts = content.posts,
                                     onUnlock = { post -> onUnlock(post.targetTierRank) },
                                     onEmptyCta = { if (!content.isOwner) onFollow() },
+                                    followsAlready = followStatus != BeaconFollowStatus.None,
                                 )
                             }
                         BeaconProfileTab.About -> BeaconAboutSection(content, onOpenLink)

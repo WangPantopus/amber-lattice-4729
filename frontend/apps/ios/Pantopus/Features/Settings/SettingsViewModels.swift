@@ -124,18 +124,19 @@ public final class SettingsIndexViewModel: GroupedListDataSource {
     }
 
     private func rebuild() {
-        var groups: [GroupedListGroup] = [
+        var groups: [GroupedListGroup?] = [
             accountGroup(),
             securityGroup(),
             privacyGroup(),
             notificationsGroup(),
+            waysICanHelpGroup(),
             thisIPhoneGroup(),
             paymentsGroup(),
             supportGroup()
         ]
         if isAdmin { groups.append(adminGroup()) }
         groups.append(signOutGroup())
-        state = .loaded(groups)
+        state = .loaded(groups.compactMap { $0 })
     }
 
     private func accountGroup() -> GroupedListGroup {
@@ -208,7 +209,15 @@ public final class SettingsIndexViewModel: GroupedListDataSource {
                     control: .chevron,
                     accessibilityIdentifier: "settings.rules"
                 )
-            ] + pantopusAIRows
+            ] + pantopusAIRows + [
+                // Said by its name, one tap from here: the Privacy screen at its Delete part (its own way in stays).
+                GroupedListRow(
+                    id: "deleteAccount",
+                    label: "Delete account",
+                    control: .chevron,
+                    accessibilityIdentifier: "settings.deleteAccount"
+                )
+            ]
         )
     }
 
@@ -294,7 +303,7 @@ public final class SettingsIndexViewModel: GroupedListDataSource {
             id: "session",
             overline: nil,
             rows: [
-                GroupedListRow(id: "signOut", label: "Log out", control: .chevron, destructive: true)
+                GroupedListRow(id: "signOut", label: "Sign out", control: .chevron, destructive: true)
             ]
         )
     }
@@ -308,10 +317,12 @@ public final class SettingsIndexViewModel: GroupedListDataSource {
         case "blocks": onNavigate(.blocks)
         case "visibility": onNavigate(.privacy)
         case "notificationPreferences": onNavigate(.notifications)
+        case "waysICanHelp": onNavigate(.waysICanHelp)
         case "storageData": onNavigate(.storageData)
         case "export": onNavigate(.dataExport)
         case "memory": onNavigate(.assistantMemory)
         case "rules": onNavigate(.assistantRules)
+        case "deleteAccount": onNavigate(.deleteAccount)
         case "paymentsPayouts": onNavigate(.paymentsPayouts)
         case "help": onNavigate(.help)
         case "legal": onNavigate(.legal)
@@ -366,9 +377,13 @@ public enum SettingsRoute: Sendable, Hashable {
     case assistantMemory
     /// Privacy → What Pantopus does for you (AI phase 3 contract §18.5).
     case assistantRules
+    /// Privacy → Delete account: the Privacy screen at its Delete part.
+    case deleteAccount
     /// This iPhone → Storage & data (Instant Screens contract section 7).
     case storageData
     case paymentsPayouts
+    /// "Ways I Can Help" (Track A dispatch, 2B), while it is on for the person.
+    case waysICanHelp
     case help
     case legal
     case about

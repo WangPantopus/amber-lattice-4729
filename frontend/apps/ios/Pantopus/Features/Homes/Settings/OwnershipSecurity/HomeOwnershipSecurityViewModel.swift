@@ -165,7 +165,8 @@ public final class HomeOwnershipSecurityViewModel: GroupedListDataSource {
                     privacyMaskLevel: updated.privacyMaskLevel,
                     tenureMode: updated.tenureMode ?? current.tenureMode,
                     claimWindowActive: updated.claimWindowActive ?? current.claimWindowActive,
-                    ownerCount: updated.ownerCount ?? current.ownerCount
+                    ownerCount: updated.ownerCount ?? current.ownerCount,
+                    canChangeOwnerClaims: updated.canChangeOwnerClaims ?? current.canChangeOwnerClaims
                 )
                 policy = merged
                 footerCaption = Self.footer(for: merged)
@@ -213,16 +214,16 @@ public final class HomeOwnershipSecurityViewModel: GroupedListDataSource {
             let date = formattedDate(policy.claimWindowEndsAt)
             return GroupedListBanner(
                 icon: .clock,
-                title: "Claim Window Active",
-                subtitle: date.map { "Co-owners can verify ownership until \($0)." }
-                    ?? "Co-owners can verify ownership while the window is open.",
+                title: "A co-owner can still confirm this home",
+                subtitle: date.map { "Somebody who owns it too can show that here until \($0)." }
+                    ?? "Somebody who owns it too can show that here.",
                 style: .stealth
             )
         case .reviewRequired:
             return GroupedListBanner(
                 icon: .shield,
-                title: "Review Required",
-                subtitle: "New owner claims require manual review.",
+                title: "A person checks who owns this home",
+                subtitle: "If somebody says that they own it, a reviewer looks at it first.",
                 style: .stealth
             )
         case .disputed:
@@ -236,7 +237,7 @@ public final class HomeOwnershipSecurityViewModel: GroupedListDataSource {
             return GroupedListBanner(
                 icon: .lock,
                 title: "Home protections enabled",
-                subtitle: "Some actions require support.",
+                subtitle: "For some changes, write to support.",
                 style: .stealth
             )
         }
@@ -265,41 +266,47 @@ public final class HomeOwnershipSecurityViewModel: GroupedListDataSource {
     // MARK: - Group projection
 
     private func groups(_ policy: HomeOwnershipSecurityDTO) -> [GroupedListGroup] {
-        [
-            GroupedListGroup(
-                id: "privacyMask",
-                overline: "Privacy & Discoverability",
-                helper: helper(
-                    for: "privacyMask",
-                    fallback: "Controls whether this home can be found by search. "
-                        + "High and Invite-only reduce risk of unwanted discovery."
-                ),
-                rows: HomePrivacyMaskLevel.allCases.map { option in
-                    GroupedListRow(
-                        id: Row.maskPrefix + option.rawValue,
-                        label: option.label,
-                        control: .radio(isSelected: option == policy.privacyMaskLevel)
-                    )
-                }
+        // Who may claim to own the home is the owners' to decide; an admin has the rest of this screen.
+        [privacyGroup(policy)] + (policy.canChangeOwnerClaims == false ? [] : [ownerClaimGroup(policy)])
+    }
+
+    private func privacyGroup(_ policy: HomeOwnershipSecurityDTO) -> GroupedListGroup {
+        GroupedListGroup(
+            id: "privacyMask",
+            overline: "Privacy & Discoverability",
+            helper: helper(
+                for: "privacyMask",
+                fallback: "Controls whether this home can be found by search. "
+                    + "High and Invite-only reduce risk of unwanted discovery."
             ),
-            GroupedListGroup(
-                id: "ownerClaim",
-                overline: "Owner claims",
-                helper: helper(
-                    for: "ownerClaim",
-                    fallback: claimWindowActive
-                        ? "You can't restrict owner claims during the claim window."
-                        : nil
-                ),
-                rows: HomeOwnerClaimPolicy.allCases.map { option in
-                    GroupedListRow(
-                        id: Row.claimPrefix + option.rawValue,
-                        label: option.label,
-                        control: .radio(isSelected: option == policy.ownerClaimPolicy)
-                    )
-                }
-            )
-        ]
+            rows: HomePrivacyMaskLevel.allCases.map { option in
+                GroupedListRow(
+                    id: Row.maskPrefix + option.rawValue,
+                    label: option.label,
+                    control: .radio(isSelected: option == policy.privacyMaskLevel)
+                )
+            }
+        )
+    }
+
+    private func ownerClaimGroup(_ policy: HomeOwnershipSecurityDTO) -> GroupedListGroup {
+        GroupedListGroup(
+            id: "ownerClaim",
+            overline: "Owner claims",
+            helper: helper(
+                for: "ownerClaim",
+                fallback: claimWindowActive
+                    ? "You can't restrict owner claims during the claim window."
+                    : nil
+            ),
+            rows: HomeOwnerClaimPolicy.allCases.map { option in
+                GroupedListRow(
+                    id: Row.claimPrefix + option.rawValue,
+                    label: option.label,
+                    control: .radio(isSelected: option == policy.ownerClaimPolicy)
+                )
+            }
+        )
     }
 
     /// The inline save error replaces the helper caption of whichever

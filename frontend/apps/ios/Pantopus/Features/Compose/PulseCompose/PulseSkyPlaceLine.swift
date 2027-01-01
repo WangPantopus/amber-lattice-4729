@@ -38,6 +38,7 @@ struct PulseSkyPlaceLine: View {
                         .padding(.horizontal, Spacing.s3)
                         .frame(minHeight: 32)
                         .overlay(Capsule().stroke(Theme.Color.primary200, lineWidth: 1))
+                        .pointerHighlight(cornerRadius: Radii.pill)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)

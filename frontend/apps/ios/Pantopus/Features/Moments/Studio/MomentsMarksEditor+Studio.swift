@@ -72,6 +72,7 @@ extension MomentsMarksEditor {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color.white.opacity(on ? 1 : 0.4), lineWidth: on ? 2 : 1)
             )
+            .pointerLift(cornerRadius: 14)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -107,6 +108,7 @@ extension MomentsMarksEditor {
                                 .frame(minHeight: 40)
                                 .background(Capsule().fill(picked ? Color.white : Color.black.opacity(0.42)))
                                 .overlay(Capsule().strokeBorder(Color.white.opacity(picked ? 0 : 0.4), lineWidth: 1))
+                                .pointerLift(cornerRadius: Radii.pill)
                                 .frame(minHeight: 44)
                                 .contentShape(Capsule())
                         }
@@ -152,6 +154,7 @@ extension MomentsMarksEditor {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color.white.opacity(selected ? 1 : 0.4), lineWidth: selected ? 2 : 1)
             )
+            .pointerLift(cornerRadius: 14)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -204,6 +207,7 @@ extension MomentsMarksEditor {
                     .strokeBorder(Color.white.opacity(selected ? 1 : 0.4), lineWidth: selected ? 2 : 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .pointerLift(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(pen.name)
@@ -268,6 +272,7 @@ extension MomentsMarksEditor {
                 .padding(selected ? 2 : 0)
                 .overlay { if selected { Circle().strokeBorder(Color.white, lineWidth: 2) } }
                 .frame(width: selected ? 40 : 30, height: selected ? 40 : 30)
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -285,6 +290,7 @@ extension MomentsMarksEditor {
                 .frame(width: 36, height: 36)
                 .background(Circle().fill(on ? Color.white : Color.black.opacity(0.42)))
                 .overlay(Circle().strokeBorder(Color.white.opacity(on ? 0 : 0.6), lineWidth: 1.5))
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }

@@ -13,6 +13,8 @@ import { homeLeftReach, homeRightReach, homeWallHeight, type TodayScene } from '
 export const HOUSE_SCALE = 2.6;
 /** Between the centres of two things that can be tapped. */
 const APART = 56;
+/** Half of a 44 px target. */
+const TARGET_HALF = 22;
 const HORIZON = 0.82;
 
 export interface HouseSpots {
@@ -41,15 +43,20 @@ function homeHeight(scene: TodayScene): number {
 
 export function houseSpots(w: number, H: number, scene: TodayScene): HouseSpots {
   const y = H * HORIZON + 7;
-  const scale = Math.max(1, Math.min(HOUSE_SCALE, (y - 8) / homeHeight(scene)));
   const reach = homeLeftReach(scene.home);
+  // Past the home on the right: the garage and the round tree. On the left: three bins, then the mailbox.
+  const rightOf = homeRightReach(scene.home) + 22;
+  const leftOf = reach + 2 + 3 * 4.5;
+  const keep = scene.objects?.mailbox ? scene.objects.readingWidth ?? 0 : 0;
+  const roomy = keep ? (w - keep - TARGET_HALF - APART - 2 - 4) / (leftOf + rightOf) : HOUSE_SCALE;
+  const scale = Math.max(1, Math.min(HOUSE_SCALE, (y - 8) / homeHeight(scene), roomy));
   // Up to three bins stand past the home's left edge; the mailbox keeps clear of the widest row.
   const binsMiddle = (count: number) => (reach + 2 + Math.max(1, count) * 4.5) * scale;
   const mailboxLeftOfDoor = binsMiddle(3) + APART + 2;
-  // Room on the right for the garage and the round tree; on the left for the mailbox's target.
-  const rightNeed = (homeRightReach(scene.home) + 22) * scale + 4;
-  const leftNeed = mailboxLeftOfDoor + 22 + 4;
-  const x = Math.max(leftNeed, Math.min(w * 0.7, w - rightNeed));
+  // Room on the right for the garage and the round tree; on the left for the mailbox's target, clear of the reading.
+  const rightNeed = rightOf * scale + 4;
+  const leftNeed = mailboxLeftOfDoor + TARGET_HALF + 4;
+  const x = Math.max(leftNeed, Math.min(w - rightNeed, Math.max(w * 0.7, keep ? keep + TARGET_HALF + mailboxLeftOfDoor : 0)));
   const foot: [number, number] = [x - mailboxLeftOfDoor, y + 4 * scale];
   return {
     scale,
@@ -58,6 +65,7 @@ export function houseSpots(w: number, H: number, scene: TodayScene): HouseSpots 
     left: x - reach * scale,
     mailbox: { foot, centre: [foot[0], foot[1] - 20] },
     note: [x, y - 7 * scale],
-    bins: [x - binsMiddle(scene.bins.length), y + 3 * scale],
+    // On the smallest home the bins stand close to the door: their target still keeps clear of the note's.
+    bins: [x - Math.max(binsMiddle(scene.bins.length), 2 * TARGET_HALF + 1), y + 3 * scale],
   };
 }

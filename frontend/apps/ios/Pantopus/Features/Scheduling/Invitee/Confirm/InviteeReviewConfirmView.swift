@@ -12,7 +12,6 @@
 
 import SwiftUI
 
-// swiftlint:disable:next type_body_length
 struct InviteeReviewConfirmView: View {
     @State private var viewModel: InviteeReviewConfirmViewModel
     @Environment(\.dismiss) private var dismiss
@@ -23,11 +22,20 @@ struct InviteeReviewConfirmView: View {
 
     var body: some View {
         @Bindable var viewModel = viewModel
+        let sending = viewModel.attempt.current && viewModel.state == .confirming
         return content
             .background(Theme.Color.appBg)
             .navigationTitle("Review & confirm")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(sending)
+            .interactiveDismissDisabled(sending)
             .task { await viewModel.load() }
+            .onChange(of: viewModel.attempt.current) { _, current in
+                if !current {
+                    viewModel.showSlotTakenSheet = false
+                    viewModel.showPolicySheet = false
+                }
+            }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("scheduling.inviteeReviewConfirm")
             .sheet(isPresented: $viewModel.showSlotTakenSheet) { slotTakenSheet }
@@ -35,66 +43,61 @@ struct InviteeReviewConfirmView: View {
                 CancellationPolicySheet(policy: viewModel.policyDisplay, accent: viewModel.accent) {
                     viewModel.showPolicySheet = false
                 }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }
     }
 
     @ViewBuilder
     private var content: some View {
+        if !viewModel.attempt.current {
+            ConfirmBanner(
+                tone: .warning,
+                icon: .alertTriangle,
+                title: "This booking or sign-in changed",
+                message: "Go back and check the original booking before trying again."
+            )
+            .padding(Spacing.s4)
+            .readableColumn()
+        } else {
+            currentReview
+        }
+    }
+
+    @ViewBuilder
+    private var currentReview: some View {
         switch viewModel.state {
         case .loading:
             loadingScroll
-        case .ready, .confirming:
+        case .ready, .confirming, .termsChanged, .timeReleased:
             reviewScroll
+        case .checkOriginal, .providerChanged, .invitationChanged:
+            recovery
         case let .error(message):
             errorState(message)
         }
     }
 
-    private var reviewScroll: some View {
-        ScrollView {
-            VStack(spacing: Spacing.s3) {
-                if let banner = viewModel.inlineBanner {
-                    ConfirmBanner(tone: banner.tone, icon: banner.icon, title: banner.title, message: banner.message)
-                }
-                if viewModel.slotTakenActive { slotTakenBanner }
-                Group {
-                    BookingSummaryCard(summary: viewModel.summary, showAnswers: true)
-                    if viewModel.showsPaidSurfaces { priceSection }
-                    refundLink
-                    // ApplyCreditRow: dashed-border tappable button (design Frames 1–5).
-                    // Backend doesn't expose credit/promo data yet; rendered as a
-                    // placeholder (no action) so the design structure is present.
-                    if viewModel.showsPaidSurfaces { applyCreditRow }
-                    if viewModel.showsPaidSurfaces { paymentSection }
-                    if viewModel.needsDetails { needDetailsNote }
-                }
-                .opacity(viewModel.state == .confirming ? 0.85 : 1)
-                .disabled(viewModel.state == .confirming)
-            }
-            .padding(.horizontal, 13)
-            .padding(.vertical, Spacing.s3)
-        }
-        .safeAreaInset(edge: .bottom) { footer }
-    }
-
     private var footer: some View {
-        ConfirmFooter {
-            if viewModel.state == .confirming {
-                ConfirmShimmerButton(label: "Confirming your booking")
+        ConfirmFooter(underTrailingColumn: hasPaymentColumn) {
+            if viewModel.state.needsNewReview {
+                ConfirmPrimaryButton(label: "Review service and times", accent: viewModel.accent) { dismiss() }
+                    .accessibilityIdentifier("scheduling.inviteeReviewConfirm.reviewChanges")
+            } else if viewModel.state == .confirming {
+                ConfirmShimmerButton(label: viewModel.asksApproval ? "Sending your request" : "Confirming your booking")
+            } else if viewModel.slotTakenActive {
+                ConfirmPrimaryButton(label: "See other times", accent: viewModel.accent) { viewModel.presentSlotTaken() }
             } else {
                 ConfirmPrimaryButton(
                     label: viewModel.ctaLabel,
                     icon: viewModel.ctaIcon,
                     accent: viewModel.accent,
-                    isDisabled: viewModel.needsDetails
+                    isDisabled: viewModel.needsDetails || viewModel.waitsForCredits
                 ) {
                     Task { await viewModel.confirm() }
                 }
                 .accessibilityIdentifier("scheduling.inviteeReviewConfirm.cta")
             }
-            if viewModel.showsPaidSurfaces {
+            if viewModel.showsPaidSurfaces, !viewModel.state.needsNewReview {
                 HStack(spacing: Spacing.s1) {
                     Icon(.info, size: 11, color: Theme.Color.appTextMuted)
                     Text("We'll confirm once payment clears.")
@@ -107,64 +110,65 @@ struct InviteeReviewConfirmView: View {
 
     // MARK: - Price block
 
+    /// Nothing is paid now: when it is, in the server's words.
+    private func payLine(_ text: String) -> some View {
+        noteLine(text, icon: .creditCard)
+            .accessibilityIdentifier("scheduling.inviteeReviewConfirm.pay")
+    }
+
+    private var approvalLine: some View {
+        noteLine("\(viewModel.page?.businessName ?? "The host") confirms each booking", icon: .clock)
+            .accessibilityIdentifier("scheduling.inviteeReviewConfirm.approval")
+    }
+
+    private func noteLine(_ text: String, icon: PantopusIcon) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(icon, size: 14, color: Theme.Color.appTextSecondary)
+                .accessibilityHidden(true)
+            Text(text)
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var priceSection: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             ConfirmOverline("Price")
             totalsBox
+            BookingCouponNote(
+                pageSlug: viewModel.slug,
+                eventTypeSlug: viewModel.eventTypeSlug,
+                priceCents: viewModel.eventType?.priceCents
+            )
             if viewModel.isDeposit { depositNote }
-            // CreditChip: shown when a credit row (credit:true) is present in
-            // the totals (Frame 4 · Package credit applied). Backend doesn't yet
-            // expose credit data — chip renders when the ViewModel emits a credit
-            // row, so it's ready once that data flows.
-            if viewModel.hasCreditApplied { creditChip }
         }
-    }
-
-    /// "1 session credit applied" green pill (design Frame 4, below the totals box).
-    private var creditChip: some View {
-        HStack(spacing: Spacing.s2) {
-            Icon(.ticketCheck, size: 13, strokeWidth: 2.2, color: Theme.Color.success)
-            Text("1 session credit applied")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.Color.success)
-        }
-        .padding(.horizontal, Spacing.s2 + 2)
-        .padding(.vertical, 5)
-        .background(Theme.Color.successBg)
-        .overlay(Capsule().strokeBorder(Theme.Color.successLight, lineWidth: 1))
-        .clipShape(Capsule())
     }
 
     private var totalsBox: some View {
-        let price = viewModel.eventType?.priceCents ?? 0
-        let deposit = viewModel.eventType?.depositCents ?? 0
-        let currency = viewModel.eventType?.currency
-        return VStack(spacing: Spacing.s0) {
-            // Itemized fee rows (the lead line item is the priced event; fee/tax
-            // breakdown rows are deferred — the model exposes no fee/tax fields).
-            ForEach(Array(viewModel.priceRows.enumerated()), id: \.offset) { _, row in
-                priceLineRow(row)
-            }
+        VStack(spacing: Spacing.s0) {
+            if let row = viewModel.priceRow { priceLineRow(label: row.label, amount: row.amount) }
             Rectangle()
                 .fill(Theme.Color.appBorder)
                 .frame(height: 1)
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, 6)
-            if viewModel.isDeposit {
-                totalRow(title: "Due now", amount: ConfirmFormat.money(cents: deposit, currency: currency), hero: true)
+            if let balance = viewModel.balanceLabel {
+                totalRow(title: "Due now", amount: viewModel.dueNowLabel, hero: true)
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Balance at your visit")
+                    Text("Balance after your visit")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     Spacer()
-                    Text(ConfirmFormat.money(cents: price - deposit, currency: currency))
+                    Text(balance)
                         .font(.system(size: 13, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.Color.appTextStrong)
                 }
                 .padding(.top, 6)
             } else {
-                totalRow(title: "Total", amount: ConfirmFormat.money(cents: price, currency: currency), hero: true)
+                totalRow(title: "Total", amount: viewModel.dueNowLabel, hero: true)
             }
         }
         .padding(.horizontal, 13)
@@ -179,17 +183,15 @@ struct InviteeReviewConfirmView: View {
         )
     }
 
-    private func priceLineRow(_ row: InviteeReviewConfirmViewModel.PriceRow) -> some View {
+    private func priceLineRow(label: String, amount: String) -> some View {
         HStack {
-            Text(row.label)
-                .font(.system(size: 12.5, weight: row.strong ? .semibold : .medium))
-                .foregroundStyle(row.strong ? Theme.Color.appText : Theme.Color.appTextStrong)
+            Text(label)
             Spacer()
-            Text(row.amount)
-                .font(.system(size: 12.5, weight: row.credit ? .bold : (row.strong ? .semibold : .medium)))
+            Text(amount)
                 .monospacedDigit()
-                .foregroundStyle(row.credit ? Theme.Color.success : (row.strong ? Theme.Color.appText : Theme.Color.appTextStrong))
         }
+        .font(.system(size: 12.5, weight: .semibold))
+        .foregroundStyle(Theme.Color.appText)
         .padding(.vertical, Spacing.s1)
     }
 
@@ -210,40 +212,23 @@ struct InviteeReviewConfirmView: View {
         // Bold the "<amount> deposit" span, matching the JSX `DepositNote` <b>.
         (
             Text("You pay a ")
-                + Text("\(viewModel.depositAmountLabel) deposit").fontWeight(.bold).foregroundColor(Theme.Color.appTextStrong)
-                + Text(" now. The rest is due at your visit.")
+                + Text("\(viewModel.dueNowLabel) deposit").fontWeight(.bold).foregroundColor(Theme.Color.appTextStrong)
+                + Text(" now. The rest is due after your visit.")
         )
         .font(.system(size: 11))
         .foregroundStyle(Theme.Color.appTextSecondary)
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// "Apply package credit or promo code" dashed-border button (design Frames 1–4).
-    /// When a credit is already applied (Frame 4) the label switches to
-    /// "Credit applied · use a different one". Backend credit/promo endpoint is
-    /// not yet wired — button is present as the designed placeholder.
-    private var applyCreditRow: some View {
-        Button {} label: {
-            HStack(spacing: Spacing.s2) {
-                Icon(.tag, size: 15, color: viewModel.accent)
-                Text(viewModel.hasCreditApplied ? "Credit applied · use a different one" : "Apply package credit or promo code")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
-            }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.vertical, Spacing.s2 + 2)
-            .frame(maxWidth: .infinity)
-            .background(Theme.Color.appSurface)
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4]))
-                    .foregroundStyle(Theme.Color.appBorderStrong)
-            )
+    /// What comes back on cancelling, where something is paid now: in the server's words at a business, and nothing else.
+    @ViewBuilder
+    private var refund: some View {
+        if let text = viewModel.eventType?.refundText {
+            noteLine(text, icon: .shieldCheck)
+                .accessibilityIdentifier("scheduling.inviteeReviewConfirm.refund")
+        } else if viewModel.page?.businessName == nil {
+            refundLink
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("scheduling.inviteeReviewConfirm.applyCredit")
     }
 
     private var refundLink: some View {
@@ -258,6 +243,8 @@ struct InviteeReviewConfirmView: View {
                     .foregroundStyle(viewModel.accent)
                 Spacer(minLength: Spacing.s0)
             }
+            .marginRowPointer()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -265,44 +252,14 @@ struct InviteeReviewConfirmView: View {
 
     // MARK: - Payment
 
-    private var paymentSection: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            ConfirmOverline("Payment")
-            HStack(spacing: Spacing.s3) {
-                Icon(.creditCard, size: 16, strokeWidth: 2.1, color: viewModel.accent)
-                    .frame(width: 30, height: 30)
-                    .background(DiscoveryTheme.accentBg(forOwnerType: viewModel.page?.ownerType))
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Payment method")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
-                    Text("Choose a card or Apple Pay")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: Spacing.s0)
-                Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
-            }
-            .padding(Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .fill(Theme.Color.appSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                            .strokeBorder(Theme.Color.primary200, lineWidth: 1.5)
-                    )
-            )
-            HStack(spacing: Spacing.s1) {
-                Icon(.lock, size: 12, color: Theme.Color.appTextMuted)
-                Text("Payments secured by Stripe")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.Color.appTextMuted)
-            }
-            .frame(maxWidth: .infinity)
+    private var securedLine: some View {
+        HStack(spacing: Spacing.s1) {
+            Icon(.lock, size: 12, color: Theme.Color.appTextMuted)
+            Text("Payments secured by Stripe")
+                .font(.system(size: 10.5))
+                .foregroundStyle(Theme.Color.appTextMuted)
         }
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Banners / states
@@ -311,7 +268,7 @@ struct InviteeReviewConfirmView: View {
         ConfirmBanner(
             tone: .error,
             icon: .calendarX,
-            title: "This time was just taken",
+            title: viewModel.slotTakenTitle,
             message: viewModel.slotTakenBannerBody,
             linkLabel: "See other times"
         ) { viewModel.presentSlotTaken() }
@@ -325,6 +282,7 @@ struct InviteeReviewConfirmView: View {
                 title: "Add your details to continue",
                 message: "Head back to enter your name and email."
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }
@@ -336,16 +294,14 @@ struct InviteeReviewConfirmView: View {
             takenTimeLabel: viewModel.slotTakenLabel,
             timeZoneIdentifier: viewModel.tz,
             accent: viewModel.accent,
-            onSelect: { alternative in Task { await viewModel.selectAlternative(alternative) } },
+            onSelect: { viewModel.selectAlternative($0) },
             onPickAnotherTime: {
-                // Signal the relay, then start the D2 → D1 → C6 unwind; D1
-                // continues it and the picker consumes the taken slot.
-                viewModel.pickAnotherTime()
+                viewModel.showSlotTakenSheet = false
                 dismiss()
             }
         )
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .dismissesOnEscape()
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 
     private func errorState(_ message: String) -> some View {
@@ -364,14 +320,164 @@ struct InviteeReviewConfirmView: View {
 
     private var loadingScroll: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
-                Shimmer(height: 200, cornerRadius: Radii.xl)
-                Shimmer(height: 80, cornerRadius: Radii.lg)
+            WideColumns {
+                Shimmer(height: 200, cornerRadius: Radii.xl).schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                Shimmer(height: 80, cornerRadius: Radii.lg).schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
             }
-            .padding(.horizontal, 13)
+            .wideColumnsMargins(13)
             .padding(.vertical, Spacing.s3)
         }
+        .wideColumnsScreen()
         .accessibilityLabel("Loading review")
+    }
+}
+
+private extension InviteeReviewConfirmView {
+    var recovery: some View {
+        let check = viewModel.state == .checkOriginal
+        let bookings = check && viewModel.attempt.signedIn && !viewModel.otherRecipient
+        let changed = viewModel.state == .invitationChanged ? "The offered time changed" : "This provider is no longer available"
+        let original = bookings
+            ? "Check My bookings before trying again. We couldn’t verify this appointment."
+            : "Check the booking email before trying again. We couldn’t verify this appointment."
+        return ScrollView {
+            ConfirmBanner(
+                tone: .warning,
+                icon: .alertTriangle,
+                title: check ? "Check your original booking" : changed,
+                message: check ? original : "Review who’s available and choose a time again."
+            )
+            .padding(Spacing.s4)
+            .readableColumn()
+        }
+        .safeAreaInset(edge: .bottom) {
+            ConfirmFooter {
+                ConfirmPrimaryButton(label: bookings ? "My bookings" : "Back to available times", accent: viewModel.accent) {
+                    if bookings { viewModel.push(.customerMyBookings) } else { dismiss() }
+                }
+            }
+        }
+    }
+
+    var reviewScroll: some View {
+        ScrollView {
+            // Where the screen holds two phone-wide columns: the booking on the left, what it costs and how it's paid
+            // on the right; elsewhere one column in this order.
+            WideColumns {
+                if let banner = viewModel.inlineBanner {
+                    ConfirmBanner(tone: banner.tone, icon: banner.icon, title: banner.title, message: banner.message)
+                        .schedulingSection(.leading, order: 0, spacing: Spacing.s3, alignment: .center)
+                }
+                if viewModel.slotTakenActive {
+                    slotTakenBanner
+                        .schedulingSection(
+                            .leading,
+                            order: 1,
+                            spacing: Spacing.s3,
+                            alignment: .center,
+                            isFirst: viewModel.inlineBanner == nil
+                        )
+                }
+                BookingSummaryCard(summary: viewModel.summary, showAnswers: true)
+                    .whileConfirming(confirming)
+                    .schedulingSection(
+                        .leading,
+                        order: 2,
+                        spacing: Spacing.s3,
+                        alignment: .center,
+                        isFirst: !hasBannerAbove
+                    )
+                if let host = viewModel.host {
+                    noteLine("With \(host.name)", icon: .userRound)
+                        .accessibilityIdentifier("scheduling.inviteeReviewConfirm.host")
+                        .whileConfirming(confirming)
+                        .schedulingSection(.leading, order: 3, spacing: Spacing.s3, alignment: .center)
+                }
+                if viewModel.creditTitle != nil {
+                    creditChoice
+                        .whileConfirming(confirming)
+                        .schedulingSection(.trailing, order: 4, spacing: Spacing.s3, alignment: .center)
+                }
+                if viewModel.showsPaidSurfaces {
+                    priceSection
+                        .whileConfirming(confirming)
+                        .schedulingSection(.trailing, order: 5, spacing: Spacing.s3, alignment: .center)
+                } else if !viewModel.usesCredit, let pay = viewModel.eventType?.priceLine {
+                    payLine(pay)
+                        .whileConfirming(confirming)
+                        .schedulingSection(.trailing, order: 5, spacing: Spacing.s3, alignment: .center)
+                }
+                if viewModel.asksApproval {
+                    approvalLine
+                        .whileConfirming(confirming)
+                        .schedulingSection(.trailing, order: 6, spacing: Spacing.s3, alignment: .center)
+                }
+                if viewModel.showsPaidSurfaces {
+                    refund
+                        .whileConfirming(confirming)
+                        .schedulingSection(.trailing, order: 7, spacing: Spacing.s3, alignment: .center)
+                    securedLine
+                        .whileConfirming(confirming)
+                        .schedulingSection(.trailing, order: 8, spacing: Spacing.s3, alignment: .center)
+                }
+                if viewModel.needsDetails {
+                    needDetailsNote
+                        .whileConfirming(confirming)
+                        .schedulingSection(
+                            .trailing,
+                            order: 9,
+                            spacing: Spacing.s3,
+                            alignment: .center
+                        )
+                }
+            }
+            .wideColumnsMargins(13)
+            .padding(.vertical, Spacing.s3)
+        }
+        .safeAreaInset(edge: .bottom) { footer }
+        .wideColumnsScreen()
+    }
+
+    /// Something stands in the right-hand column (what it costs, how it's paid, who approves it); without it the page is
+    /// one centred column, and so is its button.
+    private var hasPaymentColumn: Bool {
+        viewModel.creditTitle != nil || viewModel.showsPaidSurfaces || viewModel.asksApproval || viewModel.needsDetails
+            || (!viewModel.usesCredit && viewModel.eventType?.priceLine != nil)
+    }
+
+    var confirming: Bool {
+        viewModel.state == .confirming || viewModel.state.needsNewReview
+    }
+
+    /// A banner sits above the booking summary.
+    var hasBannerAbove: Bool {
+        viewModel.inlineBanner != nil || viewModel.slotTakenActive
+    }
+
+    /// A package they bought pays for it, unless they would rather pay and keep the session.
+    var creditChoice: some View {
+        Toggle(isOn: $viewModel.usesCredit) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(viewModel.creditTitle ?? "")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appText)
+                Text([viewModel.credit?.bookingPackage?.name, "nothing to pay now"].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+        }
+        .tint(viewModel.accent)
+        .disabled(viewModel.unpaidToken != nil)
+        .padding(13)
+        .background(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .fill(Theme.Color.appSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+                )
+        )
+        .accessibilityIdentifier("scheduling.inviteeReviewConfirm.credit")
     }
 }
 
@@ -384,3 +490,10 @@ struct InviteeReviewConfirmView: View {
     NavigationStack { InviteeReviewConfirmView(viewModel: .previewPaid()) }
 }
 #endif
+
+private extension View {
+    /// Dimmed and not tappable while the booking is being confirmed.
+    func whileConfirming(_ confirming: Bool) -> some View {
+        opacity(confirming ? 0.85 : 1).disabled(confirming)
+    }
+}

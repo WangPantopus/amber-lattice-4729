@@ -42,7 +42,20 @@ struct ContinueAsView: View {
         }
     }
 
-    private var card: some View {
+    @ViewBuilder private var card: some View {
+        if WideLayout.mayBeBigScreen {
+            // Beside the brand, in a column of its own: the app's column around this screen leaves it the whole window.
+            page
+                .readableColumn()
+                .readableColumnPreferencesHidden(true)
+                .besideAuthBrand()
+                .readableColumnWidens(from: WideLayout.isBigScreen ? 0 : .infinity)
+        } else {
+            page
+        }
+    }
+
+    private var page: some View {
         ZStack {
             Theme.Color.appBg.ignoresSafeArea()
             ScrollView {
@@ -75,6 +88,7 @@ struct ContinueAsView: View {
                         .padding(.bottom, Spacing.s4)
                 }
                 .frame(maxWidth: .infinity)
+                .fillsRoomBesideAuthBrand()
             }
         }
         // Half folded like a book, the card keeps to one page instead of running its buttons across the crease.
@@ -103,6 +117,7 @@ struct ContinueAsView: View {
     private var brand: some View {
         VStack(spacing: Spacing.s2) {
             PantopusLockup(size: 36)
+                .hiddenBesideAuthBrand()
             Text("Welcome back", style: .overline)
                 .foregroundStyle(Theme.Color.primaryInk)
                 .tracking(1.2)
@@ -194,6 +209,7 @@ struct ContinueAsView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.md)
             .disabled(viewModel.isBusy)
             .accessibilityIdentifier("auth.continueAs.differentAccount")
 
@@ -212,6 +228,7 @@ struct ContinueAsView: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.md)
             .disabled(viewModel.isBusy)
             .accessibilityIdentifier("auth.continueAs.remove")
         }
@@ -227,6 +244,7 @@ struct ContinueAsView: View {
             Spacer(minLength: Spacing.s0)
             Button(action: viewModel.dismissSecurityMessage) {
                 Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
+                    .pointerHighlightsIcon()
             }
             .accessibilityLabel("Dismiss")
             .accessibilityIdentifier("auth.continueAs.securityBannerDismiss")
@@ -248,6 +266,7 @@ struct ContinueAsView: View {
             Spacer(minLength: Spacing.s0)
             Button(action: viewModel.clearError) {
                 Icon(.x, size: 14, color: Theme.Color.error)
+                    .pointerHighlightsIcon()
             }
             .accessibilityLabel("Dismiss error")
         }

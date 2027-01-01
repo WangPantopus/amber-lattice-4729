@@ -23,6 +23,7 @@ struct StorageDataView: View {
             header: { header },
             body: { content }
         )
+        .headerBeside()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("storageData")
         .task { await viewModel.load() }
@@ -171,6 +172,7 @@ struct StorageDataView: View {
             .frame(minHeight: 48)
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerRowHover(cornerRadius: Radii.lg)
         }
         .accessibilityIdentifier("storageDataLimit")
     }

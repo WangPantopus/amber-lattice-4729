@@ -128,6 +128,7 @@ extension PlacePreviewContent {
                         Icon(.chevronRight, size: 14, strokeWidth: 2.25, color: Theme.Color.primaryInk)
                     }
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("place.preview.aha.followUp")
@@ -220,6 +221,7 @@ struct PlacePreviewGlanceCard: View {
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
         .contentShape(Rectangle())
+        .pointerTextRowHover()
     }
 
     /// The stand-out card's four tones, as the chips draw them.
@@ -271,6 +273,7 @@ struct PlacePreviewMoneyCard: View {
                     }
                     .foregroundStyle(Theme.Color.primaryInk)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 10)

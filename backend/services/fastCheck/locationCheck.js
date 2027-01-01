@@ -167,10 +167,15 @@ async function check({ homeId, user, input }) {
   }
   const { data: home, error } = await db.from('Home').select('id, map_center_lat, map_center_lng').eq('id', homeId).maybeSingle();
   if (error || !home) throw new FastCheckError('FAST_CHECK_UNAVAILABLE');
+  // eslint-disable-next-line global-require
+  const verifyV2 = require('../homeVerifyV2');
+  const v2 = await verifyV2.isOn(user);
   const point = homePoint(home);
   const lat = Number(input.latitude);
   const lng = Number(input.longitude);
-  if (!point || !Number.isFinite(lat) || !Number.isFinite(lng) || haversineMeters(point.lat, point.lng, lat, lng) > MATCH_METERS) {
+  // VERIFY2: half the reading's own accuracy is allowed for, so a rough fix indoors doesn't turn away someone at home.
+  const within = v2 ? MATCH_METERS + Math.max(0, accuracy) / 2 : MATCH_METERS;
+  if (!point || !Number.isFinite(lat) || !Number.isFinite(lng) || haversineMeters(point.lat, point.lng, lat, lng) > within) {
     void fastCheck.countTry(KIND, 'miss', [point ? 'no_match' : 'no_home_point']);
     return answer('no_match');
   }
@@ -182,25 +187,38 @@ async function check({ homeId, user, input }) {
   const { fastCheckStands } = require('../../utils/homePermissions');
   const standing = current && fastCheckStands(current, now.getTime());
   if (standing && current.fast_check_kind !== KIND) {
-    // Verified another way already: the reading matches, nothing changes.
+    // Verified another way already: the reading matches, nothing changes (VERIFY2 adds it to what has passed).
+    if (v2) {
+      const first = (await verifyV2.readChecks(occupancy.id).catch(() => ({}))).location;
+      const zone = inferTimezone(point.lat, point.lng, null) || 'America/Los_Angeles';
+      const night = Boolean(first && (first.night_at || (Date.parse(first.expires_at) > now.getTime()
+        && verifyV2.confirmsAtNight({ timeZone: zone, firstAt: first.at, now: now.getTime() }))));
+      await verifyV2.passed({ occupancy: { ...current, user_id: user.id }, kind: KIND, now, night });
+    }
     void fastCheck.countTry(KIND, 'pass', ['already_verified']);
     return answer('verified');
   }
   if (!standing) {
-    await fastCheck.markFastCheck({ occupancyId: occupancy.id, kind: KIND, now });
+    if (v2) await verifyV2.passed({ occupancy, kind: KIND, now });
+    else await fastCheck.markFastCheck({ occupancyId: occupancy.id, kind: KIND, now });
     void fastCheck.countTry(KIND, 'pass', ['first']);
     return answer('verified');
   }
   if (!current.fast_check_confirmed_at) {
     const zone = inferTimezone(point.lat, point.lng, null) || 'America/Los_Angeles';
-    if (dayIn(zone, now) === dayIn(zone, current.fast_check_at)) {
+    // VERIFY2: the second match has to be on another night.
+    if (v2 ? !verifyV2.confirmsAtNight({ timeZone: zone, firstAt: current.fast_check_at, now: now.getTime() })
+      : dayIn(zone, now) === dayIn(zone, current.fast_check_at)) {
       void fastCheck.countTry(KIND, 'pass', ['same_day']);
       return answer('verified');
     }
     await updateRow(occupancy.id, { fast_check_confirmed_at: now.toISOString(), fast_check_recheck_due_at: null });
+    if (v2) await verifyV2.passed({ occupancy: { ...current, user_id: user.id }, kind: KIND, now, night: true });
     void fastCheck.countTry(KIND, 'pass', ['confirmed']);
     return answer('confirmed');
   }
+  // Confirmed before: a match now is a check that passed today (VERIFY2, for the question after a sale).
+  if (v2) await verifyV2.passed({ occupancy: { ...current, user_id: user.id }, kind: KIND, now, night: true });
   const ends = Date.parse(current.fast_check_expires_at);
   if (Number.isFinite(ends) && ends - now.getTime() <= RENEW_WINDOW_DAYS * DAY_MS) {
     // eslint-disable-next-line global-require

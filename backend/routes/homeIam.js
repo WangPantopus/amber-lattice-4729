@@ -10,6 +10,7 @@
  *   GET  /:id/role-templates   — role template metadata
  *   POST /:id/members/:userId/role — update member role/preset
  *   POST /:id/members/:userId/permissions — toggle specific permissions
+ *   POST /:id/members/:userId/access-end — when a member's access ends
  *   DELETE /:id/members/:userId — revoke/remove a member
  *   GET  /:id/audit-log        — view audit log
  *   POST /:id/guest-passes     — create a guest pass (V2)
@@ -34,7 +35,7 @@ const verifyToken = require('../middleware/verifyToken');
 const { invalidateRoleCache } = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const { OLD_TO_NEW_PERM, homeAccessExpiresAt } = require('../utils/homeAccessPolicy');
-const { isOpenForReview } = require('../services/homeClaimRoutingService');
+const { isOpenForReview, withoutClaimants } = require('../services/homeClaimRoutingService');
 const homeAuthorityService = require('../services/homeAuthorityService');
 const homeExternalShareService = require('../services/homeExternalShareService');
 const homeInstantClaimService = require('../services/homeInstantClaimService');
@@ -283,6 +284,24 @@ router.post('/:id/members/:userId/permissions', verifyToken, async (req, res) =>
 
 
 // ============================================================
+// POST /:id/members/:userId/access-end — When a member's access ends ({ ends_at: ISO instant | null })
+// ============================================================
+
+router.post('/:id/members/:userId/access-end', verifyToken, async (req, res) => {
+  try {
+    const result = await homeAuthorityService.setMemberAccessEnd({
+      homeId: req.params.id, actorId: req.user.id, targetId: req.params.userId, endsAt: req.body?.ends_at,
+    });
+    invalidateRoleCache?.(req.params.userId);
+    res.json({ message: result.access_end_at ? 'End day set' : 'No end day', access_end_at: result.access_end_at });
+  } catch (err) {
+    logger.error('Update member access end error', { errorCode: err.code, homeId: req.params.id });
+    res.status(err.statusCode || 503).json({ error: err.message, code: err.code });
+  }
+});
+
+
+// ============================================================
 // GET /:id/members/:userId/permissions — Get member's permissions
 // ============================================================
 
@@ -382,9 +401,10 @@ router.get('/:id/audit-log', verifyToken, async (req, res) => {
 
     // A readable sentence beside each raw code, the same one the Home activity timeline shows. Actors go by the Local
     // Profile they show neighbors (services/chatPeople.js), as on the timeline.
-    const people = await loadChatPeople((data || []).map((entry) => entry.actor?.id));
+    const rows = await withoutClaimants(data);
+    const people = await loadChatPeople(rows.map((entry) => entry.actor?.id));
     await requireCurrentIamAccess(homeId, actorId, 'members.manage', opening);
-    res.json({ entries: (data || []).map((entry) => ({ ...entry, actor: chatPersonRow(entry.actor, people),
+    res.json({ entries: rows.map((entry) => ({ ...entry, actor: chatPersonRow(entry.actor, people),
       description: describeHomeActivity(entry) })) });
   } catch (err) {
     logger.error('Audit log error', { error: err.message });

@@ -433,6 +433,11 @@ public enum PantopusIcon: String, CaseIterable, Sendable {
     case scale
     case coffee
     case bedDouble = "bed-double"
+    /// What a thing for sale is, where it has no photo.
+    case sofa
+    case armchair
+    case lampDesk = "lamp-desk"
+    case bike
     case house
     case move
     case ellipsis
@@ -476,6 +481,12 @@ public enum PantopusIcon: String, CaseIterable, Sendable {
     /// Moments: a video's sound on, and off.
     case volume2 = "volume-2"
     case volumeX = "volume-x"
+    /// Voice calls: hang up, the microphone off, and a call that came in, went out or was missed.
+    case phoneOff = "phone-off"
+    case micOff = "mic-off"
+    case phoneIncoming = "phone-incoming"
+    case phoneOutgoing = "phone-outgoing"
+    case phoneMissed = "phone-missed"
     /// Moments' camera: the front or back camera.
     case switchCamera = "switch-camera"
     /// Plans for the holidays: the Birthday and New Year's Eve occasions.
@@ -832,6 +843,10 @@ public enum PantopusIcon: String, CaseIterable, Sendable {
         case .scale: "scalemass"
         case .coffee: "cup.and.saucer"
         case .bedDouble: "bed.double"
+        case .sofa: "sofa"
+        case .armchair: "chair"
+        case .lampDesk: "lamp.desk"
+        case .bike: "bicycle"
         case .house: "house"
         case .move: "arrow.up.and.down.and.arrow.left.and.right"
         case .ellipsis: "ellipsis"
@@ -871,6 +886,12 @@ public enum PantopusIcon: String, CaseIterable, Sendable {
         case .circleDashed: "circle.dashed"
         case .volume2: "speaker.wave.2"
         case .volumeX: "speaker.slash"
+        case .phoneOff: "phone.down.fill"
+        case .micOff: "mic.slash"
+        case .phoneIncoming: "phone.arrow.down.left"
+        case .phoneOutgoing: "phone.arrow.up.right"
+        // No crossed-out handset in SF Symbols: the one that came in, in the missed line's red.
+        case .phoneMissed: "phone.arrow.down.left.fill"
         case .switchCamera: "arrow.triangle.2.circlepath.camera"
         case .cake: "birthday.cake"
         case .sparkle: "sparkle"
@@ -920,12 +941,21 @@ public struct Icon: View {
     }
 
     public var body: some View {
-        Image(systemName: icon.sfSymbolName)
-            .font(.system(size: size, weight: weight))
-            .foregroundStyle(color)
+        glyph
             .frame(width: size, height: size)
             .accessibilityLabel(accessibilityLabel ?? "")
             .accessibilityHidden(accessibilityLabel == nil)
+    }
+
+    @ViewBuilder private var glyph: some View {
+        if icon == .scale {
+            ScalesGlyph()
+                .stroke(color, style: StrokeStyle(lineWidth: strokeWidth * size / 24, lineCap: .round, lineJoin: .round))
+        } else {
+            Image(systemName: icon.sfSymbolName)
+                .font(.system(size: size, weight: weight))
+                .foregroundStyle(color)
+        }
     }
 
     /// Map the numeric Lucide stroke width onto SF Symbol font weights.

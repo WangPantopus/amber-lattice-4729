@@ -95,15 +95,17 @@ struct StoryHeroView: View {
     /// Opens the story a picture is from, outside the app (the reader's browser sheet); nil on a card, whose tap opens
     /// the story.
     var onOpenLink: (@MainActor (URL) -> Void)?
-    /// The map opened wide (the reader's Expand).
-    @State private var expandedMap: AroundYouHeroDTO.Map?
+    /// The map opened wide (the reader's Expand); the reader holds it.
+    var expandedMap: Binding<AroundYouHeroDTO.Map?> = .constant(nil)
 
     var body: some View {
         switch hero {
         case let .map(map):
-            StoryMapHero(map: map, compact: compact, ink: ink) { expandedMap = map }
-                .sheet(item: $expandedMap) { map in
+            StoryMapHero(map: map, compact: compact, ink: ink) { expandedMap.wrappedValue = map }
+                .sheet(item: expandedMap) { map in
                     StoryMapSheet(map: map, ink: ink)
+                        // A map wants the room: page-sized on an iPad instead of a small form.
+                        .presentationSizingPageOnIPad()
                 }
         case let .stat(stat):
             statHero(stat)
@@ -247,6 +249,7 @@ private struct StoryMapHero: View {
             }
             // The whole map opens wide in the reader; on a card the tap opens the story.
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl, when: !compact)
             .onTapGesture { if !compact { onExpand() } }
             .accessibilityElement(children: .contain)
     }
@@ -289,8 +292,8 @@ private struct StoryMapHero: View {
     private var buttons: some View {
         HStack(spacing: Spacing.s2) {
             mapButton("Expand", icon: .map, hint: "Opens the map full screen.", action: onExpand)
-            mapButton("Directions", icon: .navigation, hint: "Opens directions in Maps.") {
-                StoryDirections.open(map)
+            MapsAsk { ask in
+                mapButton("Directions", icon: .navigation, hint: "Asks which maps app to open.") { ask(map.mapsPlace) }
             }
         }
     }
@@ -307,6 +310,7 @@ private struct StoryMapHero: View {
             .padding(.vertical, Spacing.s1 + 1)
             .background(ink.surface, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).strokeBorder(ink.border, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.md)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -411,8 +415,10 @@ private struct StoryMapSheet: View {
                             .accessibilityIdentifier("storyMapClose")
                     }
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Directions") { StoryDirections.open(map) }
-                            .accessibilityIdentifier("storyMapSheetDirections")
+                        MapsAsk { ask in
+                            Button("Directions") { ask(map.mapsPlace) }
+                                .accessibilityIdentifier("storyMapSheetDirections")
+                        }
                     }
                 }
                 .overlay(alignment: .bottom) {
@@ -438,16 +444,13 @@ private struct StoryMapSheet: View {
                     .padding(.bottom, Spacing.s8)
                 }
         }
+        .dismissesOnEscape()
     }
 }
 
-enum StoryDirections {
-    /// Opens directions to the story's place in Maps.
-    @MainActor
-    static func open(_ map: AroundYouHeroDTO.Map) {
-        let point = CLLocationCoordinate2D(latitude: map.latitude, longitude: map.longitude)
-        let item = MKMapItem(placemark: MKPlacemark(coordinate: point))
-        item.name = map.label.isEmpty ? nil : map.label
-        item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDefault])
+private extension AroundYouHeroDTO.Map {
+    /// The way to the story's place.
+    var mapsPlace: MapsPlace {
+        .point(latitude: latitude, longitude: longitude, name: label.isEmpty ? nil : label)
     }
 }

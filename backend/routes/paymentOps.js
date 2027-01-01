@@ -15,10 +15,14 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const processPendingTransfers = require('../jobs/processPendingTransfers');
 const { sendAlert, SEVERITY } = require('../services/alertingService');
+const returnedRefunds = require('../services/returnedRefunds');
 const logger = require('../utils/logger');
 
 // All routes require admin auth
 router.use(verifyToken, requireAdmin);
+
+// A payment that waits for its visit or plan (payout_after) isn't stuck until that has passed too.
+const payoutWasDue = (iso) => `payout_after.is.null,payout_after.lte."${iso}"`;
 
 // ─── Audit log helper ───
 function auditLog(action, adminUserId, details = {}) {
@@ -53,6 +57,7 @@ router.get('/health', async (req, res) => {
         .select('id', { count: 'exact', head: true })
         .eq('payment_status', PAYMENT_STATES.CAPTURED_HOLD)
         .lte('cooling_off_ends_at', twoHoursAgo)
+        .or(payoutWasDue(twoHoursAgo))
         .or('dispute_id.is.null,dispute_status.eq.won'),
 
       // transfer_scheduled older than 30m
@@ -148,6 +153,7 @@ router.get('/stuck', async (req, res) => {
         .select('id, gig_id, payer_id, payee_id, amount_total, amount_to_payee, payment_status, cooling_off_ends_at, updated_at, payment_type')
         .eq('payment_status', PAYMENT_STATES.CAPTURED_HOLD)
         .lte('cooling_off_ends_at', twoHoursAgo)
+        .or(payoutWasDue(twoHoursAgo))
         .or('dispute_id.is.null,dispute_status.eq.won')
         .order('updated_at', { ascending: true })
         .limit(100),
@@ -278,6 +284,7 @@ async function checkAndAlertStuckPayments() {
     .select('id', { count: 'exact', head: true })
     .eq('payment_status', PAYMENT_STATES.CAPTURED_HOLD)
     .lte('cooling_off_ends_at', twoHoursAgo)
+    .or(payoutWasDue(twoHoursAgo))
     .or('dispute_id.is.null,dispute_status.eq.won');
 
   if (capturedErr) {
@@ -414,8 +421,277 @@ async function checkAndAlertStuckPayments() {
     alerts.push(alert);
   }
 
+  // The stalls the payout pipeline's own checks above never looked at (never fails the checks above).
+  try {
+    alerts.push(...await checkMoneyStalls(now));
+  } catch (err) {
+    logger.error('[payment-ops] money stall check failed', { error: err.message });
+  }
+
   return alerts;
 }
 
+/**
+ * Money that can stall outside the payout pipeline, each reported once it has stood too long:
+ *  - a capture that began and never finished ('capture_pending');
+ *  - a card hold nobody captured (an invoice, pay-link, counter, person or package payment left 'authorized'; a
+ *    booking's hold waits for its host and is not counted);
+ *  - a refund still going through;
+ *  - a withdrawal that took money from a wallet with no transfer recorded;
+ * and, once an hour: a wallet whose balance is not the sum of its ledger, and wallets that together hold more than
+ * the platform's Stripe balance (withdrawals would be refused). Answers the alerts it sent.
+ */
+async function checkMoneyStalls(now = new Date()) {
+  const alerts = [];
+  const ago = (minutes) => new Date(now.getTime() - minutes * 60 * 1000).toISOString();
+  const send = async (alert) => {
+    await sendAlert(alert);
+    alerts.push(alert);
+  };
+  const count = async (query) => {
+    const { count: rows, error } = await query;
+    if (error) throw new Error(error.message);
+    return rows || 0;
+  };
+  const checks = [
+    {
+      key: 'pantopus-stuck-capture-pending', title: 'Payments stuck being captured',
+      words: (n) => `${n} payment(s) have been 'capture_pending' for over 30 minutes. The card may be charged with nothing recorded. The payout job takes them up each hour. A request’s own clock asks Stripe every few minutes; one that was never charged waits for its hold’s end, or for support’s decision.`,
+      query: () => supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true })
+        .eq('payment_status', PAYMENT_STATES.CAPTURE_PENDING).lte('updated_at', ago(30)),
+    },
+    {
+      key: 'pantopus-stuck-authorized-hold', title: 'Card holds nobody captured',
+      words: (n) => `${n} payment(s) outside tasks and bookings have held a card for over an hour without being captured. The hold lapses after seven days and the seller is never paid.`,
+      query: () => supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true })
+        .eq('payment_status', PAYMENT_STATES.AUTHORIZED).is('gig_id', null).neq('payment_type', 'booking_payment').lte('updated_at', ago(60)),
+    },
+    {
+      key: 'pantopus-stuck-refund-request', title: 'Refunds still going through',
+      words: (n) => `${n} refund request(s) have been pending for over an hour. Their payments are neither refunded nor paid out until they finish.`,
+      query: () => supabaseAdmin.from('PaymentRefundRequest').select('id', { count: 'exact', head: true })
+        .in('status', ['pending', 'requires_action']).lte('created_at', ago(60)),
+    },
+    {
+      key: 'pantopus-stuck-withdrawal', title: 'Withdrawals with no transfer recorded',
+      words: (n) => `${n} withdrawal(s) took money from a wallet over 90 minutes ago and have no Stripe transfer recorded. The payout job settles them each hour; these are still open.`,
+      query: () => supabaseAdmin.from('WalletTransaction').select('id', { count: 'exact', head: true })
+        .eq('type', 'withdrawal').is('stripe_transfer_id', null).neq('status', 'reversed').lte('created_at', ago(90)),
+    },
+  ];
+  for (const check of checks) {
+    try {
+      const stuck = await count(check.query());
+      if (stuck > 0) {
+        await send({ severity: stuck > 3 ? SEVERITY.CRITICAL : SEVERITY.WARNING, title: check.title, message: check.words(stuck),
+          metadata: { count: stuck }, dedup_key: check.key });
+      }
+    } catch (err) {
+      logger.error('[payment-ops] money stall query failed', { check: check.key, error: err.message });
+    }
+  }
+
+  // Once an hour (the alarm runs every 15 minutes): the ledger and Stripe's balance.
+  if (now.getUTCMinutes() >= 15) return alerts;
+  try {
+    const { data: ledger, error } = await supabaseAdmin.rpc('wallet_ledger_check', { p_limit: 20 });
+    if (error || !ledger) throw new Error(error?.message || 'no answer');
+    if (Number(ledger.mismatch_count) > 0) {
+      await send({
+        severity: SEVERITY.CRITICAL, title: 'Wallet balance does not match its ledger',
+        message: `${ledger.mismatch_count} wallet(s) hold an amount that is not the sum of their ledger rows. A balance changed without a ledger entry, or an entry without the balance.`,
+        metadata: { count: Number(ledger.mismatch_count), wallets: ledger.mismatches }, dedup_key: 'pantopus-wallet-ledger-mismatch',
+      });
+    }
+    const balance = await require('../services/walletService').platformBalance();
+    const walletsTotal = Number(ledger.wallets_total_cents) || 0;
+    if (balance && walletsTotal > balance.availableCents + balance.pendingCents) {
+      await send({
+        severity: SEVERITY.WARNING, title: 'Wallets hold more than the Stripe balance',
+        message: `Wallets hold $${(walletsTotal / 100).toFixed(2)} together; the platform's Stripe balance is $${((balance.availableCents + balance.pendingCents) / 100).toFixed(2)} (available and pending). Withdrawals beyond it will be refused until it is topped up.`,
+        metadata: { wallets_total_cents: walletsTotal, stripe_available_cents: balance.availableCents, stripe_pending_cents: balance.pendingCents },
+        dedup_key: 'pantopus-wallets-above-stripe-balance',
+      });
+    }
+  } catch (err) {
+    logger.error('[payment-ops] wallet ledger check failed', { error: err.message });
+  }
+  return alerts;
+}
+
+// ============================================================
+// GET  /api/admin/payment-ops/returned-refunds?refund=…
+// POST /api/admin/payment-ops/returned-refunds/:id/settled { settled, owed_cents, note }, or { settled: false }
+// Refunds the customer's bank sent back (services/returnedRefunds.js), and "settled another way" with its undo: who said it,
+// when and why stays on the refund, and in the log. It moves no money. The admins' email links here (/app/admin/refunds).
+// ============================================================
+const REFUND_ROW = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+router.get('/returned-refunds', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.refund ? String(req.query.refund) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This refund could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ refunds: await returnedRefunds.listForAdmins({ id }) });
+  } catch (err) {
+    logger.error('payment-ops returned refunds error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these refunds. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/returned-refunds/:id/settled', async (req, res) => {
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (!REFUND_ROW.test(req.params.id) || typeof req.body?.settled !== 'boolean' || note.length > 500) {
+    return res.status(400).json({ error: 'Say how it was settled, in up to 500 letters.', code: 'INVALID_REQUEST' });
+  }
+  // How it was settled is the whole point of the trace; its undo speaks for itself.
+  if (req.body.settled && !note) return res.status(400).json({ error: 'Say how it was settled.', code: 'NOTE_NEEDED' });
+  // What the page showed as owed: more may have come back since.
+  if (req.body.settled && !Number.isSafeInteger(req.body.owed_cents)) return res.status(400).json({ error: 'Look at this refund again.', code: 'INVALID_REQUEST' });
+  try {
+    const row = await require('../services/paymentRefundService').settleReturned(req.params.id, { settled: req.body.settled, owedCents: req.body.owed_cents, note: note || null, adminId: req.user.id });
+    auditLog(req.body.settled ? 'returned_refund_settled' : 'returned_refund_unsettled', req.user.id, { refund_id: row.id, payment_id: row.payment_id });
+    return res.json({ refund: (await returnedRefunds.listForAdmins({ id: row.id }))[0] });
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops settle refund error', { error: err.message });
+    return res.status(503).json({ error: "That wasn't saved. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+// ============================================================
+// Marketplace handovers where something is wrong (services/marketplace/handoverProblems.js): the open ones with their deadlines, or one with its
+// log, and what an admin does with it. No card is ever charged from here. The admins' email links to /app/admin/handovers?offer=….
+// ============================================================
+router.get('/item-problems', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.offer ? String(req.query.offer) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This sale could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ problems: await require('../services/marketplace/handoverProblems').list({ id }) });
+  } catch (err) {
+    logger.error('payment-ops item problems error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/item-problems/:offerId', async (req, res) => {
+  const { what, note, to_both: toBoth, starts_at: startsAt, ends_at: endsAt, request_id: requestId } = req.body || {};
+  const said = typeof note === 'string' ? note.trim() : '';
+  const instant = (value) => value == null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
+  if (!REFUND_ROW.test(req.params.offerId) || !['begin', 'ask', 'new_time', 'let_go', 'give_back', 'settle'].includes(what) || said.length > 1000 || !instant(startsAt) || !instant(endsAt) || (requestId != null && !REFUND_ROW.test(String(requestId)))) {
+    return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  }
+  try {
+    const problem = await require('../services/marketplace/handoverProblems').act({ offerId: req.params.offerId, adminId: req.user.id, what, note: said || null, toBoth: toBoth === true, startsAt, endsAt, requestId });
+    auditLog(`item_problem_${what}`, req.user.id, { offer_id: req.params.offerId });
+    return res.json({ problem });
+  } catch (err) {
+    const status = err.status || err.statusCode;
+    if (status && status < 500) return res.status(status).json({ error: err.message, code: err.code, ...(err.more || {}) });
+    logger.error('payment-ops item problem error', { error: err.message, offerId: req.params.offerId });
+    return res.status(503).json({ error: "That wasn't saved. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+// ============================================================
+// The late fee of a task that somebody canceled for an emergency and asked us to look at (services/gigLateFee.js): it waits until somebody decides here, and
+// is never charged when nobody does in time.
+// ============================================================
+router.get('/task-fees', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.request ? String(req.query.request) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This fee could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ fees: await require('../services/gigLateFee').list({ id }) });
+  } catch (err) {
+    logger.error('payment-ops task fees error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/task-fees/:requestId', async (req, res) => {
+  const { what, note } = req.body || {};
+  const said = typeof note === 'string' ? note.trim() : '';
+  if (!REFUND_ROW.test(req.params.requestId) || !['waive', 'stand'].includes(what) || said.length > 1000) return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  try {
+    const fee = await require('../services/gigLateFee').decide({ requestId: req.params.requestId, adminId: req.user.id, what, note: said || null });
+    auditLog(`task_fee_${what}`, req.user.id, { request_id: req.params.requestId });
+    return res.json({ fee });
+  } catch (err) {
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, code: err.code });
+    logger.error('payment-ops task fee error', { error: err.message, requestId: req.params.requestId });
+    return res.status(503).json({ error: "That wasn't saved. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+// ============================================================
+// Tasks that wait for a decision (services/gigEnding.js): the two don't agree on ending work that has started, or the poster reported a problem with
+// finished work. Ending it lets the hold go. Finished work can count as confirmed instead: then the held amount is charged, once. Both read the note.
+// ============================================================
+router.get('/task-endings', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.task ? String(req.query.task) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This task could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ tasks: await require('../services/gigEnding').list({ id }) });
+  } catch (err) {
+    logger.error('payment-ops task endings error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/task-endings/:gigId', async (req, res) => {
+  const { what } = req.body || {};
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (REFUND_ROW.test(req.params.gigId) && ['end', 'confirm', 'go_on'].includes(what) && (note.length < 5 || note.length > 500)) {
+    return res.status(400).json({ error: 'Write a sentence that both will read (at most 500 characters).', code: 'NOTE' });
+  }
+  if (!REFUND_ROW.test(req.params.gigId) || !['end', 'confirm', 'go_on'].includes(what)) return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  try {
+    const gig = await require('../services/gigEnding').decide({ gigId: req.params.gigId, adminId: req.user.id, what, note });
+    auditLog(`task_ending_${what}`, req.user.id, { gig_id: gig.id });
+    return res.json({ id: gig.id, over: gig.status === 'cancelled' || Boolean(gig.owner_confirmed_at) });
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops task ending error', { error: err.message, gigId: req.params.gigId });
+    return res.status(503).json({ error: "That wasn't saved. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+// ============================================================
+// Requests that wait for a decision (services/dispatch/problems.js): one of the two said that something is wrong with help, a job or an item.
+// The work counts as confirmed, or everything held and paid for it goes back. Both read the note.
+// ============================================================
+router.get('/request-problems', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.request ? String(req.query.request) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This request could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ requests: await require('../services/dispatch/problems').list({ id }) });
+  } catch (err) {
+    logger.error('payment-ops request problems error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/request-problems/:requestId', async (req, res) => {
+  const { what } = req.body || {};
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (!REFUND_ROW.test(req.params.requestId) || !['confirm', 'give_back'].includes(what)) return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  if (note.length < 5 || note.length > 500) return res.status(400).json({ error: 'Write a sentence that both will read (at most 500 characters).', code: 'NOTE' });
+  try {
+    const row = await require('../services/dispatch/problems').decide({ dispatchId: req.params.requestId, adminId: req.user.id, what, note });
+    auditLog(`request_problem_${what}`, req.user.id, { dispatch_id: row.id });
+    return res.json({ id: row.id, status: row.status });
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops request problem error', { error: err.message, dispatchId: req.params.requestId });
+    return res.status(503).json({ error: "That wasn't finished. Press it again: nothing is charged or given back twice.", code: 'UNAVAILABLE' });
+  }
+});
+
 module.exports = router;
 module.exports.checkAndAlertStuckPayments = checkAndAlertStuckPayments;
+
+module.exports.checkMoneyStalls = checkMoneyStalls;

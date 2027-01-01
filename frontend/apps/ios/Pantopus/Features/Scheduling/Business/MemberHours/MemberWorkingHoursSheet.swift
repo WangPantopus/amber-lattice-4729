@@ -31,9 +31,19 @@ struct MemberWorkingHoursSheet: View {
         self.onClose = onClose
     }
 
+    /// On a big screen neither Esc nor a tap beside the card drops changed hours; the ✕ does.
+    private var holdsChanges: Bool {
+        WideLayout.isBigScreen && !model.isUntouched
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            BizSheetHeader(title: model.title, onClose: onClose)
+            BizSheetHeader(
+                title: model.title,
+                escCloses: !holdsChanges && !model.isSaving,
+                closeWaits: model.isSaving,
+                onClose: onClose
+            )
             content
             if !model.isReadOnly, case .ready = model.phase {
                 BizSheetFooter {
@@ -45,15 +55,18 @@ struct MemberWorkingHoursSheet: View {
                         BizPrimaryButton(
                             title: model.isSaving ? "Saving" : "Save hours",
                             isSaving: model.isSaving,
-                            isDisabled: !model.formValid
-                        ) { Task { if await model.save() { onClose() } } }
+                            isDisabled: !model.formValid,
+                            action: save
+                        )
+                        .sendsOnCommandReturn("Save hours", enabled: model.formValid, isSending: model.isSaving, perform: save)
                     }
                 }
             }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .modifier(MemberHoursSheetSize(isOneLine: model.isReadOnly))
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(holdsChanges, isBusy: model.isSaving)
         .task { await model.load() }
         .sheet(isPresented: $model.showTimezoneSheet) {
             TimezoneSelectorSheet(
@@ -62,9 +75,14 @@ struct MemberWorkingHoursSheet: View {
                 onSelect: { model.changeTimezone($0) },
                 onDone: { model.showTimezoneSheet = false }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            // A steady card on iPad: the search's results would otherwise grow and shrink it.
+            .frame(idealHeight: 560)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
+    }
+
+    private func save() {
+        Task { if await model.save() { onClose() } }
     }
 
     @ViewBuilder
@@ -84,8 +102,21 @@ struct MemberWorkingHoursSheet: View {
 
     private var editingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                tzChip
+            // Where the sheet holds two phone-wide columns: the hours on the left, the week they make, its time zone and
+            // the days that differ on the right; elsewhere one column in this order.
+            WideColumns {
+                if model.neverSet {
+                    BizNote(
+                        tone: .info,
+                        icon: .info,
+                        text: "You haven't set hours of your own yet, so you're booked whenever the business is open. "
+                            + "These are a start: they count once you save them."
+                    )
+                    .accessibilityIdentifier("memberHoursNeverSet")
+                    .schedulingSection(.leading, order: -1, isFirst: true)
+                }
+                weekPicture
+                tzChip.schedulingSection(.trailing, order: 0, spacing: Spacing.s3, isFirst: !model.neverSet)
                 if let exception = model.upcomingException {
                     datedCard(
                         icon: exception.isBlocked ? .ban : .calendarClock,
@@ -93,16 +124,30 @@ struct MemberWorkingHoursSheet: View {
                         sub: exception.sub,
                         isError: exception.isBlocked
                     )
+                    .schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
                 }
-                weekCard(readonly: false)
-                copyLink
-                BizOverline(text: "Date overrides")
-                overrideRows
-                Color.clear.frame(height: Spacing.s4)
+                weekCard.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                copyLink.schedulingSection(.leading, order: 3, spacing: Spacing.s3)
+                BizOverline(text: "Date overrides").schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
+                overrideRows.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
+            .padding(.bottom, Spacing.s3 + Spacing.s4)
         }
+    }
+
+    /// The week the hours make, at the top of the right-hand column; nothing in one column, or while no day is open.
+    private var weekPicture: some View {
+        SchedulingSplitOnly {
+            if let week = SchedulingWeek(model.days.map { (weekday: $0.weekday, ranges: $0.ranges) }) {
+                BizCard(padding: EdgeInsets(top: Spacing.s3, leading: 13, bottom: Spacing.s3, trailing: 13)) {
+                    SchedulingWeekPicture(week: week, accent: accent)
+                }
+                .padding(.bottom, Spacing.s3)
+            }
+        }
+        .schedulingSection(.trailing, order: 6, spacing: Spacing.s0)
     }
 
     private var tzChip: some View {
@@ -116,23 +161,25 @@ struct MemberWorkingHoursSheet: View {
             .frame(height: 30)
             .background(Theme.Color.businessBg)
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Time zone, \(model.timezoneId)")
     }
 
-    private func weekCard(readonly: Bool) -> some View {
+    private var weekCard: some View {
         BizCard {
             VStack(spacing: Spacing.s0) {
                 ForEach(Array(model.days.enumerated()), id: \.element.id) { idx, day in
-                    dayRow(day, readonly: readonly)
+                    dayRow(day)
                     if idx < model.days.count - 1 { BizRowDivider() }
                 }
             }
         }
     }
 
-    private func dayRow(_ day: MemberWorkingHoursViewModel.DayHours, readonly: Bool) -> some View {
+    private func dayRow(_ day: MemberWorkingHoursViewModel.DayHours) -> some View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Text(Weekday.shortName(day.weekday))
                 .font(.system(size: 12, weight: .bold))
@@ -147,39 +194,24 @@ struct MemberWorkingHoursSheet: View {
                 Spacer(minLength: Spacing.s0)
             } else {
                 FlowRanges(ranges: day.ranges) { range in
-                    if readonly {
-                        readonlyRangePill(range: range)
-                    } else {
-                        rangePill(weekday: day.weekday, range: range)
-                    }
+                    rangePill(weekday: day.weekday, range: range)
                 }
                 Spacer(minLength: Spacing.s0)
             }
-            if !readonly {
-                Button { model.addRange(weekday: day.weekday) } label: {
-                    ZStack {
-                        Circle().stroke(Theme.Color.appBorder, lineWidth: 1)
-                        Icon(.plus, size: 13, color: accent)
-                    }
-                    .frame(width: 26, height: 26)
+            Button { model.addRange(weekday: day.weekday) } label: {
+                ZStack {
+                    Circle().stroke(Theme.Color.appBorder, lineWidth: 1)
+                    Icon(.plus, size: 13, color: accent)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Add a range to \(Weekday.longName(day.weekday))")
+                .frame(width: 26, height: 26)
+                .clickTakesAll()
+                .pointerHighlight(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(horizontal: 9, vertical: 9)
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add a range to \(Weekday.longName(day.weekday))")
         }
         .padding(.vertical, 11)
-    }
-
-    /// Static range chip for the read-only inherits grid: sunken fill, secondary
-    /// text, no remove `x` and no editing menu. Mirrors `RangeChip readonly`.
-    private func readonlyRangePill(range: TimeRange) -> some View {
-        Text(range.display)
-            .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(Theme.Color.appSurfaceSunken)
-            .clipShape(Capsule())
     }
 
     private func rangePill(weekday: Int, range: TimeRange) -> some View {
@@ -199,9 +231,14 @@ struct MemberWorkingHoursSheet: View {
                 Text(range.display)
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(range.isValid ? accent : Theme.Color.error)
+                    .pointerHighlightsWords()
+                    .menuRoom(horizontal: 5, vertical: 11)
             }
+            .menuRoomBack(horizontal: 5, vertical: 11)
             Button { model.removeRange(weekday: weekday, id: range.id) } label: {
                 Icon(.x, size: 11, strokeWidth: 2.6, color: accent)
+                    .iconPointer(reach: Spacing.s1)
+                    .hitAreaOnBigScreens(horizontal: 5, vertical: 11)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(range.display)")
@@ -219,6 +256,8 @@ struct MemberWorkingHoursSheet: View {
                 Text("Copy Monday to weekdays")
                     .font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.Color.primaryInk)
             }
+            .pointerHighlightsWords()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
         }
         .buttonStyle(.plain)
     }
@@ -251,6 +290,7 @@ struct MemberWorkingHoursSheet: View {
             }
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
     }
@@ -292,55 +332,33 @@ struct MemberWorkingHoursSheet: View {
 
     // MARK: Read-only (teammate)
 
+    /// The server tells a person's hours only to them, so the sheet says that and draws no week.
     private var readOnlyBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                // The design's `Header` carries the timezone chip on EVERY
-                // frame, `FrameInherits` included — inert here, since a
-                // teammate's hours are read-only.
-                tzChip
-                    .disabled(true)
-                inheritsLinkRow
-                weekCard(readonly: true)
-                    .opacity(0.6)
-                    .allowsHitTesting(false)
-                Color.clear.frame(height: Spacing.s4)
-            }
-            .padding(.horizontal, Spacing.s4)
+            BizNote(
+                tone: .info,
+                icon: .info,
+                text: "Only \(model.readOnlyMemberName ?? "this person") can see and change these hours. "
+                    + "Bookings go by them once they're set."
+            )
+            .accessibilityIdentifier("memberHoursPrivate")
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
+            .padding(.bottom, Spacing.s3 + Spacing.s4)
         }
-    }
-
-    /// Biz-tinted "inherits personal availability" row with a sky "View personal"
-    /// link. Mirrors `memberhours` frame 4 (`FrameInherits`).
-    private var inheritsLinkRow: some View {
-        HStack(spacing: Spacing.s2) {
-            Icon(.link, size: 16, color: accent)
-            Text("These hours come from \(model.readOnlyMemberName ?? "this member")'s personal availability.")
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(Theme.Color.appTextStrong)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Spacing.s2)
-            Button { onNavigate?(.availabilityScheduleList) } label: {
-                Text("View personal")
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .lineLimit(1)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, Spacing.s3)
-        .background(Theme.Color.businessBg)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
 
     // MARK: Loading / error
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            WideColumns {
+                SchedulingSplitOnly {
+                    Shimmer(height: 305, cornerRadius: Radii.xl).padding(.bottom, Spacing.s3)
+                }
+                .schedulingSection(.trailing, order: 2, spacing: Spacing.s0)
                 Shimmer(width: 150, height: 30, cornerRadius: Radii.pill)
+                    .schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
                 BizCard {
                     VStack(spacing: Spacing.s0) {
                         ForEach(0..<7, id: \.self) { idx in
@@ -354,8 +372,9 @@ struct MemberWorkingHoursSheet: View {
                         }
                     }
                 }
+                .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
         }
     }
@@ -376,10 +395,12 @@ struct MemberWorkingHoursSheet: View {
                     .padding(.horizontal, Spacing.s4)
                     .padding(.vertical, Spacing.s2)
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
     }
 
@@ -409,6 +430,20 @@ private struct FlowRanges<Content: View>: View {
             ForEach(ranges) { range in
                 content(range)
             }
+        }
+    }
+}
+
+/// Your own hours take a page's width on an iPad, so the week drawn sits beside them; no taller than what they hold.
+/// Someone else's are one line, a short card. Which of the two never changes while the sheet is open.
+private struct MemberHoursSheetSize: ViewModifier {
+    let isOneLine: Bool
+
+    func body(content: Content) -> some View {
+        if isOneLine {
+            content.presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
+        } else {
+            content.presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
     }
 }

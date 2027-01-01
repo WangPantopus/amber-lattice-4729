@@ -106,6 +106,7 @@ struct StatusStackButton: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .shadow(color: Theme.Color.primary600.opacity(0.3), radius: 9, x: 0, y: 8)
+                .pointerLift()
         case .outline:
             content(textColor: button.isDisabled ? Theme.Color.appTextMuted : Theme.Color.appText)
                 .frame(maxWidth: .infinity)
@@ -116,11 +117,13 @@ struct StatusStackButton: View {
                         .stroke(button.isDisabled ? Theme.Color.appBorder : Theme.Color.appBorderStrong, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
         case .underline:
             Text(button.label)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.Color.primaryInk)
                 .underline()
+                .pointerHighlight(outset: Spacing.s2)
                 .frame(maxWidth: .infinity)
                 .frame(height: 36)
         }
@@ -134,6 +137,45 @@ struct StatusStackButton: View {
             Text(button.label)
                 .font(.system(size: button.style == .primary ? 14.5 : 14, weight: .bold))
                 .foregroundStyle(textColor)
+        }
+    }
+}
+
+// MARK: - Parts clear of the fold
+
+/// A column for a Duo half folded like a laptop: a part that would lie on the fold starts just below it, and the rest
+/// follow. Otherwise as a `VStack` with this spacing.
+struct PartsClearOfFold: Layout {
+    let spacing: CGFloat
+    /// The fold across the column, from the column's top.
+    let fold: ClosedRange<CGFloat>
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let parts = parts(subviews, width: proposal.width)
+        return CGSize(
+            width: proposal.width ?? parts.map(\.size.width).max() ?? 0,
+            height: parts.last.map { $0.top + $0.size.height } ?? 0
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        for (subview, part) in zip(subviews, parts(subviews, width: bounds.width)) {
+            subview.place(
+                at: CGPoint(x: bounds.midX, y: bounds.minY + part.top),
+                anchor: .top,
+                proposal: ProposedViewSize(width: bounds.width, height: nil)
+            )
+        }
+    }
+
+    private func parts(_ subviews: Subviews, width: CGFloat?) -> [(top: CGFloat, size: CGSize)] {
+        var next: CGFloat = 0
+        return subviews.map { subview in
+            let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            let isOnFold = next < fold.upperBound && next + size.height > fold.lowerBound
+            let top = isOnFold ? fold.upperBound : next
+            next = top + size.height + spacing
+            return (top, size)
         }
     }
 }

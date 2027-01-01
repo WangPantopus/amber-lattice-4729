@@ -54,6 +54,8 @@ export const queryKeys = {
   // ── Discover ───────────────────────────────────────────────
   discover: (scope: string, filters: Record<string, any>) =>
     ['discover', scope, filters] as const,
+  /** Where the list looks, for the business map it opens: in memory only, never in the address, since it may be the home. */
+  discoverCenter: () => ['location', 'discover'] as const,
 
   // ── Relationships ──────────────────────────────────────────
   connections: () => ['connections'] as const,
@@ -90,6 +92,12 @@ export const queryKeys = {
   // ── Other people ──────────────────────────────────────────
   /** What one person shares, as their profile reads it; app/[username]/PublicProfileClient.tsx. */
   person: (id: string) => ['people', id] as const,
+  /**
+   * A person's profile and page as this session last read them, by the name or id in the address: shown at once on a
+   * return, then read again. Yours are dropped when you edit your profile.
+   */
+  peopleSeen: () => ['people-seen'] as const,
+  personSeen: (identifier: string, what: 'profile' | 'page') => ['people-seen', identifier, what] as const,
   personPortfolio: (id: string) => ['people', id, 'portfolio'] as const,
   personPosts: (id: string) => ['people', id, 'posts'] as const,
   personReviews: (id: string) => ['people', id, 'reviews'] as const,
@@ -112,9 +120,11 @@ export const queryKeys = {
   placeMyHomes: () => ['place', 'my-homes'] as const,
   /** Your own ownership and residency claims (GET /api/homes/my-ownership-claims); lib/myHomes.ts. */
   placeMyClaims: () => ['place', 'my-claims'] as const,
+  /** Your saved addresses (GET /api/saved-places). */
+  savedPlaces: (userId: string | null) => ['place-entry', userId, 'saved'] as const,
   placeIntelligence: (homeId: string) =>
     ['place', 'intelligence', homeId] as const,
-  /** The civic_election section alone (Today's ballot card). */
+  /** The civic_election section alone (Today's ballot card, where Today doesn't read the home whole). */
   placeBallot: (homeId: string) =>
     ['place', 'intelligence', homeId, 'civic_election'] as const,
   placePulse: (homeId: string) =>
@@ -127,8 +137,6 @@ export const queryKeys = {
     ['place', 'residency-letters', homeId] as const,
   residencyClaims: (homeId: string) =>
     ['place', 'residency-claims', homeId] as const,
-  residencyClaimViews: (homeId: string, claimId: string) =>
-    ['place', 'residency-claims', homeId, claimId, 'views'] as const,
   fridgeCards: (homeId: string) =>
     ['place', 'fridge-cards', homeId] as const,
   mailboxCheck: (homeId: string) =>
@@ -145,6 +153,8 @@ export const queryKeys = {
     ['place', 'access', homeId] as const,
 
   // ── Businesses ────────────────────────────────────────────
+  /** The businesses whose team you are on (GET /api/businesses/my-businesses). */
+  myBusinesses: () => ['businesses', 'mine'] as const,
   businessDetail: (id: string) =>
     ['businesses', 'detail', id] as const,
 
@@ -157,6 +167,8 @@ export const queryKeys = {
   supportTrainsMine: (role: string) => ['supportTrains', 'mine', role] as const,
   /** One train, with its signups when you organize it. */
   supportTrain: (id: string) => ['supportTrains', 'train', id] as const,
+  /** The trains open to people around a point. */
+  supportTrainsNearby: (point: string) => ['supportTrains', 'nearby', point] as const,
 
   // ── Audience zone (unified-IA §3.1, §3.6) ─────────────────
   audienceMe: () => ['audience', 'me'] as const,

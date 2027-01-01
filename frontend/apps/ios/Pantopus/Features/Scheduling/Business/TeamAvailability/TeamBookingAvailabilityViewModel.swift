@@ -32,12 +32,6 @@ final class TeamBookingAvailabilityViewModel {
         let bookable: Bool
         let summary: String
         let isSelf: Bool
-        /// Drives the hours-source chip ("Personal hours" / "Business hours").
-        /// The roster + `team-availability` reads expose no per-member hours
-        /// source, so this defaults to the system behaviour the explainer states
-        /// ("Bookings use each member's personal availability"). Per-member
-        /// personal-vs-business discrimination is deferred to the backend.
-        let usesPersonalHours: Bool
     }
 
     enum Coverage: Equatable {
@@ -74,6 +68,8 @@ final class TeamBookingAvailabilityViewModel {
     private(set) var phase: Phase = .loading
     private(set) var rows: [MemberRow] = []
     private(set) var coverage: Coverage?
+    /// The team's open hours over the week, for a big screen's heat map.
+    private(set) var weekHours: TeamWeekHours?
     private(set) var access: BusinessTeamAccessDTO?
     private(set) var eventTypes: [EventTypeDTO] = []
 
@@ -163,11 +159,11 @@ final class TeamBookingAvailabilityViewModel {
                     avatarURL: user.profilePictureUrl,
                     bookable: bookable,
                     summary: bookable ? "Open \(dayCount) day\(dayCount == 1 ? "" : "s") this week" : "Not taking bookings",
-                    isSelf: currentUserId != nil && user.id == currentUserId,
-                    usesPersonalHours: true
+                    isSelf: currentUserId != nil && user.id == currentUserId
                 )
             }
             coverage = Self.coverage(window: window, freeByMember: freeByMember, tz: tz)
+            weekHours = Self.weekHours(window: window, memberIds: rows.map(\.id), freeByMember: freeByMember, tz: tz)
             phase = rows.isEmpty ? .empty : .loaded
         } catch let error as SchedulingError {
             if error.code == "BUSINESS_ONLY" { phase = .businessOnly
@@ -241,6 +237,30 @@ final class TeamBookingAvailabilityViewModel {
         if let local = slot.startLocal { return String(local.prefix(10)) }
         guard let date = SchedulingTime.parseUTC(slot.start) else { return nil }
         return ymd(date, tzCalendar(tz))
+    }
+
+    /// The hour (0–23 in `tz`) one slot starts in, read as `slotDayKey` reads its day.
+    private static func slotHour(_ slot: SlotDTO, tz: String) -> Int? {
+        if let local = slot.startLocal { return Int(local.dropFirst(11).prefix(2)) }
+        return SchedulingTime.parseUTC(slot.start).map { tzCalendar(tz).component(.hour, from: $0) }
+    }
+
+    private static func weekHours(
+        window: Window,
+        memberIds: [String],
+        freeByMember: [String: [SlotDTO]],
+        tz: String
+    ) -> TeamWeekHours? {
+        var openHours: [String: [String: Set<Int>]] = [:]
+        for id in memberIds {
+            var byDay: [String: Set<Int>] = [:]
+            for slot in freeByMember[id] ?? [] {
+                guard let day = slotDayKey(slot, tz: tz), let hour = slotHour(slot, tz: tz) else { continue }
+                byDay[day, default: []].insert(hour)
+            }
+            openHours[id] = byDay
+        }
+        return TeamWeekHours(days: window.days, openHours: openHours, calendar: tzCalendar(tz))
     }
 
     private static func distinctDayCount(_ slots: [SlotDTO], tz: String) -> Int {

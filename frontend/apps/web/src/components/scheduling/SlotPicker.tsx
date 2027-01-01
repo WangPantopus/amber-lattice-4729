@@ -10,7 +10,7 @@
 // outcome, never an error. Available days are solid, unavailable muted, today
 // carries a pillar ring, the selected day is a filled pillar circle.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Bell,
@@ -29,6 +29,9 @@ import {
 import clsx from "clsx";
 import type { BookingSlot } from "@pantopus/types";
 import { publicBooking } from "@pantopus/api";
+import { useHydrated } from "@/hooks/useHydrated";
+import { uniqueWallTime, wallTime } from "@/components/quotes/zonedTime";
+import { Toggle } from "./hub/ui";
 import ErrorState from "@/components/ui/ErrorState";
 import { decodeError } from "./decodeError";
 import { pillarTokens, type Pillar } from "./pillarTokens";
@@ -63,21 +66,30 @@ interface SlotPickerProps {
   slug?: string;
   eventTypeSlug?: string;
   manageToken?: string;
-  /** Override the slot fetcher (host flows). Receives an ISO date range + tz. */
+  /** A validated calendar date. Don't silently substitute another day if it has no times. */
+  initialDay?: string | null;
+  /** Override the slot fetcher (host flows). Receives two instants + tz. */
   fetchSlots?: (range: SlotFetchRange) => Promise<BookingSlot[]>;
   tz?: string;
   onTzChange?: (tz: string) => void;
   onPick: (slot: BookingSlot) => void;
-  /** Currently selected slot start (ISO) for highlight. */
-  selected?: string | null;
+  /** Public service visits can be narrowed by finish time without changing the booking request. */
+  finishBy?: string | null;
+  onFinishByChange?: (time: string | null) => void;
+  /** Manual calendar navigation supersedes any pending link suggestion. */
+  onNavigate?: () => void;
+  /** An ISO start, or the exact selection when two visits can start together. */
+  selected?: string | Pick<BookingSlot, "start" | "end"> | null;
   pillar?: Pillar;
   /** Disable picking (e.g. past the reschedule cutoff). */
   disabled?: boolean;
   /**
-   * "Get notified when times open" in an empty month. The button renders only
+   * "Get notified when times open" in an empty month or on a day with no times. The button renders only
    * when a handler is passed, so it never shows without doing anything.
    */
-  onNotifyMe?: () => void;
+  onNotifyMe?: (day?: string) => void;
+  /** A coming day with no times was tapped. With a handler such a day opens and says so; without one it can't be tapped. */
+  onAskDay?: (day: string) => void;
   /**
    * DST/timezone hint copy to show between the timezone chip and calendar.
    * When set, renders an INFO banner (design Frame 5).
@@ -123,6 +135,19 @@ function monthRange(
   return {
     first: `${year}-${pad(month + 1)}-01`,
     last: `${year}-${pad(month + 1)}-${pad(lastDay)}`,
+  };
+}
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * The instants to ask the server between for these days in any time zone: the first can start 14 hours before it does in
+ * UTC, and the last end 12 hours after it does there, with a day more for a visit that runs past its midnight.
+ */
+function instantsFor(first: string, last: string): { from: string; to: string } {
+  return {
+    from: new Date(Date.parse(`${first}T00:00:00Z`) - 14 * HOUR_MS).toISOString(),
+    to: new Date(Date.parse(`${last}T00:00:00Z`) + (24 + 12 + 24) * HOUR_MS).toISOString(),
   };
 }
 
@@ -189,6 +214,8 @@ const FOCUS_BASE =
 //   When the slot is in takenSlots: strikethrough time + "Just taken" WARN pill.
 function SlotRow({
   slot,
+  label,
+  finish,
   isSel,
   isTaken,
   disabled,
@@ -197,6 +224,8 @@ function SlotRow({
   pillar,
 }: {
   slot: BookingSlot;
+  label: string;
+  finish?: string;
   isSel: boolean;
   isTaken: boolean;
   disabled?: boolean;
@@ -204,7 +233,7 @@ function SlotRow({
   tk: ReturnType<typeof pillarTokens>;
   pillar: Pillar;
 }) {
-  const { label } = slotParts(slot);
+  const finishId = useId();
   const isDisabled = disabled || isTaken;
   return (
     <button
@@ -213,9 +242,10 @@ function SlotRow({
       disabled={isDisabled}
       onClick={() => !isTaken && onPick(slot)}
       aria-pressed={isSel}
+      aria-describedby={finish ? finishId : undefined}
       aria-label={
         isTaken
-          ? `${label}, just taken`
+          ? `${label}, not free any more`
           : isSel
             ? `${label}, selected`
             : `${label}, available`
@@ -249,6 +279,11 @@ function SlotRow({
         )}
       >
         {label}
+        {finish && (
+          <span id={finishId} className="mt-1 block text-xs font-normal leading-snug text-app-text-secondary">
+            Done {finish}
+          </span>
+        )}
       </span>
       {isTaken ? (
         <span
@@ -276,9 +311,20 @@ function SlotRow({
   );
 }
 
+function finishLabel(slot: BookingSlot, zone: string) {
+  const end = new Date(slot.end);
+  if (!(end.getTime() > Date.parse(slot.start))) return undefined;
+  const { date } = wallTime(end, zone);
+  return end.toLocaleTimeString("en-US", {
+    timeZone: zone, hour: "numeric", minute: "2-digit",
+    ...(date !== slotDayKey(slot) ? { month: "short", day: "numeric" } : {}),
+  });
+}
+
 function SlotGroup({
   title,
   slots,
+  finishZone,
   onPick,
   selected,
   disabled,
@@ -288,14 +334,21 @@ function SlotGroup({
 }: {
   title: string;
   slots: BookingSlot[];
+  finishZone?: string;
   onPick: (s: BookingSlot) => void;
-  selected?: string | null;
+  selected?: SlotPickerProps["selected"];
   disabled?: boolean;
   takenSlots?: Set<string>;
   tk: ReturnType<typeof pillarTokens>;
   pillar: Pillar;
 }) {
   if (slots.length === 0) return null;
+  const ends = new Map<string, string>();
+  const sharedStarts = new Set<string>();
+  for (const slot of slots) {
+    if (ends.has(slot.start) && ends.get(slot.start) !== slot.end) sharedStarts.add(slot.start);
+    ends.set(slot.start, slot.end);
+  }
   return (
     <div role="group" aria-label={`${title} times`}>
       <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.08em] text-app-text-muted">
@@ -303,12 +356,18 @@ function SlotGroup({
       </p>
       <div className="flex flex-col gap-2">
         {slots.map((slot) => {
-          const isSel = selected === slot.start;
+          const isSel = typeof selected === "string"
+            ? selected === slot.start
+            : selected?.start === slot.start && selected.end === slot.end;
+          const { label } = slotParts(slot);
+          const minutes = (Date.parse(slot.end) - Date.parse(slot.start)) / 60_000;
           const isTaken = !!(takenSlots?.has(slot.start));
           return (
             <SlotRow
               key={`${slot.start}-${slot.end}`}
               slot={slot}
+              finish={finishZone ? finishLabel(slot, finishZone) : undefined}
+              label={sharedStarts.has(slot.start) ? `${label} · ${minutes} min` : label}
               isSel={isSel}
               isTaken={isTaken}
               disabled={disabled}
@@ -323,10 +382,25 @@ function SlotGroup({
   );
 }
 
-export default function SlotPicker({
+// The server's clock may show a different day or month. Mount the calendar
+// with the browser's actual zone or the one already chosen for this visit.
+export default function SlotPicker(props: SlotPickerProps) {
+  const hydrated = useHydrated();
+  if (!hydrated) {
+    return (
+      <div role="status" className="h-64 rounded-2xl bg-app-surface-muted motion-safe:animate-pulse">
+        <span className="sr-only">Loading times</span>
+      </div>
+    );
+  }
+  return <BookingCalendar {...props} />;
+}
+
+function BookingCalendar({
   slug,
   eventTypeSlug,
   manageToken,
+  initialDay = null,
   fetchSlots,
   tz: tzProp,
   onTzChange,
@@ -334,7 +408,11 @@ export default function SlotPicker({
   selected,
   pillar = "personal",
   disabled = false,
-  onNotifyMe,
+  finishBy = null,
+  onFinishByChange,
+  onNavigate,
+  onNotifyMe: notify,
+  onAskDay,
   dstHint,
   takenSlots,
   composing = false,
@@ -348,20 +426,32 @@ export default function SlotPicker({
   );
   const tz = tzProp || tzInternal;
   const [tzOpen, setTzOpen] = useState(false);
+  const showFinishBy = Boolean(onFinishByChange);
+  const limited = showFinishBy && finishBy !== null;
+  // The general waitlist does not promise to respect a private calendar filter.
+  const onNotifyMe = limited ? undefined : notify;
 
-  const now = new Date();
-  const [cursor, setCursor] = useState<{ year: number; month: number }>({
-    year: now.getFullYear(),
-    month: now.getMonth(),
+  const [cursor, setCursor] = useState(() => {
+    const day = initialDay || todayKeyInTz(tz);
+    return { year: Number(day.slice(0, 4)), month: Number(day.slice(5, 7)) - 1 };
   });
 
   const [slotsByDay, setSlotsByDay] = useState<Record<string, BookingSlot[]>>(
     {},
   );
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [selectedDay, setSelectedDay] = useState<string | null>(initialDay);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // Nothing this month, but something later: it opens there, the first time only.
+  const opening = useRef(!initialDay);
+  // Changing a finish time must never widen the calendar read or silently choose another day.
+  const keepDay = useRef(false);
+  const changeFinish = (time: string | null) => {
+    opening.current = false;
+    keepDay.current = time !== null;
+    onFinishByChange?.(time);
+  };
 
   const loadSlots = useCallback(
     async (range: SlotFetchRange): Promise<BookingSlot[]> => {
@@ -390,17 +480,37 @@ export default function SlotPicker({
     const from = first < today ? today : first;
     setLoading(true);
     setError(null);
-    loadSlots({ from, to: last, tz })
-      .then((slots) => {
+    loadSlots({ ...instantsFor(from, last), tz })
+      .then(async (slots) => {
         if (cancelled) return;
         const byDay: Record<string, BookingSlot[]> = {};
+        let later = "";
         for (const s of slots) {
           const k = slotDayKey(s);
-          (byDay[k] ||= []).push(s);
+          if (k > last) later = later && later < k ? later : k;
+          else if (k >= from) (byDay[k] ||= []).push(s);
+        }
+        // A month's own read ends a day or two past it. The first time, an empty month looks through the two after it.
+        if (opening.current && !later && Object.keys(byDay).length === 0) {
+          const next = new Date(cursor.year, cursor.month + 1, 1);
+          const end = new Date(cursor.year, cursor.month + 2, 1);
+          const range = instantsFor(monthRange(next.getFullYear(), next.getMonth()).first, monthRange(end.getFullYear(), end.getMonth()).last);
+          const more = await loadSlots({ ...range, tz }).catch(() => []);
+          if (cancelled) return;
+          for (const s of more) {
+            const k = slotDayKey(s);
+            if (k > last) later = later && later < k ? later : k;
+          }
+        }
+        const jump = opening.current && later && Object.keys(byDay).length === 0;
+        opening.current = false;
+        if (jump) {
+          setCursor({ year: Number(later.slice(0, 4)), month: Number(later.slice(5, 7)) - 1 });
+          return;
         }
         setSlotsByDay(byDay);
         setSelectedDay((prev) => {
-          if (prev && byDay[prev]?.length) return prev;
+          if (prev && (byDay[prev]?.length || ((keepDay.current || prev === initialDay) && prev >= from && prev <= last))) return prev;
           const firstAvail = Object.keys(byDay).sort()[0];
           return firstAvail ?? null;
         });
@@ -414,7 +524,7 @@ export default function SlotPicker({
     return () => {
       cancelled = true;
     };
-  }, [cursor, tz, loadSlots, reloadKey]);
+  }, [cursor, tz, loadSlots, reloadKey, initialDay]);
 
   const handleTz = (next: string) => {
     if (!tzProp) setTzInternal(next);
@@ -422,6 +532,7 @@ export default function SlotPicker({
   };
 
   const goMonth = (delta: number) => {
+    onNavigate?.();
     setCursor((c) => {
       const d = new Date(c.year, c.month + delta, 1);
       return { year: d.getFullYear(), month: d.getMonth() };
@@ -451,10 +562,23 @@ export default function SlotPicker({
 
   const monthHasSlots = Object.keys(slotsByDay).length > 0;
   const daySlots = selectedDay ? (slotsByDay[selectedDay] ?? []) : [];
-  const morning = daySlots.filter((s) => slotParts(s).hour < 12);
-  const afternoon = daySlots.filter((s) => slotParts(s).hour >= 12);
+  // Compare the actual finish instant, including visits that cross midnight or a clock change.
+  const byFinish = useMemo(() => {
+    if (!limited) return null;
+    const days = new Map<string, BookingSlot[]>();
+    for (const [day, slots] of Object.entries(slotsByDay)) {
+      const cutoff = uniqueWallTime(day, finishBy, tz);
+      days.set(day, slots.filter((slot) => cutoff !== null && Date.parse(slot.end) <= cutoff
+        && Date.parse(slot.end) > Date.parse(slot.start)));
+    }
+    return days;
+  }, [limited, finishBy, tz, slotsByDay]);
+  const fits = byFinish ? byFinish.get(selectedDay ?? "") ?? [] : daySlots;
+  const morning = fits.filter((s) => slotParts(s).hour < 12);
+  const afternoon = fits.filter((s) => slotParts(s).hour >= 12);
 
   const jumpToNextAvailable = () => {
+    onNavigate?.();
     const next = Object.keys(slotsByDay)
       .sort()
       .find((k) => k > (selectedDay ?? ""));
@@ -482,6 +606,23 @@ export default function SlotPicker({
         <Globe className="h-3.5 w-3.5 text-app-text-muted" aria-hidden />
         {zoneLabel(tz)}
       </button>
+
+      {showFinishBy && (
+        <div className="rounded-2xl border border-app-border bg-app-surface px-4 py-3">
+          <div className="flex min-h-11 items-center justify-between gap-3">
+            <span className="text-sm font-semibold text-app-text">I need to be done by a certain time</span>
+            <Toggle on={limited} label="I need to be done by a certain time" pillar={pillar}
+              onChange={(on) => changeFinish(on ? "18:00" : null)} />
+          </div>
+          {limited && (
+            <label className="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm text-app-text-secondary">
+              <span>Done by · {zoneLabel(tz)}</span>
+              <input type="time" value={finishBy} onChange={(e) => changeFinish(e.target.value)}
+                className="min-h-11 max-w-full rounded-lg border border-app-border bg-app-bg px-3 font-semibold text-app-text" />
+            </label>
+          )}
+        </div>
+      )}
 
       {/* DST / timezone hint banner (Frame 5) — shown when dstHint is set. */}
       {dstHint && (
@@ -546,16 +687,22 @@ export default function SlotPicker({
         <div className="grid grid-cols-7 gap-1">
           {cells.map((cell) => {
             if (!cell.inMonth) return <div key={cell.key} />;
-            const available = (slotsByDay[cell.key]?.length ?? 0) > 0;
+            const openings = byFinish ? byFinish.get(cell.key) : slotsByDay[cell.key];
+            const available = (openings?.length ?? 0) > 0;
             const isToday = cell.key === todayKey;
             const isSelected = cell.key === selectedDay;
             const isPast = cell.key < todayKey;
+            const asks = !available && Boolean(onAskDay) && monthHasSlots && !isPast;
             return (
               <button
                 key={cell.key}
                 type="button"
-                disabled={!available || disabled}
-                onClick={() => setSelectedDay(cell.key)}
+                disabled={!(available || asks) || disabled}
+                onClick={() => {
+                  onNavigate?.();
+                  setSelectedDay(cell.key);
+                  if (asks && !isSelected && !limited) onAskDay?.(cell.key);
+                }}
                 aria-pressed={isSelected}
                 aria-label={`${humanDate(cell.key, {
                   weekday: "long",
@@ -573,11 +720,12 @@ export default function SlotPicker({
                     available &&
                     "font-medium text-app-text hover:bg-app-hover",
                   !available &&
+                    !isSelected &&
                     clsx(
-                      "cursor-default",
-                      isPast
+                      asks ? "text-app-text-secondary hover:bg-app-hover" : "cursor-default",
+                      !asks && (isPast
                         ? "text-app-text-muted/40"
-                        : "text-app-text-muted/60",
+                        : "text-app-text-muted/60"),
                     ),
                   !isSelected && isToday && clsx("ring-1 ring-inset", tk.ring),
                 )}
@@ -709,8 +857,9 @@ export default function SlotPicker({
               {onNotifyMe && (
                 <button
                   type="button"
-                  onClick={onNotifyMe}
-                  className="inline-flex h-10 w-full items-center justify-center gap-[7px] rounded-[11px] border border-app-border bg-app-surface text-[12.5px] font-bold tracking-tight text-app-text"
+                  onClick={() => onNotifyMe()}
+                  disabled={disabled}
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-[7px] rounded-[11px] border border-app-border bg-app-surface text-[12.5px] font-bold tracking-tight text-app-text"
                 >
                   <Bell className="h-[14px] w-[14px]" aria-hidden />
                   Get notified when times open
@@ -793,10 +942,18 @@ export default function SlotPicker({
               </button>
             </div>
           </div>
+        ) : limited && fits.length === 0 ? (
+          <div role="status" className="rounded-xl border border-app-border bg-app-surface px-4 py-6 text-center text-sm text-app-text">
+            {!selectedDay || uniqueWallTime(selectedDay, finishBy, tz) === null
+              ? "Choose a finish time that the clock doesn’t skip or repeat."
+              : "No times finish by then on this day. Try a different day or a later finish."}
+            <button type="button" className={clsx("mx-auto mt-2 block min-h-11 font-semibold hover:underline", tk.text)}
+              onClick={() => changeFinish(null)}>Show all times for this day</button>
+          </div>
         ) : daySlots.length === 0 ? (
           <div className="rounded-xl border border-app-border bg-app-surface px-4 py-8 text-center">
             <p className="text-sm font-medium text-app-text">
-              No times left this day
+              No open times this day
             </p>
             <button
               type="button"
@@ -808,12 +965,24 @@ export default function SlotPicker({
             >
               See next available
             </button>
+            {onNotifyMe && selectedDay && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onNotifyMe(selectedDay)}
+                className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-app-border bg-app-surface text-sm font-semibold text-app-text"
+              >
+                <Bell className="h-4 w-4" aria-hidden />
+                Join the waitlist for this day
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-4">
             <SlotGroup
               title="Morning"
               slots={morning}
+              finishZone={showFinishBy ? tz : undefined}
               onPick={onPick}
               selected={selected}
               disabled={disabled}
@@ -824,6 +993,7 @@ export default function SlotPicker({
             <SlotGroup
               title="Afternoon"
               slots={afternoon}
+              finishZone={showFinishBy ? tz : undefined}
               onPick={onPick}
               selected={selected}
               disabled={disabled}
@@ -866,7 +1036,7 @@ export default function SlotPicker({
               className="text-[12.5px] font-bold"
               style={{ color: "#B45309" }}
             >
-              That time was just taken
+              That time isn&rsquo;t free any more
             </span>
           </div>
         </div>

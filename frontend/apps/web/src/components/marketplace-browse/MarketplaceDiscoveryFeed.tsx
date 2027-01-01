@@ -9,6 +9,7 @@ import ListingCard from '@/app/(site)/(app)/app/marketplace/ListingCard';
 import ListingCategoryClusterCard from './ListingCategoryClusterCard';
 import MarketplaceSectionHeader from './MarketplaceSectionHeader';
 import LoadingSkeleton from '@/components/ui/LoadingSkeleton';
+import { listingDollars } from '@/lib/listingPrice';
 
 // ── Density tiers (mirrors gig BrowseFeed pattern) ──────────
 
@@ -61,9 +62,9 @@ function WantedRow({
   item: Listing;
   onClick: () => void;
 }) {
-  const budget = item.budget_max ? `$${Number(item.budget_max).toFixed(0)}` : null;
+  const budget = item.budget_max ? listingDollars(item.budget_max) : null;
   const creator = (item.creator || {}) as NonNullable<Listing['creator']>;
-  const name = creator?.first_name || creator?.name || creator?.username || 'Someone';
+  const name = creator?.displayName || creator?.first_name || creator?.name || creator?.username || 'Someone';
   const profileHref = creator?.username ? `/${creator.username}` : null;
 
   return (

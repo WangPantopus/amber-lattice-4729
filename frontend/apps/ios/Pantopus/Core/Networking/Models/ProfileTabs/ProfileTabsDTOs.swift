@@ -150,6 +150,9 @@ public struct GigReviewDTO: Decodable, Sendable, Hashable, Identifiable {
     public let receivedAs: String?
     public let reviewer: GigReviewReviewerDTO?
     public let gig: GigReviewGigDTO?
+    /// From someone who paid the business through Pantopus (business Wave C).
+    public let paidCustomer: Bool?
+    public let ownerResponse: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -165,6 +168,8 @@ public struct GigReviewDTO: Decodable, Sendable, Hashable, Identifiable {
         case receivedAs = "received_as"
         case reviewer
         case gig
+        case paidCustomer = "paid_customer"
+        case ownerResponse = "owner_response"
     }
 }
 
@@ -198,10 +203,15 @@ public struct GigReviewsResponse: Decodable, Sendable {
     public let total: Int?
     public let averageRating: Double?
     public let counts: GigReviewCountsDTO?
+    /// How many of all the reviews are from paid customers (business Wave C).
+    public let paidCustomerCount: Int?
+    public let hasMore: Bool?
 
     enum CodingKeys: String, CodingKey {
         case reviews
         case total
+        case paidCustomerCount = "paid_customer_count"
+        case hasMore = "has_more"
         case averageRating = "average_rating"
         case counts
     }

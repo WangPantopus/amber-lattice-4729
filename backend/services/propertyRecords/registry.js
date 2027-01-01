@@ -18,7 +18,8 @@ const logger = require('../../utils/logger');
 const config = require('../../config/addressRegistry');
 const { createReader, createStorage, StorageUnavailable } = require('./reader');
 const { answer } = require('./registryLookup');
-const { stateCode } = require('./addressKey');
+const { onStreet } = require('./identity');
+const { stateCode, sortKey, city: cityKey } = require('./addressKey');
 
 // How long a request-path lookup may hold up a screen. Past this it answers that it can't say (index.js's outage answer).
 const LOOKUP_DEADLINE_MS = 800;
@@ -56,6 +57,28 @@ async function lookupQuickly(address, options) {
   }
 }
 
+/**
+ * The ZIP and town a street line is listed under in each county its ZIP reaches, for county records that carry no ZIP
+ * (index.js withListedZip). A county with no release to read is left out. Asked whatever a state's switch says, as
+ * estimates.js does: nothing here is shown.
+ * @param {string} state
+ * @param {object} query  addressKey.parse()'s parts with `zip`
+ * @returns {Promise<Map<string, { zip: string, city: string }[]>>} By FIPS
+ */
+async function listingsOf(state, query) {
+  if (!config.url) return new Map();
+  const stateFile = await reader().stateFile(state);
+  const counties = (stateFile?.zips?.[query.zip] || []).filter((fips) => {
+    const county = stateFile.jurisdictions[fips];
+    return county?.release && county.status !== 'withdrawn';
+  });
+  return new Map(await Promise.all(counties.map(async (fips) => {
+    const records = await reader().recordsAt(fips, stateFile.jurisdictions[fips].release, sortKey(query));
+    return [fips, onStreet(query, records).filter(({ address }) => address.zip)
+      .map(({ address }) => ({ zip: address.zip, city: cityKey(address.city) }))];
+  })));
+}
+
 /** Watches a state: what the registry would have answered. No address, ID or unit leaves this function. */
 async function shadow(address) {
   const state = stateCode(address?.state);
@@ -79,4 +102,4 @@ async function shadow(address) {
   }
 }
 
-module.exports = { lookup, lookupQuickly, shadow, StorageUnavailable };
+module.exports = { lookup, lookupQuickly, listingsOf, shadow, StorageUnavailable };

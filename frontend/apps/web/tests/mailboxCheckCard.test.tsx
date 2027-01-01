@@ -15,6 +15,7 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), prefetch: jest.fn() }),
   useParams: () => ({}),
   usePathname: () => '/app/place',
+  useSearchParams: () => jest.requireActual('./addressParams').useAddressParams(),
 }));
 
 const getCheckMock = api.mailboxCheck.getMailboxCheck as jest.Mock;
@@ -37,6 +38,8 @@ function renderIdentity(tier: PlaceIntelligence['tier'] = 'T4') {
     </QueryClientProvider>,
   );
 }
+
+beforeEach(() => { window.history.replaceState(null, '', '/'); });
 
 describe('MailboxCheckCard', () => {
   beforeEach(() => {

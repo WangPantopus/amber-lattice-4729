@@ -24,6 +24,7 @@ const { isAssistantOff } = require('../assistantBudget');
 const { userTimeZone } = require('../chatContext');
 const { KIND_LABELS } = require('../actionCards');
 const { zoneOr } = require('../assistantKit');
+const pauses = require('../pauses');
 
 /** The nudge engine, required when used (it loads the push services). */
 const engine = () => require('./engine');
@@ -58,13 +59,13 @@ async function alertsFor(kind, team = null) {
   // the PostgREST expression; missing/empty lists retain generic kind alerts.
   const canonicalTeam = require('../../plans/planTeams').teamById(team);
   const teamFilter = canonicalTeam ? `,structured->teams.cs.${JSON.stringify([canonicalTeam.id])}` : '';
-  const { data, error } = await supabaseAdmin.from('AgentMemoryItem')
-    .select('id, user_id, home_id, structured')
+  const { data, error } = await pauses.dueRows('user_id', (select) => supabaseAdmin.from('AgentMemoryItem')
+    .select(select('id, user_id, home_id, structured'))
     .eq('kind', 'plan_alert')
     .contains('structured', { plan_kinds: [kind] })
     .or(`structured->teams.is.null,structured->teams.eq.[]${teamFilter}`)
     .order('created_at', { ascending: true })
-    .limit(PEOPLE_PER_PLAN);
+    .limit(PEOPLE_PER_PLAN));
   if (error) throw new Error(`Plan alerts read failed: ${error.message}`);
   const byUser = new Map();
   for (const alert of data || []) {
@@ -114,6 +115,8 @@ function bodyOf(detail, miles, timeZone) {
 async function alertOne(plan, alert, area) {
   const userId = String(alert.user_id);
   if (userId === String(plan.host_user_id)) return false;
+  // Posted while they had paused everything: not told late (memory.alertsStartFrom).
+  if (alert.structured?.since && Date.parse(plan.created_at) < Date.parse(alert.structured.since)) return false;
   const viewer = await loadViewer({ id: userId, role: null });
   if (alert.structured?.teams?.length && (!viewer.sportsFlag || !alert.structured.teams.includes(require('../../plans/planTeams').teamById(plan.details?.game?.team)?.id))) return false;
   const miles = milesFromHome(viewer, alert, area);
@@ -130,6 +133,7 @@ async function alertOne(plan, alert, area) {
   const { card } = await engine().nudgeCard('draft_plan_ask', {
     plan_id: plan.post_id, party_size: 1, kids_count: null, kids_age_bands: null, ask_note: null, note: null,
   }, { userId, expiresAt });
+  if (await pauses.isPaused(userId)) return false;
   const result = await engine().sendNudge({
     userId,
     kind: KIND,

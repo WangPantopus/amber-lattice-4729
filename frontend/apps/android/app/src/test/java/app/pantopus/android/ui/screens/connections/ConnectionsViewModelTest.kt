@@ -51,7 +51,7 @@ class ConnectionsViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        every { repo.listCopy(any(), any()) } returns Stored()
+        every { repo.acceptedCopy() } returns Stored()
         every { repo.pendingCopy() } returns Stored()
         every { connectionsRepo.sentCopy() } returns Stored()
         every { connectionsRepo.blockedCopy() } returns Stored()
@@ -130,7 +130,7 @@ class ConnectionsViewModelTest {
     @Test
     fun load_empty_transitions_to_empty_all_tab() =
         runTest {
-            coEvery { repo.list(any(), any(), any(), any()) } returns NetworkResult.Success(emptyAccepted)
+            coEvery { repo.accepted(any()) } returns NetworkResult.Success(emptyAccepted)
             coEvery { repo.pendingRequests(any()) } returns NetworkResult.Success(emptyPending)
             val vm = ConnectionsViewModel(repo, connectionsRepo)
             vm.load()
@@ -144,7 +144,7 @@ class ConnectionsViewModelTest {
     @Test
     fun load_populated_transitions_to_loaded() =
         runTest {
-            coEvery { repo.list(any(), any(), any(), any()) } returns NetworkResult.Success(acceptedTwo)
+            coEvery { repo.accepted(any()) } returns NetworkResult.Success(acceptedTwo)
             coEvery { repo.pendingRequests(any()) } returns NetworkResult.Success(pendingOne)
             val vm = ConnectionsViewModel(repo, connectionsRepo)
             vm.load()
@@ -160,7 +160,7 @@ class ConnectionsViewModelTest {
             // Error is reserved for "nothing loaded at all". Since the Sent
             // and Blocked tabs landed, that means all four fetches must fail —
             // any one succeeding still gives the user a usable screen.
-            coEvery { repo.list(any(), any(), any(), any()) } returns
+            coEvery { repo.accepted(any()) } returns
                 NetworkResult.Failure(NetworkError.Server(500, null))
             coEvery { repo.pendingRequests(any()) } returns
                 NetworkResult.Failure(NetworkError.Server(500, null))
@@ -176,7 +176,7 @@ class ConnectionsViewModelTest {
     @Test
     fun one_fetch_failing_still_shows_pending_data() =
         runTest {
-            coEvery { repo.list(any(), any(), any(), any()) } returns
+            coEvery { repo.accepted(any()) } returns
                 NetworkResult.Failure(NetworkError.Server(500, null))
             coEvery { repo.pendingRequests(any()) } returns NetworkResult.Success(pendingOne)
             val vm = ConnectionsViewModel(repo, connectionsRepo)
@@ -197,7 +197,7 @@ class ConnectionsViewModelTest {
     @Test
     fun tabs_expose_all_neighbors_pending_with_counts() =
         runTest {
-            coEvery { repo.list(any(), any(), any(), any()) } returns NetworkResult.Success(acceptedTwo)
+            coEvery { repo.accepted(any()) } returns NetworkResult.Success(acceptedTwo)
             coEvery { repo.pendingRequests(any()) } returns NetworkResult.Success(pendingOne)
             val vm = ConnectionsViewModel(repo, connectionsRepo)
             vm.load()
@@ -218,7 +218,7 @@ class ConnectionsViewModelTest {
     @Test
     fun neighbors_tab_filters_out_users_without_city() =
         runTest {
-            coEvery { repo.list(any(), any(), any(), any()) } returns NetworkResult.Success(acceptedTwo)
+            coEvery { repo.accepted(any()) } returns NetworkResult.Success(acceptedTwo)
             coEvery { repo.pendingRequests(any()) } returns NetworkResult.Success(pendingOne)
             val vm = ConnectionsViewModel(repo, connectionsRepo)
             vm.load()
@@ -233,7 +233,7 @@ class ConnectionsViewModelTest {
     @Test
     fun empty_pending_shows_mailbox_empty_copy() =
         runTest {
-            coEvery { repo.list(any(), any(), any(), any()) } returns NetworkResult.Success(acceptedTwo)
+            coEvery { repo.accepted(any()) } returns NetworkResult.Success(acceptedTwo)
             coEvery { repo.pendingRequests(any()) } returns NetworkResult.Success(emptyPending)
             val vm = ConnectionsViewModel(repo, connectionsRepo)
             vm.load()
@@ -249,7 +249,7 @@ class ConnectionsViewModelTest {
     @Test
     fun search_filters_accepted_by_name() =
         runTest {
-            coEvery { repo.list(any(), any(), any(), any()) } returns NetworkResult.Success(acceptedTwo)
+            coEvery { repo.accepted(any()) } returns NetworkResult.Success(acceptedTwo)
             coEvery { repo.pendingRequests(any()) } returns NetworkResult.Success(pendingOne)
             val vm = ConnectionsViewModel(repo, connectionsRepo)
             vm.load()
@@ -264,7 +264,7 @@ class ConnectionsViewModelTest {
     @Test
     fun search_filters_pending_by_city() =
         runTest {
-            coEvery { repo.list(any(), any(), any(), any()) } returns NetworkResult.Success(acceptedTwo)
+            coEvery { repo.accepted(any()) } returns NetworkResult.Success(acceptedTwo)
             coEvery { repo.pendingRequests(any()) } returns NetworkResult.Success(pendingOne)
             val vm = ConnectionsViewModel(repo, connectionsRepo)
             vm.load()
@@ -282,7 +282,7 @@ class ConnectionsViewModelTest {
     @Test
     fun accept_confirmation_removes_pending_and_bumps_all() =
         runTest {
-            coEvery { repo.list(any(), any(), any(), any()) } returns NetworkResult.Success(acceptedTwo)
+            coEvery { repo.accepted(any()) } returns NetworkResult.Success(acceptedTwo)
             coEvery { repo.pendingRequests(any()) } returns NetworkResult.Success(pendingOne)
             coEvery { repo.accept("req1") } returns NetworkResult.Success(RelationshipActionEcho())
             val vm = ConnectionsViewModel(repo, connectionsRepo)
@@ -297,7 +297,7 @@ class ConnectionsViewModelTest {
     @Test
     fun accept_failure_keeps_pending() =
         runTest {
-            coEvery { repo.list(any(), any(), any(), any()) } returns NetworkResult.Success(acceptedTwo)
+            coEvery { repo.accepted(any()) } returns NetworkResult.Success(acceptedTwo)
             coEvery { repo.pendingRequests(any()) } returns NetworkResult.Success(pendingOne)
             coEvery { repo.accept("req1") } returns
                 NetworkResult.Failure(NetworkError.Server(500, null))
@@ -313,7 +313,7 @@ class ConnectionsViewModelTest {
     @Test
     fun reject_confirmation_removes_pending() =
         runTest {
-            coEvery { repo.list(any(), any(), any(), any()) } returns NetworkResult.Success(acceptedTwo)
+            coEvery { repo.accepted(any()) } returns NetworkResult.Success(acceptedTwo)
             coEvery { repo.pendingRequests(any()) } returns NetworkResult.Success(pendingOne)
             coEvery { repo.reject("req1") } returns NetworkResult.Success(RelationshipActionEcho())
             val vm = ConnectionsViewModel(repo, connectionsRepo)
@@ -327,7 +327,7 @@ class ConnectionsViewModelTest {
     @Test
     fun reject_failure_keeps_pending() =
         runTest {
-            coEvery { repo.list(any(), any(), any(), any()) } returns NetworkResult.Success(acceptedTwo)
+            coEvery { repo.accepted(any()) } returns NetworkResult.Success(acceptedTwo)
             coEvery { repo.pendingRequests(any()) } returns NetworkResult.Success(pendingOne)
             coEvery { repo.reject("req1") } returns
                 NetworkResult.Failure(NetworkError.Server(500, null))
@@ -383,7 +383,7 @@ class ConnectionsViewModelTest {
     @Test
     fun message_cta_fires_on_message_callback() =
         runTest {
-            coEvery { repo.list(any(), any(), any(), any()) } returns NetworkResult.Success(acceptedTwo)
+            coEvery { repo.accepted(any()) } returns NetworkResult.Success(acceptedTwo)
             coEvery { repo.pendingRequests(any()) } returns NetworkResult.Success(pendingOne)
             val vm = ConnectionsViewModel(repo, connectionsRepo)
             var captured: ConnectionsChatTarget? = null

@@ -63,6 +63,9 @@ export type {
   HubTodayMeta,
   HubToday,
   HubTodayLocalBrief,
+  HubDayBrief,
+  HubDayBriefLine,
+  BriefInterests,
   StoryThumbnail,
   NeighborhoodPulse,
   PulseSignal,
@@ -89,6 +92,13 @@ export type {
   AIActionCardItem,
   AIActionCardDraft,
   AIActionCardState,
+  Idea,
+  IdeaAction,
+  IdeaAnswer,
+  IdeaOrder,
+  IdeaPlace,
+  IdeaWant,
+  OrderAsk,
   AIHistoryItem,
   AIConversationMessages,
   AIConversation,
@@ -419,6 +429,7 @@ export type {
 } from './relationship';
 
 export type {
+  GigAnswer,
   GigStatus,
   GigBidStatus,
   CounterStatus,
@@ -531,18 +542,25 @@ export type {
   Booking,
   BookingAttendee,
   BookingDetail,
+  BookingMoney,
+  BookingActions,
+  BookingTeamPerson,
   BookingsSummary,
   BookingCreateInput,
   BookingSlot,
   SlotConflictCode,
   SlotConflict,
+  QuoteVisitCancelIntent,
+  QuoteVisitCancelChoice,
   OneOffLink,
   OneOffLinkInput,
   PublicEventType,
   PublicPageView,
   PublicBookingPage,
+  PublicPackage,
   PublicSlotsResponse,
   PublicOneOff,
+  PublicBookingHost,
   PublicBookingInput,
   PublicBookingSummary,
   ManageBookingRow,
@@ -763,6 +781,12 @@ export interface UserProfile extends User {
   tagline?: string;
   dateOfBirth?: string;
   phoneNumber?: string;
+  /** Your own profile only: when the number was proved with a code, null when it wasn't; absent from an older server. */
+  phone_verified_at?: string | null;
+  /** "+1 (***) ***-0123", with `phone_verified_at`. */
+  masked_phone?: string | null;
+  /** This server can send codes: verifying a phone is offered only then. */
+  phone_verify_available?: boolean;
   address?: string;
   city?: string;
   state?: string;
@@ -1100,6 +1124,10 @@ export interface ChatMessage {
   file_ids?: string[];
   attachments?: unknown[];
   metadata?: Record<string, any>;
+  /** The card for the thing this message is about, worked out for the reader (api.chatItems.ChatItemCard). */
+  item?: Record<string, any> | null;
+  /** It has a card this copy doesn't carry: ask for it (api.chatItems.getCards). */
+  has_item?: boolean;
   reply_to_id?: string;
   is_edited: boolean;
   edited?: boolean;
@@ -1133,6 +1161,19 @@ export interface ChatRoomWithDetails extends ChatRoom {
   })[];
   last_message?: ChatMessage;
   unread_count: number;
+  /** A group chat people started (type `group`): what the reader may do in it. */
+  group?: {
+    /** The most people it can have. */
+    limit: number;
+    member_count: number;
+    /** Null once they left or were removed. */
+    role: 'owner' | 'admin' | 'member' | null;
+    can_rename: boolean;
+    can_add: boolean;
+    can_remove: boolean;
+    can_close: boolean;
+    can_leave: boolean;
+  };
 }
 
 // ============ CONVERSATION TOPIC TYPES ============
@@ -1160,6 +1201,8 @@ export interface ConversationSummary {
   room_ids: string[];
   total_message_count: number;
   total_unread: number;
+  /** False while the reader has muted this chat. */
+  notifications_enabled?: boolean;
   last_message_at: string | null;
   last_message_preview: string | null;
   topics: ConversationTopic[];
@@ -1170,12 +1213,16 @@ export interface GroupRoomSummary {
   last_message_moment?: (ChatMomentQuote & { from_me: boolean }) | null;
   id: string;
   room_type: 'group' | 'home';
+  /** False once a group or a plan's chat is closed. */
+  is_active?: boolean;
   room_name: string;
   description?: string;
   gig_id?: string;
   home_id?: string;
   total_message_count: number;
   total_unread: number;
+  /** False while the reader has muted this chat. */
+  notifications_enabled?: boolean;
   last_message_at: string | null;
   last_message_preview: string | null;
   topics: ConversationTopic[];
@@ -1324,6 +1371,16 @@ export interface Payment {
   // Worker release is independent of capture/refund status. Older responses
   // omit this projection; clients must not infer release from a status label.
   payee_release_status?: PayeeReleaseStatus;
+  /** Why it can't be said yet, in the server's words; for the payer. */
+  release_note?: string | null;
+  /** Until when the money of a task under way is held, or that it ended, in the reader's own words. */
+  hold_note?: string | null;
+  /** What the payer can do about a hold that ends soon ("renew") or is gone ("again"). */
+  hold_again?: 'renew' | 'again' | null;
+  /** Support is the way to get this money back: the payer's screen can write to it. */
+  support_asks?: boolean;
+  /** The work is marked done: a message to support stops it from being confirmed by itself. */
+  problem_asks?: boolean;
   wallet_settlement?: PaymentWalletSettlement | null;
   // A poster-fault fee charged from the hold (no-show or late cancel); the rest
   // of the hold was released. Not self-refundable in the app.
@@ -1352,6 +1409,8 @@ export interface Payment {
   is_escrowed?: boolean;
   // Refund
   refunded_amount?: number;
+  /** What became of a refund that this person's bank sent back; shown under the amount. */
+  refund_note?: string | null;
   refund_reason?: string;
   // Dispute
   dispute_id?: string;
@@ -1549,6 +1608,8 @@ export interface MagicTaskDraft {
   starts_asap?: boolean;
   response_window_minutes?: number | null;
   urgent_details?: object | null;
+  /** What the job must include, from its category's list (`gig_scope`). */
+  requirements?: { key: string; by: 'helper' | 'poster' }[];
 }
 
 export interface ClarifyingQuestion {
@@ -1581,6 +1642,8 @@ export interface MagicPostRequest {
   beneficiary_user_id?: string | null;
   source_flow?: TaskSourceFlow;
   engagement_mode?: 'instant_accept' | 'curated_offers' | 'quotes' | null;
+  /** The saved card a paid "Need now" task is held on when someone accepts. */
+  hold_payment_method_id?: string | null;
   task_archetype?: TaskArchetype;
   /** Helper-engagement format; the backend defaults a missing one to in_person. */
   task_format?: 'in_person' | 'drop_off' | 'remote' | 'hybrid' | null;

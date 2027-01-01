@@ -55,7 +55,7 @@ export function TodayHalfSwitch({ half, onChange, compact = false }: {
             half === key ? 'bg-primary-600 text-white' : 'text-app-muted hover:text-app'
           }`}
         >
-          <Icon className="w-[18px] h-[18px]" /> {label}
+          <Icon className="w-[18px] h-[18px] max-[260px]:hidden" /> {label}
         </button>
       ))}
     </div>

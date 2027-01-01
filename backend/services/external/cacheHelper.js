@@ -5,6 +5,7 @@
  * store and retrieve normalised external data with TTL-based expiry.
  */
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { GeoCache } = require('../../utils/geoCache');
 const logger = require('../../utils/logger');
 const { createHash } = require('crypto');
 
@@ -77,24 +78,35 @@ async function setCache(provider, placeKey, payload, ttlMinutes, etag = null) {
   }
 }
 
-/**
- * Delete expired cache entries (for periodic cleanup).
- */
-async function purgeExpired() {
-  try {
-    const { error, count } = await supabaseAdmin
-      .from('ExternalFeedCache')
-      .delete()
-      .lt('expires_at', new Date().toISOString());
+// Feeds whose rows are keyed by a place's point or cell. Nothing reads one past its expiry, and an alerts row of an
+// address someone only looked up names a building, so it mustn't outlive its minutes of use.
+const PLACE_FEEDS = ['NOAA_ALERTS', 'AIRNOW_AQI'];
 
-    if (error) {
-      logger.warn('Cache purge error', { error: error.message });
-    } else if (count > 0) {
-      logger.info('Cache purged expired entries', { count });
+/**
+ * Delete the expired rows of those feeds, a few batches a run. For a job, not a request. Each feed is asked for by
+ * name, which is what the table's index starts with.
+ * @returns {Promise<number>} rows deleted.
+ */
+async function purgeExpired({ batch = 500, maxBatches = 4 } = {}) {
+  let deleted = 0;
+  try {
+    for (const provider of PLACE_FEEDS) {
+      for (let i = 0; i < maxBatches; i++) {
+        const { data: rows, error } = await supabaseAdmin.from('ExternalFeedCache').select('id')
+          .eq('provider', provider).lt('expires_at', new Date().toISOString()).limit(batch);
+        if (error) throw error;
+        if (!rows || rows.length === 0) break;
+        const { error: deleteError } = await supabaseAdmin.from('ExternalFeedCache').delete().in('id', rows.map((row) => row.id));
+        if (deleteError) throw deleteError;
+        deleted += rows.length;
+        if (rows.length < batch) break;
+      }
     }
+    if (deleted > 0) logger.info('Cache purged expired entries', { count: deleted });
   } catch (err) {
-    logger.error('Cache purge exception', { error: err.message });
+    logger.warn('Cache purge error', { error: err.message });
   }
+  return deleted;
 }
 
 // Raw reference data shares the existing, server-only JSONB table. Unlike a
@@ -102,6 +114,11 @@ async function purgeExpired() {
 // (maxAgeMs) is independent of retention. No credentials or caller identity are
 // stored: the request identity is a digest of the endpoint and all query fields.
 const responseFlights = new Map();
+// Fresh answers this process read or saved lately, as JSON (a caller may edit what it gets). Never the lookups that
+// carry markers (ATTOM's), whose rows another server may be filling right now. Off under Jest, which mocks the rows.
+const MEMORY_MS = 5 * 60 * 1000;
+const MEMORY_MAX_CHARS = 256 * 1024;
+const recentResponses = new GeoCache(3000);
 
 // What a fetch returns when the provider answered that it has nothing for the
 // request (no record, no estimate), as opposed to failing.
@@ -205,17 +222,35 @@ async function rememberEmpty(provider, key, endpoint, ms) {
  *                    long for its answer instead of asking too.
  *   cacheOnly        the database only, never the provider (`missing` when
  *                    nothing is stored).
+ * And with allowStale, patienceMs: how long an older good copy waits for the
+ * provider before it answers; the lookup goes on and saves its answer.
  * An older good copy that answers with allowStale is marked `stale`.
  */
 async function readResponse({ provider, url, fetch: fetchResponse, isUsable = hasData,
   maxAgeMs = Infinity, allowStale = false, requirePersistence = false,
-  rememberEmptyMs = 0, shareFlightMs = 0, cacheOnly = false }) {
+  rememberEmptyMs = 0, shareFlightMs = 0, cacheOnly = false, patienceMs = 0 }) {
   const { endpoint, key } = responseIdentity(url);
   const namespace = `RESPONSE_V1:${provider}`;
   const markers = rememberEmptyMs > 0 || shareFlightMs > 0 || cacheOnly;
   // Different freshness requirements must not share an in-flight result.
   const flightKey = `${namespace}:${key}:${maxAgeMs}:${allowStale}:${requirePersistence}:${rememberEmptyMs}:${cacheOnly}`;
   if (responseFlights.has(flightKey)) return responseFlights.get(flightKey);
+  const remembers = !markers && !requirePersistence && process.env.NODE_ENV !== 'test';
+  const recentKey = `${namespace}:${key}`;
+  const isFresh = (fetchedAt) => {
+    const age = Date.now() - Date.parse(fetchedAt);
+    return maxAgeMs === Infinity || (age >= 0 && age < maxAgeMs);
+  };
+  const recent = remembers && recentResponses.get(recentKey);
+  if (recent) {
+    const saved = JSON.parse(recent);
+    if (isFresh(saved.fetchedAt) && isUsable(saved.response)) return { ...saved, hit: true, persisted: true };
+  }
+  const remember = (response, fetchedAt) => {
+    if (!remembers) return;
+    const json = JSON.stringify({ response, fetchedAt });
+    if (json.length <= MEMORY_MAX_CHARS) recentResponses.set(recentKey, json, MEMORY_MS);
+  };
   const readRows = async () => {
     if (!markers) {
       const { data, error } = await supabaseAdmin.from('ExternalFeedCache')
@@ -235,14 +270,14 @@ async function readResponse({ provider, url, fetch: fetchResponse, isUsable = ha
   const storedAnswer = ({ row, emptyRow }) => {
     const stored = row?.payload?.response;
     const usable = isUsable(stored);
-    const age = Date.now() - Date.parse(row?.fetched_at);
     const saved = { response: stored, fetchedAt: row?.fetched_at, hit: true, persisted: true };
-    if (usable && (maxAgeMs === Infinity || (age >= 0 && age < maxAgeMs))) return saved;
+    if (usable && isFresh(row.fetched_at)) return saved;
     const emptyAge = Date.now() - Date.parse(emptyRow?.fetched_at);
     if (!(rememberEmptyMs > 0 && emptyAge >= 0 && emptyAge < rememberEmptyMs)) return null;
     return usable && allowStale ? { ...saved, stale: true, empty: true, emptyAt: emptyRow.fetched_at }
       : { response: null, fetchedAt: emptyRow.fetched_at, hit: true, persisted: true, empty: true, emptyAt: emptyRow.fetched_at };
   };
+  let late = null; // a lookup still running after an older copy answered for it
   const run = (async () => {
     let rows = {};
     try {
@@ -255,9 +290,28 @@ async function readResponse({ provider, url, fetch: fetchResponse, isUsable = ha
     const kept = isUsable(stored) && allowStale
       ? { response: stored, fetchedAt: rows.row.fetched_at, hit: true, persisted: true, stale: true } : null;
     const answered = storedAnswer(rows);
-    if (answered) return answered;
+    if (answered) {
+      if (!answered.empty) remember(answered.response, answered.fetchedAt);
+      return answered;
+    }
     if (cacheOnly) return kept || { response: null, fetchedAt: null, hit: false, persisted: false, missing: true };
+    if (!kept || !(patienceMs > 0)) return ask(kept);
 
+    const asking = ask(kept);
+    let timer = null;
+    const patience = new Promise((resolve) => { timer = setTimeout(resolve, patienceMs); });
+    const answer = await Promise.race([asking, patience]).finally(() => clearTimeout(timer));
+    if (!answer) late = asking;
+    return answer || kept;
+  })().finally(() => {
+    const done = () => { if (responseFlights.get(flightKey) === run) responseFlights.delete(flightKey); };
+    if (late) late.then(done, done);
+    else done();
+  });
+  responseFlights.set(flightKey, run);
+  return run;
+
+  async function ask(kept) {
     // Another server asking the same thing right now saves its answer here:
     // wait for it rather than ask again. If its lookup ends with nothing
     // saved (it failed), this server asks.
@@ -302,6 +356,7 @@ async function readResponse({ provider, url, fetch: fetchResponse, isUsable = ha
         }, { onConflict: 'provider,place_key' });
         if (error) throw error;
         persisted = true;
+        remember(response, fetchedAt);
       } catch (error) {
         // Keep the current request usable, but never claim it was persisted.
         logger.error('Provider response was not saved', { provider, endpoint, error: error.message });
@@ -311,11 +366,7 @@ async function readResponse({ provider, url, fetch: fetchResponse, isUsable = ha
     } finally {
       if (claimedAt) await releaseLookup(namespace + LOOKUP_SUFFIX, key, claimedAt);
     }
-  })().finally(() => {
-    if (responseFlights.get(flightKey) === run) responseFlights.delete(flightKey);
-  });
-  responseFlights.set(flightKey, run);
-  return run;
+  }
 }
 
 module.exports = { getCache, setCache, purgeExpired, readResponse, hasData, NO_RESULT,

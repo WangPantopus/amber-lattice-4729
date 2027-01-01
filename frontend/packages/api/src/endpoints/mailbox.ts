@@ -445,37 +445,6 @@ export async function getAdEarnings(): Promise<{
 }
 
 /**
- * Search mail
- */
-export async function searchMail(query: string, filters?: {
-  type?: Mail['type'];
-  viewed?: boolean;
-  archived?: boolean;
-  starred?: boolean;
-  limit?: number;
-  offset?: number;
-}): Promise<{ 
-  mail: Mail[];
-  total: number;
-}> {
-  return getMailbox({
-    ...filters,
-  }).then((result) => {
-    const normalizedQuery = query.trim().toLowerCase();
-    const filtered = normalizedQuery
-      ? result.mail.filter((item) => {
-          const subject = (item.subject || '').toLowerCase();
-          const sender = (item.sender_business_name || item.sender_address || '').toLowerCase();
-          const content = (item.content || '').toLowerCase();
-          return subject.includes(normalizedQuery) || sender.includes(normalizedQuery) || content.includes(normalizedQuery);
-        })
-      : result.mail;
-
-    return { mail: filtered, total: filtered.length };
-  });
-}
-
-/**
  * Archive mail
  */
 export async function archiveMail(mailId: string): Promise<ApiResponse> {
@@ -671,13 +640,15 @@ export interface SentHolidayCard {
   id: string;
   design: string;
   /** A thank-you card (Wave 5): `kind` and what to call it. */
-  kind?: 'thank_you';
+  kind?: CardKind;
   name?: string;
   /** Their name as they show it, or the masked email address. By link: "them" until someone opens it. */
   to_name: string | null;
   by_email: boolean;
   /** Sent as a link anyone can open (launch key card_table). `by_email` is true too, so older apps still show something sensible. */
   by_link?: boolean;
+  /** It took no digital stamp (a card by link, `link_free`), so none comes back with it. */
+  no_stamp?: boolean;
   arrival: HolidayCardArrival;
   /** By email, set to go at your 7 a.m. or on Christmas morning: when (absent once it went, or when it went at once). */
   email_send_at?: string;
@@ -755,12 +726,12 @@ export async function uploadHolidayCardMedia(kind: 'photo' | 'voice', file: File
  * `own` the uploader's upload, `sent` the sender's own card, `piece` the card they received.
  */
 export async function getHolidayCardMediaBlob(
-  where: { own: string } | { sent: string; fileId: string } | { piece: string; fileId: string } | { claim: string; token: string; fileId: string },
+  where: { own: string } | { sent: string; fileId: string } | { piece: string; fileId: string } | { claim: string; token: string; fileId: string; tz?: string },
   signal?: AbortSignal,
 ): Promise<Blob> {
   if ('claim' in where) {
     const response = await apiClient.get<Blob>(
-      `/api/mailbox/claim/${encodeURIComponent(where.claim)}/card-media/${encodeURIComponent(where.fileId)}`,
+      `/api/mailbox/claim/${encodeURIComponent(where.claim)}/card-media/${encodeURIComponent(where.fileId)}${where.tz ? `?tz=${encodeURIComponent(where.tz)}` : ''}`,
       { responseType: 'blob', signal, headers: { 'X-Card-Claim-Token': where.token } },
     );
     return response.data;
@@ -812,6 +783,42 @@ export interface HolidayCards {
     designs: HolidayCardDesign[];
     arrivals: { person: HolidayCardArrival[]; email: HolidayCardArrival[]; link: HolidayCardArrival[] };
   };
+  /** Cards for other days that can be made now (`new_year`), each on its own page, /cards/<slug>. Absent: none. */
+  occasions?: { kind: string; slug: string; name: string; sealed_day: string | null }[];
+  /** "What's it for?": every occasion there is a card for, and the words people type for each. Absent on an older server. */
+  sheet?: CardSheetList;
+  /**
+   * The year-round photo card (December 13; server switches CARD_IMPROVEMENTS and CARD_EVERYDAY), present only while
+   * the reader can send one now: the sender's own photo in one of the three plain frames, any day of the year. Its
+   * design (`photo-card`) is never in `designs`, `thank_you.designs` or `photo_card.design`, and `photo_card` beside it
+   * stays the Christmas photo card. Absent: nothing new. `styles` is always empty: no decorated style, and no `style`
+   * is sent. `strip` is what a card sent now prints under the photo.
+   */
+  photo_card_everyday?: {
+    /** True while Christmas cards are closed: this card and the thank-you cards are all there is to send. */
+    only: boolean;
+    /** The words of an entry that leads straight to the photo studio (used where `thank_you` is absent). */
+    entry: string;
+    name: string;
+    plural: string;
+    design: string;
+    /** The stock picture's caption, not the line under the photo (that is the sender's own). */
+    caption: string;
+    paper: string;
+    height: number;
+    table: string | null;
+    mood: 'reverence' | 'santa' | 'nostalgia' | null;
+    frames: CardFrame[];
+    default_frame: CardFrame;
+    styles: string[];
+    caption_limit: number;
+    shapes: { id: CardShape; w: number; h: number }[];
+    strip: string;
+    envelope: 'cream';
+    opens_on: string;
+    closes_on: string | null;
+    arrivals: { person: HolidayCardArrival[]; email: HolidayCardArrival[]; link: HolidayCardArrival[] };
+  };
   /**
    * Wave 4.2, only while `improved` and a photo can be added: "Make a photo card". Its design is never in `designs`.
    * Shapes are width:height.
@@ -839,6 +846,11 @@ export interface HolidayCards {
     bought_stamp?: { required: boolean; remaining: number | null; state: 'ready' | 'buy' | 'unavailable' };
   };
   postage_enabled?: boolean;
+  /**
+   * A card by link takes no stamp, with its sender's own photo too; a voice greeting on it does (December 23, 2026). Absent:
+   * a link costs what any card does.
+   */
+  link_free?: boolean;
   /**
    * The server keeps a signature beside FROM: its box and most bytes. Absent: set the typed name. `saves`: the account
    * can keep one for the next cards (saveCardSignature / forgetCardSignature); `saved` is the one it keeps, or null.
@@ -891,8 +903,47 @@ export interface HolidayCards {
 
 /** A photo card's frame (Wave 4.2): Heirloom Cream, Midnight Velvet, Winter Arch. */
 export type CardFrame = 'heirloom' | 'midnight' | 'arch';
+/**
+ * A card that isn't a Christmas card, as its read says: a thank-you card (Wave 5), the year-round photo card
+ * (`photo-card`, December 13) or a card for another day (`new_year`, December 22: only on its link's page, never in a
+ * mailbox). A Christmas card's read has no `kind`. A kind an app doesn't know is drawn as these are
+ * wherever they agree (its `name`, `strip` and `envelope`; no mantel, no share video).
+ */
+export type CardKind = 'thank_you' | 'photo' | 'new_year' | 'valentines' | 'birthday' | 'thanks' | 'moved' | 'any_occasion' | 'sympathy' | 'lunar_new_year';
+/** The envelope a card lies in, where it isn't the red one: cream linen, or a valentine's blush. */
+export type CardEnvelope = 'cream' | 'blush' | 'mist';
 /** A photo card's shape, cropped on the device: 4:5, 1:1 or 4:3. */
 export type CardShape = 'portrait' | 'square' | 'landscape';
+
+/** An occasion with a stamp on the sheet ("What's it for?"). Its place never changes; `open`: its card can be made now. */
+export type SheetKind = {
+  kind: string; slug: string; name: string; group: string; stamp: string; open: boolean; line?: string; quiet?: boolean;
+  /** Its next days ("2027-02-14"), soonest first, and what to say of one that can fall on either of two; or its season, from and to. */
+  days?: string[]; day_words?: Record<string, string>; season?: [string, string][];
+  /** The last day it can be sent, which may be after its own. */
+  until?: string;
+  /** How many days ahead it stands in "Coming up", and whether most people keep that day. */
+  lead?: number; most?: boolean;
+  /** What else people type for it, and words that mean another, each between commas; who it's usually for. */
+  words?: string; not?: string; fits?: string;
+  /** Somebody has died, and whoever a search names may be the one who did: no name goes along. */
+  mourns?: boolean;
+  /** The picture on its real card, at the top of the sheet, and what has to stand under it ("Picture made with AI"). Absent on an older server. */
+  picture?: { design: string; note?: string };
+};
+/** An occasion with no card of its own yet: the search knows it, and `says` goes on the card for any occasion. */
+export type SheetLater = { kind: string; name: string; says?: string; words: string; not?: string; quiet?: boolean; mourns?: boolean };
+/** The sheet's list, the server's (services/cardSheet), on the public card list and on GET /api/mailbox/cards. */
+export type CardSheetList = {
+  groups: { id: string; name: string }[]; kinds: SheetKind[]; later: SheetLater[];
+  people: { id: string; words: string; name?: string; usual: string }[];
+  /** Words that say nothing of the occasion. */
+  filler: string;
+  /** Words that make it a card nobody writes on ("gift card"): a search for one isn't for these. */
+  other_cards?: string;
+  /** The sender's own picture in a frame, on the card of this `kind`. Absent while a card can't have one. */
+  own_picture?: { kind: string; name: string; line: string };
+};
 
 /** GET /api/mailbox/cards */
 export async function getHolidayCards(): Promise<HolidayCards> {
@@ -1122,6 +1173,8 @@ export interface SentPiece {
   by_email: boolean;
   /** Sent as a link anyone can open (launch key card_table). `to_name` is "them" until someone opens it. */
   by_link?: boolean;
+  /** It took no digital stamp (a card by link), so none comes back with it. */
+  no_stamp?: boolean;
   /**
    * A card by email whose email hasn't gone out while it waits: 'retrying' while the server keeps trying (about an hour),
    * then 'failed'. Absent when the email went (or for anything else).
@@ -1150,7 +1203,7 @@ export interface SentPiece {
      * ("thank-you card"), what prints under its picture ("THANK YOU, 2026", the year it was sent) and its envelope
      * ('cream'). A Christmas card has none of them and is drawn exactly as before.
      */
-    kind?: 'thank_you';
+    kind?: CardKind;
     name?: string;
     strip?: string;
     envelope?: 'cream';

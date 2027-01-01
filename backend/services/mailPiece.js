@@ -15,7 +15,7 @@ const KINDS = ['letter', 'bill', 'notice', 'postcard', 'booklet', 'parcel', 'bun
 // sender's own extractedData never sets them (the send route strips them).
 const SERVER_EXTRACTED_KEYS = ['summary', 'summary_source', 'summary_at', 'ai_summary', 'from_pantopus', 'postmark_town',
   'enclosures', 'pantopus_letter', 'invoice_bill', 'vacation_hold_id', 'natural_delivered_at', 'vacation_bundle_hold_id',
-  'card', 'card_reply', 'reports'];
+  'card', 'card_reply', 'reports', 'letter_actions'];
 
 /** A sender's extractedData without the keys only the server writes. */
 function withoutServerKeys(extracted) {
@@ -52,6 +52,27 @@ function postmarkTown(mail) {
   if (typeof named === 'string' && named.trim()) return named.trim().slice(0, 80);
   const match = /,\s*([^,]+?),\s*[A-Z]{2}\s+\d{5}(?:-\d{4})?\s*$/.exec(String(mail?.sender_address || ''));
   return match ? match[1].trim().slice(0, 80) : null;
+}
+
+/**
+ * A piece that came from a Local Offer (Wave E), so a list can call it what it is instead of by the object it is drawn
+ * as: a coupon saved to the Vault, or the receipt of an order paid with one. { kind: 'coupon' | 'receipt', label,
+ * delivery_id }; null on anything else. `delivery_id` opens the live offer (GET /api/mailbox/v2/offers/:deliveryId).
+ */
+function localOfferOf(mail) {
+  if (!mail?.campaign_delivery_id) return null;
+  if (mail.type === 'coupon') return { kind: 'coupon', label: 'Coupon', delivery_id: mail.campaign_delivery_id };
+  if (mail.type === 'receipt') return { kind: 'receipt', label: 'Receipt', delivery_id: mail.campaign_delivery_id };
+  return null;
+}
+
+/** The buttons under a letter Pantopus wrote ({ label, href }, each an address in the app); null on anything else. */
+function letterActions(mail) {
+  if (!fromPantopus(mail) || !Array.isArray(mail.mail_extracted.letter_actions)) return null;
+  const actions = mail.mail_extracted.letter_actions
+    .filter((a) => typeof a?.label === 'string' && typeof a?.href === 'string' && a.href.startsWith('/app/'))
+    .map((a) => ({ label: a.label.slice(0, 60), href: a.href }));
+  return actions.length ? actions : null;
 }
 
 /** On the Counter: waiting in the box (delivered or opened, not archived) and due, or put there by someone. */
@@ -100,12 +121,14 @@ function present(mail, { timeZone = FALLBACK_TIME_ZONE } = {}) {
   // A travelling card's stored journey (its parent's id, who heard of it) is the server's too: apps read card.travel.
   // The same goes for the marks of a card on one of its sender's free photo or voice cards (media_free and how many
   // they have, media_free_limit), and the day a right-away card counts for (instant_day); the card round of November 28.
-  // And the mark that its reader uncovered a photo card's photo (photo_uncovered; holidayCardMedia.noteUncovered).
+  // And the mark that its reader uncovered a photo card's photo (photo_uncovered; holidayCardMedia.noteUncovered), and
+  // that a card by link took no stamp (free_link): what it cost its sender is theirs to know.
   if (rest.mail_extracted?.card?.media_stamp !== undefined || rest.mail_extracted?.card?.email !== undefined
     || rest.mail_extracted?.card?.travel !== undefined || rest.mail_extracted?.card?.media_free !== undefined
-    || rest.mail_extracted?.card?.instant_day !== undefined || rest.mail_extracted?.card?.photo_uncovered !== undefined) {
+    || rest.mail_extracted?.card?.instant_day !== undefined || rest.mail_extracted?.card?.photo_uncovered !== undefined
+    || rest.mail_extracted?.card?.free_link !== undefined) {
     const { media_stamp: _mediaStamp, media_free: _mediaFree, media_free_limit: _mediaFreeLimit, instant_day: _instantDay,
-      email: _email, travel: _storedTravel, photo_uncovered: _photoUncovered, ...card } = rest.mail_extracted.card;
+      email: _email, travel: _storedTravel, photo_uncovered: _photoUncovered, free_link: _freeLink, ...card } = rest.mail_extracted.card;
     rest.mail_extracted = { ...rest.mail_extracted, card };
   }
   return {
@@ -115,6 +138,11 @@ function present(mail, { timeZone = FALLBACK_TIME_ZONE } = {}) {
     postmark: { town: postmarkTown(mail), date: posted ? localDate(new Date(posted), timeZone) : null },
     on_counter: onCounter(mail),
     summary: summaryOf(mail),
+    // A saved coupon or a coupon order's receipt (Wave E): what to call it and the offer it came from. The key is
+    // there only on such a piece, so every other piece reads exactly as before.
+    ...(localOfferOf(mail) ? { local_offer: localOfferOf(mail) } : {}),
+    // The buttons under Pantopus's own letter (the owner's week); the key is there only on such a piece.
+    ...(letterActions(mail) ? { letter_actions: letterActions(mail) } : {}),
     // A Christmas card: its picture, caption and year, and whether it's still sealed (services/holidayCards).
     card: holidayCards.cardView(mail),
     // A reply to one (card_replies): the card it answers, drawn on the same picture; null on anything else.

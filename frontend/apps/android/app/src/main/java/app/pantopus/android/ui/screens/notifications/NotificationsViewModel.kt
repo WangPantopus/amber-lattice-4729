@@ -22,6 +22,7 @@ import app.pantopus.android.data.api.models.notifications.NotificationsListRespo
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
+import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.notifications.NotificationsRepository
 import app.pantopus.android.data.store.StoreKind
 import app.pantopus.android.data.store.asResult
@@ -129,7 +130,7 @@ data class NotificationDeleteRequest(
 )
 
 /**
- * Seven type buckets the Notifications design surfaces. Each one drives
+ * Eight type buckets the Notifications design surfaces. Each one drives
  * the row's tile icon + chip variant + chip label, mirroring iOS
  * `NotificationCategory`.
  */
@@ -140,6 +141,9 @@ enum class NotificationCategory {
     Gig,
     Listing,
     Safety,
+
+    /** A pickup order, the buyer's or the business's (Wave D). */
+    Order,
     System,
     ;
 
@@ -152,6 +156,7 @@ enum class NotificationCategory {
                 Gig -> "Gig"
                 Listing -> "Listing"
                 Safety -> "Safety"
+                Order -> "Order"
                 System -> "System"
             }
 
@@ -164,6 +169,7 @@ enum class NotificationCategory {
                 Gig -> PantopusIcon.Briefcase
                 Listing -> PantopusIcon.Tag
                 Safety -> PantopusIcon.ShieldAlert
+                Order -> PantopusIcon.ShoppingBag
                 System -> PantopusIcon.Info
             }
 
@@ -176,6 +182,7 @@ enum class NotificationCategory {
                 Gig -> StatusChipVariant.Warning
                 Listing -> StatusChipVariant.Home
                 Safety -> StatusChipVariant.ErrorVariant
+                Order -> StatusChipVariant.Business
                 System -> StatusChipVariant.Neutral
             }
 
@@ -188,6 +195,7 @@ enum class NotificationCategory {
                 Gig -> PantopusColors.warningBg
                 Listing -> PantopusColors.homeBg
                 Safety -> PantopusColors.errorBg
+                Order -> PantopusColors.businessBg
                 System -> PantopusColors.appSurfaceSunken
             }
 
@@ -200,6 +208,7 @@ enum class NotificationCategory {
                 Gig -> PantopusColors.warning
                 Listing -> PantopusColors.home
                 Safety -> PantopusColors.error
+                Order -> PantopusColors.business
                 System -> PantopusColors.appTextSecondary
             }
 
@@ -217,6 +226,7 @@ enum class NotificationCategory {
                 else ->
                     when {
                         lower.isEmpty() -> System
+                        lower.startsWith("order_") || lower.startsWith("business_order_") || lower.startsWith("crew_day_") -> Order
                         "gig" in lower -> Gig
                         "listing" in lower -> Listing
                         // Mail notices (mail_new, home_mail_removed, …) have no
@@ -250,6 +260,7 @@ class NotificationsViewModel
         // Targeted tests may omit navigation arguments; Hilt supplies the real handle.
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
         sessions: HomeClaimSessionScopeFactory,
+        private val quotes: BusinessQuotesRepository? = null,
     ) : ViewModel() {
         private val taskScope = sessions.create(viewModelScope)
         private val pageSize = 20
@@ -331,12 +342,15 @@ class NotificationsViewModel
             _toast.value = null
         }
 
+        /** A job's "Cancel job & get refund" and support's mail link, on the notices that carry them (Wave C follow-up 1). */
+        val quoteJobs = NotificationQuoteJobs(quotes, viewModelScope, onChanged = { applyState() }, onToast = { _toast.value = it })
+
         private val _tabs =
             MutableStateFlow(
                 listOf(
-                    ListOfRowsTab(id = NotificationsTab.ALL, label = "All", count = 0),
-                    ListOfRowsTab(id = NotificationsTab.UNREAD, label = "Unread", count = 0),
-                    ListOfRowsTab(id = NotificationsTab.READ, label = "Read", count = 0),
+                    ListOfRowsTab(id = NotificationsTab.ALL, label = "All"),
+                    ListOfRowsTab(id = NotificationsTab.UNREAD, label = "Unread"),
+                    ListOfRowsTab(id = NotificationsTab.READ, label = "Read"),
                 ),
             )
         val tabs: StateFlow<List<ListOfRowsTab>> = _tabs.asStateFlow()
@@ -844,12 +858,14 @@ class NotificationsViewModel
             }
 
         private fun applyState() {
+            // The server counts what is unread. How many there are in all, and read, is known once the last page is here.
+            val wholeList = _selectedTab.value != NotificationsTab.UNREAD && !hasMore
             _tabs.value =
                 listOf(
                     ListOfRowsTab(
                         id = NotificationsTab.ALL,
                         label = "All",
-                        count = notifications.size,
+                        count = notifications.size.takeIf { wholeList },
                     ),
                     ListOfRowsTab(
                         id = NotificationsTab.UNREAD,
@@ -859,7 +875,7 @@ class NotificationsViewModel
                     ListOfRowsTab(
                         id = NotificationsTab.READ,
                         label = "Read",
-                        count = notifications.count { it.isRead == true },
+                        count = notifications.count { it.isRead == true }.takeIf { wholeList },
                     ),
                 )
             val rows = displayedNotifications()
@@ -870,6 +886,7 @@ class NotificationsViewModel
             }
             val now = Instant.now()
             val timeZone = ZoneId.systemDefault()
+            val byId = rows.associateBy { it.id }
             val sections =
                 makeSections(
                     rows,
@@ -893,7 +910,7 @@ class NotificationsViewModel
                                         destructiveAction = null,
                                     )
                                 } else {
-                                    row
+                                    row.copy(footer = byId[row.id]?.let(quoteJobs::footer))
                                 }
                             },
                     )
@@ -987,6 +1004,7 @@ class NotificationsViewModel
                 DeepLinkRouter.assistantNotificationPath(dto.type, dto.id, dto.link, conversationId)
                     ?: HomeTaskNotificationRoute.metadataPath(dto.type, dto.metadata)
                     ?: DeepLinkRouter.whosComingPath(dto.metadata)
+                    ?: DeepLinkRouter.heldItemPath(dto.type, dto.link, dto.metadata)
                     ?: DeepLinkRouter.notificationPath(dto.type, dto.link)
             if (!link.isNullOrEmpty()) {
                 val gigId = DeepLinkRouter.gigIdForLink(link)

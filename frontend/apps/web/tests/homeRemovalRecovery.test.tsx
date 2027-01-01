@@ -9,6 +9,7 @@ import type { RemovalDraft } from '../src/components/home/member-removals/remova
 jest.mock('@pantopus/api', () => ({ getApiBaseUrl: jest.fn(() => 'http://127.0.0.1:18080'), getAuthToken: jest.fn(() => 'synthetic'),
   AUTH_SESSION_CHANGE_KEY: 'session-marker', onTokenChange: jest.fn(),
   apiClient: { get: jest.fn(), post: jest.fn(), request: jest.fn() }, users: { getMyProfile: jest.fn() } }));
+jest.mock('@tanstack/react-query', () => ({ ...jest.requireActual('@tanstack/react-query'), useQuery: () => ({ data: undefined }) }));
 let mockSaved: RemovalSnapshot | null = null, mockRevision = 0;
 jest.mock('../src/components/home/member-removals/PendingRemovalStore', () => ({ PendingRemovalStore: jest.fn().mockImplementation(() => ({
   load: async () => mockSaved,

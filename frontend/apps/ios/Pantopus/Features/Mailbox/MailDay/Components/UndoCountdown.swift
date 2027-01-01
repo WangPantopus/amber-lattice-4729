@@ -32,7 +32,9 @@ struct UndoCountdown: View {
                 Capsule().stroke(Theme.Color.warningLight, lineWidth: 1)
             )
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 28)
+            .mailTapReach(vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Undo — \(seconds) seconds remaining")

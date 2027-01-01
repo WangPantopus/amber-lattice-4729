@@ -1,12 +1,12 @@
 "use client";
 
-// B9 — Block off time. A focused create form for personal busy holds + the list
-// of blocks added this session (the backend exposes no list-blocks endpoint, so
-// the list is session-scoped; existing blocks surface on the calendar). Create
-// and delete are optimistic-then-refetch within the session.
+// B9 — Block off time. A focused create form for personal busy holds, and under
+// it the ones that still count: what hasn't ended and what repeats, each with
+// its Remove. Create and delete show at once.
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import * as api from "@pantopus/api";
 import { getAuthToken } from "@pantopus/api";
 import type { AvailabilityBlock } from "@pantopus/types";
@@ -33,11 +33,13 @@ function blockWhen(b: AvailabilityBlock): string {
     month: "short",
     day: "numeric",
   }).format(start);
+  const tomorrow = new Date(start);
+  tomorrow.setDate(tomorrow.getDate() + 1);
   const allDay =
     start.getHours() === 0 &&
     start.getMinutes() === 0 &&
-    end.getHours() === 23 &&
-    end.getMinutes() >= 58;
+    (end.getTime() === tomorrow.getTime() ||
+      (end.toDateString() === start.toDateString() && end.getHours() === 23 && end.getMinutes() >= 58));
   const when = allDay ? "All day" : `${timeLabel(start)} – ${timeLabel(end)}`;
   return `${dateLabel} · ${when}`;
 }
@@ -51,10 +53,26 @@ function repeatLabel(rule: string | null): string | null {
 }
 
 export default function BlockOffPage() {
-  const router = useRouter();
+  const router = useOwnerRouter();
+  const day = useSearchParams().get("date");
   const owner = useSchedulingOwner();
   const [creating, setCreating] = useState(false);
   const [blocks, setBlocks] = useState<AvailabilityBlock[]>([]);
+  const [unread, setUnread] = useState(false);
+
+  useEffect(() => {
+    if (!getAuthToken()) return;
+    let left = false;
+    api.scheduling
+      .listBlocks(owner)
+      // One added while the list was on its way stays on top.
+      .then(({ blocks: kept }) => !left && setBlocks((cur) => [...cur.filter((b) => !kept.some((k) => k.id === b.id)), ...kept]))
+      .catch(() => !left && setUnread(true));
+    return () => {
+      left = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the person's own blocks, whichever page opened this
+  }, []);
 
   const create = async (payload: BlockPayload) => {
     if (!getAuthToken()) {
@@ -74,13 +92,11 @@ export default function BlockOffPage() {
   };
 
   const remove = async (block: AvailabilityBlock) => {
-    const prev = blocks;
-    setBlocks((cur) => cur.filter((b) => b.id !== block.id));
     try {
       await api.scheduling.deleteBlock(block.id, owner);
+      setBlocks((cur) => cur.filter((b) => b.id !== block.id));
       toast.success("Block removed.");
     } catch (err) {
-      setBlocks(prev);
       toast.error(decodeError(err).message);
     }
   };
@@ -100,18 +116,24 @@ export default function BlockOffPage() {
       </div>
       <h1 className="mt-1 text-2xl font-bold text-app-text">Block off time</h1>
       <p className="mt-0.5 max-w-md text-sm text-app-text-secondary">
-        Drop a one-off or recurring busy hold so the engine stops offering that
-        window. It&apos;s private to you.
+        Nobody can book you in the time you block, once or every week. Only you
+        see why.
       </p>
 
       <div className="mt-5">
-        <BlockOffForm onCreate={create} creating={creating} />
+        <BlockOffForm key={day} initialDate={day} onCreate={create} creating={creating} />
       </div>
+
+      {unread && (
+        <p role="status" className="mt-6 text-sm text-app-text-secondary">
+          Couldn&apos;t load the time you blocked before. Reload the page to see it.
+        </p>
+      )}
 
       {blocks.length > 0 && (
         <div className="mt-6">
           <div className="px-0.5 pb-2 text-[9.5px] font-bold uppercase tracking-wider text-app-text-muted">
-            Added this session
+            Blocked
           </div>
           <div className="space-y-2">
             {blocks.map((b) => {

@@ -6,7 +6,8 @@
 //  with a Christmas with Jesus Christ card's whole verse in the serif at 19 pt and its reference under it. A tap
 //  anywhere, Close, Escape, or the screen reader's escape puts it away. "Read it in print" (plan Part 2) brings up the
 //  same bookmark with the note: who it's from and the day it was mailed in small capitals, then the note in the
-//  serif at 19 pt, its line breaks kept. Both follow the phone's text size.
+//  serif at 19 pt, its line breaks kept. Both follow the phone's text size. On a big screen it comes up beside the
+//  card, or over the side of the open card its words aren't on, so the card and its words are read together.
 //
 
 import SwiftUI
@@ -33,6 +34,29 @@ enum CardTableBookmark: Equatable {
         case .print: "cardTableReadInPrint"
         }
     }
+
+    /// The narrowest column beside a card it reads well in: a small phone's width.
+    static let narrowestColumn: CGFloat = 340
+
+    /// Where it comes up on a big screen, so the card stays in view: over one side of the open card (the verse belongs
+    /// to the picture, the print to the note), or beside the one card where the window leaves it a column. Nil for the
+    /// middle of the screen, as on a phone.
+    @MainActor
+    func column(layout: CardTableLayout, fold: CardTableFold, safeArea: EdgeInsets) -> ClosedRange<CGFloat>? {
+        guard WideLayout.isBigScreen else { return nil }
+        let leading = safeArea.leading
+        let trailing = layout.screen.width - safeArea.trailing
+        switch fold {
+        case let .sideways(spine, _), let .laidOpen(spine, _, _, _):
+            guard spine - leading >= Self.narrowestColumn, trailing - spine >= Self.narrowestColumn else { return nil }
+            return self == .verse ? spine...trailing : leading...spine
+        case .single:
+            let start = layout.cardX + layout.cardWidth
+            return trailing - start >= Self.narrowestColumn ? start...trailing : nil
+        case .upright:
+            return nil
+        }
+    }
 }
 
 struct CardTableVerseBookmark: View {
@@ -45,7 +69,7 @@ struct CardTableVerseBookmark: View {
 
     let words: Words
 
-    init(words: Words, bottomInset: CGFloat, onClose: @escaping () -> Void) {
+    init(words: Words, bottomInset: CGFloat, column: ClosedRange<CGFloat>? = nil, onClose: @escaping () -> Void) {
         // A card not yet postmarked carries an empty day: it reads as none.
         if case let .print(note, from, day) = words, day?.trimmingCharacters(in: .whitespaces).isEmpty == true {
             self.words = .print(note: note, from: from, mailedOn: nil)
@@ -53,11 +77,15 @@ struct CardTableVerseBookmark: View {
             self.words = words
         }
         self.bottomInset = bottomInset
+        self.column = column
         self.onClose = onClose
     }
 
     /// The home indicator's room (the table draws under the safe area).
     let bottomInset: CGFloat
+    /// The part of the screen it comes up in, from the leading edge (`CardTableBookmark.column`); nil for the middle, as
+    /// on a phone.
+    let column: ClosedRange<CGFloat>?
     let onClose: () -> Void
 
     @State private var shown = false
@@ -71,11 +99,15 @@ struct CardTableVerseBookmark: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottom) {
-                Color.black.opacity(0.4)
+                // Beside the card, the card stays bright enough to read.
+                Color.black.opacity(column == nil ? 0.4 : 0.15)
                     .ignoresSafeArea()
                     .onTapGesture(perform: onClose)
                     .accessibilityHidden(true)
                 bookmark(maxHeight: geo.size.height * 0.78)
+                    .frame(width: column.map { $0.upperBound - $0.lowerBound })
+                    .padding(.leading, column?.lowerBound ?? 0)
+                    .frame(maxWidth: column == nil ? nil : .infinity, alignment: .leading)
                     .offset(y: shown || reduceMotion ? 0 : geo.size.height * 0.6)
             }
         }
@@ -84,6 +116,8 @@ struct CardTableVerseBookmark: View {
         }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, onClose)
+        // A keyboard's Escape closes it too.
+        .closesOnEscape(perform: onClose)
         .accessibilityIdentifier(isPrint ? "cardTablePrint" : "cardTableVerse")
     }
 
@@ -108,10 +142,9 @@ struct CardTableVerseBookmark: View {
                     .underline(color: MailPaper.tableSlipLine.opacity(0.5))
                     .frame(minWidth: 88, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
-            // A keyboard's Escape closes it too.
-            .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier(isPrint ? "cardTablePrintClose" : "cardTableVerseClose")
         }
         .padding(.top, 48)
@@ -134,6 +167,8 @@ struct CardTableVerseBookmark: View {
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 12)
+        // Half folded like a book, the iPhone Duo shows it on the larger page beside the fold, not across it.
+        .besideFold()
     }
 
     @ViewBuilder

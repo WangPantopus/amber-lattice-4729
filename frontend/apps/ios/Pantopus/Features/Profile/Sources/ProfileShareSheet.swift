@@ -7,12 +7,14 @@
 //  then a switch for each part a link shows. On means anyone with the link; off
 //  means people signed in to Pantopus. A part that is off simply isn't on the
 //  link. Each switch saves at once. A made-up username is never shared: the
-//  username prompt comes first. Links for one purpose wait for their phase.
+//  username prompt comes first. "Who sees what" (board 15, P5.1) chooses how
+//  far each part travels, in ProfileWhoSeesWhat.swift.
 //
 
-import CoreImage.CIFilterBuiltins
 import Observation
 import SwiftUI
+
+// swiftlint:disable file_length
 
 @Observable
 @MainActor
@@ -28,8 +30,16 @@ final class ProfileShareModel {
     private(set) var saving: Set<String> = []
     var toast: String?
 
-    /// Each part's setting as first read, so switching one off again goes back to what it was (never wider).
+    /// Picks on Who sees what's tracks (board 15) not saved yet: shown at once, saved together a moment after the last.
+    private(set) var waitingReach: [String: String] = [:]
+    /// A pick the server refused, in its words: Who sees what shows it above the tracks, as the web does.
+    private(set) var reachError: String?
+
+    /// Each part's setting as first read, so switching one off again goes back to what it was (never wider). A stop
+    /// picked on a track becomes what off returns to.
     @ObservationIgnored private var firstSettings: [String: String] = [:]
+    @ObservationIgnored private var reachSave: Task<Void, Never>?
+    @ObservationIgnored private var saveRound = 0
     @ObservationIgnored private let client: APIClient
 
     init(client: APIClient = .shared) {
@@ -55,7 +65,56 @@ final class ProfileShareModel {
     }
 
     func isOn(_ key: String) -> Bool {
-        share?.parts.first { $0.key == key }?.setting == "anyone"
+        setting(key) == "anyone"
+    }
+
+    /// A part's setting as shown: a pick still waiting to be saved, else the server's.
+    func setting(_ key: String) -> String? {
+        waitingReach[key] ?? share?.parts.first { $0.key == key }?.setting
+    }
+
+    /// A stop picked on a track (board 15): shown at once, saved with any other picks made in the next moment.
+    func setReach(_ key: String, to setting: String) {
+        guard self.setting(key) != setting else { return }
+        waitingReach[key] = setting
+        reachError = nil
+        reachSave?.cancel()
+        reachSave = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled, let self else { return }
+            let parts = waitingReach
+            // Its own task: a pick made while this save is on its way waits for its own save, never cancels this one.
+            Task { @MainActor in await self.saveReach(parts) }
+        }
+    }
+
+    private func saveReach(_ parts: [String: String]) async {
+        guard !parts.isEmpty else { return }
+        saveRound += 1
+        let round = saveRound
+        saving.insert("reach")
+        defer { saving.remove("reach") }
+        do {
+            let share: ProfileShareDTO = try await client.request(ProfilePageEndpoints.saveShare(parts: parts, searchEngines: nil))
+            for (key, value) in parts where waitingReach[key] == value {
+                waitingReach[key] = nil
+            }
+            // Only a saved pick becomes what off returns to: one the server refused never widens a part later.
+            for (key, value) in parts where value != "anyone" {
+                firstSettings[key] = value
+            }
+            // An older save's answer never replaces a newer one's.
+            if round == saveRound { state = .loaded(share) }
+            NotificationCenter.default.post(name: .pantopusProfileDidChange, object: nil)
+            AccessibilityNotification.Announcement("Saved.").post()
+        } catch {
+            // Back to what the server last said, with its own sentence ("Your city shows only to people who are signed in.").
+            for (key, value) in parts where waitingReach[key] == value {
+                waitingReach[key] = nil
+            }
+            reachError = Self.sentence(error, fallback: "Your change wasn't saved. Try again.")
+            AccessibilityNotification.Announcement(reachError ?? "").post()
+        }
     }
 
     /// On: anyone with the link. Off: back to what it was when first read, or people signed in to Pantopus.
@@ -126,10 +185,10 @@ final class ProfileShareModel {
         }
     }
 
-    private static func sentence(_ error: any Error) -> String {
+    private static func sentence(_ error: any Error, fallback: String = "Couldn't save that. Try again.") -> String {
         // The server's own sentence from its `{ error }` body, never the raw JSON.
         if case let APIError.clientError(_, message) = error, let text = APIError.friendlyClientMessage(message) { return text }
-        return "Couldn't save that. Try again."
+        return fallback
     }
 
     func setSearchEngines(_ on: Bool) async {
@@ -163,8 +222,14 @@ struct ProfileShareSheet: View {
     let onPickUsername: () -> Void
     /// The page exactly as someone signed out sees it.
     let onSeeAsVisitor: () -> Void
+    /// Who sees what's "See your profile as" (board 15): Preview as at a distance or as a connection.
+    var onPreviewAs: ((ProfileAudience) -> Void)?
+    /// The City track's "Change it": Edit profile, where this app keeps "Who sees your city".
+    var onChangeCity: (() -> Void)?
 
-    @State private var sendItems: [Any]?
+    @State private var isSending = false
+    /// Who sees what (board 15), pushed over the sheet.
+    @State private var whoSeesWhat = false
     @State private var showCode = false
     @State private var copied = false
     /// The link for one purpose being made (nil inside) or looked after.
@@ -177,8 +242,14 @@ struct ProfileShareSheet: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     switch model.state {
                     case .loading:
-                        Shimmer(height: 120, cornerRadius: 20)
-                        Shimmer(height: 260, cornerRadius: 20)
+                        // In the loaded page's columns, so nothing moves when it arrives.
+                        PadSectionStack {
+                            Shimmer(height: 120, cornerRadius: 20)
+                                .padSectionColumn(.leading, order: 0)
+                            Shimmer(height: 260, cornerRadius: 20)
+                                .padding(.top, Spacing.s3)
+                                .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+                        }
                     case .failed:
                         EmptyState(
                             icon: .alertCircle,
@@ -187,30 +258,21 @@ struct ProfileShareSheet: View {
                             cta: EmptyState.CTA(title: "Try again") { await model.load() }
                         )
                     case let .loaded(share):
-                        linkCard(share)
-                        ProfileShareCardRow(share: share)
-                        Text(Self.partsNote)
-                            .scaledFont(14)
-                            .foregroundStyle(Theme.Color.appText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(Spacing.s3)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Theme.Color.infoBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        parts(share)
-                        ProfileShareLinksSection(model: model, share: share) { link in
-                            editing = ProfileShareLinkEditing(link: link)
-                        }
-                        Button(action: onSeeAsVisitor) {
-                            ProfileActionButton(title: "See it as a visitor", icon: .eye, style: .secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.top, Spacing.s2)
-                        .accessibilityIdentifier("profileShareSeeAsVisitor")
+                        loaded(share)
                     }
                 }
                 .padding(Spacing.s4)
             }
+            // A page-sized sheet on an iPad: the link and card beside the parts and links where they fit, else the
+            // profile's column.
+            .padSectionScreen()
+            .profileColumn()
             .background(Theme.Color.appBg)
+            .navigationDestination(item: $whoSeesWhat.asPage) { opened in
+                ProfileWhoSeesWhat(model: model, onPreviewAs: onPreviewAs, onChangeCity: onChangeCity)
+                    .profileColumn()
+                    .pushedPage(opened)
+            }
             .navigationTitle("Share your profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -221,6 +283,7 @@ struct ProfileShareSheet: View {
                     .accessibilityLabel("Close")
                 }
             }
+            .closesOnEscape(enabled: model.saving.isEmpty, perform: onClose)
         }
         .task { await model.load() }
         .overlay(alignment: .bottom) {
@@ -229,9 +292,6 @@ struct ProfileShareSheet: View {
                     .padding(.bottom, Spacing.s10)
                     .dismissToast(after: toast, minimum: 2) { model.toast = nil }
             }
-        }
-        .sheet(isPresented: Binding(get: { sendItems != nil }, set: { if !$0 { sendItems = nil } })) {
-            if let sendItems { SystemShareSheet(items: sendItems) }
         }
         .sheet(item: $editing) { item in
             if let share = model.share {
@@ -245,6 +305,48 @@ struct ProfileShareSheet: View {
     }
 
     // MARK: - The link
+
+    /// The link, its code and card, then the parts and links. On a wide iPad the link, card and "See it as a visitor"
+    /// on the left and the parts and links beside them; a phone and the iPhone Duo keep the one stack, 12 pt apart.
+    private func loaded(_ share: ProfileShareDTO) -> some View {
+        PadSectionStack {
+            linkCard(share)
+                .padSectionColumn(.leading, order: 0)
+            ProfileShareCardRow(share: share)
+                .padding(.top, Spacing.s3)
+                .padSectionColumn(.leading, order: 1, trimsTop: Spacing.s3)
+            Text(Self.partsNote)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(Spacing.s3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.Color.infoBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.top, Spacing.s3)
+                .padSectionColumn(.trailing, order: 2, trimsTop: Spacing.s3)
+            if share.parts.contains(where: { $0.choices != nil }) {
+                ProfileShareWhoSeesWhatRow { whoSeesWhat = true }
+                    .padding(.top, Spacing.s3)
+                    .padSectionColumn(.trailing, order: 3, trimsTop: Spacing.s3)
+            }
+            parts(share)
+                .padding(.top, Spacing.s3)
+                .padSectionColumn(.trailing, order: 4, trimsTop: Spacing.s3)
+            ProfileShareLinksSection(model: model, share: share) { link in
+                editing = ProfileShareLinkEditing(link: link)
+            }
+            .padding(.top, Spacing.s3)
+            .padSectionColumn(.trailing, order: 5, trimsTop: Spacing.s3)
+            Button(action: onSeeAsVisitor) {
+                ProfileActionButton(title: "See it as a visitor", icon: .eye, style: .secondary)
+            }
+            .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
+            .padding(.top, Spacing.s3 + Spacing.s2)
+            .accessibilityIdentifier("profileShareSeeAsVisitor")
+            .padSectionColumn(.leading, order: 6, trimsTop: Spacing.s3)
+        }
+    }
 
     private func linkCard(_ share: ProfileShareDTO) -> some View {
         let appURL = Self.appURL(share)
@@ -272,6 +374,7 @@ struct ProfileShareSheet: View {
                         ProfileActionButton(title: "Pick a username", icon: .atSign)
                     }
                     .buttonStyle(.plain)
+                    .pointerLift(cornerRadius: Radii.lg)
                     .accessibilityIdentifier("profileSharePickUsername")
                 } else if let url = appURL {
                     let layout = typeSize.isAccessibilitySize
@@ -289,8 +392,9 @@ struct ProfileShareSheet: View {
                             }
                             .accessibilityIdentifier("profileShareCopy")
                         ProfileActionButton(title: "Send", icon: nil, style: .secondary)
-                            .button { sendItems = [url] }
+                            .button { isSending = true }
                             .accessibilityIdentifier("profileShareSend")
+                            .systemShareSheet(isPresented: $isSending) { [url] }
                         ProfileActionButton(title: "Show code", icon: nil, style: .secondary)
                             .button(spoken: "Show a code for your link") { showCode = true }
                             .accessibilityIdentifier("profileShareCode")
@@ -324,7 +428,7 @@ struct ProfileShareSheet: View {
                 PartRow(key: "shelf", title: "Shelf", detail: nil),
                 PartRow(key: "city", title: "City", detail: cityDetail(share))
             ])
-            section("About you", always: "Portrait, name and rings", rows: about, share: share)
+            section("About you", always: "Portrait, name, rings and picture at the top", rows: about, share: share)
             let done = shown([
                 PartRow(key: "work", title: "Work", detail: workDetail(share)),
                 PartRow(key: "known_for", title: "Known for", detail: "Writers show by name only if they allow it."),
@@ -388,19 +492,13 @@ struct ProfileShareSheet: View {
             .padding(.bottom, 2)
     }
 
+    /// On: anyone with the link; off: back to where the part was (ProfileSharePartRow). With distances a part that
+    /// can't reach the link opens Who sees what.
     private func partSwitch(_ row: PartRow, share: ProfileShareDTO) -> some View {
-        let lockedCity = row.key == "city" && share.cityLimit != "anyone"
-        return Toggle(isOn: Binding(
-            get: { model.isOn(row.key) && !lockedCity },
-            set: { on in Task { await model.set(row.key, on: on) } }
-        )) {
-            rowText(row.title, detail: row.detail)
+        let change = row.key == "city" ? onChangeCity : nil
+        return ProfileSharePartRow(model: model, share: share, key: row.key, title: row.title, detail: row.detail, onChangeCity: change) {
+            whoSeesWhat = true
         }
-        .tint(Theme.Color.primarySolid)
-        .disabled(model.saving.contains(row.key) || lockedCity)
-        .padding(.horizontal, Spacing.s4)
-        .padding(.vertical, Spacing.s3)
-        .accessibilityIdentifier("profileSharePart_\(row.key)")
     }
 
     private func rowText(_ title: String, detail: String?) -> some View {
@@ -424,67 +522,13 @@ struct ProfileShareSheet: View {
         return "\(pieces.shown) of your \(pieces.total) \(pieces.total == 1 ? "piece" : "pieces")"
     }
 
-    /// The city follows Settings' "Who sees your city": a link shows it only where that allows anyone.
+    /// The city follows "Who sees your city": a link shows it only where that allows anyone (the web's words; the
+    /// row adds "Change it" when the city is held).
     private func cityDetail(_ share: ProfileShareDTO) -> String {
         switch share.cityLimit {
-        case "anyone": model.isOn("city") ? "City and state, never more" : "Off, the page names no place"
-        case "connections": "Your city shows to connections only (Settings, Privacy)"
-        default: "Your city shows to no one (Settings, Privacy)"
+        case "anyone": model.isOn("city") ? "Your city and state, never more" : "Off, the page names no place"
+        case "none": "Your privacy settings keep your city to you."
+        default: "Your privacy settings keep your city to connections."
         }
-    }
-}
-
-// MARK: - Show code
-
-/// The link as a code to scan, full screen.
-struct ProfileLinkCode: View {
-    let url: URL
-    let name: String
-    let onDone: () -> Void
-
-    var body: some View {
-        VStack(spacing: Spacing.s5) {
-            HStack {
-                Spacer()
-                Button("Done", action: onDone)
-                    .scaledFont(17, weight: .semibold)
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .frame(minHeight: 44)
-            }
-            Spacer()
-            if let image = Self.code(url.absoluteString) {
-                Image(decorative: image, scale: 1)
-                    .interpolation(.none)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 280)
-                    .padding(Spacing.s4)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .accessibilityLabel("Code for \(name)'s profile link")
-            }
-            Text(ProfileShareSheet.shown(url))
-                .scaledFont(17, weight: .semibold)
-                .foregroundStyle(Theme.Color.appText)
-            Spacer()
-        }
-        .padding(Spacing.s5)
-        .background(Theme.Color.appBg)
-    }
-
-    static func code(_ string: String) -> CGImage? {
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(string.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 12, y: 12)) else { return nil }
-        return CIContext().createCGImage(output, from: output.extent)
-    }
-}
-
-/// A link sheet: making one (`link` nil) or looking after one.
-struct ProfileShareLinkEditing: Identifiable {
-    let link: ProfileShareLinkDTO?
-
-    var id: String {
-        link?.id ?? "new"
     }
 }

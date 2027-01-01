@@ -54,9 +54,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         APIClient.removeLegacyDiskCache()
         MainActor.assumeIsolated {
             Observability.shared.start(environment: AppEnvironment.current)
-            // Product analytics (PostHog). No-ops until POSTHOG_API_KEY is set,
-            // so dev / CI builds send nothing. Matches Android's vendor + names.
-            Analytics.start(environment: AppEnvironment.current)
             // Phase 3 (3A) — configure the Stripe SDK once at launch with the
             // publishable key resolved from Info.plist (xcconfig / .env). The
             // SDK is already linked (project.yml); we only set the key here.
@@ -64,7 +61,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
         registerReminderCategories()
         UNUserNotificationCenter.current().delegate = self
-        MainActor.assumeIsolated { AuthManager.shared.registerForPushIfAllowed() }
+        MainActor.assumeIsolated {
+            AuthManager.shared.registerForPushIfAllowed()
+            // Before this returns: a call push that started the app is waiting for somebody to take it.
+            CallCenter.shared.start()
+        }
         return true
     }
 
@@ -218,7 +219,8 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         // A connection request or acceptance: Connections reads its lists
         // again, even when the socket missed the notice. New mail: the Mail
         // tab's badge reads its count again.
-        if ScreenStoreLive.isConnectionNotice(type) || MailBadgeStore.isMailNotice(type) {
+        if ScreenStoreLive.isConnectionNotice(type) || MailBadgeStore.isMailNotice(type)
+            || ToPayCountStore.isMoneyNotice(type) {
             await MainActor.run { ScreenStoreLive.pushArrived(type: type) }
         }
         // "<name> added a Moment" while the app is open: the Moments tab's dot reads again. With
@@ -318,14 +320,16 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         let taskPath = HomeTaskNotificationRoute.pushPath(userInfo)
         let homeId = userInfo["homeId"] as? String ?? userInfo["home_id"] as? String
         let taskId = userInfo["taskId"] as? String ?? userInfo["task_id"] as? String
-        // A brief or nudge opens the assistant at its message (AI assistant phase 2).
+        // A brief or nudge opens the assistant at its message (AI assistant phase 2); a brief linked to Today, Today.
         let assistantPath = DeepLinkRouter.assistantPath(
             type: type,
             notificationId: userInfo["notificationId"] as? String ?? userInfo["notification_id"] as? String,
-            conversationId: userInfo["conversation_id"] as? String
+            conversationId: userInfo["conversation_id"] as? String,
+            link: userInfo["link"] as? String
         )
         let deepLink = assistantPath
             ?? HomeTaskNotificationRoute.pushPath(userInfo)
+            ?? HeldItemNotificationRoute.pushPath(userInfo)
             ?? DeepLinkRouter.notificationPath(
                 type: userInfo["type"] as? String,
                 link: userInfo["link"] as? String,

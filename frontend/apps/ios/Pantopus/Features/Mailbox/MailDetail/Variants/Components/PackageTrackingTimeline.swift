@@ -63,6 +63,7 @@ public struct PackageTrackingTimeline: View {
                             .foregroundStyle(Theme.Color.primaryInk)
                         Icon(.externalLink, size: 11, color: Theme.Color.primaryInk)
                     }
+                    .mailWordHighlight(vertical: 4)
                 })
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("packageTrackingTimeline.viewOnCarrier")

@@ -3,8 +3,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Check, Copy, FileText, Image as ImageIcon, Link2, Play, Video, X } from 'lucide-react';
 import * as api from '@pantopus/api';
-import type { ProfileInk, ProfileLinkCard, ProfilePieceFields, ProfilePieceOffer } from '@pantopus/api';
+import type { ProfileInk, ProfileLinkCard, ProfileLinkSignIn, ProfilePieceFields, ProfilePieceOffer } from '@pantopus/api';
 import { extractApiError } from '@/lib/auth-utils';
+import { onLinkProof } from '@/lib/linkProof';
 import Screen from './Screen';
 import Picture from './Picture';
 import { LinkCardView, type Piece } from './PieceView';
@@ -12,11 +13,13 @@ import { InkGlyph } from './ink';
 import CreditsField, { type QueuedCredit } from './CreditsField';
 import { toast } from '@/components/ui/toast-store';
 import { overline } from './blocks';
+import { askBeforeLeaving, useBackAsks } from '@/components/takenCareOf/useSettling';
 
 /** What the editor opens on: a new piece, one started from a job or plan Pantopus saw, or a piece to change. */
 export type PieceEditorStart = { kind: 'new' } | { kind: 'offer'; offer: ProfilePieceOffer } | { kind: 'edit'; piece: Piece };
 
 const LIMIT = 12;
+const WAITING = 'Wait for the files to finish adding.';
 const TITLE_MAX = 60;
 const WORDS_MAX = 280;
 const ROLE_MAX = 40;
@@ -117,7 +120,6 @@ function Labelled({ id, title, count, note, children }: { id: string; title: str
   );
 }
 
-/** "Prove it's yours" (board 11): a line to put on the page, then "Check now". Only for a link the piece has saved. */
 /** One line to copy (the proof line, or the meta tag for a person's own site), under what it is for. */
 function CopyLine({ text, label, title }: { text: string; label: string; title: string }) {
   const [copied, setCopied] = useState(false);
@@ -140,8 +142,63 @@ function CopyLine({ text, label, title }: { text: string; label: string; title: 
 }
 
 /**
- * "Prove it's yours" (board 11): a line to put in the page's title or description (or, on the person's own site, a
- * meta tag), then "Check now". Only for a link the piece has saved. Every sentence about the rule and the outcome is
+ * Signing in to the link's site (board 11's second way), in a new tab so nothing typed here is lost. That tab comes back
+ * to /app/link-proof, which finishes and says what happened; this card hears about it and turns Seen by itself.
+ */
+function SignInToProve({ pieceId, card, offer, onProven }: { pieceId: string; card: ProfileLinkCard; offer: ProfileLinkSignIn; onProven: (card: ProfileLinkCard) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  // The site's address, when the browser wouldn't open a tab for it.
+  const [address, setAddress] = useState<string | null>(null);
+  const heard = useRef(onProven);
+  heard.current = onProven;
+  useEffect(() => onLinkProof((result) => {
+    if (result.link !== card.id) return;
+    setWaiting(false);
+    setAddress(null);
+    if (result.card) heard.current(result.card); else setNote(result.error);
+  }), [card.id]);
+  const open = async () => {
+    // Opened in the click itself, before the server is asked, or the browser blocks it.
+    const tab = window.open('about:blank', '_blank');
+    setBusy(true); setNote(null); setAddress(null);
+    try {
+      const { url } = await api.profilePage.startLinkSignIn(pieceId, card.id!);
+      setWaiting(true);
+      if (tab && !tab.closed) { tab.opener = null; tab.location.replace(url); } else setAddress(url);
+    } catch (err) {
+      tab?.close();
+      setNote(extractApiError(err, `Couldn’t open ${offer.name}. Try again.`));
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      {offer.note ? <p className="text-[0.8125rem] leading-[1.125rem] text-app-secondary">{offer.note}</p> : null}
+      {address ? (
+        <a href={address} target="_blank" rel="noopener noreferrer" onClick={() => setAddress(null)} className="self-start min-h-[2.75rem] px-4 inline-flex items-center rounded-xl bg-surface border border-app text-[0.9375rem] font-semibold text-app hover-bg-app">
+          Open {offer.name}
+        </a>
+      ) : (
+        <button type="button" disabled={busy} onClick={open} className="self-start min-h-[2.75rem] px-4 rounded-xl bg-surface border border-app text-[0.9375rem] font-semibold text-app hover-bg-app disabled:opacity-60">
+          {busy ? 'Opening…' : waiting ? `${offer.text} again` : offer.text}
+        </button>
+      )}
+      {offer.terms && /^https:\/\//.test(offer.terms.url) ? (
+        <a href={offer.terms.url} target="_blank" rel="noopener noreferrer" className="self-start text-xs leading-4 text-app-link hover:underline">{offer.terms.text}</a>
+      ) : null}
+      <p role="status" className="text-[0.8125rem] leading-[1.125rem] text-app-secondary empty:hidden">
+        {waiting ? `Finish in the ${offer.name} tab. This card turns Seen by itself.` : ''}
+      </p>
+      {note ? <p role="alert" className="text-[0.8125rem] leading-[1.125rem] text-app-secondary">{note}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * "Prove it's yours" (board 11): signing in to the link's site, where the server offers it (`sign_in`), and always a line
+ * to put in the page's title or description (or, on the person's own site, a meta tag), then "Check now". Only for a link the piece has saved. Every sentence about the rule and the outcome is
  * the server's (CONTRACT p2.4): the line counts only in the page's head.
  */
 function ProveLink({ pieceId, card, onProven }: { pieceId: string; card: ProfileLinkCard; onProven: (card: ProfileLinkCard) => void }) {
@@ -170,6 +227,12 @@ function ProveLink({ pieceId, card, onProven }: { pieceId: string; card: Profile
     <div className="flex flex-col gap-2">
       {proof ? (
         <>
+          {card.sign_in ? (
+            <>
+              <SignInToProve pieceId={pieceId} card={card} offer={card.sign_in} onProven={onProven} />
+              <p className="pt-2 text-[0.8125rem] leading-[1.125rem] font-semibold text-app">Or put a line on the page</p>
+            </>
+          ) : null}
           {/* The server's sentence first, then each box under what it is for. */}
           {proof.how ? <p className="text-[0.8125rem] leading-[1.125rem] text-app-secondary">{proof.how}</p> : null}
           <CopyLine text={proof.line} label="the line" title="For the page's title or description" />
@@ -263,10 +326,10 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
   const [linkNote, setLinkNote] = useState<string | null>(null);
   const [showsLines, setShowsLines] = useState<string[] | null>(editing?.how_it_will_show ?? null);
   const [saving, setSaving] = useState<'draft' | 'work' | 'remove' | null>(null);
-  // "Who was on it?": a saved piece's credits change at once (`creditsTouched` reads the piece again on close); a new
+  // "Who was on it?": a saved piece's credits change at once and so does a link proven yours (`pieceTouched` reads the piece again on close); a new
   // piece's names wait in `queued` and are asked once it is on the Work.
   const [queued, setQueued] = useState<QueuedCredit[]>([]);
-  const creditsTouched = useRef(false);
+  const pieceTouched = useRef(false);
   const showCredits = tiesOn && (editing ? Array.isArray(editing.credits) : true);
   const [error, setError] = useState<string | null>(null);
   const pickers = { photo: useRef<HTMLInputElement>(null), video: useRef<HTMLInputElement>(null), document: useRef<HTMLInputElement>(null) };
@@ -277,6 +340,8 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
   const used = items.length + links.length;
   const full = used >= LIMIT;
   const uploading = items.some((i) => i.state === 'uploading');
+  // The line about waiting goes once the files are in.
+  const shownError = error === WAITING && !uploading ? null : error;
   const isDraft = editing ? Boolean(editing.draft) : true;
 
   // ── Uploads, one call a file through today's path; a retry lands once (client_request_id). ──
@@ -377,21 +442,23 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
 
   const dirty = JSON.stringify({ title, kind, month, place, words, role, skills, audience, pinned, hidden, items: items.map((i) => i.fileId ?? i.key), links: links.map((l) => l.url) })
     !== JSON.stringify({ ...initial, items: initialItems.map((i) => i.fileId), links: initialLinks.map((l) => l.url) });
-  const close = () => {
+  const close = async () => {
     if (saving) return;
-    if ((dirty || queued.length > 0) && !window.confirm('Leave without saving? What you added here won’t be kept.')) return;
+    if ((dirty || queued.length > 0) && !(await askBeforeLeaving({ title: 'Leave without saving?', description: 'What you added here won’t be kept.', confirmLabel: 'Leave without saving', cancelLabel: 'Keep changing', variant: 'destructive' }))) return;
+    await leave();
     dropUploads(items.map((i) => i.fileId));
-    // Credits already changed on a saved piece: read it again on the way out.
-    if (editing && creditsTouched.current) { onSaved({ id: editing.id }); return; }
+    // Credits or a proof already changed on a saved piece: read it again on the way out.
+    if (editing && pieceTouched.current) { onSaved({ id: editing.id }); return; }
     onClose();
   };
+  const leave = useBackAsks(dirty || queued.length > 0, () => { void close(); });
 
   const save = async (draft: boolean) => {
     if (!title.trim()) { setError('Give the piece a title.'); return; }
     if (placeRead.error) { setError(placeRead.error); return; }
-    if (uploading) { setError('Wait for the files to finish adding.'); return; }
+    if (uploading) { setError(WAITING); return; }
     if (!editing && draft && queued.length > 0
-      && !window.confirm('Save it as a draft? The people you named are asked only once the piece is on your Work, so they aren’t kept with a draft.')) return;
+      && !(await askBeforeLeaving({ title: 'Save it as a draft?', description: 'The people you named are asked only once the piece is on your Work, so they aren’t kept with a draft.', confirmLabel: 'Save as a draft', cancelLabel: 'Not now', givesUp: true }))) return;
     setSaving(draft ? 'draft' : 'work');
     setError(null);
     try {
@@ -408,7 +475,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
           }
         }
       }
-      if (live.current) onSaved({ id: saved.id });
+      if (live.current) { await leave(); onSaved({ id: saved.id }); }
     } catch (err) {
       if (live.current) setError(extractApiError(err, 'Couldn’t save the piece. Try again.'));
     }
@@ -419,12 +486,12 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
     if (!editing) return;
     // Only a piece with people named on it says they come off (no credits, no word about them).
     const named = Array.isArray(editing.credits) && editing.credits.length > 0;
-    if (!window.confirm(`Remove “${editing.title}” from your Work? It goes from your page${named ? ', and anyone named on it comes off' : ''}.`)) return;
+    if (!(await askBeforeLeaving({ title: `Remove “${editing.title}” from your Work?`, description: `It goes from your page${named ? ', and anyone named on it comes off' : ''}.`, confirmLabel: 'Remove', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
     setSaving('remove');
     setError(null);
     try {
       await api.profilePage.deletePiece(editing.id);
-      if (live.current) onRemoved(editing.id);
+      if (live.current) { await leave(); onRemoved(editing.id); }
     } catch (err) {
       if (live.current) { setError(extractApiError(err, 'Couldn’t remove the piece. Try again.')); setSaving(null); }
     }
@@ -470,7 +537,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
   const primaryText = editing && !isDraft ? 'Save changes' : 'Add to Work';
   const footer = (
     <div className="flex flex-col gap-2">
-      {error ? <p role="alert" className="text-[0.875rem] leading-5 text-app-error">{error}</p> : null}
+      {shownError ? <p role="alert" className="text-[0.875rem] leading-5 text-app-error">{shownError}</p> : null}
       <button
         type="button"
         onClick={() => save(false)}
@@ -485,7 +552,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
   return (
     <Screen
       open
-      onClose={close}
+      onClose={() => { void close(); }}
       close="close"
       z="z-[60]"
       title={editing ? 'Change piece' : 'New piece'}
@@ -637,7 +704,10 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
                 <LinkCardView
                   link={card}
                   footer={editing && link.card?.id ? (
-                    <ProveLink pieceId={editing.id} card={link.card} onProven={(proven) => setLinks((list) => list.map((l) => (l.key === link.key ? { ...l, card: proven } : l)))} />
+                    <ProveLink pieceId={editing.id} card={link.card} onProven={(proven) => {
+                      pieceTouched.current = true;
+                      setLinks((list) => list.map((l) => (l.key === link.key ? { ...l, card: proven } : l)));
+                    }} />
                   ) : !link.card ? <p className="text-xs leading-4 text-app-muted">You can prove the page is yours once the piece is saved.</p> : null}
                 />
                 <button type="button" onClick={() => setLinks((list) => list.filter((l) => l.key !== link.key))} aria-label={`Remove the link ${card.title || card.site || link.url}`} className="absolute right-1 top-1 w-9 h-9 rounded-full flex items-center justify-center text-app-secondary hover-bg-app">
@@ -655,7 +725,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
             suggested={(editing ? editing.suggested_credits : fromOffer ? offer?.suggested_credits : null) || []}
             queued={queued}
             onQueued={setQueued}
-            onChanged={() => { creditsTouched.current = true; }}
+            onChanged={() => { pieceTouched.current = true; }}
             waiting={editing && (editing.draft || editing.hidden) ? 'Put the piece on your Work (not hidden) to ask anyone to sign it.' : null}
           />
         ) : null}

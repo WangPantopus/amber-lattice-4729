@@ -46,6 +46,8 @@ function useOf(row, unit, hasBuilding) {
   const type = String(row.PARCELTYPE || '').toUpperCase();
   if (type === 'CONDOMINIUM') return ['unit', 'condo'];
   if (type === 'MOBILE HOME') return ['property', 'mobile_home'];
+  // A home its owner pays no tax on (a disabled veteran's, a church's), or one with a business, is in another class: its card has bedrooms.
+  if (type === 'BASE PARCEL' && String(row.CLASS || '').trim() !== 'R' && hasBuilding && positive(row.BEDROOMS)) return [unit ? 'unit' : 'property', null];
   if (type !== 'BASE PARCEL' || String(row.CLASS || '').trim() !== 'R') return ['other', null];
   if (!hasBuilding) return ['parcel', null];
   const units = positive(row.LIV_UNITS);

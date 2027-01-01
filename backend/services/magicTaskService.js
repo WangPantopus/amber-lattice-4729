@@ -49,7 +49,7 @@ function canonicalGigCategory(value) {
 const VALID_PAY_TYPES = ['fixed', 'hourly', 'offers'];
 const VALID_SCHEDULE_TYPES = ['asap', 'today', 'scheduled', 'flexible'];
 const VALID_LOCATION_MODES = ['home', 'current', 'address', 'map_pin'];
-const VALID_PRIVACY_LEVELS = ['approx', 'exact_after_accept', 'exact_immediately'];
+const VALID_PRIVACY_LEVELS = ['approx', 'exact_after_accept'];
 const VALID_ARCHETYPES = [
   'quick_help', 'delivery_errand', 'home_service', 'pro_service_quote',
   'care_task', 'event_shift', 'remote_task', 'recurring_service', 'general',
@@ -127,7 +127,7 @@ JSON SCHEMA
   "time_window_end": ISO datetime string | null,
   "location_mode": "home" | "current" | "address" | "map_pin",
   "location_text": string | null (any specific address/place the user named),
-  "privacy_level": "approx" | "exact_after_accept" | "exact_immediately",
+  "privacy_level": "approx" | "exact_after_accept",
   "attachments_suggested": boolean,
   "task_archetype": "quick_help" | "delivery_errand" | "home_service" | "pro_service_quote" | "care_task" | "event_shift" | "remote_task" | "recurring_service" | "general",
   "is_urgent": boolean,
@@ -748,6 +748,20 @@ async function generateMagicDraft(text, context = {}) {
   };
 }
 
+// A headline doesn't end on one of these: "Carry two bookshelves from the garage to the".
+const LOOSE_END = /[\s,;:–-]+(?:a|an|the|my|our|your|some|this|that|to|from|of|in|on|at|for|with|by|into|and|or|so|then|i|we|is|are|need|needs)$/i;
+/** The first words of what somebody wrote, as a headline: the first sentence, whole words, at most 60 characters. */
+function headlineOf(text) {
+  const sentence = String(text || '').trim().split(/[.!?\n]/)[0].trim();
+  let title = '';
+  for (const word of sentence.split(/\s+/).filter(Boolean).slice(0, 10)) {
+    if (`${title} ${word}`.trim().length > 60) break;
+    title = `${title} ${word}`.trim();
+  }
+  if (title.length < sentence.length) while (LOOSE_END.test(title)) title = title.replace(LOOSE_END, '');
+  return title.replace(/[\s,;:–-]+$/, '') || 'Task request';
+}
+
 /**
  * Build a "basic" draft when the user chooses to post without AI.
  * Uses only deterministic parsing.
@@ -755,11 +769,8 @@ async function generateMagicDraft(text, context = {}) {
 function generateBasicDraft(text, context = {}) {
   const { fields, fieldConfidence } = parseTaskText(text);
 
-  const words = text.trim().split(/\s+/);
-  const title = words.slice(0, 8).join(' ') || 'Task request';
-
   const draft = validateAndDefault({
-    title: title.length > 60 ? title.substring(0, 57) + '...' : title,
+    title: headlineOf(text),
     description: text.trim(),
     category: fields.category || 'Other',
     tags: fields.tags || [],

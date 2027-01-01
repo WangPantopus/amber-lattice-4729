@@ -153,6 +153,8 @@ export function cancelPolicyCopy(
   policy: CancelPolicy,
   currency: string,
   tz?: string,
+  /** False: nothing was paid to book it, so there is nothing to say about a refund. */
+  hasPayment = true,
 ): {
   tone: Tone;
   icon: LucideIcon;
@@ -160,6 +162,13 @@ export function cancelPolicyCopy(
   body: string;
   still?: string;
 } {
+  if (!hasPayment && (policy.kind === "open_free" || policy.kind === "open_no_refund"))
+    return {
+      tone: "success",
+      icon: ShieldCheck,
+      title: "You can cancel for free",
+      body: "Nothing was charged to book it.",
+    };
   switch (policy.kind) {
     case "open_free":
       return {

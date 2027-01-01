@@ -17,7 +17,9 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const logger = require('../../utils/logger');
+const getLogger = () => {
+  try { return require('../../utils/logger'); } catch { return { info: () => {}, warn: () => {} }; }
+};
 
 const USER_AGENT = 'PantopusBot/1.0 (public records loader)';
 const ATTEMPTS = 3;
@@ -126,6 +128,80 @@ async function socrataQueryToFile({ endpoint, select, where, dest, label = 'data
   return { bytes, sha256: hash.digest('hex'), expected_bytes: null, rows };
 }
 
+/**
+ * An ArcGIS FeatureServer / MapServer layer's rows matching `where`, only the `outFields` columns, fetched a page at a
+ * time in `oidField` order into one NDJSON file at `dest`. Retries transient errors; rejects HTTP 200 JSON `{ error }`.
+ * `points: true` adds each feature's point as point_lat and point_lng.
+ */
+async function arcgisQueryToFile({
+  url,
+  where = '1=1',
+  outFields = '*',
+  oidField = 'OBJECTID',
+  pageSize = 2000,
+  maxPages = 300,
+  points = false,
+  dest,
+  label = 'ArcGIS layer',
+}) {
+  const out = fs.createWriteStream(dest, { highWaterMark: 1 << 20 });
+  let lastOid = -1;
+  let rows = 0;
+  try {
+    for (let page = 0; page < maxPages; page += 1) {
+      const pageWhere = `(${where}) AND ${oidField} > ${lastOid}`;
+      const params = new URLSearchParams({
+        where: pageWhere,
+        outFields,
+        orderByFields: `${oidField} ASC`,
+        resultRecordCount: String(pageSize),
+        ...(points ? { returnGeometry: 'true', outSR: '4326' } : { returnGeometry: 'false' }),
+        f: 'json',
+      });
+      let json = null;
+      for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
+        try {
+          const response = await fetch(`${url}?${params.toString()}`, {
+            headers: { 'User-Agent': 'PantopusCatalog/1.0' },
+            signal: AbortSignal.timeout(45000),
+          });
+          if (!response.ok) {
+            const error = new Error(`${label} answered HTTP ${response.status} at ${oidField}>${lastOid}`);
+            error.status = response.status;
+            throw error;
+          }
+          json = await response.json();
+          if (json.error) {
+            throw new Error(`${label} ArcGIS error: ${json.error.message || JSON.stringify(json.error)}`);
+          }
+          break;
+        } catch (error) {
+          if ((error.status && error.status < 500) || attempt === ATTEMPTS) throw error;
+          await wait(attempt * 2000);
+        }
+      }
+      const features = Array.isArray(json?.features) ? json.features : [];
+      if (!features.length) break;
+      const prevOid = lastOid;
+      for (const feat of features) {
+        const attrs = feat.attributes || {};
+        if (points && feat.geometry) Object.assign(attrs, { point_lat: feat.geometry.y, point_lng: feat.geometry.x });
+        const oid = Number(attrs[oidField]);
+        if (Number.isFinite(oid) && oid > lastOid) lastOid = oid;
+        if (!out.write(`${JSON.stringify(attrs)}\n`)) {
+          await new Promise((resolve) => out.once('drain', resolve));
+        }
+        rows += 1;
+      }
+      if (lastOid === prevOid) break;
+      if (features.length < pageSize && !json.exceededTransferLimit) break;
+    }
+  } finally {
+    await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
+  }
+  return { rows };
+}
+
 /** SHA-256 and size of a file already on disk (an operator's download, read by the CLI). */
 async function describeFile(file) {
   const hash = crypto.createHash('sha256');
@@ -144,7 +220,7 @@ function rawBucket() {
   const bucket = String(process.env.BUSINESS_CATALOG_BUCKET || '').trim();
   if (!bucket && !bucketWarned) {
     bucketWarned = true;
-    logger.info('publicRecords: BUSINESS_CATALOG_BUCKET is not set; raw copies are not kept');
+    getLogger().info('publicRecords: BUSINESS_CATALOG_BUCKET is not set; raw copies are not kept');
   }
   return bucket || null;
 }
@@ -171,7 +247,7 @@ async function keepRawCopy({ source, day, name, file, sha256 }) {
     }));
     return key;
   } catch (error) {
-    logger.warn('publicRecords: raw copy not kept', { source, key, error: error.message });
+    getLogger().warn('publicRecords: raw copy not kept', { source, key, error: error.message });
     return null;
   }
 }
@@ -193,7 +269,7 @@ async function keepNote({ source, day, name, body }) {
     }));
     return key;
   } catch (error) {
-    logger.warn('publicRecords: quarantine note not kept', { source, key, error: error.message });
+    getLogger().warn('publicRecords: quarantine note not kept', { source, key, error: error.message });
     return null;
   }
 }
@@ -204,6 +280,7 @@ module.exports = {
   workFolder,
   downloadToFile,
   socrataQueryToFile,
+  arcgisQueryToFile,
   describeFile,
   keepRawCopy,
   keepNote,

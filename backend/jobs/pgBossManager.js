@@ -52,6 +52,13 @@ function protectQueueDatabase(db) {
       if (probe) probing = false;
     }
   };
+
+  // A job's own statement (mail delivery): one that takes too long fails that job and is tried again, and never sets the
+  // whole queue back. A database that is really gone is found by the queue's own polling, and this waits with it.
+  db.executeWork = async (text, values) => {
+    if (retryAt > 0 && Date.now() < retryAt) throw unavailable();
+    return execute(text, values);
+  };
 }
 
 async function initPgBoss() {

@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
   ArrowRight,
@@ -24,7 +25,12 @@ import {
 } from "lucide-react";
 import type { Booking, BookingPage, EventType } from "@pantopus/types";
 import * as api from "@pantopus/api";
-import { useSchedulingOwner } from "@/components/scheduling/SchedulingOwnerProvider";
+import {
+  SchedulingOwnerProvider,
+  useSchedulingOwner,
+} from "@/components/scheduling/SchedulingOwnerProvider";
+import { schedulingHref } from "@/components/scheduling/schedulingOwner";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
 import { PillarThemeProvider } from "@/components/scheduling/PillarThemeProvider";
 import {
   pillarForOwner,
@@ -50,9 +56,16 @@ export default function SchedulingHub() {
   const router = useRouter();
   const routeOwner = useSchedulingOwner();
   const { owners, loading: ownersLoading } = useHubOwners();
-  const [pillar, setPillar] = useState<Pillar>(
-    pillarForOwner(routeOwner.ownerType),
-  );
+  const queryClient = useQueryClient();
+  // The address says whose hub this is, so the section's links, a reload and the menu around it agree with the page.
+  // A pick moves the address; one with nothing behind it (no home, no business) only shows its empty state.
+  const [picked, setPicked] = useState<Pillar | null>(null);
+  const pillar = picked ?? pillarForOwner(routeOwner.ownerType);
+  useEffect(() => setPicked(null), [routeOwner]);
+  useEffect(() => {
+    const to = picked && owners[picked].owner;
+    if (to) router.replace(schedulingHref(BASE, to), { scroll: false });
+  }, [picked, owners, router]);
 
   const owner = owners[pillar].owner;
 
@@ -92,6 +105,16 @@ export default function SchedulingHub() {
           return;
         }
       }
+      if (owner.ownerType === "business") {
+        try {
+          const access = await queryClient.fetchQuery(businessAccessQuery(owner.ownerId!));
+          editable = access.hasAccess && (access.isOwner || access.permissions.includes("bookings.manage"));
+        } catch {
+          if (generation !== loadGeneration.current) return;
+          setError("Couldn't check what you can change here. Try again.");
+          return;
+        }
+      }
       if (generation !== loadGeneration.current) return;
       setCanEdit(editable);
       setPage(loaded);
@@ -125,7 +148,7 @@ export default function SchedulingHub() {
     } finally {
       if (generation === loadGeneration.current) setLoading(false);
     }
-  }, [owner]);
+  }, [owner, queryClient]);
 
   useEffect(() => {
     void load();
@@ -167,13 +190,6 @@ export default function SchedulingHub() {
     },
     [patchPage],
   );
-
-  const handleTurnOn = useCallback(() => {
-    void patchPage(
-      { is_live: true, is_paused: false },
-      "Your booking page is live",
-    );
-  }, [patchPage]);
 
   const handleRegenerate = useCallback(async () => {
     if (!owner || !canEdit) return;
@@ -254,7 +270,7 @@ export default function SchedulingHub() {
         <p className="truncate text-sm text-app-text-secondary">{subtitle}</p>
       </div>
       <div className="sm:w-[340px] sm:shrink-0">
-        <IdentitySwitcher active={pillar} onSelect={setPillar} />
+        <IdentitySwitcher active={pillar} onSelect={setPicked} />
       </div>
     </div>
   );
@@ -266,7 +282,8 @@ export default function SchedulingHub() {
 
   return (
     <PillarThemeProvider pillar={pillar}>
-      <div className="relative space-y-5 pb-24">
+      <SchedulingOwnerProvider owner={owner ?? undefined}>
+      <div className="relative space-y-5 pb-4">
         {Header}
 
         {showUnavailable ? (
@@ -292,7 +309,7 @@ export default function SchedulingHub() {
               router.push(
                 pillar === "personal"
                   ? `${BASE}/setup`
-                  : `${BASE}/setup/onboarding?pillar=${pillar}`,
+                  : schedulingHref(`${BASE}/setup/onboarding?pillar=${pillar}`, owner),
               )
             }
           />
@@ -311,49 +328,70 @@ export default function SchedulingHub() {
                 pillar={pillar}
                 eventTypes={eventTypes}
                 readOnly={!canEdit}
-                onShare={canEdit ? () => router.push(`${BASE}/booking-page`) : undefined}
+                onShare={canEdit && page.is_live ? () => router.push(schedulingHref(`${BASE}/booking-page`, owner)) : undefined}
               />
             )}
-            <BookingLinkCard
-              page={page}
-              pillar={pillar}
-              name={page.title || ownerName}
-              role={page.tagline || "Book time"}
-              readOnly={!canEdit}
-              eventTypeSlug={eventTypes.find((type) => type.is_active)?.slug}
-              onTurnOn={handleTurnOn}
-              onRegenerate={handleRegenerate}
-            />
-            <AcceptingBookingsCard
-              page={page}
-              pillar={pillar}
-              busy={busy}
-              readOnly={!canEdit}
-              onTogglePause={handleTogglePause}
-            />
+            {page.is_live ? (
+              <>
+                <BookingLinkCard
+                  page={page}
+                  pillar={pillar}
+                  name={page.title || ownerName}
+                  role={page.tagline || "Book time"}
+                  readOnly={!canEdit}
+                  eventTypeSlug={eventTypes.find((type) => type.is_active)?.slug}
+                  onRegenerate={handleRegenerate}
+                />
+                <AcceptingBookingsCard
+                  page={page}
+                  pillar={pillar}
+                  busy={busy}
+                  readOnly={!canEdit}
+                  onTogglePause={handleTogglePause}
+                />
+              </>
+            ) : (
+              <section className="rounded-2xl border border-app-border bg-app-surface p-4 shadow-sm">
+                <h2 className="font-semibold text-app-text">Booking page is a draft</h2>
+                <p className="mt-1 text-sm text-app-text-secondary">
+                  Customers can’t book through this link yet. Existing bookings stay on your calendar.
+                </p>
+                {canEdit && (
+                  <Link
+                    href={schedulingHref(`${BASE}/booking-page`, owner)}
+                    className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-app-text-strong underline underline-offset-4"
+                  >
+                    Review booking page
+                  </Link>
+                )}
+              </section>
+            )}
             <AgendaSection
               bookings={bookings}
               eventTypes={eventTypes}
               tz={page.timezone}
-              paused={page.is_paused}
+              paused={page.is_live && page.is_paused}
               readOnly={!canEdit}
             />
             <ManageRows items={manageItems} readOnly={!canEdit} />
-            {/* pinned footer CTA — matches design FooterCTA; pb-28 on wrapper accounts for this */}
-            {canEdit && <HubFooterCTA
+            {canEdit && page.is_live && <HubFooterCTA
               pillar={pillar}
               paused={page.is_paused}
-              onShare={() => router.push(`${BASE}/booking-page`)}
+              onShare={() => router.push(schedulingHref(`${BASE}/booking-page`, owner))}
               onResume={() => handleTogglePause(false)}
             />}
           </>
         )}
       </div>
+      </SchedulingOwnerProvider>
     </PillarThemeProvider>
   );
 }
 
-/** A1 design FooterCTA — pillar-accented, pinned to bottom of the hub scroll area. */
+/**
+ * A1 design FooterCTA — pillar-accented, pinned to the bottom of the hub's own column (not under the sidebar), with room
+ * on the right for the round + button.
+ */
 function HubFooterCTA({
   pillar,
   paused,
@@ -367,7 +405,8 @@ function HubFooterCTA({
 }) {
   const tk = pillarTokens(pillar);
   return (
-    <div className="fixed bottom-[var(--fab-lift,0px)] left-0 right-0 z-20 border-t border-app-border bg-white/90 px-4 pb-6 pt-3 backdrop-blur-md">
+    // Flush on the phone's tab bar, which is 54 px tall: at --fab-lift (64 px) a strip of the page shows between the two.
+    <div className="sticky bottom-[min(54px,var(--fab-lift,0px))] z-20 -mx-4 border-t border-app-border bg-app-surface/95 py-3 pl-4 pr-20 backdrop-blur">
       <button
         type="button"
         onClick={paused ? onResume : onShare}

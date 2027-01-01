@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -97,7 +98,7 @@ fun HomeInvitationDecisionScreen(
         state.context?.let { context ->
             Text(context.homeLabel, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("homeInvitationHome"))
             if (context.city.isNotBlank()) Text(context.city, color = PantopusColors.appTextSecondary)
-            Text("Invited by ${context.inviter}")
+            InvitedBy(context.inviter, context.message)
             Text("Offered role: ${TokenAcceptViewModel.humanRole(context.role)}")
             Text(
                 "Household permissions and access dates still apply. " +
@@ -160,6 +161,18 @@ private fun invitationConfirmationText(
         null -> "If your answer already went through, it stays. Discarding doesn't decline the invitation."
         "decline" -> "$account won't join the household at $home. The sender can invite you again later."
         else -> "$account will join the household at $home. What you can open depends on your role and the invitation's dates."
+    }
+}
+
+/** Who invites, and the words they added. */
+@Composable
+private fun InvitedBy(
+    inviter: String,
+    message: String?,
+) {
+    Text("Invited by $inviter")
+    if (message != null) {
+        Text("“$message”", fontStyle = FontStyle.Italic, modifier = Modifier.testTag("homeInvitationMessage"))
     }
 }
 

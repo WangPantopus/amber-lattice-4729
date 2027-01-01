@@ -8,7 +8,9 @@
  * a re-send never delivers twice. invoice_received stays as it is (no second notice for the bill).
  */
 const crypto = require('crypto');
+const { isDeepStrictEqual } = require('util');
 const supabaseAdmin = require('../config/supabaseAdmin');
+const returnedRefunds = require('./returnedRefunds');
 const logger = require('../utils/logger');
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const mailDelivery = require('./mailDelivery');
@@ -129,25 +131,43 @@ async function deliverBillSafe(invoice) {
  */
 async function paidFacts(invoiceId) {
   const { data: invoice } = await supabaseAdmin.from('BusinessInvoice')
-    .select('id, total_cents, tip_cents, tax_cents, refunded_cents, paid_at, currency, business_user_id').eq('id', invoiceId).maybeSingle();
+    .select('id, total_cents, tip_cents, tax_cents, refunded_cents, paid_at, currency, business_user_id, payment_id').eq('id', invoiceId).maybeSingle();
   if (!invoice) return null;
   const sender = await businessSender(invoice.business_user_id);
   const facts = [{ label: 'Paid', value: money(invoice.total_cents, invoice.currency) }];
   if (invoice.tip_cents) facts.push({ label: 'Tip', value: money(invoice.tip_cents, invoice.currency) });
   if (invoice.tax_cents) facts.push({ label: 'Sales tax', value: money(invoice.tax_cents, invoice.currency) });
   if (invoice.paid_at) facts.push({ label: 'Paid on', value: dayLabel(invoice.paid_at) });
-  if (invoice.refunded_cents) facts.push({ label: 'Refunded', value: money(invoice.refunded_cents, invoice.currency) });
+  if (invoice.refunded_cents) {
+    // What reached the payer, and what became of the rest, when their bank sent a refund back.
+    const returned = (await returnedRefunds.byPaymentId([invoice.payment_id])).get(invoice.payment_id);
+    const back = returnedRefunds.payerReads(invoice.refunded_cents, returned);
+    if (back.cents) facts.push({ label: 'Refunded', value: money(back.cents, invoice.currency) });
+    if (returned) facts.push(...returnedRefunds.customerLines(returned, 0).lines.map(({ label, text }) => ({ label, value: text })));
+  }
   facts.push({ label: 'From', value: sender.name });
   return facts;
 }
 
-/** A refund changed what was paid: the filed bill's key facts say so. Never throws. */
+/**
+ * A refund changed what was paid: the filed bill's key facts say so, and one refunded in full asks for nothing more.
+ * Writes only what changed, so it can run after every refund. Never throws.
+ */
 async function onInvoiceRefunded(invoiceId) {
   try {
+    const { data: bills, error: readError } = await supabaseAdmin.from('Mail').select('id, key_facts, due_date, urgency, action_required')
+      .eq('invoice_id', invoiceId).is('deleted_at', null);
+    if (readError) throw new Error(readError.message);
+    if (!bills?.length) return;
+    const { data: invoice } = await supabaseAdmin.from('BusinessInvoice').select('status').eq('id', invoiceId).maybeSingle();
     const facts = await paidFacts(invoiceId);
     if (!facts) return;
-    const { error } = await supabaseAdmin.from('Mail').update({ key_facts: facts }).eq('invoice_id', invoiceId).is('deleted_at', null);
-    if (error) throw new Error(error.message);
+    const patch = { key_facts: facts, ...(invoice?.status === 'void' ? { due_date: null, urgency: 'none', action_required: false } : {}) };
+    for (const bill of bills) {
+      if (Object.entries(patch).every(([key, value]) => isDeepStrictEqual(bill[key], value))) continue;
+      const { error } = await supabaseAdmin.from('Mail').update(patch).eq('id', bill.id);
+      if (error) throw new Error(error.message);
+    }
   } catch (error) {
     logger.warn('Refunded invoice bill not updated', { invoiceId, error: error.message });
   }
@@ -190,9 +210,28 @@ async function onInvoiceVoid(invoiceId) {
 }
 
 /**
- * The pieces with their `invoice` field: { id, status, total_cents, currency, due_date, business_name } read live
- * from the invoice (status overdue once a sent invoice's due day has passed where the bill's mailbox is), or null. A
- * paid or void bill is not on the Counter. Answers new objects; never throws (a failed read leaves invoice null).
+ * What came back of a paid invoice: { state, refunded_cents }. `refunded` is one paid and then given back in full, which
+ * leaves it void (one nobody paid is only void: state null), `partly_refunded` one with part of it back. When the payer's bank
+ * sent a refund back, `refunded_cents` is what reached them and `refund_note` says the rest.
+ */
+function refundOf(invoice) {
+  const found = refundedOf(invoice);
+  if (!invoice.returned || !found.state) return found;
+  const back = returnedRefunds.payerReads(found.refunded_cents, invoice.returned);
+  return { ...found, refunded_cents: back.cents, refund_note: back.note && `${back.note}.` };
+}
+
+function refundedOf(invoice) {
+  const back = Number(invoice.refunded_cents || 0);
+  if (invoice.status === 'void') return invoice.paid_at || back > 0 ? { state: 'refunded', refunded_cents: invoice.total_cents } : { state: null, refunded_cents: 0 };
+  return { state: invoice.status === 'paid' && back > 0 ? 'partly_refunded' : null, refunded_cents: back };
+}
+
+/**
+ * The pieces with their `invoice` field: { id, status, total_cents, currency, due_date, business_name, paid_at, state,
+ * refunded_cents } read live from the invoice (status overdue once a sent invoice's due day has passed where the bill's
+ * mailbox is; state and refunded_cents: refundOf), or null. A paid or void bill is not on the Counter. Answers new
+ * objects; never throws (a failed read leaves invoice null).
  */
 async function attachInvoices(pieces) {
   const list = Array.isArray(pieces) ? pieces : [pieces];
@@ -201,14 +240,18 @@ async function attachInvoices(pieces) {
   if (ids.length) {
     try {
       const { data, error } = await supabaseAdmin.from('BusinessInvoice')
-        .select('id, status, total_cents, currency, due_date, business_user_id').in('id', ids);
+        .select('id, status, total_cents, currency, due_date, business_user_id, paid_at, refunded_cents, payment_id').in('id', ids);
       if (error) throw new Error(error.message);
       const businesses = [...new Set((data || []).map((i) => i.business_user_id))];
       const { data: users } = businesses.length
         ? await supabaseAdmin.from('User').select('id, name, username').in('id', businesses) : { data: [] };
       const names = new Map((users || []).map((u) => [u.id, (u.name || u.username || 'A business').trim()]));
       byId = new Map((data || []).map((i) => [i.id, i]));
-      for (const invoice of byId.values()) invoice.business_name = names.get(invoice.business_user_id) || 'A business';
+      const returned = await returnedRefunds.shownFor((data || []).filter((i) => i.refunded_cents > 0).map((i) => i.payment_id));
+      for (const invoice of byId.values()) {
+        invoice.business_name = names.get(invoice.business_user_id) || 'A business';
+        invoice.returned = returned.get(invoice.payment_id) || null;
+      }
     } catch (error) {
       logger.warn('Bill invoices not read', { error: error.message });
     }
@@ -227,7 +270,7 @@ async function attachInvoices(pieces) {
     return {
       ...piece,
       invoice: { id: invoice.id, status, total_cents: invoice.total_cents, currency: invoice.currency, due_date: due,
-        business_name: invoice.business_name },
+        business_name: invoice.business_name, paid_at: invoice.paid_at || null, ...refundOf(invoice) },
       on_counter: ['paid', 'void'].includes(status) ? false : piece.on_counter,
     };
   }));

@@ -1,9 +1,15 @@
 'use client';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { plans } from '@pantopus/api';
+import { MapsMenu } from '@/components/map/MapsMenu';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import { launchFeatures } from '@/lib/featureFlags';
+import type { MapsPlace } from '@/lib/mapsApps';
+import { useHolidayCards } from '@/lib/mailbox-queries';
+import { sendOneBackPath } from '@/components/mailbox/cards/sendOneBack';
 import { detailPath, plansPath, secondaryClass } from './PlansWorkspace';
 
 export function isPlanToday(card: plans.Card) {
@@ -19,12 +25,38 @@ function seriesContinues(card: plans.Card) {
   return !series.last_on || !card.starts_on || card.starts_on < series.last_on;
 }
 
-export function PlanAfterActions({ card, samePeople }: { card: plans.Card; samePeople?: boolean }) {
+function firstNameOf(displayName: string | undefined) {
+  return String(displayName || 'the host').trim().split(/\s+/)[0] || 'the host';
+}
+
+export function PlanAfterActions({
+  card,
+  samePeople,
+  hasPhotos,
+  onDetailPage,
+}: {
+  card: plans.Card;
+  samePeople?: boolean;
+  hasPhotos?: boolean;
+  onDetailPage?: boolean;
+}) {
+  const router = useRouter();
   const client = useQueryClient();
+  const [chosenFeedback, setChosenFeedback] = useState<'great' | 'ok' | 'not_right' | null>(null);
+  const cardsFeatureOn = launchFeatures.holidayCards && launchFeatures.mailbox;
+  const season = useHolidayCards({
+    enabled: cardsFeatureOn && card.viewer.role === 'guest' && !card.business && Boolean(card.host?.user_id),
+    retry: false,
+  });
   const answer = useMutation({
     mutationFn: (value: 'great' | 'ok' | 'not_right') => plans.feedback(card.id, value),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['plans'] }),
+    onSuccess: (_data, value) => {
+      setChosenFeedback(value);
+      client.invalidateQueries({ queryKey: ['plans'] });
+    },
   });
+  const photosHref = onDetailPage ? '#plan-photos' : detailPath(card.id) + '#plan-photos';
+
   if (card.viewer.role === 'host') {
     if (card.business) return null;
     const hostAgain = plansPath + '/new?again=' + encodeURIComponent(card.id);
@@ -40,15 +72,54 @@ export function PlanAfterActions({ card, samePeople }: { card: plans.Card; sameP
             Plan the next one with the same people
           </Link>
         )}
+        {hasPhotos && !onDetailPage && (
+          <Link className={secondaryClass} href={photosHref}>
+            Add photos
+          </Link>
+        )}
       </div>
     );
   }
   if (card.viewer.role !== 'guest') return null;
+
+  const hostFirst = firstNameOf(card.host?.display_name);
+  const cardsOpen = Boolean(season.data?.open || season.data?.thank_you);
+  const thankYouOpen = Boolean(season.data?.thank_you);
+  const showFollowUpRow = (chosenFeedback ?? card.viewer.feedback) !== 'not_right';
+
+  const followUpRow = showFollowUpRow ? (
+    <div className="flex flex-wrap gap-2 pt-1">
+      {hasPhotos && (
+        <Link className={secondaryClass} href={photosHref}>
+          Add photos
+        </Link>
+      )}
+      {!card.business && card.host?.user_id && cardsOpen && (
+        <button
+          type="button"
+          className={secondaryClass}
+          onClick={() => {
+            const base = sendOneBackPath({ userId: card.host.user_id, name: card.host.display_name });
+            router.push(thankYouOpen ? `${base}&thanks=1` : base);
+          }}
+        >
+          Send {hostFirst} {thankYouOpen ? 'a thank-you card' : 'a card'}
+        </button>
+      )}
+      <Link className={secondaryClass} href={plansPath + '/new'}>
+        Host a plan of your own
+      </Link>
+    </div>
+  ) : null;
+
   if (answer.isSuccess || card.viewer.feedback_given)
     return (
-      <p className="text-sm" role="status">
-        Thanks for your feedback.
-      </p>
+      <div className="space-y-2">
+        <p className="text-sm" role="status">
+          Thanks for your feedback.
+        </p>
+        {followUpRow}
+      </div>
     );
   return (
     <section className="space-y-2">
@@ -67,21 +138,32 @@ export function PlanAfterActions({ card, samePeople }: { card: plans.Card; sameP
         ))}
       </div>
       {answer.isError && <p role="alert">{answer.error.message}</p>}
+      {followUpRow}
     </section>
   );
 }
 
 export default function TodayPlans() {
   const enabled = useFeatureFlag('plans');
+  const photosEnabled = useFeatureFlag('plans_photos');
+  const samePeopleEnabled = useFeatureFlag('plans_same_people');
   const router = useRouter();
   const client = useQueryClient();
   const mine = useQuery({ queryKey: ['plans', 'mine'], queryFn: plans.mine, enabled, gcTime: 0 });
+  const past = useQuery({
+    queryKey: ['plans', 'past-people'],
+    queryFn: plans.pastPlans,
+    enabled: enabled && samePeopleEnabled,
+    retry: false,
+    gcTime: 0,
+  });
   const way = useMutation({
     mutationFn: plans.onMyWay,
     onSuccess: () => client.invalidateQueries({ queryKey: ['plans'] }),
   });
+  const [maps, setMaps] = useState<{ place: MapsPlace; at: HTMLElement } | null>(null);
   const open = useMutation({
-    mutationFn: async ({ card, intent }: { card: plans.Card; intent: 'meeting' | 'chat' }) => {
+    mutationFn: async ({ card, intent, button }: { card: plans.Card; intent: 'meeting' | 'chat'; button: HTMLElement }) => {
       const plan = await plans.detail(card.id);
       if (plan.viewer.role === 'guest' || plan.viewer.role === 'host') {
         if (intent === 'chat' && plan.chat_open && plan.chat_room_id) {
@@ -100,10 +182,7 @@ export default function TodayPlans() {
             return;
           }
           if (place.latitude != null && place.longitude != null) {
-            window.location.assign(
-              'https://www.google.com/maps/dir/?api=1&destination=' +
-                encodeURIComponent(place.latitude + ',' + place.longitude),
-            );
+            setMaps({ place: { latitude: place.latitude, longitude: place.longitude, name: place.name || card.title }, at: button });
             return;
           }
         }
@@ -119,8 +198,10 @@ export default function TodayPlans() {
       (c.viewer.role === 'host' ? !c.business && !seriesContinues(c) : !c.viewer.feedback_given),
   );
   if (!current.length && !recent.length) return null;
+  const pastIds = new Set((past.data?.plans || []).map((p) => p.post_id));
   return (
-    <section className="space-y-3">
+    <section className="mb-4 space-y-3">
+      {maps ? <MapsMenu place={maps.place} at={maps.at} onClose={() => setMaps(null)} /> : null}
       {current.map((c) => (
         <div key={c.id} className="space-y-2 rounded-xl border border-app bg-surface p-4">
           <p className="text-sm">{c.viewer.role === 'host' ? 'You’re hosting today' : 'Going today'}</p>
@@ -134,7 +215,7 @@ export default function TodayPlans() {
             <button
               className={secondaryClass}
               disabled={open.isPending}
-              onClick={() => open.mutate({ card: c, intent: 'meeting' })}
+              onClick={(event) => open.mutate({ card: c, intent: 'meeting', button: event.currentTarget })}
             >
               {c.place_kind === 'online' ? 'Join online' : 'Directions'}
             </button>
@@ -143,7 +224,7 @@ export default function TodayPlans() {
             <button
               className={secondaryClass}
               disabled={open.isPending}
-              onClick={() => open.mutate({ card: c, intent: 'chat' })}
+              onClick={(event) => open.mutate({ card: c, intent: 'chat', button: event.currentTarget })}
             >
               Message guests
             </button>
@@ -161,11 +242,15 @@ export default function TodayPlans() {
       ))}
       {(way.error || open.error) && <p role="alert">{(way.error || open.error)?.message}</p>}
       {recent.map((c) => (
-        <div key={c.id} className="rounded-xl border border-app bg-surface p-4">
-          <Link href={detailPath(c.id)} className="text-primary-700">
+        <div key={c.id} className="space-y-2 rounded-xl border border-app bg-surface p-4">
+          <Link href={detailPath(c.id)} className="font-semibold text-primary-700">
             {c.title}
           </Link>
-          <PlanAfterActions card={c} />
+          <PlanAfterActions
+            card={c}
+            samePeople={pastIds.has(c.id)}
+            hasPhotos={photosEnabled && !c.business}
+          />
         </div>
       ))}
     </section>

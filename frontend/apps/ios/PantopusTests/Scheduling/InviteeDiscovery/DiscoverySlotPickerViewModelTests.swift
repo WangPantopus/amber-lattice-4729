@@ -122,7 +122,8 @@ final class DiscoverySlotPickerViewModelTests: XCTestCase {
     func testOneOffTokenUsesTokenEndpoint() async {
         let slot = #"{"start":"2030-07-01T16:00:00Z","end":"2030-07-01T16:30:00Z","startLocal":"2030-07-01T12:00:00"}"#
         let body = #"{"eventType":{"id":"et1","name":"Intro","slug":"intro"},"single_use":true,"slots":[\#(slot)]}"#
-        SequencedURLProtocol.sequence = [.status(200, body: pageBody()), .status(200, body: body)]
+        // A link made for one booking has no page to ask for.
+        SequencedURLProtocol.sequence = [.status(200, body: body)]
         let viewModel = makeViewModel(oneOffToken: "tok123")
         await viewModel.load()
         XCTAssertEqual(viewModel.phase, .ready)

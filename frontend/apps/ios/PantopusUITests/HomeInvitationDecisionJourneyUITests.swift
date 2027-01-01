@@ -256,7 +256,7 @@ private extension HomeInvitationDecisionJourneyUITests {
     private func signOutThroughSettings() throws {
         try press("place.menu")
         try press("navDrawer.item.settings")
-        let button = app.buttons["Log out"].firstMatch
+        let button = app.buttons["Sign out"].firstMatch
         try reveal(button)
         button.tap()
         try require(element("placeLaunchSignIn"))

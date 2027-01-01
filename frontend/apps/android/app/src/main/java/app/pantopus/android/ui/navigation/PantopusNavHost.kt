@@ -29,12 +29,14 @@ import app.pantopus.android.core.routing.PendingDeepLinkStore
 import app.pantopus.android.core.security.AppLockHost
 import app.pantopus.android.core.security.StepUpHost
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.ui.components.AiNoticeHost
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.guidance.GuidanceRoot
 import app.pantopus.android.ui.screens.RootViewModel
 import app.pantopus.android.ui.screens.auth.AuthNavHost
 import app.pantopus.android.ui.screens.auth.ContinueAsScreen
+import app.pantopus.android.ui.screens.inbox.items.SendInChatHost
 import app.pantopus.android.ui.screens.profile.NamePromptHost
 import app.pantopus.android.ui.screens.root.ProvideScrollAwayHeaders
 import app.pantopus.android.ui.screens.root.RootTabScreen
@@ -48,7 +50,7 @@ import kotlinx.coroutines.withContext
  */
 private suspend fun openParkedLink(userId: String): Boolean {
     val parked = withContext(NonCancellable) { PendingDeepLinkStore.takeAsync(userId = userId) }
-    if (parked != null) DeepLinkRouter.handle(parked)
+    if (parked != null) DeepLinkRouter.handleArrival(parked)
     return parked != null
 }
 
@@ -146,6 +148,8 @@ fun PantopusNavHost(viewModel: RootViewModel = hiltViewModel()) {
                         // sheet) for the 403 STEP_UP_REQUIRED interceptor and
                         // the Devices / delete-account flows.
                         StepUpHost(coordinator = viewModel.stepUpCoordinator)
+                        // Who runs Pantopus AI, before its first use on any screen.
+                        AiNoticeHost()
                     }
             }
         }
@@ -246,22 +250,23 @@ private fun SplashScreen() {
 }
 
 /**
- * The signed-in tabs, made once their order is known (founder, 2026-11-30). An account with no Home whose "Pulse,
- * reinvented" switch this phone has never read (a newcomer's first launch, right after sign-up) shows the splash until
- * the switch's first answer, at most [app.pantopus.android.data.homes.RootTabOrder.SWITCH_WAIT_MILLIS], so the bar is
- * made Pulse first or not from the start and never moves. Every other launch makes the tabs at once. As on iPhone.
+ * The signed-in tabs, made once their order is known (founder, 2026-11-30). An account this phone doesn't know yet
+ * (right after signing up, or signing in here for the first time) shows the splash until its homes and its "Pulse,
+ * reinvented" switch have answered, at most [app.pantopus.android.data.homes.RootTabOrder.ORDER_WAIT_MILLIS], so the
+ * bar is made in its order from the start and never moves. Every other launch makes the tabs at once. As on iPhone.
  */
 @Composable
 private fun RootTabsWhenOrdered() {
     val order: app.pantopus.android.ui.screens.root.RootTabOrderViewModel = hiltViewModel()
-    var waiting by rememberSaveable { mutableStateOf(order.waitsForSwitch()) }
+    var waiting by rememberSaveable { mutableStateOf(order.waitsForOrder()) }
     if (waiting) {
         SplashScreen()
         LaunchedEffect(Unit) {
-            order.awaitSwitch()
+            order.awaitOrder()
             waiting = false
         }
     } else {
         RootTabScreen()
+        SendInChatHost()
     }
 }

@@ -28,12 +28,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.users.InviteNextUnlockDto
 import app.pantopus.android.data.api.models.users.InviteProgressDto
 import app.pantopus.android.data.api.models.users.MonthlyReceiptDto
@@ -47,8 +47,10 @@ import java.util.Locale
 /**
  * Two profile-tab cards RN ships and native was missing:
  *
- * * Monthly Receipt — earnings / spending / neighbors helped / posts, an
- *   expandable detail block, and a share sheet. Auto-expands when the profile
+ * * Monthly Receipt — people helped, posts, connections and reviews, an
+ *   expandable detail block, and a share sheet. Never money: that is in Pay &
+ *   Wallet, and only there, so nothing about it is on a profile or in what is
+ *   shared. Auto-expands when the profile
  *   is opened from the `monthly_receipt` push. Mirrors RN
  *   `components/profile/MonthlyReceiptCard.tsx`.
  * * Invite progress — referral count against the unlock tiers, unlocked
@@ -84,8 +86,6 @@ enum class InviteFeatureTier(
 
 /** Formatting helpers, mirrored 1:1 with iOS `MonthlyReceiptCard`. */
 object MonthlyReceiptFormat {
-    fun dollars(cents: Int): String = String.format(Locale.US, "\$%.2f", cents / 100.0)
-
     fun rating(value: Double?): String = if (value == null || value <= 0) "N/A" else String.format(Locale.US, "%.1f", value)
 
     fun signedRating(value: Double?): String {
@@ -94,12 +94,19 @@ object MonthlyReceiptFormat {
         return sign + String.format(Locale.US, "%.2f", value)
     }
 
-    /** The message RN's `handleShareReceipt` composes. */
+    /** What Share sends: what they did, never what it paid. */
     fun shareMessage(receipt: MonthlyReceiptDto): String {
-        val earned = String.format(Locale.US, "%.2f", receipt.earnings.totalCents / 100.0)
-        val highlight = receipt.highlight?.let { "$it " }.orEmpty()
-        return "My ${receipt.period.label} on Pantopus: $highlight" +
-            "I earned \$$earned and helped ${receipt.community.neighborsHelped} people."
+        val helped = receipt.community.neighborsHelped
+        val posts = receipt.community.postsCreated
+        val connections = receipt.community.connectionsMade
+        val facts =
+            listOfNotNull(
+                "$helped ${if (helped == 1) "person" else "people"} helped".takeIf { helped > 0 },
+                "$posts ${if (posts == 1) "post" else "posts"}".takeIf { posts > 0 },
+                "$connections new ${if (connections == 1) "connection" else "connections"}".takeIf { connections > 0 },
+            )
+        val month = "My ${receipt.period.label} on Pantopus"
+        return if (facts.isEmpty()) "$month." else "$month: ${facts.joinToString(", ")}."
     }
 }
 
@@ -151,16 +158,9 @@ fun MonthlyReceiptCard(
                 tint = PantopusColors.appTextMuted,
             )
         }
-        receipt.highlight?.takeIf { it.isNotEmpty() }?.let {
-            Text(
-                text = it,
-                fontSize = 14.sp,
-                fontStyle = FontStyle.Italic,
-                color = PantopusColors.appTextSecondary,
-            )
-        }
         ReceiptStatsGrid(receipt)
         if (isExpanded) ReceiptDetails(receipt)
+        ReceiptMoneyRow()
         Row(
             modifier =
                 Modifier
@@ -190,29 +190,31 @@ fun MonthlyReceiptCard(
     }
 }
 
+/** Never money on a profile: it is in Pay & Wallet, and this is the way there. */
+@Composable
+private fun ReceiptMoneyRow() {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable { DeepLinkRouter.handle("/wallet") }
+                .padding(vertical = Spacing.s2)
+                .testTag("monthlyReceipt.wallet"),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PantopusIconImage(icon = PantopusIcon.Wallet, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextSecondary)
+        Column(Modifier.weight(1f)) {
+            Text("Pay & Wallet", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            Text("Your money is there, and only there.", fontSize = 12.5.sp, color = PantopusColors.appTextSecondary)
+        }
+        PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextSecondary)
+    }
+}
+
 @Composable
 private fun ReceiptStatsGrid(receipt: MonthlyReceiptDto) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            StatBox(
-                icon = PantopusIcon.Briefcase,
-                tint = PantopusColors.success,
-                background = PantopusColors.successBg,
-                value = MonthlyReceiptFormat.dollars(receipt.earnings.totalCents),
-                label = "Earned",
-                tag = "monthlyReceipt.earned",
-                modifier = Modifier.weight(1f),
-            )
-            StatBox(
-                icon = PantopusIcon.CreditCard,
-                tint = PantopusColors.primary600,
-                background = PantopusColors.primary50,
-                value = MonthlyReceiptFormat.dollars(receipt.spending.totalCents),
-                label = "Spent",
-                tag = "monthlyReceipt.spent",
-                modifier = Modifier.weight(1f),
-            )
-        }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             StatBox(
                 icon = PantopusIcon.Users,
@@ -230,6 +232,26 @@ private fun ReceiptStatsGrid(receipt: MonthlyReceiptDto) {
                 value = "${receipt.community.postsCreated}",
                 label = "Posts",
                 tag = "monthlyReceipt.posts",
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            StatBox(
+                icon = PantopusIcon.UserPlus,
+                tint = PantopusColors.primary600,
+                background = PantopusColors.primary50,
+                value = "${receipt.community.connectionsMade}",
+                label = "New connections",
+                tag = "monthlyReceipt.connections",
+                modifier = Modifier.weight(1f),
+            )
+            StatBox(
+                icon = PantopusIcon.Star,
+                tint = PantopusColors.success,
+                background = PantopusColors.successBg,
+                value = "${receipt.reputation.reviewsReceived}",
+                label = "Reviews",
+                tag = "monthlyReceipt.reviews",
                 modifier = Modifier.weight(1f),
             )
         }
@@ -286,21 +308,16 @@ private fun ReceiptDetails(receipt: MonthlyReceiptDto) {
             )
         }
         DetailSection(
-            "Earnings breakdown",
+            "Tasks",
             listOf(
-                "Gigs completed (as worker)" to "${receipt.earnings.gigCount}",
-                "Top category" to (receipt.earnings.topCategory ?: "N/A"),
+                "Tasks you were paid for" to "${receipt.earnings.gigCount}",
+                "What you did most" to (receipt.earnings.topCategory ?: "Nothing yet"),
             ),
-        )
-        DetailSection(
-            "Community",
-            listOf("Connections made" to "${receipt.community.connectionsMade}"),
         )
         DetailSection(
             "Reputation",
             listOf(
                 "Current rating" to MonthlyReceiptFormat.rating(receipt.reputation.currentRating),
-                "Reviews received" to "${receipt.reputation.reviewsReceived}",
                 "Rating change" to MonthlyReceiptFormat.signedRating(receipt.reputation.ratingChange),
             ),
         )

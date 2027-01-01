@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -56,6 +57,8 @@ internal fun CardFrontThumbnail(
     year: Int?,
     mailedOn: String?,
     modifier: Modifier = Modifier,
+    /** The line under the photo as the server sent it for this card; null: the one around it, else CHRISTMAS and the year. */
+    strip: String? = null,
     stock: @Composable () -> Unit,
 ) {
     val path = thumb?.url?.takeIf(smallCardMediaPath::matches)
@@ -64,17 +67,19 @@ internal fun CardFrontThumbnail(
         return
     }
     key(path) {
-        CardTableFront(
-            design = PhotoFront.DESIGN,
-            caption = thumb.caption,
-            paper = paper,
-            year = year ?: Year.now().value,
-            mailedOn = mailedOn,
-            modifier = modifier,
-            front = MailCardFront(thumb.frame, thumb.caption, thumb.style),
-            frontPhoto = CardPrintPhoto(BuildConfig.PANTOPUS_API_BASE_URL.trimEnd('/') + path, thumb.width, thumb.height, alt = null),
-            small = true,
-        )
+        CompositionLocalProvider(LocalCardStrip provides (strip ?: LocalCardStrip.current)) {
+            CardTableFront(
+                design = PhotoFront.DESIGN,
+                caption = thumb.caption,
+                paper = paper,
+                year = year ?: Year.now().value,
+                mailedOn = mailedOn,
+                modifier = modifier,
+                front = MailCardFront(thumb.frame, thumb.caption, thumb.style),
+                frontPhoto = CardPrintPhoto(BuildConfig.PANTOPUS_API_BASE_URL.trimEnd('/') + path, thumb.width, thumb.height, alt = null),
+                small = true,
+            )
+        }
     }
 }
 

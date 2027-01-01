@@ -13,31 +13,6 @@
 
 import Foundation
 
-/// `GET /api/businesses/invoices/{id}` and
-/// `POST /api/businesses/invoices/{id}/confirm` both return `{ invoice }`;
-/// the read also carries `pay`, the server's quote for the payer (nil on the
-/// biller-side routes and for a plan's check).
-public struct BusinessInvoiceResponse: Decodable, Sendable, Hashable {
-    public let invoice: BusinessInvoiceDTO
-    public let pay: InvoicePayQuoteDTO?
-
-    private enum CodingKeys: String, CodingKey {
-        case invoice
-        case pay
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        invoice = try container.decode(BusinessInvoiceDTO.self, forKey: .invoice)
-        pay = try container.decodeIfPresent(InvoicePayQuoteDTO.self, forKey: .pay)
-    }
-
-    public init(invoice: BusinessInvoiceDTO, pay: InvoicePayQuoteDTO? = nil) {
-        self.invoice = invoice
-        self.pay = pay
-    }
-}
-
 /// `GET /api/businesses/invoices/received` — route
 /// `backend/routes/businessMoney.js:97`.
 public struct BusinessInvoicesResponse: Decodable, Sendable, Hashable {
@@ -78,6 +53,8 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
     public let tipCents: Int
     public let taxCents: Int
     public let refundedCents: Int
+    /// What became of a refund that this person's bank sent back; shown under the amount.
+    public let refundNote: String?
     public let tipsOn: Bool
     /// The payment behind the invoice; set once a payment was started, so
     /// only a `paid` row has a payment to open.
@@ -85,6 +62,14 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
     /// The staff's own note of who a pay-link is for.
     public let customerLabel: String?
     public let recipientEmail: String?
+    /// Money loop (recipient reads): who asked (a business, or a person by
+    /// their chat name), the state and the server's words for it.
+    public let from: MoneyPartyDTO?
+    /// `to_pay` · `paid` · `cancelled` · `declined` · `refunded` · `partly_refunded`.
+    public let state: String?
+    public let label: String?
+    /// `person_request` · `person_pay` for money between two people.
+    public let wayIn: String?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -108,10 +93,13 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         case tipCents = "tip_cents"
         case taxCents = "tax_cents"
         case refundedCents = "refunded_cents"
+        case refundNote = "refund_note"
         case tipsOn = "tips_on"
         case paymentId = "payment_id"
         case customerLabel = "customer_label"
         case recipientEmail = "recipient_email"
+        case from, state, label
+        case wayIn = "way_in"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -137,10 +125,15 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         tipCents = (try? container.decodeIfPresent(Int.self, forKey: .tipCents)) ?? 0
         taxCents = (try? container.decodeIfPresent(Int.self, forKey: .taxCents)) ?? 0
         refundedCents = (try? container.decodeIfPresent(Int.self, forKey: .refundedCents)) ?? 0
+        refundNote = try? container.decodeIfPresent(String.self, forKey: .refundNote)
         tipsOn = (try? container.decodeIfPresent(Bool.self, forKey: .tipsOn)) ?? false
         paymentId = try? container.decodeIfPresent(String.self, forKey: .paymentId)
         customerLabel = try? container.decodeIfPresent(String.self, forKey: .customerLabel)
         recipientEmail = try? container.decodeIfPresent(String.self, forKey: .recipientEmail)
+        from = try? container.decodeIfPresent(MoneyPartyDTO.self, forKey: .from)
+        state = try? container.decodeIfPresent(String.self, forKey: .state)
+        label = try? container.decodeIfPresent(String.self, forKey: .label)
+        wayIn = try? container.decodeIfPresent(String.self, forKey: .wayIn)
     }
 
     public init(
@@ -165,10 +158,15 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         tipCents: Int = 0,
         taxCents: Int = 0,
         refundedCents: Int = 0,
+        refundNote: String? = nil,
         tipsOn: Bool = false,
         paymentId: String? = nil,
         customerLabel: String? = nil,
-        recipientEmail: String? = nil
+        recipientEmail: String? = nil,
+        from: MoneyPartyDTO? = nil,
+        state: String? = nil,
+        label: String? = nil,
+        wayIn: String? = nil
     ) {
         self.id = id
         self.businessUserId = businessUserId
@@ -191,10 +189,15 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         self.tipCents = tipCents
         self.taxCents = taxCents
         self.refundedCents = refundedCents
+        self.refundNote = refundNote
         self.tipsOn = tipsOn
         self.paymentId = paymentId
         self.customerLabel = customerLabel
         self.recipientEmail = recipientEmail
+        self.from = from
+        self.state = state
+        self.label = label
+        self.wayIn = wayIn
     }
 }
 
@@ -304,6 +307,8 @@ public struct InvoicePayQuoteDTO: Decodable, Sendable, Hashable {
     public let customTip: CustomTip?
     /// "100% of your tip goes to …".
     public let tipNote: String?
+    /// "No fee is added. You pay $160.00." (money loop, step 2): under the total.
+    public let noFeeText: String?
 
     public struct TipChoice: Decodable, Sendable, Hashable, Identifiable {
         public let key: String
@@ -362,6 +367,7 @@ public struct InvoicePayQuoteDTO: Decodable, Sendable, Hashable {
         case noTip = "no_tip"
         case customTip = "custom_tip"
         case tipNote = "tip_note"
+        case noFeeText = "no_fee_text"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -377,6 +383,7 @@ public struct InvoicePayQuoteDTO: Decodable, Sendable, Hashable {
         noTip = try container.decodeIfPresent(NoTip.self, forKey: .noTip)
         customTip = try container.decodeIfPresent(CustomTip.self, forKey: .customTip)
         tipNote = try? container.decodeIfPresent(String.self, forKey: .tipNote)
+        noFeeText = try? container.decodeIfPresent(String.self, forKey: .noFeeText)
     }
 }
 
@@ -394,6 +401,10 @@ public struct PayInvoiceResponse: Decodable, Sendable, Hashable {
     public let paymentId: String?
     public let amountCents: Int?
     public let feeCents: Int?
+    /// The payer's saved cards, for Stripe's sheet.
+    public let customerId: String?
+    public let ephemeralKey: String?
+    public let publishableKey: String?
 
     private enum CodingKeys: String, CodingKey {
         case clientSecret = "client_secret"
@@ -401,6 +412,9 @@ public struct PayInvoiceResponse: Decodable, Sendable, Hashable {
         case paymentId = "payment_id"
         case amountCents = "amount_cents"
         case feeCents = "fee_cents"
+        case customerId = "customer_id"
+        case ephemeralKey = "ephemeral_key"
+        case publishableKey = "publishable_key"
     }
 
     public init(
@@ -408,21 +422,31 @@ public struct PayInvoiceResponse: Decodable, Sendable, Hashable {
         paymentIntentId: String? = nil,
         paymentId: String? = nil,
         amountCents: Int? = nil,
-        feeCents: Int? = nil
+        feeCents: Int? = nil,
+        customerId: String? = nil,
+        ephemeralKey: String? = nil,
+        publishableKey: String? = nil
     ) {
         self.clientSecret = clientSecret
         self.paymentIntentId = paymentIntentId
         self.paymentId = paymentId
         self.amountCents = amountCents
         self.feeCents = feeCents
+        self.customerId = customerId
+        self.ephemeralKey = ephemeralKey
+        self.publishableKey = publishableKey
     }
 
     /// Adapt to the shared PaymentSheet params so `CheckoutCoordinator.present`
     /// can drive the invoice charge with the same plumbing as gigs / listings.
-    /// The invoice route returns no customer / ephemeral key — PaymentSheet
-    /// still collects a card against the client secret.
     public var sheetParams: PaymentIntentSheetParams {
-        PaymentIntentSheetParams(clientSecret: clientSecret, paymentIntentId: paymentIntentId)
+        PaymentIntentSheetParams(
+            clientSecret: clientSecret,
+            paymentIntentId: paymentIntentId,
+            customer: customerId,
+            ephemeralKey: ephemeralKey,
+            publishableKey: publishableKey
+        )
     }
 }
 

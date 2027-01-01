@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.ui.components.StatusChipVariant
+import app.pantopus.android.ui.screens.marketplace.LookedFor
 import app.pantopus.android.ui.screens.shared.list_of_rows.GradientPair
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsTab
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
@@ -48,6 +49,11 @@ enum class MyListingsTab(
         id = "sold",
         label = "Sold",
         statuses = setOf("sold"),
+    ),
+    Archived(
+        id = "archived",
+        label = "Archived",
+        statuses = setOf("archived"),
     ),
     Drafts(
         id = "drafts",
@@ -100,13 +106,15 @@ class MyListingsViewModel
             this.onCompose = onCompose
         }
 
+        /** Back on this page the rows stay while it reads again: one of them may have been put back on sale, sold or changed. */
         fun load() {
-            if (_state.value is ListOfRowsUiState.Loaded) return
-            refresh()
+            read(quietly = _state.value is ListOfRowsUiState.Loaded)
         }
 
-        fun refresh() {
-            _state.value = ListOfRowsUiState.Loading
+        fun refresh() = read(quietly = false)
+
+        private fun read(quietly: Boolean) {
+            if (!quietly) _state.value = ListOfRowsUiState.Loading
             viewModelScope.launch {
                 when (val result = repo.myListings(limit = 100)) {
                     is NetworkResult.Success -> {
@@ -116,6 +124,7 @@ class MyListingsViewModel
                         rebuildState()
                     }
                     is NetworkResult.Failure -> {
+                        if (quietly) return@launch
                         // A failed load knows no counts: don't show "0" on every
                         // tab, and keep the error when the seller switches tabs.
                         listLoaded = false
@@ -180,6 +189,12 @@ class MyListingsViewModel
                         headline = "Nothing sold yet",
                         subcopy = "Items move here automatically once you mark them sold.",
                     )
+                MyListingsTab.Archived ->
+                    ListOfRowsUiState.Empty(
+                        icon = PantopusIcon.File,
+                        headline = "Nothing here",
+                        subcopy = "Listings you take down, and ones whose time ran out, wait here.",
+                    )
                 MyListingsTab.Drafts ->
                     ListOfRowsUiState.Empty(
                         icon = PantopusIcon.File,
@@ -190,7 +205,7 @@ class MyListingsViewModel
 
         private fun rowFor(listing: ListingDto): RowModel {
             val title = listing.title?.takeIf { it.isNotEmpty() } ?: "Untitled listing"
-            val price = formatPrice(listing.price, listing.isFree)
+            val price = LookedFor.onCard(listing) ?: formatPrice(listing.price, listing.isFree)
             val ago = formatRelative(listing.createdAt)
             val subtitle =
                 listOfNotNull(price, ago)
@@ -209,6 +224,7 @@ class MyListingsViewModel
                 trailing = RowTrailing.Chevron,
                 onTap = { onOpenListing(listing.id) },
                 chips = chipMeta(listing),
+                wrapChips = true,
             )
         }
 

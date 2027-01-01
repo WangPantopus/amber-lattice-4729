@@ -3,15 +3,25 @@
 // W14 · Scheduling Payments home — G6 (Stripe Connect & Tax) + G7 (Payouts &
 // Earnings), scheduling-scoped. The entire surface sits behind
 // webFeatureFlags.schedulingPaid (Stripe TEST mode) and themes to the business
-// (violet) pillar. A segmented control switches Setup ↔ Earnings; the
-// cancellation/refund policy editor (G14) is one tap away.
+// (violet) pillar. A person's own page has a segmented control, Setup ↔
+// Earnings; the cancellation/refund policy editor (G14) is one tap away.
+// Opened from a business it is that business's own payout account, the screen
+// its Money opens: its bookings are paid into that one, not into the account of
+// whoever is signed in.
 
 import { Suspense, useState } from "react";
 import Link from "next/link";
-import { CreditCard, ScrollText, WalletCards } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { CalendarX2, ChevronRight, Lock, WalletCards } from "lucide-react";
 import clsx from "clsx";
+import { PaymentsTab } from "@/components/business/tabs";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
+import { businessTabHref } from "@/components/business/workspaceTabs";
 import BusinessOwnerBoundary from "@/components/scheduling/business/BusinessOwnerBoundary";
-import { launchFeatures, webFeatureFlags } from "@/lib/featureFlags";
+import OwnerLink from "@/components/scheduling/OwnerLink";
+import { useSchedulingOwner } from "@/components/scheduling/SchedulingOwnerProvider";
+import { ShimmerBlock } from "@/components/ui/Shimmer";
+import { webFeatureFlags } from "@/lib/featureFlags";
 import {
   PayoutsEarnings,
   SchedulingConnectPanel,
@@ -41,15 +51,88 @@ function PaymentsDisabled() {
   );
 }
 
+function BusinessPayments({ businessId }: { businessId: string }) {
+  const { data: access, isError } = useQuery(businessAccessQuery(businessId));
+  if (!access && !isError) return <ShimmerBlock className="h-40 rounded-xl" />;
+  const seesMoney =
+    !access || access.isOwner || access.permissions.includes("finance.view");
+  return (
+    <div className="space-y-4">
+      {access && !access.isOwner ? (
+        <p
+          role="note"
+          className="flex items-center gap-2 rounded-xl border border-app-border bg-app-surface px-4 py-3 text-sm text-app-text-secondary"
+        >
+          <Lock className="h-4 w-4 shrink-0" aria-hidden />
+          Only the business&apos;s owner can open its payout account.
+        </p>
+      ) : (
+        <PaymentsTab businessId={businessId} />
+      )}
+      {(!access || access.isOwner || access.permissions.includes("bookings.manage")) && (
+        <OwnerLink
+          href="/app/scheduling/payments/policy"
+          data-testid="payments-policy"
+          className="flex min-h-[44px] items-center gap-3 rounded-xl border border-app-border bg-app-surface px-4 py-3 transition hover:bg-app-hover"
+        >
+          <CalendarX2 className="h-5 w-5 shrink-0 text-app-business" strokeWidth={1.8} aria-hidden />
+          <span className="flex-1 text-sm font-semibold text-app-text">Cancellation &amp; refund policy</span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />
+        </OwnerLink>
+      )}
+      {seesMoney && (
+        <Link
+          href={businessTabHref(businessId, "money")}
+          data-testid="payments-see-money"
+          className="flex min-h-[44px] items-center gap-3 rounded-xl border border-app-border bg-app-surface px-4 py-3 transition hover:bg-app-hover"
+        >
+          <WalletCards
+            className="h-5 w-5 shrink-0 text-app-business"
+            strokeWidth={1.8}
+            aria-hidden
+          />
+          <span className="flex-1 text-sm font-semibold text-app-text">
+            See every payment in Money
+          </span>
+          <ChevronRight
+            className="h-4 w-4 shrink-0 text-app-text-muted"
+            aria-hidden
+          />
+        </Link>
+      )}
+    </div>
+  );
+}
+
 function PaymentsContent() {
   const [tab, setTab] = useState<Tab>("setup");
+  const owner = useSchedulingOwner();
+
+  if (owner.ownerType === "business") {
+    return (
+      <div className="pb-8">
+        <header className="mb-5">
+          <h1 className="text-xl font-bold text-app-text">Payments</h1>
+          <p className="mt-0.5 text-sm text-app-text-secondary">
+            Connect Stripe to take booking payments. They are paid out to the
+            business.
+          </p>
+        </header>
+        <BusinessOwnerBoundary>
+          {(business) => (
+            <BusinessPayments
+              key={business.ownerId}
+              businessId={business.ownerId!}
+            />
+          )}
+        </BusinessOwnerBoundary>
+      </div>
+    );
+  }
 
   return (
     <div className="pb-8">
       <header className="mb-5">
-        <p className="text-xs font-bold uppercase tracking-wider text-app-business">
-          Calendarly · Payments
-        </p>
         <h1 className="text-xl font-bold text-app-text">Payments</h1>
         <p className="mt-0.5 text-sm text-app-text-secondary">
           Connect Stripe to take booking payments, then track payouts and
@@ -84,35 +167,11 @@ function PaymentsContent() {
         })}
       </div>
 
-      <BusinessOwnerBoundary>
-        {(owner) =>
-          tab === "setup" ? (
-            <SchedulingConnectPanel owner={owner} />
-          ) : (
-            <PayoutsEarnings owner={owner} />
-          )
-        }
-      </BusinessOwnerBoundary>
-
-      {/* Policy editor handoff (G14). */}
-      {/* Launch cut #5 (Public scheduling): the booking cancellation policy editor is hidden. */}
-      {launchFeatures.publicScheduling && <Link
-        href="/app/scheduling/payments/policy"
-        className="mt-5 flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-4 py-3 shadow-sm transition hover:bg-app-hover"
-      >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-app-business-bg text-app-business">
-          <ScrollText className="h-4.5 w-4.5" aria-hidden />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold text-app-text">
-            Cancellation &amp; refund policy
-          </div>
-          <div className="text-xs text-app-text-secondary">
-            Choose how refunds work when someone cancels.
-          </div>
-        </div>
-        <CreditCard className="h-4 w-4 text-app-text-muted" aria-hidden />
-      </Link>}
+      {tab === "setup" ? (
+        <SchedulingConnectPanel owner={owner} />
+      ) : (
+        <PayoutsEarnings owner={owner} />
+      )}
     </div>
   );
 }

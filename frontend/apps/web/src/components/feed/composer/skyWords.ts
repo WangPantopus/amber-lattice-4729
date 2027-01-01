@@ -6,6 +6,8 @@ export const SKY_WORDS = {
   /** "At Esther Short Park". */
   at: (place: string) => `At ${place}`,
   pinAtPlace: 'Pin it at a place',
+  /** A street was picked, and only the area goes on the post. */
+  streetHidden: 'Only the area shows. If the street matters, name it in your words.',
   photoTakenHere: 'Photo taken here',
   /** A venue tagged and a photo taken there: the post pins exactly. */
   photoPins: 'Your photo was taken here, so you can post to this place. Your post will say “Photo taken here.”',

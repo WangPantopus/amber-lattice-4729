@@ -2,9 +2,9 @@
 //  BookingRowView.swift
 //  Pantopus
 //
-//  Stream I8 — the E1 inbox booking row: verified pillar avatar, invitee + event
-//  + tz-aware time, the Foundation status pill, an owner glyph, and a kebab
-//  overflow menu. Pending rows add an inline Decline / Approve footer for the
+//  Stream I8 — the E1 inbox booking row: pillar-tinted avatar, invitee + event
+//  + tz-aware time, the Foundation status pill, an owner glyph (at a business, what
+//  is owed), and a kebab overflow menu. Pending rows add an inline Decline / Approve footer for the
 //  quick-action path. Tokens only.
 //
 
@@ -18,9 +18,15 @@ struct BookingRowAction: Identifiable {
     let icon: PantopusIcon
     var isDestructive = false
     let handler: @MainActor () -> Void
+
+    /// Several seats: who has one, how many are left, and who waits. None for a service with one seat.
+    static func seats(_ detail: BookingDetailResponse?, open: @escaping @MainActor () -> Void) -> [BookingRowAction] {
+        guard (detail?.eventType?.seatCap ?? 1) > 1 else { return [] }
+        return [BookingRowAction(title: "Seats and waitlist", icon: .users, handler: open)]
+    }
 }
 
-/// A verified, pillar-tinted avatar circle with up to two initials.
+/// A pillar-tinted avatar circle with up to two initials. It has no mark of its own: whoever books may be a guest.
 struct BookingAvatar: View {
     let ownerType: String?
     let name: String?
@@ -35,20 +41,15 @@ struct BookingAvatar: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                .frame(width: size, height: size)
-                .clipShape(Circle())
-                .overlay(
-                    Text(BookingsAvatar.initials(from: name))
-                        .font(.system(size: size * 0.34, weight: .bold))
-                        .foregroundStyle(Theme.Color.appTextInverse)
-                )
-            Icon(.badgeCheck, size: size * 0.42, color: BookingsPillar.accent(forType: ownerType))
-                .background(Circle().fill(Theme.Color.appSurface).frame(width: size * 0.46, height: size * 0.46))
-                .offset(x: 2, y: 2)
-        }
-        .accessibilityHidden(true)
+        LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            .overlay(
+                Text(BookingsAvatar.initials(from: name))
+                    .font(.system(size: size * 0.34, weight: .bold))
+                    .foregroundStyle(Theme.Color.appTextInverse)
+            )
+            .accessibilityHidden(true)
     }
 }
 
@@ -74,28 +75,37 @@ struct BookingRowView: View {
     /// it from a best-effort event-types map). Nil hides the subtitle.
     var eventName: String?
     var showQuickActions = false
+    /// Its booking is open beside the list (a big screen).
+    var isOpened = false
+    /// The arrow keys are on it.
+    var isKeyed = false
     let onTap: () -> Void
     var onApprove: (() -> Void)?
     var onDecline: (() -> Void)?
     var actions: [BookingRowAction] = []
+    /// Approve is violet on a business's own tabs, as its other main buttons.
+    @Environment(\.mainButtonKind) private var mainButtonKind
 
     var body: some View {
         VStack(spacing: showQuickActions ? Spacing.s3 : Spacing.s0) {
             Button(action: onTap) { rowBody }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isOpened ? .isSelected : [])
             if showQuickActions {
                 quickActions
             }
         }
         .padding(Spacing.s3)
+        .arrowKeyHighlight(isKeyed)
         .background(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                .fill(Theme.Color.appSurface)
+                .fill(isOpened ? Theme.Color.primary50 : Theme.Color.appSurface)
                 .overlay(
                     RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
         )
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("scheduling.bookingRow")
     }
@@ -123,8 +133,7 @@ struct BookingRowView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextMuted)
                     .padding(.top, 1)
-                BookingOwnerGlyph(ownerType: booking.ownerType)
-                    .padding(.top, Spacing.s1)
+                footnote
             }
             Spacer(minLength: Spacing.s2)
             VStack(alignment: .trailing, spacing: Spacing.s2) {
@@ -135,6 +144,22 @@ struct BookingRowView: View {
             }
         }
         .contentShape(Rectangle())
+    }
+
+    /// Whose booking it is; a business's list is all its own, so it says what is owed.
+    @ViewBuilder
+    private var footnote: some View {
+        if booking.ownerType != "business" {
+            BookingOwnerGlyph(ownerType: booking.ownerType)
+                .padding(.top, Spacing.s1)
+        } else if let money = booking.money?.text {
+            Text(money)
+                .scaledFont(12, weight: .semibold)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, Spacing.s1)
+        }
     }
 
     private var overflowMenu: some View {
@@ -150,8 +175,11 @@ struct BookingRowView: View {
             Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted)
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
+                .pointerHighlight()
+                .menuRoom(horizontal: Spacing.s2, vertical: Spacing.s2)
         }
         .accessibilityLabel("More actions")
+        .menuRoomBack(horizontal: Spacing.s2, vertical: Spacing.s2)
     }
 
     private var quickActions: some View {
@@ -167,8 +195,12 @@ struct BookingRowView: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .clickTakesAll()
+                .pointerHighlight(cornerRadius: Radii.lg)
+                .hitAreaOnBigScreens(vertical: Spacing.s1)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Decline \(booking.inviteeName ?? "Guest")")
             .accessibilityIdentifier("scheduling.bookingRow.decline")
             Button { onApprove?() } label: {
                 HStack(spacing: Spacing.s1) {
@@ -177,16 +209,40 @@ struct BookingRowView: View {
                 }
                 .foregroundStyle(Theme.Color.appTextInverse)
                 .frame(maxWidth: .infinity, minHeight: 36)
-                .background(Theme.Color.primarySolid)
+                .background(mainButtonKind == .business ? Theme.Color.businessSolid : Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
+                .hitAreaOnBigScreens(vertical: Spacing.s1)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Approve \(booking.inviteeName ?? "Guest")")
             .accessibilityIdentifier("scheduling.bookingRow.approve")
         }
         .padding(.top, Spacing.s3)
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }
+    }
+}
+
+/// A shimmer placeholder mirroring a booking row's geometry.
+struct BookingRowSkeleton: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            Circle().fill(Theme.Color.appSurfaceSunken).frame(width: 34, height: 34)
+            VStack(alignment: .leading, spacing: 7) {
+                Shimmer(width: 120, height: 10)
+                Shimmer(width: 150, height: 9)
+                Shimmer(width: 80, height: 8)
+            }
+            Spacer()
+            Shimmer(width: 54, height: 16, cornerRadius: Radii.pill)
+        }
+        .padding(Spacing.s3)
+        .background(
+            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+        )
     }
 }
 

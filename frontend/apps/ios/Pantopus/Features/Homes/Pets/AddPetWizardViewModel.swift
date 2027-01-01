@@ -291,3 +291,14 @@ final class AddPetWizardViewModel: WizardModel {
         }
     }
 }
+
+// MARK: - Steps listed beside the wizard on a big screen
+
+extension AddPetWizardViewModel: WizardStepNaming {
+    /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
+    var stepNames: [String] {
+        Self.stepNameList
+    }
+
+    private static let stepNameList = ["Species", "Basics", "Details"]
+}

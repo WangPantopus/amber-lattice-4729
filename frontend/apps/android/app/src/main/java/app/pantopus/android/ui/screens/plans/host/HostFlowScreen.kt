@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.plans.host
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -84,14 +89,27 @@ fun HostFlowScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     // Anyone on Pantopus may host a playdate (founder decision, November 7).
     val choose: (PlanKind) -> Unit = { kind -> viewModel.choose(kind) }
-    BackHandler { if (!viewModel.back()) onClose() }
+    var asksToDiscard by rememberSaveable { mutableStateOf(false) }
+    val leave = { if (ui.hasOwnInput && ui.postedId == null) asksToDiscard = true else onClose() }
+    BackHandler { if (!viewModel.back()) leave() }
+    if (asksToDiscard) {
+        DiscardPlanDialog(
+            onDiscard = {
+                asksToDiscard = false
+                onClose()
+            },
+            onKeep = { asksToDiscard = false },
+        )
+    }
     LaunchedEffect(ui.postedId) { ui.postedId?.let { id -> if (ui.postedOpensPlan) onPostedOpenPlan(id) else onDoneToMap() } }
+    // The details stand where they were left after the bring list, the repeats, a place or the preview; another kind starts at its top.
+    val detailsScroll = key(ui.draft.kind, ui.draft.occasion) { rememberScrollState() }
     Box(modifier = Modifier.fillMaxSize().testTag("plansHost")) {
         when (ui.step) {
             HostStep.Type ->
                 HostTypeStep(
                     ui,
-                    onClose = onClose,
+                    onClose = leave,
                     onChoose = choose,
                     onHostAs = viewModel::chooseHostAs,
                     onOccasion = viewModel::chooseOccasion,
@@ -109,7 +127,7 @@ fun HostFlowScreen(
                         onBack = viewModel::closeBringList,
                     )
                 } else {
-                    HostDetailsStep(ui, viewModel, onBack = { if (!viewModel.back()) onClose() })
+                    HostDetailsStep(ui, viewModel, detailsScroll, onBack = { if (!viewModel.back()) leave() })
                 }
             // Business track B1 (D3): the deal, between a business's details and the preview.
             HostStep.Deal -> HostDealStep(ui, viewModel)
@@ -192,6 +210,7 @@ internal fun HostBar(
 
 /** A host step: the bar, the scrolling form and the sticky footer. */
 @Composable
+@Suppress("LongParameterList") // The bar, the footer, and the form's own scroll state.
 internal fun HostStepScaffold(
     title: String,
     step: String?,
@@ -199,6 +218,7 @@ internal fun HostStepScaffold(
     onLeading: () -> Unit,
     footer: (@Composable ColumnScope.() -> Unit)?,
     trailingClose: Boolean = false,
+    scroll: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize().padding(0.dp)) {
@@ -208,7 +228,7 @@ internal fun HostStepScaffold(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scroll)
                     .padding(horizontal = Spacing.s4)
                     .padding(top = Spacing.s2, bottom = Spacing.s6),
             verticalArrangement = Arrangement.spacedBy(Spacing.s6),

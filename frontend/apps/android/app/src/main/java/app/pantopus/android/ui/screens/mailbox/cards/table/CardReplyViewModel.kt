@@ -58,10 +58,16 @@ class CardReplyViewModel
             again: Boolean = false,
         ) {
             if (cardId == id && !again) return
+            // What was half written of it the last time, also before the app was closed.
+            if (cardId != id) _state.update { it.copy(message = CardAnswerStore.read(id)) }
             cardId = id
             viewModelScope.launch {
                 val read = replies.exchange(id)
-                if (read is NetworkResult.Success) _state.update { it.copy(exchange = read.data) }
+                if (read is NetworkResult.Success) {
+                    _state.update { it.copy(exchange = read.data) }
+                    // It went (here, or from another device): nothing of it to keep on this phone.
+                    if (read.data.reply != null) CardAnswerStore.clear(id)
+                }
             }
         }
 
@@ -70,13 +76,14 @@ class CardReplyViewModel
             _state.update { it.copy(writing = true, problem = null) }
         }
 
-        /** ✕ or Back: the sheet goes; what's written stays for the next time on this visit. */
+        /** ✕ or Back: the sheet goes; what's written stays for the next time (`CardAnswerStore`). */
         fun close() {
             _state.update { it.copy(writing = false, problem = null, sent = null) }
         }
 
         fun onMessage(text: String) {
             _state.update { it.copy(message = text.takeLetters(REPLY_LIMIT), problem = null) }
+            cardId?.let { CardAnswerStore.save(it, _state.value.message) }
         }
 
         /** "Send with the morning mail": the note, the saved signature, and this draft's one request ID. */
@@ -111,6 +118,7 @@ class CardReplyViewModel
                     is NetworkResult.Success -> {
                         requestId = null
                         _state.update { it.copy(takingBack = false, sent = null, writing = true) }
+                        CardAnswerStore.save(id, _state.value.message)
                         load(id, again = true)
                     }
                     is NetworkResult.Failure ->

@@ -6,11 +6,14 @@ public struct HomeDashboardLimitedContent: Sendable {
     public let verificationKind: String?
     public let verificationStatus: String?
     public let canOpenTasks: Bool
+    /// The claim to this Home that Pantopus turned down, when that is why the page is closed: the notice about it opens here.
+    var refused: RefusedClaimDTO?
 
     var title: String {
         // A private setup (the person's own Home, its tasks open to them) hasn't asked anyone for anything.
         if verificationKind == "residency" { return canOpenTasks ? "Your private setup" : "Your residency request" }
         if verificationKind == "ownership" { return "Home ownership verification" }
+        if let refused { return "\(refused.home?.street ?? "Your home"): not approved" }
         return "Home access unavailable"
     }
 
@@ -23,6 +26,7 @@ public struct HomeDashboardLimitedContent: Sendable {
         if verificationKind == "ownership" {
             return "Complete your ownership verification to request access to this Home."
         }
+        if let refused { return [refused.words, refused.quotedReason, refused.waits()].compactMap { $0 }.joined(separator: " ") }
         // The server answered: this account has no shared access. Say so plainly (as web Place does).
         return "You don't have access to this Home."
     }

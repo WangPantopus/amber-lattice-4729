@@ -1,43 +1,31 @@
 /**
- * Who may use an assigned task's gig chat room.
+ * Who may use a task's gig chat room.
  *
- * A gig room belongs to its task. Once the task has an accepted worker, the room is the
- * owner's and that worker's conversation. Anyone else who still holds a ChatParticipant row
- * (someone who asked a pre-bid question while the task was open, or tapped "Send Message"
- * before GET /api/gigs/:gigId/chat-room stopped adding them) must not read, send, list or
- * receive it. The owner side is the owner, or a team member allowed to post as a business
- * owner (getGigOwnerMessagingContext, the rule chat already uses for business-owned tasks).
+ * A gig room belongs to its task: it is the conversation of the owner and the accepted worker. Before
+ * somebody is picked it is the owner's alone: each person who asks about the task writes to the owner in a
+ * direct conversation of their own (GET /api/gigs/:gigId/chat-room), so nobody reads what another asker
+ * wrote. Anyone else who still holds a ChatParticipant row (askers used to share the room while the task was
+ * open) must not read, send, list or receive it. The owner side is the owner, or a team member allowed to
+ * post as a business owner (getGigOwnerMessagingContext, the rule chat already uses for business-owned tasks).
  *
- * Unchanged: non-gig rooms, and gig rooms of tasks with no accepted worker (pre-bid).
- * A failed task lookup refuses rather than allows.
+ * Unchanged: non-gig rooms. A failed task lookup refuses rather than allows.
  *
  * Shared by routes/chats.js and socket/chatSocketio.js so the REST routes and the socket
  * apply one rule.
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
-const { chatAccessUnavailable } = require('./chatBusinessAccess');
-const { hasPermission } = require('../utils/businessPermissions');
+const { canReplyAsBusiness } = require('./chatBusinessAccess');
 
+// Whether the actor is on the owner's side of a task's chat, and who they write as there. For a business's task that is
+// whoever answers its conversations (canReplyAsBusiness, as everywhere in chat), always as the business: one rule for
+// the whole room, so nobody let in by one and refused by the other ends up writing from their own account.
 async function getGigOwnerMessagingContext(gigOwnerUserId, actorUserId) {
   if (String(gigOwnerUserId) === String(actorUserId)) {
     return { isOwnerActor: true, messageSenderUserId: actorUserId };
   }
 
-  const { data: owner, error } = await supabaseAdmin
-    .from('User')
-    .select('id, account_type')
-    .eq('id', gigOwnerUserId)
-    .maybeSingle();
-
-  if (error) throw chatAccessUnavailable();
-  if (!owner || owner.account_type !== 'business') {
-    return { isOwnerActor: false, messageSenderUserId: actorUserId };
-  }
-
-  const canManage = await hasPermission(gigOwnerUserId, actorUserId, 'gigs.manage', { throwOnError: true });
-  const canPost = canManage ? true : await hasPermission(gigOwnerUserId, actorUserId, 'gigs.post', { throwOnError: true });
-  if (!canPost) {
+  if (!(await canReplyAsBusiness(gigOwnerUserId, actorUserId))) {
     return { isOwnerActor: false, messageSenderUserId: actorUserId };
   }
 
@@ -62,7 +50,8 @@ async function closedGigRoomIds(rooms, actorUserId, identityIds = []) {
   if (gigRooms.length === 0) return closed;
 
   const gigIds = [...new Set(gigRooms.map((r) => String(r.gig_id)))];
-  const { data: gigs, error } = await supabaseAdmin
+  // A room read with its task (readRoomForWrite) needs no second read of it.
+  const { data: gigs, error } = gigRooms.every((r) => r.gig) ? { data: gigRooms.map((r) => r.gig) } : await supabaseAdmin
     .from('Gig')
     .select('id, user_id, accepted_by')
     .in('id', gigIds);
@@ -74,8 +63,8 @@ async function closedGigRoomIds(rooms, actorUserId, identityIds = []) {
 
   for (const room of gigRooms) {
     const gig = gigById.get(String(room.gig_id));
-    if (!gig || !gig.accepted_by) continue;
-    if (identities.has(String(gig.accepted_by)) || identities.has(String(gig.user_id))) continue;
+    if (!gig) continue;
+    if ((gig.accepted_by && identities.has(String(gig.accepted_by))) || identities.has(String(gig.user_id))) continue;
     const ownerKey = String(gig.user_id);
     if (!ownerActorByOwner.has(ownerKey)) {
       const { isOwnerActor } = await getGigOwnerMessagingContext(gig.user_id, actorUserId);
@@ -106,7 +95,7 @@ async function isGigRoomClosedTo(roomId, actorUserId, identityIds = []) {
 
 /**
  * Members among `members` ({ room_id, user_id }) of the given `rooms` that member lists leave out,
- * as `${room_id}:${user_id}` keys: in an assigned task's room, everyone but the owner and the
+ * as `${room_id}:${user_id}` keys: in a task's room, everyone but the owner and the
  * worker. A leftover member is a stranger there, and a business owner's staff act through the
  * business's own row (services/chatBusinessAccess), so the worker never sees who answers for it.
  */
@@ -123,13 +112,13 @@ async function hiddenGigRoomMembers(rooms, members) {
   if (error || !Array.isArray(gigs)) throw gigRoomAccessUnavailable();
 
   const gigById = new Map(gigs.map((g) => [String(g.id), g]));
-  const assignedGigByRoom = new Map();
+  const gigByRoom = new Map();
   for (const room of gigRooms) {
     const gig = gigById.get(String(room.gig_id));
-    if (gig && gig.accepted_by) assignedGigByRoom.set(String(room.id), gig);
+    if (gig) gigByRoom.set(String(room.id), gig);
   }
   for (const m of members) {
-    const gig = assignedGigByRoom.get(String(m.room_id));
+    const gig = gigByRoom.get(String(m.room_id));
     if (!gig || !m.user_id) continue;
     const uid = String(m.user_id);
     if (uid !== String(gig.accepted_by) && uid !== String(gig.user_id)) hidden.add(`${m.room_id}:${uid}`);
@@ -146,7 +135,7 @@ async function gigRoomRecipients(room, userIds) {
     .eq('id', room.gig_id)
     .maybeSingle();
   if (error) throw gigRoomAccessUnavailable();
-  if (!gig || !gig.accepted_by) return userIds;
+  if (!gig) return userIds;
   const open = [];
   for (const id of userIds) {
     if (String(id) === String(gig.accepted_by) || String(id) === String(gig.user_id)) {
@@ -173,6 +162,10 @@ async function isRoomClosedForWrites(roomId, knownRoom = null) {
   if (data?.type !== 'plan') return false;
   // Cancellation is saved before closeRoom runs. Never reopen writes because
   // the later room update failed or is still in flight.
+  if (data.plans !== undefined) {
+    const plans = [].concat(data.plans || []);
+    return plans.length !== 1 || plans[0].status === 'cancelled' || !!plans[0].chat_closed_at;
+  }
   const { data: plan, error: planError } = await supabaseAdmin
     .from('Plan')
     .select('status, chat_closed_at')
@@ -181,7 +174,22 @@ async function isRoomClosedForWrites(roomId, knownRoom = null) {
   return !!planError || !plan || plan.status === 'cancelled' || !!plan.chat_closed_at;
 }
 
+/**
+ * A room with everything the write checks above need to know about it (its task, its plan's state), in one read:
+ * pass it as `closedGigRoomIds([room], …)` and `isRoomClosedForWrites(id, room)`. Null when there is no such room.
+ */
+async function readRoomForWrite(roomId) {
+  const { data, error } = await supabaseAdmin
+    .from('ChatRoom')
+    .select('id, type, gig_id, is_active, gig:gig_id(id, user_id, accepted_by), plans:Plan(status, chat_closed_at)')
+    .eq('id', roomId)
+    .maybeSingle();
+  if (error) throw gigRoomAccessUnavailable();
+  return data || null;
+}
+
 module.exports = {
+  readRoomForWrite,
   getGigOwnerMessagingContext,
   gigRoomAccessUnavailable,
   closedGigRoomIds,

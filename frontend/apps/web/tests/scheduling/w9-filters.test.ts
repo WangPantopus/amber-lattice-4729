@@ -53,8 +53,8 @@ describe("buildBookingListParams", () => {
 
   it("derives a from/to range for the 'today' facet", () => {
     const p = buildBookingListParams(f({ date: "today" }), NOW);
-    expect(p.from).toBe("2026-06-15");
-    expect(p.to).toBe("2026-06-15");
+    expect(p.from).toBe(new Date(2026, 5, 15).toISOString());
+    expect(p.to).toBe(new Date(2026, 5, 15, 23, 59, 59, 999).toISOString());
   });
 
   it("derives the whole month for the 'month' facet", () => {
@@ -71,8 +71,8 @@ describe("buildBookingListParams", () => {
       f({ date: "custom", from: "2026-07-01", to: "2026-07-09" }),
       NOW,
     );
-    expect(p.from).toBe("2026-07-01");
-    expect(p.to).toBe("2026-07-09");
+    expect(p.from).toBe(new Date(2026, 6, 1).toISOString());
+    expect(p.to).toBe(new Date(2026, 6, 9, 23, 59, 59, 999).toISOString());
   });
 });
 

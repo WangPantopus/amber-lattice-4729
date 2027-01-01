@@ -11,7 +11,8 @@
 // present — gating the cost on the zone would hide a real dollar figure
 // whenever FEMA is down. A payload with every block null still renders
 // the questions and the scope note, and nothing else: no zeroes, no
-// "unknown" placeholders, no empty cards.
+// "unknown" placeholders, no empty cards. One line names what couldn't be
+// read (`not_checked`).
 // ============================================================
 
 'use client';
@@ -19,7 +20,7 @@
 import { useState } from 'react';
 import { Waves, House, Wind, Droplets } from 'lucide-react';
 import type { ScoutReport } from '@pantopus/api';
-import { DetailHeader } from '@/components/archetypes/place';
+import { DetailHeader, HIT_AREA } from '@/components/archetypes/place';
 import {
   AskRow, BandTrack, Card, FactRow, RentVerdict, ScopeNote, SectionLabel, money,
 } from './parts';
@@ -50,6 +51,8 @@ const RADON_ZONE_NOTE: Record<number, string> = {
   3: 'Lowest predicted level',
 };
 
+const NOT_CHECKED_WORDS: Record<string, string> = { flood: 'the flood zone', radon: 'radon', water: 'the water system', rent: 'rents' };
+
 export default function ScoutView({ report, onNewSearch }: { report: ScoutReport; onNewSearch: () => void }) {
   // Which questions have been asked, this session only. Deliberately not
   // persisted: a stored list of addresses someone scouted is exactly the
@@ -59,6 +62,7 @@ export default function ScoutView({ report, onNewSearch }: { report: ScoutReport
   const { place, flood, flood_cost: floodCost, environment, rent, ask_before_you_sign: asks } = report;
   const radon = environment?.radon ?? null;
   const water = environment?.water ?? null;
+  const notChecked = report.not_checked ?? [];
 
   const addressLine = [place.address, place.city].filter(Boolean).join(' · ') || null;
   const askedCount = asks.filter((a) => asked[a.id]).length;
@@ -71,7 +75,7 @@ export default function ScoutView({ report, onNewSearch }: { report: ScoutReport
         <button
           type="button"
           onClick={onNewSearch}
-          className="text-[13px] font-semibold text-app-home hover:underline mt-3"
+          className={`text-[13px] font-semibold text-app-home hover:underline mt-3 ${HIT_AREA.text}`}
         >
           Check a different address
         </button>
@@ -111,6 +115,14 @@ export default function ScoutView({ report, onNewSearch }: { report: ScoutReport
             </p>
           )}
         </Card>
+
+        {/* A source that didn't answer is said, or its missing block would read as nothing to report. */}
+        {notChecked.length > 0 ? (
+          <div role="status" className="mt-4 rounded-2xl border border-app-border bg-app-surface-sunken px-4 py-3 text-[13px] leading-[19px] text-app-text-secondary">
+            We couldn’t check {new Intl.ListFormat('en-US').format(notChecked.map((id) => NOT_CHECKED_WORDS[id] ?? id))} just
+            now, so {notChecked.length === 1 ? 'it isn’t' : 'they aren’t'} in this report. Check the address again in a few minutes.
+          </div>
+        ) : null}
 
         {/* ── Flood zone. Independent of the cost block. ── */}
         {flood ? (
@@ -209,15 +221,17 @@ export default function ScoutView({ report, onNewSearch }: { report: ScoutReport
                         caveat turns it into the question it should be.
                       */}
                       <FactRow
-                        label="Main water system in this county"
+                        label={water.match === 'service_area' ? 'Water system for this address' : 'Main water system in this county'}
                         value={water.utility_name || 'Not identified'}
                         note={water.violation_count > 0
                           ? `${water.violation_count} health-based violation${water.violation_count === 1 ? '' : 's'} in the last 5 years`
                           : 'No health-based violations in the last 5 years'}
                       />
-                      <p className="text-[12.5px] leading-[18px] text-app-text-muted pb-2.5">
-                        Counties often have several. Worth asking which one actually serves this address.
-                      </p>
+                      {water.match === 'service_area' ? null : (
+                        <p className="text-[12.5px] leading-[18px] text-app-text-muted pb-2.5">
+                          Counties often have several. Worth asking which one actually serves this address.
+                        </p>
+                      )}
                     </div>
                   </div>
                 ) : null}

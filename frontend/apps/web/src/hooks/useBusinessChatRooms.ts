@@ -6,7 +6,7 @@ import { EVERYTHING, RECONNECTED, onSyncTopic } from '@/lib/syncSignals';
 import { onChatHistoryRetired } from '@/components/chat/chatStorage';
 
 type Reply = Awaited<ReturnType<typeof api.chat.getBusinessChatRooms>>;
-export type BusinessChatRoom = Reply['rooms'][number] & { other_participant_name?: string | null;
+export type BusinessChatRoom = Reply['rooms'][number] & { other_participant_id?: string | null; other_participant_name?: string | null;
   other_participant_username?: string | null; other_participant_identity?: { avatarUrl?: string | null } | null;
   last_message_preview?: string | null; last_message_at?: string | null };
 type State = { key: string; rooms: BusinessChatRoom[]; total: number; totalUnread: number;

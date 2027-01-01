@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -289,6 +290,7 @@ private fun BuildTab(
                                 uncheckedThumbColor = PantopusColors.appSurface,
                                 uncheckedTrackColor = PantopusColors.appBorderStrong,
                             ),
+                        modifier = Modifier.switchName("Workflow active"),
                     )
                 }
             }

@@ -58,6 +58,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.core.security.SensitiveScreenGuard
 import app.pantopus.android.data.api.models.mailbox.CardPhoto
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
@@ -65,6 +66,8 @@ import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
 import app.pantopus.android.data.api.models.mailbox.StampBalance
 import app.pantopus.android.data.api.models.mailbox.forSending
 import app.pantopus.android.data.api.models.mailbox.isThankYouDesign
+import app.pantopus.android.data.api.models.mailbox.onlyEntry
+import app.pantopus.android.data.api.models.mailbox.sendsNow
 import app.pantopus.android.data.api.models.mailbox.thankYouName
 import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.data.api.models.mailbox.thankYouStrip
@@ -75,6 +78,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.table.CardLinkBox
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardPrintPhoto
 import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
 import app.pantopus.android.ui.screens.mailbox.cards.table.clothTint
+import app.pantopus.android.ui.screens.root.MAIL_GUARD_REASON
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -87,7 +91,10 @@ import java.time.ZoneId
  * Send a Christmas card (launch keys `holiday_cards` + `mailbox`): the five steps on the cream desk, with the back arrow
  * and the step dots in the header (step 5, "Look it over", keeps "Seal and send" under it); today's card once it's sent;
  * and "done for this year" after December 31. Back (the arrow or the system's) goes a step back with everything kept,
- * and from the first step or a sent card back to the Mailbox. Each step opens at its top.
+ * and from the first step or a sent card back to what it was opened over. Each step opens at its top.
+ *
+ * Writing a card doesn't ask who's holding the phone (founder, 2026-12-26). Today's card is mail already sent: it asks,
+ * as a sent card's page does.
  */
 @Composable
 fun SendCardScreen(
@@ -191,23 +198,55 @@ fun SendCardScreen(
     // studio opens empty while photo cards are offered, else Pick a card (cards-next 4.2), as the web. Once only
     // thank-you cards are open no photo card is offered (Wave 5): a restored one goes back to Pick a card too, keeping
     // who it's for and the note.
-    val offered = season?.photoCardDesign() != null
-    val photoless = season != null && form.design == PhotoFront.DESIGN && (form.photoFront == null || !offered)
+    // A draft of the other photo card (the Christmas one once only the year-round one goes, or the reverse) starts over
+    // in the studio too: its design, and a decorated style, would be refused.
+    val offeredDesign = season?.photoCardDesign()?.id
+    val offered = offeredDesign != null
+    val photoless = season != null && PhotoFront.isPhoto(form.design) && (form.photoFront == null || offeredDesign != form.design)
     LaunchedEffect(photoless) {
         if (photoless) {
             viewModel.dropPhotoCard()
             if (offered) studioOpen = true
         }
     }
+    // The year-round photo card alone (no thank-you cards open): its entry leads straight to the studio, once.
+    var studioLed by rememberSaveable { mutableStateOf(false) }
+    val studioOnly = season != null && offered && season.designs.isEmpty() && form.design == null && form.step == SendCardStep.Pick
+    LaunchedEffect(studioOnly) {
+        if (studioOnly && !studioLed) {
+            studioLed = true
+            studioOpen = true
+        }
+    }
     // A Christmas card's draft once only thank-you cards can go (Wave 5): back to Pick a card with its person and note.
     val design = form.design
     val christmasPast =
-        season?.thankYouNow?.only == true && design != null && design != PhotoFront.DESIGN && !season.isThankYouDesign(design)
+        season != null && season.onlyEntry != null && design != null && !PhotoFront.isPhoto(design) && !season.isThankYouDesign(design)
     LaunchedEffect(christmasPast) { if (christmasPast) viewModel.dropDesign() }
     val sendAgain = {
-        val photoCard = form.design == PhotoFront.DESIGN
+        val photoCard = PhotoFront.isPhoto(form.design)
         viewModel.startAnotherCard(samePicture = true)
         if (photoCard) studioOpen = true
+    }
+    // A question kept from a card that is gone meanwhile doesn't come up over a later one.
+    LaunchedEffect(page) { if (page == SendCardPage.Steps) confirmTakeBack = false }
+    val takeBackQuestion: @Composable () -> Unit = {
+        if (confirmTakeBack) {
+            // By link it took no stamp: none comes back, and it was never the day's card.
+            val noStamp = (form.sent ?: season?.todaysCard)?.noStamp == true
+            TakeBackDialog(
+                byEmail = (form.sent ?: season?.todaysCard)?.byEmail == true,
+                byLink = (form.sent ?: season?.todaysCard)?.byLink == true,
+                postage = season?.postageEnabled == true && !noStamp,
+                freesToday = !noStamp,
+                notEmailedYet = (form.sent ?: season?.todaysCard)?.emailSendAt != null,
+                onTakeBack = {
+                    confirmTakeBack = false
+                    viewModel.takeBack()
+                },
+                onKeep = { confirmTakeBack = false },
+            )
+        }
     }
     // Above the keyboard: the steps and what's pinned under them (step 1's button on with a list).
     // A thank-you design prints "THANK YOU, 2026" under its picture and on its back (cards-next Wave 5), as the web.
@@ -219,20 +258,23 @@ fun SendCardScreen(
                 onBack = back,
                 order = stepOrder(season?.improved == true),
             )
-            // On the shelves the stamps left sit on the "To" line instead.
+            // On the shelves the stamps left sit on the "To" line instead. Neither shows over a card by link, which takes none.
+            val stampsLeft = stamps?.balance?.takeUnless { season?.hidesStamps(form) == true }
             if (!shelves) {
                 StampChip(
-                    stamps?.balance,
+                    stampsLeft,
+                    linkFree = season?.linkFree == true,
                     onOpen = getStamps,
                     modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s1),
                 )
             }
-            // A photo shared to Mail from another app waits for "Write on the back".
-            ShareInCardPhotoNote()
+            // A photo shared to Mail from another app waits for "Write on the back": only while a card can be written.
+            if (onSteps) ShareInCardPhotoNote()
             // "Make a photo card" under the heading (cards-next 4.2), while `photo_card` is offered; the catalog is untouched.
             val onPick = onSteps && form.step == SendCardStep.Pick
             if (onPick && !collectionOpen && season?.photoCardDesign() != null) {
                 PhotoCardPill(
+                    name = season.photoCard?.name,
                     onClick = { studioOpen = true },
                     modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s1, bottom = Spacing.s1),
                 )
@@ -244,12 +286,29 @@ fun SendCardScreen(
                         chosen = form.design,
                         to = form.to,
                         backNote = form.backNote(season.postageEnabled).takeIf { season.improved },
-                        stamps = stamps?.balance,
+                        stamps = stampsLeft,
                         onStamps = getStamps,
                         open = openCollection,
                         onOpen = { openCollection = it },
                         onLarge = { largeDesign = it },
                     )
+                } else if (page == SendCardPage.Today) {
+                    SensitiveScreenGuard(reason = MAIL_GUARD_REASON, onRejected = onClose) {
+                        season?.todaysCard?.let { today ->
+                            Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = Spacing.s6)) {
+                                SentCardSection(
+                                    today,
+                                    season,
+                                    "Today’s card",
+                                    form,
+                                    onTakeBack = { confirmTakeBack = true },
+                                    onClose = onClose,
+                                    fromName = fromName,
+                                )
+                            }
+                        }
+                        takeBackQuestion()
+                    }
                 } else {
                     Column(
                         modifier =
@@ -263,18 +322,8 @@ fun SendCardScreen(
                                 val failed = load as? SendCardLoad.Failed
                                 if (failed != null) LoadProblem(failed.message, onRetry = viewModel::reload) else LoadingDesk()
                             }
-                            SendCardPage.Today ->
-                                season?.todaysCard?.let { today ->
-                                    SentCardSection(
-                                        today,
-                                        season,
-                                        "Today’s card",
-                                        form,
-                                        onTakeBack = { confirmTakeBack = true },
-                                        onClose = onClose,
-                                        fromName = fromName,
-                                    )
-                                }
+                            // Drawn above, behind the lock.
+                            SendCardPage.Today -> Unit
                             SendCardPage.Closed -> DoneForTheYear(onClose)
                             SendCardPage.Steps, SendCardPage.Sent ->
                                 season?.let {
@@ -313,7 +362,8 @@ fun SendCardScreen(
                         form = form,
                         onSend = { sealing = true },
                         byLink = form.to is CardRecipient.Link,
-                        stamps = stamps?.balance,
+                        // A card by link takes no stamp, so nothing asks for one.
+                        stamps = stamps?.balance?.takeUnless { season?.goesFree(form) == true },
                         onGetStamps = getStamps,
                         ground = lookGround,
                         modifier = pinned,
@@ -322,7 +372,7 @@ fun SendCardScreen(
                     SealFooter(
                         to = sealTo,
                         form = form,
-                        stamps = stamps?.balance,
+                        stamps = stamps?.balance?.takeUnless { season?.goesFree(form) == true },
                         sealingNow = sealFromStep4,
                         onSend = viewModel::send,
                         onSealNow = {
@@ -426,6 +476,7 @@ fun SendCardScreen(
                 },
                 short = stampShort,
                 forMedia = stampsForMedia,
+                mediaLine = season?.linkMediaLine(form.to, needsBought = true) ?: MEDIA_NEEDS_BOUGHT_STAMP,
             )
         }
         listTakeBack?.let { card ->
@@ -440,19 +491,8 @@ fun SendCardScreen(
                 onKeep = { listTakeBack = null },
             )
         }
-        if (confirmTakeBack) {
-            TakeBackDialog(
-                byEmail = (form.sent ?: season?.todaysCard)?.byEmail == true,
-                byLink = (form.sent ?: season?.todaysCard)?.byLink == true,
-                postage = season?.postageEnabled == true,
-                notEmailedYet = (form.sent ?: season?.todaysCard)?.emailSendAt != null,
-                onTakeBack = {
-                    confirmTakeBack = false
-                    viewModel.takeBack()
-                },
-                onKeep = { confirmTakeBack = false },
-            )
-        }
+        // Over a card just sent, and over the table; over today's card it is asked behind the lock, with the card.
+        if (page == SendCardPage.Sent) takeBackQuestion()
     }
     // "Where does it start?" (travelling card plan Part 2): asked once, for a travelling card from someone with no town.
     val askTown by viewModel.town.askTown.collectAsStateWithLifecycle()
@@ -509,11 +549,18 @@ private fun AnotherCardButtons(
 /** "Send this card to someone else" (plan Part 6). */
 internal const val SEND_THIS_CARD_AGAIN = "Send this card to someone else"
 
-/** Another card can go now (plan Part 6): a stamp left with digital stamps on, else today's card not used yet. */
+/**
+ * Another card can go now (plan Part 6): a stamp left with digital stamps on (or by link, with none), else today's card
+ * not used yet.
+ */
 internal fun HolidayCardsResponse?.canSendAnother(stamps: StampBalance?): Boolean {
     val season = this ?: return false
-    if (!season.open && season.thankYouNow == null) return false
-    return if (season.postageEnabled) (stamps?.available ?: season.stamps?.available ?: 0) > 0 else season.todaysCard == null
+    if (!season.sendsNow) return false
+    return if (season.postageEnabled) {
+        season.linkFree || (stamps?.available ?: season.stamps?.available ?: 0) > 0
+    } else {
+        season.todaysCard == null
+    }
 }
 
 /** What Look it over lies on under its pinned button: the card's cloth at the table, else the desk. */
@@ -630,6 +677,7 @@ private fun Steps(
                     improved = cards.improved,
                     cardName = cards.thankYouName(form.design) ?: CHRISTMAS_CARD,
                     joinReward = cards.showsJoinReward(),
+                    linkFree = cards.linkFree,
                 )
             }
         }
@@ -710,6 +758,7 @@ private fun Steps(
                                 design = form.design,
                                 modifier = Modifier.padding(top = 10.dp),
                                 media = cards.mediaSpendsBoughtStamp(form),
+                                free = cards.goesFree(form),
                             )
                         }
                     }
@@ -888,7 +937,7 @@ private fun DoneForTheYear(onClose: () -> Unit) {
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = Spacing.s2),
         )
-        CardButton("Back to your mail", onClick = onClose, modifier = Modifier.padding(top = Spacing.s6))
+        CardButton("Done", onClick = onClose, modifier = Modifier.padding(top = Spacing.s6))
     }
 }
 
@@ -942,7 +991,7 @@ internal fun TakeBackDialog(
 
 /**
  * A sent card: just now ("On its way", with "See it in Sent") or today's card, with when it arrives, Take it back and
- * Back to your mail.
+ * Done.
  */
 @Composable
 internal fun SentCardSection(
@@ -973,7 +1022,7 @@ internal fun SentCardSection(
                 fromFirst = fromName.trim().substringBefore(' ').ifEmpty { "someone" },
                 copyWords = if (card.link != null) "Copy link" else "Copy link again",
                 modifier = Modifier.padding(top = Spacing.s3),
-                cardName = card.name.takeIf { card.kind == "thank_you" },
+                cardName = card.name.takeIf { card.kind != null },
             )
         }
         takeBackLine(card, zone)?.let {
@@ -1007,7 +1056,7 @@ internal fun SentCardSection(
                     modifier = Modifier.testTag("sendCardTakeBack"),
                 )
             }
-            CardButton("Back to your mail", onClick = onClose, modifier = Modifier.testTag("sendCardBackToMail"))
+            CardButton("Done", onClick = onClose, modifier = Modifier.testTag("sendCardBackToMail"))
             if (onSeeInSent != null) {
                 CardButton(
                     "See it in Sent",
@@ -1019,10 +1068,10 @@ internal fun SentCardSection(
             }
         }
         Text(
-            if (cards.postageEnabled) {
-                "One digital stamp per card. Receiving and replies are free."
-            } else {
-                "One card a day. You can send another tomorrow."
+            when {
+                card.noStamp -> "Cards by link are always free. So are receiving and replying."
+                cards.postageEnabled -> "One digital stamp per card. Receiving and replies are free."
+                else -> "One card a day. You can send another tomorrow."
             },
             fontSize = 13.sp,
             lineHeight = 18.sp,
@@ -1103,8 +1152,8 @@ internal fun arrivalLine(
         card.status == "withdrawn" -> "You took this card back."
         card.byLink && card.status == "claimed" ->
             card.toName?.let { "$it opened your link and has your card." } ?: "They opened your link and have your card."
-        card.byLink && card.status == "expired" -> "Nobody opened your link in 90 days."
-        card.byLink -> "Waiting for someone to open your link."
+        card.byLink && card.status == "expired" -> "Nobody saved it to a mailbox in 90 days."
+        card.byLink -> "Waiting for someone to save it to a mailbox."
         card.byEmail && card.status == "claimed" -> "$who joined Pantopus and has your card."
         // Set for the sender's 7 a.m. or Christmas morning: nothing is emailed before then.
         card.byEmail && card.emailSendAt != null ->
@@ -1128,7 +1177,7 @@ internal fun takeBackLine(
 ): String? =
     when {
         !card.canTakeBack -> null
-        card.byEmail -> "You can take it back until they open it."
+        card.byEmail -> "You can take it back until they save it to a mailbox."
         else ->
             "You can take it back until ${HolidayCardTimes.clockTime(card.takeBackUntil, zone)} " +
                 "${HolidayCardTimes.shortDay(card.takeBackUntil, zone)}, when the carrier picks it up."
@@ -1171,15 +1220,16 @@ internal fun HolidayCardsResponse.photoCardDesign(): HolidayCardDesign? = photoC
 /**
  * What Write on the back can do with a photo (memories plan step 4): only with the key on, when `GET /cards` says photos
  * can be added now, and for one card to one person (a list goes without: one photo, one card). None when no bought
- * stamp is left and none can be bought (`media.bought_stamp` "unavailable"). A photo already added stays shown so it can
- * be removed.
+ * stamp is left and none can be bought (`media.bought_stamp` "unavailable"), unless the card may go by link, where a photo
+ * needs none. A photo already added stays shown so it can be removed.
  */
 private fun photoCalls(
     cards: HolidayCardsResponse,
     form: SendCardForm,
     viewModel: SendCardViewModel,
 ): CardPhotoCalls? {
-    val canAdd = LaunchFeatures.holidayCardMemories && cards.media?.photo?.usable == true && cards.mediaCanGo(form)
+    val canGo = cards.mediaCanGo(form) || cards.photoGoesFree(form)
+    val canAdd = LaunchFeatures.holidayCardMemories && cards.media?.photo?.usable == true && canGo
     if (!canAdd && form.photo == null) return null
     val drafts = viewModel.drafts
     return CardPhotoCalls(drafts::addPhoto, drafts::retryPhoto, drafts::removePhoto, drafts::onPhotoAlt, drafts::toggleMotion)

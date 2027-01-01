@@ -122,7 +122,7 @@ class PrivacyViewModelTest {
         assertEquals("searchVisibility.mutuals", selectedRadioId(card))
         val toggle = card?.rows?.first { it.id == "findableByName" }?.control
         assertTrue(toggle is RowControl.Toggle && toggle.isOn)
-        assertEquals("Only connected people can find your profile in search.", card?.helper)
+        assertEquals("Only connected people can find your profile in search or open its page.", card?.helper)
         assertEquals(
             "search-visibility-everyone",
             card?.rows?.first { it.id == "searchVisibility.everyone" }?.testTag,

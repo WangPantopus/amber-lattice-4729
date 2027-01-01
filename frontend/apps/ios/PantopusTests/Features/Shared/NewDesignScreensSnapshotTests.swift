@@ -137,14 +137,6 @@ final class NewDesignScreensSnapshotTests: XCTestCase {
         try assertBaseline("a12-6-verify-landlord-details-errors")
     }
 
-    func test_a12_7_postcard_verification_delivered() throws {
-        try assertBaseline("a12-7-postcard-verification-delivered")
-    }
-
-    func test_a12_7_postcard_verification_in_transit() throws {
-        try assertBaseline("a12-7-postcard-verification-in-transit")
-    }
-
     func test_a12_10_create_business_populated() throws {
         try assertBaseline("a12-10-create-business-populated")
     }

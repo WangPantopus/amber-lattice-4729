@@ -99,7 +99,7 @@ function exemptionOf(state) {
 /** How a value is appealed in the state, only where the table holds it. */
 function appealOf(state) {
   const appeal = appealForState(state.abbr);
-  return appeal ? { note: appeal.note, source: appeal.source, read: APPEALS_READ } : null;
+  return appeal ? { note: appeal.note, source: appeal.source, read: appeal.read || APPEALS_READ } : null;
 }
 
 const openSide = (side) => (side === 'below' || side === 'above' ? side : null);

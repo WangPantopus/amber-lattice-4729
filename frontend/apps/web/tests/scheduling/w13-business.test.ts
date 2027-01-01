@@ -8,7 +8,6 @@ import type {
   BookingSlot,
   BusinessMembership,
   EventTypeAssignee,
-  SeatListItem,
 } from "@pantopus/types";
 
 import {
@@ -16,7 +15,7 @@ import {
   businessOptions,
 } from "@/components/scheduling/business/owner";
 import {
-  rosterFromSeats,
+  rosterFromMembers,
   coverageFromFreeByMember,
   intersectFreeWindows,
   freeWeekdaysLabel,
@@ -53,7 +52,6 @@ import {
   horizonLabel,
   bufferLabel,
   cancellationLabel,
-  readBookableOff,
   notifyOwner,
   notifyMember,
   prefsWith,
@@ -99,31 +97,21 @@ describe("businessOwnerRef / businessOptions", () => {
 
 // ─── members / roster / coverage ────────────────────────────────────────────
 
-const seat = (over: Partial<SeatListItem>): SeatListItem =>
-  ({
-    id: "seat",
-    business_user_id: "u",
-    display_name: "Member",
-    role_base: "member",
-    is_active: true,
-    invite_status: "accepted",
-    created_at: "",
-    updated_at: "",
-    ...over,
-  }) as SeatListItem;
-
-describe("rosterFromSeats", () => {
-  it("normalises, dedupes, and floats active + you to the top", () => {
-    const roster = rosterFromSeats([
-      seat({ business_user_id: "1", display_name: "Zoe", is_active: false }),
-      seat({ business_user_id: "2", display_name: "Ann", is_you: true }),
-      seat({ business_user_id: "2", display_name: "Ann dup" }), // deduped
-      seat({ business_user_id: "3", display_name: "Bob", title: "Stylist" }),
-    ]);
+describe("rosterFromMembers", () => {
+  it("is one row a person, the viewer first, then by name", () => {
+    const roster = rosterFromMembers(
+      [
+        { role_base: "editor", user: { id: "1", name: "Zoe" } },
+        { role_base: "owner", user: { id: "2", name: "Mo" } },
+        { role_base: "owner", user: { id: "2", name: "Mo again" } }, // deduped
+        { role_base: "viewer", title: "Stylist", user: { id: "3", name: "Bob" } },
+        { role_base: "viewer", user: null },
+      ],
+      "2",
+    );
     expect(roster.map((m) => m.id)).toEqual(["2", "3", "1"]);
-    expect(roster[0].isYou).toBe(true);
-    expect(roster.find((m) => m.id === "3")?.role).toBe("Stylist");
-    expect(roster.find((m) => m.id === "1")?.isActive).toBe(false);
+    expect(roster.map((m) => m.isYou)).toEqual([true, false, false]);
+    expect(roster.map((m) => m.role)).toEqual(["Owner", "Stylist", "Editor"]);
   });
 });
 
@@ -213,7 +201,7 @@ describe("freeWeekdaysLabel", () => {
         slot("2026-06-20T09:00:00"),
       ]),
     ).toBe("Tue, Sat");
-    expect(freeWeekdaysLabel([])).toMatch(/no bookable hours/i);
+    expect(freeWeekdaysLabel([])).toBe("Not taking bookings");
   });
 });
 
@@ -457,12 +445,6 @@ describe("scheduling defaults (branding-backed)", () => {
     const reread = readDefaults(pageWith(patched));
     expect(reread.confirmation).toBe("approve");
     expect(reread.minNoticeMin).toBe(240);
-  });
-
-  it("bookable opt-outs round-trip through branding", () => {
-    const page = pageWith({});
-    const patched = brandingPatch(page, { bookableOff: ["u1", "u2"] });
-    expect(readBookableOff(pageWith(patched))).toEqual(["u1", "u2"]);
   });
 
   it("labels are human and sensible", () => {

@@ -32,6 +32,6 @@ export function validateResidencyProgress(value: unknown, homeId: string): asser
   }
 }
 export const residencyRequestLabel = (r: PersonalResidencyRequest) => r.submitted_address?.trim() || `Residency request · ${r.id.slice(-8)}`;
-export const residencyReviewLabel = (status: PersonalResidencyRequest['status']) => ({
-  pending: 'Request pending', verified: 'Approved', rejected: 'Request not approved',
+export const residencyReviewLabel = ({ status, waits_for }: PersonalResidencyRequest) => ({
+  pending: waits_for === 'proof' ? 'Show that you live there' : waits_for === 'review' ? 'We’re reading your document' : 'Waiting for an answer', verified: 'Approved', rejected: 'Request not approved',
 })[status];

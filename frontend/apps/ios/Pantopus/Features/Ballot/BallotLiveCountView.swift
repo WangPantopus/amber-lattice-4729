@@ -48,6 +48,7 @@ private struct BallotCountGroupView: View {
                 open = true
             } label: {
                 foldRow(fold)
+                    .pointerCardHover(cornerRadius: 14)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Shows these races")
@@ -71,8 +72,10 @@ private struct BallotCountGroupView: View {
                         Text("Show fewer")
                             .font(.system(size: 13.5))
                             .foregroundStyle(Theme.Color.appTextSecondary)
+                            .pointerHighlight(outset: Spacing.s2)
                             .frame(maxWidth: .infinity)
                             .padding(.top, Spacing.s1)
+                            .mailTapReach(vertical: Spacing.s3)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("place.ballot.count.fold")

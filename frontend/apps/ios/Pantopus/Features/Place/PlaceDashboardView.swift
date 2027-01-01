@@ -20,7 +20,7 @@ struct PlaceDashboardView: View {
     @Environment(\.dismiss) private var dismiss
     /// The tab bar's model, for a step that opens on Today (absent outside the tabs).
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
-    @State private var viewModel: PlaceDashboardViewModel
+    @State private var kept: KeptModel<PlaceDashboardViewModel>
     @State private var showSwitcher = false
     @State private var showVerify = false
     @State private var ballotGovernments: BallotGovernmentsSheet?
@@ -46,7 +46,7 @@ struct PlaceDashboardView: View {
     private let onOpenMenu: () -> Void
 
     init(
-        viewModel: PlaceDashboardViewModel,
+        viewModel: @autoclosure @escaping @MainActor () -> PlaceDashboardViewModel,
         isActive: Bool = true,
         isRoot: Bool = false,
         scrollToTop: UUID? = nil,
@@ -60,7 +60,11 @@ struct PlaceDashboardView: View {
         self.showsBallot = showsBallot
         self.onBallotShown = onBallotShown
         self.onOpenMenu = onOpenMenu
-        _viewModel = State(initialValue: viewModel)
+        _kept = State(initialValue: KeptModel(viewModel))
+    }
+
+    private var viewModel: PlaceDashboardViewModel {
+        kept.model
     }
 
     private var isLoaded: Bool {
@@ -101,6 +105,11 @@ struct PlaceDashboardView: View {
     private func openPickupEditor() {
         rootTabs?.pickupEditorHomeId = viewModel.homeId
         viewModel.onOpenDetail(.today)
+    }
+
+    /// The just-moved card's steps: its one step on Today is "Set your pickup day".
+    private func openMovedStep(_ group: PlaceDetailGroup) {
+        if group == .today { openPickupEditor() } else { viewModel.onOpenDetail(group) }
     }
 
     private var verifyAddress: String {
@@ -146,17 +155,17 @@ struct PlaceDashboardView: View {
                     if isRoot {
                         // ☰ at the top left, the bell and the chat button at the
                         // top right (founder decision 2026-11-08).
-                        Button(action: onOpenMenu) { Label("Menu", systemImage: "line.3.horizontal") }
-                            .frame(minHeight: 44).accessibilityIdentifier("place.menu")
+                        Button(action: onOpenMenu) { Label("Menu", systemImage: "line.3.horizontal").pointerHighlight(outset: Spacing.s2) }
+                            .frame(minHeight: 44).menuButtonHint().accessibilityIdentifier("place.menu")
                         Spacer()
                         PlaceBellButton(unreadCount: viewModel.unreadCount, action: viewModel.onOpenNotifications)
                         MessagesButton(accessibilityIdentifier: "place.chat")
                     } else {
-                        Button { dismiss() } label: { Label("Back", systemImage: "chevron.left") }
+                        Button { dismiss() } label: { Label("Back", systemImage: "chevron.left").pointerHighlight(outset: Spacing.s2) }
                             .frame(minHeight: 44).accessibilityIdentifier("place.back")
                         Spacer()
-                        Button(action: onOpenMenu) { Label("Menu", systemImage: "line.3.horizontal") }
-                            .frame(minHeight: 44).accessibilityIdentifier("place.menu")
+                        Button(action: onOpenMenu) { Label("Menu", systemImage: "line.3.horizontal").pointerHighlight(outset: Spacing.s2) }
+                            .frame(minHeight: 44).menuButtonHint().accessibilityIdentifier("place.menu")
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -189,11 +198,16 @@ struct PlaceDashboardView: View {
                 await unread
             }.value
         }
-        .refreshable { await viewModel.refresh() }
+        // Outside the pull's own task: clearing a guest's or a claimant's copy takes the pulled page away, which would
+        // cancel the read and leave the placeholder up.
+        .refreshable { await Task { await viewModel.refresh() }.value }
+        .rechecksOldAlerts(checkedAt: viewModel.checkedAt) {
+            if isActive { await viewModel.load() }
+        }
         .refreshesOnStoreChange(affects: PlaceStoreReads.affects(homeId: viewModel.homeId), onBackground: viewModel.discardTemporaryCopy) {
             if isActive { await viewModel.load() }
         }
-        .refreshFailureToast($viewModel.refreshFailureMessage)
+        .refreshFailureToast(Bindable(viewModel).refreshFailureMessage)
         .askPantopus($askTopic)
         .sheet(isPresented: $showSwitcher) {
             PlaceSwitcherSheet(
@@ -230,7 +244,7 @@ struct PlaceDashboardView: View {
                     },
                     onClose: { showsChanges = false }
                 )
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
         }
         .sheet(item: $ballotGovernments) { sheet in
@@ -238,8 +252,9 @@ struct PlaceDashboardView: View {
                 governments: sheet.governments,
                 address: verifyAddress.components(separatedBy: ",").first ?? verifyAddress
             ) { ballotGovernments = nil }
-                .presentationDetents([.large])
                 .presentationDragIndicator(.hidden)
+                // The governments' story is long and animated: page-sized on an iPad, not a tall narrow form.
+                .presentationSizingPageFittedOnIPad()
         }
         .sheet(isPresented: $showVerify) {
             PlaceVerifySheet(
@@ -257,8 +272,6 @@ struct PlaceDashboardView: View {
                     viewModel.onOpenVerificationStatus()
                 }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
         }
     }
 
@@ -285,11 +298,16 @@ struct PlaceDashboardView: View {
                     // status), the home and its tools, what's worth a look, the home
                     // at a glance, then neighbors, privacy and Ask. On the open Duo the
                     // first three are a column beside the rest.
-                    PlaceColumns {
+                    PlaceColumns(groupsOnPhones: true) {
                         VStack(alignment: .leading, spacing: 0) {
                             leadBanner(claim: claim)
                             homeCard(intel, claim: claim, canVerify: canVerify, showsVerify: showsVerify)
                                 .padding(.top, 12)
+                            // Property tax is the owner's to question: whoever rents, or only visits, isn't sent there.
+                            if intel.viewer?.role != "renter", intel.viewer?.role != "nonresident" {
+                                TaxAppealButton(action: viewModel.onOpenTaxAppeal)
+                                    .padding(.top, 12)
+                            }
                             worthALook(intel)
                         }
                         .placeColumn(.leading, order: 0)
@@ -320,7 +338,7 @@ struct PlaceDashboardView: View {
                     .padding(.bottom, Spacing.s10)
                 }
             }
-            .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+            .placeColumnsWiden()
             .onChange(of: scrollToTop) { _, _ in
                 withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
             }
@@ -357,6 +375,7 @@ struct PlaceDashboardView: View {
             shortcuts: viewModel.homeShortcuts,
             onUnlock: canVerify ? { showVerify = true } : nil,
             showsVerify: showsVerify && claim == nil,
+            isReadingDocument: viewModel.isReadingDocument,
             onOpenTools: {
                 viewModel.reloadOnReturn()
                 viewModel.onOpenHubHome()
@@ -387,6 +406,22 @@ struct PlaceDashboardView: View {
         if let claim {
             claimBanner(claim)
                 .padding(.top, Spacing.s3)
+        } else if let owner = viewModel.verifyOptions?.owner, viewModel.verifyOptions?.isV2 == true, owner.state == .waiting {
+            // The owner's 7 quiet days (VERIFY2), for someone who can already open their Home.
+            PlaceVerifyBanner(
+                icon: .badgeCheck,
+                message: owner.waitingSentence,
+                action: "Check claim status",
+                identifier: "place.ownerBanner",
+                // Readable on the banner in dark too.
+                ink: Theme.Color.primaryInkStrong,
+                onTap: viewModel.onOpenVerificationStatus
+            )
+            .padding(.top, Spacing.s3)
+        }
+        if viewModel.sale.stage != .none {
+            SaleQuestionCard(model: viewModel.sale, onMovedOut: viewModel.onMovedOut) { showVerify = true }
+                .padding(.top, Spacing.s3)
         }
     }
 
@@ -394,7 +429,7 @@ struct PlaceDashboardView: View {
     private func claimBanner(_ claim: OwnershipClaimDTO) -> some View {
         PlaceVerifyBanner(
             icon: .clock,
-            message: "Your claim is in review. \(claim.waitingLabel).",
+            message: claim.reviewSentence,
             action: "Check claim status",
             identifier: "place.claimBanner",
             onTap: viewModel.onOpenVerificationStatus
@@ -408,9 +443,11 @@ struct PlaceDashboardView: View {
             Icon(.menu, size: 20, color: Theme.Color.appText)
                 .frame(width: Spacing.s12, height: Spacing.s12)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Menu")
+        .menuButtonHint()
         .accessibilityIdentifier("place.menu")
     }
 
@@ -504,6 +541,7 @@ struct PlaceDashboardView: View {
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(Capsule())
             .overlay(Capsule().strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -582,8 +620,7 @@ struct PlaceDashboardView: View {
                 homeId: viewModel.homeId,
                 moveInDate: viewModel.moveInDate,
                 needsPickupDay: intel.groups.flatMap(\.sections).compactMap(\.addressCalendar).first?.needsPickupDay,
-                onOpenDetail: viewModel.onOpenDetail,
-                onOpenMailDay: viewModel.onOpenMailDay
+                onOpenDetail: openMovedStep
             ) { movedCardDismissed.insert(viewModel.homeId) }
                 .id(viewModel.homeId)
                 .padding(.top, items.isEmpty ? 0 : 10)
@@ -608,25 +645,17 @@ struct PlaceDashboardView: View {
            let item = PlaceAttentionItem.systems(data, open: { viewModel.onOpenDetail(.yourHome) }) {
             items.append(item)
         }
-        let openTasks = {
+        let openTasks: @MainActor (HomeTaskDTO?) -> Void = { single in
+            // Finished there, it is gone from here on the way back.
             viewModel.reloadOnReturn()
-            viewModel.onOpenHomeShortcut(.tasks)
+            if let single {
+                DeepLinkRouter.shared.handle(path: "/homes/\(viewModel.homeId)/tasks/\(single.id)")
+            } else {
+                viewModel.onOpenHomeShortcut(.tasks)
+            }
         }
-        let homeId = viewModel.homeId
-        items += PlaceAttentionItem.tasks(
-            viewModel.overdueTasks(calendar: calendar),
-            due: .overdue,
-            homeId: homeId,
-            calendar: calendar,
-            openList: openTasks
-        )
-        items += PlaceAttentionItem.tasks(
-            viewModel.tasksDueToday(calendar: calendar),
-            due: .today,
-            homeId: homeId,
-            calendar: calendar,
-            openList: openTasks
-        )
+        items += PlaceAttentionItem.tasks(viewModel.overdueTasks, due: .overdue, calendar: calendar, open: openTasks)
+        items += PlaceAttentionItem.tasks(viewModel.tasksDueToday, due: .today, calendar: calendar, open: openTasks)
         if let exemption = sections.first(where: { $0.id == .exemptionCheck }), exemption.status == .ready,
            exemption.exemptionCheck?.filingStatus == .noneOnFile {
             items.append(PlaceAttentionItem(
@@ -680,7 +709,8 @@ struct PlaceDashboardView: View {
 
     private func loadOpenGroups() {
         let stored = UserDefaults.standard.stringArray(forKey: openGroupsKey) ?? []
-        openGroups = Set(stored.compactMap(PlaceGlanceGroup.init(rawValue:)))
+        // Beside what is open already: "Open your ballot" may have opened Civic first.
+        openGroups.formUnion(stored.compactMap(PlaceGlanceGroup.init(rawValue:)))
     }
 
     private func saveOpenGroups(_ groups: Set<PlaceGlanceGroup>) {
@@ -747,7 +777,12 @@ struct PlaceDashboardView: View {
         case .civic: PlaceGlanceSummary.civic(intel.groups.flatMap(\.sections))
         case .identity:
             // What the group holds for this viewer (`identityRows`).
-            PlaceGlanceSummary.identity(sections, letters: claim == nil, verify: showsVerify(intel), mirror: claim == nil)
+            PlaceGlanceSummary.identity(
+                sections,
+                letters: offersLetters(intel, claim: claim),
+                verify: showsVerify(intel),
+                mirror: claim == nil
+            )
         case .block, .costs: PlaceGlanceSummary.topics(sections)
         }
         // Nothing to read yet: a lock says why (the rows' own reason), else it isn't available.
@@ -773,6 +808,7 @@ struct PlaceDashboardView: View {
                   RadonToday.selected(viewModel.tasks) == nil else { return nil }
             let homeId = viewModel.homeId
             return PlaceNextStep(text: "Add radon test information") {
+                viewModel.reloadOnReturn()
                 rootTabs.todayRadonHomeId = homeId
                 rootTabs.selected = .today
             }
@@ -846,7 +882,14 @@ struct PlaceDashboardView: View {
             if index > 0 { PlaceRowDivider() }
             PlaceSectionView(
                 env: section,
-                onOpen: { viewModel.onOpenDetail(page) },
+                onOpen: {
+                    // The row that says "Set your pickup day" opens the place to set it, not the top of Today.
+                    if let calendar = section.addressCalendar, calendar.needsPickupDay, calendar.next == nil {
+                        openPickupEditor()
+                    } else {
+                        viewModel.onOpenDetail(page)
+                    }
+                },
                 onVerify: canVerify ? { showVerify = true } : nil,
                 onClaim: canVerify ? { showVerify = true } : nil,
                 onRetry: { Task { await viewModel.refresh() } },
@@ -870,6 +913,7 @@ struct PlaceDashboardView: View {
                     PlaceSystemsTimeline(data: data)
                         .padding(.vertical, 10)
                         .contentShape(Rectangle())
+                        .pointerTextRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens Your home, with each system's full timeline.")
@@ -879,14 +923,14 @@ struct PlaceDashboardView: View {
         }
     }
 
-    /// Today's Pulse, inside Today at this address: the chip, the headline,
-    /// the nudge and the way to the whole Pulse (a claim's opens Today).
+    /// What today holds at this address, inside Today: the chip, the headline,
+    /// the nudge and the way to all of it (a claim's opens Today).
     private func pulseBlock(_ intel: PlaceIntelligence, claim: OwnershipClaimDTO?) -> some View {
         let pulse = PlacePresentation.derivePulse(intel)
         return VStack(alignment: .leading, spacing: 6) {
             PlaceRowDivider()
             HStack {
-                Text("TODAY'S PULSE")
+                Text("YOUR ADDRESS TODAY")
                     .font(.system(size: 11, weight: .bold))
                     .kerning(0.77)
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -904,12 +948,17 @@ struct PlaceDashboardView: View {
                     .lineLimit(3)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
-            // A claim's Pulse opens this home's Today page, which the group's own "Open Today" right below does too.
+            // A claim's opens this home's Today page, which the group's own "Open Today" right below does too.
             if claim == nil {
-                PlaceInlineAction(title: "Open Pulse", identifier: "place.hero", action: viewModel.onOpenPulse)
+                PlaceInlineAction(title: "See everything today", identifier: "place.hero", action: viewModel.onOpenPulse)
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    /// Letters and passes prove where someone lives: the server gives a guest or service provider none.
+    private func offersLetters(_ intel: PlaceIntelligence, claim: OwnershipClaimDTO?) -> Bool {
+        claim == nil && intel.viewer?.role != "nonresident"
     }
 
     /// The identity group, residency letters and passes, the steps still
@@ -917,7 +966,7 @@ struct PlaceDashboardView: View {
     @ViewBuilder
     private func identityRows(_ sections: [PlaceSectionEnvelope], intel: PlaceIntelligence, claim: OwnershipClaimDTO?) -> some View {
         sectionRows(sections, intel: intel, canVerify: canVerify(intel, claim: claim), page: .identity)
-        if claim == nil {
+        if offersLetters(intel, claim: claim) {
             if !sections.isEmpty { PlaceRowDivider() }
             Button { viewModel.onOpenDetail(.identity) } label: {
                 PlaceActionRowLabel(icon: .idCard, title: "Residency letters & passes", subtitle: "Prove where you live, on your terms.")
@@ -939,7 +988,7 @@ struct PlaceDashboardView: View {
             }
         }
         if claim == nil {
-            PlaceRowDivider()
+            if !sections.isEmpty || offersLetters(intel, claim: claim) || showsVerify(intel) { PlaceRowDivider() }
             Button(action: viewModel.onOpenPrivacyMirror) {
                 PlaceActionRowLabel(icon: .eye, title: "What others see", subtitle: "Preview this address as others see it.")
             }
@@ -965,6 +1014,7 @@ struct PlaceDashboardView: View {
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+            .pointerCardHover(cornerRadius: 12)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("place.privacyMirror")
@@ -990,7 +1040,11 @@ struct PlaceDashboardView: View {
                     .accessibilityIdentifier("place.messageNeighbor")
                     PlaceRowDivider()
                     Button { viewModel.onOpenInbox() } label: {
-                        PlaceActionRowLabel(icon: .inbox, title: "Your inbox", subtitle: "Heads-ups from verified homes nearby.")
+                        PlaceActionRowLabel(
+                            icon: .inbox,
+                            title: "Notes from homes near you",
+                            subtitle: "What verified homes sent you. Never who."
+                        )
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("place.inbox")
@@ -1039,6 +1093,7 @@ struct PlaceVerifyBanner: View {
     var message = "Verify your address to message homes near you and get your badge."
     var action = "Verify address"
     var identifier = "place.verifyBanner"
+    var ink = Theme.Color.primary900
     var onTap: () -> Void
 
     var body: some View {
@@ -1057,7 +1112,7 @@ struct PlaceVerifyBanner: View {
                         .font(.system(size: 14.5, weight: .semibold))
                         .kerning(-0.14)
                         .lineSpacing(2)
-                        .foregroundStyle(Theme.Color.primary900)
+                        .foregroundStyle(ink)
                         .multilineTextAlignment(.leading)
                     HStack(spacing: 4) {
                         Text(action)
@@ -1077,6 +1132,7 @@ struct PlaceVerifyBanner: View {
                 RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                     .strokeBorder(Theme.Color.primary200, lineWidth: 1)
             )
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -1097,7 +1153,7 @@ struct PlaceDashboardSkeleton: View {
                 .padding(.top, Spacing.s2)
 
                 // The home card and a group, beside the other two where the page has two columns.
-                PlaceColumns {
+                PlaceColumns(groupsOnPhones: true) {
                     VStack(alignment: .leading, spacing: 0) {
                         PlaceSkeleton(widthFraction: 1, height: 132, radius: 16)
                             .padding(.top, 16)
@@ -1116,7 +1172,7 @@ struct PlaceDashboardSkeleton: View {
                 .padding(.horizontal, 16)
             }
         }
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         .accessibilityLabel("Loading your place")
     }
 

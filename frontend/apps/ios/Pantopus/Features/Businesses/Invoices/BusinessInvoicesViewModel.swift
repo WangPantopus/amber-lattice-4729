@@ -7,15 +7,21 @@ public enum BusinessInvoiceFilter: String, CaseIterable, Sendable, Hashable, Ide
     case viewed
     case paid
     case overdue
+    case refunded
     case void
 
     public var id: String {
         rawValue
     }
 
-    /// Value sent as `?status=`; `nil` for "All".
+    /// Value sent as `?status=`; `nil` for "All". `voided` leaves out the ones
+    /// refunded in full, which `void` also answers.
     public var queryValue: String? {
-        self == .all ? nil : rawValue
+        switch self {
+        case .all: nil
+        case .void: "voided"
+        default: rawValue
+        }
     }
 
     public var label: String {
@@ -25,6 +31,7 @@ public enum BusinessInvoiceFilter: String, CaseIterable, Sendable, Hashable, Ide
         case .viewed: "Viewed"
         case .paid: "Paid"
         case .overdue: "Overdue"
+        case .refunded: "Refunded"
         case .void: "Void"
         }
     }
@@ -37,8 +44,9 @@ public struct BusinessInvoiceRow: Sendable, Hashable, Identifiable {
     public let createdLabel: String
     public let dueLabel: String?
     public let totalLabel: String
-    public let feeLabel: String
-    /// Raw backend status, lower-cased (`sent`, `paid`, `void`, …).
+    /// Nil once anything was refunded: the fee changed, and the payment says what it is now.
+    public let feeLabel: String?
+    /// The backend's status, lower-cased (`sent`, `paid`, `void`, …), or `refunded` / `partly_refunded`.
     public let status: String
     public let memo: String?
     public let lineItems: [LineItem]
@@ -48,7 +56,7 @@ public struct BusinessInvoiceRow: Sendable, Hashable, Identifiable {
     public let kind: String
     /// An open pay-link's address, for Copy link / Share.
     public let payLinkURL: String?
-    /// The payment to open; only on a paid row.
+    /// The payment to open; only on a paid row, refunded since or not.
     public let paymentId: String?
     /// The server's sales tax, tip and refunded amounts, when there are any.
     public let extras: [LineItem]
@@ -71,7 +79,7 @@ public struct BusinessInvoiceRow: Sendable, Hashable, Identifiable {
         createdLabel: String,
         dueLabel: String?,
         totalLabel: String,
-        feeLabel: String,
+        feeLabel: String?,
         status: String,
         memo: String?,
         lineItems: [LineItem],
@@ -98,7 +106,7 @@ public struct BusinessInvoiceRow: Sendable, Hashable, Identifiable {
     }
 
     public var statusLabel: String {
-        status.uppercased()
+        status.replacingOccurrences(of: "_", with: " ").uppercased()
     }
 
     public var kindLabel: String {
@@ -178,8 +186,9 @@ public final class BusinessInvoicesViewModel {
 
     public var filter: BusinessInvoiceFilter = .all {
         didSet {
-            guard oldValue != filter else { return }
-            Task { await load() }
+            guard oldValue != filter, visible else { return }
+            state = .loading
+            Task { await refresh() }
         }
     }
 
@@ -188,6 +197,41 @@ public final class BusinessInvoicesViewModel {
     private var page = 1
     private var rows: [BusinessInvoiceRow] = []
     private var isLoadingPage = false
+    private let accountSession = AuthManager.shared.requestSessionGeneration
+    private var generation = 0
+    private var visible = true
+
+    var currentAccount: Bool {
+        api !== APIClient.shared || accountSession == AuthManager.shared.requestSessionGeneration
+    }
+
+    private func current(_ request: Int) -> Bool {
+        visible && currentAccount && generation == request && !Task.isCancelled
+    }
+
+    func leave() {
+        guard seededRows == nil else { return }
+        visible = false
+        action = .idle
+        resetList()
+        state = .loading
+    }
+
+    private func resetList() {
+        generation += 1
+        access = nil
+        hasMore = false
+        isLoadingPage = false
+        rows = []
+        page = 1
+    }
+
+    private func denyAccess() {
+        resetList()
+        action = .idle
+        state = .error(message: "Your role on this team doesn't include viewing invoices.")
+    }
+
     private let seededRows: [BusinessInvoiceRow]?
 
     private static let pageSize = 20
@@ -217,7 +261,7 @@ public final class BusinessInvoicesViewModel {
 
     /// Send, Void and Refund follow the server's `finance.manage`.
     public var canManage: Bool {
-        access?.canManage ?? false
+        currentAccount && access?.canView == true && access?.canManage == true
     }
 
     public var canRefund: Bool {
@@ -242,48 +286,51 @@ public final class BusinessInvoicesViewModel {
     }
 
     public func load() async {
-        guard seededRows == nil else { return }
-        page = 1
-        rows = []
-        hasMore = false
+        guard seededRows == nil, currentAccount else { return }
+        visible = true
         state = .loading
-        async let switches: Void = loadAccess()
-        await fetchPage()
-        await switches
+        await refresh()
     }
 
-    /// Pull to refresh reads the switches again too, so a failed read never
-    /// keeps Send / Void hidden.
+    /// A newer filter, foreground check or dismissal supersedes both pending reads.
     public func refresh() async {
-        guard seededRows == nil else { return }
-        page = 1
-        rows = []
-        hasMore = false
-        async let switches: Void = loadAccess()
-        await fetchPage()
+        guard seededRows == nil, visible, currentAccount else { return }
+        resetList()
+        let request = generation
+        async let switches: Void = loadAccess(request)
+        await fetchPage(request)
         await switches
     }
 
     /// Called from the list's last row.
     public func loadMoreIfNeeded() async {
-        guard seededRows == nil, hasMore, !isLoadingPage else { return }
+        guard seededRows == nil, currentAccount, hasMore, !isLoadingPage else { return }
         page += 1
-        await fetchPage()
+        await fetchPage(generation)
     }
 
-    /// A failed read keeps what is known; pull to refresh tries again.
-    private func loadAccess() async {
-        if let read = try? await api.request(
-            BusinessMoneyEndpoints.money(businessId: businessId),
-            as: BusinessMoneyAccessDTO.self
-        ) {
+    /// The list has its own permission check. A transient switches failure
+    /// can still show authorized rows, but never restores management actions.
+    private func loadAccess(_ request: Int) async {
+        guard current(request) else { return }
+        do {
+            let read: BusinessMoneyAccessDTO = try await api.request(BusinessMoneyEndpoints.money(businessId: businessId))
+            guard current(request) else { return }
+            guard read.canView else { return denyAccess() }
             access = read
+        } catch {
+            guard current(request) else { return }
+            switch error as? APIError {
+            case .unauthorized, .forbidden: denyAccess()
+            default: access = nil
+            }
         }
     }
 
-    private func fetchPage() async {
+    private func fetchPage(_ request: Int) async {
+        guard current(request) else { return }
         isLoadingPage = true
-        defer { isLoadingPage = false }
+        defer { if generation == request { isLoadingPage = false } }
         do {
             let response: BusinessInvoiceListResponse = try await api.request(
                 BusinessFinanceEndpoints.invoices(
@@ -293,12 +340,18 @@ public final class BusinessInvoicesViewModel {
                     status: filter.queryValue
                 )
             )
+            guard current(request) else { return }
             let mapped = response.invoices.map(Self.row(from:))
             rows.append(contentsOf: mapped)
             let total = response.pagination?.total ?? rows.count
             hasMore = rows.count < total && !mapped.isEmpty
             state = rows.isEmpty ? .empty : .loaded(rows)
         } catch {
+            guard current(request) else { return }
+            switch error as? APIError {
+            case .unauthorized, .forbidden: return denyAccess()
+            default: break
+            }
             // A failed *subsequent* page shouldn't wipe what's on screen.
             if rows.isEmpty {
                 state = .error(
@@ -315,27 +368,31 @@ public final class BusinessInvoicesViewModel {
 
     /// `PATCH …/invoices/:id { status: 'void' }`. The confirm lives in the
     /// view (RN: "Void Invoice · Are you sure? This cannot be undone.").
-    public func voidInvoice(id: String) async {
-        guard seededRows == nil else { return }
+    @discardableResult public func voidInvoice(id: String) async -> Bool {
+        guard seededRows == nil, canManage, action != .working else { return false }
         action = .working
         do {
             _ = try await api.request(
                 BusinessFinanceEndpoints.voidInvoice(businessId: businessId, invoiceId: id),
                 as: BusinessInvoiceResponse.self
             )
+            guard visible, currentAccount else { return true }
             action = .succeeded(message: "Invoice voided.")
             await refresh()
+            return true
         } catch {
+            guard visible, currentAccount else { return false }
             // "This was just paid, so it can't be voided. Refund it instead."
             action = .failed(message: MoneyErrorBody.message(for: error, fallback: "Couldn't void the invoice."))
             await refresh()
+            return false
         }
     }
 
-    /// The send sheet finished: say so and re-read the list.
-    public func didSend(_ message: String) async {
+    /// Dismissing the sheet reloads the list for every exit, including a swipe.
+    public func didSend(_ message: String) {
+        guard visible, currentAccount else { return }
         action = .succeeded(message: message)
-        await refresh()
     }
 
     public func didCopyLink() {
@@ -380,14 +437,14 @@ public extension BusinessInvoicesViewModel {
             createdLabel: shortDate(dto.createdAt) ?? "—",
             dueLabel: shortDate(dto.dueDate, preservingDay: true).map { "Due \($0)" },
             totalLabel: money(dto.totalCents),
-            feeLabel: money(dto.feeCents),
-            status: status,
+            feeLabel: dto.refund == nil ? money(dto.feeCents) : nil,
+            status: dto.refund?.rawValue ?? status,
             memo: dto.memo?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             lineItems: items,
             canVoid: voidableStatuses.contains(status),
             kind: kind,
             payLinkURL: voidableStatuses.contains(status) ? dto.payLinkUrl : nil,
-            paymentId: status == "paid" ? dto.paymentId : nil,
+            paymentId: status == "paid" || dto.refund != nil ? dto.paymentId : nil,
             extras: extraLines(dto)
         )
     }
@@ -401,8 +458,8 @@ public extension BusinessInvoicesViewModel {
         if dto.tipCents > 0 {
             lines.append(BusinessInvoiceRow.LineItem(id: 1001, title: "Tip", amountLabel: money(dto.tipCents)))
         }
-        if dto.refundedCents > 0 {
-            lines.append(BusinessInvoiceRow.LineItem(id: 1002, title: "Refunded", amountLabel: "−\(money(dto.refundedCents))"))
+        if dto.refundedBackCents > 0 {
+            lines.append(BusinessInvoiceRow.LineItem(id: 1002, title: "Refunded", amountLabel: "−\(money(dto.refundedBackCents))"))
         }
         return lines
     }

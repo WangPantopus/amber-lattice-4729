@@ -61,7 +61,9 @@ extension PlaceHomeCard {
     static func verifiedResident(_ options: HomeVerifyOptions?, intel: PlaceIntelligence, claimInReview: Bool) -> String? {
         guard let options, options.isVerified, !claimInReview, intel.viewer?.role != "nonresident" else { return nil }
         // The SPEC's words name four ways; a document or landlord proof shows the chip alone.
-        guard let word = options.verifiedBy, ["phone", "location", "bill", "mail"].contains(word) else { return "" }
+        // "by ID" (VERIFY2) reads as it is written, not as its code.
+        let ways = ["phone": "phone", "location": "location", "bill": "bill", "mail": "mail", "id": "ID"]
+        guard let word = options.verifiedBy.flatMap({ ways[$0] }) else { return "" }
         let timeZone = intel.timeZone.flatMap(TimeZone.init(identifier:))
         guard let day = Self.monthDay(options.verifiedAt, timeZone: timeZone) else { return "by \(word)" }
         return "by \(word) · \(day)"
@@ -69,15 +71,6 @@ extension PlaceHomeCard {
 
     /// "November 17" from an ISO date, in the Home's time zone.
     static func monthDay(_ iso: String?, timeZone: TimeZone?) -> String? {
-        guard let iso else { return nil }
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let date = parser.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
-        guard let date else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US")
-        formatter.timeZone = timeZone ?? .current
-        formatter.setLocalizedDateFormatFromTemplate("MMMMd")
-        return formatter.string(from: date)
+        PlacePresentation.parseISO(iso).map { PlaceFormatters.date("MMMM d", timeZone: timeZone, fixed: true).string(from: $0) }
     }
 }

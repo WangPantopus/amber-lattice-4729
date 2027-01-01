@@ -89,13 +89,24 @@ export default function StoryLocals({ story, post, comments, commentsFailed, set
   const reposted = Boolean(post.userHasReposted);
   const canRepost = post.archive_reason !== 'moderation';
 
-  const handleAddComment = async ({ text, parentId, files = [], clientRequestId, postAs }: {
-    text: string; parentId?: string; files?: File[]; clientRequestId: string; postAs?: 'pen_name';
+  const handleAddComment = async ({ text, parentId, files = [], clientRequestId, postAs, businessId, attachment }: {
+    text: string;
+    parentId?: string;
+    files?: File[];
+    clientRequestId: string;
+    postAs?: 'pen_name' | 'business';
+    businessId?: string;
+    attachment?: api.posts.BusinessReplyAttachmentInput | null;
   }) => {
     setPosting(true);
     try {
       const res = await api.posts.addComment(postId, {
-        comment: text, parentCommentId: parentId, clientRequestId, ...(postAs ? { postAs } : {}),
+        comment: text,
+        parentCommentId: parentId,
+        clientRequestId,
+        ...(postAs ? { postAs } : {}),
+        ...(businessId ? { businessId } : {}),
+        ...(attachment ? { attachment } : {}),
       });
       let next = res.comment;
       let uploadFailed = false;

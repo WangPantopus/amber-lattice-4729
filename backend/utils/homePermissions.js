@@ -15,7 +15,7 @@ const logger = require('../utils/logger');
 const { userFacing } = require('./userFacingError');
 
 const {
-  HOME_PERMISSIONS, OLD_TO_NEW_PERM, ROLE_RANK, resolveHomeRole,
+  HOME_PERMISSIONS, OLD_TO_NEW_PERM, ROLE_RANK, EMERGENCY_VIEW, seesEmergencyInfo, claimKeeps, stepsAside, resolveHomeRole,
   currentOccupancy, ageAllows, effectiveRole, UNPROVEN_SOURCES } = require('./homeAccessPolicy');
 
 function accessUnavailable() {
@@ -43,14 +43,25 @@ async function claimSetAside(homeId, userId) {
   if (typeof setAside !== 'boolean') throw accessUnavailable();
   return setAside;
 }
-// The Home row with this person's rows at it embedded (PostgREST resource embedding, one query): their occupancy,
-// their verified ownership, their permission overrides, whether anyone else there has access by a claim, and whether
-// a household vote about removing them is open (SQL home_removal_vote_open).
-function homeWithPersonRows(homeId, userId) {
-  return supabaseAdmin.from('Home')
-    .select('id, owner_id, occupancy:HomeOccupancy(*), owner:HomeOwner(id, subject_type, owner_status), '
-      + 'overrides:HomePermissionOverride(permission, allowed), other_claims:HomeOccupancy(id), removal_votes:HomeQuorumAction(id)')
-    .eq('id', homeId)
+/**
+ * Somebody who proved the address and was let in because nobody at home answered in the seven days to object, while no one
+ * there has said yes to them since (SQL home_newcomer_unanswered). The row tells who can't be one, without another read.
+ */
+async function newcomerUnanswered(occupancy) {
+  if (occupancy?.verification_source !== 'address' || !occupancy.challenge_window_ends_at || !occupancy.verified_at
+    || !(Date.parse(occupancy.verified_at) >= Date.parse(occupancy.challenge_window_ends_at))) return false;
+  const waits = await checked(supabaseAdmin.rpc('home_newcomer_unanswered', { p_home_id: occupancy.home_id, p_user_id: occupancy.user_id }));
+  if (typeof waits !== 'boolean') throw accessUnavailable();
+  return waits;
+}
+// This person's rows at a Home, embedded in a read of that Home (PostgREST resource embedding, one query): their
+// occupancy, their verified ownership, their permission overrides, whether anyone else there has access by a claim, and
+// whether a household vote about removing them is open (SQL home_removal_vote_open). A read of the Home that needs more
+// of it than its id and owner_id (homeListService) adds these to its own columns and gives the row to getUserAccess.
+const PERSON_ROWS = 'occupancy:HomeOccupancy(*), owner:HomeOwner(id, subject_type, owner_status), '
+  + 'overrides:HomePermissionOverride(permission, allowed), other_claims:HomeOccupancy(id), removal_votes:HomeQuorumAction(id)';
+function onlyPersonRows(query, userId) {
+  return query
     .eq('occupancy.user_id', userId)
     .eq('owner.subject_id', userId).eq('owner.subject_type', 'user').eq('owner.owner_status', 'verified')
     .eq('overrides.user_id', userId)
@@ -58,20 +69,24 @@ function homeWithPersonRows(homeId, userId) {
     .limit(1, { referencedTable: 'other_claims' })
     .eq('removal_votes.action_type', 'REMOVE_MEMBER').in('removal_votes.state', ['proposed', 'collecting_votes'])
     .gt('removal_votes.expires_at', new Date().toISOString()).eq('removal_votes.metadata->>target_user_id', userId)
-    .limit(1, { referencedTable: 'removal_votes' })
+    .limit(1, { referencedTable: 'removal_votes' });
+}
+function homeWithPersonRows(homeId, userId) {
+  return onlyPersonRows(supabaseAdmin.from('Home').select(`id, owner_id, ${PERSON_ROWS}`).eq('id', homeId), userId)
     .maybeSingle();
 }
 
 const settle = (read) => read.then((value) => ({ value }), (error) => ({ error }));
 
+// Every role's rows (a few dozen): which role applies is known only once the occupancy is read. Settled, so their
+// failure counts only where the decision uses them.
+const readRoleRows = () => settle(checked(supabaseAdmin.from('HomeRolePermission').select('role_base, permission, allowed')));
+
 // The rows getUserAccess decides from, through the Data API: the Home with this person's rows embedded, and every
-// role's rows (settled, so their failure counts only where the decision uses them). One round trip of two calls.
+// role's rows. One round trip of two calls.
 function apiAccessRows(homeId, userId) {
-  return Promise.all([
-    checked(homeWithPersonRows(homeId, userId)),
-    // Every role's rows (a few dozen): which role applies is known only once the occupancy is read.
-    settle(checked(supabaseAdmin.from('HomeRolePermission').select('role_base, permission, allowed'))),
-  ]).then(([home, roleRead]) => ({ home, roleRead }));
+  return Promise.all([checked(homeWithPersonRows(homeId, userId)), readRoleRows()])
+    .then(([home, roleRead]) => ({ home, roleRead }));
 }
 
 // The same rows in one query on a direct connection (config/directDb.js), with homeWithPersonRows's filters. The
@@ -163,9 +178,12 @@ function oneRow(rows) {
  * Every read the decision may need goes out at once, in one round trip
  * (readAccessRows): the Home with this person's rows embedded, and every
  * role's rows. Each answer is used exactly where the decision needs it.
- * A claim's set-aside check stays a second step; it applies to claims only.
+ * A claim's set-aside check stays a second step; it applies to claims only, and the one for a newcomer nobody answered
+ * only to somebody let in at the end of the seven days.
+ * `rows`: those reads' answer ({ home, roleRead }) from a caller that made them just now for this Home and this person
+ * together with its own (homeListService.readState).
  */
-async function getUserAccess(homeId, userId) {
+async function getUserAccess(homeId, userId, { rows = null } = {}) {
   const empty = { permissions: [], role_base: null, effective_role_base: null,
     occupancy: null, hasAccess: false, isOwner: false };
   if (!homeId || !userId) return empty;
@@ -173,7 +191,7 @@ async function getUserAccess(homeId, userId) {
     if (error) throw error;
     return value;
   };
-  const { home, roleRead } = await readAccessRows(homeId, userId);
+  const { home, roleRead } = rows || await readAccessRows(homeId, userId);
   if (!home) return empty;
   const occupancy = oneRow(home.occupancy);
   const owner = oneRow(home.owner);
@@ -213,11 +231,17 @@ async function getUserAccess(homeId, userId) {
   }
   const age = occupancy?.age_band;
   let permissions = HOME_PERMISSIONS.filter(permission => allowed.has(permission) && ageAllows(age, permission));
-  // A claim keeps only its role's defaults while someone who proved the address hasn't said they live here too, and
-  // someone who proved the address at a Home with a claim sees who lives there (members.view) to decide about it.
-  if (!ownerEntitlement && occupancy?.verification_source === 'claim' && await claimSetAside(homeId, userId)) {
+  // A claim keeps only the overview and Tasks of its role (claimKeeps) while someone who proved the address hasn't said
+  // they live here too, and someone who proved the address at a Home with a claim sees who lives there (members.view) to decide about it.
+  const setAside = !ownerEntitlement && occupancy?.verification_source === 'claim' && await claimSetAside(homeId, userId);
+  // A newcomer nobody at home said yes to keeps the same, and what somebody gave them by hand.
+  const waits = !ownerEntitlement && stepsAside(role) && await newcomerUnanswered(occupancy);
+  if (setAside) {
     const defaults = new Set(roleRows.filter(row => row.allowed === true).map(row => row.permission));
-    permissions = permissions.filter(permission => defaults.has(permission));
+    permissions = permissions.filter(permission => defaults.has(permission) && claimKeeps(role, permission));
+  } else if (waits) {
+    const given = new Set(overrides.filter(row => row.allowed === true).map(row => row.permission));
+    permissions = permissions.filter(permission => claimKeeps(role, permission) || given.has(permission));
   } else if (holdsProof(occupancy, role) && !permissions.includes('members.view')
     && !overrides.some(row => row.permission === 'members.view' && row.allowed === false)
     && used(otherClaimRead)) {
@@ -228,6 +252,13 @@ async function getUserAccess(homeId, userId) {
   if (!ownerEntitlement && permissions.includes('members.manage') && used(removalVoteRead)) {
     permissions = permissions.filter(permission => permission !== 'members.manage');
   }
+  // Last, because the database doesn't know this one: who may read the emergency information (homeAccessPolicy).
+  const refused = [...roleRows, ...overrides].some(row => row.permission === 'sensitive.view' && row.allowed === false)
+    && !permissions.includes('sensitive.view');
+  // Living there opens it once the roles' agreed rows are in (a member reads the documents, 20261229400000_household_roles):
+  // everything the roles gain begins together. Until then only `sensitive.view` does.
+  const rolesAgreed = allRoleRows.some(row => row?.role_base === 'member' && row.permission === 'docs.view' && row.allowed === true);
+  if (seesEmergencyInfo({ role: baseRole, age, permissions, refused, setAside: setAside || waits, agreed: rolesAgreed })) permissions = [...permissions, EMERGENCY_VIEW];
   return {
     permissions, role_base: role || 'owner',
     effective_role_base: effectiveRole(ownerEntitlement ? 'owner' : role, age),
@@ -417,15 +448,16 @@ async function writeAuditLog(homeId, actorUserId, action, targetType, targetId, 
 // ============================================================
 
 /**
- * Verified role → boolean permission templates.
+ * Verified role → boolean permission templates: a summary of the role's rows in HomeRolePermission, for the occupancy.
+ * What a person may do is decided by getUserAccess, never by these.
  * These are applied ONLY when verificationStatus === 'verified'.
  */
 const VERIFIED_TEMPLATES = {
   owner:             { can_manage_home: true,  can_manage_access: true,  can_manage_finance: true,  can_manage_tasks: true,  can_view_sensitive: true  },
-  admin:             { can_manage_home: true,  can_manage_access: true,  can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: true  },
-  manager:           { can_manage_home: true,  can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: false },
-  lease_resident:    { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: true  },
-  member:            { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: true  },
+  admin:             { can_manage_home: true,  can_manage_access: true,  can_manage_finance: true,  can_manage_tasks: true,  can_view_sensitive: true  },
+  manager:           { can_manage_home: false, can_manage_access: false, can_manage_finance: true,  can_manage_tasks: true,  can_view_sensitive: false },
+  lease_resident:    { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: false },
+  member:            { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: false },
   restricted_member: { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: false },
   guest:             { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: false, can_view_sensitive: false },
   service_provider:  { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: false, can_view_sensitive: false },
@@ -600,12 +632,15 @@ function isVerifiedResident(access) {
 // isVerified below is the second gate: the Verified mark, messaging homes near you, Place's verified sections and
 // Real Rent. With home_fast_verify off for the person, no fast check counts.
 const FAST_VERIFY_FLAG = 'home_fast_verify';
-const FAST_CHECK_KINDS = Object.freeze(new Set(['phone', 'location', 'document']));
+// 'id' is written only with home_verify_v2 on (VERIFY2).
+const FAST_CHECK_KINDS = Object.freeze(new Set(['phone', 'location', 'document', 'id']));
 /** The occupancy columns a fast check lives in; add them to a select that feeds fastCheckStands or isVerified. */
 const FAST_CHECK_COLUMNS = 'fast_check_kind, fast_check_at, fast_check_expires_at, fast_check_recheck_due_at, fast_check_confirmed_at';
 const MAIL_PROOF_REQUIRED = Object.freeze({
   code: 'MAIL_PROOF_REQUIRED', error: 'This needs a mailed code. Ask for the postcard in Place.',
 });
+/** The same refusal while no postcard can be sent: a document a person has checked is the proof to give. */
+const DOCUMENT_PROOF_WORDS = 'This opens once a person at Pantopus has checked a document with your name and this address. Add one in Place.';
 
 /**
  * Does this occupancy row carry a standing fast check, on the row alone (before the flag and the set-aside check)?
@@ -674,11 +709,15 @@ async function verifiedRows(rows) {
  * Verified by a fast check, otherwise the route's own refusal, unchanged.
  */
 async function mailLevelRefusal(access, refusal) {
-  return (await fastVerified(access && access.occupancy)) ? { ...MAIL_PROOF_REQUIRED } : refusal;
+  if (!(await fastVerified(access && access.occupancy))) return refusal;
+  // eslint-disable-next-line global-require
+  const canMail = require('../services/addressValidation/mailVendorService').canSendPostcards();
+  return canMail ? { ...MAIL_PROOF_REQUIRED } : { ...MAIL_PROOF_REQUIRED, error: DOCUMENT_PROOF_WORDS };
 }
 
 module.exports = {
   claimSetAside,
+  newcomerUnanswered,
   isVerified,
   fastVerified,
   fastCheckStands,
@@ -690,6 +729,9 @@ module.exports = {
   MAIL_PROOF_REQUIRED,
   hasPermission,
   getUserAccess,
+  PERSON_ROWS,
+  onlyPersonRows,
+  readRoleRows,
   checkHomePermission,
   getActiveOccupancy,
   isVerifiedResident,

@@ -1,11 +1,12 @@
 // @ts-nocheck
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Frown } from 'lucide-react';
 import ReportModal from '@/components/ui/ReportModal';
 import ErrorState from '@/components/ui/ErrorState';
 import { useListingDetail } from './_components/useListingDetail';
+import { CONDITION_LABELS } from './_components/listing-detail.types';
 import ListingGallery from './_components/ListingGallery';
 import ListingInfo from './_components/ListingInfo';
 import PriceContext from './_components/PriceContext';
@@ -18,8 +19,32 @@ import MessageSellerModal from './_components/MessageSellerModal';
 import OfferModal from './_components/OfferModal';
 import TradeModal from './_components/TradeModal';
 import ReviewModal from './_components/ReviewModal';
+import AskCard from '@/components/deals/items/AskCard';
+import { FactsCard, HandoffCard } from '@/components/deals/items/ItemParts';
+import { SellCard } from '@/components/deals/items/SellSheet';
+import { WaitingQuestions } from '@/components/deals/items/WaitingQuestions';
+import { itemOf } from '@/components/deals/items/draft';
+import ItemOffer from '@/components/deals/items/ItemOffer';
+import HaveIt from '@/components/deals/items/HaveIt';
+import { HandoverCard } from '@/components/deals/items/HandoverPage';
+import { useItemTalkChanged } from '@/components/deals/items/useItemTalk';
+import { useInbox } from '@/components/deals/items/useItems';
+import MyOffer, { EndedOffer, LookAgainCard, endedWords } from '@/components/deals/items/MyOffer';
+import ItemTalkWay from '@/components/deals/items/ItemTalkWay';
+import { offersPath } from '@/components/deals/items/paths';
+import { InfoCard } from '@/components/deals/parts';
+import HeldItem from '@/components/deals/items/HeldItem';
+import ChangeAudience from '@/components/deals/private/ChangeAudience';
+import { webPathForAppLink } from '@/lib/appLinks';
+import { launchFeatures } from '@/lib/featureFlags';
+import { toast } from '@/components/ui/toast-store';
 
-export default function ListingDetailPage() {
+export default function Page() {
+  // With the Marketplace hidden there is no listing to look at, only what is still held for its two people.
+  return launchFeatures.marketplace ? <ListingDetailPage /> : <HeldItem />;
+}
+
+function ListingDetailPage() {
   const {
     listing,
     user,
@@ -48,8 +73,12 @@ export default function ListingDetailPage() {
     showOfferModal,
     setShowOfferModal,
     existingOffer,
+    lastOffer,
+    handover,
     openOfferCount,
+    toReview,
     handleOfferSent,
+    refreshOffer,
 
     handleSave,
     handleSendMessage,
@@ -67,6 +96,26 @@ export default function ListingDetailPage() {
 
     router,
   } = useListingDetail();
+
+  // Something on hold for its buyer: a card above says how it stands, or else the badge of the offer that was accepted.
+  const kept = listing?.status === 'pending_pickup' && !!itemOf(listing);
+  const inbox = useInbox(listingId, kept && isOwner && !handover);
+  const theirs = existingOffer?.status === 'accepted' && !isOwner;
+  const stands = !kept ? null : handover || theirs || inbox.isLoading ? 'above' as const : inbox.data?.offers.find((offer) => offer.status === 'accepted')?.badge ?? null;
+
+  /** Whether terms can still be suggested first hangs on it too. */
+  const talksChanged = useItemTalkChanged(listingId);
+  const offerChanged = async () => { await refreshOffer(); void talksChanged(null); };
+  // Their offer went while its sheet was open: the sheet closes and says so, and never turns into an empty form.
+  const offerId = existingOffer?.id ?? null;
+  const hadOffer = useRef(offerId);
+  useEffect(() => {
+    const gone = hadOffer.current && !offerId;
+    hadOffer.current = offerId;
+    if (!gone || !showOfferModal) return;
+    setShowOfferModal(false);
+    if (lastOffer && !['completed', 'withdrawn'].includes(lastOffer.status)) toast.info(endedWords(lastOffer, itemOf(listing)?.can_offer ?? false, listing?.status === 'archived'));
+  }, [offerId, showOfferModal, setShowOfferModal, lastOffer, listing]);
 
   const [showTradeModal, setShowTradeModal] = useState(false);
   const [showReviewModal, setShowReviewModal] = useState(false);
@@ -108,6 +157,10 @@ export default function ListingDetailPage() {
   }
 
   const images: string[] = listing.media_urls || [];
+  const reviewedName = (isOwner ? toReview?.buyer : toReview?.seller)?.displayName || (isOwner ? 'the buyer' : 'the seller');
+  // What its seller confirmed, and its hours: null while the server has none of it.
+  const item = itemOf(listing);
+  const movedTo = (listing as { moved_to?: { line: string; link: string } } | null)?.moved_to ?? null;
 
   return (
     <div className="min-h-[calc(100vh-64px)]">
@@ -123,9 +176,38 @@ export default function ListingDetailPage() {
           Back to Marketplace
         </button>
 
+        {/* Also while items are switched off: whoever has a card held, or waits for that money, keeps the way to it. */}
+        {handover ? <HandoverCard listingId={listingId} offer={handover} seller={isOwner} marked className="mb-6" /> : null}
+        {existingOffer && !isOwner && !existingOffer.view?.outdated && !handover ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
+        {existingOffer && (existingOffer.view?.outdated || (item && !handover)) ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
+        {item && !isOwner && !existingOffer && !handover && lastOffer ? <EndedOffer offer={lastOffer} forSale={item.can_offer} takenDown={listing.status === 'archived'} sellerId={listing.user_id || listing.creator?.id || null} /> : null}
+        {item && isOwner && listing.status === 'sold' && !handover ? <div className="mb-6"><InfoCard tone="plain" title="Sold" line="See the offer you accepted." href={offersPath(listingId)} testId="item.soldTo" /></div> : null}
+
+        {/* The notice after a sale leads here. */}
+        {toReview && (
+          <div className="mb-6">
+            <p className="mb-2 text-center text-sm text-app-text-secondary">{`How was it with ${reviewedName}?`}</p>
+            <button onClick={() => setShowReviewModal(true)}
+              className="w-full flex items-center justify-center gap-2 py-3 bg-amber-50 border border-amber-300 text-amber-700 rounded-xl font-semibold text-sm hover:bg-amber-100 transition">
+              &#11088; Leave a Review
+            </button>
+          </div>
+        )}
+
+        {/* It became a private match: for everyone else this address is "not found" (08-private-matches-contract.md, section 7). */}
+        {isOwner && movedTo ? <div className="mb-6"><InfoCard title={movedTo.line} line="See the private match." href={webPathForAppLink(movedTo.link)} testId="listing.movedTo" /></div> : null}
+
+        {isOwner && listing.taken_down_at ? <div className="mb-6"><InfoCard tone="warn" title="Pantopus took this down" line="It was reported, and a moderator took it off sale. Only you still see it, and it can’t go back on sale. If you think that’s a mistake, contact support." href="/support" testId="listing.takenDown" /></div> : null}
+
         <ListingGallery images={images} title={listing.title} />
 
-        <ListingInfo listing={listing} />
+        <ListingInfo listing={listing} stands={stands} />
+
+        {item && isOwner && !movedTo && !listing.is_wanted && !listing.is_free ? <SellCard listingId={listingId} className="mb-6" /> : null}
+        {item && isOwner && listing.status === 'active' ? <WaitingQuestions listingId={listingId} /> : null}
+        {item && isOwner && listing.status === 'active' && !listing.is_wanted && (!listing.layer || listing.layer === 'goods') ? <ChangeAudience from={{ type: 'listing', id: listingId }} className="mb-6" /> : null}
+        {item ? <FactsCard item={item} listingId={listingId} own={isOwner && !movedTo} /> : null}
+        {item && !isOwner ? <AskCard listingId={listingId} item={item} onChanged={refreshOffer} /> : null}
 
         <PriceContext
           category={listing.category}
@@ -137,7 +219,8 @@ export default function ListingDetailPage() {
           isFree={listing.is_free}
         />
 
-        <ListingActions
+        {/* Nothing here changes it any more, and its link opens for nobody else. */}
+        {isOwner && movedTo ? null : <ListingActions
           listing={listing}
           listingId={listingId}
           isOwner={isOwner}
@@ -152,17 +235,25 @@ export default function ListingDetailPage() {
           onReport={() => setShowReportModal(true)}
           onMakeOffer={() => setShowOfferModal(true)}
           activeOfferCount={isOwner ? openOfferCount : 0}
+          offersHref={item ? offersPath(listingId) : undefined}
+          canOffer={item?.can_offer}
           listingIsFree={listing.is_free}
           hasExistingOffer={!!existingOffer}
-        />
+          saysStatus={!stands}
+        />}
+
+        {item && user && !isOwner ? <ItemTalkWay listingId={listingId} className="mb-6" /> : null}
 
         <SellerSection listing={listing} />
 
-        <MeetupDeliveryCard
-          meetupPreference={listing.meetup_preference}
-          deliveryAvailable={listing.delivery_available}
-          isAddressAttached={listing.is_address_attached}
-        />
+        {item?.handoff || (item && isOwner && !listing.is_wanted) ? <HandoffCard item={item} listingId={listingId} own={isOwner && !movedTo} meetup={listing.meetup_preference} shown={listing.location_precision === 'exact_place'} /> : null}
+        {item?.handoff ? null : (
+          <MeetupDeliveryCard
+            meetupPreference={listing.meetup_preference}
+            deliveryAvailable={listing.delivery_available}
+            isAddressAttached={listing.is_address_attached}
+          />
+        )}
 
         {listing.open_to_trades && !isOwner && (
           <div className="mb-6">
@@ -173,16 +264,7 @@ export default function ListingDetailPage() {
           </div>
         )}
 
-        {listing.status === 'sold' && !isOwner && listing.buyer_id === user?.id && !listing.buyer_reviewed && (
-          <div className="mb-6">
-            <button onClick={() => setShowReviewModal(true)}
-              className="w-full flex items-center justify-center gap-2 py-3 bg-amber-50 border border-amber-300 text-amber-700 rounded-xl font-semibold text-sm hover:bg-amber-100 transition">
-              &#11088; Leave a Review
-            </button>
-          </div>
-        )}
-
-        <QASection
+        {isOwner && movedTo ? null : <QASection
           listing={listing}
           user={user}
           isOwner={isOwner}
@@ -195,7 +277,7 @@ export default function ListingDetailPage() {
           onUpvote={handleUpvote}
           onPin={handlePin}
           onDeleteQuestion={handleDeleteQuestion}
-        />
+        />}
 
         <SimilarListings listingId={listingId} />
       </main>
@@ -213,7 +295,29 @@ export default function ListingDetailPage() {
       )}
 
       {/* Offer Modal */}
-      {showOfferModal && (
+      {existingOffer && (item || existingOffer.view) ? (
+        <MyOffer
+          key={existingOffer.id}
+          listingId={listingId}
+          title={listing.title}
+          offer={existingOffer}
+          zone={item?.handoff?.zone ?? existingOffer.view?.terms?.window?.zone ?? null}
+          sellerId={listing.user_id || listing.creator?.id || null}
+          open={showOfferModal}
+          onClose={() => setShowOfferModal(false)}
+          onChanged={offerChanged}
+        />
+      ) : item ? (
+        <ItemOffer
+          listingId={listingId}
+          item={item}
+          condition={listing.condition ? CONDITION_LABELS[listing.condition] ?? listing.condition : null}
+          open={showOfferModal}
+          onClose={() => setShowOfferModal(false)}
+          onSent={() => { void offerChanged(); }}
+          onGone={(words) => { toast.error(words); void offerChanged(); }}
+        />
+      ) : showOfferModal && (
         <OfferModal
           listing={listing}
           existingOffer={existingOffer}
@@ -234,11 +338,12 @@ export default function ListingDetailPage() {
       <ReviewModal
         open={showReviewModal}
         onClose={() => setShowReviewModal(false)}
-        reviewedId={listing.user_id || listing.seller_id || ''}
-        reviewedName={listing.creator?.displayName || 'the seller'}
+        reviewedId={(isOwner ? toReview?.buyer_id : toReview?.seller_id) ?? ''}
+        reviewedName={reviewedName}
+        offerId={toReview?.id}
         listingId={listingId}
         context="listing_sale"
-        onReviewSubmitted={handleStatusChange}
+        onReviewSubmitted={() => { void refreshOffer(); }}
       />
 
       {/* Report Modal */}

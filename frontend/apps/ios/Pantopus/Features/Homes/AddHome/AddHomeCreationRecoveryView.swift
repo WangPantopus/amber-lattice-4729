@@ -10,7 +10,7 @@ struct AddHomeCreationRecoveryView: View {
             SubcopyBlock(explanation)
             if let draft = viewModel.pendingCreation {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
-                    Text(draft.residencyHomeId != nil ? "Your residency request" : draft.form.details.nickname
+                    Text(draft.residencyHomeId != nil ? "Your request to join" : draft.form.details.nickname
                         .isEmpty ? "Your Home request" : draft.form.details.nickname)
                         .pantopusTextStyle(.body)
                         .foregroundStyle(Theme.Color.appText)
@@ -32,7 +32,8 @@ struct AddHomeCreationRecoveryView: View {
                 }
                 .padding(Spacing.s4)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.Color.appSurface)
+                // On a big screen the step is a card itself, and this one sits in it.
+                .background(WideLayout.isBigScreen ? Theme.Color.appSurfaceSunken : Theme.Color.appSurface)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
             }
             if viewModel.creationOutcome?.isTerminal != true, viewModel.pendingCreation != nil {
@@ -44,6 +45,7 @@ struct AddHomeCreationRecoveryView: View {
                     .frame(minHeight: 44)
                     .disabled(viewModel.isSubmitting)
                     .accessibilityIdentifier("addHomeRecoveryCancel")
+                    .dialogsOpenHere { $0.modifier(cancelQuestion(.button("cancel"))) }
             }
             // A saved Home needs no recovery note; unavailable storage can't promise one.
             if viewModel.creationStorageUnavailable {
@@ -56,29 +58,24 @@ struct AddHomeCreationRecoveryView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
         }
+        .shortPageCard(padding: Spacing.s5, pageInsets: Spacing.s4 + Spacing.s8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("addHomeCreationRecovery")
-        .confirmationDialog("Cancel this Home request?", isPresented: $confirmsCancellation, titleVisibility: .visible) {
-            Button("Cancel request", role: .destructive, action: viewModel.cancelCreation)
-                .accessibilityIdentifier("addHomeRecoveryCancelConfirm")
-            Button("Keep request", role: .cancel) {}
-        } message: {
-            Text(
-                "We’ll check whether it has finished. If the request was already saved, you’ll see that result. "
-                    + "Cancellation cannot undo a saved Home or residency request."
-            )
-        }
+    }
+
+    private func cancelQuestion(_ place: DialogPlace) -> CancelRequestQuestion {
+        CancelRequestQuestion(isAsked: $confirmsCancellation, place: place, cancel: viewModel.cancelCreation)
     }
 
     private var headline: String {
         if viewModel.creationStorageUnavailable { return "Recover your saved request" }
         switch viewModel.creationOutcome?.state {
-        case .completed: return viewModel.pendingCreation?.residencyHomeId != nil ? "Residency request saved" : "Home saved"
+        case .completed: return viewModel.pendingCreation?.residencyHomeId != nil ? "Request sent" : "Home saved"
         case .cancelled: return "Request cancelled"
         case .rejected:
-            return viewModel.pendingCreation?.residencyHomeId != nil ? "Review your residency request" : "Review your Home details"
+            return viewModel.pendingCreation?.residencyHomeId != nil ? "Check your request to join" : "Review your Home details"
         case .pending, nil:
-            return viewModel.pendingCreation?.residencyHomeId != nil ? "Recover your residency request" : "Finish adding your Home"
+            return viewModel.pendingCreation?.residencyHomeId != nil ? "Finish your request to join" : "Finish adding your Home"
         }
     }
 
@@ -89,15 +86,17 @@ struct AddHomeCreationRecoveryView: View {
         switch viewModel.creationOutcome?.state {
         case .completed:
             if viewModel.pendingCreation?.residencyHomeId != nil {
-                return "Your residency request is recorded. Open My Homes to check its current status, "
-                    + "household access and verification steps."
+                return viewModel.creationOutcome?.nextStep == "household_review"
+                    ? "We told the people there who can let you in. You’ll get a notice when they answer. My Homes shows where it stands."
+                    : "Nobody there can let you in right now. Open My Homes and show that you live there: "
+                    + "a bill or lease with your name and this address works."
             }
             return viewModel.completionOpensYourPlace
                 ? "Open Your Place to see your Home and its verification options. Saving a Home does not verify residency or ownership."
                 : "Open My Homes to see your current setup and verification options. Saving a Home does not verify residency or ownership."
         case .cancelled:
             if viewModel.pendingCreation?.residencyHomeId != nil {
-                return "This request cannot submit a residency claim. Check the street, apartment and relationship before starting again."
+                return "This request wasn’t sent. Check the address and how you live there, then start again."
             }
             return "This request can no longer create a Home. You can edit its details and start again."
         case .rejected:
@@ -105,6 +104,29 @@ struct AddHomeCreationRecoveryView: View {
         case .pending, nil:
             return "The save has not been confirmed. Check its status, try saving the same details again, "
                 + "or cancel the request before editing."
+        }
+    }
+}
+
+private struct CancelRequestQuestion: ViewModifier {
+    @Binding var isAsked: Bool
+    let place: DialogPlace
+    let cancel: @MainActor () -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Cancel this Home request?",
+            isPresented: place.isPresented(isAsked ? "cancel" : nil) { isAsked = false },
+            titleVisibility: .visible
+        ) {
+            Button("Cancel request", role: .destructive, action: cancel)
+                .accessibilityIdentifier("addHomeRecoveryCancelConfirm")
+            Button("Keep request", role: .cancel) {}
+        } message: {
+            Text(
+                "We’ll check whether it has finished. If the request was already saved, you’ll see that result. "
+                    + "A home or a request that was already saved stays."
+            )
         }
     }
 }

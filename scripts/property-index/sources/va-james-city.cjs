@@ -45,7 +45,8 @@ function useOf(row, unit) {
   }
   if (cls === 503) return ['building', 'multi_unit'];
   if (cls === 501 || cls === 502 || (cls >= 100 && cls < 200)) return ['parcel', null];
-  return ['other', null];
+  // Bedrooms in a building with a value on a business's or a church's parcel: a home, of a kind the class doesn't say.
+  return positive(row.CurImp) && positive(row.NumBdRms) ? [unit ? 'unit' : 'property', null] : ['other', null];
 }
 
 function siteOf(row) {

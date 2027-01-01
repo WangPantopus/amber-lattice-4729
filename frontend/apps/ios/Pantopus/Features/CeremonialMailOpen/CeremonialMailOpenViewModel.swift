@@ -22,6 +22,8 @@ public final class CeremonialMailOpenViewModel {
     public private(set) var actionInFlight = false
     public private(set) var didArchive = false
     public var toast: String?
+    /// Where in the letter somebody is, for the page a turned iPad lays out anew. Not drawn from here.
+    let readingPlace = MailReadingPlace()
 
     private let mailId: String
     private let api: APIClient
@@ -46,6 +48,8 @@ public final class CeremonialMailOpenViewModel {
 
     public func load() async {
         guard !drawnFromList else { return }
+        // An iPad or the Duo draws the page anew when it is turned or folded: an opened letter isn't sealed again.
+        if WideLayout.mayBeBigScreen, letter != nil { return }
         state = .loading
         do {
             let response: MailboxV2ItemResponse =
@@ -156,10 +160,7 @@ public final class CeremonialMailOpenViewModel {
         let seal = CeremonialMailSealTone(wire: payload["sealChoice"]?.stringValue)
         let voiceUri = payload["voicePostscriptUri"]?.stringValue
         let body = item.base.content ?? ""
-        let paragraphs = body
-            .components(separatedBy: "\n\n")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        let paragraphs = CeremonialMailLetter.paragraphs(in: body)
         let sender = CeremonialSenderCard(
             displayName: item.senderDisplay,
             handle: item.sender?.username,

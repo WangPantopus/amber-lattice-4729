@@ -48,7 +48,10 @@ async function fetchJson(url) {
   try {
     const res = await fetch(url, { signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const body = await res.json();
+    // ArcGIS reports its own failures inside a 200.
+    if (body && body.error) throw new Error(`ArcGIS error ${body.error.code ?? ''}`.trim());
+    return body;
   } finally {
     clearTimeout(timer);
   }
@@ -67,10 +70,8 @@ function toIsoDate(ms) {
 }
 
 /**
- * The raster catalog: rasterId → day index.
- *
- * Identical for every location, so callers cache it once globally rather
- * than per address. Returns null when the catalog cannot be read.
+ * The raster catalog: rasterId → day index, identical for every location.
+ * Returns null when the catalog has no usable rasters.
  */
 async function fetchCatalog() {
   const url =
@@ -101,35 +102,31 @@ async function fetchCatalog() {
  * @returns {Promise<{days: Array<{date: string, day: number, level: number,
  *   label: string, meaning: string}>, covered: boolean}|null>}
  *   `covered: false` means the point is outside CONUS (NoData) — a real
- *   coverage gap, not a zero reading. Null means the service failed.
+ *   coverage gap, not a zero reading. Null means the service failed; with
+ *   `throwOnFailure` that throws instead, so a cache can serve its older copy.
  */
-async function fetchHeatRisk(latitude, longitude, { catalog } = {}) {
+async function fetchHeatRisk(latitude, longitude, { throwOnFailure = false } = {}) {
   const lat = Number(latitude);
   const lng = Number(longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 
   try {
-    const cat = catalog || (await fetchCatalog());
-    if (!cat) return null;
-
     const geometry = encodeURIComponent(
       JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
     );
     const url =
       `${BASE}/getSamples?geometry=${geometry}&geometryType=esriGeometryPoint` +
       '&returnFirstValueOnly=false&f=json';
-    const data = await fetchJson(url);
+    const [cat, data] = await Promise.all([fetchCatalog(), fetchJson(url)]);
+    // Every derived date is anchored on day 1's valid time. Date.now() shifted them by a day for US evenings (UTC
+    // is already tomorrow), so without that time there is no reading: a failure to retry, not a gap in coverage.
+    if (!cat || !Number.isFinite(cat.day1ValidMs)) throw new Error('HeatRisk catalog unusable');
     const samples = (data && data.samples) || [];
 
     // Outside CONUS the service returns no samples (or non-numeric values)
     // rather than an error — that is a coverage gap, not a zero reading.
     if (samples.length === 0) return { days: [], covered: false };
 
-    // Anchor on day 1's valid time. Falling back to Date.now() shifted every
-    // derived date by a day for US evenings (UTC is already tomorrow), so a
-    // catalog without a usable day-1 timestamp reports no coverage instead
-    // of confidently wrong dates.
-    if (!Number.isFinite(cat.day1ValidMs)) return { days: [], covered: false };
     const day1Ms = cat.day1ValidMs;
     const days = [];
 
@@ -159,7 +156,8 @@ async function fetchHeatRisk(latitude, longitude, { catalog } = {}) {
     days.sort((a, b) => a.day - b.day);
     return { days, covered: true };
   } catch (err) {
-    logger.warn('heatRisk: fetch failed', { lat, lng, error: err.message });
+    logger.warn('heatRisk: fetch failed', { error: err.message });
+    if (throwOnFailure) throw err;
     return null;
   }
 }

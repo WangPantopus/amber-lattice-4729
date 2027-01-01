@@ -20,7 +20,7 @@ import PostMediaLightbox from './PostMediaLightbox';
 import { PostLinkContent } from './LinkPreviewCard';
 import LinkPreviewCard from './LinkPreviewCard';
 import PostMetadata, { aroundStory } from './PostMetadata';
-import { canSharePost, sharePostLink } from './sharePostLink';
+import { canSendPost, sharePost } from './sharePostLink';
 import RepostChooser from './RepostChooser';
 import QuotedPostCard from './QuotedPostCard';
 import { readQuotedPost, useRepostToggle } from './repost';
@@ -149,7 +149,15 @@ export default function PostDetailPanel({
     return () => document.removeEventListener('keydown', handler);
   }, [open, onClose, lightboxIndex, post?.media_urls]);
 
-  const handleAddComment = async ({ text, parentId, files = [], clientRequestId, postAs }: { text: string; parentId?: string; files?: File[]; clientRequestId: string; postAs?: 'pen_name' }) => {
+  const handleAddComment = async ({ text, parentId, files = [], clientRequestId, postAs, businessId, attachment }: {
+    text: string;
+    parentId?: string;
+    files?: File[];
+    clientRequestId: string;
+    postAs?: 'pen_name' | 'business';
+    businessId?: string;
+    attachment?: api.posts.BusinessReplyAttachmentInput | null;
+  }) => {
     if (!postId) return false;
     const target = targetVersion.current;
     setCommentPosting(true);
@@ -159,6 +167,8 @@ export default function PostDetailPanel({
         parentCommentId: parentId,
         clientRequestId,
         ...(postAs ? { postAs } : {}),
+        ...(businessId ? { businessId } : {}),
+        ...(attachment ? { attachment } : {}),
       });
 
       let nextComment = res.comment;
@@ -348,26 +358,14 @@ export default function PostDetailPanel({
     void toggleRepost(post.id, reposted);
   };
 
-  const handleShare = async () => {
+  const handleShare = () => {
     if (!post) return;
-    const target = targetVersion.current;
-    try {
-      if (!await sharePostLink(post)) return;
-
-      const res = await api.posts.sharePost(post.id);
-      patchPostInFeedCaches(queryClient, post.id, { share_count: res.shareCount });
-      onPostChange?.(post.id, { share_count: res.shareCount });
-      if (target === targetVersion.current) showToast('Post link shared');
-    } catch (err) {
-      if (target !== targetVersion.current) return;
-      // A post that isn't public is never counted as shared, but the link is already copied and opens for people who can see the post.
-      if ((err as { code?: string } | null)?.code === 'SHARE_NOT_ALLOWED') {
-        showToast('Post link shared. Only people who can see this post in Pantopus can open it.');
-        return;
-      }
-      console.warn('Failed to share post', err);
-      showToast('Failed to share post');
-    }
+    sharePost(post, () => {
+      api.posts.sharePost(post.id).then((res) => {
+        patchPostInFeedCaches(queryClient, post.id, { share_count: res.shareCount });
+        onPostChange?.(post.id, { share_count: res.shareCount });
+      }).catch(() => {});
+    });
   };
 
   const config = getPostTypeConfig(post?.post_type || 'general');
@@ -627,7 +625,7 @@ export default function PostDetailPanel({
               )}
 
               <div className={`grid grid-cols-2 gap-2 border-y border-app px-5 py-3 ${
-                ['sm:grid-cols-3', 'sm:grid-cols-4', 'sm:grid-cols-5'][(isEvent ? 1 : 0) + (canSharePost(post) ? 1 : 0)]
+                ['sm:grid-cols-3', 'sm:grid-cols-4', 'sm:grid-cols-5'][(isEvent ? 1 : 0) + (canSendPost(post) ? 1 : 0)]
               }`}>
                 {/* Going on an event, as on its card */}
                 {isEvent && (
@@ -658,7 +656,7 @@ export default function PostDetailPanel({
                   <span>{post.userHasSaved ? 'Saved' : 'Save'}</span>
                 </button>
                 {/* Repost opens the chooser: Repost or Undo repost, Repost with your words */}
-                <div className="relative">
+                <div className="relative" hidden={madeUpByMe && !post.userHasReposted}>
                   <button
                     ref={repostButtonRef}
                     type="button"
@@ -688,7 +686,7 @@ export default function PostDetailPanel({
                     />
                   )}
                 </div>
-                {canSharePost(post) && (
+                {canSendPost(post) && (
                   <button
                     type="button"
                     aria-label="Share post"

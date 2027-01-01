@@ -73,6 +73,8 @@ fun MyHomesListScreen(
     onUploadOwnershipEvidence: ((String) -> Unit)? = null,
     /** Row CTA for a home whose occupancy is not verified yet. */
     onVerifyResidency: ((String) -> Unit)? = null,
+    /** "Send another document" after one that wasn't approved: the page that takes it. */
+    onSendResidencyDocument: ((String) -> Unit)? = null,
     /** Status of an ownership claim already filed for the Home. */
     onOpenWaitingRoom: ((String) -> Unit)? = null,
     onOpenNotifications: (() -> Unit)? = null,
@@ -93,20 +95,22 @@ fun MyHomesListScreen(
     var deleteTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     LaunchedEffect(Unit) {
-        viewModel.configureNavigation(
-            onOpenHome = onOpenHome,
-            onOpenTasks = onOpenTasks,
-            onAddHome = onAddHome,
-            onUploadOwnershipEvidence = onUploadOwnershipEvidence,
-            onVerifyResidency = onVerifyResidency,
-            onOpenWaitingRoom = onOpenWaitingRoom,
-        )
         viewModel.load()
         Analytics.track(AnalyticsEvent.ScreenMyHomesViewed)
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(viewModel, lifecycleOwner) {
+        // Before the first read, which the observer starts: the rows are built with these.
+        viewModel.configureNavigation(
+            onOpenHome = onOpenHome,
+            onOpenTasks = onOpenTasks,
+            onAddHome = onAddHome,
+            onUploadOwnershipEvidence = onUploadOwnershipEvidence,
+            onVerifyResidency = onVerifyResidency,
+            onSendResidencyDocument = onSendResidencyDocument,
+            onOpenWaitingRoom = onOpenWaitingRoom,
+        )
         val observer =
             LifecycleEventObserver { _, event ->
                 when (event) {

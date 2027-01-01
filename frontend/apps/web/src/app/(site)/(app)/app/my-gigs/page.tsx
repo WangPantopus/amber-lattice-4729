@@ -354,6 +354,7 @@ export default function MyGigsPage() {
             onClick: () => navigate('/app/gigs-v2/new'),
           } : undefined}
           secondaryActions={launchFeatures.openGigs ? [
+            { label: 'Insights', onClick: () => navigate('/app/insights/tasks') },
             {
               label: 'Browse tasks',
               onClick: () => navigate('/app/gigs'),

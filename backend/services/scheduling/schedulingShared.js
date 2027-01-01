@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { hasPermission } = require('../../utils/homePermissions');
+const { authorizationUnavailable, getActiveMembership, getUserAccess } = require('../../utils/businessPermissions');
 const logger = require('../../utils/logger');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 
@@ -57,28 +58,57 @@ function resolveOwner(req) {
   return { ownerType: 'business', ownerId: src.owner_id };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A time kept on the calendar while a quote's deposit is taken (quoteVisits.holdQuoteVisit): not a visit yet. */
+const heldForDeposit = (booking) => booking?.status === 'pending' && booking.policy_snapshot?.held_for_deposit === true;
+
+// Who runs a business's bookings.
+const BOOKINGS_PERMISSION = 'bookings.manage';
+
 /**
- * Can `userId` manage scheduling for this owner? `level` is 'view' or 'edit'.
+ * The business permission each scheduling access level needs from a business's team member. Reading is open to every
+ * active member (a viewer seat is for reading). A change needs the permission that fits it, and invoices need the
+ * finance permissions. Owners hold every permission.
+ */
+const businessPermissionFor = (level) => ({
+  view: null,
+  edit: BOOKINGS_PERMISSION, // the booking page and what runs from it: bookings, links, workflows, templates, polls
+  catalog: 'catalog.edit', // event types and packages: the services and prices on offer
+  'finance.view': 'finance.view', // invoices
+  'finance.manage': 'finance.manage', // sending an invoice
+}[level]);
+
+/**
+ * Can `userId` manage scheduling for this owner? `level` is 'view', 'edit', 'catalog', 'finance.view' or
+ * 'finance.manage'. For a business, a failed permission read throws a 503 error instead of answering.
  * @returns {Promise<boolean>}
  */
 async function canManageOwner(ownerType, ownerId, userId, level = 'edit') {
+  const permission = businessPermissionFor(level);
+  if (permission === undefined) throw new Error(`Unknown scheduling access level: ${level}`);
   if (!userId) return false;
   if (ownerType === 'user') return ownerId === userId;
   if (ownerType === 'home') {
-    return hasPermission(ownerId, userId, level === 'edit' ? 'calendar.edit' : 'calendar.view');
+    // Bookings carry the visitor's email, phone and answers, and everybody's free time: for whoever runs the calendar.
+    // Reading the household's own calendar (calendar.view) is another matter.
+    return hasPermission(ownerId, userId, 'calendar.edit');
   }
   if (ownerType === 'business') {
-    if (ownerId === userId) return true; // the business owner
-    const { data } = await supabaseAdmin
-      .from('BusinessTeam')
-      .select('id, role_base')
-      .eq('business_user_id', ownerId)
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .maybeSingle();
-    return !!data;
+    if (!UUID.test(String(ownerId))) return false;
+    // A business account that signs in itself. A person's own account is never a business.
+    if (ownerId === userId) return isBusinessAccount(ownerId);
+    if (!permission) return !!(await getActiveMembership(ownerId, userId, { throwOnError: true }));
+    const access = await getUserAccess(ownerId, userId);
+    return access.hasAccess && (access.isOwner || access.permissions.includes(permission));
   }
   return false;
+}
+
+async function isBusinessAccount(userId) {
+  const { data, error } = await supabaseAdmin.from('User').select('account_type').eq('id', userId).maybeSingle();
+  if (error) throw authorizationUnavailable();
+  return data?.account_type === 'business';
 }
 
 /** Throws a 403 if the user cannot manage the owner. */
@@ -126,6 +156,13 @@ async function isEmailSuppressed(email, ownerType, ownerId) {
   return !!data;
 }
 
+// A waitlist request has no selected duration. Use the same lengths
+// the booking endpoint accepts. An older service may have just its default.
+function waitlistLengths(eventType) {
+  const offered = eventType.durations ?? [eventType.default_duration];
+  return [...new Set(offered.filter(n => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
+}
+
 /**
  * Public scheduling is switched off for the first launch (`public_scheduling`, docs/launch-scope-flags-2026-10-01.md).
  * While it is off nobody can be booked: the routes that take a booking, change a booking page or send a booking note
@@ -141,9 +178,12 @@ function requireSchedulingOn(req, res, next) {
 module.exports = {
   schedulingOn,
   requireSchedulingOn,
+  waitlistLengths,
   OWNER_TYPES,
   ownerColumns,
   resolveOwner,
+  BOOKINGS_PERMISSION,
+  heldForDeposit,
   canManageOwner,
   assertCanManageOwner,
   generateToken,

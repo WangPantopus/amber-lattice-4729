@@ -50,7 +50,7 @@ const SHARING_MODES = [
   // The same choices and words as the iOS and Android Start wizards. "Nearby neighbors" is
   // listed in Nearby (~25 mi), so "Private link" undersold who could find it.
   { key: 'private_link', label: 'People near you', desc: 'Anyone within 25 mi can find and sign up.' },
-  { key: 'invited_only', label: 'My connections', desc: "Only people you're connected to can find this." },
+  { key: 'invited_only', label: 'My connections', desc: "Your connections and people you invite can see it and sign up. It isn't listed, so send them the link." },
   { key: 'direct_share_only', label: 'Link only', desc: 'Hidden — share the link with people you trust.' },
 ] as const;
 
@@ -90,6 +90,15 @@ type MissingField = { key: string; label: string; card: string };
 function isNotADraft(err: unknown): boolean {
   const e = err as { statusCode?: number; code?: string } | null;
   return e?.statusCode === 409 && e?.code === 'NOT_A_DRAFT';
+}
+
+/** A title out of the story, when nothing better is known: its first sentence, or as many whole words as fit. */
+function titleFrom(story: string | null | undefined): string {
+  const text = (story ?? '').trim().replace(/\s+/g, ' ');
+  const sentence = text.match(/^.*?[.!?](?=\s|$)/)?.[0].replace(/[.!?]$/, '') ?? text;
+  if (sentence.length <= 60) return sentence;
+  const cut = sentence.slice(0, 60);
+  return cut.slice(0, Math.max(cut.lastIndexOf(' '), 1)).replace(/[,;:]$/, '');
 }
 
 export default function NewSupportTrainPage() {
@@ -280,7 +289,7 @@ export default function NewSupportTrainPage() {
     (d: any, chips: string[]) => {
       setDraftData(d);
       setSummaryChips(chips);
-      setTitle(d.recipient_summary || d.story?.slice(0, 60) || '');
+      setTitle(d.recipient_summary || titleFrom(d.story));
       setDraftStory(d.story || story);
       setHouseholdSize(d.household_size ? String(d.household_size) : '');
       setRestrictions(d.dietary_restrictions || []);

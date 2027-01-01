@@ -18,16 +18,19 @@ const LAYER = 'https://services1.arcgis.com/Ko5rxt00spOfjMqj/arcgis/rest/service
 const COLUMNS = ['ASMT', 'asmt_status', 'StreetNum', 'StreetDir', 'Street', 'StreetType', 'SpaceApt', 'Community', 'Zip', 'Jurisdiction', 'Landuse1', 'LandUseDescription', 'NeighborhoodCode', 'Condo_Status', 'Acres', 'Prcl_Size_SqFt', 'CurrentMarketLandValue', 'CurrentStructuralImprValue', 'TotalLandImprValue', 'BuildingCount', 'BuildingFloorCount', 'Building_Size_SqFt', 'GarageSize_SqFt', 'YearBuilt', 'UnitCount', 'DwellingUnitsCount', 'BedroomsCount', 'FullBathsCount', 'HalfBathsCount', 'FireplacesCount'];
 
 // The Assessor's use descriptions: single-family homes (in town, rural, or on a vineyard "W/1 RES"), condominiums and townhouses, parcels with two or
-// more homes, apartments. A winery's buildings would be read as its home's, so wineries stay "other". A code's trailing E isn't shown: the
+// more homes, apartments. A winery's buildings would be read as its home's, and a motel's bedrooms are its guests', so both stay "other". A code's trailing E isn't shown: the
 // layer doesn't say what it means, and it may mark an exemption.
-function useOf(description, unit) {
+function useOf(description, unit, bedrooms) {
   const d = String(description || '').replace(/\s+/g, ' ').trim().toUpperCase();
-  if (/WINERY/.test(d)) return ['other', null];
+  if (/WINERY|MOTEL/.test(d)) return ['other', null];
   if (/^(SFR|SINGLE FAMILY RESIDENTIAL)|W\/1 RES$/.test(d)) return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (/^CONDOMINIUMS ?- ?TOWNHOUSES$/.test(d)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (/^MANUFACTURED HOMES$/.test(d)) return ['property', 'mobile_home'];
   if (/^(TWO|THREE|FOUR) DWELLING UNITS$|^(DUPLEX|TRIPLEX|FOUR-PLEX|MULTIPLE RESIDENTIAL MISC)$|W\/[2-9] SFRS$/.test(d)) return ['building', 'multi_unit'];
   if (/APARTMENT UNITS$/.test(d)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, on a vineyard, over a shop or on a lot since built on: a home, of a kind the use doesn't say. (Many a vacant lot still lists the
+  // bedrooms of a home that's gone, and has no building value.)
+  if (bedrooms) return [unit ? 'unit' : 'property', null];
   if (/^VACANT LOT RESIDENTIAL$|^VACANT LAND-DIRECT ENTRY PROG$|^VACANT LOT W\/MISC IMP$/.test(d)) return ['parcel', null];
   return ['other', null];
 }
@@ -52,7 +55,7 @@ function fromRow(row) {
   const address = /^\d+[A-Z]?$/i.test(number) ? streetParts({ number, pre: word(row.StreetDir) || '', name: word(row.Street) || '', suffix: word(row.StreetType) || '', unit }) : null;
   const parcel = word(row.ASMT);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.LandUseDescription, address.unit);
+  const [kind, homeType] = useOf(row.LandUseDescription, address.unit, positive(row.CurrentStructuralImprValue) && inRange(row.BedroomsCount, 15));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([number, row.StreetDir, row.Street, row.StreetType].map(word).filter(Boolean).join(' '), unit));

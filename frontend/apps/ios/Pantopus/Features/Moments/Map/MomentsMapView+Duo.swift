@@ -246,8 +246,13 @@ extension MomentsMapView {
         }
     }
 
-    /// The ring's tip goes to `ringSpot`; until the camera has settled at this size, it waits.
+    /// The ring's tip goes to `ringSpot`; until the camera has settled at this size, it waits. For a Moment with no
+    /// location the map stays where it is.
     private func glide(to ring: MomentRingDTO, proxy: MapProxy) {
+        guard !ring.noLocation else {
+            glidePending = false
+            return
+        }
         let coordinate = CLLocationCoordinate2D(latitude: ring.latitude, longitude: ring.longitude)
         glidePending = !pan(coordinate, to: ringSpot, proxy: proxy)
     }

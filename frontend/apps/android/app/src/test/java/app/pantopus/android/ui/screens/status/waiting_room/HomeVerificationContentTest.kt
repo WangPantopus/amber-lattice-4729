@@ -86,7 +86,7 @@ class HomeVerificationContentTest {
         val content = HomeVerificationContent.make(HomeVerificationStatus.SuspendedChallenged)
         assertEquals("Access suspended", content.headline)
         assertEquals(PantopusIcon.AlertCircle, content.halo.icon)
-        assertTrue(content.body.contains("challenged by a household member"))
+        assertTrue(content.body.contains("said you don’t live here"))
     }
 
     @Test

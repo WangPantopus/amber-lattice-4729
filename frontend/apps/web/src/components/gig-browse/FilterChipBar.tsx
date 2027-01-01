@@ -86,6 +86,18 @@ export interface FilterState {
   categories?: string[];
 }
 
+/** The time chips' names, by the value they filter with. */
+export const TIME_LABELS: Record<string, string> = Object.fromEntries(TIME_CHIPS.map((chip) => [chip.filterValue, chip.label]));
+
+const METERS_PER_MILE = 1609.344;
+
+/** "Under $50", "$50–$150", "$150+"; null without a price. */
+export function priceWords({ minPrice, maxPrice }: FilterState): string | null {
+  if (minPrice && maxPrice) return `$${minPrice}–$${maxPrice}`;
+  if (minPrice) return `$${minPrice}+`;
+  return maxPrice ? `Under $${maxPrice}` : null;
+}
+
 export interface FilterChipBarProps {
   activeFilters: FilterState;
   onFilterChange: (filters: FilterState) => void;
@@ -203,6 +215,16 @@ export default function FilterChipBar({
     (activeFilters.categories && activeFilters.categories.length > 0)
   );
 
+  // What a saved search opened with and no chip here offers: it shows as a chip of its own, and a tap takes it off.
+  const { max_distance: distance, categories: kinds } = activeFilters;
+  const price = priceWords(activeFilters);
+  const others = [
+    distance && !DISTANCE_CHIPS.some(isChipActive)
+      && { label: `Within ${Math.round((distance / METERS_PER_MILE) * 10) / 10} mi`, without: { ...activeFilters, max_distance: undefined } },
+    price && !PRICE_CHIPS.some(isChipActive) && { label: price, without: { ...activeFilters, minPrice: undefined, maxPrice: undefined } },
+    kinds?.[0] && !categories.includes(kinds[0]) && { label: kinds[0], without: { ...activeFilters, categories: undefined } },
+  ].filter((other) => !!other);
+
   const clearAll = useCallback(() => {
     onFilterChange({});
   }, [onFilterChange]);
@@ -278,6 +300,10 @@ export default function FilterChipBar({
 
       {/* Divider */}
       <div className="w-px h-5 bg-app-border-subtle shrink-0" />
+
+      {others.map(({ label, without }) => (
+        <Chip key={label} label={label} active onClick={() => onFilterChange(without)} />
+      ))}
 
       {/* Distance chips */}
       {DISTANCE_CHIPS.map((chip) => (

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import random
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -34,6 +35,12 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("seeder.handlers.fetcher")
 
 INSERT_BATCH_SIZE = 100
+# A run stops starting regions this long before the Lambda's time limit, so it always finishes and reports (a timed-out
+# run reports nothing and is retried twice from the start).
+RUN_RESERVE_MS = 90_000
+# Regions fetched after the local ones: each state's one capitol outlet (Around you tiers, 2026-12-03). Shuffled each
+# run, so if a run ever runs short of time, a different few wait for the next run.
+_LATER_TIERS = frozenset({"state"})
 # News items are kept when a second outlet reports the same event (Around you clusters them into one story with both
 # credited, AYM 2026-12-02); only one outlet re-titling its own story is a topic duplicate. Other categories keep the
 # cross-source topic dedup.
@@ -90,10 +97,21 @@ def _run(event: dict[str, Any], context: Any) -> dict[str, Any]:
         "total_errors": 0,
     }
 
-    # Each region's state, for the calm editorial policy's state angle (fail-open: no state, no state angle).
-    states = _region_states(supabase)
+    # Each region's state, for the calm editorial policy's state angle (fail-open: no state, no state angle), and its
+    # tier, for the order below.
+    meta = _region_meta(supabase)
+    states = {region: state for region, (state, _tier) in meta.items() if state}
+    regions = _fetch_order(regions, meta)
 
-    for region_cfg in regions:
+    for index, region_cfg in enumerate(regions):
+        if _out_of_time(context):
+            grand_totals["regions_left"] = len(regions) - index
+            log.warning(
+                "Time limit near: %d of %d regions not fetched this run",
+                len(regions) - index,
+                len(regions),
+            )
+            break
         # Load sources for this region from the database
         source_configs = load_sources_for_region(supabase, region_cfg.region)
         sources = get_sources_from_db(
@@ -117,18 +135,46 @@ def _run(event: dict[str, Any], context: Any) -> dict[str, Any]:
     return grand_totals
 
 
-def _region_states(supabase) -> dict[str, str]:
-    """region id -> its two-letter state, from seeder_config. {} when it can't be read."""
+def _region_meta(supabase) -> dict[str, tuple[str | None, str | None]]:
+    """region id -> (two-letter state, geo tier), from seeder_config. {} when it can't be read.
+
+    A database from before the tiers has no geo_tier column: read the states alone.
+    """
+    for columns in ("region, state, geo_tier", "region, state"):
+        try:
+            result = supabase.table("seeder_config").select(columns).eq("active", True).execute()
+            return {
+                row["region"]: (
+                    str(row["state"]).upper() if isinstance(row.get("state"), str) else None,
+                    row.get("geo_tier") if isinstance(row.get("geo_tier"), str) else None,
+                )
+                for row in (result.data or [])
+                if isinstance(row, dict) and row.get("region")
+            }
+        except Exception:  # noqa: BLE001 — the state angle and the order are niceties; the run goes on without them
+            log.warning("Could not read the regions' %s", columns, exc_info=True)
+    return {}
+
+
+def _fetch_order(regions: list, meta: dict[str, tuple[str | None, str | None]]) -> list:
+    """Local regions first, in their own order; then the state regions, shuffled."""
+    later = [region for region in regions if meta.get(region.region, (None, None))[1] in _LATER_TIERS]
+    if not later:
+        return regions
+    random.shuffle(later)
+    later_ids = {region.region for region in later}
+    return [region for region in regions if region.region not in later_ids] + later
+
+
+def _out_of_time(context: Any) -> bool:
+    """Whether the Lambda has too little time left to start another region."""
+    remaining = getattr(context, "get_remaining_time_in_millis", None)
+    if not callable(remaining):
+        return False
     try:
-        result = supabase.table("seeder_config").select("region, state").eq("active", True).execute()
-        return {
-            row["region"]: str(row["state"]).upper()
-            for row in (result.data or [])
-            if isinstance(row, dict) and row.get("region") and isinstance(row.get("state"), str)
-        }
-    except Exception:  # noqa: BLE001 — the state angle is a nicety; the run goes on without it
-        log.warning("Could not read the regions' states", exc_info=True)
-        return {}
+        return remaining() < RUN_RESERVE_MS
+    except Exception:  # noqa: BLE001 — no clock, no limit
+        return False
 
 
 def _process_region(region: str, sources, supabase, state: str | None = None) -> dict[str, int]:

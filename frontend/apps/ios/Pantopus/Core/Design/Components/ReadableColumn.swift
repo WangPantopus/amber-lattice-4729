@@ -55,28 +55,54 @@ public extension View {
 
     /// For a screen inside `readableColumn()` that lays out its own readable columns on a wide screen: where the
     /// screen is at least `width` wide, the column leaves this screen the whole width.
+    ///
+    /// Asks combine, and the narrowest one wins, whichever view it is on: `.infinity` says only that this view asks for
+    /// nothing, and never switches off the ask of a layout inside it. (`preference(key:value:)` would: it replaces what
+    /// the views inside set, so on the open Duo `wideColumnsScreen()` kept the sections in it to one column.)
     func readableColumnWidens(from width: CGFloat) -> some View {
-        preference(key: ReadableColumnWidensKey.self, value: width)
+        transformPreference(ReadableColumnWidensKey.self) { asked in
+            asked = min(asked ?? width, width)
+        }
     }
 
     /// For a screen inside `readableColumn()` that is one column of fields and buttons: while the iPhone Duo is half
     /// folded like a book, with the fold down through the column, the column takes the larger page beside the fold
     /// (the left one) instead of running across it. Everywhere else the column is as before.
     func readableColumnBesideFold() -> some View {
-        preference(key: ReadableColumnBesideFoldKey.self, value: true)
+        preference(key: ReadableColumnBesideFoldKey.self, value: .always)
     }
 
-    /// A screen's own top bar (its Back or Close, title and buttons) on an iPad: it runs the window's whole width
-    /// instead of the reading column's, so Back sits in the window's top-left corner and the buttons in its top-right,
-    /// where the system's bar puts them, while the content below stays in the column (founder, 2026-11-23: "the left up
-    /// arrow button in the middle of the up screen instead of left up corner"). Put it on the bar itself, inside the
-    /// screen. Phones and the iPhone Duo keep the bar in the column, as before.
+    /// `readableColumnBesideFold()` for a shell that is one column on some of its screens and two on others (a wizard's
+    /// steps): only while nothing in it lays out columns of its own at the screen's width (`readableColumnWidens(from:)`,
+    /// which `WideColumns` uses by itself), since those take a side of the fold each.
+    func readableColumnBesideFoldWhereAlone() -> some View {
+        preference(key: ReadableColumnBesideFoldKey.self, value: .whereAlone)
+    }
+
+    /// For a page a hub keeps alive behind the one it shows (in a ZStack at opacity 0, so it keeps its state): while
+    /// `hidden`, the page's asks of the reading column (`readableColumnWidens(from:)`, `readableColumnBesideFold()`,
+    /// and the lists and shells that use them) don't reach the column, so the page shown decides the column alone.
+    func readableColumnPreferencesHidden(_ hidden: Bool) -> some View {
+        transformPreference(ReadableColumnWidensKey.self) { value in
+            if hidden { value = nil }
+        }
+        .transformPreference(ReadableColumnBesideFoldKey.self) { value in
+            if hidden { value = .never }
+        }
+    }
+
+    /// A screen's own top bar (its Back or Close, title and buttons) on a big screen (an iPad, the open iPhone Duo): it
+    /// runs the window's whole width instead of the reading column's, so Back sits in the window's top-left corner and
+    /// the buttons in its top-right, where the system's bar puts them, while the content below stays in the column
+    /// (founder, 2026-11-23: "the left up arrow button in the middle of the up screen instead of left up corner"). Put
+    /// it on the bar itself, inside the screen. Phones and the closed Duo keep the bar in the column, as before.
     func topBarSpansWindow() -> some View {
         modifier(TopBarSpansWindow())
     }
 }
 
-/// The room the reading column leaves on each side of a screen in it, on an iPad; zero elsewhere and outside a column.
+/// The room the reading column leaves on each side of a screen in it, on a big screen; zero elsewhere and outside a
+/// column.
 struct ReadableColumnInsets: Equatable {
     var leading: CGFloat = 0
     var trailing: CGFloat = 0
@@ -91,12 +117,18 @@ struct ReadableColumnInsets: Equatable {
     }
 }
 
+extension EnvironmentValues {
+    /// The width of the reading column around this view, at this text size; infinite outside a column. A screen that
+    /// lays out its own columns asks for the screen's width where its columns don't fit in this (`WideColumns`).
+    @Entry var readableColumnWidth: CGFloat = .infinity
+}
+
 private struct ReadableColumnInsetsKey: EnvironmentKey {
     static let defaultValue = ReadableColumnInsets.zero
 }
 
 extension EnvironmentValues {
-    /// The room the reading column around this screen leaves on each side, on an iPad (`topBarSpansWindow()`).
+    /// The room the reading column around this screen leaves on each side, on a big screen (`topBarSpansWindow()`).
     var readableColumnInsets: ReadableColumnInsets {
         get { self[ReadableColumnInsetsKey.self] }
         set { self[ReadableColumnInsetsKey.self] = newValue }
@@ -115,8 +147,12 @@ private struct TopBarSpansWindow: ViewModifier {
         content
             .padding(.leading, -reach.leading)
             .padding(.trailing, -reach.trailing)
-            // Measured outside the reach, so reaching never changes the frame it comes from.
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+            // Measured outside the reach, so reaching doesn't change the frame it comes from, but for a pixel's rounding: a
+            // column that ends on half a point (beside the half-folded Duo's fold) came back a third of a point off, was
+            // measured again, and so on without an end, and the app stood still. Only an edge that really moved counts.
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measured in
+                if abs(measured.minX - frame.minX) >= 1 || abs(measured.maxX - frame.maxX) >= 1 { frame = measured }
+            }
     }
 
     /// How far the bar reaches out on each side: to the space's edges while the bar runs (nearly) the column's width
@@ -129,7 +165,8 @@ private struct TopBarSpansWindow: ViewModifier {
         let inColumn = frame.minX >= column.minX - 1 && frame.maxX <= column.maxX + 1
             && frame.minX - column.minX <= slack && column.maxX - frame.maxX <= slack
         guard inColumn else { return (0, 0) }
-        return (frame.minX - insets.space.minX, insets.space.maxX - frame.maxX)
+        // Whole points, up: never a hairline short of the edge.
+        return ((frame.minX - insets.space.minX).rounded(.up), (insets.space.maxX - frame.maxX).rounded(.up))
     }
 }
 
@@ -142,12 +179,20 @@ private struct ReadableColumnWidensKey: PreferenceKey {
     }
 }
 
-/// Whether a screen inside the column keeps it beside a fold that runs down through it.
-private struct ReadableColumnBesideFoldKey: PreferenceKey {
-    static let defaultValue = false
+/// When a screen inside the column keeps it beside a fold that runs down through it.
+private enum ReadableColumnBesideFold: Int {
+    case never
+    /// While no part of the screen lays out its own columns.
+    case whereAlone
+    case always
+}
 
-    static func reduce(value: inout Bool, nextValue: () -> Bool) {
-        value = value || nextValue()
+private struct ReadableColumnBesideFoldKey: PreferenceKey {
+    static let defaultValue = ReadableColumnBesideFold.never
+
+    static func reduce(value: inout ReadableColumnBesideFold, nextValue: () -> ReadableColumnBesideFold) {
+        let next = nextValue()
+        if next.rawValue > value.rawValue { value = next }
     }
 }
 
@@ -169,7 +214,7 @@ private struct ReadableColumn: ViewModifier {
     /// larger text, so the lines keep about the same number of words.
     @ScaledMetric private var readableWidth: CGFloat
     @State private var widensFrom: CGFloat?
-    @State private var besideFold = false
+    @State private var besideFold = ReadableColumnBesideFold.never
     /// The Duo's fold while it is half folded across the screen, with the room to keep clear beside it; nil
     /// otherwise.
     @State private var fold: CGRect?
@@ -204,7 +249,7 @@ private struct ReadableColumn: ViewModifier {
                 .safeAreaPadding(EdgeInsets(top: 0, leading: insets.leading, bottom: 0, trailing: insets.trailing))
                 .environment(
                     \.readableColumnInsets,
-                    WideLayout.isPad
+                    WideLayout.isBigScreen
                         ? ReadableColumnInsets(
                             leading: insets.leading,
                             trailing: insets.trailing,
@@ -212,6 +257,7 @@ private struct ReadableColumn: ViewModifier {
                         )
                         : .zero
                 )
+                .environment(\.readableColumnWidth, readableWidth)
                 // Centered, as the screen is without the reader.
                 .frame(width: proxy.size.width, height: proxy.size.height)
         }
@@ -224,12 +270,14 @@ private struct ReadableColumn: ViewModifier {
     /// a screen kept beside the fold, in the larger page beside a fold that runs down through it (the leading one
     /// when they match, as `besideFold()` picks); none where the screen lays out its own columns.
     private func sideInsets(in width: CGFloat) -> (leading: CGFloat, trailing: CGFloat) {
-        if besideFold, let fold, fold.height > fold.width, fold.minX > 0, fold.maxX < width {
+        let widens = widensFrom.map { width >= $0 } ?? false
+        let keepsBesideFold = besideFold == .always || (besideFold == .whereAlone && !widens)
+        if keepsBesideFold, let fold, fold.height > fold.width, fold.minX > 0, fold.maxX < width {
             let page = fold.minX >= width - fold.maxX ? 0...fold.minX : fold.maxX...width
             let inset = sideInset(in: page.upperBound - page.lowerBound)
             return (page.lowerBound + inset, width - page.upperBound + inset)
         }
-        if let widensFrom, width >= widensFrom { return (0, 0) }
+        if widens { return (0, 0) }
         let inset = sideInset(in: width)
         return (inset, inset)
     }

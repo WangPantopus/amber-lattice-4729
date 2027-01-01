@@ -114,10 +114,26 @@ export async function createDirectChat(
   return inflight;
 }
 
+/** Someone this person may put in a group chat: a connection, or someone in their home. */
+export interface GroupPerson {
+  id: string;
+  name: string;
+  username: string | null;
+  avatar_url: string | null;
+  /** In the group asked about already. */
+  in_group: boolean;
+}
+
+/** The people this person may put in a group, by name; with a group of theirs, who is in it already. */
+export async function getGroupPeople(roomId?: string): Promise<{ limit: number; people: GroupPerson[] }> {
+  return get<{ limit: number; people: GroupPerson[] }>('/api/chat/group/people', roomId ? { roomId } : undefined);
+}
+
 /**
- * Create a group chat
+ * Create a group chat. `id` is a UUID made once per new group: sending the same again finds the group already made.
  */
 export async function createGroupChat(data: {
+  id?: string;
   roomName: string;
   roomDescription?: string;
   participantIds: string[];
@@ -284,6 +300,15 @@ export async function markConversationAsRead(
   );
 }
 
+type TaskInquiry = { gigId: string; scopeVersion: number; businessUserId: string };
+
+/** Only an exact receipt confirms the send. A failed lookup never authorizes a resend. */
+export async function getTaskInquiryReceipt(roomId: string, clientMessageId: string, request: TaskInquiry) {
+  return get<{ sent: true; messageId: string; sentAt: string }>(
+    `/api/chat/rooms/${encodeURIComponent(roomId)}/quote-requests/${encodeURIComponent(clientMessageId)}`, request,
+  );
+}
+
 /**
  * Send a message (REST API - also available via Socket.IO)
  */
@@ -297,8 +322,11 @@ export async function sendMessage(data: {
   asBusinessUserId?: string;
   topicId?: string;
   clientMessageId?: string;
+  /** Personal text to the business about the current Task. Requires a stable clientMessageId. */
+  quoteRequest?: TaskInquiry;
 }): Promise<{ message: ChatMessage }> {
-  return post<{ message: ChatMessage }>('/api/chat/messages', data);
+  // A lost connection shouldn't hold a message for the usual 30 seconds: with a clientMessageId, asking again is safe.
+  return post<{ message: ChatMessage }>('/api/chat/messages', data, data.clientMessageId ? { timeout: 10_000 } : undefined);
 }
 
 /**
@@ -354,8 +382,18 @@ export async function addParticipant(roomId: string, userId: string): Promise<{
   });
 }
 
+/** Add several people to a group chat. Whoever is in it already is left out of `added`. */
+export async function addParticipants(roomId: string, userIds: string[]): Promise<{ added: string[]; memberCount: number }> {
+  return post<{ added: string[]; memberCount: number }>(`/api/chat/rooms/${roomId}/participants`, { userIds });
+}
+
+/** Close a group chat for everyone: it stays readable, and nobody writes in it any more. */
+export async function closeGroupChat(roomId: string): Promise<ApiResponse> {
+  return del<ApiResponse>(`/api/chat/rooms/${roomId}`);
+}
+
 /**
- * Remove participant from group chat
+ * Remove participant from group chat, or leave it (your own id)
  */
 export async function removeParticipant(
   roomId: string, 
@@ -497,6 +535,14 @@ export async function getUnifiedConversations(params?: {
     hasMore: boolean;
     nextCursor: string | null;
   }>('/api/chat/unified-conversations', params);
+}
+
+/**
+ * Take a chat with one person out of your own list ("Hide this chat"), or put it back. It comes back by itself with a
+ * new message; the other person isn't told.
+ */
+export async function setConversationHidden(otherUserId: string, hidden: boolean): Promise<{ hidden: boolean }> {
+  return put<{ hidden: boolean }>(`/api/chat/conversations/${otherUserId}/hidden`, { hidden });
 }
 
 /**

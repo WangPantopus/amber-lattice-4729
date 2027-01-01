@@ -264,6 +264,7 @@ private fun BoxScope.MomentWindow(
                     MomentsViewerScreen(
                         onClose = ReinventedWindow::close,
                         onOpenProfile = links.onOpenMomentAuthor,
+                        businessActions = links.businessActions,
                         studio = studio,
                         viewModel = viewer,
                     )

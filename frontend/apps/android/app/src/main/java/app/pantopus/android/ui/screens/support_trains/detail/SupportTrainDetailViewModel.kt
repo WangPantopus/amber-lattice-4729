@@ -273,6 +273,11 @@ class SupportTrainDetailViewModel
             _action.update { it.copy(pendingLeave = null) }
         }
 
+        /** A line at the bottom, for what a sheet of its own just did. */
+        fun say(words: String) {
+            _action.update { it.copy(toast = words) }
+        }
+
         fun acknowledgeToast() {
             _action.update { it.copy(toast = null) }
         }

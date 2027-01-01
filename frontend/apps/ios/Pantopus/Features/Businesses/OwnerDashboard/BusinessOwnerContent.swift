@@ -24,22 +24,38 @@ import Foundation
 
 // MARK: - Insights
 
-/// One "This week" insight tile — views / saves / contacts, each with an
-/// optional week-over-week delta. Drives `InsightTiles`.
+/// One "This week" insight tile — views / actions / customers (Wave F), or views / followers / reviews from an older
+/// server — each with an optional trend pill against the previous 7 days and an optional note. Drives `InsightTiles`.
 public struct OwnerInsightTile: Sendable, Hashable, Identifiable {
     public let id: String
     public let icon: PantopusIcon
     public let value: String
     public let label: String
-    /// Week-over-week delta ("18%"); `nil` renders no trend pill.
-    public let delta: String?
+    /// The trend pill; `nil` renders none (the server sent no trend).
+    public let trend: BusinessTrendPill?
+    /// A quiet line under the label ("all-time · 2 new").
+    public let note: String?
+    /// The whole tile for VoiceOver; nil reads its value and label.
+    public let spoken: String?
 
-    public init(id: String, icon: PantopusIcon, value: String, label: String, delta: String? = nil) {
+    /// `delta` is an upward week-over-week pill ("18%"), as the tiles drew before Wave F.
+    public init(
+        id: String,
+        icon: PantopusIcon,
+        value: String,
+        label: String,
+        delta: String? = nil,
+        trend: BusinessTrendPill? = nil,
+        note: String? = nil,
+        spoken: String? = nil
+    ) {
         self.id = id
         self.icon = icon
         self.value = value
         self.label = label
-        self.delta = delta
+        self.trend = trend ?? delta.map { BusinessTrendPill(direction: .up, text: $0) }
+        self.note = note
+        self.spoken = spoken
     }
 }
 
@@ -94,6 +110,8 @@ public struct OwnerReviewItem: Sendable, Hashable, Identifiable {
     public let body: String
     /// The owner's reply, if already sent. `nil` → show the reply composer.
     public let reply: String?
+    /// From someone who paid the business through Pantopus: the "Paid customer" mark.
+    public let paidCustomer: Bool
 
     public init(
         id: String,
@@ -102,7 +120,8 @@ public struct OwnerReviewItem: Sendable, Hashable, Identifiable {
         meta: String,
         rating: Int,
         body: String,
-        reply: String? = nil
+        reply: String? = nil,
+        paidCustomer: Bool = false
     ) {
         self.id = id
         self.reviewerName = reviewerName
@@ -111,6 +130,7 @@ public struct OwnerReviewItem: Sendable, Hashable, Identifiable {
         self.rating = max(0, min(5, rating))
         self.body = body
         self.reply = reply
+        self.paidCustomer = paidCustomer
     }
 }
 
@@ -169,6 +189,27 @@ public struct BusinessOwnerContent: Sendable, Hashable {
     /// Drives the header chip: "Business · Verified" only when verified,
     /// otherwise the "Verification pending" state the My businesses card shows.
     public let isVerified: Bool
+    /// The 7-day Insights answer in its Wave F shape (`business_insights_v2` on): it opens Insights at once and
+    /// brings the action queue, the Insights link and the Customers row. Nil keeps the dashboard as it was.
+    public let liveInsights: BusinessInsightsResponse?
+    /// The dashboard's `features.insights_v2` (Wave F); nil from a server that doesn't say.
+    public let insightsV2: Bool?
+    /// Storefront orders waiting to be accepted (Wave D); nil where this member runs no orders, or from a server
+    /// without storefronts, and then nothing of orders shows.
+    public let pendingOrders: Int?
+    /// Refunds asked for, waiting for an answer here.
+    public let refundAsks: BusinessDashboardResponse.RefundAsks?
+    /// Tables asked for, waiting for an answer here.
+    public let tableRequests: BusinessDashboardResponse.TableRequests?
+    /// Streets that want a Crew Day this business could run.
+    public let crewDayRequests: BusinessDashboardResponse.CrewDayRequests?
+    public let pickupLine: String?
+
+    /// Wave F's surfaces show: the dashboard says the switch is on, or (an older server) Insights answered in the
+    /// Wave F shape.
+    public var hasInsightsV2: Bool {
+        insightsV2 ?? (liveInsights != nil)
+    }
 
     public init(
         businessId: String,
@@ -182,9 +223,23 @@ public struct BusinessOwnerContent: Sendable, Hashable {
         canPostAsBusiness: Bool = false,
         foundingOffer: OwnerFoundingOffer? = nil,
         isVerified: Bool = false,
-        access: BusinessTeamAccessDTO = .init(hasAccess: true, isOwner: true, roleBase: "owner")
+        access: BusinessTeamAccessDTO = .init(hasAccess: true, isOwner: true, roleBase: "owner"),
+        liveInsights: BusinessInsightsResponse? = nil,
+        insightsV2: Bool? = nil,
+        pendingOrders: Int? = nil,
+        refundAsks: BusinessDashboardResponse.RefundAsks? = nil,
+        tableRequests: BusinessDashboardResponse.TableRequests? = nil,
+        crewDayRequests: BusinessDashboardResponse.CrewDayRequests? = nil,
+        pickupLine: String? = nil
     ) {
+        self.refundAsks = refundAsks
+        self.tableRequests = tableRequests
+        self.crewDayRequests = crewDayRequests
+        self.pickupLine = pickupLine
+        self.insightsV2 = insightsV2
+        self.pendingOrders = pendingOrders
         self.access = access
+        self.liveInsights = liveInsights?.isWaveF == true ? liveInsights : nil
         self.foundingOffer = foundingOffer
         self.isVerified = isVerified
         self.businessId = businessId
@@ -228,7 +283,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
                 meta: review.meta,
                 rating: review.rating,
                 body: review.body,
-                reply: reply
+                reply: reply,
+                paidCustomer: review.paidCustomer
             )
         }
         return BusinessOwnerContent(
@@ -243,7 +299,14 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             canPostAsBusiness: canPostAsBusiness,
             foundingOffer: foundingOffer,
             isVerified: isVerified,
-            access: access
+            access: access,
+            liveInsights: liveInsights,
+            insightsV2: insightsV2,
+            pendingOrders: pendingOrders,
+            refundAsks: refundAsks,
+            tableRequests: tableRequests,
+            crewDayRequests: crewDayRequests,
+            pickupLine: pickupLine
         )
     }
 
@@ -262,15 +325,24 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             canPostAsBusiness: canPostAsBusiness,
             foundingOffer: offer,
             isVerified: isVerified,
-            access: access
+            access: access,
+            liveInsights: liveInsights,
+            insightsV2: insightsV2,
+            pendingOrders: pendingOrders,
+            refundAsks: refundAsks,
+            tableRequests: tableRequests,
+            crewDayRequests: crewDayRequests,
+            pickupLine: pickupLine
         )
     }
 
-    /// Add a completed optional section without replacing other live state.
+    /// Add a completed optional section without replacing other live state. `liveInsights` replaces the kept answer
+    /// only when given (`.some(nil)` clears it).
     func withAdditionalContent(
         insights: [OwnerInsightTile]? = nil,
         reviews: [OwnerReviewItem]? = nil,
-        publicProfile: BusinessProfileContent? = nil
+        publicProfile: BusinessProfileContent? = nil,
+        liveInsights: BusinessInsightsResponse?? = nil
     ) -> BusinessOwnerContent {
         BusinessOwnerContent(
             businessId: businessId,
@@ -284,7 +356,14 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             canPostAsBusiness: canPostAsBusiness,
             foundingOffer: foundingOffer,
             isVerified: isVerified,
-            access: access
+            access: access,
+            liveInsights: liveInsights ?? self.liveInsights,
+            insightsV2: insightsV2,
+            pendingOrders: pendingOrders,
+            refundAsks: refundAsks,
+            tableRequests: tableRequests,
+            crewDayRequests: crewDayRequests,
+            pickupLine: pickupLine
         )
     }
 

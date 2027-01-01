@@ -15,6 +15,8 @@ export interface OwnLocalProfile {
   account: { displayName: string; avatarUrl: string | null };
   /** Whether each still follows your account's: true until you choose another one for neighbors. */
   followsAccount: { displayName: boolean; avatarUrl: boolean };
+  /** "Lena H.": the name for whoever isn't a connection and doesn't live with you, where it differs from yours. */
+  shownToOthers?: string | null;
 }
 
 export async function getMyLocalProfile(): Promise<OwnLocalProfile> {

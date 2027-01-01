@@ -25,7 +25,8 @@ module.exports = {
 
   async stage(ctx) {
     const { normalize: n } = ctx;
-    const rows = await ctx.table('or_rows', ROW_COLUMNS);
+    const rows = ctx.table ? await ctx.table('or_rows', ROW_COLUMNS) : null;
+    const folded = rows ? null : new Map();
     const licences = new Set();
     let read = 0;
     for await (const row of ctx.csvRows(ctx.file('active'), {
@@ -48,30 +49,110 @@ module.exports = {
       const fact = (company, amount, expires) => (company || amount
         ? n.compact({ company: n.clean(company), amount_cents: n.cents(amount), status: expires && expires < ctx.today ? 'expired' : 'current', expires })
         : null);
-      await rows.add({
-        licence,
-        row_no: read,
-        name: record.name,
-        name_folded: record.name_folded,
-        address: record.address,
-        city: record.city,
-        state: record.state,
-        zipcode: record.zipcode,
-        address_hash: record.address_hash,
-        phone_e164: record.phone_e164,
-        endorsement: n.clean(row.endorsementtext) || n.clean(row.licensetype),
-        since: n.isoDate(row.origregisdate),
-        expires: n.isoDate(row.licexpdate),
-        is_individual: Boolean(row.rminame) && n.nameFolded(row.rminame) === record.name_folded,
-        bond: fact(row.bondcompany, row.bondamount, bondExpires),
-        bond_expires: bondExpires,
-        insurance: fact(row.inscompany, row.insamount, insuranceExpires),
-        insurance_expires: insuranceExpires,
-        person: n.clean(row.rminame),
-      });
+      const endorsement = n.clean(row.endorsementtext) || n.clean(row.licensetype);
+      const since = n.isoDate(row.origregisdate);
+      const expires = n.isoDate(row.licexpdate);
+      const isIndividual = Boolean(row.rminame) && n.nameFolded(row.rminame) === record.name_folded;
+      const bond = fact(row.bondcompany, row.bondamount, bondExpires);
+      const insurance = fact(row.inscompany, row.insamount, insuranceExpires);
+      const person = n.clean(row.rminame);
+      if (rows) {
+        await rows.add({
+          licence,
+          row_no: read,
+          name: record.name,
+          name_folded: record.name_folded,
+          address: record.address,
+          city: record.city,
+          state: record.state,
+          zipcode: record.zipcode,
+          address_hash: record.address_hash,
+          phone_e164: record.phone_e164,
+          endorsement,
+          since,
+          expires,
+          is_individual: isIndividual,
+          bond,
+          bond_expires: bondExpires,
+          insurance,
+          insurance_expires: insuranceExpires,
+          person,
+        });
+      } else {
+        const cur = folded.get(licence);
+        if (!cur) {
+          folded.set(licence, {
+            licence,
+            name: record.name,
+            address: record.address,
+            city: record.city,
+            state: record.state,
+            zipcode: record.zipcode,
+            phone: record.phone_e164,
+            type: endorsement,
+            specialties: endorsement ? new Set([endorsement]) : new Set(),
+            since,
+            expires,
+            is_individual: isIndividual,
+            bond,
+            bond_expires: bondExpires,
+            insurance,
+            insurance_expires: insuranceExpires,
+          });
+        } else {
+          if (endorsement) cur.specialties.add(endorsement);
+          if (since && (!cur.since || since < cur.since)) cur.since = since;
+          if (expires && (!cur.expires || expires > cur.expires)) cur.expires = expires;
+          if (isIndividual) cur.is_individual = true;
+          if (bond && (!cur.bond || (bondExpires || '') > (cur.bond_expires || ''))) {
+            cur.bond = bond;
+            cur.bond_expires = bondExpires;
+          }
+          if (insurance && (!cur.insurance || (insuranceExpires || '') > (cur.insurance_expires || ''))) {
+            cur.insurance = insurance;
+            cur.insurance_expires = insuranceExpires;
+          }
+        }
+      }
+    }
+    ctx.rowsRead = licences.size;
+    if (!rows) {
+      for (const item of folded.values()) {
+        const specs = [...item.specialties];
+        const kept = await ctx.put({
+          source_id: item.licence,
+          kind: 'contractor_licence',
+          name: item.name,
+          address: item.address,
+          city: item.city,
+          state: item.state,
+          zipcode: item.zipcode,
+          phone: item.phone,
+          status: 'ACTIVE',
+          valid_from: item.since,
+          valid_until: item.expires,
+          is_individual: item.is_individual,
+          is_home_like: true,
+          identifiers: { licence: item.licence },
+          facts: n.compact({
+            licence: n.compact({
+              number: item.licence,
+              type: item.type,
+              specialties: specs,
+              status: 'ACTIVE',
+              since: item.since,
+              expires: item.expires,
+            }),
+            bond: item.bond,
+            insurance: item.insurance,
+          }),
+          private_people: [],
+        });
+        if (!kept) break;
+      }
+      return;
     }
     await rows.flush();
-    ctx.rowsRead = licences.size;
 
     // One record per licence. Every contractor licence is home-like (a service-area trade; normalize.homeLike).
     await ctx.query(`

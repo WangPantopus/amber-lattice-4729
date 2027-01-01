@@ -51,6 +51,11 @@ export interface SkyObjects {
   flagUp: boolean;
   /** A white note on the door: something needs the person. */
   note: boolean;
+  /**
+   * On a short card (the simpler Today on a phone) the reading's last lines come down beside the mailbox: this many px
+   * at the left stay clear for them, and the ground is drawn as much smaller as that takes.
+   */
+  readingWidth?: number;
 }
 
 export type SkyColors = readonly [top: string, mid: string, bottom: string];

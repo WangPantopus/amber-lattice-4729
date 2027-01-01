@@ -24,14 +24,18 @@ const CONDO_COLUMNS = ['SSL', 'AYB', 'EYB', 'ROOMS', 'BEDRM', 'BATHRM', 'HF_BATH
 // The Office's acceptance code for a price that isn't this home's: a transfer to oneself, the land alone.
 const NOT_THIS_SALE = /^(Multi-)?(Buyer = Seller|Land Sale)$/;
 
-function useOf(row, home) {
+function useOf(row, home, unit) {
   const type = String(row.PROPTYPE || '').toUpperCase();
-  if (/^VACANT/.test(type)) return ['parcel', null];
+  // A lot with no type repeats a home whose own lot has one.
+  const bedrooms = type && positive(row.NEWIMPR) && positive(home?.BEDRM);
+  if (/^VACANT/.test(type) && !bedrooms) return ['parcel', null];
   if (/CONDOMINIUM/.test(type)) return ['unit', 'condo'];
   if (/^RESIDENTIAL-SINGLE FAMILY/.test(type)) return ['property', /^(ROW|TOWN)/i.test(home?.STRUCT_D || '') ? 'townhouse' : 'house'];
   if (/^RESIDENTIAL-(CONVERSION|FLATS|MULTI-FAMILY)/.test(type)) return ['building', 'multi_unit'];
-  if (/^RESIDENTIAL-(APARTMENT|TRANSIENT)/.test(type)) return ['building', 'apartment'];
-  return ['other', null];
+  // "Multifamily (Miscellaneous)" and a cooperative are each one lot for a building of many homes.
+  if (/^RESIDENTIAL-(APARTMENT|TRANSIENT|MULTIFAMILY|COOPERATIVE)|^COOPERATIVE/.test(type)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, over a shop, at a church or on a lot still called vacant: a home, of a kind the type doesn't say.
+  return bedrooms ? [unit ? 'unit' : 'property', null] : ['other', null];
 }
 
 const inRange = (value, most) => {
@@ -48,7 +52,7 @@ function fromRow(row, { home, condo }) {
   const address = streetParts({ number: row.LOWNUMBER, name: word(row.STREETNAME) || '', post: word(row.QDRNTNAME) || '', unit });
   const parcel = word(row.SSL);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row, home);
+  const [kind, homeType] = useOf(row, home, address.unit);
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const lives = kind === 'property' || kind === 'unit';
   const zip = /(\d{5})(-\d{4})?\s*$/.exec(row.PREMISEADD || '')?.[1] || '';

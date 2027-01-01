@@ -10,6 +10,15 @@
 //  trailing safe area. Phones report neither, and nothing before iOS 27.1
 //  reports regions at all, so they're always `.phone` and keep their layouts.
 //
+//  A big window with no fold (an iPad window wide enough for two columns, by
+//  the app's one big-screen rule, `WideLayout.splits`) gets the open Duo's
+//  sideways layouts too, divided at its middle (founder, 2026-12-20: every iPad
+//  size uses the big screen, "not the same as iPhone simply"): the map with
+//  the Moment in a card beside it, the camera's tall frame with its controls
+//  beside, the Studio's canvas with its tools beside. Its `fold` stays nil, so
+//  screens that keep clear of a real crease (the new Pulse's windows) don't
+//  move; `divide` is the line those layouts split at.
+//
 
 import SwiftUI
 import UIKit
@@ -47,10 +56,20 @@ struct MomentsDuoScreen: Equatable {
     var pose: MomentsDuoPose = .phone
     var size: CGSize = .zero
     var insets = EdgeInsets()
+    /// The bottom inset without the keyboard: `insets.bottom`, and while someone types what it was before.
+    var restingBottom: CGFloat = 0
     /// The fold, open (flat or half folded); nil closed and on phones.
     var fold: CGRect?
     /// What the system keeps for itself over the screen: the clock and Wi-Fi block, and closed, the camera circle.
     var occlusions: [CGRect] = []
+
+    /// Where the screen is divided in two: the fold on the open Duo; on a big window with no fold held as the open Duo
+    /// sideways (`onBigWindow()`), a line down its middle; nil elsewhere.
+    var divide: CGRect? {
+        if let fold { return fold }
+        guard pose.isWide else { return nil }
+        return CGRect(x: (size.width / 2).rounded(), y: 0, width: 0, height: size.height)
+    }
 
     /// Closed: the column beside the side strip, as tall as the screen.
     var column: CGRect {
@@ -78,7 +97,31 @@ struct MomentsDuoScreen: Equatable {
         let fold = fold ?? CGRect(x: size.width / 2, y: 0, width: 0, height: size.height)
         let minX = fold.maxX + 7.5
         let maxX = size.width - insets.trailing - 8
-        return CGRect(x: minX, y: 12, width: max(maxX - minX, 0), height: max(size.height - 24, 0))
+        guard self.fold == nil, pose.isWide else {
+            return CGRect(x: minX, y: 12, width: max(maxX - minX, 0), height: max(size.height - 24, 0))
+        }
+        // A big window with no fold (an iPad): its status bar runs across the top and, in a tab, the floating tab bar
+        // (or the keyboard) across the bottom, where the open Duo has neither, so the card stays between them. And its
+        // half is a different shape from the Duo's (wider held sideways, narrower upright), so the card keeps the
+        // Moment's 9:16, as big as fits and centred in the half: the camera's frame, the Post picture and the marks
+        // editor take its size, and match the Moment people see.
+        let top = max(12, insets.top + Spacing.s1)
+        // The bar's inset, never the keyboard's, so the card keeps its size and place while typing; whoever types ends
+        // it at the keyboard (the map's card does, board O5).
+        let bottom = size.height - max(12, restingBottom + Spacing.s2)
+        let room = CGRect(x: minX, y: top, width: max(maxX - minX, 0), height: max(bottom - top, 0))
+        let width = min(room.width, (room.height * 9 / 16).rounded())
+        let height = min(room.height, (width * 16 / 9).rounded())
+        return CGRect(x: (room.midX - width / 2).rounded(), y: (room.midY - height / 2).rounded(), width: width, height: height)
+    }
+
+    /// A bottom inset taller than this is the keyboard, not a bar (the iPad's floating tab bar takes about 83 pt).
+    private static let keyboardOver: CGFloat = 150
+
+    /// The camera's picture held sideways: the Moment's tall shape, as big as the card beside the map, in the middle of
+    /// the left half (board O7: x 50, 12 pt from the top and the bottom).
+    var leftCard: CGRect {
+        CGRect(x: ((leftHalf.width - card.width) / 2).rounded(), y: card.minY, width: card.width, height: card.height)
     }
 
     /// The left half: the screen up to the fold.
@@ -86,24 +129,50 @@ struct MomentsDuoScreen: Equatable {
         CGRect(x: 0, y: 0, width: fold?.minX ?? size.width / 2, height: size.height)
     }
 
+    // MARK: - Standing on a table (boards T1–T3)
+
+    /// The Moment's tall shape in the middle of the half that stands, as tall as it is; nil in every other pose.
+    var tableFrame: CGRect? {
+        guard pose == .table, let fold else { return nil }
+        let width = min((fold.minY * 9 / 16).rounded(), size.width)
+        return CGRect(x: ((size.width - width) / 2).rounded(), y: 0, width: width, height: fold.minY)
+    }
+
+    /// The half that lies flat, 16 pt in from the fold and the screen's edges.
+    var flatHalf: CGRect {
+        let top = (fold?.maxY ?? size.height / 2) + Spacing.s4
+        let bottom = size.height - max(insets.bottom, Spacing.s4)
+        return CGRect(x: Spacing.s4, y: top, width: max(size.width - 2 * Spacing.s4, 0), height: max(bottom - top, 0))
+    }
+
+    /// Half folded like a book: how far in the controls centred under a whole-screen page start, so they stand past the
+    /// fold, in the half that has the camera's and the text card's; 0 in every other pose.
+    var pastFold: CGFloat {
+        guard pose == .wide(book: true), let fold else { return 0 }
+        return max(fold.maxX - insets.leading, 0)
+    }
+
     /// Where the map's top row sits from the screen's top (☰, the area and chat): 12 pt closed and open sideways,
     /// where nothing is above it (boards C1, O1); upright beside the clock corner, level with the clock (board U1).
     var topRowTop: CGFloat? {
         switch pose {
         case .phone: nil
-        case .closed, .wide: 12
+        case .closed: 12
+        // A big window with no fold (an iPad): under its status bar.
+        case .wide: fold == nil ? max(12, insets.top + Spacing.s1) : 12
         case .upright, .table: 24
         }
     }
 
-    /// The open Duo held sideways, from the window itself, for a screen outside Moments (a Moment's quote in
-    /// Messages, board O11): the fold runs from top to bottom.
+    /// The open Duo held sideways, from the window itself, for a Moment tapped outside Moments (its quote in Messages,
+    /// board O11; a profile circle's ring), which then plays beside the map: the fold runs from top to bottom. False while a
+    /// sheet or another screen is over the tabs, such as a profile over a Moment: the map would play it out of sight behind
+    /// that, so it plays full screen over it, as on a phone.
     @MainActor
     static var windowIsWide: Bool {
         #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
-            let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-            guard let window = windows.first(where: \.isKeyWindow),
+            guard let window = AppScenes.currentWindow, window.rootViewController?.presentedViewController == nil,
                   let fold = window.reservedRegions(kind: .division, options: .includeInactive).first
             else { return false }
             return fold.frame.height > fold.frame.width
@@ -144,6 +213,30 @@ struct MomentsDuoScreen: Equatable {
     }
 }
 
+extension MomentsDuoScreen {
+    /// A window with no fold and no side strip that the app's big-screen rule calls wide (an iPad window wide enough
+    /// for two columns): the open Duo held sideways, divided at its middle (`divide`), with the status bar kept clear
+    /// as the Duo's clock corner is. Everything else is returned as read. Moments' layouts keep their own text sizes,
+    /// so the rule is asked at the default size.
+    @MainActor
+    func onBigWindow() -> MomentsDuoScreen {
+        guard pose == .phone, fold == nil, WideLayout.splits(width: size.width, dynamicTypeSize: .large) else { return self }
+        var screen = self
+        screen.pose = .wide(book: false)
+        if insets.top > 0 {
+            screen.occlusions.append(CGRect(x: 0, y: 0, width: size.width, height: insets.top))
+        }
+        return screen
+    }
+
+    /// This reading with the bottom inset `before` it had, when the inset now is the keyboard's (`restingBottom`).
+    func resting(after before: MomentsDuoScreen) -> MomentsDuoScreen {
+        var screen = self
+        screen.restingBottom = insets.bottom > Self.keyboardOver ? before.restingBottom : insets.bottom
+        return screen
+    }
+}
+
 extension View {
     /// Keeps `screen` up to date with how the Duo is held. Put it on a view that fills the safe area (a tab's
     /// screen, a full-screen cover). It reads a clear layer behind the view and never changes the view's size, so
@@ -153,7 +246,7 @@ extension View {
             Color.clear
                 .onGeometryChange(for: MomentsDuoScreen.self) { proxy in
                     MomentsDuoScreen.read(proxy)
-                } action: { screen.wrappedValue = $0 }
+                } action: { screen.wrappedValue = $0.onBigWindow().resting(after: screen.wrappedValue) }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }

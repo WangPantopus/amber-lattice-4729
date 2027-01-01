@@ -85,27 +85,32 @@ function parseBlock(raw) {
   } catch { return null; }
 }
 
-/** Every typed node in the blocks, nodes with the same @id joined. */
+/** Every typed node in the blocks, nodes with the same @id joined. `partOf`: each department's node -> the place it is part of. */
 function nodesIn(blocks) {
   const nodes = [];
   const byId = new Map();
+  const partOf = new Map();
   let invalid = 0;
-  const visit = (value, depth) => {
+  const visit = (value, depth, as, parent) => {
     if (depth > 8 || nodes.length > 800) return;
-    if (Array.isArray(value)) { value.forEach((item) => visit(item, depth + 1)); return; }
+    if (Array.isArray(value)) { value.forEach((item) => visit(item, depth + 1, as, parent)); return; }
     if (!value || typeof value !== 'object') return;
     if (value['@graph']) visit(value['@graph'], depth + 1);
+    let node = parent;
     if (value['@type']) {
       const id = typeof value['@id'] === 'string' ? value['@id'] : null;
-      if (id && byId.has(id)) Object.assign(byId.get(id), { ...value, ...byId.get(id) });
-      else {
-        const node = { ...value };
+      if (id && byId.has(id)) {
+        node = byId.get(id);
+        Object.assign(node, { ...value, ...node });
+      } else {
+        node = { ...value };
         nodes.push(node);
         if (id) byId.set(id, node);
       }
+      if (as === 'department' && parent) partOf.set(node, parent);
     }
     for (const [key, child] of Object.entries(value)) {
-      if (key !== '@graph' && child && typeof child === 'object') visit(child, depth + 1);
+      if (key !== '@graph' && child && typeof child === 'object') visit(child, depth + 1, key, node);
     }
   };
   for (const raw of blocks) {
@@ -113,10 +118,13 @@ function nodesIn(blocks) {
     if (parsed === null) invalid += 1;
     else visit(parsed, 0);
   }
+  for (const node of nodes) {
+    for (const { '@id': id } of asArray(node.department).filter(Boolean)) if (byId.has(id)) partOf.set(byId.get(id), node);
+  }
   // An {"@id": "#org"} reference reads as the node it names.
   const resolve = (value) => (value && typeof value === 'object' && !Array.isArray(value) && value['@id'] && !value['@type']
     && byId.has(value['@id']) ? byId.get(value['@id']) : value);
-  return { nodes, resolve, invalid };
+  return { nodes, partOf, resolve, invalid };
 }
 
 function businessRank(node) {
@@ -165,6 +173,15 @@ function imageUrl(value, base) {
   return null;
 }
 
+/** The street of "722 W Harvard Ave, Roseburg, OR 97471", when a site puts its whole address in the street field. */
+function withoutTown(street, { city, state, zipcode }) {
+  const parts = String(street || '').split(/\s*,\s*/).filter(Boolean);
+  const town = [city, state, zipcode, 'USA', 'US', 'United States'].filter(Boolean).map((word) => word.toLowerCase());
+  const isTown = (part) => town.includes(part.toLowerCase()) || /^[a-z]{2}\.?\s+\d{5}(-\d{4})?$/i.test(part);
+  while (parts.length > 1 && isTown(parts[parts.length - 1])) parts.pop();
+  return parts.join(', ') || null;
+}
+
 function addressOf(value) {
   const address = asArray(value)[0];
   if (!address) return null;
@@ -179,7 +196,8 @@ function addressOf(value) {
   const city = plain(address.addressLocality, 100);
   const state = plain(typeof address.addressRegion === 'object' ? address.addressRegion?.name : address.addressRegion, 50);
   const zip = /\d{5}(?:-\d{4})?/.exec(String(address.postalCode || ''));
-  const out = { street: street || null, city: city || null, state: state || null, zipcode: zip ? zip[0].slice(0, 5) : null };
+  const zipcode = zip ? zip[0].slice(0, 5) : null;
+  const out = { street: withoutTown(street, { city, state, zipcode }), city: city || null, state: state || null, zipcode };
   return out.street || out.city || out.zipcode ? out : null;
 }
 
@@ -328,4 +346,43 @@ function readJsonLd(blocks, { base, known = {}, today } = {}) {
   return result;
 }
 
-module.exports = { readJsonLd, parseBlock, plain };
+/**
+ * Every place the page's JSON-LD says a business is at, one per branch on a page that lists them:
+ * [{ name, organization, department, telephone, address: { street, city, state, zipcode }, point: { lat, lng }|null }].
+ * Only places with a street. `organization`: the page calls it an Organization, no more, so the address may be its head
+ * office. `department`: part of another place, with a phone of its own but that place's address, which may be a copy: a
+ * car dealer's service shop stands at the showroom's address, wherever the shop is.
+ */
+function readLocations(blocks) {
+  const { nodes, partOf, resolve } = nodesIn(blocks);
+  const phoneOf = (node) => plain(asArray(node.telephone)[0], 40);
+  const streetOf = (node) => addressOf(resolve(asArray(node.address)[0]))?.street?.toLowerCase();
+  const out = [];
+  for (const node of nodes) {
+    if (!businessRank(node)) continue;
+    const name = plain(node.name, 200);
+    const whole = partOf.get(node);
+    const department = Boolean(whole) && digits(phoneOf(node)) !== digits(phoneOf(whole)) && streetOf(node) === streetOf(whole);
+    // The address is the business's own, or its `location`'s.
+    for (const holder of [node, ...asArray(node.location).map(resolve)]) {
+      if (!holder || typeof holder !== 'object') continue;
+      const geo = resolve(asArray(holder.geo)[0]) || {};
+      const [lat, lng] = [Number.parseFloat(geo.latitude), Number.parseFloat(geo.longitude)];
+      for (const written of asArray(holder.address)) {
+        const address = withStreetFromName(addressOf(resolve(written)), name);
+        if (!address?.street) continue;
+        out.push({
+          name: name && !ADDRESS_LIKE.test(name) ? name : null,
+          organization: businessRank(node) < 2,
+          department,
+          telephone: phoneOf(holder.telephone ? holder : node),
+          address,
+          point: Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+module.exports = { readJsonLd, readLocations, parseBlock, plain };

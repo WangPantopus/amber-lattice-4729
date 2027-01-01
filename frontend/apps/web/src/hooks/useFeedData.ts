@@ -92,6 +92,23 @@ export function patchPostInFeedCaches(queryClient: QueryClient, postId: string, 
       })),
     };
   });
+  // The new Pulse's lists hold the post too, and count as fresh for a while: an answer written on the post's page left its
+  // card saying "no answers yet" on the way Back.
+  type Listed = { type?: string; post?: Post };
+  type ListedPage = { items?: Listed[]; picked?: Listed[] | null; followed?: Listed[] | null };
+  const patched = <T extends Listed[] | null | undefined>(items: T) =>
+    items?.map((it) => (it.type === 'post' && it.post?.id === postId ? { ...it, post: mergePostPatch(it.post, patch) } : it)) as T;
+  for (const queryKey of [['reinvented', 'list'], ['reinvented', 'explore']]) {
+    queryClient.setQueriesData<{ pages: ListedPage[] }>({ queryKey }, (old) => old?.pages && {
+      ...old,
+      pages: old.pages.map((page) => ({
+        ...page,
+        items: patched(page.items),
+        ...(page.picked ? { picked: patched(page.picked) } : {}),
+        ...(page.followed ? { followed: patched(page.followed) } : {}),
+      })),
+    });
+  }
 }
 
 /** Where a hidden post was in each cached feed list, to put it back there on Undo. */

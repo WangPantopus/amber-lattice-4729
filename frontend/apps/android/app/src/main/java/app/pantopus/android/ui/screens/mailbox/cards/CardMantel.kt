@@ -78,6 +78,8 @@ data class MantelCard(
     val from: String,
     val openedAt: Instant?,
     val frontThumb: MailCardFrontThumb? = null,
+    /** The line under its picture as the server sent it; null: CHRISTMAS and the year. */
+    val strip: String? = null,
     val mailedOn: String? = null,
 )
 
@@ -97,7 +99,7 @@ fun mantelCards(
             val card = piece.card ?: return@mapNotNull null
             // Opened and open, and one that came to this person: not one they sent, and not a reply (plan Part 3).
             if (!piece.opened || card.sealed) return@mapNotNull null
-            // A thank-you card stands on no mantel (cards-next Wave 5).
+            // A thank-you card stands on no mantel (cards-next Wave 5), nor a year-round photo card or any other named kind.
             if (card.name != null) return@mapNotNull null
             if (card.sentTo != null || card.replyFrom != null) return@mapNotNull null
             if ((card.year ?: season) != season) return@mapNotNull null
@@ -111,6 +113,7 @@ fun mantelCards(
                 from = piece.from,
                 openedAt = HolidayCardTimes.parse(card.openedAt),
                 frontThumb = card.frontThumb,
+                strip = card.strip,
                 mailedOn = card.mailedOn,
             )
         }.distinctBy { it.id }
@@ -249,7 +252,7 @@ private fun MantelCardStanding(
                     }
                 }.testTag("mailMantelCard"),
     ) {
-        CardFrontThumbnail(card.frontThumb, card.paper, card.year, card.mailedOn) { MantelFace(card) }
+        CardFrontThumbnail(card.frontThumb, card.paper, card.year, card.mailedOn, strip = card.strip) { MantelFace(card) }
     }
 }
 
@@ -286,7 +289,7 @@ private fun MantelFace(card: MantelCard) {
             modifier = Modifier.offset((4.2f * u).dp, (106.6f * u).dp),
         )
         Text(
-            "CHRISTMAS, ${card.year}",
+            card.strip ?: "CHRISTMAS, ${card.year}",
             style = TextStyle(fontFamily = FontFamily.Serif, color = PantopusColors.cardYearInk).copyFixed(2.2f * u, spacing = 0.42f),
             maxLines = 1,
             softWrap = false,

@@ -11,7 +11,7 @@
 //      Connect + Message for locals) pinned top-right,
 //    - name (22/700) + handle + kind chip (gold "Persona · Verified"
 //      crown, or green "Verified neighbor" shield) + locality pin,
-//    - a 3-line bio clamp,
+//    - the bio, three lines of it (all of it in the panel beside the posts),
 //    - the StatCell row (Beacons / Broadcasts / Member-since, etc).
 //
 //  Screen-private to the public Beacon profile (not a shared primitive),
@@ -39,6 +39,8 @@ struct BeaconIdentityBlock<Actions: View>: View {
     /// The avatar's initials come from this; "" (someone with no name) shows a plain avatar.
     let avatarName: String
     private let actions: () -> Actions
+    /// In a panel beside the page's posts there is room for the whole bio.
+    @Environment(\.contentDetailIsBeside) private var isBeside
 
     init(
         identity: BeaconIdentity,
@@ -88,7 +90,7 @@ struct BeaconIdentityBlock<Actions: View>: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextStrong)
                     .lineSpacing(3)
-                    .lineLimit(3)
+                    .lineLimit(isBeside ? nil : 3)
                     .multilineTextAlignment(.leading)
                     .padding(.top, 10)
             }
@@ -321,6 +323,7 @@ struct BeaconHeaderPrimaryButton: View {
             .pantopusShadow(isProminent ? .primary : .sm)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.md)
         .accessibilityLabel(title)
         .accessibilityAddTraits(.isButton)
     }
@@ -367,6 +370,7 @@ struct BeaconHeaderGhostButton: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.md)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(.isButton)
     }

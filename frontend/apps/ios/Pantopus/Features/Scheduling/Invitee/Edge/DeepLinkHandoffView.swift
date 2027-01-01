@@ -24,6 +24,7 @@ struct DeepLinkHandoffView: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.Color.appBg)
+            .readableColumnBesideFold()
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
@@ -76,6 +77,7 @@ struct DeepLinkHandoffView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Spacing.s5)
+        .centeredClearOfFold()
         .accessibilityLabel("Opening your booking")
     }
 
@@ -194,6 +196,7 @@ struct DeepLinkHandoffView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Spacing.s5)
+        .centeredClearOfFold()
         .safeAreaInset(edge: .bottom) {
             EdgeDock {
                 PrimaryButton(title: "Continue on the web") { openWeb() }

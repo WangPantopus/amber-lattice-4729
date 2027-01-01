@@ -3,16 +3,17 @@ package app.pantopus.android.ui.screens.place
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.homes.HomeTaskDto
+import app.pantopus.android.data.api.models.homes.MyHomesResponse
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
 import app.pantopus.android.data.api.models.homes.showsCopyBeforeRecheck
 import app.pantopus.android.data.api.models.notifications.personalBellCount
 import app.pantopus.android.data.api.models.place.HomeChangesResponse
 import app.pantopus.android.data.api.models.place.PlaceIntelligence
+import app.pantopus.android.data.api.models.place.PlaceTier
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.api.net.refusesStoredCopy
-import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.auth.TokenStorage
 import app.pantopus.android.data.homes.HomeDashboardAccessRepository
 import app.pantopus.android.data.homes.HomesRepository
@@ -27,6 +28,8 @@ import app.pantopus.android.ui.screens.homes.tasks.HomeTaskAccessFactory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -110,6 +113,11 @@ class PlaceDashboardViewModel
 
         /** The person's claim in review on this Home, which isn't theirs yet: the server sends its public view. */
         private var claim: OwnershipClaimDto? = null
+
+        private val _readingDocument = MutableStateFlow(false)
+
+        /** Somebody at Pantopus is reading the bill or lease the person sent for this Home: the verify step says so. */
+        val readingDocument: StateFlow<Boolean> = _readingDocument.asStateFlow()
         private var readJob: Job? = null
         private var active = true
         private var readVersion = 0L
@@ -139,9 +147,12 @@ class PlaceDashboardViewModel
                 shown != null && reloadPending -> read(homeId, force = true)
                 shown != null -> read(homeId, force = false)
                 else -> {
-                    val copy = repo.placeCopy(homeId)?.takeIf { showsBeforeRecheck(homeId, it) }
-                    _state.value = copy?.let { PlaceDashboardUiState.Loaded(it, it.moveInDate) } ?: PlaceDashboardUiState.Loading
-                    read(homeId, force = copy == null && repo.placeCopy(homeId) != null)
+                    val stored = repo.placeCopy(homeId)
+                    val copy = stored.data?.takeIf { showsBeforeRecheck(homeId, it) }
+                    _state.value =
+                        copy?.let { PlaceDashboardUiState.Loaded(it, it.moveInDate, fetchedAt = stored.fetchedAt) }
+                            ?: PlaceDashboardUiState.Loading
+                    read(homeId, force = copy == null && stored.data != null)
                 }
             }
             reloadPending = false
@@ -186,9 +197,9 @@ class PlaceDashboardViewModel
         }
 
         /**
-         * The shortcuts follow the person's access at this Home, read the way Home tools reads it
-         * (`GET /api/homes/:id/dashboard-access`) and gated on the same permissions. The access copy Home tools keeps for
-         * an owner or household member shows them at once. A refusal leaves none; a failed read keeps what shows.
+         * The shortcuts follow the person's access at this Home, through the store entry Home tools reads
+         * (`GET /api/homes/:id/dashboard-access`) and gated on the same permissions: a fresh copy answers without a
+         * request, and an owner's or household member's shows at once. A refusal leaves none; a failed read keeps what shows.
          */
         private fun readShortcuts(
             id: String,
@@ -203,11 +214,11 @@ class PlaceDashboardViewModel
             }
             shortcutsJob =
                 viewModelScope.launch {
-                    val authority = (safeApiCall { accessRepo.read(id) } as? NetworkResult.Success)?.data ?: return@launch
-                    if (homeId == id && authority.homeId == id) {
-                        _homeShortcuts.value = PlaceHomeShortcut.allowedBy(authority)
-                        readWorthTasks(id, forceTasks)
-                    }
+                    val stored = accessRepo.readStored(id, force = forceTasks)
+                    val authority = stored.data?.takeIf { it.homeId == id }
+                    if (homeId != id || (authority == null && !stored.failure.refusesStoredCopy)) return@launch
+                    _homeShortcuts.value = PlaceHomeShortcut.allowedBy(authority)
+                    readWorthTasks(id, forceTasks)
                 }
         }
 
@@ -296,10 +307,12 @@ class PlaceDashboardViewModel
             _refreshing.value = force && _state.value is PlaceDashboardUiState.Loaded
             readJob =
                 viewModelScope.launch {
-                    val stored = readAuthorized(id, force, version)
+                    var stored = readAuthorized(id, force, version)
+                    if (current(id, version) && stored.dropped) stored = readAuthorized(id, true, version)
                     if (!current(id, version)) return@launch
                     _refreshing.value = false
                     publish(stored, asked)
+                    readDocument(id, force)
                 }
         }
 
@@ -313,19 +326,33 @@ class PlaceDashboardViewModel
             force: Boolean,
             version: Long,
         ): Stored<PlaceIntelligence> {
-            val homes = homesRepo.myHomesStored(force || !householdViewer(id))
-            if (!current(id, version)) return Stored()
-            homes.data?.let { _isTodayHome.value = it.defaultHomeId == id }
-            val home = homes.data?.homes?.firstOrNull { it.id == id }
-            val keep = home?.showsCopyBeforeRecheck == true
-            if (!keep) clearPrivateCopy(id)
-            // Not one of their Homes: a claim in review on it reads the Home's public view, never kept on the phone.
-            claim = if (home == null && homes.data != null) claimInReview(id, force) else null
-            if (claim != null) return repo.placeStored(id, force = true, persist = false)
-            return when {
-                home == null -> Stored(failure = homes.failure ?: NetworkError.NotFound)
-                !keep && homes.failure != null -> Stored(failure = homes.failure)
-                else -> repo.placeStored(id, force || !keep, persist = keep)
+            val household = householdViewer(id)
+            if (!household) clearPrivateCopy(id)
+            return coroutineScope {
+                // Where a request is certain it goes out with the list of homes, which decides whether its answer may show.
+                val sure = force || !household
+                val place = if (sure) async { repo.placeStored(id, force = true, persist = household) } else null
+                val homes = homesRepo.myHomesStored(sure)
+                if (homes.dropped || !current(id, version)) {
+                    place?.cancel()
+                    return@coroutineScope Stored()
+                }
+                homes.data?.let { _isTodayHome.value = it.defaultHomeId == id }
+                val home = homes.data?.homes?.firstOrNull { it.id == id }
+                val keep = home?.showsCopyBeforeRecheck == true
+                // Not one of their Homes: a claim in review on it reads the Home's public view, never kept on the phone.
+                claim = if (home == null && homes.data != null) claimInReview(id, force) else null
+                val refusal = if (claim != null) null else homes.refusalOf(id)
+                // The list changed what this viewer may keep, or refuses them: the copy read under the old answer goes.
+                if (refusal != null || (household && !keep)) {
+                    place?.cancel()
+                    clearPrivateCopy(id)
+                }
+                when {
+                    refusal != null -> Stored(failure = refusal)
+                    place != null && keep == household -> place.await()
+                    else -> repo.placeStored(id, force = !keep, persist = keep)
+                }
             }
         }
 
@@ -334,6 +361,17 @@ class PlaceDashboardViewModel
             id: String,
             force: Boolean,
         ): OwnershipClaimDto? = homesRepo.myClaimsStored(force).data?.claims?.firstOrNull { it.homeId == id && it.isInReview }
+
+        /** Read once the page shows, so nothing waits for it, and only where a verify step can show. An unreadable list changes nothing. */
+        private suspend fun readDocument(
+            id: String,
+            force: Boolean,
+        ) {
+            val shown = (_state.value as? PlaceDashboardUiState.Loaded)?.intelligence ?: return
+            if (shown.tier == PlaceTier.T4) return
+            val claims = homesRepo.myClaimsStored(force).data?.claims ?: return
+            if (homeId == id) _readingDocument.value = claims.any { it.homeId == id && it.isDocumentBeingRead }
+        }
 
         private fun publish(
             stored: Stored<PlaceIntelligence>,
@@ -344,7 +382,7 @@ class PlaceDashboardViewModel
             when {
                 // The move-in date (the movers card) rides on the intelligence.
                 data != null -> {
-                    _state.value = PlaceDashboardUiState.Loaded(data, data.moveInDate, claim)
+                    _state.value = PlaceDashboardUiState.Loaded(data, data.moveInDate, claim, stored.fetchedAt)
                     homeId?.let(::readChanges)
                 }
                 // Access ended (contract §3): the store dropped the copy, and the server's answer shows.
@@ -390,6 +428,17 @@ class PlaceDashboardViewModel
         }
     }
 
+/** Why the list of homes keeps this viewer from the Place of [homeId]; null for an owner or household member. */
+internal fun Stored<MyHomesResponse>.refusalOf(homeId: String): NetworkError? {
+    val home = data?.homes?.firstOrNull { it.id == homeId }
+    return when {
+        home == null -> failure ?: NetworkError.NotFound
+        home.showsCopyBeforeRecheck -> null
+        // Anyone else's access counts only as just answered by the server.
+        else -> failure
+    }
+}
+
 sealed interface PlaceDashboardUiState {
     data object Loading : PlaceDashboardUiState
 
@@ -399,6 +448,8 @@ sealed interface PlaceDashboardUiState {
         val moveInDate: String? = null,
         /** A claim in review: [intelligence] is the Home's public view, the claim's status on top. */
         val claim: OwnershipClaimDto? = null,
+        /** When [intelligence] was read or last confirmed (wall clock): its alert check counts for 30 minutes. */
+        val fetchedAt: Long = 0L,
     ) : PlaceDashboardUiState
 
     /**

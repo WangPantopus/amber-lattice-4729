@@ -13,8 +13,9 @@ The facts come from `DELETE /api/users/account` in `backend/routes/users.js` (ch
 
 You can delete your account yourself in the Pantopus app or on the web.
 
-- **In the app (iPhone or Android):** open the menu, tap **Profile & Privacy**, then
-  **Delete account** at the bottom, and confirm with your password.
+- **In the app (iPhone or Android):** open the menu, tap **Settings**, then **Delete account**. (In
+  older versions: Settings, Visibility preferences, then Delete account at the bottom.) Confirm with
+  your password.
 - **On the web:** sign in at pantopus.com, open your profile settings and choose
   **Delete Account**, then confirm.
 
@@ -48,8 +49,10 @@ you delete it.
 
 Notes for review:
 
-- The steps match the in-app help on iOS and Android ("Profile & Privacy → Delete account") and the
-  web profile settings page; L3 verified deletion on all three on October 6. Support address from
+- The steps match the in-app help on iOS and Android and the web profile settings page. Until December
+  2026 they read "Profile & Privacy → Delete account", a row the side menu no longer has (navigation
+  simplification, December 20); Settings now has its own Delete account row, which opens the same
+  Privacy screen. L3 verified deletion on all three on October 6. Support address from
   the contact page: support@pantopus.com.
 - The payment-history rule reflects the current code: accounts with any settled payment can't be
   deleted in the app yet and are closed by support.

@@ -233,6 +233,7 @@ public final class BlockedUsersViewModel: ListOfRowsDataSource {
             }
             // Settings' block count and chats change (own edit, contract section 6).
             ScreenStore.shared.markStale(topics: [ScreenTopic.profileMe, ScreenTopic.chats, ScreenTopic.posts])
+            ReinventedViewerPresenter.shared.authorChanged()
             guard current(), action == mutation else { return }
             pending = nil
             request += 1

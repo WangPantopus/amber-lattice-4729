@@ -20,7 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,7 +94,7 @@ data class ReinventedLookNote(
 class ReinventedFirstLook(
     private val scope: CoroutineScope,
     private val read: suspend () -> NetworkResult<ReinventedNearestResponse>,
-    /** Filters (or another time than Live) are on: their own empty words say it, so no "Be the first." */
+    /** Filters (or a When other than Live and All time) are on: their own empty words say it, so no "Be the first." */
     private val filtered: () -> Boolean,
     /** Server widened time (`week` or `all`) from a quiet Live view before flying farther away. */
     private val onTime: (String) -> Unit = {},
@@ -134,7 +137,9 @@ class ReinventedFirstLook(
             stage = Stage.Done
             // An older server (404) or a failed read: the map stays where it opened, as before.
             val found = (answer as? NetworkResult.Success)?.data ?: return@launch
-            if (moves != asked) return@launch
+            // Pulse is off the screen (nothing to fly the map): the answer is dropped whole. Its fly was lost and its note
+            // and widened time stayed, saying "Showing the closest posts" over a map that had not moved.
+            if (moves != asked || _fly.subscriptionCount.value == 0) return@launch
             val box = found.box
             if (box != null) {
                 found.time?.let(onTime)
@@ -176,6 +181,8 @@ internal fun ReinventedFirstLookHooks(
     following: Boolean,
     follow: ReinventedFollowState,
     map: ReinventedMapState,
+    /** The map leaves for the closest posts. */
+    onTakeOff: () -> Unit,
     open: () -> RectF?,
 ) {
     LaunchedEffect(look, camera) {
@@ -183,8 +190,14 @@ internal fun ReinventedFirstLookHooks(
             .filter { it }
             .collect { look.moved() }
     }
-    // Away from Around me's following list (Close circle, Explore, My Atlas, the sheet at full): not this visit's look.
-    LaunchedEffect(following) { if (!following) look.moved() }
+    // Away from Around me's following list (Close circle, Explore, My Atlas, the sheet at full): not this visit's look. A Pulse
+    // that opened with its list open has not left it: with nothing near it comes down, and its opening view gets its look
+    // (2026-12-22, `OpensSmallWithNothingNear`).
+    var followed by remember { mutableStateOf(false) }
+    LaunchedEffect(following) {
+        if (followed && !following) look.moved()
+        followed = following
+    }
     val box = follow.box
     val answered = map.answered
     val ready =
@@ -200,9 +213,11 @@ internal fun ReinventedFirstLookHooks(
     }
     val density = LocalDensity.current.density
     val openNow by rememberUpdatedState(open)
+    val takeOff by rememberUpdatedState(onTakeOff)
     LaunchedEffect(look, camera) {
         look.fly.collect { to ->
             val update = lookCamera(to, camera, openNow(), density) ?: CameraUpdateFactory.newLatLngBounds(to.bounds(), 0)
+            takeOff()
             camera.animate(update, LOOK_FLY_MS)
         }
     }

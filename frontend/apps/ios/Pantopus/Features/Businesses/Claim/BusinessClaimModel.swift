@@ -40,6 +40,19 @@ final class BusinessClaimModel: WizardModel {
     private(set) var searchedQuery: String?
     private(set) var searchedNearby = false
 
+    /// K1, for a business on no list: its own website. Until something is typed here it holds a website typed in the search box.
+    var website: String {
+        get { typedWebsite ?? (Self.looksLikeWebsite(query) ? query.trimmingCharacters(in: .whitespacesAndNewlines) : "") }
+        set {
+            typedWebsite = newValue
+            websiteFailure = nil
+        }
+    }
+
+    private var typedWebsite: String?
+    private(set) var isReadingWebsite = false
+    private(set) var websiteFailure: String?
+
     // K2
     private(set) var candidate: BusinessFindCandidate?
     private(set) var preview: BusinessEnrichPreview?
@@ -48,9 +61,13 @@ final class BusinessClaimModel: WizardModel {
     /// reads differently (K2 asks first).
     private(set) var existingName: String?
     private(set) var nameConfirmedFor: String?
+    /// Claim mode: the page that exists, for the preview beside the steps on a big screen.
+    private(set) var existing: BusinessDetailResponse?
 
-    // The business being proved: the draft made on "This is my business", or the existing one.
+    /// The business being proved: the draft made on "This is my business", or the existing one.
     private(set) var businessId: String?
+    /// The draft's own username, for the preview: it was picked from the record's name and can't change later.
+    private(set) var draftUsername: String?
     private var createdLocationId: String?
     /// Create mode: the result the draft was made for. Its username comes from that name and can't change later.
     private var draftFor: String?
@@ -65,11 +82,17 @@ final class BusinessClaimModel: WizardModel {
     private(set) var proof: ClaimProof?
     private(set) var start: ClaimStartResponse?
     private(set) var startedAt: Date?
+    /// Tries remaining on the current code once a wrong one has been checked; nil before the first miss.
+    private(set) var triesLeft: Int?
     var code = "" {
         didSet {
             if code != oldValue, refusal?.code == "wrong_code" { refusal = nil }
+            if code.isEmpty { refusedCode = nil }
         }
     }
+
+    /// The code that didn't match, until the boxes are emptied: it isn't sent a second time.
+    private var refusedCode: String?
 
     var domainEmail = ""
     private(set) var refusal: ClaimRefusal?
@@ -117,7 +140,8 @@ final class BusinessClaimModel: WizardModel {
         let api = api
         async let detail: BusinessDetailResponse? = try? api.request(BusinessesEndpoints.business(businessId: existingBusinessId))
         async let status: ClaimStatusResponse? = try? api.request(BusinessClaimEndpoints.status(businessId: existingBusinessId))
-        existingName = await detail?.business.name?.claimTrimmed
+        existing = await detail
+        existingName = existing?.business.name?.claimTrimmed
         pendingPostcard = await status?.pending.first { $0.method == ClaimProof.mailCode.rawValue }
     }
 
@@ -127,6 +151,7 @@ final class BusinessClaimModel: WizardModel {
         proof = .mailCode
         start = ClaimStartResponse(pending: pendingPostcard)
         startedAt = Date()
+        triesLeft = nil
         code = ""
         refusal = nil
         move(to: .prove)
@@ -283,6 +308,58 @@ final class BusinessClaimModel: WizardModel {
         isSearching = false
     }
 
+    /// "joesbakery.com", "https://joes.shop/menu": something to open, not a name.
+    static func looksLikeWebsite(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .range(of: #"^(https?://)?([a-z0-9-]+\.)+[a-z]{2,}([/?#]\S*)?$"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// "Fill in my page": the server reads the website, and its result opens at "Is this you?". When a list already has a
+    /// business with that website, both are shown and the owner says which is theirs.
+    func readWebsite() async {
+        let address = website.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard mode == .create, !address.isEmpty, !isReadingWebsite else { return }
+        isReadingWebsite = true
+        websiteFailure = nil
+        defer { isReadingWebsite = false }
+        let answer = await send(BusinessClaimEndpoints.fromWebsite(address), as: BusinessFindResponse.self)
+        // Another result was picked, or the address changed, while the site was read.
+        guard step == .find, website.trimmingCharacters(in: .whitespacesAndNewlines) == address else { return }
+        switch answer {
+        case let .success(response):
+            if response.results.count > 1 {
+                searchTask?.cancel()
+                isSearching = false
+                searchFailure = nil
+                results = response.results
+                searchedNearby = false
+            } else if let found = response.results.first {
+                pick(found)
+            }
+        case let .failure(refused):
+            websiteFailure = refused.message
+        }
+    }
+
+    /// The business map's "Claim it" (contract §8): Find's own answer holding exactly that candidate
+    /// (`GET /find?candidate=cat:<pantopus_id>`), chosen at once, so the wizard opens at "Is this you?".
+    func open(candidateId: String) async {
+        guard mode == .create, candidate == nil else { return }
+        isSearching = true
+        defer { isSearching = false }
+        do {
+            let response: BusinessFindResponse = try await api.request(BusinessMapEndpoints.findCandidate(candidateId))
+            if let found = response.results.first(where: { $0.candidateId == candidateId }) ?? response.results.first {
+                results = response.results
+                pick(found)
+            } else {
+                searchFailure = "This business can\u{2019}t be claimed from the map. Search for it by name."
+            }
+        } catch {
+            searchFailure = "Couldn\u{2019}t open this business. Search for it by name."
+        }
+    }
+
     func pick(_ candidate: BusinessFindCandidate) {
         guard !isWorking else { return }
         if proofFor != candidate.candidateId {
@@ -302,6 +379,7 @@ final class BusinessClaimModel: WizardModel {
         proof = nil
         start = nil
         startedAt = nil
+        triesLeft = nil
         code = ""
         domainEmail = ""
         phoneProofTried = nil
@@ -351,6 +429,11 @@ final class BusinessClaimModel: WizardModel {
         if goStraightToOtherWays {
             otherWayChoice = offered.first { !$0.isPhone }
             move(to: .otherWays)
+            return
+        }
+        if candidate.isFromWebsite {
+            // A website alone proves nothing, and the one way left, a document, can wait: on to the page it filled in.
+            await skipForNow()
             return
         }
         guard let fastest = offered.first else { return }
@@ -444,6 +527,7 @@ final class BusinessClaimModel: WizardModel {
                 response = try await api.request(BusinessesEndpoints.createBusinessFull(request(nil)))
             }
             businessId = response.business.id
+            draftUsername = response.business.username ?? username
             createdLocationId = response.locationId
             draftFor = candidate.candidateId
             // The draft is made with the person's sign-in email (the account needs one); the server puts it on the
@@ -470,6 +554,7 @@ final class BusinessClaimModel: WizardModel {
             return false
         }
         businessId = nil
+        draftUsername = nil
         createdLocationId = nil
         draftFor = nil
         codesLimitedUntil = nil
@@ -526,7 +611,7 @@ final class BusinessClaimModel: WizardModel {
         isWorking = true
         defer { isWorking = false }
         refusal = nil
-        let before = ClaimProofInHand(proof: self.proof, start: start, startedAt: startedAt)
+        let before = ClaimProofInHand(proof: self.proof, start: start, startedAt: startedAt, triesLeft: triesLeft)
         let endpoint: Endpoint
         switch proof {
         case .registryPhone, .catalogPhone:
@@ -568,6 +653,7 @@ final class BusinessClaimModel: WizardModel {
         case let .success(answer):
             start = answer
             startedAt = Date()
+            triesLeft = nil
             code = ""
             codesLimitedUntil = nil
             parked = nil
@@ -583,6 +669,7 @@ final class BusinessClaimModel: WizardModel {
         proof = inHand.proof
         start = inHand.start
         startedAt = inHand.startedAt
+        triesLeft = inHand.triesLeft
         code = ""
         parked = nil
     }
@@ -612,6 +699,7 @@ final class BusinessClaimModel: WizardModel {
             // Nothing was sent yet: the refusal is said on this way's own code screen, with no code under it.
             start = nil
             startedAt = nil
+            triesLeft = nil
             code = ""
             move(to: .prove)
         }
@@ -656,7 +744,7 @@ final class BusinessClaimModel: WizardModel {
     /// Confirms the code (or, for DNS, that the line is on the website).
     func confirm() async {
         guard let businessId, let proof, let route = proof.route, let start, !isWorking else { return }
-        if proof != .dnsTxt, !codeIsComplete { return }
+        if proof != .dnsTxt, !codeIsComplete || code == refusedCode { return }
         isWorking = true
         defer { isWorking = false }
         refusal = nil
@@ -677,6 +765,14 @@ final class BusinessClaimModel: WizardModel {
             await fillPage()
             move(to: .confirm)
         case let .failure(refusal):
+            if refusal.code == "wrong_code" { refusedCode = code }
+            if let left = refusal.triesLeft {
+                triesLeft = left
+            } else if refusal.code == "wrong_code" {
+                triesLeft = max(0, (triesLeft ?? Self.maxCodeTries) - 1)
+            } else if refusal.code == "too_many_tries" {
+                triesLeft = 0
+            }
             self.refusal = refusal
         }
     }
@@ -698,12 +794,32 @@ final class BusinessClaimModel: WizardModel {
     func resendWait(now: Date = Date()) -> Int {
         var wait = 0
         if let startedAt, let after = start?.resendAfterS {
-            wait = max(0, after - Int(now.timeIntervalSince(startedAt)))
+            let remaining = startedAt.addingTimeInterval(TimeInterval(after)).timeIntervalSince(now)
+            wait = max(0, Int(remaining.rounded(.up)))
         }
         if let codesLimitedUntil {
             wait = max(wait, Int(codesLimitedUntil.timeIntervalSince(now).rounded(.up)))
         }
         return wait
+    }
+
+    /// When the current resend wait ends, or nil when another code may be asked for now (or not again today).
+    func resendAvailableAt(now: Date = Date()) -> Date? {
+        guard !outOfCodesToday(now: now) else { return nil }
+        var target: Date?
+        if let startedAt, let after = start?.resendAfterS {
+            let ends = startedAt.addingTimeInterval(TimeInterval(after))
+            if ends > now { target = ends }
+        }
+        if let codesLimitedUntil, codesLimitedUntil > now {
+            target = target.map { max($0, codesLimitedUntil) } ?? codesLimitedUntil
+        }
+        return target
+    }
+
+    /// The prove step currently shows the "Send it again" row under the code boxes.
+    var showsResendRow: Bool {
+        step == .prove && start != nil && proof != .mailCode && proof != .dnsTxt
     }
 
     /// No more codes today: the last send used the day's third, or a refusal's wait runs past six hours.
@@ -743,10 +859,13 @@ final class BusinessClaimModel: WizardModel {
         switch choice {
         case .domainEmail:
             // A code already sent another way waits behind the email form until an email code goes out.
-            if start != nil { parked = ClaimProofInHand(proof: proof, start: start, startedAt: startedAt) }
+            if start != nil {
+                parked = ClaimProofInHand(proof: proof, start: start, startedAt: startedAt, triesLeft: triesLeft)
+            }
             proof = .domainEmail
             start = nil
             startedAt = nil
+            triesLeft = nil
             code = ""
             refusal = nil
             move(to: .prove)
@@ -775,6 +894,7 @@ final class BusinessClaimModel: WizardModel {
         filled.hasLocation = createdLocationId != nil
         if let existingBusinessId,
            let detail: BusinessDetailResponse = try? await api.request(BusinessesEndpoints.business(businessId: existingBusinessId)) {
+            existing = detail
             ClaimPagePrefill.keepExisting(&filled, detail: detail)
             filled.hasLocation = detail.profile?.primaryLocation != nil || !detail.locations.isEmpty
             let locationId = detail.profile?.primaryLocation?.id
@@ -961,7 +1081,8 @@ final class BusinessClaimModel: WizardModel {
             default: break
             }
             if proof == .dnsTxt || proof == .mailCode && start == nil { return start != nil }
-            return start != nil && codeIsComplete
+            // The refused code back in the boxes: sending it again would only use up a try.
+            return start != nil && codeIsComplete && code != refusedCode
         case .otherWays:
             return otherWayChoice != nil
         case .confirm:
@@ -1007,6 +1128,7 @@ final class BusinessClaimModel: WizardModel {
         }
     }
 
+    nonisolated static let maxCodeTries = 5
     private static let genericRefusal = "Something went wrong. Try again."
 
     static func refusal(from error: Error, fallback: String) -> ClaimRefusal {

@@ -2,14 +2,9 @@
 //  BillDetailView.swift
 //  Pantopus
 //
-//  Read-mostly Bill detail. Built on the shared `ContentDetailShell`
-//  (T2.6 archetype). Fetches the parent bills list to find the matching
-//  row by id, then renders payee + amount header, status / due / paid
-//  meta rows, and the splits (read-only — backend has no POST for
-//  splits today, see parity audit).
-//
-//  Actions: "Mark paid" + "Remove" — both go via
-//  `PUT /api/homes/:id/bills/:billId`. Remove is a soft delete with
+//  Read-mostly Bill detail on the shared `ContentDetailShell`: finds the row by id in the parent bills list, then
+//  renders the payee + amount header, the status / due / paid rows and the splits (read-only: the backend has no POST
+//  for splits). "Mark paid" and "Remove" both go via `PUT /api/homes/:id/bills/:billId`; Remove is a soft delete with
 //  `status: "cancelled"` because there's no DELETE handler.
 //
 
@@ -144,6 +139,7 @@ final class BillDetailViewModel {
 
 struct BillDetailView: View {
     @State private var viewModel: BillDetailViewModel
+    @Environment(\.besideList) private var besideList
     private let onBack: @Sendable () -> Void
     private let onEdit: @Sendable () -> Void
 
@@ -154,11 +150,7 @@ struct BillDetailView: View {
         onEdit: @escaping @Sendable () -> Void = {},
         onChanged: @escaping @Sendable () -> Void = {}
     ) {
-        _viewModel = State(initialValue: BillDetailViewModel(
-            homeId: homeId,
-            billId: billId,
-            onChanged: onChanged
-        ) {
+        _viewModel = State(initialValue: BillDetailViewModel(homeId: homeId, billId: billId, onChanged: onChanged) {
             Task { @MainActor in onBack() }
         })
         self.onBack = onBack
@@ -183,10 +175,7 @@ struct BillDetailView: View {
                     onRemove: removeBill
                 )
             case let .error(message):
-                ErrorShell(
-                    message: message,
-                    onBack: onBack
-                ) {
+                ErrorShell(message: message, onBack: onBack) {
                     Task { await viewModel.load() }
                 }
             }
@@ -198,7 +187,10 @@ struct BillDetailView: View {
     }
 
     private func markPaid() {
-        Task { await viewModel.markPaid() }
+        Task {
+            await viewModel.markPaid()
+            if viewModel.saveError == nil { besideList?.itemChanged() }
+        }
     }
 
     private func removeBill() {
@@ -226,6 +218,7 @@ private struct LoadingShell: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 }
 
@@ -245,7 +238,7 @@ private struct ErrorShell: View {
                     subcopy: message,
                     cta: EmptyState.CTA(title: "Try again") { onRetry() }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
@@ -304,6 +297,7 @@ private struct LoadedShell: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(Theme.Color.primary50)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+                            .pointerLift(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .disabled(saving)
@@ -316,6 +310,7 @@ private struct LoadedShell: View {
                                     .fontWeight(.semibold)
                                     .foregroundStyle(Theme.Color.error)
                             }
+                            .pointerHighlight(outset: Spacing.s2)
                         }
                         .accessibilityIdentifier("billDetail_remove")
                         .disabled(saving)
@@ -336,6 +331,8 @@ private struct LoadedShell: View {
                 }
             }
         )
+        // On a big screen: the bill and its button in a panel, its details and split beside it.
+        .headerBeside()
     }
 }
 

@@ -38,7 +38,8 @@ async function rpc(name, args) {
   return result;
 }
 async function list({ homeId, actorId, kind, recordId = null, startAfter = null, startBefore = null, mailOnly = false }) {
-  const result = await rpc('get_home_records', { p_home_id: homeId, p_actor_id: actorId, p_kind: kind,
+  // The read that takes no locks. get_home_records gives the same answer with the home held still, for changes in SQL.
+  const result = await rpc('read_home_records', { p_home_id: homeId, p_actor_id: actorId, p_kind: kind,
     p_record_id: recordId, p_start_after: startAfter, p_start_before: startBefore, p_mail_only: mailOnly });
   if (!Array.isArray(result.records) || !Array.isArray(result.attendees)
     || result.records.some(record => !record || typeof record.id !== 'string' || record.home_id !== homeId)

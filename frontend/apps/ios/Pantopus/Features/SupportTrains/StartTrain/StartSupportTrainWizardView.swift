@@ -30,22 +30,12 @@ public struct StartSupportTrainWizardView: View {
     public var body: some View {
         ScrollViewReader { proxy in
             WizardShell(model: viewModel, identity: .warm) {
-                if WideLayout.isPad {
-                    // An iPad window: the step's form beside the train's page as helpers will see it, filled in
-                    // live; a narrow window keeps the phone's one column.
-                    StartTrainWideStep(showsPreview: viewModel.step != .success) {
-                        stepBody
-                        launchErrorBanner
-                    } preview: {
-                        StartTrainPreviewPanel(viewModel: viewModel)
-                    }
-                } else {
-                    stepBody
-                    launchErrorBanner
-                }
+                stepBody
+                launchErrorBanner
             }
-            // On an iPad window wide enough for the form and the preview, the wizard takes the window's whole width.
-            .wideColumnsScreen()
+            // On a big screen wide enough, the train's page as helpers will see it, filled in live beside the step; and
+            // beside "Train launched", the page that opened.
+            .livePreview { StartTrainPreviewPanel(viewModel: viewModel) }
             // The error sits under the review's last section. Bring it into view and read it
             // out, so a failed launch doesn't look like nothing happened.
             .onChange(of: viewModel.launchError) { _, error in
@@ -155,19 +145,16 @@ private struct StartSupportTrainWhoAndWhyStep: View {
             )
             beneficiarySection
             // The occasion picker is gone: nothing sent it (C3).
-            if viewModel.isInviteRecipientBranch {
-                invitePrivacyHint
-            } else {
-                contextNoteSection
-                privacySection
-                if !viewModel.inviteOnly, !viewModel.blockVisible {
-                    // The default (A2): who can open a train with both switches off.
-                    Text("Both off: anyone with the link. It isn't listed anywhere; share the link with the people you choose.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("startSupportTrainLinkAudienceNote")
-                }
+            // Also for a name that isn't on Pantopus: that person needs the note most (as on Android and the website).
+            contextNoteSection
+            privacySection
+            if !viewModel.inviteOnly, !viewModel.blockVisible {
+                // The default (A2): who can open a train with both switches off.
+                Text("Both off: anyone with the link. It isn't listed anywhere; share the link with the people you choose.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("startSupportTrainLinkAudienceNote")
             }
             StepRail(current: 1)
         }
@@ -219,10 +206,12 @@ private struct StartSupportTrainWhoAndWhyStep: View {
             Text("Couldn't search right now.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.Color.appTextMuted)
-            Button("Try again") { viewModel.retryBeneficiarySearch() }
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.Color.primaryInk)
-                .accessibilityIdentifier("startSupportTrainRecipientSearchRetry")
+            Button { viewModel.retryBeneficiarySearch() } label: {
+                Text("Try again").pointerHighlight(outset: Spacing.s2).mailTapReach(horizontal: Spacing.s2, vertical: Spacing.s3)
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Theme.Color.primaryInk)
+            .accessibilityIdentifier("startSupportTrainRecipientSearchRetry")
         }
     }
 
@@ -234,6 +223,7 @@ private struct StartSupportTrainWhoAndWhyStep: View {
                 get: { viewModel.beneficiaryQuery },
                 set: { viewModel.updateBeneficiaryQuery($0) }
             ))
+            .autocorrectionDisabled()
             .font(Theme.Font.small)
             .focused($isQueryFocused)
             .accessibilityLabel("Recipient")
@@ -278,6 +268,7 @@ private struct StartSupportTrainWhoAndWhyStep: View {
                     .padding(.horizontal, Spacing.s3)
                     .padding(.vertical, 10)
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("startSupportTrainResult_\(recipient.userId)")
@@ -412,22 +403,6 @@ private struct StartSupportTrainWhoAndWhyStep: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 10)
     }
-
-    private var invitePrivacyHint: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Icon(.shield, size: 14, color: Theme.Color.appTextSecondary)
-                .padding(.top, 1)
-            // No invite goes to the recipient, so nothing is waiting on them to accept.
-            Text("Only people you share the link with can open it.")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.Color.appTextStrong)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(Spacing.s3)
-        .background(Theme.Color.appSurfaceSunken)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityIdentifier("startSupportTrainInvitePrivacyHint")
-    }
 }
 
 // MARK: - Step 2 · What & when
@@ -475,6 +450,8 @@ private struct StartSupportTrainWhatAndWhenStep: View {
                             .background(isOn ? Theme.Color.primarySolid : Theme.Color.appSurface)
                             .overlay(Circle().stroke(isOn ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1))
                             .clipShape(Circle())
+                            .pointerLift(cornerRadius: Radii.pill)
+                            .mailTapReach(horizontal: Spacing.s1, vertical: Spacing.s1)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Self.weekdayNames[day])
@@ -579,32 +556,33 @@ private struct StartSupportTrainWhatAndWhenStep: View {
 
     private var slotDurationSection: some View {
         LabeledField("SLOT LENGTH") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.s2) {
-                    ForEach(StartSupportTrainSlotDuration.allCases) { option in
-                        let isActive = viewModel.slotDuration == option
-                        Button {
-                            viewModel.selectSlotDuration(option)
-                        } label: {
-                            Text(option.title)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(
-                                    isActive ? Theme.Color.appTextInverse : Theme.Color.appTextStrong
+            // All in sight on a big screen, on more lines where they need them; a phone's row scrolls sideways.
+            BizChipRow(spacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s2) {
+                ForEach(StartSupportTrainSlotDuration.allCases) { option in
+                    let isActive = viewModel.slotDuration == option
+                    Button {
+                        viewModel.selectSlotDuration(option)
+                    } label: {
+                        Text(option.title)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(
+                                isActive ? Theme.Color.appTextInverse : Theme.Color.appTextStrong
+                            )
+                            .padding(.horizontal, Spacing.s3)
+                            .frame(height: 32)
+                            .background(isActive ? Theme.Color.primarySolid : Theme.Color.appSurface)
+                            .overlay(
+                                Capsule().stroke(
+                                    isActive ? Theme.Color.primary600 : Theme.Color.appBorder,
+                                    lineWidth: 1
                                 )
-                                .padding(.horizontal, Spacing.s3)
-                                .frame(height: 32)
-                                .background(isActive ? Theme.Color.primarySolid : Theme.Color.appSurface)
-                                .overlay(
-                                    Capsule().stroke(
-                                        isActive ? Theme.Color.primary600 : Theme.Color.appBorder,
-                                        lineWidth: 1
-                                    )
-                                )
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("startSupportTrainSlotDuration_\(option.rawValue)")
+                            )
+                            .clipShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
+                            .mailTapReach(vertical: 6)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("startSupportTrainSlotDuration_\(option.rawValue)")
                 }
             }
         }
@@ -620,7 +598,7 @@ private struct StartSupportTrainReviewStep: View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             HeadlineBlock("Look it over")
             SubcopyBlock(
-                "Here's the calendar — \(viewModel.generatedSlots.count) slots, one per day. " +
+                "Here's the calendar: \(Self.dates(viewModel.slotsToShow.count)). " +
                     "Decide who can see this, then launch."
             )
             summaryCard
@@ -629,20 +607,24 @@ private struct StartSupportTrainReviewStep: View {
         }
     }
 
+    static func dates(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "date" : "dates")"
+    }
+
     private var summaryCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             reviewLine(
-                "Beneficiary",
+                "Recipient",
                 value: viewModel.selectedBeneficiary?.name
                     ?? MadeUpUsername.chosen(viewModel.selectedBeneficiary?.username)
                     ?? viewModel.beneficiaryQuery
             )
             reviewLine("Kind", value: viewModel.kind.title)
             reviewLine("Where", value: viewModel.whereModel.summary ?? "")
-            reviewLine("Slot length", value: viewModel.slotDuration.title)
-            reviewLine("Slots", value: "\(viewModel.generatedSlots.count)")
+            reviewLine("Each lasts", value: viewModel.slotDuration.title)
+            reviewLine("Dates to fill", value: "\(viewModel.slotsToShow.count)")
             if !viewModel.reason.isEmpty {
-                reviewLine("Reason", value: viewModel.reason)
+                reviewLine("Story", value: viewModel.reason)
             }
         }
         .padding(14)
@@ -670,18 +652,18 @@ private struct StartSupportTrainReviewStep: View {
     }
 
     private var slotGridSection: some View {
-        LabeledField("SLOT GRID") {
+        LabeledField("DATES TO FILL") {
             VStack(spacing: Spacing.s0) {
-                if viewModel.generatedSlots.isEmpty {
+                if viewModel.slotsToShow.isEmpty {
                     Text("Pick a date range to generate slots.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
                 } else {
-                    ForEach(Array(viewModel.generatedSlots.enumerated()), id: \.element.id) { index, slot in
+                    ForEach(Array(viewModel.slotsToShow.enumerated()), id: \.element.id) { index, slot in
                         slotRow(slot)
-                        if index < viewModel.generatedSlots.count - 1 {
+                        if index < viewModel.slotsToShow.count - 1 {
                             Rectangle()
                                 .fill(Theme.Color.appBorderSubtle)
                                 .frame(height: 1)
@@ -857,6 +839,7 @@ private struct StartSupportTrainReviewStep: View {
                     )
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("startSupportTrainVisibility_\(option.rawValue)")
@@ -867,6 +850,11 @@ private struct StartSupportTrainReviewStep: View {
 
 private struct StartSupportTrainSuccessStep: View {
     let viewModel: StartSupportTrainWizardViewModel
+
+    /// The dates the server saved, not the ones the phone made (a passed one is skipped).
+    private var savedDates: Int {
+        viewModel.savedDateCount ?? viewModel.generatedSlots.count
+    }
 
     var body: some View {
         VStack(spacing: Spacing.s4) {
@@ -880,10 +868,8 @@ private struct StartSupportTrainSuccessStep: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             Text(
-                // The dates the server saved, not the ones the phone made (a passed one is skipped).
-                "\(viewModel.savedDateCount ?? viewModel.generatedSlots.count) slots are open and visible to " +
-                    "\(viewModel.visibility.audience). " +
-                    "Review who signs up from the new train's dashboard."
+                "\(StartSupportTrainReviewStep.dates(savedDates)) \(savedDates == 1 ? "is" : "are") open to " +
+                    "\(viewModel.visibility.audience). Share the link, and manage the train from its page."
             )
             .font(.system(size: 13))
             .foregroundStyle(Theme.Color.appTextSecondary)

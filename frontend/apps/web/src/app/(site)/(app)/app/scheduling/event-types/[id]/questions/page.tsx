@@ -6,8 +6,8 @@
 // /event-types/:id/questions (replace semantics).
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import Link, { useOwnerRouter } from "@/components/scheduling/OwnerLink";
+import { useParams } from "next/navigation";
 import * as api from "@pantopus/api";
 import type { IntakeQuestion } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
@@ -21,7 +21,7 @@ export default function IntakeQuestionsPage() {
   const params = useParams<{ id: string }>();
   const raw = params?.id;
   const id = Array.isArray(raw) ? raw[0] : (raw ?? "new");
-  const router = useRouter();
+  const router = useOwnerRouter();
   const owner = useSchedulingOwner();
   const pillar = pillarForOwner(owner.ownerType);
 

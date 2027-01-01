@@ -47,6 +47,9 @@ final class MomentsComposerModel {
         case needsLocation
         case needsAdult
         case open
+        /// Opened from a business's page: its storefront is still being read, or it can't post (`businessError`).
+        case openingBusiness
+        case businessUnavailable
     }
 
     var mode: Mode = .camera
@@ -57,6 +60,8 @@ final class MomentsComposerModel {
 
     private(set) var locating: Locating = .locating
     private(set) var place: MomentPlacePreviewDTO?
+    /// The spot `place` was read for.
+    @ObservationIgnored private(set) var placeSpot: CLLocationCoordinate2D?
     /// The server has said what this spot reads as and whether the 18+ answer is on file (or couldn't be reached).
     var previewSettled = false
     /// Location was asked for here and didn't come: the card offers Settings.
@@ -88,6 +93,8 @@ final class MomentsComposerModel {
     /// The Studio's "Made-up name" ("Pulse, reinvented", `MomentsStudioMadeUpName`): sent as `post_as: "pen_name"`.
     /// Only the Studio sets it; today's Post sheet never does.
     var postsUnderMadeUpName = false
+    /// What is counted about it (`ReinventedMaking`); nil unless the new Pulse's + opened it.
+    @ObservationIgnored var making: ReinventedMaking?
     /// The Studio's stamps ("Pulse, reinvented" step 3, `MomentsStudioStamps`): where each sits on the picture; the
     /// server fills what they read. Only the Studio places any; empty, nothing is sent.
     var studioStamps: [MomentStampPlacement] = []
@@ -113,8 +120,26 @@ final class MomentsComposerModel {
     }
 
     private(set) var preparing = false
+    /// One picked in the album is being opened, which takes a while from iCloud.
+    private(set) var opensPick = false
     var error: String?
     var isPosting = false
+    /// Wave B: verified businesses eligible to post Business Moments, plus selected storefront & optional action chip.
+    var businessOptions: [BusinessMomentOptionDTO] = []
+    var selectedBusinessId: String?
+    var selectedBusinessLocationId: String?
+    var selectedBusinessAction: MomentBusinessActionRefBody?
+    var businessPreview: BusinessMomentPlacePreviewDTO?
+    /// The business the composer was opened for (its owner page); nil once the person picks their own name.
+    var initialBusinessId: String?
+    /// The Moment the assistant wrote that the composer opened on (`+Several`).
+    @ObservationIgnored var assistantDraft: AIMomentDraft?
+    /// Why that business can't post a Moment now.
+    var businessError: String?
+    /// "How long" for the person's own Moments, kept while a business is picked (it takes only 6 and 24 hours).
+    @ObservationIgnored var personalHours: Int?
+    /// A Post went through (the owner page says so once the composer closes).
+    @ObservationIgnored var hasPosted = false
     /// From the request that makes the Moment until that Post ends: Retake can't drop the draft then (`+Posting`).
     var isSending = false
     /// The place names' sheet over the Post sheet, kept here so a fold on the iPhone Duo leaves it as it was.
@@ -127,6 +152,8 @@ final class MomentsComposerModel {
     let marking = MomentsMarking()
     /// The camera's shot, for the Live mark and the weather (`+Live`).
     let live = MomentsLiveShot()
+    /// The camera's wide video that was cut to the tall frame (`+Live`).
+    @ObservationIgnored var framedVideo: URL?
 
     static let textLimit = 200
     static let captionLimit = 100
@@ -152,9 +179,14 @@ final class MomentsComposerModel {
     let location: any LocationProviding
     let defaults: UserDefaults
 
-    init(location: any LocationProviding = DeviceLocationProvider.shared, defaults: UserDefaults = .standard) {
+    init(
+        location: any LocationProviding = DeviceLocationProvider.shared,
+        defaults: UserDefaults = .standard,
+        initialBusinessId: String? = nil
+    ) {
         self.location = location
         self.defaults = defaults
+        self.initialBusinessId = initialBusinessId
         // The camera's own photo or video is also the shot for the Live mark (`+Live`).
         camera.onPhoto = { [weak self] image in self?.tookPhoto(image) }
         camera.onVideo = { [weak self] url in
@@ -165,10 +197,13 @@ final class MomentsComposerModel {
     // MARK: - Opening
 
     var gate: Gate {
+        // Opened for a business, it never falls back to the person's own Moment by itself.
+        if initialBusinessId != nil, businessPreview == nil { return businessError == nil ? .openingBusiness : .businessUnavailable }
+        if isBusinessMode, businessPreview != nil { return asksAdult ? .needsAdult : .open }
         switch locating {
-        case .locating: .locating
-        case .unavailable: choseNoLocation ? (asksAdult ? .needsAdult : (previewSettled ? .open : .locating)) : .needsLocation
-        case .located: asksAdult ? .needsAdult : (previewSettled ? .open : .locating)
+        case .locating: return .locating
+        case .unavailable: return choseNoLocation ? (asksAdult ? .needsAdult : (previewSettled ? .open : .locating)) : .needsLocation
+        case .located: return asksAdult ? .needsAdult : (previewSettled ? .open : .locating)
         }
     }
 
@@ -182,6 +217,7 @@ final class MomentsComposerModel {
         restoreChoices()
         // How long a video may be now, and how large its file: asked once each time the composer opens.
         Task { await MomentsLimits.refresh() }
+        Task { await loadBusinessOptions() }
         guard location.canLocateWithoutAsking else {
             locating = .unavailable
             return
@@ -222,6 +258,7 @@ final class MomentsComposerModel {
                 longitude: longitude
             ))
             place = reply
+            placeSpot = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
             // A new spot starts where it was taken: a place is always picked for the spot on the sheet.
             pinsAtPlace = false
             if let has = reply.hasConnections { hasConnections = has }
@@ -267,6 +304,8 @@ final class MomentsComposerModel {
     /// A photo or video from the album, from any time: it pins where it was taken, when the file says; one taken
     /// more than a day ago says when on the Moment.
     func use(asset: PHAsset) async {
+        opensPick = true
+        defer { opensPick = false }
         error = nil
         let taken = asset.creationDate ?? Date()
         takenAt = asset.creationDate
@@ -302,6 +341,7 @@ final class MomentsComposerModel {
             draft = .photo(image)
             prepareLibraryPhoto(image)
         }
+        opensPick = false // it is the draft now; its place may take a while longer
         if let point { await preview(latitude: point.latitude, longitude: point.longitude) }
     }
 
@@ -327,56 +367,6 @@ final class MomentsComposerModel {
                 return try await MomentsMediaExport.video(at: url, into: folder, part: part, overlay: overlay, placing: placing)
             }
         })
-    }
-
-    /// P2's Next: the text card goes to the Post sheet.
-    func finishText() {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        textRequestId = UUID().uuidString
-        takenAt = nil
-        draft = .text
-    }
-
-    /// Retake (P3) or Edit (P4): back to the camera, or to the text. While Post only waits (for the fix, or for the
-    /// file to be made ready) it cancels that Post, and no Moment is made; once the request that makes the Moment has
-    /// gone out it does nothing until the Post ends, so the Moment never loses its file.
-    func retake() {
-        guard !isSending else { return }
-        preparation?.cancel()
-        if case .text = draft {} else { discardPrepared() }
-        MomentsDraftFiles.drop(draft?.video)
-        draft = nil
-        error = nil
-        if capture != nil, let fix { Task { await preview(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude) } }
-        capture = nil
-        takenAt = nil
-        (waiting, pickedTogether) = ([], 0)
-        live.clear()
-    }
-
-    /// The one on the sheet has posted: the next of the ones picked together takes the sheet, with its own place and
-    /// words and the same "How long" and "Who sees it". False when none is left: the composer closes.
-    func moveOn() async -> Bool {
-        // The one that posted: the outbox has its files now, so its library copy or recording goes.
-        MomentsDraftFiles.drop(draft?.video)
-        guard !waiting.isEmpty else { return false }
-        isPosting = true
-        defer { isPosting = false }
-        let wasElsewhere = capture != nil
-        (caption, venue, placeKey) = ("", nil, nil)
-        while !waiting.isEmpty {
-            (capture, takenAt) = (nil, nil)
-            await use(asset: waiting.removeFirst())
-            // One that can't be opened is passed over; the next takes its turn.
-            guard error == nil else { continue }
-            // It never said where it was taken, and the one before it did: the sheet is back where you are.
-            if capture == nil, wasElsewhere, let here = fix?.coordinate {
-                await preview(latitude: here.latitude, longitude: here.longitude)
-            }
-            return true
-        }
-        pickedTogether = 0
-        return false
     }
 
     /// Exports in the background while the Post sheet is open: one outbox folder for each of `works`, in order.
@@ -427,6 +417,36 @@ final class MomentsComposerModel {
     var basePin: CLLocationCoordinate2D? {
         if let capture { return CLLocationCoordinate2D(latitude: capture.latitude, longitude: capture.longitude) }
         return fix.map { CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) }
+    }
+}
+
+// MARK: - Media lifecycle
+
+extension MomentsComposerModel {
+    /// P2's Next: the text card goes to the Post sheet.
+    func finishText() {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        MomentsUnsent.shared.forget(textRequestId)
+        textRequestId = UUID().uuidString
+        takenAt = nil
+        draft = .text
+    }
+
+    /// Retake (P3) or Edit (P4): back to the camera, or to the text. While Post only waits (for the fix, or for the
+    /// file to be made ready) it cancels that Post, and no Moment is made; once the request that makes the Moment has
+    /// gone out it does nothing until the Post ends, so the Moment never loses its file.
+    func retake() {
+        guard !isSending else { return }
+        preparation?.cancel()
+        if case .text = draft {} else { discardPrepared() }
+        MomentsDraftFiles.drop(draft?.video)
+        draft = nil
+        error = nil
+        if capture != nil, let fix { Task { await preview(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude) } }
+        capture = nil
+        takenAt = nil
+        (waiting, pickedTogether) = ([], 0)
+        live.clear()
     }
 }
 

@@ -338,7 +338,9 @@ export interface ViewAsPreview {
   surface: 'local' | 'persona' | string;
   viewer: string;
   viewerLabel?: string;
-  profile: LocalProfile | AudienceProfile;
+  /** False when this viewer can't open the profile at all: there is no `profile` then, and nothing is visible. */
+  canOpen?: boolean;
+  profile: LocalProfile | AudienceProfile | null;
   /**
    * P2.7 / unified-IA §8.2 — the actual serializer output for this
    * viewer mode. Identical to `profile` but typed loosely so the
@@ -501,6 +503,8 @@ export interface UserPrivacySettings {
   show_gig_history: ProfileVisibilityLevel;
   show_neighborhood: ProfileVisibilityLevel;
   show_home_affiliation: ProfileVisibilityLevel;
+  /** "Share how I use Pantopus", off unless they turned it on. Absent from an older server: the setting isn't shown then. */
+  usage_analytics?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -514,6 +518,7 @@ export interface UpdatePrivacySettingsPayload {
   show_gig_history?: ProfileVisibilityLevel;
   show_neighborhood?: ProfileVisibilityLevel;
   show_home_affiliation?: ProfileVisibilityLevel;
+  usage_analytics?: boolean;
 }
 
 // ─── UserProfileBlock ───────────────────────────────────────

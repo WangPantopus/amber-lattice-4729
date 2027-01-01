@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.scheduling._shared.DayStrip
 import app.pantopus.android.ui.screens.scheduling._shared.SlotTimeList
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -53,10 +54,11 @@ const val RESCHEDULE_SHEET_TAG = "rescheduleReassignSheet"
 
 /**
  * E4 Reschedule / Reassign sheet. Wraps the shared `SlotTimeList` over a day
- * strip (renders local, sends UTC); offers Propose-to-invitee vs
- * Reschedule-now, an optional member picker (Business/Home), and a notify
- * switch. The 409 conflict is handled one level up via the shared
- * `ConflictAlternativesSheet`.
+ * strip (renders local, sends UTC), with an optional member picker
+ * (Business/Home). The new time holds at once and the server tells the guest:
+ * the design's "Propose to invitee" has no way to be accepted, and its notify
+ * switch was never sent. The 409 conflict is handled one level up via the
+ * shared `ConflictAlternativesSheet`.
  */
 @Composable
 fun RescheduleReassignSheet(
@@ -66,10 +68,7 @@ fun RescheduleReassignSheet(
     onSelectDay: (Long) -> Unit,
     onSelectSlot: (app.pantopus.android.data.api.models.scheduling.SlotDto) -> Unit,
     onSelectMember: (String) -> Unit,
-    onSetAuthority: (RescheduleAuthority) -> Unit,
-    onToggleNotify: () -> Unit,
     onConfirm: () -> Unit,
-    onProposedDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accent = state.pillar.accent
@@ -79,10 +78,6 @@ fun RescheduleReassignSheet(
         containerColor = PantopusColors.appSurface,
         modifier = modifier.sheetKeyboardRules().testTag(RESCHEDULE_SHEET_TAG),
     ) {
-        if (state.proposed) {
-            ProposedSuccess(onDone = onProposedDone)
-            return@ModalBottomSheet
-        }
         Column(
             modifier =
                 Modifier.fillMaxWidth().verticalScroll(
@@ -122,7 +117,7 @@ fun RescheduleReassignSheet(
                 }
                 TzChip(tz = state.tz)
                 Spacer(Modifier.height(Spacing.s3))
-                if (state.slots.isEmpty()) {
+                if (state.openSlots.isEmpty()) {
                     NoAvailability()
                 } else {
                     DayStripAndSlots(
@@ -131,14 +126,6 @@ fun RescheduleReassignSheet(
                         onSelectDay = onSelectDay,
                         onSelectSlot = onSelectSlot,
                     )
-                    Spacer(Modifier.height(Spacing.s4))
-                    AuthorityToggle(
-                        authority = state.authority,
-                        accent = accent,
-                        onSet = onSetAuthority,
-                    )
-                    Spacer(Modifier.height(Spacing.s3))
-                    NotifySwitch(notify = state.notify, accent = accent, onToggle = onToggleNotify)
                 }
             }
 
@@ -147,7 +134,7 @@ fun RescheduleReassignSheet(
                 SheetInlineError(it)
             }
 
-            if (!state.loading && (state.reassignOnly || state.slots.isNotEmpty())) {
+            if (!state.loading && (state.reassignOnly || state.openSlots.isNotEmpty())) {
                 Spacer(Modifier.height(Spacing.s4))
                 ConfirmCta(state = state, accent = accent, onConfirm = onConfirm)
             }
@@ -170,15 +157,9 @@ private fun ConfirmCta(
                     PantopusIcon.UserCheck,
                     state.selectedMemberId != null,
                 )
-            state.authority == RescheduleAuthority.Propose ->
-                Triple(
-                    "Send proposal",
-                    PantopusIcon.Send,
-                    state.selectedStart != null,
-                )
             else ->
                 Triple(
-                    "Reschedule now",
+                    "Reschedule",
                     PantopusIcon.CalendarCheck,
                     state.selectedStart != null,
                 )
@@ -304,53 +285,12 @@ private fun DayStripAndSlots(
     onSelectDay: (Long) -> Unit,
     onSelectSlot: (app.pantopus.android.data.api.models.scheduling.SlotDto) -> Unit,
 ) {
-    val days = state.slots.mapNotNull { slotLocalDate(it)?.toEpochDay() }.distinct().sorted()
+    val slots = state.openSlots
+    val days = slots.mapNotNull { slotLocalDate(it)?.toEpochDay() }.distinct().sorted()
     val selectedDay = state.selectedDayEpoch ?: days.firstOrNull()
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        days.forEach { epoch ->
-            val on = epoch == selectedDay
-            val (weekday, dayNum) = dayChipLabels(epoch)
-            Column(
-                modifier =
-                    Modifier
-                        .size(width = 48.dp, height = 58.dp)
-                        .clip(RoundedCornerShape(Radii.lg))
-                        .background(if (on) accent else PantopusColors.appSurface)
-                        .then(
-                            if (on) {
-                                Modifier
-                            } else {
-                                Modifier.border(
-                                    1.dp,
-                                    PantopusColors.appBorder,
-                                    RoundedCornerShape(Radii.lg),
-                                )
-                            },
-                        )
-                        .clickable { onSelectDay(epoch) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = weekday,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (on) PantopusColors.appTextInverse else PantopusColors.appTextSecondary,
-                )
-                Text(
-                    text = dayNum,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (on) PantopusColors.appTextInverse else PantopusColors.appText,
-                )
-            }
-        }
-    }
+    DayStrip(days = days, selected = selectedDay, accent = accent, onSelect = onSelectDay)
     Spacer(Modifier.height(Spacing.s3))
-    val daySlots = state.slots.filter { slotLocalDate(it)?.toEpochDay() == selectedDay }
+    val daySlots = slots.filter { slotLocalDate(it)?.toEpochDay() == selectedDay }
     SlotTimeList(
         slots = daySlots,
         selectedStart = state.selectedStart,
@@ -500,134 +440,6 @@ private fun MemberList(
 }
 
 @Composable
-private fun AuthorityToggle(
-    authority: RescheduleAuthority,
-    accent: Color,
-    onSet: (RescheduleAuthority) -> Unit,
-) {
-    Column {
-        Text(
-            text = "HOW TO APPLY",
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = PantopusColors.appTextSecondary,
-            modifier = Modifier.padding(bottom = Spacing.s2),
-        )
-        Row(
-            modifier =
-                Modifier.fillMaxWidth().clip(
-                    RoundedCornerShape(Radii.md),
-                ).background(PantopusColors.appSurfaceSunken).padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            AuthorityTab("Propose to invitee", authority == RescheduleAuthority.Propose, accent) {
-                onSet(RescheduleAuthority.Propose)
-            }
-            AuthorityTab("Reschedule now", authority == RescheduleAuthority.Now, accent) {
-                onSet(RescheduleAuthority.Now)
-            }
-        }
-        Text(
-            text =
-                if (authority == RescheduleAuthority.Propose) {
-                    "Propose sends the new time for the invitee to accept."
-                } else {
-                    "Reschedule now moves the booking and notifies the invitee."
-                },
-            fontSize = 10.sp,
-            color = PantopusColors.appTextMuted,
-            modifier = Modifier.padding(top = Spacing.s1),
-        )
-    }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.AuthorityTab(
-    label: String,
-    on: Boolean,
-    accent: Color,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier =
-            Modifier
-                .weight(1f)
-                .height(38.dp)
-                .clip(RoundedCornerShape(Radii.sm))
-                .background(if (on) PantopusColors.appSurface else Color.Transparent)
-                .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
-            color = if (on) accent else PantopusColors.appTextSecondary,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun NotifySwitch(
-    notify: Boolean,
-    accent: Color,
-    onToggle: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(Radii.lg))
-                .background(PantopusColors.appSurface)
-                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
-                .clickable(onClick = onToggle)
-                .padding(Spacing.s3),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
-    ) {
-        PantopusIconImage(
-            icon = PantopusIcon.Bell,
-            contentDescription = null,
-            size = 17.dp,
-            tint = PantopusColors.appTextSecondary,
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Notify invitee",
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = PantopusColors.appText,
-            )
-            Text(text = "Push + message", fontSize = 10.5.sp, color = PantopusColors.appTextMuted)
-        }
-        MiniSwitch(on = notify, accent = accent)
-    }
-}
-
-@Composable
-private fun MiniSwitch(
-    on: Boolean,
-    accent: Color,
-) {
-    Box(
-        modifier =
-            Modifier
-                .size(width = 42.dp, height = 25.dp)
-                .clip(RoundedCornerShape(Radii.pill))
-                .background(if (on) accent else PantopusColors.appBorderStrong),
-        contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
-    ) {
-        Box(
-            modifier =
-                Modifier.padding(
-                    horizontal = 2.5.dp,
-                ).size(20.dp).clip(CircleShape).background(PantopusColors.appSurface),
-        )
-    }
-}
-
-@Composable
 private fun NoAvailability() {
     EmptyHint(
         icon = PantopusIcon.CalendarX,
@@ -674,53 +486,6 @@ private fun EmptyHint(
             color = PantopusColors.appTextSecondary,
             textAlign = TextAlign.Center,
         )
-    }
-}
-
-@Composable
-private fun ProposedSuccess(onDone: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s6, vertical = Spacing.s8),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.s4),
-    ) {
-        Box(
-            modifier =
-                Modifier.size(
-                    72.dp,
-                ).clip(
-                    CircleShape,
-                ).background(
-                    PantopusColors.successBg,
-                ).border(1.dp, PantopusColors.successLight, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            PantopusIconImage(
-                icon = PantopusIcon.Send,
-                contentDescription = null,
-                size = 30.dp,
-                tint = PantopusColors.success,
-            )
-        }
-        Text(
-            text = "Proposal sent",
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            color = PantopusColors.appText,
-        )
-        Text(
-            text = "We sent the new time for the invitee to accept. We'll let you know when they respond.",
-            fontSize = 12.5.sp,
-            color = PantopusColors.appTextSecondary,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(Spacing.s1))
-        PillarOutlineButton(
-            label = "Done",
-            onClick = onDone,
-            modifier = Modifier.testTag("rescheduleProposedDone"),
-        )
-        Spacer(Modifier.height(Spacing.s4))
     }
 }
 

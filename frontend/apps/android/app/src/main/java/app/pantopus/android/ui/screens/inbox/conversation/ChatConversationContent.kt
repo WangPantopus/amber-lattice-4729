@@ -5,8 +5,11 @@ package app.pantopus.android.ui.screens.inbox.conversation
 import androidx.compose.runtime.Immutable
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.ai.AIScreenContext
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
 import app.pantopus.android.data.api.models.chats.ChatAttachmentDto
-import app.pantopus.android.ui.screens.compose.pulse.PulseComposeDraftFields
+import app.pantopus.android.data.api.models.chats.ChatItemCardDto
+import app.pantopus.android.ui.screens.calls.ChatCallLine
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyMode
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.io.File
 
@@ -166,6 +169,13 @@ data class ChatConversationRouteArgs(
     val aiOpening: String? = null,
     /** Today's sky, shared from under the sun card: put in the composer once, to send with a note. */
     val sharedFile: File? = null,
+    /** "Ask for a quote" (Wave C): words put in the composer once, unsent. */
+    val draftText: String? = null,
+    /**
+     * Pay & Wallet's Pay or Request (nav simplification spec 2.3): this one-to-one chat opens with its Pay or Request
+     * money sheet already open, once, when the server allows it for this person.
+     */
+    val openMoney: PersonMoneyMode? = null,
 )
 
 /**
@@ -197,7 +207,13 @@ sealed interface ChatCounterparty {
         val verified: Boolean = false,
         val online: Boolean = false,
         val avatarUrl: String? = null,
-    ) : ChatCounterparty
+        /** One person's chat with a business, which goes by its whole name. */
+        val isBusiness: Boolean = false,
+    ) : ChatCounterparty {
+        /** What a sentence calls them: a person by the first name, a business whole ("Message Test Larch Café…"). */
+        val called: String
+            get() = if (isBusiness) displayName else displayName.firstWord()
+    }
 
     data class Group(
         override val displayName: String,
@@ -208,6 +224,13 @@ sealed interface ChatCounterparty {
         override val displayName: String,
     ) : ChatCounterparty
 }
+
+/** The customer a business's chat can send an invoice to: the person on the other side of that one-to-one room. */
+@Immutable
+data class ChatInvoiceCustomer(
+    val userId: String,
+    val name: String,
+)
 
 /** Source-of-truth identifier for the thread. */
 sealed interface ChatThreadMode {
@@ -270,6 +293,8 @@ data class ChatQueuedAttachment(
     val bytes: ByteArray? = null,
     /** Where the picked file is on the phone (its content:// address): a photo sent to the assistant shows from it. */
     val sourceUri: String? = null,
+    /** A video's still, for the others in the chat to see before it plays. */
+    val poster: ByteArray? = null,
 )
 
 /**
@@ -282,67 +307,6 @@ data class ChatEstimate(
     val basis: String,
     val confidence: String,
 )
-
-/** A draft's text for the composer it opens: a post's body (with its type and headline), or a Support Train's story. */
-@Immutable
-data class ChatAIDraftPrefill(
-    val body: String,
-    /** The assistant's post type (`lost_found`, `event`, …), for posts. */
-    val postType: String? = null,
-    /** A post's headline, when the draft has one. */
-    val title: String? = null,
-    /** A post's exact type and its event, deal, lost-and-found and heads-up fields. */
-    val post: PulseComposeDraftFields? = null,
-)
-
-/**
- * The household's pickup days as the assistant read them. Save writes them through
- * `PUT /api/homes/:id/calendar/pickup-day`, as the Today editor does.
- */
-@Immutable
-data class ChatAIPickupSchedule(
-    val homeId: String,
-    /** MO TU WE TH FR SA SU */
-    val garbageWeekday: String,
-    /** `not_set`, `weekly` or `biweekly`. */
-    val recyclingFrequency: String,
-    val recyclingNextDate: String? = null,
-    /** Null until the person taps Save. */
-    val save: ChatAIPickupSave? = null,
-)
-
-sealed interface ChatAIPickupSave {
-    data object Saving : ChatAIPickupSave
-
-    data object Saved : ChatAIPickupSave
-
-    data class Failed(val message: String) : ChatAIPickupSave
-}
-
-@Immutable
-data class ChatAIDraftCard(
-    val id: String,
-    val type: String,
-    val title: String,
-    val summary: String? = null,
-    val priceLabel: String? = null,
-    val valid: Boolean = true,
-    /** What "Use draft" carries into the composer. */
-    val prefill: ChatAIDraftPrefill? = null,
-    /** A pickup-days card's schedule and where its Save stands. */
-    val pickup: ChatAIPickupSchedule? = null,
-    /** An action card (type `action`): its fields, buttons and how they went. */
-    val action: ChatAIActionCard? = null,
-) {
-    /** Launch cut: a task (#4) or listing (#3) draft opens a composer hidden for the first launch. */
-    val isLaunchAvailable: Boolean
-        get() =
-            when (type) {
-                "gig" -> LaunchFeatures.openGigs
-                "listing" -> LaunchFeatures.marketplace
-                else -> true
-            }
-}
 
 /** Launch cut #3 (Marketplace): a conversation topic about a listing is hidden for the first launch. */
 internal fun isTopicLaunchAvailable(topicType: String): Boolean = LaunchFeatures.marketplace || topicType !in MARKETPLACE_TOPIC_TYPES
@@ -416,24 +380,19 @@ data class ChatListingOfferCard(
     val imageUrl: String? = null,
 )
 
+/**
+ * Something in Pantopus a message is about: a thing someone sent, or a request. [card] is null when this copy of the
+ * message didn't bring it, and it is asked for once it is on screen.
+ */
 @Immutable
-data class ChatShareGigOption(
-    val id: String,
-    val title: String,
-    val category: String? = null,
-    val price: Double? = null,
-    val status: String? = null,
-)
-
-@Immutable
-data class ChatShareListingOption(
-    val id: String,
-    val title: String,
-    val category: String? = null,
-    val price: Double? = null,
-    val isFree: Boolean = false,
-    val condition: String? = null,
-    val imageUrl: String? = null,
+data class ChatItemBubble(
+    val messageId: String,
+    /** What was sent, "plan:<id>"; null for a request or a link. */
+    val ref: String?,
+    val card: ChatItemCardDto?,
+    val words: String,
+    /** The message's own, so a changed one (a request was answered) has its card read again. */
+    val revision: Long? = null,
 )
 
 /** A downloaded chat attachment, ready to open in another app. */
@@ -441,6 +400,8 @@ data class ChatOpenFile(
     val file: File,
     val mimeType: String,
     val liveFile: File? = null,
+    /** A video played from our server as it arrives; [file] is then not on the phone. */
+    val streamUrl: String? = null,
 )
 
 /** Body of a single bubble. */
@@ -484,6 +445,9 @@ sealed interface ChatBubbleBody {
     data class GigOfferCard(val card: ChatGigOfferCard) : ChatBubbleBody
 
     data class ListingOfferCard(val card: ChatListingOfferCard) : ChatBubbleBody
+
+    /** Anything else in Pantopus: one card for every kind, worked out by the server for this reader. */
+    data class Item(val item: ChatItemBubble) : ChatBubbleBody
 
     data class SystemLink(
         val label: String,
@@ -536,6 +500,8 @@ data class ChatBubbleContent(
     /** The photo of whoever sent an incoming message, in any thread; null for outgoing ones and senders without one. */
     val senderAvatarUrl: String? = null,
     val attachments: List<ChatAttachmentDto> = emptyList(),
+    /** The card of a Pantopus link among the message's words, drawn under them. */
+    val linkedItem: ChatItemBubble? = null,
 )
 
 @Immutable
@@ -556,16 +522,21 @@ data class ChatBroadcastReference(
 sealed interface ChatTimelineRow {
     val rowId: String
 
+    /** The message this row draws, read once it is on screen: a bubble, a card or a server's line. Null for a divider. */
+    val messageId: String? get() = null
+
     data class DayDivider(val divider: ChatDayDivider) : ChatTimelineRow {
         override val rowId: String = "divider_${divider.id}"
     }
 
     data class BroadcastReference(val reference: ChatBroadcastReference) : ChatTimelineRow {
         override val rowId: String = "broadcast_${reference.id}"
+        override val messageId: String = reference.id
     }
 
     data class Bubble(val content: ChatBubbleContent) : ChatTimelineRow {
         override val rowId: String = "bubble_${content.id}"
+        override val messageId: String = content.id
     }
 
     /**
@@ -583,6 +554,28 @@ sealed interface ChatTimelineRow {
      */
     data class SystemNote(val id: String, val text: String) : ChatTimelineRow {
         override val rowId: String = "system_$id"
+        override val messageId: String = id
+    }
+
+    /** An invoice, a person's request or a person's payment, drawn as its live card (money loop, Dec 3). */
+    data class MoneyCard(val model: ChatMoneyCard) : ChatTimelineRow {
+        override val rowId: String = "system_${model.messageId}"
+        override val messageId: String = model.messageId
+    }
+
+    /** A business's quote, drawn as its live card (Wave C). */
+    data class QuoteCard(override val messageId: String, val card: BusinessQuoteCardDto) : ChatTimelineRow {
+        override val rowId: String = "system_$messageId"
+    }
+
+    /** A voice call, written by the server and changed in place as it goes. */
+    data class VoiceCall(
+        override val messageId: String,
+        val line: ChatCallLine,
+        val isMine: Boolean,
+        val time: String?,
+    ) : ChatTimelineRow {
+        override val rowId: String = "system_$messageId"
     }
 }
 
@@ -591,6 +584,8 @@ data class ChatPromptChip(
     val id: String,
     val label: String,
     val icon: PantopusIcon,
+    /** The words the composer takes for the person to finish; the label itself when there are none. */
+    val opening: String? = null,
 )
 
 sealed interface ChatConversationUiState {

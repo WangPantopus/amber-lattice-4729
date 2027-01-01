@@ -52,7 +52,7 @@ enum class SchedulingTerminalState(
     Paused(PantopusIcon.PauseCircle, "Bookings are paused", "This host isn't taking new bookings at the moment."),
     Unavailable(PantopusIcon.CalendarX, "This page isn't available", "This booking page isn't available right now."),
     FullyBooked(PantopusIcon.CalendarX, "No times are open right now", "Every slot is taken for now — new times open up regularly."),
-    Cancelled(PantopusIcon.XCircle, "This booking was cancelled", "The slot was released. Nothing further is owed."),
+    Cancelled(PantopusIcon.XCircle, "This booking was cancelled", "The slot was released."),
 
     /** No connection — full-screen variant for public flows where the strip banner isn't enough. */
     Offline(PantopusIcon.WifiOff, "You're offline", "Check your connection and try again — your details are saved."),

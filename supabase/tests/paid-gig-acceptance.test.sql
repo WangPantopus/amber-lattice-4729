@@ -70,9 +70,9 @@ BEGIN
  IF public.finalize_paid_gig_acceptance(g,b,u,p)->>'error' IS DISTINCT FROM 'PAYMENT_NOT_AUTHORIZED' THEN RAISE EXCEPTION 'Null payment state assigned'; END IF;
  UPDATE public."Payment" SET payment_status='authorized' WHERE id=p;
  BEGIN UPDATE public."Gig" SET status=NULL WHERE id=g;
- RAISE EXCEPTION 'Active checkout gig changed'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ RAISE EXCEPTION 'Active checkout gig changed'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  BEGIN UPDATE public."GigBid" SET bid_amount=1 WHERE id=b;
- RAISE EXCEPTION 'Active checkout bid changed'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ RAISE EXCEPTION 'Active checkout bid changed'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
 END $$;
 RESET ROLE;
 -- Force the second half of finalization to fail: the first Bid write must roll back.

@@ -17,5 +17,8 @@ export default async function PulsePage({ searchParams }: { searchParams: FirstC
     const mine = keptValue(jar.get(CSRF_COOKIE)?.value);
     kept = !!mine && jar.get(KEPT_COOKIE)?.value === mine;
   }
-  return <FirstContent route="/app/feed" searchParams={searchParams}><PulsePick kept={kept}><PulseScreen /></PulsePick></FirstContent>;
+  // A person on the new Pulse (their kept answer says so) is drawn that screen, which reads its own data in the browser:
+  // today's Pulse's first reads (the area, the preferences, a page of posts, who may post) were made and waited for, up
+  // to 400 ms before the first byte, for a screen that never mounted.
+  return <FirstContent route="/app/feed" searchParams={searchParams} skip={kept}><PulsePick kept={kept}><PulseScreen /></PulsePick></FirstContent>;
 }

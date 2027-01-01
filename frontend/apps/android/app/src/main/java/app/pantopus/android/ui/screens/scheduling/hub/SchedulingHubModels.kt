@@ -3,9 +3,12 @@
 package app.pantopus.android.ui.screens.scheduling.hub
 
 import androidx.compose.runtime.Immutable
+import app.pantopus.android.data.api.models.scheduling.BookingPageDto
 import app.pantopus.android.data.api.models.scheduling.BookingSummaryResponse
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
+import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.theme.PantopusIcon
 
 /** Phase state for the Scheduling Hub content (the pill row is rendered above this regardless of phase). */
@@ -22,6 +25,8 @@ sealed interface SchedulingHubUiState {
     data class Loaded(
         val pillar: SchedulingPillar,
         val canEdit: Boolean,
+        val isLive: Boolean,
+        val pageRoute: String,
         val isPaused: Boolean,
         val handle: String,
         val shareUrl: String,
@@ -129,3 +134,27 @@ enum class HubBookingKind { Video, Phone, InPerson, Consult }
 
 /** Booker avatar tone cycle for the agenda rows. */
 enum class HubAvatarTone { Blue, Green, Amber, Rose, Violet }
+
+/** A private link for one person, on this owner's page. */
+internal fun oneOffLinkRow(owner: SchedulingOwner): HubManageItem =
+    HubManageItem(
+        id = "oneOffLink",
+        icon = PantopusIcon.Link,
+        label = "One-off link",
+        value = "For one person",
+        route = SchedulingRoutes.oneOffLink(owner.routeKind, owner.ownerRouteId),
+    )
+
+internal fun bookingHandle(p: BookingPageDto): String = if (p.slug.isNullOrBlank()) "pantopus.com/book/…" else "pantopus.com/book/${p.slug}"
+
+internal fun shareUrl(p: BookingPageDto): String = if (!p.isLive || p.slug.isNullOrBlank()) "" else "https://pantopus.com/book/${p.slug}"
+
+internal fun hubDisplayName(
+    p: BookingPageDto,
+    pillar: SchedulingPillar,
+): String =
+    p.title?.takeIf { it.isNotBlank() } ?: when (pillar) {
+        SchedulingPillar.Personal -> "Your booking page"
+        SchedulingPillar.Home -> "Household"
+        SchedulingPillar.Business -> "Your business"
+    }

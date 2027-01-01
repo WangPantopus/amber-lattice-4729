@@ -54,8 +54,13 @@ enum SchedulingRouter {
             WeeklyHoursEditorStubView(viewModel: WeeklyHoursEditorStubViewModel(scheduleId: scheduleId, push: push))
         case let .dateOverrides(scheduleId):
             DateOverridesStubView(viewModel: DateOverridesStubViewModel(scheduleId: scheduleId, push: push))
-        case let .bookingLimits(owner, eventTypeId):
-            BookingLimitsStubView(viewModel: BookingLimitsStubViewModel(owner: owner, eventTypeId: eventTypeId, push: push))
+        case let .bookingLimits(owner, eventTypeId, fromWorkingHours):
+            BookingLimitsStubView(viewModel: BookingLimitsStubViewModel(
+                owner: owner,
+                eventTypeId: eventTypeId,
+                fromWorkingHours: fromWorkingHours,
+                push: push
+            ))
         case .blockOffTime:
             BlockOffTimeStubView(viewModel: BlockOffTimeStubViewModel(push: push))
         // I4 — Booking Page & Sharing
@@ -125,7 +130,10 @@ enum SchedulingRouter {
         case let .bookingsInbox(owner):
             BookingsInboxStubView(viewModel: BookingsInboxStubViewModel(owner: owner, push: push))
         case let .bookingDetail(owner, bookingId):
+            // A second link can replace the detail in place. Its loading task and
+            // approval controls belong to one owner and booking, even mid-fetch.
             BookingDetailStubView(viewModel: BookingDetailStubViewModel(owner: owner, bookingId: bookingId, push: push))
+                .id(route)
         // I9 — Bookings Extras
         case let .groupRoster(owner, bookingId):
             GroupRosterStubView(viewModel: GroupRosterStubViewModel(owner: owner, bookingId: bookingId, push: push))
@@ -173,7 +181,12 @@ enum SchedulingRouter {
             BusinessSchedulingSettingsStubView(viewModel: BusinessSchedulingSettingsStubViewModel(owner: owner, push: push))
         // I14 — Payments & Payouts
         case let .paymentsSetup(owner):
-            PaymentsSetupStubView(viewModel: PaymentsSetupStubViewModel(owner: owner, push: push))
+            if case let .business(id) = owner {
+                // The business's own payout account, the page Money opens; the other one connects the person's.
+                BusinessPaymentsView(businessId: id)
+            } else {
+                PaymentsSetupStubView(viewModel: PaymentsSetupStubViewModel(owner: owner, push: push))
+            }
         case let .payoutsEarnings(owner):
             PayoutsEarningsStubView(viewModel: PayoutsEarningsStubViewModel(owner: owner, push: push))
         case let .cancellationPolicyEditor(owner, eventTypeId):
@@ -187,8 +200,8 @@ enum SchedulingRouter {
             PackagesListStubView(viewModel: PackagesListStubViewModel(owner: owner, push: push))
         case let .packageEditor(owner, packageId):
             PackageEditorStubView(viewModel: PackageEditorStubViewModel(owner: owner, packageId: packageId, push: push))
-        case let .buyPackage(owner, packageId):
-            BuyPackageStubView(viewModel: BuyPackageStubViewModel(owner: owner, packageId: packageId, push: push))
+        case let .buyPackage(owner, packageId, pageSlug):
+            BuyPackageStubView(viewModel: BuyPackageStubViewModel(owner: owner, packageId: packageId, pageSlug: pageSlug, push: push))
         case .myPackages:
             MyPackagesStubView(viewModel: MyPackagesStubViewModel(push: push))
         case let .invoicesList(owner):

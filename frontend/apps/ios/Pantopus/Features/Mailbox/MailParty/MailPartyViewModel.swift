@@ -271,7 +271,9 @@ public final class MailPartyViewModel {
     // MARK: - Lifecycle
 
     public func load() async {
-        discover = .loading
+        // Drawn anew by a turn or a fold, the page keeps what it shows while it reads again.
+        if case .error = discover { discover = .loading }
+        if !WideLayout.mayBeBigScreen { discover = .loading }
         await fetchDiscover()
     }
 
@@ -296,6 +298,8 @@ public final class MailPartyViewModel {
                 ? .empty
                 : .loaded(sessions: sessions, startable: startable)
         } catch {
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             discover = .error(
                 message: (error as? APIError)?.errorDescription
                     ?? "Couldn't load mail parties."

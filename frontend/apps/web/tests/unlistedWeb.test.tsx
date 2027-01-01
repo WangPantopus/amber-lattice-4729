@@ -33,6 +33,7 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ push, replace: jest.fn(), prefetch: jest.fn() }),
   useParams: () => ({}),
   usePathname: () => '/unlisted',
+  useSearchParams: () => jest.requireActual('./addressParams').useAddressParams(),
 }));
 
 jest.mock('@/components/ui/toast-store', () => ({
@@ -141,6 +142,7 @@ async function lookUpAddress() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  window.history.replaceState(null, '', '/');
   getMailboxCheck.mockResolvedValue(null);
 });
 

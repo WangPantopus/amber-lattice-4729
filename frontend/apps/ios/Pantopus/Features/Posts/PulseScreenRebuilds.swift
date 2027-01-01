@@ -29,6 +29,11 @@ final class PulseScreenRebuilds {
     private var leftAt: Date?
     private var movedAt: Date?
 
+    /// A screen of the model is up.
+    var isShowing: Bool {
+        showing > 0
+    }
+
     func screenDidAppear() {
         showing += 1
     }

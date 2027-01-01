@@ -16,11 +16,15 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import PlaceDashboard from '@/components/place/PlaceDashboard';
 import PlaceDashboardSkeleton from '@/components/place/PlaceDashboardSkeleton';
-import VerifiedSuccess from '@/components/place/VerifiedSuccess';
 import { PlaceHomeContext, placeHomeParam, placeHomeQuery } from '@/components/archetypes/place';
 import { refreshMe } from '@/lib/me';
 import PrerenderSuspense from '@/components/first-content/PrerenderSuspense';
 
+// Shown once, after a verification: loaded on demand.
+const VerifiedSuccess = dynamic(() => import('@/components/place/VerifiedSuccess'), {
+  ssr: false,
+  loading: () => <p role="status" className="sr-only">Checking your verification…</p>,
+});
 // Only a ?preview= or ?savedPlace= link shows a saved address, and it brings the address
 // preview from the start funnel with it: loaded on demand, so the dashboard's first scripts
 // leave both out.

@@ -138,6 +138,7 @@ struct ProSticky: View {
                 .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
+        .pointerHighlightsWords()
         .accessibilityLabel("Discard edits")
         .accessibilityIdentifier("proDiscardButton")
     }
@@ -157,6 +158,8 @@ struct ProSticky: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg)
+        .sendsOnCommandReturn("Save & submit", perform: onSaveSubmit)
         .accessibilityLabel("Save and submit for verification")
         .accessibilityIdentifier("proSaveSubmitButton")
     }

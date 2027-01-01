@@ -217,6 +217,11 @@ class MomentsViewerViewModel
             finish()
         }
 
+        /** Wave B: record a tap on a Business Moment's attached action chip. */
+        fun recordActionTap(momentId: String) {
+            viewModelScope.launch { repository.recordActionTap(momentId) }
+        }
+
         /**
          * Reads the current Moment (signed links last 15 minutes, so a copy older than 10 is read again). A Moment whose
          * time is up never shows, whatever copy the phone holds: it says it ended and the viewer moves on.

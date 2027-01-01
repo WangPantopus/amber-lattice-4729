@@ -84,6 +84,7 @@ struct ApprovalChoiceCard: View {
                     RoundedRectangle(cornerRadius: Radii.md)
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
             .disabled(viewModel.reviewingAction != nil)
             .accessibilityIdentifier("reviewClaimDetail_approveAs")
@@ -164,6 +165,7 @@ struct VerdictBar: View {
             }
         }
         // Half folded like a book, on one side of the iPhone Duo's fold; the card itself stays full width.
+        .padBottomActionWidth()
         .besideFold()
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity)
@@ -209,6 +211,7 @@ private struct VerdictButton: View {
                     .stroke(border, lineWidth: border == .clear ? 0 : 1)
             )
             .shadow(color: shadow, radius: style == .accept ? 8 : 0, y: style == .accept ? 6 : 0)
+            .pointerLift(cornerRadius: cornerRadius)
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -270,6 +273,25 @@ struct TerminalStateBanner: View {
         case "approved": "This claim has been accepted. No further action."
         case "rejected": "This claim has been rejected. No further action."
         default: "This claim is in state \"\(state)\" and isn't reviewable from here."
+        }
+    }
+}
+
+// MARK: - Section header
+
+struct OverlineSection<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text(title)
+                .scaledFont(11, weight: .semibold)
+                .tracking(0.06 * 11) // overline tracking +0.06em
+                .textCase(.uppercase)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .accessibilityAddTraits(.isHeader)
+            content()
         }
     }
 }

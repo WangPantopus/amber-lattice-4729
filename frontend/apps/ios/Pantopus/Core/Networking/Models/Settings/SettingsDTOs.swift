@@ -33,6 +33,8 @@ public struct PrivacySettings: Decodable, Sendable, Hashable {
     public let showGigHistory: String?
     public let showNeighborhood: String?
     public let showHomeAffiliation: String?
+    /// "Share how I use Pantopus". Nil from an older server: the setting isn't shown.
+    public let usageAnalytics: Bool?
     public let createdAt: String?
     public let updatedAt: String?
 
@@ -46,6 +48,7 @@ public struct PrivacySettings: Decodable, Sendable, Hashable {
         case showGigHistory = "show_gig_history"
         case showNeighborhood = "show_neighborhood"
         case showHomeAffiliation = "show_home_affiliation"
+        case usageAnalytics = "usage_analytics"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
     }

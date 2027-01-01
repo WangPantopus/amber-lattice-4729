@@ -14,7 +14,6 @@
 import { useState } from 'react';
 import type {
   PlaceIntelligence,
-  PlaceCivicDistrictsData,
   PlaceCivicDistrict,
   PlaceCivicRepresentative,
   PlaceCivicElectionData,
@@ -28,9 +27,10 @@ import { Landmark, Check, Mail, Vote, Phone, Globe, ChevronRight, CalendarCheck,
 import Chip from '@/components/archetypes/primitives/Chip';
 import GovernmentsSheet from '@/components/ballot/GovernmentsSheet';
 import { ballotElectionOffice, ballotGovernments, LinksWell } from '@/components/ballot/BallotCard';
-import { SectionCard, DetailHeader, DetailSectionLabel, SourceNote, InfoNote } from '@/components/archetypes/place';
-import { findPlaceSection, detailAddress } from './sections';
-import { statusToState } from './format';
+import { DetailHeader, DetailSectionLabel, SourceNote, InfoNote, HIT_AREA } from '@/components/archetypes/place';
+import { findPlaceSection, detailAddress, sectionReading } from './sections';
+import SectionGap from './SectionGap';
+import { useLeaf } from './useLeaf';
 
 const LEVEL_GROUP: Record<CivicLevel, 'Federal' | 'State' | 'Local'> = {
   federal: 'Federal',
@@ -94,16 +94,16 @@ function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('');
 }
 
-function ContactBtn({ kind, href }: { kind: 'phone' | 'email' | 'website'; href: string }) {
+function ContactBtn({ kind, href, name }: { kind: 'phone' | 'email' | 'website'; href: string; name: string }) {
   const Icon = kind === 'phone' ? Phone : kind === 'email' ? Mail : Globe;
-  const label = kind === 'phone' ? 'Call' : kind === 'email' ? 'Email' : 'Website';
+  const label = kind === 'phone' ? `Call ${name}` : kind === 'email' ? `Email ${name}` : `${name}’s website`;
   return (
     <a
       href={href}
       target={kind === 'website' ? '_blank' : undefined}
       rel={kind === 'website' ? 'noopener noreferrer' : undefined}
       aria-label={label}
-      className="w-[34px] h-[34px] rounded-[9px] border border-app-border bg-app-surface flex items-center justify-center shrink-0 hover:bg-app-hover transition"
+      className={`w-[34px] h-[34px] rounded-[9px] border border-app-border bg-app-surface flex items-center justify-center shrink-0 hover:bg-app-hover transition ${HIT_AREA.s36}`}
     >
       <Icon size={16} strokeWidth={2} className="text-primary-600" />
     </a>
@@ -115,16 +115,17 @@ function RepRow({ rep, isLast }: { rep: PlaceCivicRepresentative; isLast: boolea
     <div className={`flex items-center gap-3 px-3.5 py-3 ${isLast ? '' : 'border-b border-app-border-subtle'}`}>
       <span className="w-10 h-10 rounded-full bg-app-surface-sunken border border-app-border text-app-text-strong flex items-center justify-center font-bold text-[14px] shrink-0">{initials(rep.name)}</span>
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5">
-          <span className="text-[14.5px] font-semibold text-app-text -tracking-[0.01em] truncate">{rep.name}</span>
+        {/* The whole name, on two lines where it must: who they are is what this row is for. */}
+        <div className="flex flex-wrap items-baseline gap-x-1.5">
+          <span className="text-[14.5px] leading-[19px] font-semibold text-app-text -tracking-[0.01em] break-words">{rep.name}</span>
           {rep.party ? <span className="text-[11px] font-bold text-app-text-muted">({rep.party})</span> : null}
         </div>
-        <div className="text-[12.5px] text-app-text-muted mt-0.5 truncate">{rep.office}</div>
+        <div className="text-[12.5px] text-app-text-muted mt-0.5">{rep.office}</div>
       </div>
       <div className="flex gap-1.5 shrink-0">
-        {rep.phone ? <ContactBtn kind="phone" href={`tel:${rep.phone}`} /> : null}
-        {rep.email ? <ContactBtn kind="email" href={`mailto:${rep.email}`} /> : null}
-        {rep.website ? <ContactBtn kind="website" href={rep.website} /> : null}
+        {rep.phone ? <ContactBtn kind="phone" name={rep.name} href={`tel:${rep.phone}`} /> : null}
+        {rep.email ? <ContactBtn kind="email" name={rep.name} href={`mailto:${rep.email}`} /> : null}
+        {rep.website ? <ContactBtn kind="website" name={rep.name} href={rep.website} /> : null}
       </div>
     </div>
   );
@@ -369,28 +370,27 @@ function GovernmentsRow({ governments, onOpen }: { governments: BallotGovernment
   );
 }
 
+const LEAVES = ['ballot'] as const;
+
 export default function CivicDetail({ intelligence }: { intelligence: PlaceIntelligence }) {
-  const [ballotOpen, setBallotOpen] = useState(false);
+  const leaf = useLeaf(LEAVES);
   const [governmentsOpen, setGovernmentsOpen] = useState(false);
   const districtsEnv = findPlaceSection(intelligence, 'civic_districts');
   const electionEnv = findPlaceSection(intelligence, 'civic_election');
   const address = detailAddress(intelligence.place);
 
-  const districtsReady = districtsEnv && (districtsEnv.status === 'ready' || districtsEnv.status === 'stale' || districtsEnv.status === 'partial') && districtsEnv.data;
-  const districtsData = districtsReady ? (districtsEnv!.data as PlaceCivicDistrictsData) : null;
+  const districtsData = sectionReading(districtsEnv);
   const reps = districtsData?.representatives ?? [];
   const governments = ballotGovernments(districtsData?.governments);
   const electionOffice = ballotElectionOffice(districtsData?.election_office);
 
-  const electionReady = electionEnv && (electionEnv.status === 'ready' || electionEnv.status === 'stale' || electionEnv.status === 'partial') && electionEnv.data;
+  const electionReading = sectionReading(electionEnv);
   // With Ballot on, the section keeps a past election for the week after it
   // (phase 'after', for the Place card's results link); it is not upcoming.
-  const electionData = electionReady && (electionEnv!.data as PlaceCivicElectionData).phase !== 'after'
-    ? (electionEnv!.data as PlaceCivicElectionData)
-    : null;
+  const electionData = electionReading && electionReading.phase !== 'after' ? electionReading : null;
 
-  if (ballotOpen && electionData) {
-    return <BallotLeaf data={electionData} address={address} onBack={() => setBallotOpen(false)} />;
+  if (leaf.view === 'ballot' && electionData) {
+    return <BallotLeaf data={electionData} address={address} onBack={leaf.close} />;
   }
 
   return (
@@ -401,7 +401,7 @@ export default function CivicDetail({ intelligence }: { intelligence: PlaceIntel
         {districtsData && districtsData.districts.length > 0 ? (
           <DistrictsCard districts={districtsData.districts} />
         ) : (
-          <SectionCard icon={Landmark} title="Your districts" state={districtsEnv ? statusToState(districtsEnv.status) : 'unavailable'} caption={districtsEnv?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+          <SectionGap section={districtsEnv} icon={Landmark} title="Your districts" />
         )}
         {districtsEnv?.source ? <SourceNote name={districtsEnv.source} asOf="current" /> : null}
         {governments ? <GovernmentsRow governments={governments} onOpen={() => setGovernmentsOpen(true)} /> : null}
@@ -425,8 +425,11 @@ export default function CivicDetail({ intelligence }: { intelligence: PlaceIntel
           <div className="flex flex-col gap-2.5">
             <ElectionBanner data={electionData} />
             <PollingCard data={electionData} />
-            <BallotPreview data={electionData} onOpen={() => setBallotOpen(true)} />
+            <BallotPreview data={electionData} onOpen={() => leaf.open('ballot')} />
           </div>
+        ) : electionEnv?.status === 'error' ? (
+          // Not read in time is not "no election".
+          <SectionGap section={electionEnv} icon={Vote} title="Next election" />
         ) : (
           <NoElection office={electionOffice} />
         )}

@@ -1,5 +1,7 @@
 // Stub notification service — captures calls for assertions
 module.exports = {
+  // The list of notices reads its rows through this (routes/notifications.js).
+  withHomeTaskWords: async (rows) => rows,
   init: jest.fn(),
   deliverStoredGigNotification: jest.fn().mockResolvedValue({ acceptedCount: 1, unresolvedCount: 0 }),
   createNotification: jest.fn(),

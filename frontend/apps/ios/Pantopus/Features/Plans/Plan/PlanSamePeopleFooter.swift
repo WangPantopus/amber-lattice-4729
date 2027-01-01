@@ -29,11 +29,12 @@ struct PlanSamePeopleFooter: View {
                 }
                 .planButton(.secondary)
                 .accessibilityIdentifier("planSamePeople")
+                .padBottomActionWidth()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s2)
                 .frame(maxWidth: .infinity)
-                .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
+                .background(Theme.Color.appSurface)
                 .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
             } else {
                 Color.clear.frame(height: 0)

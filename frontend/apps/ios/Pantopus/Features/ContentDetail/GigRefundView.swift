@@ -18,6 +18,7 @@ struct GigRefundView: View {
                         .accessibilityIdentifier("gigRefund.sessionChanged")
                 }
             }
+            .tellsCardItsHeight()
             .navigationTitle("Refunds and hold releases")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -45,13 +46,18 @@ struct GigRefundView: View {
                     : "Request \(requestedAmount) back to the original payment method. This does not cancel the task.")
             }
         }
+        .keepsTypedWords(editing && !amount.isEmpty)
+        .closesOnEscape(enabled: !editing || amount.isEmpty) { dismiss() }
     }
 
     @ViewBuilder private var content: some View {
         if let message = model.releaseMessage { Section { Text(message) } }
         if !model.requests.isEmpty {
             Section("History") {
-                ForEach(model.requests) { receipt in Text(receipt.message) }
+                ForEach(model.requests) { receipt in
+                    Text(receipt.message(returned: model.refundNote != nil))
+                }
+                RefundNote(model.refundNote)
             }
         }
         Section {

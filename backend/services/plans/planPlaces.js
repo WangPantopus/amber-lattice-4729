@@ -30,15 +30,23 @@
  * OSM's license asks for credit where the data shows: responses carry
  * `attribution`.
  *
+ * A search by name also finds the businesses on Pantopus nearby that OpenStreetMap doesn't list (`onPantopus`).
+ *
  * With a plan's kind and time, each place also says whether it's open then
  * (placeHours.js) and a few facts that matter for that kind (lit courts,
  * Wi-Fi, restrooms), and the list puts the places that suit the plan first.
  */
 
 const { DateTime } = require('luxon');
+const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { namesAgree } = require('../../utils/businessTieRule');
+const { INTENT_TO_TYPE } = require('../../utils/businessConstants');
+const { groupOf } = require('../businessCatalog/groups');
+const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
 const { encodeGeohash, decodeGeohashBbox } = require('../../utils/geohash');
 const { timezoneFromCoordinates } = require('../../utils/timezone');
+const { typedWords, holdsWord } = require('../../utils/typedWords');
 const placeSectionCache = require('../placeSectionCache');
 const placesIndex = require('./placesIndex');
 const placeRefs = require('../placeRefs');
@@ -74,6 +82,11 @@ const SHOW_RADIUS_METERS = 3 * rules.MILE_METERS;
 // A place a host chose is the picker's own row when its id is listed this close to the point they sent.
 const PICKED_MATCH_METERS = 100;
 const MAX_RESULTS = 40;
+// A business on Pantopus this close to a place of the same name is that place.
+const SAME_PLACE_METERS = 150;
+const MAX_ON_PANTOPUS = 10;
+// Nowhere to meet, as for asking a café for a table (services/tables): somebody's home, a business that travels, a mailbox.
+const NOT_VISITED = new Set([INTENT_TO_TYPE.HOME_BASED_PRIVATE, INTENT_TO_TYPE.SERVICE_AREA_ONLY, INTENT_TO_TYPE.MAILING_ONLY]);
 const MAX_FACTS = 2;
 const ATTRIBUTION = '© OpenStreetMap contributors';
 const USER_AGENT = 'Pantopus/1.0 (Nearby Plans place picker)';
@@ -152,6 +165,8 @@ function categoryOf(tags) {
   if (tags.amenity === 'bar' || tags.amenity === 'pub') return 'bar';
   if (tags.amenity === 'restaurant') return 'restaurant';
   if (tags.amenity === 'community_centre') return 'community_center';
+  // A shooting range is tagged as a pitch, and nobody means one by a walk, a game or a coffee.
+  if (/(^|;)\s*shooting/i.test(String(tags.sport || ''))) return null;
   if (tags.leisure === 'playground') return 'playground';
   if (tags.leisure === 'pitch') return tags.sport ? 'court' : null;
   if (tags.highway) return /\btrail\b/i.test(tags.name || '') ? 'trail' : null;
@@ -551,6 +566,55 @@ function fitOrder(kind, sport) {
 }
 
 /**
+ * The businesses on Pantopus near the point whose name holds every word the host typed, as places of the list: where a
+ * plan meets at one, its host can ask it for a table. Only a published business, with the address its own page shows; one
+ * that the list has already stays as it is there. Never throws.
+ */
+async function onPantopus(origin, words, listed) {
+  if (!words.length) return [];
+  try {
+    const { boundingBox } = require('./planService');
+    const box = boundingBox(origin, SHOW_RADIUS_METERS);
+    const { data, error } = await supabaseAdmin.rpc('find_businesses_in_bounds', {
+      p_south: box.south, p_west: box.west, p_north: box.north, p_east: box.east, p_limit: 500,
+    });
+    if (error) throw error;
+    const named = new Map((data || []).filter((row) => row.name && words.every((word) => holdsWord([row.name], word)))
+      .slice(0, MAX_ON_PANTOPUS).map((row) => [String(row.business_user_id), row]));
+    if (!named.size) return [];
+    const { data: rows, error: rowsError } = await supabaseAdmin.from('BusinessLocation')
+      .select(`business_user_id, ${PUBLIC_LOCATION_COLUMNS}`).in('business_user_id', [...named.keys()]).eq('is_active', true).limit(100);
+    if (rowsError) throw rowsError;
+    const locations = (rows || []).filter((row) => !NOT_VISITED.has(row.location_type))
+      .map((row) => ({ ...toPublicBusinessLocation(row), business_user_id: row.business_user_id }))
+      .filter((location) => location.address && location.location);
+    return locations.map((location) => {
+      const business = named.get(String(location.business_user_id));
+      const point = location.location;
+      const groups = (business.categories || []).map((one) => groupOf([one]));
+      const category = groups.includes('coffee') ? 'cafe' : groups.includes('food_drink') ? 'restaurant' : null;
+      return {
+        place_id: `loc:${location.id}`,
+        name: business.name,
+        category,
+        categories: category ? [category] : [],
+        address: [location.address, location.city].filter(Boolean).join(', ') || null,
+        latitude: point.latitude,
+        longitude: point.longitude,
+        distance_m: Math.round(rules.distanceMeters(origin, point)),
+        hours: null,
+        facts: [],
+        detail: { text: 'On Pantopus', tone: 'neutral' },
+      };
+    }).filter((place) => place.distance_m <= SHOW_RADIUS_METERS
+      && !listed.some((other) => rules.distanceMeters(other, place) <= SAME_PLACE_METERS && namesAgree(other.name, place.name)));
+  } catch (err) {
+    logger.warn('plans.places.on_pantopus_failed', { error: err.message });
+    return [];
+  }
+}
+
+/**
  * Places near a point within about 3 miles: nearest first, or with a kind,
  * the ones that suit the plan first.
  *
@@ -575,14 +639,14 @@ async function placesNear({
   knownCells.set(cell, Date.now() + KNOWN_CELL_MS);
   const { places: payload, loading } = await areaPlaces(cell, { waitMs });
   const origin = { latitude, longitude };
-  const needle = String(q || '').trim().toLowerCase();
+  const words = typedWords(q);
   const fitKind = PREFERRED[kind] ? kind : null;
   const window = planWindow(startsAt, endsAt);
   const timezone = timezoneFromCoordinates(latitude, longitude, 'America/Los_Angeles');
-  const places = (payload || [])
+  const listed = (payload || [])
     .map((p) => ({ ...p, distance_m: Math.round(rules.distanceMeters(origin, p)) }))
     .filter((p) => p.distance_m <= SHOW_RADIUS_METERS)
-    .filter((p) => !needle || p.name.toLowerCase().includes(needle) || p.category.includes(needle))
+    .filter((p) => words.every((word) => holdsWord([p.name, p.category.replace(/_/g, ' ')], word)))
     .filter((p) => fitKind !== 'playdate' || p.category !== 'bar')
     .map((p) => {
       const hours = window && p.opening_hours
@@ -590,8 +654,10 @@ async function placesNear({
         : null;
       const { facts, caution } = factsFor(p, fitKind, window, timezone);
       return { ...p, hours, facts, detail: detailOf(hours, facts, caution) };
-    })
-    .sort(fitKind ? fitOrder(fitKind, sport) : (a, b) => a.distance_m - b.distance_m)
+    });
+  const order = fitKind ? fitOrder(fitKind, sport) : (a, b) => a.distance_m - b.distance_m;
+  const places = [...listed, ...await onPantopus(origin, words, listed)]
+    .sort(order)
     .slice(0, limit)
     .map(({
       place_id, name, category, categories, address, latitude: lat, longitude: lng, distance_m, hours, facts, detail,
@@ -655,6 +721,6 @@ function parkNameOf(name) {
 }
 
 module.exports = {
-  placesNear, warmAround, toPlaces, parkNameOf, PlacesUnavailableError, ATTRIBUTION, PREFERRED, askServers,
+  placesNear, warmAround, toPlaces, factsFor, parkNameOf, PlacesUnavailableError, ATTRIBUTION, PREFERRED, askServers,
   pickedPlaceRef,
 };

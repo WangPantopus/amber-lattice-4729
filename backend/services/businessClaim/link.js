@@ -11,9 +11,10 @@ const { writeAuditLog } = require('../../utils/businessPermissions');
 const { calculateAndStoreCompleteness } = require('../../utils/businessCompleteness');
 const { namesAgree } = require('../../utils/businessTieRule');
 const { grantVerifiedTypeFee } = require('../businessEntityService');
+const { weeklyHoursProblem } = require('../scheduling/businessHours');
 const sources = require('./sources');
 const { ClaimError } = require('./evidence');
-const { CHAIN_LISTINGS, domainOf, httpsUrl } = require('./proofs');
+const { CHAIN_LISTINGS, domainOf, httpsUrl, recordFromCatalog } = require('./proofs');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SUPPORT_URL = `${String(process.env.WEB_APP_URL || process.env.APP_URL || 'https://pantopus.com').replace(/\/+$/, '')}/support`;
@@ -51,11 +52,12 @@ function catalogRefOf(value) {
   return /^[A-Za-z0-9:_-]{3,80}$/.test(id) ? { pantopusId: id } : null;
 }
 
-/** Is this catalog or map place already proved by another business? */
+/** Is this catalog or map place already proved by another business? A deleted one no longer holds it. */
 async function placeLinkedElsewhere(businessUserId, { pantopusId, osmRef }) {
   const path = pantopusId ? 'attributes->catalog_ids->>pantopus_id' : 'attributes->catalog_ids->>osm_ref';
   const { data, error } = await supabaseAdmin.from('BusinessProfile')
-    .select('business_user_id')
+    .select('business_user_id, account:business_user_id!inner(account_type)')
+    .eq('account.account_type', 'business')
     .eq(path, pantopusId || osmRef)
     .not('attributes->claim', 'is', null)
     .neq('business_user_id', businessUserId)
@@ -89,10 +91,18 @@ async function resolveTarget(businessUserId, { record_id: recordInput, catalog_i
     if (record.business_user_id && record.business_user_id !== businessUserId) throw linkedRefusal();
   }
   if (catalogRef?.pantopusId) {
-    const { ok, value } = await sources.call('catalog', 'byId', [catalogRef.pantopusId], null);
-    if (!ok) throw new ClaimError(503, 'proof_unavailable', 'We can\'t check business listings right now. Try again soon, or try another way.');
-    if (!value) throw new ClaimError(404, 'not_found', 'We couldn\'t find that listing anymore.');
-    place = value;
+    if (/^biz_sub_[a-z0-9]{1,32}$/.test(catalogRef.pantopusId)) {
+      // eslint-disable-next-line global-require
+      const submissions = require('../businessMap/submissions');
+      const sub = await submissions.getApprovedSubmission(catalogRef.pantopusId);
+      if (!sub) throw new ClaimError(404, 'not_found', 'We couldn\'t find that listing anymore.');
+      place = submissions.submissionToCatalogPlace(sub);
+    } else {
+      const { ok, value } = await sources.call('catalog', 'byId', [catalogRef.pantopusId], null);
+      if (!ok) throw new ClaimError(503, 'proof_unavailable', 'We can\'t check business listings right now. Try again soon, or try another way.');
+      if (!value) throw new ClaimError(404, 'not_found', 'We couldn\'t find that listing anymore.');
+      place = value;
+    }
   }
   if (catalogRef && await placeLinkedElsewhere(businessUserId, catalogRef)) throw linkedRefusal();
   return { record, place, osmRef: catalogRef?.osmRef || null };
@@ -161,7 +171,8 @@ async function unlinkRecord(businessUserId, recordId) {
 async function lostPlaceRace(businessUserId, { pantopusId, osmRef }, mine) {
   const path = pantopusId ? 'attributes->catalog_ids->>pantopus_id' : 'attributes->catalog_ids->>osm_ref';
   const { data, error } = await supabaseAdmin.from('BusinessProfile')
-    .select('business_user_id, attributes')
+    .select('business_user_id, attributes, account:business_user_id!inner(account_type)')
+    .eq('account.account_type', 'business')
     .eq(path, pantopusId || osmRef)
     .not('attributes->claim', 'is', null)
     .neq('business_user_id', businessUserId);
@@ -247,12 +258,13 @@ async function fillBlanks(businessUserId, { record, place }) {
     if (updateError) throw updateError;
   }
 
-  if (record?.name) {
+  const legalName = record?.name || (place?.registry ? place.name : null);
+  if (legalName) {
     const { data: priv } = await supabaseAdmin.from('BusinessPrivate')
       .select('legal_name').eq('business_user_id', businessUserId).maybeSingle();
     if (priv && blank(priv.legal_name)) {
       await supabaseAdmin.from('BusinessPrivate')
-        .update({ legal_name: record.name, updated_at: new Date().toISOString() }).eq('business_user_id', businessUserId);
+        .update({ legal_name: legalName, updated_at: new Date().toISOString() }).eq('business_user_id', businessUserId);
       filled.push('legal_name');
     }
   }
@@ -260,9 +272,9 @@ async function fillBlanks(businessUserId, { record, place }) {
   const hours = Array.isArray(place?.hours) ? place.hours.filter((h) => Number.isInteger(h.day_of_week)
     && h.day_of_week >= 0 && h.day_of_week <= 6 && /^\d{2}:\d{2}$/.test(h.open_time || '')
     && /^\d{2}:\d{2}$/.test(h.close_time || '')) : [];
-  // Through the weekly-hours function the hours editor uses (one location's 1–7 rows, atomically). A week of split days
-  // (lunch and dinner) has more rows than it takes, so it is left to the owner's "Confirm or fix" step.
-  if (hours.length && hours.length <= 7 && profile.primary_location_id) {
+  // Through the weekly-hours function the hours editor uses (up to three open times a day, atomically). A week it
+  // wouldn't take is left to the owner's "Confirm or fix" step.
+  if (hours.length && !weeklyHoursProblem(hours) && profile.primary_location_id) {
     const { count, error: countError } = await supabaseAdmin.from('BusinessHours')
       .select('id', { count: 'exact', head: true }).eq('location_id', profile.primary_location_id);
     if (!countError && (count || 0) === 0) {
@@ -287,20 +299,26 @@ async function fillBlanks(businessUserId, { record, place }) {
  * approved 'ein_verification' row a reviewer would leave, and the same 0% rate (grantVerifiedTypeFee). Only for a
  * business that is a nonprofit_501c3 and proved who it is.
  */
-async function approveNonprofitByEin(businessUserId, record, actorUserId) {
+async function approveNonprofitByEin(businessUserId, record, actorUserId, place = null) {
   const { data: profile, error } = await supabaseAdmin.from('BusinessProfile')
     .select('business_type, attributes').eq('business_user_id', businessUserId).maybeSingle();
-  if (error || profile?.business_type !== 'nonprofit_501c3' || !record) return false;
-  const ein = record.identifiers?.ein || (record.source === 'irs_eo_bmf' ? record.source_id : null);
+  const official = record || recordFromCatalog(place);
+  if (error || profile?.business_type !== 'nonprofit_501c3' || !official) return false;
+  const ein = official.identifiers?.ein || (official.source === 'irs_eo_bmf' ? official.source_id : null);
   if (!ein) return false;
-  let irs = record.source === 'irs_eo_bmf' ? record : null;
+  let irs = official.source === 'irs_eo_bmf' ? official : null;
   if (!irs) {
     const { value } = await sources.call('records', 'nonprofitByEin', [ein], null);
     irs = value;
   }
+  if (!irs) {
+    const { value: hits } = await sources.call('catalog', 'byNumber', [ein, { limit: 5 }], []);
+    const match = (hits || []).find((p) => p?.registry?.source === 'irs_eo_bmf');
+    if (match) irs = recordFromCatalog(match);
+  }
   if (!irs || String(irs.facts?.nonprofit?.subsection || '') !== '03') return false;
   const { data: business } = await supabaseAdmin.from('User').select('name').eq('id', businessUserId).maybeSingle();
-  if (!namesAgree(irs.name, business?.name) && !namesAgree(irs.name, record.name)) return false;
+  if (!namesAgree(irs.name, business?.name) && !namesAgree(irs.name, official.name)) return false;
 
   const { data: existing } = await supabaseAdmin.from('BusinessVerificationEvidence')
     .select('id').eq('business_user_id', businessUserId).in('evidence_type', ['ein_verification', 'tax_exempt_letter'])
@@ -313,7 +331,7 @@ async function approveNonprofitByEin(businessUserId, record, actorUserId) {
     status: 'approved',
     reviewed_at: now,
     reviewer_notes: 'Matched by EIN on the IRS exempt organizations list',
-    metadata: { auto: 'irs_eo_bmf', record_id: irs.id, ein_last4: String(ein).slice(-4) },
+    metadata: { auto: 'irs_eo_bmf', record_id: irs.id || null, catalog_id: place?.pantopus_id || null, ein_last4: String(ein).slice(-4) },
   });
   if (insertError) throw insertError;
   await grantVerifiedTypeFee(businessUserId, 'ein_verification', actorUserId);
@@ -372,6 +390,16 @@ async function completeProof({ businessUserId, actorUserId, method, target, evid
     throw linkedRefusal();
   }
 
+  if (place?.pantopus_id) {
+    try { require('../businessMap/exclusions').invalidate(place.pantopus_id); } catch { /* best-effort */ }
+  }
+  if (osmRef) {
+    try {
+      const osmId = require('../businessMap/osmFallback').osmListingIdFromRef(osmRef);
+      if (osmId) require('../businessMap/exclusions').invalidate(osmId);
+    } catch { /* best-effort */ }
+  }
+
   // The owner's own proof: verified_by stays for a reviewer's name.
   const status = await upgradeStatus(businessUserId, rule.status, null);
 
@@ -383,7 +411,7 @@ async function completeProof({ businessUserId, actorUserId, method, target, evid
   }
   let nonprofit = false;
   try {
-    nonprofit = await approveNonprofitByEin(businessUserId, record, actorUserId);
+    nonprofit = await approveNonprofitByEin(businessUserId, record, actorUserId, place);
   } catch (err) {
     logger.warn('businessClaim.nonprofit_check_failed', { businessUserId, error: err.message });
   }

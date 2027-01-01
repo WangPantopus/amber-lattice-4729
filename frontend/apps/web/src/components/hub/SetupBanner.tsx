@@ -4,17 +4,20 @@ import type { ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Camera, Wrench, CreditCard, UserCheck, Check, Circle, Home, ShieldCheck } from 'lucide-react';
 import type { SetupStep } from './types';
+import { HIT_AREA } from '@/components/archetypes/place/hitArea';
 import { launchFeatures } from '@/lib/featureFlags';
 
 interface SetupBannerProps {
   steps: SetupStep[];
+  /** Starts verifying the home on screen; the banner sits on that home's own page. */
+  onVerify: () => void;
 }
 
 // Wedge order: claim → verify → profile. Keys come from the backend
 // (`routes/hub.js` setupSteps); unknown keys fall back to a plain chip.
-const stepConfig: Record<string, { label: string; route: string; icon: ReactNode }> = {
+const stepConfig: Record<string, { label: string; route?: string; icon: ReactNode }> = {
   home: { label: 'Claim your address', route: '/app/homes/new', icon: <Home className="w-4 h-4" /> },
-  verify: { label: 'Verify your address', route: '/app/place', icon: <ShieldCheck className="w-4 h-4" /> },
+  verify: { label: 'Verify your address', icon: <ShieldCheck className="w-4 h-4" /> },
   complete_profile: { label: 'Complete profile', route: '/app/profile/edit', icon: <UserCheck className="w-4 h-4" /> },
   profile_photo: { label: 'Add profile photo', route: '/app/profile/edit', icon: <Camera className="w-4 h-4" /> },
   // Launch cuts #2 + #4: Professional mode is hidden; skills are edited on the profile.
@@ -22,7 +25,7 @@ const stepConfig: Record<string, { label: string; route: string; icon: ReactNode
   payout_method: { label: 'Add payout method', route: '/app/settings/payments', icon: <CreditCard className="w-4 h-4" /> },
 };
 
-export default function SetupBanner({ steps }: SetupBannerProps) {
+export default function SetupBanner({ steps, onVerify }: SetupBannerProps) {
   const router = useRouter();
   if (steps.every((s) => s.done)) return null;
 
@@ -48,8 +51,8 @@ export default function SetupBanner({ steps }: SetupBannerProps) {
           return (
             <button
               key={step.key}
-              onClick={() => !step.done && router.push(config.route)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+              onClick={() => { if (step.done) return; if (config.route) router.push(config.route); else onVerify(); }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${HIT_AREA.chip} ${
                 step.done
                   ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400'
                   : 'bg-app-surface-raised text-app-text-strong hover:bg-primary-50 dark:hover:bg-primary-900/20 hover:text-primary-700 dark:hover:text-primary-300 cursor-pointer'

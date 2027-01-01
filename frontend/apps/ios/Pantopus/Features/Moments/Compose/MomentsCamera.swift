@@ -26,6 +26,13 @@ final class MomentsCameraController: NSObject, @unchecked Sendable {
     private var stopRequested = false
     /// A video finished: by the finger lifting, or at the longest a Moment runs.
     var onVideo: (@MainActor (URL?) -> Void)?
+    /// How far a photo or video is turned to stay upright (`turn`; read and set on `queue`).
+    private var angle = MomentsCameraTurn.upright
+    /// Keeps the live picture, and what is taken, upright on an iPad or the open Duo held sideways.
+    @MainActor private(set) lazy var turn = MomentsCameraTurn { [weak self] angle in
+        guard let self else { return }
+        queue.async { self.angle = angle }
+    }
 
     static var hasCamera: Bool {
         AVCaptureDevice.default(for: .video) != nil
@@ -39,6 +46,7 @@ final class MomentsCameraController: NSObject, @unchecked Sendable {
             queue.async { [self] in
                 if videoInput == nil { configure(withSound: withSound) }
                 if !session.isRunning { session.startRunning() }
+                turnsWithCamera()
                 continuation.resume(returning: videoInput != nil)
             }
         }
@@ -87,7 +95,14 @@ final class MomentsCameraController: NSObject, @unchecked Sendable {
                 session.addInput(current)
             }
             session.commitConfiguration()
+            turnsWithCamera()
         }
+    }
+
+    /// On `queue`: the camera running now is the one kept upright.
+    private func turnsWithCamera() {
+        guard let device = videoInput?.device else { return }
+        Task { @MainActor in turn.use(device) }
     }
 
     func takePhoto(flash: Bool) async -> UIImage? {
@@ -141,10 +156,10 @@ final class MomentsCameraController: NSObject, @unchecked Sendable {
         device.unlockForConfiguration()
     }
 
-    /// Portrait, as the screen is held.
+    /// As the screen is held: always portrait on an iPhone, as the live picture is turned on an iPad and the open Duo.
     private func upright(_ connection: AVCaptureConnection?) {
         guard let connection else { return }
-        if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
+        if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
         if videoInput?.device.position == .front, connection.isVideoMirroringSupported {
             connection.automaticallyAdjustsVideoMirroring = false
             connection.isVideoMirrored = true
@@ -193,13 +208,14 @@ extension MomentsCameraController: AVCapturePhotoCaptureDelegate, AVCaptureFileO
 
 /// What the camera sees, edge to edge.
 struct MomentsCameraPreview: UIViewRepresentable {
-    let session: AVCaptureSession
+    let controller: MomentsCameraController
 
     func makeUIView(context _: Context) -> PreviewView {
         let view = PreviewView()
-        view.previewLayer.session = session
+        view.previewLayer.session = controller.session
         view.previewLayer.videoGravity = .resizeAspectFill
         view.backgroundColor = .black
+        view.turn = controller.turn
         return view
     }
 
@@ -213,6 +229,13 @@ struct MomentsCameraPreview: UIViewRepresentable {
         var previewLayer: AVCaptureVideoPreviewLayer {
             // swiftlint:disable:next force_cast
             layer as! AVCaptureVideoPreviewLayer
+        }
+
+        var turn: MomentsCameraTurn?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { turn?.show(on: previewLayer) }
         }
     }
 }

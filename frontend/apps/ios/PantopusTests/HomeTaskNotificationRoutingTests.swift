@@ -125,8 +125,9 @@ final class HomeTaskNotificationRoutingTests: XCTestCase {
         XCTAssertEqual(model.path.last, .homeTasks(homeId: model.home))
     }
 
+    /// Up to ten seconds, and no longer than it takes: GitHub's Mac has stood still for two before a request went out.
     private func waitFor(_ condition: () -> Bool) async throws -> Bool {
-        for _ in 0..<100 {
+        for _ in 0..<1000 {
             if condition() { return true }
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -213,7 +214,8 @@ final class HomeTaskNotificationRoutingTests: XCTestCase {
     }
 
     func testMalformedTaskPathDoesNotFallBackToAnUnrelatedHome() throws {
-        for suffix in ["tasks", "tasks/invalid", "tasks/\(task)/edit"] {
+        // `homes/:id/tasks` alone is the household's list.
+        for suffix in ["tasks/invalid", "tasks/\(task)/edit"] {
             let url = try XCTUnwrap(URL(string: "pantopus://homes/\(home)/\(suffix)"))
             guard case .unknown = DeepLinkRouter.shared.resolve(url: url) else { return XCTFail("Malformed task route accepted") }
         }

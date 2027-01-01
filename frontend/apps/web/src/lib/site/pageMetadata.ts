@@ -8,7 +8,7 @@ export function shareImage(path: string) {
   const card = shareCards()[path];
   return card
     ? { url: `/api/og/page?path=${encodeURIComponent(path)}`, width: 1200, height: 630, alt: card.line ? `${card.heading} ${card.line}` : card.heading }
-    : { url: '/api/og/home', width: 1200, height: 630, alt: 'The Earth at night with its city lights, under the words “Real people. Real places. Right now.”' };
+    : { url: '/api/og/home', width: 1200, height: 630, alt: 'The Earth at night with its city lights, under the words “Real people. Real places. Zero ads.”' };
 }
 
 /**
@@ -26,10 +26,13 @@ export function publicPageMetadata({ path, title, description }: { path: string;
     alternates: {
       canonical: path,
       types: {
-        'application/rss+xml': [{ url: `${SITE_URL}/guides/feed.xml`, title: 'Pantopus Guides' }],
+        'application/rss+xml': [
+          { url: `${SITE_URL}/news/feed.xml`, title: 'Pantopus Local News' },
+          { url: `${SITE_URL}/guides/feed.xml`, title: 'Pantopus Guides' },
+        ],
       },
     },
-    robots: { index: true, follow: true },
+    robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } },
     openGraph: { type: 'website', url: path, siteName: 'Pantopus', title: fullTitle, description, images: [image] },
     twitter: { card: 'summary_large_image', title: fullTitle, description, images: [image.url] },
   };

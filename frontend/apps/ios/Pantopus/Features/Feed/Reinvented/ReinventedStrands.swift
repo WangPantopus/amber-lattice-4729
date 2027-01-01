@@ -220,6 +220,7 @@ struct ReinventedWentBecauseOfYou: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reinventedStrands.group")

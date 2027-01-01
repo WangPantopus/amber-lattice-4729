@@ -15,6 +15,13 @@ struct PlaceRiskDetailContent: View {
     let intel: PlaceIntelligence
     let vm: PlaceDetailViewModel
     @State private var fridge: PlaceFridgeCardViewModel?
+    /// The topic gone to from "At a glance", its card marked for a moment.
+    @State private var marked: PlaceSectionID?
+    /// Takes the mark off again; going to another topic, or to the same one, starts it anew.
+    @State private var unmarking: Task<Void, Never>?
+    /// VoiceOver goes to that card, too.
+    @AccessibilityFocusState private var read: PlaceSectionID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(intel: PlaceIntelligence, vm: PlaceDetailViewModel) {
         self.intel = intel
@@ -29,78 +36,120 @@ struct PlaceRiskDetailContent: View {
             .flatMap(\.sections)
     }
 
+    /// One column on a phone; on a big screen the topics side by side (`PlaceColumns(balanced:)`), each section whole.
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        ScrollViewReader { proxy in sections(proxy) }
+    }
+
+    private func sections(_ proxy: ScrollViewProxy) -> some View {
+        PlaceColumns(balanced: true) {
             // What each result is and how far it reaches, before the details: a
             // county radon zone isn't a home test, and nearby sites aren't contamination.
             if !topics.isEmpty {
-                PlaceDetailSectionLabel(text: "At a glance")
-                PlaceGroupSurface {
-                    ForEach(Array(topics.enumerated()), id: \.element.id) { index, env in
-                        if index > 0 { PlaceRowDivider() }
-                        PlaceEvidenceRow(env: env, verifiesFirst: vm.verifiesFirst, onUnlock: vm.verifyAction)
-                    }
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceRiskAtAGlance(topics: topics, vm: vm) { show($0, proxy: proxy) }
                 }
-                Text("No overall score: each topic stands on its own evidence. The details below keep every source and limit.")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.appTextMuted)
-                    .padding(.top, 8)
+                .placeColumn(.leading, order: 0)
             }
 
             // Heat & cold leads: it is the only thing here with a forecast
             // horizon short enough to act on today. The rest are standing facts.
             if let heat = vm.section(.heatCold, in: intel) {
-                PlaceDetailSectionLabel(text: "Heat & cold")
-                if let data = heat.heatCold, heat.status == .ready || heat.status == .stale {
-                    HeatColdCard(data: data)
-                    PlaceSourceNote(name: heat.source ?? "", asOf: "7-day forecast")
-                } else {
-                    vm.fallbackCard(heat)
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Heat & cold")
+                    if let data = heat.heatCold, heat.status == .ready || heat.status == .stale {
+                        HeatColdCard(data: data, today: today).modifier(topicCard(.heatCold))
+                        PlaceSourceNote(name: heat.source ?? "", asOf: "7-day forecast")
+                    } else {
+                        vm.fallbackCard(heat).modifier(topicCard(.heatCold))
+                    }
                 }
+                .placeColumn(.leading, order: 1)
             }
 
-            PlaceDetailSectionLabel(text: "Flood & hazards")
-            VStack(spacing: 8) {
-                if let flood = vm.section(.flood, in: intel) { riskCard(flood) }
-                if let seismic = vm.section(.seismic, in: intel) { riskCard(seismic) }
-                if let wildfire = vm.section(.wildfire, in: intel) { riskCard(wildfire) }
-            }
-            if let flood = vm.section(.flood, in: intel) {
-                PlaceSourceNote(name: "FEMA · USGS · USFS", asOf: PlacePresentation.fmtMonthYear(flood.asOf))
-            }
+            VStack(alignment: .leading, spacing: 0) { floodAndHazards }
+                .placeColumn(.leading, order: 2)
 
             let health = [PlaceSectionID.leadRadon, .drinkingWater, .environmentalHazards]
                 .compactMap { vm.section($0, in: intel) }
             if !health.isEmpty {
-                PlaceDetailSectionLabel(text: "Health & environment")
-                VStack(spacing: 8) {
-                    ForEach(health, id: \.id) { env in healthCard(env) }
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Health & environment")
+                    VStack(spacing: 8) {
+                        ForEach(health, id: \.id) { env in healthCard(env).modifier(topicCard(env.id)) }
+                    }
+                    PlaceSourceNote(name: "EPA radon zones · SDWIS · ECHO", asOf: nil)
                 }
-                PlaceSourceNote(name: "EPA radon zones · SDWIS · ECHO", asOf: nil)
+                .placeColumn(.leading, order: 3)
             }
 
             if vm.savedPlaceId == nil {
-                PlaceDetailSectionLabel(text: "Emergency plan")
-                EmergencyChecklist(homeId: vm.homeId)
-                    .id(vm.homeId)
-                PlaceSourceNote(name: "Ready.gov · American Red Cross", asOf: nil)
-
-                PlaceDetailSectionLabel(text: "Fridge card")
-                if intel.tier == .t4, let fridge {
-                    PlaceFridgeCardSection(vm: fridge)
-                        .task { await fridge.load() }
-                } else {
-                    PlaceLockedCard(
-                        icon: .heartPulse,
-                        title: "The 911-ready household card",
-                        reason: vm.nonResidentViewer
-                            ? "Issued by this home's verified residents — its headline is the verified address a caller reads to 911."
-                            : "Verify your address to issue a fridge card — its headline is the verified address a caller reads to 911.",
-                        cta: "Verify address",
-                        onTap: vm.verifyAction
-                    )
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Emergency plan")
+                    EmergencyChecklist(homeId: vm.homeId)
+                        .id(vm.homeId)
+                    PlaceSourceNote(name: "Ready.gov · American Red Cross", asOf: nil)
                 }
+                .placeColumn(.leading, order: 4)
+
+                VStack(alignment: .leading, spacing: 0) { fridgeCard }
+                    .placeColumn(.leading, order: 5)
             }
+        }
+    }
+
+    /// Today's date at the place ("2026-11-03"), as the forecast's days are written.
+    private var today: String {
+        SkyNote.dayKey(Date(), calendar: PlacePresentation.placeCalendar(vm.placeTimeZone))
+    }
+
+    private func topicCard(_ id: PlaceSectionID) -> PlaceRiskTopicCard {
+        PlaceRiskTopicCard(id: id, marked: marked, read: $read)
+    }
+
+    /// Brings a topic's card into view, as little as that takes, and marks it for a moment.
+    private func show(_ id: PlaceSectionID, proxy: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo(PlaceRiskTopicCard.Anchor(id: id)) }
+        marked = id
+        read = id
+        unmarking?.cancel()
+        unmarking = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { marked = nil }
+        }
+    }
+
+    @ViewBuilder
+    private var floodAndHazards: some View {
+        PlaceDetailSectionLabel(text: "Flood & hazards")
+        VStack(spacing: 8) {
+            if let flood = vm.section(.flood, in: intel) { riskCard(flood).modifier(topicCard(.flood)) }
+            if let seismic = vm.section(.seismic, in: intel) { riskCard(seismic).modifier(topicCard(.seismic)) }
+            if let wildfire = vm.section(.wildfire, in: intel) { riskCard(wildfire).modifier(topicCard(.wildfire)) }
+        }
+        if let flood = vm.section(.flood, in: intel) {
+            PlaceSourceNote(name: "FEMA · USGS · USFS", asOf: PlacePresentation.fmtMonthYear(flood.asOf))
+        }
+    }
+
+    @ViewBuilder
+    private var fridgeCard: some View {
+        PlaceDetailSectionLabel(text: "Fridge card")
+        if intel.tier == .t4, let proof = vm.neededProof {
+            PlaceNeededProofCard(icon: .heartPulse, title: "The 911-ready household card", proof: proof)
+        } else if intel.tier == .t4, let fridge {
+            PlaceFridgeCardSection(vm: fridge)
+                .task(id: vm.refreshes) { await fridge.load() }
+        } else {
+            PlaceLockedCard(
+                icon: .heartPulse,
+                title: "The 911-ready household card",
+                reason: vm.nonResidentViewer
+                    ? "Issued by this home's verified residents — its headline is the verified address a caller reads to 911."
+                    : "Verify your address to issue a fridge card — its headline is the verified address a caller reads to 911.",
+                cta: "Verify address",
+                onTap: vm.verifyAction
+            )
         }
     }
 
@@ -362,6 +411,7 @@ private struct EmergencyChecklist: View {
                     .foregroundStyle(Theme.Color.appText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityValue(checked.contains(item) ? "Ready" : "Not ready")
@@ -376,6 +426,7 @@ private struct EmergencyChecklist: View {
 /// is a GAP, not a reading of zero, and must never imply calm.
 private struct HeatColdCard: View {
     let data: PlaceHeatColdData
+    let today: String
 
     private static let levelColors: [Color] = [
         Color(red: 0.776, green: 0.894, blue: 0.706),
@@ -391,18 +442,11 @@ private struct HeatColdCard: View {
         return Theme.Color.warning
     }
 
-    private func weekday(_ date: String, isFirst: Bool) -> String {
-        if isFirst { return "Today" }
-        let parts = date.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return "" }
-        var comps = DateComponents()
-        comps.year = parts[0]
-        comps.month = parts[1]
-        comps.day = parts[2]
-        guard let d = Calendar(identifier: .gregorian).date(from: comps) else { return "" }
-        let fmt = DateFormatter()
-        fmt.dateFormat = "EEE"
-        return fmt.string(from: d)
+    /// A forecast kept past midnight starts with a day that is over: only today's own column says so.
+    private func weekday(_ date: String) -> String {
+        if date.prefix(10) == today { return "Today" }
+        guard let d = PlacePresentation.parseCalendarDay(date) else { return "" }
+        return PlaceFormatters.date("EEE", timeZone: PlaceFormatters.utc).string(from: d)
     }
 
     var body: some View {
@@ -421,21 +465,21 @@ private struct HeatColdCard: View {
 
                 if data.heatCovered, !data.heatDays.isEmpty {
                     HStack(alignment: .bottom, spacing: 6) {
-                        ForEach(Array(data.heatDays.prefix(7).enumerated()), id: \.element.date) { idx, day in
+                        ForEach(data.heatDays.prefix(7), id: \.date) { day in
                             VStack(spacing: 4) {
-                                Text(weekday(day.date, isFirst: idx == 0))
+                                Text(weekday(day.date))
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(Theme.Color.appTextSecondary)
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     .fill(Self.levelColors[min(max(day.level, 0), 4)])
-                                    .frame(height: idx == 0 ? 34 : 22)
+                                    .frame(height: day.date.prefix(10) == today ? 34 : 22)
                                 Text("\(day.level)")
                                     .font(.system(size: 11))
                                     .foregroundStyle(Theme.Color.appTextMuted)
                             }
                             .frame(maxWidth: .infinity)
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(weekday(day.date, isFirst: idx == 0)): \(day.label)")
+                            .accessibilityLabel("\(weekday(day.date)): \(day.label)")
                         }
                     }
                     Text("NWS HeatRisk, 0 (little to none) to 4 (extreme). Experimental product.")

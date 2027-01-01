@@ -45,7 +45,7 @@ export default function MeetupDeliveryCard({
         {isAddressAttached && (
           <div className="flex items-center gap-2 mt-1">
             <Lock className="w-3 h-3 text-app-text-muted" />
-            <p className="text-xs text-app-text-muted">Exact address shared after offer accepted</p>
+            <p className="text-xs text-app-text-muted">The seller shares the exact address after saying yes</p>
           </div>
         )}
       </div>

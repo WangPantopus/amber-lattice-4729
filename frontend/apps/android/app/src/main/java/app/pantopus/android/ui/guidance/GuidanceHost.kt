@@ -162,12 +162,28 @@ class GuidanceViewModel
         var noticesBusy by mutableStateOf(true)
             private set
 
+        /** Nothing is open, opening or being typed, whatever the notices are doing ([rememberGuidanceCalm]). */
+        internal var nothingElseUp by mutableStateOf(false)
+
+        /** Today itself is on top, past its first question, and nothing else is up: the Pantopus AI notice may come by itself. */
+        val todayIsQuiet: Boolean
+            get() {
+                val today = spot?.takeIf { it.screen == GuidanceScreen.Today } ?: return false
+                return today.ready && !today.withoutPlace && nothingElseUp && showing == null
+            }
+
         var showing by mutableStateOf<GuidanceShowing?>(null)
             private set
 
         /** A finger is on the screen, and when one last moved (the cards wait for quiet). */
         internal var touching = false
         internal var lastTouchAt = 0L
+
+        /** Half a second without a finger on the screen, as the cards wait for it. */
+        internal suspend fun settle() {
+            delay(SETTLE_MS)
+            while (touching || SystemClock.uptimeMillis() - lastTouchAt < SETTLE_MS) delay(POLL_MS)
+        }
 
         /** A tab's first screen came on top: one more visit to it. Returns the token for [updateSpot] and [leaveSpot]. */
         fun enterSpot(facts: GuidanceSpotFacts): Int {
@@ -429,7 +445,9 @@ private fun rememberGuidanceCalm(viewModel: GuidanceViewModel): Boolean {
     }
     val inFront = lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && focused && !keyboard
     val nothingOpening = state != null && !locked && pendingLink == null && !linkSettling
-    return inFront && nothingOpening && !viewModel.drawerOpen && !viewModel.noticesBusy
+    val nothingElseUp = inFront && nothingOpening && !viewModel.drawerOpen
+    SideEffect { viewModel.nothingElseUp = nothingElseUp }
+    return nothingElseUp && !viewModel.noticesBusy
 }
 
 /** Shows the decided card about half a second after the screen settled, never while a finger is on it (spec §2). */
@@ -452,8 +470,7 @@ private fun GuidanceScheduler(
             }
         }.distinctUntilChanged().collectLatest { found ->
             val (card, isForced) = found ?: return@collectLatest
-            delay(SETTLE_MS)
-            while (viewModel.touching || SystemClock.uptimeMillis() - viewModel.lastTouchAt < SETTLE_MS) delay(POLL_MS)
+            viewModel.settle()
             val still = if (isForced) forcedNow?.let { viewModel.forcedCard(it) } else viewModel.candidate()
             if (calmNow && viewModel.showing == null && still == card) {
                 if (isForced) GuidanceDebug.clear()

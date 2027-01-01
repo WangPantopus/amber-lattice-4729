@@ -20,9 +20,10 @@ public struct StampsView: View {
     @State private var viewModel: StampsViewModel
     /// Digital stamps for Christmas cards: the real wallet, shown only while they're on for the person.
     @State private var stamps = MailStampStore()
-    @State private var showsStampBooks = false
     /// The stamp books' words while a thank-you card can be sent (Wave 5), from the cards read; nil: as before.
     @State private var season: StampSeasonWords?
+    /// A card by link needs no stamp (`link_free`): the stamp books say so.
+    @State private var linkFree = false
 
     public init(viewModel: StampsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -39,8 +40,10 @@ public struct StampsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.Color.appBg)
-        // On an iPad window wide enough the wallet's cards sit in two columns and the stamps in a grid across it.
+        // On an iPad window wide enough the wallet's cards sit in two columns and the stamps in a grid across it; on the
+        // open Duo held sideways on both sides of its fold.
         .wideColumnsScreen()
+        .mailWidensAtFold()
         .accessibilityIdentifier("stamps")
         .overlay(alignment: .bottom) { toastOverlay }
         .task {
@@ -51,16 +54,15 @@ public struct StampsView: View {
             guard LaunchFeatures.holidayCards, LaunchFeatures.mailbox else { return }
             let cards: HolidayCardsResponse? = try? await APIClient.shared.request(HolidayCardEndpoints.cards())
             season = StampSeasonWords(cards)
+            linkFree = cards?.linkFree == true
             await stamps.recover(history: true)
             await stamps.watch()
         }
         .sheet(
-            isPresented: $showsStampBooks,
+            isPresented: $viewModel.showsStampBooks,
             onDismiss: { Task { await stamps.refresh(history: true) } },
             content: {
-                StampBooksSheet(store: stamps, season: season)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
+                StampBooksSheet(store: stamps, linkFree: linkFree, season: season)
             }
         )
     }
@@ -83,7 +85,7 @@ public struct StampsView: View {
             )
         } else if stamps.balance?.enabled == true {
             // Digital stamps are on: the real wallet (balance, the stamps used, their history, stamp books).
-            StampsRealWalletBody(store: stamps, collection: viewModel.collection, season: season) { showsStampBooks = true }
+            StampsRealWalletBody(store: stamps, collection: viewModel.collection, season: season) { viewModel.showsStampBooks = true }
         } else if case let .error(message) = viewModel.collection {
             StampsErrorBody(message: message) { Task { await viewModel.fetchCollection() } }
         } else {
@@ -113,6 +115,8 @@ public struct StampsView: View {
                 // Dark under white words in dark mode too (appText is near white there).
                 .environment(\.colorScheme, .light)
                 .padding(.bottom, Spacing.s10)
+                // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                .besideFoldKeepingSize()
                 .accessibilityIdentifier("stamps_toast")
                 .task {
                     try? await Task.sleep(nanoseconds: 2_200_000_000)
@@ -137,7 +141,7 @@ private struct StampsRealWalletBody: View {
     var body: some View {
         ScrollView {
             Group {
-                if WideLayout.isPad {
+                if WideLayout.mayBeBigScreen {
                     padColumns
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
@@ -172,10 +176,13 @@ private struct StampsRealWalletBody: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
                     .background(MailPaper.wax, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             // Not stretched across an iPad window.
             .mailPadBarWidth()
+            // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appBg)
@@ -282,6 +289,8 @@ private struct StampsModeHeader: View {
                     .padding(.vertical, 6)
                     .background(Theme.Color.appSurfaceSunken)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(vertical: 9)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Show \(mode.toggleLabel.lowercased())")
@@ -330,6 +339,7 @@ private struct StampsNav: View {
                     .padding(.horizontal, Spacing.s1)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .mailWordHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back to Mailbox")
@@ -572,6 +582,7 @@ private struct StampsDock: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .shadow(color: Theme.Color.primary600.opacity(0.3), radius: 8, x: 0, y: 4)
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("stampsBuyMore")
@@ -685,6 +696,7 @@ private struct StampsEmptyBody: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .shadow(color: Theme.Color.primary600.opacity(0.3), radius: 8, x: 0, y: 4)
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("stampsEmptyBuy")
@@ -752,6 +764,8 @@ private struct StarterBookCard: View {
                             .padding(.vertical, 5)
                             .background(StampInk.local.color)
                             .clipShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
+                            .mailTapReach(vertical: 10)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("stampsStarterGetBook")
@@ -809,12 +823,14 @@ private struct StampsErrorBody: View {
                     .padding(.vertical, Spacing.s3)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("stampsRetry")
         }
         .padding(.horizontal, Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Centered, and beside the half-folded Duo's fold rather than on it.
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("stampsError")
     }
@@ -845,10 +861,8 @@ private struct StampCollectionSection: View {
     }
 
     private var loading: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            ForEach(0..<3, id: \.self) { _ in
-                Shimmer(width: nil, height: 54, cornerRadius: Radii.md)
-            }
+        MailLoadingGrid(count: 3, minimum: 260, spacing: Spacing.s2) {
+            Shimmer(width: nil, height: 54, cornerRadius: Radii.md)
         }
         .accessibilityIdentifier("stamps_collection_loading")
     }
@@ -873,14 +887,15 @@ private struct StampCollectionSection: View {
         .accessibilityIdentifier("stamps_collection_loaded")
     }
 
-    /// The stamps in a column; on an iPad, in a grid of as many across as fit at a phone row's width.
+    /// The stamps in a column; on a big screen, in a grid of as many across as fit at a phone row's width.
     @ViewBuilder
     private func stampRows(_ stamps: [CollectedStamp]) -> some View {
-        if WideLayout.isPad {
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 260), spacing: Spacing.s4, alignment: .topLeading)],
-                alignment: .leading,
-                spacing: Spacing.s3
+        if WideLayout.mayBeBigScreen {
+            MailCardGrid(
+                minimum: 260,
+                spacing: Spacing.s4,
+                rowSpacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s2,
+                alignment: .topLeading
             ) {
                 ForEach(stamps) { stamp in
                     CollectedStampRow(stamp: stamp)
@@ -1016,7 +1031,7 @@ private struct StampsThemesBody: View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 Shimmer(width: nil, height: 140, cornerRadius: Radii.xl)
-                ForEach(0..<4, id: \.self) { _ in
+                MailLoadingGrid(count: 4, minimum: 300) {
                     Shimmer(width: nil, height: 64, cornerRadius: Radii.lg)
                 }
             }
@@ -1036,12 +1051,9 @@ private struct StampsThemesBody: View {
                     .font(.system(size: 11, weight: .bold))
                     .tracking(0.7)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                if WideLayout.isPad {
-                    // On an iPad, as many themes across as fit at a phone row's width.
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 300), spacing: Spacing.s2, alignment: .top)],
-                        spacing: Spacing.s2
-                    ) {
+                if WideLayout.mayBeBigScreen {
+                    // On a big screen, as many themes across as fit at a phone row's width.
+                    MailCardGrid(minimum: 300, spacing: Spacing.s2) {
                         themeRows(content)
                     }
                 } else {
@@ -1146,6 +1158,7 @@ private struct ThemeRow: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(theme.isUnlocked ? 1 : 0.5)
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .disabled(!theme.isUnlocked || isBusy)

@@ -376,7 +376,7 @@ function getStatusConfig(
         icon: '\u26A0\uFE0F',
         iconBg: 'bg-red-100',
         title: 'Access suspended',
-        body: 'Your access has been challenged by a household member. Contact support if you believe this is an error.',
+        body: 'Someone in the household said you don\'t live here. If you verified this address by mail, Pantopus reviews it.',
       };
     default:
       return {

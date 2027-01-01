@@ -38,10 +38,19 @@ export interface BlockedUser {
  * `backend/routes/blocks.js:13`. Denies direct messages both ways and
  * cascades one-way to the blocker's own personas.
  */
+/** A task somebody still has with the person they blocked, and the way out of it. */
+export interface BlockedTask {
+  id: string;
+  title: string;
+  step: 'call_off' | 'leave' | 'end' | 'open';
+  label: string;
+  line: string;
+}
+
 export async function blockUser(
   userId: string,
   reason?: string,
-): Promise<{ success: boolean }> {
+): Promise<{ success: boolean; tasks?: BlockedTask[] }> {
   return post(`/api/users/${userId}/block`, reason ? { reason } : {});
 }
 

@@ -4,12 +4,13 @@
 // whose Explore items come into Explore. They are the reader's own choice, private: nobody is ever told or shown what
 // someone follows. A place is picked with today's address search, or followed straight from an Explore item's place.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MapPin, Plus, X } from 'lucide-react';
 import { del, get, post } from '@pantopus/api/client';
-import AddressAutocomplete from '@/components/AddressAutocomplete';
+import AddressAutocomplete, { type AddressSource } from '@/components/AddressAutocomplete';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
+import { findPlaces } from './findPlaces';
 import './places.css';
 
 export interface FollowedPlace {
@@ -70,6 +71,14 @@ export default function FollowedPlaces({ account, near }: { account: string; nea
     if (adding) pick.current?.querySelector<HTMLInputElement>('input')?.focus();
   }, [adding]);
   const [text, setText] = useState('');
+  const towns = useMemo<AddressSource>(() => ({
+    find: async (words, signal) => (await findPlaces(words, near, signal)).filter((p) => p.kind !== 'address').slice(0, 6).map((p) => ({
+      suggestion_id: p.id, primary_text: p.name, secondary_text: p.region, label: [p.name, p.region].filter(Boolean).join(', '),
+      center: { lat: p.latitude, lng: p.longitude }, kind: p.kind,
+    })),
+    // A ZIP code is followed by its town's name.
+    pick: (s) => ({ address: s.label, city: /^\d/.test(s.primary_text) ? s.secondary_text.split(',')[0] : s.primary_text, state: '', zipcode: '', latitude: s.center.lat, longitude: s.center.lng, verified: false, source: 'place_search' }),
+  }), [near]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const list = places.data?.places ?? [];
@@ -127,6 +136,7 @@ export default function FollowedPlaces({ account, near }: { account: string; nea
             placeholder="A town or a place, like Kyoto or your hometown"
             ariaLabel="A place to follow"
             hintText={null}
+            source={towns}
             onSelectNormalized={(n) => {
               if (busy || n.latitude == null || n.longitude == null) return;
               const label = (n.city || n.address.split(',')[0] || '').trim();

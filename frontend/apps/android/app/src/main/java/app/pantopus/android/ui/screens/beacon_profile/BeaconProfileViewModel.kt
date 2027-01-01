@@ -394,8 +394,9 @@ class BeaconProfileViewModel
         ): PublicProfilePost.Visibility {
             if (rank != null && rank > 0) {
                 return when (rank) {
-                    1 -> PublicProfilePost.Visibility.Bronze
-                    2 -> PublicProfilePost.Visibility.Silver
+                    1 -> PublicProfilePost.Visibility.Free
+                    2 -> PublicProfilePost.Visibility.Bronze
+                    3 -> PublicProfilePost.Visibility.Silver
                     else -> PublicProfilePost.Visibility.Gold
                 }
             }

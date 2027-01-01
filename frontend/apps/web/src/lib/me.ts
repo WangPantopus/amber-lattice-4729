@@ -52,10 +52,17 @@ export function peekMe(): Me | undefined {
 export function setMe(user: Partial<Me> | null | undefined): void {
   if (!user) return;
   activeQueryClient()?.setQueryData<Me>(queryKeys.me(), (old) => (old ? { ...old, ...user } : (user as Me)));
+  forgetSeenProfiles();
+}
+
+/** Your profile changed: a profile kept from before is never shown again, not even while it is read. */
+function forgetSeenProfiles(): void {
+  activeQueryClient()?.removeQueries({ queryKey: queryKeys.peopleSeen() });
 }
 
 /** Marks the profile out of date after an edit whose reply doesn't carry it; shown screens refetch. */
 export function refreshMe(): Promise<void> {
+  forgetSeenProfiles();
   return activeQueryClient()?.invalidateQueries({ queryKey: queryKeys.me(), exact: true }) ?? Promise.resolve();
 }
 

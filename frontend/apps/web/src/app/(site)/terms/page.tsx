@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { LayoutDashboard } from 'lucide-react';
-import { breadcrumbLd, jsonLd } from '@/lib/site/jsonLd';
+import { jsonLd, webPageLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
 import SiteFooter from '@/components/site/SiteFooter';
 
@@ -22,7 +22,17 @@ export default function TermsPage() {
     <div className="min-h-screen bg-app-surface">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbLd([{ name: 'Terms', path: '/terms' }])) }}
+        dangerouslySetInnerHTML={{
+          __html: jsonLd(
+            webPageLd({
+              path: '/terms',
+              name: 'Terms of service in plain language',
+              description:
+                'The terms you agree to when you use Pantopus, in plain language: your account, what you post, payments, home claims and verification, and safety and moderation.',
+              breadcrumb: [{ name: 'Terms', path: '/terms' }],
+            }),
+          ),
+        }}
       />
       <SiteNav />
 
@@ -43,7 +53,7 @@ export default function TermsPage() {
               Plain language, no tricks. Here is what you agree to when you use Pantopus and what we commit to in return.
             </p>
             <p className="text-sm text-app-text-muted dark:text-app-text-secondary">
-              Last updated: November 2026
+              Last updated: December 2026
             </p>
           </div>
         </section>
@@ -83,6 +93,12 @@ export default function TermsPage() {
             </p>
             <p>
               These Terms apply to all users of Pantopus, including residents, gig workers, household members, and local businesses.
+            </p>
+            <p>
+              If you choose to prove that a YouTube video or channel linked from your Work is yours by signing in to YouTube, you are also agreeing to be bound by the{' '}
+              <a href="https://www.youtube.com/t/terms" className="text-rose-600 dark:text-rose-400 underline underline-offset-2 hover:decoration-2">
+                YouTube Terms of Service
+              </a>.
             </p>
           </TermsSection>
 
@@ -284,7 +300,7 @@ function SiteNav() {
             </div>
           </Link>
           <div className="flex items-center gap-3">
-            <Link href="/login" className="text-sm font-medium text-app-text-strong hover:text-primary-700 dark:hover:text-primary-300 px-3 py-2 transition">Log in</Link>
+            <Link href="/login" className="text-sm font-medium text-app-text-strong hover:text-primary-700 dark:hover:text-primary-300 px-3 py-2 transition">Sign in</Link>
             <Link href="/register" className="text-sm font-semibold bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700 transition shadow-sm">Get started free</Link>
           </div>
         </div>

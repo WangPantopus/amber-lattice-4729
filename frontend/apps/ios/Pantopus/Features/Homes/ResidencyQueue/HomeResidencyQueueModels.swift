@@ -55,14 +55,26 @@ struct HomeResidencyQueueClaim: Equatable, Identifiable {
 
     var roleLabel: String {
         switch claimedRole {
-        case "household": "Requesting: Household"
-        case "renter": "Requesting: Renter"
-        default: "Requested relationship unspecified"
+        case "household": "Says they live here"
+        case "renter": "Says they rent here"
+        default: "Didn’t say how they live here"
         }
     }
 
+    /// The day where the reader is.
     var dateLabel: String {
-        createdAt.map { "Requested " + $0.prefix(10) + " (UTC)" } ?? "Date unavailable"
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        guard let createdAt, let date = try? format.parse(createdAt) else { return "Date unavailable" }
+        return "Requested " + date.formatted(.dateTime.month(.abbreviated).day().year())
+    }
+
+    /// What they ask to be, on the members page.
+    var joinsAs: String? {
+        switch claimedRole {
+        case "household": "Household member"
+        case "renter": "Renter"
+        default: nil
+        }
     }
 
     func isEarlier(than other: Self) -> Bool {

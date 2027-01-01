@@ -30,7 +30,6 @@ object PostGigV1SampleData {
                     "but there's a tight corner on the 2nd-floor landing. Should take 30-45 min with two people. " +
                     "I'll buy pizza after.",
             price = "80",
-            priceType = PostGigV1PriceType.Flat,
             scheduledAt = LocalDateTime.of(2026, 5, 30, 14, 0),
             location = "Pearl District · NW 11th & Johnson",
             place =
@@ -56,7 +55,6 @@ object PostGigV1SampleData {
             title = "Sofa help",
             description = "Need help with sofa.",
             price = "",
-            priceType = PostGigV1PriceType.Flat,
             scheduledAt = LocalDateTime.of(2026, 5, 12, 9, 0),
             location = "Pearl District · NW 11th & Johnson",
             photos = emptyList(),
@@ -70,7 +68,7 @@ object PostGigV1SampleData {
             ),
             PostGigV1ValidationError(
                 field = PostGigV1Field.Price,
-                message = "Enter a price, or pick Open to offers.",
+                message = "Set a price first.",
             ),
             PostGigV1ValidationError(
                 field = PostGigV1Field.DateTime,

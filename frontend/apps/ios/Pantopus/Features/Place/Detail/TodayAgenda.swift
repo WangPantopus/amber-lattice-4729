@@ -77,9 +77,11 @@ final class TodayAgendaModel {
     private(set) var going: [PlanCardDTO] = []
     private var access: HomeTaskAccess?
 
-    func load(homeId: String?, plans: Bool, force: Bool = false) async {
+    /// True once the home's tasks came from the server.
+    @discardableResult
+    func load(homeId: String?, plans: Bool, force: Bool = false) async -> Bool {
         await loadPlans(plans && PlansFlags.shared.plans, force: force)
-        await loadTasks(homeId)
+        return await loadTasks(homeId)
     }
 
     private func loadPlans(_ on: Bool, force: Bool) async {
@@ -97,24 +99,26 @@ final class TodayAgendaModel {
         going = mine.going
     }
 
-    private func loadTasks(_ homeId: String?) async {
+    private func loadTasks(_ homeId: String?) async -> Bool {
         guard let homeId else {
             tasks = []
             access = nil
-            return
+            return false
         }
         if access?.homeId != homeId || access?.isCurrent != true {
             tasks = []
             access = HomeTaskAccess(homeId: homeId)
         }
-        guard let access else { return }
+        guard let access else { return false }
         do {
             tasks = try await access.list().tasks
+            return !Task.isCancelled
         } catch is CancellationError {
-            return
+            return false
         } catch {
             // No task rows for someone who can't read them; a failed re-read keeps what shows.
             if case .forbidden = error as? APIError { tasks = [] }
+            return false
         }
     }
 }

@@ -1,5 +1,7 @@
 package app.pantopus.android.ui.screens.homes.tasks
 
+import android.content.Context
+import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +40,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.IOException
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private const val MEDIA_DIALOG_FRACTION = 0.94f
 
@@ -62,11 +68,11 @@ fun HomeTaskMediaDialog(controller: HomeTaskMediaController) {
                 verticalArrangement = Arrangement.spacedBy(Spacing.s3),
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Private attachments")
+                    Text("Photos and files")
                     TextButton(onClick = controller::close) { Text("Close") }
                 }
                 if (!state.active) {
-                    Text(state.error ?: "Attachment content is hidden.")
+                    Text(state.error ?: "The files are hidden.")
                 } else {
                     choose.error?.let { Text(it, color = PantopusColors.error) }
                     TaskMediaContent(state, controller, choose.launch) { removing = it }
@@ -77,8 +83,8 @@ fun HomeTaskMediaDialog(controller: HomeTaskMediaController) {
     removing?.let { record ->
         AlertDialog(
             onDismissRequest = { removing = null },
-            title = { Text("Remove attachment?") },
-            text = { Text("The private file will be removed. Its history remains.") },
+            title = { Text("Remove this file?") },
+            text = { Text("Nobody can open it any more. The task still shows that it was there.") },
             confirmButton = {
                 TextButton(onClick = {
                     removing = null
@@ -97,32 +103,33 @@ private fun TaskMediaContent(
     choose: () -> Unit,
     remove: (HomeTaskMediaDto) -> Unit,
 ) {
-    Text("PDF, text or supported images up to 25 MB. Current task access is required to read them.")
+    val context = LocalContext.current
+    Text("Photos, PDFs and text files up to 25 MB. Only people who can see this task can open them.")
     if (state.busy) CircularProgressIndicator()
     state.error?.let { Text(it, color = PantopusColors.error) }
     state.notice?.let { Text(it) }
-    if (state.mayChoose) TextButton(onClick = choose, modifier = Modifier.testTag("homeTaskMedia.choose")) { Text("Choose attachment") }
+    if (state.mayChoose) TextButton(onClick = choose, modifier = Modifier.testTag("homeTaskMedia.choose")) { Text("Add a photo or file") }
     TaskMediaPendingControls(state, controller::upload, controller::discardUnsent, controller::acknowledgeRemovedUpload)
     state.removing?.let { original ->
-        Text("Removal is unconfirmed. Retry the same attachment.")
-        TextButton(onClick = { controller.retryRemoval(original.id) }, enabled = state.mayRetryRemoval) { Text("Retry removal") }
+        Text("We couldn't tell whether it was removed.")
+        TextButton(onClick = { controller.retryRemoval(original.id) }, enabled = state.mayRetryRemoval) { Text("Try again") }
     }
     state.media.forEach { record ->
-        Text(record.fileName)
-        Text(mediaStatus(record))
-        if (record.available) TextButton(onClick = { controller.open(record) }, enabled = !state.busy) { Text("Open attachment") }
+        Text(taskFileName(record))
+        Text(mediaStatus(context, record))
+        if (record.available) TextButton(onClick = { controller.open(record) }, enabled = !state.busy) { Text("Open") }
         if (state.mayRemove(record)) {
             TextButton(onClick = { remove(record) }) {
-                Text(if (record.cleanupPending == true) "Retry file cleanup" else "Remove attachment")
+                Text(if (record.cleanupPending == true) "Finish removing" else "Remove")
             }
         }
     }
     state.preview?.let { preview ->
-        Text(preview.record.fileName)
+        Text(taskFileName(preview.record))
         PrivateHomeFilePreview(preview.content.bytes, preview.content.mimeType)
-        TextButton(onClick = controller::reload) { Text("Close preview") }
+        TextButton(onClick = controller::reload) { Text("Close file") }
     }
-    TextButton(onClick = controller::reload, enabled = !state.busy) { Text("Reload attachments") }
+    TextButton(onClick = controller::reload, enabled = !state.busy) { Text("Reload") }
 }
 
 @Composable
@@ -133,32 +140,52 @@ internal fun TaskMediaPendingControls(
     acknowledge: (String) -> Unit,
 ) {
     state.pending?.let { pending ->
-        Text("Selected: ${pending.localName}")
+        Text("Chosen: ${pending.localName}")
         if (state.mayAcknowledge) {
-            Text("The server confirmed this upload was removed. Clear this local request before choosing another file.")
+            Text("This file was removed. Clear it before you choose another one.")
             TextButton(onClick = { acknowledge(pending.id) }, modifier = Modifier.testTag("homeTaskMedia.clearRemoved")) {
-                Text("Clear removed upload")
+                Text("Clear it")
             }
         } else {
-            Text("Retry the same file until its upload is confirmed. Reopening attachments checks current server status.")
+            Text("It isn't saved yet. If saving doesn't go through, press Save again.")
             TextButton(
                 onClick = { upload(pending.id) },
                 enabled = state.mayRetryUpload,
                 modifier = Modifier.testTag("homeTaskMedia.retry"),
             ) {
-                Text("Save or retry this attachment")
+                Text("Save")
             }
-            if (state.mayDiscard) TextButton(onClick = { discard(pending.id) }) { Text("Discard unsubmitted file") }
+            if (state.mayDiscard) TextButton(onClick = { discard(pending.id) }) { Text("Don't add it") }
         }
     }
 }
 
-private fun mediaStatus(record: HomeTaskMediaDto): String =
+/** A stored file is named after its upload (task-attachment-<id>.png), which says nothing to a person: "Photo, Dec 26, 7:34 AM". */
+internal fun taskFileName(record: HomeTaskMediaDto): String {
+    if (!record.fileName.startsWith("task-attachment-", ignoreCase = true)) return record.fileName
+    val mime = record.mimeType.orEmpty()
+    val kind =
+        when {
+            mime.startsWith("image/") -> "Photo"
+            mime == "application/pdf" -> "PDF"
+            mime.startsWith("text/") -> "Text file"
+            else -> "File"
+        }
+    val added = record.createdAt?.let { runCatching { OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault()) }.getOrNull() }
+    return if (added == null) kind else "$kind, ${added.format(ADDED_AT)}"
+}
+
+private val ADDED_AT = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US)
+
+private fun mediaStatus(
+    context: Context,
+    record: HomeTaskMediaDto,
+): String =
     when (record.state) {
-        "legacy" -> "Older attachment unavailable. Verified reupload is required."
-        "reserved" -> "Upload incomplete. Retry the original file or remove this reservation before choosing it again."
-        "retired" -> if (record.cleanupPending == true) "Hidden; cleanup needs a retry" else "Removed; history retained"
-        else -> "Private file · ${record.fileSize} bytes"
+        "legacy" -> "This older file can't be opened. Add it again."
+        "reserved" -> "Saving didn't finish. Remove it, then add the file again."
+        "retired" -> if (record.cleanupPending == true) "Removing it isn't finished." else "Removed"
+        else -> Formatter.formatShortFileSize(context, record.fileSize)
     }
 
 @Composable

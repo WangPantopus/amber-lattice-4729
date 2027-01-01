@@ -8,7 +8,7 @@ import QRCode from '@/components/ui/QRCode';
 import { HowLine, InkGlyph, LineText, howText, inkOf } from './ink';
 import { WhoRow } from './KnownFor';
 import { RingMark } from './RingArt';
-import { SKIES, SummaryWell, dayText } from './SourcesProfile';
+import { skyPicture, SummaryWell, dayText } from './SourcesProfile';
 import { overline } from './blocks';
 import { printOnly } from './print';
 
@@ -75,7 +75,7 @@ function Front({ page, codeUrl }: { page: ProfilePage; codeUrl: string }) {
   const name = header.name?.trim() || 'Pantopus member';
   const firstName = header.first_name?.trim() || name.split(/\s+/)[0];
   const place = header.place?.label ? header.place : null;
-  const sky = place ? SKIES[String(place.sky || '').split('_')[0]] ?? null : null;
+  const sky = skyPicture(place?.sky);
   const sub = [header.headline?.trim() || null, place?.label ?? null].filter(Boolean).join(' · ');
   const says = cardSays(page);
   const known = cardKnown(page);

@@ -21,7 +21,8 @@ struct DiscoverySlotPickerView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        // The notice remains until another choice. Keep the last row visible and tappable.
+        VStack(spacing: 0) {
             content
             if viewModel.slotJustTaken {
                 slotTakenToast
@@ -33,7 +34,6 @@ struct DiscoverySlotPickerView: View {
         .navigationTitle("Pick a time")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
-        .onAppear { viewModel.consumeSlotTakenSignal() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.slotPicker")
         .sheet(isPresented: $showTimezoneSheet) {
@@ -45,16 +45,17 @@ struct DiscoverySlotPickerView: View {
                 },
                 onDone: { showTimezoneSheet = false }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            // A steady card on iPad: the search's results would otherwise grow and shrink it.
+            .frame(idealHeight: 560)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
     }
 
     // MARK: - Slot-just-taken toast (Frame 6)
 
-    /// Floating WARN toast shown when a race condition takes the selected slot.
+    /// Warning shown when another booking takes the selected slot.
     /// Design Frame 6: amber fill + 1px amber border + triangle-alert icon +
-    /// "That time was just taken". Floats above the home indicator at the bottom.
+    /// "That time was just taken". Sits below the scrollable choices.
     private var slotTakenToast: some View {
         HStack(spacing: Spacing.s2) {
             Icon(.triangleAlert, size: 15, strokeWidth: 2.2, color: Theme.Color.warning)
@@ -75,6 +76,7 @@ struct DiscoverySlotPickerView: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s5)
         .accessibilityLabel("That time was just taken. Please select another.")
+        .besideFoldKeepingSize()
     }
 
     @ViewBuilder
@@ -82,6 +84,13 @@ struct DiscoverySlotPickerView: View {
         switch viewModel.phase {
         case let .error(message):
             errorState(message)
+        case .expiredOpening:
+            EmptyState(
+                icon: .link,
+                headline: "Open the link again",
+                subcopy: "We couldn’t check this opening in time. Reopen the original link to check its start and length."
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .paused:
             pausedScroll
         case .loading, .ready:
@@ -91,9 +100,18 @@ struct DiscoverySlotPickerView: View {
 
     private var pickerScroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                summaryHeader
+            // Where the screen holds two phone-wide columns: the service, who does it and the month on the left, the
+            // day's times on the right; elsewhere one column in this order.
+            WideColumns {
+                summaryHeader.schedulingSection(.leading, order: 0)
+                if !viewModel.hosts.isEmpty || viewModel.missingHost != nil {
+                    hostPicker.schedulingSection(.leading, order: 1)
+                }
+                if viewModel.showsPlaceTimes {
+                    placeTimesLine.schedulingSection(.leading, order: 2)
+                }
                 SlotPicker(
+                    firstOrder: 3,
                     state: viewModel.slotPickerState,
                     slots: viewModel.daySlots,
                     timeZoneIdentifier: viewModel.timezoneId,
@@ -102,8 +120,10 @@ struct DiscoverySlotPickerView: View {
                     monthAnchor: viewModel.monthAnchor,
                     selectedDate: viewModel.selectedDate,
                     availableDays: viewModel.availableDays,
-                    selectedSlotStart: viewModel.selectedSlotStart,
+                    selectedSlotStart: viewModel.oneOffToken == nil ? viewModel.selectedSlotStart : nil,
                     dstHint: viewModel.dstHint,
+                    opensDaysWithNoTimes: true,
+                    showsFinishTimes: viewModel.oneOffToken != nil,
                     onSelectDate: { viewModel.selectDate($0) },
                     onSelectSlot: { viewModel.selectSlot($0) },
                     onChangeMonth: { delta in Task { await viewModel.changeMonth(delta) } },
@@ -111,24 +131,88 @@ struct DiscoverySlotPickerView: View {
                     onJumpNextAvailable: { Task { await viewModel.jumpNextAvailable() } }
                 )
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
+    }
+
+    private var placeTimesLine: some View {
+        Text("These are the times where it takes place, not where you are now.")
+            .pantopusTextStyle(.caption)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("scheduling.slotPicker.placeTimes")
+    }
+
+    /// "Who would you like?": anyone first, then each person who does this service.
+    private var hostPicker: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text("Who would you like?")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            if let host = viewModel.missingHost {
+                Text("\(host.name) is no longer listed. Choose who you’d like before picking a time.")
+                    .pantopusTextStyle(.caption)
+                    .foregroundStyle(Theme.Color.warning)
+            }
+            if WideLayout.isBigScreen {
+                // Everyone in sight, on as many lines as it takes: scrolled past the column's edge they would run over
+                // the day's times beside it.
+                ExtrasFlowLayout { hostChips }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.s2) { hostChips }
+                }
+                .scrollClipDisabled()
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("scheduling.slotPicker.hosts")
+    }
+
+    @ViewBuilder
+    private var hostChips: some View {
+        hostChip("Anyone", isOn: viewModel.host == nil, id: "anyone") { viewModel.pickHost(nil) }
+        ForEach(viewModel.hosts) { host in
+            hostChip(host.name, isOn: viewModel.host == host, id: host.id) { viewModel.pickHost(host) }
+        }
+    }
+
+    private func hostChip(_ name: String, isOn: Bool, id: String, pick: @escaping () -> Void) -> some View {
+        Button(action: pick) {
+            Text(name)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(isOn ? Theme.Color.appTextInverse : Theme.Color.appText)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 40)
+                .background(isOn ? viewModel.accent : Theme.Color.appSurface, in: Capsule())
+                .overlay(Capsule().stroke(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                .contentShape(Capsule())
+                .pointerCardHover(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(vertical: 2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("scheduling.slotPicker.host.\(id)")
     }
 
     private var pausedScroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                summaryHeader
+            // In the picker's columns: the service stays on the left, the note stands where the times would be.
+            WideColumns {
+                summaryHeader.schedulingSection(.leading, order: 0)
                 DiscoveryNotice(
                     icon: .pause,
                     title: "This page isn't taking bookings right now",
                     message: "Check back later — the host can reopen it at any time."
                 )
+                .schedulingSection(.trailing, order: 1)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
     }
 
     // MARK: - Summary header
@@ -136,7 +220,7 @@ struct DiscoverySlotPickerView: View {
     private var summaryHeader: some View {
         HStack(spacing: Spacing.s3) {
             Icon(
-                DiscoveryLocation.icon(mode: viewModel.eventType?.locationMode),
+                viewModel.eventType?.whereText == nil ? DiscoveryLocation.icon(mode: viewModel.eventType?.locationMode) : .mapPin,
                 size: 16,
                 color: viewModel.accent
             )
@@ -187,6 +271,23 @@ struct DiscoverySlotPickerView: View {
             Spacer(minLength: Spacing.s0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension DiscoverySlotPickerViewModel {
+    var summaryDetail: String? {
+        guard let eventType else { return nil }
+        let minutes = oneOffToken == nil ? openingMinutes ?? eventType.defaultDuration ?? eventType.durations?.first : nil
+        let duration = minutes.map(EdgeFormat.duration)
+        let trailing = hostName.map { "with \($0)" }
+            ?? DiscoveryLocation.label(mode: eventType.locationMode, detail: eventType.locationDetail)
+        let details = [duration, trailing].compactMap { $0 }
+        return details.isEmpty ? nil : details.joined(separator: " · ")
+    }
+
+    var missingHost: BookingHostDTO? {
+        guard let host, !hosts.contains(where: { $0.id == host.id }) else { return nil }
+        return host
     }
 }
 

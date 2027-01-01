@@ -54,6 +54,7 @@ import app.pantopus.android.ui.components.DestructiveButton
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.inbox.items.ShareMenu
 import app.pantopus.android.ui.screens.plans.LocalPlanOpenProfile
 import app.pantopus.android.ui.screens.plans.bring.PlanBringClaimed
 import app.pantopus.android.ui.screens.plans.bring.PlanBringHostCard
@@ -62,6 +63,7 @@ import app.pantopus.android.ui.screens.plans.components.PlanAvatarStack
 import app.pantopus.android.ui.screens.plans.components.PlanBanner
 import app.pantopus.android.ui.screens.plans.components.PlanBannerTone
 import app.pantopus.android.ui.screens.plans.components.PlanDivider
+import app.pantopus.android.ui.screens.plans.components.PlanGuestWords
 import app.pantopus.android.ui.screens.plans.components.PlanIconTile
 import app.pantopus.android.ui.screens.plans.components.PlanOverline
 import app.pantopus.android.ui.screens.plans.components.PlanPrivateChip
@@ -80,6 +82,7 @@ import app.pantopus.android.ui.screens.plans.opensPlanProfile
 import app.pantopus.android.ui.screens.plans.repeat.PlanRepeatLine
 import app.pantopus.android.ui.screens.plans.repeat.PlanSeriesActions
 import app.pantopus.android.ui.screens.plans.repeat.PlanSeriesHostCard
+import app.pantopus.android.ui.screens.tables.PlanTableRow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -131,6 +134,8 @@ internal fun ColumnScope.PlanHostBody(
     onExtrasChanged: () -> Unit = {},
     /** The holidays' board 29: "Plan the next one with the same people" on a plan that is over; null leaves it out. */
     onPlanNext: (() -> Unit)? = null,
+    /** A table's own page (`table_requests`). */
+    onOpenTable: (requestId: String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val closed = plan.planState == PlanState.CANCELLED || plan.planState == PlanState.ENDED
@@ -153,6 +158,7 @@ internal fun ColumnScope.PlanHostBody(
         // Nobody to answer, but people are waiting for a spot: the host can still see who (H10's waitlist).
         WaitlistCard(waitingCount, waiting.mapNotNull { it.user?.displayName }, onOpenRequests)
     }
+    PlanTableRow(plan.tableRow, onOpenTable)
     InviteCard(plan, closed, onOpen = onInvite)
     // Business track B5: the three totals, opening the guest list with money (C3).
     PlanChecksCard(plan, checks)
@@ -184,7 +190,15 @@ internal fun ColumnScope.PlanHostBody(
                 GhostButton(title = "Message guests", onClick = onMessageGuests, modifier = Modifier.weight(1f))
             }
             // No Share for a private plan: the Invite row above invites each person (Plans step 1).
-            if (!plan.isPrivate) GhostButton(title = "Share", onClick = { context.sharePlan(plan) }, modifier = Modifier.weight(1f))
+            if (!plan.isPrivate) {
+                Box(Modifier.weight(1f)) {
+                    ShareMenu(
+                        "plan",
+                        plan.id,
+                        { context.sharePlan(plan) },
+                    ) { GhostButton(title = "Share", onClick = it, modifier = Modifier.fillMaxWidth()) }
+                }
+            }
         }
         Column {
             PlanTextButton(title = changeTitle(plan), onClick = onChange, enabled = !busy)
@@ -270,8 +284,13 @@ private fun HostSeries(
     PlanSeriesHostCard(plan, series)
 }
 
-/** H9's way to H11: "Change the time or place", or for an online plan "Change the time or link" (as on iPhone). */
-private fun changeTitle(plan: PlanDto): String = if (plan.isOnline) "Change the time or link" else "Change the time or place"
+/** H9's way to H11, named after what it changes there: a plan at the host's home or at a business stays where it is. */
+private fun changeTitle(plan: PlanDto): String =
+    when {
+        plan.isOnline -> "Change the time or link"
+        plan.isAtHome || plan.business != null -> "Change the time"
+        else -> "Change the time or place"
+    }
 
 /** "You're hosting" (and "Private", Plans step 1), the title, and when and where. */
 @Composable
@@ -519,6 +538,17 @@ private fun GoingSection(
     }
 }
 
+/** What someone who is in loses when the host removes them; "Who's coming" says the same. */
+internal fun planRemovalWords(
+    firstName: String,
+    atHome: Boolean,
+): String =
+    if (atHome) {
+        "$firstName has already seen the address. They lose the plan, the note and the chat from now on."
+    } else {
+        "They lose the plan, the exact place, the note and the chat from now on."
+    }
+
 @Composable
 private fun GuestRow(
     person: PlanPersonDto,
@@ -540,15 +570,17 @@ private fun GuestRow(
     val subtitle = guestSubtitle(person, name, kids, deal)
     Column(modifier = Modifier.fillMaxWidth()) {
         if (!first) PlanDivider()
+        // Under words of any length, the photo and the options stay level with the name.
+        val level = if (person.note.isNullOrBlank()) Alignment.CenterVertically else Alignment.Top
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = level,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             // The guest's photo and name open their profile; the options stay on the button beside them.
             Row(
                 modifier = Modifier.weight(1f).opensPlanProfile(person.userId, LocalPlanOpenProfile.current),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = level,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
             ) {
                 PlanAvatar(name = name, seed = person.userId, avatarUrl = person.avatarUrl, userId = person.userId)
@@ -558,7 +590,9 @@ private fun GuestRow(
                         style = PantopusTextStyle.body.copy(fontWeight = FontWeight.SemiBold),
                         color = PantopusColors.appText,
                     )
-                    Text(text = subtitle, style = PantopusTextStyle.small.copy(fontSize = 13.sp), color = PantopusColors.appTextSecondary)
+                    val second = PantopusTextStyle.small.copy(fontSize = 13.sp)
+                    Text(text = subtitle, style = second, color = PantopusColors.appTextSecondary)
+                    PlanGuestWords(person.note, second)
                 }
             }
             if (deal != null && person.requestId != null) PlanMarkUsed(person, deal, busy)
@@ -587,15 +621,7 @@ private fun GuestRow(
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Remove ${PlanFormat.firstName(name)}?") },
-            text = {
-                Text(
-                    if (atHome) {
-                        "${PlanFormat.firstName(name)} has already seen the address. They lose the plan, the note and the chat from now on."
-                    } else {
-                        "They lose the plan, the exact place, the note and the chat from now on."
-                    },
-                )
-            },
+            text = { Text(planRemovalWords(PlanFormat.firstName(name), atHome)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false

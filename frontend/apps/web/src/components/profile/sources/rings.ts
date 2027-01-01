@@ -95,7 +95,7 @@ export type RingShape =
   | { type: 'text'; x: number; y: number; text: string; anchor: 'start' | 'middle' | 'end'; fill: string; size: number; weight: number };
 
 /** Colour roles: the page maps them to theme variables, the link picture to the light theme's values. */
-export type RingRole = 'ink' | 'guide' | 'plate' | 'now' | 'band' | 'tick' | 'label' | 'hub' | ProfileLane;
+export type RingRole = 'ink' | 'guide' | 'plate' | 'now' | 'band' | 'picked' | 'tick' | 'label' | 'hub' | ProfileLane;
 
 const n2 = (x: number) => Number(x.toFixed(2));
 
@@ -124,15 +124,21 @@ function inkPath(d: string, ink: ProfileInk, color: string, seenW: number, thinW
 
 export const MARK_SIZE = 176;
 
-/** The mark around a portrait: one line a year in the text colour, the strongest ink per month. 176 × 176. */
-export function headerMarkShapes(rings: ProfileRings): RingShape[] {
+/** The innermost ring's radius around today's portrait (80 of 176). */
+export const MARK_INNER = 47;
+
+/**
+ * The mark around a portrait: one line a year in the text colour, the strongest ink per month. 176 × 176. `inner` is
+ * the innermost ring's radius: a larger portrait (the phone hero's) pushes the rings out into a narrower band.
+ */
+export function headerMarkShapes(rings: ProfileRings, inner = MARK_INNER): RingShape[] {
   const now = parseNow(rings.now);
   // The mark is the person's, not a part: every lane the read carries.
   const grids = Object.values(ringsGrids(rings, now)) as Grid[];
   const grid = grids.length > 0 ? mergeGrids(grids) : laneGrid([], rings.from, now);
   const size = MARK_SIZE;
   const c = size / 2;
-  const rIn = 47;
+  const rIn = Math.min(inner, 80);
   const rOut = 83;
   const years = [...grid.keys()];
   const n = years.length;
@@ -157,8 +163,48 @@ export function headerMarkShapes(rings: ProfileRings): RingShape[] {
 
 export const CHART_SIZE = 384;
 
-/** The Record chart: three lines a year (home inside, work, with others outside), from the lanes the read carries. */
-export function fullChartShapes(rings: ProfileRings): RingShape[] {
+// The chart's rings run from the first year at 30 to this year at 160.
+const CHART_R0 = 30;
+const CHART_R1 = 160;
+
+/** A month of the rings: the year, and the month from 0 to 11. */
+export interface RingMonth { year: number; month: number }
+
+/** "2026-08", as the month read takes it. */
+export const ringMonthKey = ({ year, month }: RingMonth) => `${year}-${String(month + 1).padStart(2, '0')}`;
+
+/** "August 2026" for "2026-08". */
+export function ringMonthWords(key: string): string {
+  return new Date(`${key}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** The months with something in them on the lanes the read carries, oldest first: the ones a tap opens. */
+export function ringMonths(rings: ProfileRings): RingMonth[] {
+  const now = parseNow(rings.now);
+  const out: RingMonth[] = [];
+  for (const [year, row] of mergeGrids(Object.values(ringsGrids(rings, now)) as Grid[])) {
+    row.forEach((ink, month) => { if (ink && (year < now.year || month <= now.month)) out.push({ year, month }); });
+  }
+  return out;
+}
+
+/** The month under a point of the Record chart, in its own 384 units; null off the rings (as the phones read a tap). */
+export function chartMonthAt(rings: ProfileRings, x: number, y: number): RingMonth | null {
+  const years = parseNow(rings.now).year - rings.from + 1;
+  const dx = x - CHART_SIZE / 2;
+  const dy = y - CHART_SIZE / 2;
+  const distance = Math.hypot(dx, dy);
+  if (years < 1 || distance < CHART_R0 - 8 || distance > CHART_R1 + 12) return null;
+  const ring = Math.min(years - 1, Math.max(0, Math.floor((distance - CHART_R0) / ((CHART_R1 - CHART_R0) / years))));
+  const degrees = ((Math.atan2(dy, dx) * 180) / Math.PI + 450) % 360;
+  return { year: rings.from + ring, month: Math.min(11, Math.floor(degrees / 30)) };
+}
+
+/**
+ * The Record chart: three lines a year (home inside, work, with others outside), from the lanes the read carries. With
+ * a month `picked`, its year is lit, the others dim and the month is marked (board 13).
+ */
+export function fullChartShapes(rings: ProfileRings, picked: RingMonth | null = null): RingShape[] {
   const now = parseNow(rings.now);
   const grids = ringsGrids(rings, now);
   const lanes = presentLanes(rings);
@@ -167,15 +213,15 @@ export function fullChartShapes(rings: ProfileRings): RingShape[] {
   const size = CHART_SIZE;
   const c = size / 2;
   const n = Math.max(1, years.length);
-  const r0 = 30;
-  const r1 = 160;
+  const r0 = CHART_R0;
+  const r1 = CHART_R1;
   const ypitch = (r1 - r0) / n;
   const lpitch = ypitch * 0.27;
   const band = lpitch * 2 + 3;
   const shapes: RingShape[] = [];
-  for (const [i] of years.entries()) {
+  for (const [i, year] of years.entries()) {
     const rc = r0 + i * ypitch + lpitch + 1.2;
-    shapes.push({ type: 'circle', cx: c, cy: c, r: n2(rc), stroke: 'band', strokeWidth: n2(band) });
+    shapes.push({ type: 'circle', cx: c, cy: c, r: n2(rc), stroke: picked?.year === year ? 'picked' : 'band', strokeWidth: n2(band) });
   }
   for (let m = 0; m < 12; m += 1) {
     const [x0, y0] = pt(c, c, r1 + 3, -90 + 30 * m);
@@ -191,6 +237,7 @@ export function fullChartShapes(rings: ProfileRings): RingShape[] {
   }
   let nowR = null as number | null;
   for (const [i, year] of years.entries()) {
+    const opacity = picked && picked.year !== year ? 0.32 : 1;
     for (const [li, lane] of LANES.entries()) {
       const r = r0 + i * ypitch + 1.2 + li * lpitch;
       if (year === now.year) nowR = r;
@@ -198,16 +245,54 @@ export function fullChartShapes(rings: ProfileRings): RingShape[] {
       if (!grid) continue;
       const growing = year === now.year ? now.month + now.frac : undefined;
       for (const [m0, m1, ink] of runs(grid.get(year) ?? Array(12).fill(null), growing)) {
-        shapes.push(inkPath(arc(c, c, r, m0, m1), ink, lane, 2.9, 1.5));
+        shapes.push(inkPath(arc(c, c, r, m0, m1), ink, lane, 2.9, 1.5, opacity));
       }
     }
   }
-  if (nowR != null) {
+  if (picked) {
+    const a0 = -90 + 30 * picked.month;
+    const inner = r0 - 6;
+    const outer = r1 + 2;
+    const [ix0, iy0] = pt(c, c, inner, a0).map(n2);
+    const [ox0, oy0] = pt(c, c, outer, a0).map(n2);
+    const [ox1, oy1] = pt(c, c, outer, a0 + 30).map(n2);
+    const [ix1, iy1] = pt(c, c, inner, a0 + 30).map(n2);
+    const wedge = `M ${ix0} ${iy0} L ${ox0} ${oy0} A ${outer} ${outer} 0 0 1 ${ox1} ${oy1} L ${ix1} ${iy1} A ${inner} ${inner} 0 0 0 ${ix0} ${iy0} Z`;
+    shapes.push({ type: 'path', d: wedge, fill: 'others', stroke: 'others', strokeWidth: 0, opacity: 0.1 });
+    shapes.push({ type: 'path', d: wedge, stroke: 'others', strokeWidth: 1.2 });
+  } else if (nowR != null) {
     const [x, y] = pt(c, c, nowR + 4.5, -90 + 30 * (now.month + now.frac));
     shapes.push({ type: 'circle', cx: n2(x), cy: n2(y), r: 3.6, fill: 'now', stroke: 'plate', strokeWidth: 1.6 });
   }
   shapes.push({ type: 'circle', cx: c, cy: c, r: r0 - 7, fill: 'hub' });
   shapes.push({ type: 'text', x: c, y: c + 3.5, text: String(years[0] ?? rings.from), anchor: 'middle', fill: 'label', size: 10, weight: 700 });
+  return shapes;
+}
+
+export const PRINT_SIZE = 120;
+
+/** The rings as a print on the wall: every lane's lines over a faint guide a year, with no ticks or words. 120 × 120. */
+export function ringsPrintShapes(rings: ProfileRings): RingShape[] {
+  const now = parseNow(rings.now);
+  const grids = ringsGrids(rings, now);
+  const lanes = presentLanes(rings);
+  const years = [...(lanes.length > 0 ? grids[lanes[0]]! : laneGrid([], rings.from, now)).keys()];
+  const c = PRINT_SIZE / 2;
+  const inner = 11;
+  const pitch = (56 - inner) / Math.max(1, years.length);
+  const lane = pitch * 0.27;
+  const width = Math.min(2.4, Math.max(0.7, lane * 0.62));
+  const shapes: RingShape[] = [];
+  for (const [i, year] of years.entries()) {
+    const r = inner + i * pitch;
+    shapes.push({ type: 'circle', cx: c, cy: c, r: n2(r + lane), stroke: 'guide', strokeWidth: 0.5 });
+    const growing = year === now.year ? now.month + now.frac : undefined;
+    for (const [li, key] of LANES.entries()) {
+      for (const [m0, m1, ink] of runs(grids[key]?.get(year) ?? Array(12).fill(null), growing)) {
+        shapes.push(inkPath(arc(c, c, r + li * lane, m0, m1), ink, key, width, width * 0.5));
+      }
+    }
+  }
   return shapes;
 }
 
@@ -306,7 +391,7 @@ export function avatarRingWidth(years: number): number {
 // ── Serializing (the link picture) ─────────────────────────
 
 const LIGHT: Record<RingRole, string> = {
-  ink: '#111827', guide: '#e5e7eb', plate: '#ffffff', now: '#0284c7', band: '#eef0f3', tick: '#9ca3af', label: '#5f6775',
+  ink: '#111827', guide: '#e5e7eb', plate: '#ffffff', now: '#0284c7', band: '#eef0f3', picked: '#dbeafe', tick: '#9ca3af', label: '#5f6775',
   hub: '#f3f4f6', home: '#15803d', work: '#7c3aed', others: '#0369a1',
 };
 

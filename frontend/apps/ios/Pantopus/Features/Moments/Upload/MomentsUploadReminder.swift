@@ -36,38 +36,46 @@ enum MomentsUploadReminder {
     static func schedule(_ id: String, account: String?, behind: Int = 0) {
         live.insert(id)
         Task {
-            let center = UNUserNotificationCenter.current()
-            let status = await center.notificationSettings().authorizationStatus
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
             allowed = status == .authorized || status == .provisional || status == .ephemeral
             guard allowed, live.contains(id) else { return }
-            center.removeDeliveredNotifications(withIdentifiers: [identifier(id)])
-            try? await center.add(request(id, account: account, after: delay * Double(behind + 1)))
-            // Finished while it was being set: it goes.
-            if !live.contains(id) { center.removePendingNotificationRequests(withIdentifiers: [identifier(id)]) }
+            let ids = [identifier(id)]
+            NotificationLine.ask { $0.removeDeliveredNotifications(withIdentifiers: ids) }
+            // Finished while it is being set: `cancel` comes after it in the line, and takes it.
+            await NotificationLine.add(request(id, account: account, after: delay * Double(behind + 1)))
         }
     }
 
     /// The file is in, or the Moment was discarded: no reminder, pending or shown.
     static func cancel(_ id: String) {
         live.remove(id)
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [identifier(id)])
-        center.removeDeliveredNotifications(withIdentifiers: [identifier(id)])
+        let ids = [identifier(id)]
+        NotificationLine.ask {
+            $0.removePendingNotificationRequests(withIdentifiers: ids)
+            $0.removeDeliveredNotifications(withIdentifiers: ids)
+        }
     }
 
     /// Sign-out: nothing of the last account's is left to remind about.
     static func cancelAll() {
         let ids = live.map(identifier)
         live = []
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: ids)
-        center.removeDeliveredNotifications(withIdentifiers: ids)
+        NotificationLine.ask {
+            $0.removePendingNotificationRequests(withIdentifiers: ids)
+            $0.removeDeliveredNotifications(withIdentifiers: ids)
+        }
         // One set by an earlier run of the app isn't in `live`: every reminder of ours goes, pending or shown.
         Task {
-            let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
-            center.removePendingNotificationRequests(withIdentifiers: pending)
-            let shown = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix(prefix) }
-            center.removeDeliveredNotifications(withIdentifiers: shown)
+            let center = UNUserNotificationCenter.current()
+            let pending = await center.pendingNotificationRequests().map(\.identifier)
+            let shown = await center.deliveredNotifications().map(\.request.identifier)
+            // iOS can be slow to answer: what the next account has set by then stays.
+            let theirs = Set(live.map(identifier))
+            let old = Set(pending + shown).filter { $0.hasPrefix(prefix) && !theirs.contains($0) }
+            NotificationLine.ask {
+                $0.removePendingNotificationRequests(withIdentifiers: Array(old))
+                $0.removeDeliveredNotifications(withIdentifiers: Array(old))
+            }
         }
     }
 

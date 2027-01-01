@@ -18,12 +18,17 @@ struct ChatConversationDetailsSheet: View {
     /// Called after a successful block — the host dismisses the drawer
     /// and pops the thread.
     let onBlocked: @MainActor () -> Void
+    /// Called once the chat is hidden: the host closes the details and goes back to the list, which says so.
+    let onHidden: @MainActor () -> Void
     /// "Send a Christmas card" with this person chosen; nil leaves the row out.
     var onSendCard: (@MainActor () -> Void)?
 
-    @Environment(\.dismiss) private var dismiss
     @State private var blockConfirmPresented = false
+    @State private var taskPresented = false
     @State private var blockFailedPresented = false
+    @State private var hideFailedPresented = false
+    @State private var muteFailedPresented = false
+    @Environment(\.isInPanel) private var isInPanel
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -32,6 +37,10 @@ struct ChatConversationDetailsSheet: View {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
                     if let onSendCard { sendCardRow(onSendCard) }
                     topicsSection
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        muteRow
+                        hideRow
+                    }
                     safetySection
                 }
                 .padding(.top, Spacing.s2)
@@ -46,7 +55,7 @@ struct ChatConversationDetailsSheet: View {
             Button("Block", role: .destructive) {
                 Task {
                     if await viewModel.blockCounterparty() {
-                        onBlocked()
+                        if viewModel.taskAfterBlock == nil { onBlocked() } else { taskPresented = true }
                     } else {
                         blockFailedPresented = true
                     }
@@ -55,7 +64,18 @@ struct ChatConversationDetailsSheet: View {
         } message: {
             Text("You won't be able to message each other or see each other's posts.")
         }
+        .modifier(ChatTaskAfterBlock(isPresented: $taskPresented, task: viewModel.taskAfterBlock, onDone: onBlocked))
         .alert("Couldn't block \(firstName)", isPresented: $blockFailedPresented) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Please try again.")
+        }
+        .alert("Couldn't hide this chat", isPresented: $hideFailedPresented) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Please try again.")
+        }
+        .alert("Couldn't change notifications", isPresented: $muteFailedPresented) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Please try again.")
@@ -66,8 +86,11 @@ struct ChatConversationDetailsSheet: View {
             set: { viewModel.isShowingReportForm = $0 }
         )) {
             ChatReportUserSheet(viewModel: viewModel, firstName: firstName)
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
+        // A block on its way keeps the details: only they say when that failed.
+        .closesOnEscape(enabled: !isInPanel && !viewModel.isBlocking, perform: close)
+        .interactiveDismissDisabled(viewModel.isBlocking)
         .accessibilityIdentifier("chatConversationDetails")
     }
 
@@ -76,16 +99,25 @@ struct ChatConversationDetailsSheet: View {
             Text("Conversation details")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
+                .titlesPanel()
             Spacer(minLength: Spacing.s0)
-            Button { dismiss() } label: {
+            Button { close() } label: {
                 Icon(.x, size: 16, strokeWidth: 2.5, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
+            .disabled(viewModel.isBlocking)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("chatDetailsClose")
         }
+    }
+
+    /// Closes the details: the sheet on a phone, the panel beside the conversation on an iPad (its Esc is the
+    /// conversation's, `ChatEscape`).
+    private func close() {
+        viewModel.isShowingDetails = false
     }
 
     // MARK: - Christmas card
@@ -93,7 +125,7 @@ struct ChatConversationDetailsSheet: View {
     /// The card flow, in the Mail tab, with this person already chosen.
     private func sendCardRow(_ action: @escaping @MainActor () -> Void) -> some View {
         Button {
-            dismiss()
+            close()
             action()
         } label: {
             HStack(spacing: Spacing.s3) {
@@ -111,6 +143,9 @@ struct ChatConversationDetailsSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
+        // It closes the details, which a block on its way still needs.
+        .disabled(viewModel.isBlocking)
         .accessibilityIdentifier("chat.menu.sendCard")
     }
 
@@ -164,6 +199,77 @@ struct ChatConversationDetailsSheet: View {
         .accessibilityIdentifier("chatDetailsTopic_\(topic.id)")
     }
 
+    // MARK: - Mute
+
+    private var muteRow: some View {
+        Button {
+            Task {
+                if await !viewModel.toggleMute() { muteFailedPresented = true }
+            }
+        } label: {
+            HStack(spacing: Spacing.s3) {
+                Icon(viewModel.isMuted ? .bell : .bellOff, size: 14, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
+                    .frame(width: 30, height: 30)
+                    .background(Theme.Color.appSurfaceSunken)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(viewModel.isMuted ? "Unmute this chat" : "Mute this chat")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                    Text(
+                        viewModel.isMuted ? "It is muted: new messages arrive without a notification."
+                            : "New messages arrive without a notification. \(firstName) isn't told."
+                    )
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: Spacing.s0)
+                if viewModel.isChangingMute { ProgressView() }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
+        .disabled(viewModel.isBlocking || viewModel.isChangingMute)
+        .accessibilityIdentifier("chatDetailsMute")
+    }
+
+    // MARK: - Hide
+
+    private var hideRow: some View {
+        Button {
+            Task {
+                if await viewModel.hideChat() { onHidden() } else { hideFailedPresented = true }
+            }
+        } label: {
+            HStack(spacing: Spacing.s3) {
+                Icon(.archive, size: 14, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
+                    .frame(width: 30, height: 30)
+                    .background(Theme.Color.appSurfaceSunken)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Hide this chat")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                    Text("Nothing is deleted. It comes back with a new message, and search still finds it.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: Spacing.s0)
+                if viewModel.isHidingChat { ProgressView() }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
+        .disabled(viewModel.isBlocking || viewModel.isHidingChat)
+        .accessibilityIdentifier("chatDetailsHide")
+    }
+
     // MARK: - Safety
 
     private var safetySection: some View {
@@ -185,28 +291,34 @@ struct ChatConversationDetailsSheet: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("chatDetailsReport")
-            Button {
-                blockConfirmPresented = true
-            } label: {
-                HStack(spacing: Spacing.s3) {
-                    Icon(.ban, size: 14, strokeWidth: 2.4, color: Theme.Color.error)
-                        .frame(width: 30, height: 30)
-                        .background(Theme.Color.errorBg)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                    Text("Block \(firstName)")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.error)
-                    Spacer(minLength: Spacing.s0)
-                    if viewModel.isBlocking {
-                        ProgressView().tint(Theme.Color.error)
-                    }
-                }
-                .frame(minHeight: 44)
-            }
-            .buttonStyle(.plain)
+            .pointerRowHoverPastEdges()
+            // The report's form would lie over the words that say a block failed.
             .disabled(viewModel.isBlocking)
-            .accessibilityIdentifier("chatDetailsBlock")
+            .accessibilityIdentifier("chatDetailsReport")
+            if !viewModel.hasBlockedCounterparty {
+                Button {
+                    blockConfirmPresented = true
+                } label: {
+                    HStack(spacing: Spacing.s3) {
+                        Icon(.ban, size: 14, strokeWidth: 2.4, color: Theme.Color.error)
+                            .frame(width: 30, height: 30)
+                            .background(Theme.Color.errorBg)
+                            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        Text("Block \(firstName)")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(Theme.Color.error)
+                        Spacer(minLength: Spacing.s0)
+                        if viewModel.isBlocking {
+                            ProgressView().tint(Theme.Color.error)
+                        }
+                    }
+                    .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .pointerRowHoverPastEdges()
+                .disabled(viewModel.isBlocking)
+                .accessibilityIdentifier("chatDetailsBlock")
+            }
         }
     }
 
@@ -232,191 +344,6 @@ struct ChatConversationDetailsSheet: View {
         case "home": .home
         case "business": .building2
         default: .messageCircle
-        }
-    }
-}
-
-// MARK: - Report sheet
-
-/// Reason picker + optional details for `POST /api/users/:userId/report`
-/// (route `backend/routes/users.js:4153`, validator `:4137`). Person
-/// threads only — submission goes through
-/// `ChatConversationViewModel.reportCounterparty(reason:details:)`.
-struct ChatReportUserSheet: View {
-    let viewModel: ChatConversationViewModel
-    let firstName: String
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var submitted = false
-    @State private var failedPresented = false
-
-    /// Backend reason code → friendly label, in display order. Codes
-    /// match the validator's enum at `backend/routes/users.js:4137`.
-    private static let reasons: [(code: String, label: String)] = [
-        ("spam", "Spam"),
-        ("harassment", "Harassment or bullying"),
-        ("inappropriate", "Inappropriate content"),
-        ("misinformation", "Misinformation"),
-        ("safety", "Safety concern"),
-        ("other", "Something else")
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            header
-            if submitted {
-                successBody
-            } else {
-                formBody
-            }
-        }
-        .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.Color.appSurface)
-        .alert("Couldn't send your report", isPresented: $failedPresented) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Something went wrong on our end. Please try again.")
-        }
-        .accessibilityIdentifier("chatReportUserSheet")
-    }
-
-    private var header: some View {
-        HStack {
-            Text("Report \(firstName)")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Theme.Color.appText)
-            Spacer(minLength: Spacing.s0)
-            Button { dismiss() } label: {
-                Icon(.x, size: 16, strokeWidth: 2.5, color: Theme.Color.appTextSecondary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close")
-            .accessibilityIdentifier("chatReportClose")
-        }
-    }
-
-    private var formBody: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Text("Your report is confidential — \(firstName) won't know who flagged the conversation.")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    ForEach(Self.reasons, id: \.code) { reason in
-                        reasonRow(reason.code, reason.label)
-                    }
-                }
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text("DETAILS (OPTIONAL)")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .tracking(0.5)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                    TextField("Anything else we should know?", text: details, axis: .vertical)
-                        .font(.system(size: 13.5))
-                        .lineLimit(3...6)
-                        .padding(Spacing.s3)
-                        .typesInFieldOnTap()
-                        .background(Theme.Color.appSurfaceSunken)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                        .accessibilityIdentifier("chatReportDetails")
-                }
-                submitButton
-            }
-            .padding(.top, Spacing.s2)
-            .padding(.bottom, Spacing.s6)
-        }
-    }
-
-    /// What was chosen and typed, kept by the thread (`ChatConversationViewModel.reportReason`).
-    private var selectedReason: String? {
-        viewModel.reportReason
-    }
-
-    private var details: Binding<String> {
-        Binding(get: { viewModel.reportDetails }, set: { viewModel.reportDetails = $0 })
-    }
-
-    private func reasonRow(_ code: String, _ label: String) -> some View {
-        Button {
-            viewModel.reportReason = code
-        } label: {
-            HStack(spacing: Spacing.s3) {
-                Icon(
-                    selectedReason == code ? .checkCircle : .circle,
-                    size: 16,
-                    strokeWidth: 2.2,
-                    color: selectedReason == code ? Theme.Color.primaryInk : Theme.Color.appTextMuted
-                )
-                Text(label)
-                    .font(.system(size: 13.5, weight: selectedReason == code ? .semibold : .regular))
-                    .foregroundStyle(Theme.Color.appText)
-                Spacer(minLength: Spacing.s0)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selectedReason == code ? .isSelected : [])
-        .accessibilityIdentifier("chatReportReason_\(code)")
-    }
-
-    private var submitButton: some View {
-        Button {
-            Task { await submit() }
-        } label: {
-            HStack(spacing: Spacing.s2) {
-                if viewModel.isReporting {
-                    ProgressView().tint(Theme.Color.appTextInverse)
-                }
-                Text("Submit report")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appTextInverse)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background(selectedReason == nil ? Theme.Color.appTextMuted : Theme.Color.primarySolid)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(selectedReason == nil || viewModel.isReporting)
-        .accessibilityIdentifier("chatReportSubmit")
-    }
-
-    private var successBody: some View {
-        VStack(spacing: Spacing.s3) {
-            Icon(.checkCircle, size: 28, strokeWidth: 2.2, color: Theme.Color.success)
-                .frame(width: 56, height: 56)
-                .background(Theme.Color.successBg)
-                .clipShape(Circle())
-            Text("Report submitted — thanks for keeping Pantopus safe")
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Spacing.s10)
-        .accessibilityIdentifier("chatReportSuccess")
-    }
-
-    private func submit() async {
-        guard let reason = selectedReason else { return }
-        let trimmed = String(viewModel.reportDetails.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1000))
-        let ok = await viewModel.reportCounterparty(
-            reason: reason,
-            details: trimmed.isEmpty ? nil : trimmed
-        )
-        if ok {
-            submitted = true
-            viewModel.reportReason = nil
-            viewModel.reportDetails = ""
-            try? await Task.sleep(nanoseconds: 1_400_000_000)
-            dismiss()
-        } else {
-            failedPresented = true
         }
     }
 }

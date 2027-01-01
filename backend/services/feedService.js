@@ -17,6 +17,7 @@ const {
   leastPrecise,
   MAX_DISPLAY_OFFSET_DEGREES,
   snapToNeighborhoodCells,
+  neighborhoodCellsWithin,
 } = require('../utils/locationPrivacy');
 const s3 = require('./s3Service');
 const { readablePosts, postScopeAccess, isPubliclyShareable } = require('./pulse/readAccess');
@@ -52,7 +53,7 @@ const MAX_ROUND_ROWS = 400;
 // How many muted or blocked people a list feed's query leaves out itself (the rest are filtered after the read).
 const MAX_QUERY_EXCLUDED_AUTHORS = 100;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const LOCAL_AUTHOR_USER_SELECT = 'id, username, name, first_name, middle_name, last_name, profile_picture_url, bio, verified, review_count, gigs_completed';
+const LOCAL_AUTHOR_USER_SELECT = 'id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type, bio, verified, review_count, gigs_completed';
 
 // ---------------------------------------------------------------------------
 // Global pins bypass location and social-graph filters, but always use the
@@ -395,6 +396,11 @@ function applyPostLocationPrivacy(post, viewerUserId) {
       });
     }
     delete post.location;
+    // Which home or saved place a post belongs to stays its author's, whatever is shown of where it is: an address can
+    // be tried against a home's id. The apps expect `home` to have an id, so it keeps one that is no home's.
+    if ('home_id' in post) post.home_id = null;
+    if ('target_place_id' in post) post.target_place_id = null;
+    if (post.identity_context_type === 'home') post.identity_context_id = null;
     post.locationUnlocked = !floating && effectivePrecision === 'exact_place';
     // The Sky, on for everyone: a photo post that no longer shows its exact spot doesn't say "Photo taken here".
     if (!post.locationUnlocked && post.post_metadata?.location_basis === 'photo' && skyEverywhere()) {
@@ -405,6 +411,7 @@ function applyPostLocationPrivacy(post, viewerUserId) {
     if (post.home) {
       post.home = {
         ...post.home,
+        id: 'home',
         address: null,
       };
     }
@@ -495,11 +502,22 @@ async function getMuteAndHideFilters(userId) {
   if (cached?.data) {
     return cached.data;
   }
+  // Asked for again while it is being read (a list, its map and its Moments open together): one read answers them all.
+  // A mute or unmute takes the entry away, so whoever asks after it reads again.
+  if (cached?.reading) return cached.reading;
 
   // A mute/unmute can invalidate this read while its database response is pending.
   const pendingEntry = { data: null };
   _filterCache.set(userId, pendingEntry, FILTER_CACHE_TTL);
+  pendingEntry.reading = readMuteAndHideFilters(userId, pendingEntry).finally(() => {
+    pendingEntry.reading = null;
+    // A failed read is not kept: the next one asks again.
+    if (!pendingEntry.data && _filterCache.get(userId) === pendingEntry) _filterCache.delete(userId);
+  });
+  return pendingEntry.reading;
+}
 
+async function readMuteAndHideFilters(userId, pendingEntry) {
   // Started beside the reads below, so it never adds a round of its own.
   const penNameBrake = penName.gate.isHidden();
   const [
@@ -868,6 +886,9 @@ async function attachAuthors(posts, viewerUserId, authorRows = null) {
         author = serializeAudienceProfileForViewer(persona, {
           isOwner: persona.user_id === viewerUserId,
         });
+      } else {
+        // Its Beacon can't be read: the post names none, and never the account behind it.
+        author = serializeAudienceProfileForViewer({ id: post.identity_context_id || 'beacon', display_name: 'Beacon' });
       }
     } else if (isBusinessPost(post)) {
       const businessId = businessIdOfPost(post);
@@ -1148,6 +1169,8 @@ const NO_ACCOUNT_ID = '00000000-0000-0000-0000-000000000000';
 // stopped loading for a person with some seventy connections (Connections) or twice that (Place). Up to this many,
 // every read is sent as it always was.
 const MAX_LINE_IDS = 60;
+// The most ids of every kind (posts, sharers, people left out) in a request for posts by id, beside its own filters.
+const MAX_POST_LINE_IDS = 100;
 
 function idGroups(ids, size = MAX_LINE_IDS) {
   const out = [];
@@ -1264,6 +1287,49 @@ function batchFloor(times, batch) {
 // A cursor id above every post id: with a time, "everything at or below this time" (belowUpper, applyCursorCondition).
 const CURSOR_MAX_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
 
+// How many reposts by one group of people a list request reads once, to answer its later reads from (sharesBelow).
+const SHARES_AT_ONCE = 200;
+
+async function readShares(sharers, upper, limit) {
+  let shares = supabaseAdmin.from('PostShare').select('post_id, created_at')
+    .eq('share_type', 'repost')
+    .in('user_id', sharers);
+  if (upper) shares = shares.lte('created_at', upper.at);
+  return shares.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit);
+}
+
+async function sharesBelow(sharers, upper, batch, held) {
+  if (!held) return readShares(sharers, upper, batch);
+  const key = sharers.join(',');
+  if (!held.has(key)) held.set(key, readShares(sharers, null, SHARES_AT_ONCE));
+  const { data, error } = await held.get(key);
+  if (error) return { data: null, error };
+  const every = (data || []).length < SHARES_AT_ONCE;
+  if (!every && (upper || batch > SHARES_AT_ONCE)) return readShares(sharers, upper, batch);
+  const upperMicros = upper && timestampMicros(upper.at);
+  return { data: (upper ? data.filter((share) => timestampMicros(share.created_at) <= upperMicros) : data || []).slice(0, batch), error: null };
+}
+
+// The reposted posts `ids` names, by `reposted`, a group of ids at a time. `repostedHeld`: the ones already read in this
+// request, by id, for the bands of one list. The first of them to need any reads every post of the reposts held
+// (`sharesHeld`), and the others, and later rounds, take theirs from it.
+async function repostedRowsOf(ids, { reposted, groupSize, sharesHeld, repostedHeld }) {
+  const read = async (wanted) => {
+    const reads = await Promise.all(idGroups(wanted, groupSize).map((some) => reposted(some)));
+    for (const { error } of reads) if (error) throw new Error(`Feed query failed: ${error.message}`);
+    return reads.flatMap(({ data }) => data || []);
+  };
+  if (!repostedHeld) return read(ids);
+  if (ids.some((id) => !repostedHeld.has(id))) {
+    const known = (await Promise.all([...sharesHeld.values()])).flatMap(({ data }) => (data || []).map((share) => share.post_id));
+    const missing = [...new Set([...ids, ...known])].filter((id) => !repostedHeld.has(id));
+    const reading = missing.length ? read(missing).then((rows) => new Map(rows.map((row) => [row.id, row]))) : null;
+    reading?.catch(() => {});
+    for (const id of missing) repostedHeld.set(id, reading);
+  }
+  return (await Promise.all(ids.map(async (id) => (await repostedHeld.get(id)).get(id)))).filter(Boolean);
+}
+
 // One round of a list that orders posts by when each reached it (reachedAt): the rows below `upper`, newest first.
 // `written()` is the query for the posts the list holds as written and `reposted(ids)` the one for the posts
 // `sharerIds` reposted, both embedding those people's reposts (withConnectionReposts); `reachedOf(row)` is when a row
@@ -1271,14 +1337,23 @@ const CURSOR_MAX_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
 // a time. A post is listed only once it is newer than both batches' floors: above them neither read can still hold a
 // later time for it, so no post is cut off or listed twice. The next round starts at `floor` (null: nothing is left).
 //
+// `holdsReposted`: the written posts are read by the same filters as the reposted ones and hold every one of them (Place:
+// a repost only lifts a post of the area). A written read that came back short then holds all there is below `upper`,
+// since no post is reposted before it is written, and the reposted posts aren't asked for: none could be missing.
+//
 // More people than one request line holds (MAX_LINE_IDS) are read a group at a time, side by side: the reposts a group
 // of `sharerIds` at a time, and the written posts a group of `writerIds` at a time when the list names its writers
 // (`written(ids)` is then given the group). Each read keeps its own batch and its own floor, and the round's floor is
 // the highest of them all, by the same rule. `reposterIdSet`: the people whose reposts count, when the embed came with
 // everyone's (keepRepostsBy). `lineIds`: how many other ids each read already carries. With no more people than a line
 // holds, the reads are the two (and the one for the reposted posts) they always were.
+//
+// `sharesHeld`: the reposts already read in this request (sharedListReads), by group of sharers. Several bands and
+// rounds of one list ask for the same people's reposts, only from a different time down: when the first read brought
+// every one there is, the rest take theirs from it.
 async function reachedRows({
-  written, reposted, sharerIds, reachedOf, upper, batch, writerIds = null, reposterIdSet = null, lineIds = 0,
+  written, reposted, sharerIds, reachedOf, upper, batch, writerIds = null, reposterIdSet = null, lineIds = 0, sharesHeld = null,
+  holdsReposted = false, repostedHeld = null, groupSize = Math.max(MAX_LINE_IDS - lineIds, 20),
 }) {
   const grouped = sharerIds.length > MAX_LINE_IDS || (writerIds ? writerIds.length : 0) > MAX_LINE_IDS;
   const writerGroups = grouped && writerIds ? idGroups(writerIds) : [undefined];
@@ -1292,16 +1367,9 @@ async function reachedRows({
     }
     return writtenQuery.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(batch);
   };
-  const sharesRead = (sharers) => {
-    let shares = supabaseAdmin.from('PostShare').select('post_id, created_at')
-      .eq('share_type', 'repost')
-      .in('user_id', sharers);
-    if (upper) shares = shares.lte('created_at', upper.at);
-    return shares.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(batch);
-  };
   const [writtenReads, sharesReads] = await Promise.all([
     Promise.all(writerGroups.map((writers) => writtenRead(writers))),
-    Promise.all(sharerGroups.map((sharers) => sharesRead(sharers))),
+    Promise.all(sharerGroups.map((sharers) => sharesBelow(sharers, upper, batch, sharesHeld))),
   ]);
   for (const read of [...writtenReads, ...sharesReads]) {
     if (read.error) throw new Error(`Feed query failed: ${read.error.message}`);
@@ -1319,16 +1387,13 @@ async function reachedRows({
   // this round whatever its row says, and the groups together can hold many of those.
   const wantedShares = grouped && floor
     ? shareRows.filter((share) => timestampMicros(share.created_at) > floorMicros) : shareRows;
-  const repostedIds = [...new Set(wantedShares.map((share) => share.post_id))].filter((id) => !listed.has(id));
-  let repostedRows = [];
-  if (repostedIds.length) {
-    const idReads = await Promise.all((grouped ? idGroups(repostedIds, Math.max(MAX_LINE_IDS - lineIds, 20)) : [repostedIds])
-      .map((ids) => reposted(ids)));
-    for (const read of idReads) {
-      if (read.error) throw new Error(`Feed query failed: ${read.error.message}`);
-    }
-    repostedRows = idReads.flatMap((read) => read.data || []);
-  }
+  const heldAll = holdsReposted && writtenReads.every((read) => (read.data || []).length < batch);
+  const repostedIds = heldAll ? [] : [...new Set(wantedShares.map((share) => share.post_id))].filter((id) => !listed.has(id));
+  const repostedRows = repostedIds.length ? await repostedRowsOf(repostedIds, {
+    reposted, sharesHeld, repostedHeld: sharesHeld && repostedHeld,
+    // Named beside the sharers, they share its line: a later round's could be hundreds, and the read was refused as too long.
+    groupSize: grouped || repostedHeld ? groupSize : Math.max(MAX_POST_LINE_IDS - sharerIds.length - lineIds, 20),
+  }) : [];
   if (reposterIdSet) keepRepostsBy([...writtenRows, ...repostedRows], reposterIdSet);
   const rows = [...writtenRows, ...repostedRows]
     .map((row) => ({ row, reached: reachedOf(row) }))
@@ -1339,7 +1404,7 @@ async function reachedRows({
 }
 
 // One round of unpinned Connections rows below `upper`, newest first by when they reached the viewer.
-function connectionRows({ posts, graph, upper, batch }) {
+function connectionRows({ posts, graph, upper, batch, sharesHeld = null }) {
   // With more people than a request line holds, the embed comes with everyone's reposts and reachedRows keeps these
   // people's (the reposters are the writers, connectionsGraph), and the writers are read a group at a time.
   const byId = graph.reposterIds.length <= MAX_LINE_IDS;
@@ -1355,6 +1420,7 @@ function connectionRows({ posts, graph, upper, batch }) {
     reachedOf: (row) => reachedConnectionsAt(row, graph.writerIdSet),
     upper,
     batch,
+    sharesHeld,
   });
 }
 
@@ -1363,17 +1429,22 @@ function connectionRows({ posts, graph, upper, batch }) {
 // area already holds; it never brings in a post from somewhere else, so the list and the map hold the same posts.
 // `lineIds`: how many ids `posts()` already carries (the authors left out); with the reposters past what a request line
 // holds, the embed comes with everyone's reposts and reachedRows keeps the viewer's and their connections'.
-function placeRows({ posts, graph, upper, batch, lineIds = 0 }) {
+// `reach`: the bands of one list read their reposted posts together, over the whole list's area (`reach.posts()`, without
+// the authors left out: the caller checks every row), and each takes the ones in its own (`reach.has(row)`).
+function placeRows({ posts, graph, upper, batch, lineIds = 0, sharesHeld = null, reach = null }) {
   const byId = graph.reposterIds.length + lineIds <= MAX_LINE_IDS;
   return reachedRows({
     written: () => withConnectionReposts(posts(), graph.reposterIds, { byId }),
-    reposted: (ids) => withConnectionReposts(posts(), graph.reposterIds, { byId }).in('id', ids),
+    reposted: (ids) => withConnectionReposts((reach?.posts || posts)(), graph.reposterIds, { byId }).in('id', ids),
+    ...(reach ? { repostedHeld: reach.held, groupSize: byId ? Math.max(MAX_LINE_IDS - graph.reposterIds.length, 20) : MAX_LINE_IDS } : {}),
     sharerIds: graph.reposterIds,
     reposterIdSet: byId ? null : graph.writerIdSet,
     lineIds,
-    reachedOf: (row) => reachedAt(row, true),
+    reachedOf: (row) => (!reach || reach.has(row) ? reachedAt(row, true) : null),
     upper,
     batch,
+    sharesHeld,
+    holdsReposted: true,
   });
 }
 
@@ -1543,6 +1614,35 @@ function widenForDisplayedPoints(box) {
   });
 }
 
+// A box every point of which is closer to the center than `radiusMeters`, however far the location rule moves the point
+// a post shows; null when the circle is too small to hold one. The square inside the circle, drawn in a little (the
+// box's degrees are only nearly the distance's), then by the most a point moves, in whole location cells.
+function boxInsideRadius(lat, lng, radiusMeters) {
+  const square = boundingBoxFromCenter(lat, lng, (radiusMeters * 0.95) / Math.SQRT2);
+  const inner = {
+    south: square.south + MAX_DISPLAY_OFFSET_DEGREES,
+    north: square.north - MAX_DISPLAY_OFFSET_DEGREES,
+    west: square.west + MAX_DISPLAY_OFFSET_DEGREES,
+    east: square.east - MAX_DISPLAY_OFFSET_DEGREES,
+  };
+  return inner.south < inner.north && inner.west < inner.east ? neighborhoodCellsWithin(inner) : null;
+}
+
+// About how much of what a distance band's query reads is in the band: the ring's area against the box's, without the
+// part left out (`inside`). At least a twentieth, so a tiny band never asks for everything.
+function bandShareOfBox(box, inside, innerMeters, outerMeters) {
+  const area = (b) => (b ? (b.north - b.south) * 111000 * (b.east - b.west) * 111000 * Math.cos(((b.north + b.south) / 2) * Math.PI / 180) : 0);
+  const ring = Math.PI * (outerMeters ** 2 - (innerMeters || 0) ** 2);
+  const share = ring / (area(box) - area(inside));
+  return Number.isFinite(share) ? Math.min(Math.max(share, 0.05), 1) : 1;
+}
+
+// The rows not wholly inside `box`: their effective point or their own point is outside it, or there is no effective one.
+function outsideBox({ south, west, north, east }) {
+  const outside = (lat, lng) => [`${lat}.lt.${south}`, `${lat}.gt.${north}`, `${lng}.lt.${west}`, `${lng}.gt.${east}`];
+  return ['effective_latitude.is.null', ...outside('effective_latitude', 'effective_longitude'), ...outside('latitude', 'longitude')].join(',');
+}
+
 // Area reads leave out other people's posts with precision `none`: they show this viewer no
 // point, so they can't be in an area, and in a capped query their stored points would still
 // decide which rows it reads.
@@ -1632,6 +1732,15 @@ async function getListFeed({
   withReachedAt = false,
   // Pulse, reinvented's list with the map's time row: only posts written at or after this ISO time are read.
   createdAfter = null,
+  // Pulse, reinvented's list again, which makes several of these reads for one page. `where(query)`: the part of `keep`
+  // the database can test, so a page of a rare kind isn't looked for among everything else, a round at a time. `reads`:
+  // sharedListReads(userId), read once for all of them. `defer`: the posts come back as read, with their `reposts`, and
+  // the caller has the ones it shows made ready at once (readyListPosts).
+  // `reachMeters`: how far the list these are bands of goes, so they read their reposted posts once (placeRows).
+  where = null,
+  reads = null,
+  defer = false,
+  reachMeters = null,
 }) {
   // 1. Validate surface
   if (!FEED_SURFACES.includes(surface)) {
@@ -1666,8 +1775,11 @@ async function getListFeed({
   const ordersByPin = surface !== 'place';
   // Read filters alongside the cursor and author graph; Connections also uses them
   // to keep muted or blocked people from introducing posts through a repost.
-  const filtersRead = settle(getMuteAndHideFilters(userId));
+  const filtersRead = reads?.filtersRead || settle(getMuteAndHideFilters(userId));
   const cursorPinRead = ordersByPin ? settle(getCursorPinState(cursorId)) : null;
+  // The connections are read beside the scope, not after it (they do not depend on it): one wait fewer on every page.
+  const needsGraph = surface === 'connections' || (surface === 'place' && latitude != null && longitude != null);
+  const graphRead = needsGraph ? reads?.graphRead || settle(connectionsGraph(userId, filtersRead)) : null;
   const scopeAccess = await (scopeAccessRead || postScopeAccess(userId));
   // Connections lists only what connections wrote or reposted for the viewer and the viewer's own posts for them, so
   // the global pins (Pantopus-wide notices) lead the other surfaces only.
@@ -1691,7 +1803,7 @@ async function getListFeed({
       };
     }
     // Place lifts a post of the area to the time the viewer or one of their connections reposted it (placeRows).
-    connectionGraph = await connectionsGraph(userId, filtersRead);
+    connectionGraph = await outcome(graphRead);
   } else if (surface === 'personas') {
     distributionTarget = 'persona_followers';
     const [memberships, ownedPersonas] = await Promise.all([
@@ -1711,16 +1823,20 @@ async function getListFeed({
   } else {
     // connections (connectionsGraph): someone with no connections yet still sees what they wrote for Connections
     distributionTarget = 'connections';
-    connectionGraph = await connectionsGraph(userId, filtersRead);
+    connectionGraph = await outcome(graphRead);
   }
 
   // Pre-compute the query box and center for place surface. The box is widened so it holds
   // every post whose displayed point can be inside the radius; step 8b keeps those that are.
   let box, centerLat, centerLng;
+  // One distance band: what is well inside its inner edge belongs to the bands before it (step 8b drops it), so the
+  // query leaves it out rather than spend its rounds on it.
+  let inside = null;
   if (surface === 'place') {
     centerLat = parseFloat(latitude);
     centerLng = parseFloat(longitude);
     box = widenForDisplayedPoints(boundingBoxFromCenter(centerLat, centerLng, radiusMeters));
+    inside = minRadiusMeters ? boxInsideRadius(centerLat, centerLng, minRadiusMeters) : null;
   }
 
   // Fetch loop: keep fetching until we have enough visible posts or the
@@ -1729,7 +1845,12 @@ async function getListFeed({
   // reads twice as many rows as the one before (up to MAX_ROUND_ROWS), so a
   // long run of filtered posts is crossed in a few rounds.
   const MAX_ROUNDS = 5;
+  // A distance band asks at once for as many rows as should hold its posts: around a small one, the box is mostly the
+  // margin of the location rule, and three rounds of rows outside it were read before the page filled.
   let batch = overFetchLimit;
+  if (surface === 'place' && reachMeters) {
+    batch = Math.min(Math.ceil(overFetchLimit / bandShareOfBox(box, inside, minRadiusMeters, radiusMeters)), MAX_ROUND_ROWS);
+  }
   let accumulated = [];
   let loopCursorCreatedAt = cursorCreatedAt;
   let loopCursorId = cursorId;
@@ -1745,6 +1866,9 @@ async function getListFeed({
   let connectionsPinned = surface === 'connections' && (!hasCursor || initialCursorPinned === true);
   let reachedUpper = hasCursor ? { at: cursorCreatedAt, id: cursorId } : null;
   const reachedAtById = new Map();
+  // Place: how far each post's shown point is, by id. An answer never says it for a post under a made-up name
+  // (penName/present.js), and the new Pulse's bands need it (services/pulse/list.js).
+  const metersById = new Map();
 
   // The posts every round reads: shown (with includeEnded, ended but not removed), in this viewer's scope, and of the
   // asked type, topic and tags.
@@ -1758,6 +1882,7 @@ async function getListFeed({
     if (postType) query = query.eq('post_type', postType);
     if (postTypes?.length) query = query.in('post_type', postTypes);
     if (createdAfter) query = query.gte('created_at', createdAfter);
+    if (where) query = where(query);
     if (topic) query = query.eq('topic', topic);
     // 7. tags filter
     if (tags?.length) query = query.overlaps('tags', tags);
@@ -1781,14 +1906,23 @@ async function getListFeed({
   // 5. Place: every post for the area but the global pins (they lead page 1), read newest first, an order the
   // (created_at, id) index gives without sorting every post in the box. The box falls back to latitude/longitude when
   // the effective_* columns are NULL (a stale PostgREST schema cache after migration 20260308130000).
-  const placePosts = () => {
-    let query = surfacePosts().not('is_global_pin', 'is', true).contains('distribution_targets', ['place']);
-    if (excludedAuthorIds.length) query = query.not('user_id', 'in', `(${excludedAuthorIds.join(',')})`);
-    return withoutOthersUnplacedPosts(query.or(
-      `and(effective_latitude.gte.${box.south},effective_latitude.lte.${box.north},effective_longitude.gte.${box.west},effective_longitude.lte.${box.east}),` +
-      `and(effective_latitude.is.null,latitude.gte.${box.south},latitude.lte.${box.north},longitude.gte.${box.west},longitude.lte.${box.east})`
+  const placePostsIn = (area) => withoutOthersUnplacedPosts(
+    surfacePosts().not('is_global_pin', 'is', true).contains('distribution_targets', ['place']).or(
+      `and(effective_latitude.gte.${area.south},effective_latitude.lte.${area.north},effective_longitude.gte.${area.west},effective_longitude.lte.${area.east}),` +
+      `and(effective_latitude.is.null,latitude.gte.${area.south},latitude.lte.${area.north},longitude.gte.${area.west},longitude.lte.${area.east})`
     ), userId);
+  const placePosts = () => {
+    let query = placePostsIn(box);
+    if (excludedAuthorIds.length) query = query.not('user_id', 'in', `(${excludedAuthorIds.join(',')})`);
+    return inside ? query.or(outsideBox(inside)) : query;
   };
+  // A band's own area, for the reposted posts it takes from the whole reach's (placeRows).
+  const reach = surface === 'place' && reachMeters && reads ? {
+    held: reads.reposted,
+    posts: () => placePostsIn(widenForDisplayedPoints(boundingBoxFromCenter(centerLat, centerLng, reachMeters))),
+    has: (row) => pointInBox(row.effective_latitude != null
+      ? { latitude: row.effective_latitude, longitude: row.effective_longitude } : row, box),
+  } : null;
 
   for (let round = 0; round < MAX_ROUNDS && accumulated.length < parsedLimit && !dbExhausted; round++) {
     let rawRows;
@@ -1801,11 +1935,11 @@ async function getListFeed({
         connectionsPinned = false;
         reachedUpper = null;
       } else {
-        const read = { graph: connectionGraph, upper: reachedUpper };
+        const read = { graph: connectionGraph, upper: reachedUpper, sharesHeld: reads?.shares };
         const { rows, floor } = surface === 'connections'
           // Business posts reach a connection only through an explicit repost, not their writer (connectionRows).
           ? await connectionRows({ ...read, posts: () => surfacePosts().eq('is_pinned', false), batch: overFetchLimit })
-          : await placeRows({ ...read, posts: placePosts, batch, lineIds: excludedAuthorIds.length });
+          : await placeRows({ ...read, posts: placePosts, batch, lineIds: excludedAuthorIds.length, reach });
         ordered = rows;
         reachedUpper = floor && { at: floor };
         dbExhausted = !floor;
@@ -1868,6 +2002,7 @@ async function getListFeed({
         if (!point) return false;
         const dist = haversineMeters(centerLat, centerLng, point.latitude, point.longitude);
         p.distance_meters = Math.round(dist);
+        metersById.set(p.id, p.distance_meters);
         return dist <= radiusMeters && (minRadiusMeters == null || dist > minRadiusMeters);
       });
     }
@@ -1941,13 +2076,7 @@ async function getListFeed({
 
   // 13. Enrich with like/save status and typed public authors; Connections and Place also name who reposted each
   // post (the viewer and their connections).
-  const [enriched, repostLines] = await Promise.all([
-    enrichFeedPosts(posts, userId),
-    ordersByReached ? repostedByLines(posts, repostsByPostId, userId) : new Map(),
-  ]);
-  const shown = repostLines.size
-    ? enriched.map((post) => (repostLines.has(post.id) ? { ...post, reposted_by: repostLines.get(post.id) } : post))
-    : enriched;
+  const shown = defer ? posts : await readyListPosts(posts, ordersByReached ? repostsByPostId : null, userId);
 
   // 14–15. Build pagination and return. A Connections cursor carries when its post reached the viewer, which apps send
   // back unchanged as cursorCreatedAt.
@@ -1960,8 +2089,33 @@ async function getListFeed({
       hasMore,
     },
     ...(surface === 'connections' && !connectionGraph.connectionIds.length ? { emptyGraph: true } : {}),
-    ...(withReachedAt ? { reachedAt: reachedAtById } : {}),
+    ...(withReachedAt ? { reachedAt: reachedAtById, metersAway: metersById } : {}),
+    ...(defer ? { reposts: repostsByPostId } : {}),
   };
+}
+
+/**
+ * Posts as getListFeed answers them: like and save status, typed public authors and, for the posts in `reposts` (post
+ * id → its reposts by the viewer and their connections), who reposted them.
+ */
+async function readyListPosts(posts, reposts, userId) {
+  const [enriched, repostLines] = await Promise.all([
+    enrichFeedPosts(posts, userId),
+    reposts ? repostedByLines(posts, reposts, userId) : new Map(),
+  ]);
+  return repostLines.size
+    ? enriched.map((post) => (repostLines.has(post.id) ? { ...post, reposted_by: repostLines.get(post.id) } : post))
+    : enriched;
+}
+
+/**
+ * What the reads of one list request share (getListFeed's `reads`): the viewer's filters and connections, each read
+ * once, the reposts of those connections as they are read (sharesBelow) and, for one list's bands, the reposted posts
+ * (repostedRowsOf). Never kept past the request.
+ */
+function sharedListReads(userId) {
+  const filtersRead = settle(getMuteAndHideFilters(userId));
+  return { filtersRead, graphRead: settle(connectionsGraph(userId, filtersRead)), shares: new Map(), reposted: new Map() };
 }
 
 // ---------------------------------------------------------------------------
@@ -2358,15 +2512,18 @@ async function loadMapPosts({
   east,
   postType,
   limit = 50,
+  createdAfter = null,
+  filtersRead: sharedFiltersRead = null,
+  scopeAccessRead: sharedScopeAccessRead = null,
 }) {
   const normalizedSurface = FEED_SURFACES.includes(surface) ? surface : 'place';
   const queryLimit = Math.max(Number(limit) || 50, 1);
   // Connections also excludes muted or blocked reposters from its author graph.
-  const filtersRead = settle(getMuteAndHideFilters(userId));
+  const filtersRead = sharedFiltersRead || settle(getMuteAndHideFilters(userId));
 
   // 1. Who the surface reads: Place every post for the area, Connections the list's graph (connectionsGraph)
   const [scopeAccess, graph] = await Promise.all([
-    postScopeAccess(userId),
+    sharedScopeAccessRead || postScopeAccess(userId),
     normalizedSurface === 'connections' ? connectionsGraph(userId, filtersRead) : null,
   ]);
 
@@ -2387,7 +2544,10 @@ async function loadMapPosts({
       ), userId)
       .order('created_at', { ascending: false })
       .limit(queryLimit + 40);
-    return postType ? posts.eq('post_type', postType) : posts;
+    // The new Pulse's time row (Live: the last 24 hours): only posts from its start are read, so the newest 200 of any
+    // age are not read and made ready only to be dropped by the caller's own time test.
+    const timed = createdAfter ? posts.gte('created_at', createdAfter) : posts;
+    return postType ? timed.eq('post_type', postType) : timed;
   };
 
   let read;
@@ -2435,12 +2595,87 @@ async function loadMapPosts({
  * @returns {Promise<object[]>}
  */
 async function getMapFeed(opts) {
-  // A Place map reads at most the cap around the box's center. (The empty-map hint below searches
-  // wider, but it returns one displayed point, never a post.)
-  const box = opts.surface === 'connections' ? {} : capPlaceBox(opts);
+  // A Place map reads at most the cap around the box's center, unless the caller explicitly
+  // requests a bounded wide read (Pulse, reinvented: still strictly capped at `limit` rows).
+  const box = opts.surface === 'connections' || opts.allowWide ? {} : capPlaceBox(opts);
   const shown = await loadMapPosts({ ...opts, ...box });
   // 8. Enrich; this applies the response privacy, which puts each pin at its displayed point
   return enrichFeedPosts(shown.map(({ post }) => post), opts.userId);
+}
+
+/**
+ * Combined Place + Connections map feed for Pulse, reinvented: shares one mute/hide filter read,
+ * one postScopeAccess read, deduplicates overlapping rows before enrichment, and runs a single
+ * enrichFeedPosts pass. Returns `{ posts, capped }` where `capped` is true when either surface
+ * reached `limit`. `withReposts` adds `reposts`: by post id, the reposts by the viewer and their connections, which lift
+ * a post in the lists (`reachedTime`) and are named in its "reposted" line (`repostedByLines`).
+ */
+async function getCombinedMapFeed(opts) {
+  const { includePlace = true, includeConnections = true, allowWide = false, withReposts = false } = opts;
+  if (!includePlace && !includeConnections) return { posts: [], capped: false, ...(withReposts ? { reposts: new Map() } : {}) };
+  const queryLimit = Math.max(Number(opts.limit) || 50, 1);
+  const filtersRead = settle(getMuteAndHideFilters(opts.userId));
+  const scopeAccessRead = postScopeAccess(opts.userId);
+  const placeBox = allowWide ? {} : capPlaceBox(opts);
+  // Whose reposts count is read beside the posts; caught here too, as a failed posts read leaves it with nobody waiting.
+  const graphRead = withReposts ? connectionsGraph(opts.userId, filtersRead) : null;
+  graphRead?.catch(() => {});
+
+  const [placeShown, connShown] = await Promise.all([
+    includePlace
+      ? loadMapPosts({ ...opts, ...placeBox, surface: 'place', filtersRead, scopeAccessRead })
+      : [],
+    includeConnections
+      ? loadMapPosts({ ...opts, surface: 'connections', filtersRead, scopeAccessRead }).catch((error) => {
+        logger.warn('feed.combined_map_connections_failed', { error: error.message });
+        return [];
+      })
+      : [],
+  ]);
+
+  const capped = placeShown.length >= queryLimit || connShown.length >= queryLimit;
+  const seen = new Set();
+  const merged = [];
+  for (const entry of placeShown) {
+    if (!seen.has(entry.post.id)) {
+      seen.add(entry.post.id);
+      merged.push(entry.post);
+    }
+  }
+  for (const entry of connShown) {
+    if (!seen.has(entry.post.id)) {
+      seen.add(entry.post.id);
+      merged.push(entry.post);
+    }
+  }
+  if (!merged.length) return { posts: [], capped, ...(withReposts ? { reposts: new Map() } : {}) };
+  const [enriched, reposts] = await Promise.all([
+    enrichFeedPosts(merged, opts.userId),
+    withReposts ? repostsOf(merged.map((post) => post.id), (await graphRead).reposterIds) : null,
+  ]);
+  return { posts: enriched, capped, ...(withReposts ? { reposts } : {}) };
+}
+
+/**
+ * The reposts of these posts by `reposterIds`, by post id. Read on their own, not taken from the Connections half above:
+ * that half leaves out posts the Place half holds (its own politics choice, its cap, a failed read). Fails as a list's
+ * read does, so no page is ordered without them.
+ */
+async function repostsOf(postIds, reposterIds) {
+  const reads = await Promise.all(idBatches(postIds).flatMap((posts) => idGroups(reposterIds).map((people) => supabaseAdmin
+    .from('PostShare').select('post_id, user_id, created_at')
+    .eq('share_type', 'repost').in('post_id', posts).in('user_id', people))));
+  const byPost = new Map();
+  for (const { data, error } of reads) {
+    if (error) throw new Error(`Failed to load reposts: ${error.message}`);
+    for (const share of data || []) byPost.set(share.post_id, [...(byPost.get(share.post_id) || []), share]);
+  }
+  return byPost;
+}
+
+/** When a post reached this viewer's lists: when it was written, or its latest repost in `reposts` (getCombinedMapFeed). */
+function reachedTime(post, reposts) {
+  return reachedAt({ created_at: post.created_at, connection_reposts: reposts?.get(post.id) }, true)?.at || post.created_at;
 }
 
 /**
@@ -2515,7 +2750,7 @@ const MAX_UNPLACED_POSTS = 50;
  *
  * @returns {Promise<{ posts: object[], hasMore: boolean }>}
  */
-async function getUnplacedConnectionPosts({ userId, postType, limit = MAX_UNPLACED_POSTS }) {
+async function getUnplacedConnectionPosts({ userId, postType, limit = MAX_UNPLACED_POSTS, enrich = true }) {
   const filtersRead = settle(getMuteAndHideFilters(userId));
   const [scopeAccess, graph] = await Promise.all([postScopeAccess(userId), connectionsGraph(userId, filtersRead)]);
   const batch = limit + 40;
@@ -2547,7 +2782,8 @@ async function getUnplacedConnectionPosts({ userId, postType, limit = MAX_UNPLAC
     .filter((post) => reached.get(post.id) && !displayedPoint(post, userId))
     .sort((a, b) => byReachedDesc({ row: a, reached: reached.get(a.id) }, { row: b, reached: reached.get(b.id) }));
   return {
-    posts: await enrichFeedPosts(unplaced.slice(0, limit), userId),
+    // `enrich: false` (the new Pulse's "N without a place" count): the rows as read, for a caller that only counts them.
+    posts: enrich ? await enrichFeedPosts(unplaced.slice(0, limit), userId) : unplaced.slice(0, limit),
     hasMore: unplaced.length > limit || rows.length === batch,
   };
 }
@@ -2594,7 +2830,10 @@ async function findNearestMapPost({ userId, surface = 'place', postType, latitud
 
 module.exports = {
   getListFeed,
+  readyListPosts,
+  sharedListReads,
   getMapFeed,
+  getCombinedMapFeed,
   getPlaceMapPostsByIds,
   getReadablePostsByIds,
   getUnplacedConnectionPosts,
@@ -2633,6 +2872,8 @@ module.exports = {
   // Lists that order posts by when each reached them (a repost at the time it was reposted)
   reachedRows,
   reachedAt,
+  reachedTime,
+  repostedByLines,
   withConnectionReposts,
   CURSOR_MAX_ID,
   VIEWER_REPOST_NAME,

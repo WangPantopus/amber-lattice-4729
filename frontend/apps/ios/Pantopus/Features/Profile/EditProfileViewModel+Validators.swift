@@ -28,7 +28,7 @@ extension EditProfileViewModel {
         .tagline: .maxLength(255),
         // E.164 phone (optional). Empty allowed at the validator layer
         // but skipped from the PATCH body (see fieldAllowsEmpty).
-        .phoneNumber: .e164Phone(),
+        .phoneNumber: .phone(),
         // ISO-8601 date or empty.
         .dateOfBirth: .isoDateOrEmpty(),
         // Optional address fields — Joi enforces min/max only when set.

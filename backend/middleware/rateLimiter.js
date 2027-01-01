@@ -9,7 +9,11 @@ const isRead = (req) => req.method === 'GET' || req.method === 'HEAD' || req.met
 function chatTrafficKind(req) {
   const path = String(req.originalUrl || req.url || '').split('?')[0];
   const id = '[0-9a-fA-F-]{36}';
-  if (req.method === 'POST' && new RegExp(`^/api/chat/(?:rooms|conversations)/${id}/read$`).test(path)) return 'read';
+  // A web tab's pass for its live connection, one at every connect: tabs that keep reconnecting on a bad network must
+  // not use up the person's ordinary writes.
+  if (req.method === 'POST' && path === '/api/auth/live-pass') return 'read';
+  // Reading a topic, and catching up on what changed (a read sent as a POST because its cursors outgrow a URL).
+  if (req.method === 'POST' && new RegExp(`^/api/chat/(?:rooms|conversations)/${id}/(?:topics/${id}/)?(?:read|changes)$`).test(path)) return 'read';
   if ((req.method === 'POST' && (path === '/api/chat/messages'
     || new RegExp(`^/api/chat/messages/${id}/react$`).test(path)))
     || (['PUT', 'DELETE'].includes(req.method) && new RegExp(`^/api/chat/messages/${id}$`).test(path))) return 'message';
@@ -111,7 +115,24 @@ const HOME_CREATION = { name: 'home-creation', limit: 5, windowMs: 60 * 60 * 100
  * anonymous, 300 signed in), and 60 a minute per signed-in person in userWriteLimits.
  * Per-route limiters are stricter and still apply on their own routes.
  */
-const ordinaryIpWriteLimiter = perIpWriteCap({ ...GLOBAL_WRITES, limit: 30 });
+// A guest's order page reads its order with a POST, so the receipt token travels in the body and never in an address.
+// It is a read, asked again every few seconds while the order is open and capped on its own route
+// (guestCheckout.guestTokenLimiter): it doesn't spend the writes of everyone else on the same network.
+const pathOf = (req) => String(req.originalUrl || req.url || '').split('?')[0];
+const isGuestOrderRead = (req) => req.method === 'POST' && pathOf(req) === '/api/orders/guest-receipt';
+// Pulse's searches are POSTs for the same reason: the words typed never go in an address. They only read, one request a
+// pause in typing, and are capped on their own routes (routes/reinvented.js), so typing never spends a person's writes. So is the place
+// typed on the public page /pickup (routes/businessItemSearch.js), which the web's own server asks for all its visitors.
+const SEARCHES = new Set(['/api/reinvented/suggest', '/api/reinvented/map/ask', '/api/reinvented/atlas/search', '/api/businesses/items/pickup-place']);
+// What a helper would take home for a bid, what a kind of job can include, and what an offer on an item would say are asked the same way while someone types a price or a
+// task (docs/product/deal-agent). Nothing is stored, and they have a limit of their own (dealQuestionLimiter), so a helper who tries a few
+// prices can still send the bid.
+const DEAL_QUESTION = /^\/api\/(?:gigs\/(?:requirements|[0-9a-f-]{36}\/bid-preview)|listings\/(?:[0-9a-f-]{36}\/(?:offer-preview|talks\/preview)|private\/preview|audience\/review))$/i;
+// A price check on a street day's invitation is the same: one a tap, capped on its own route (routes/crewDays.js).
+const CREW_DAY_QUOTE = /^\/api\/crew-days\/public\/[^/]+\/quote$/;
+const isSearch = (req) => req.method === 'POST'
+  && (SEARCHES.has(pathOf(req)) || DEAL_QUESTION.test(pathOf(req)) || CREW_DAY_QUOTE.test(pathOf(req)));
+const ordinaryIpWriteLimiter = perIpWriteCap({ ...GLOBAL_WRITES, limit: 30, skip: (req) => isRead(req) || isGuestOrderRead(req) || isSearch(req) });
 const chatIpWriteLimiter = perIpWriteCap({ ...CHAT_WRITES, limit: 120 });
 const globalWriteLimiter = (req, res, next) => (chatTrafficKind(req)
   ? chatIpWriteLimiter(req, res, next) : ordinaryIpWriteLimiter(req, res, next));
@@ -122,11 +143,35 @@ const globalWriteLimiter = (req, res, next) => (chatTrafficKind(req)
  */
 const financialWriteLimiter = perIpWriteCap(PAYMENT_WRITES);
 
+/** The questions of DEAL_QUESTION: 120 a minute for one person. Goes after sign-in. */
+const dealQuestionLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `deal-question:${req.user?.id || clientIpKey(req)}`,
+  message: { error: 'That was a lot at once. Try again in a moment.', code: 'RATE_LIMITED' },
+});
+
+/**
+ * Coupon codes are typed by hand: 30 a minute for one person, over every route that takes one, so nobody can try them one
+ * after another. Goes after sign-in and only counts requests that carry a code.
+ */
+const couponCodeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: (req) => !req.body?.offer_code,
+  keyGenerator: (req) => `coupon-check:${req.user?.id || clientIpKey(req)}`,
+  message: { error: 'Too many tries. Please wait a minute and try again.', code: 'RATE_LIMITED' },
+});
+
 /**
  * Limiter for content creation (posts, comments, listings, reviews): 20 a minute per person
  * (userWriteLimits) and per anonymous IP.
  */
-const contentCreationLimiter = perIpWriteCap(CONTENT_WRITES);
+const contentCreationLimiter = perIpWriteCap({ ...CONTENT_WRITES, skip: (req) => isRead(req) || isSearch(req) });
 
 // Count ONLY the actual home-creation request. This limiter is mounted on
 // ALL of /api/homes, and the old blocklist-style skip ('/check-address',
@@ -156,7 +201,7 @@ const USER_WRITE_LIMITS = [
 ];
 
 function userWriteLimits(req, res, done) {
-  if (isRead(req) || !req.user?.id) return done();
+  if (isRead(req) || isSearch(req) || !req.user?.id) return done();
   const path = String(req.originalUrl || '').split('?')[0];
   const limits = USER_WRITE_LIMITS.filter((entry) => entry.applies(path, req));
   const run = (i) => (i >= limits.length ? done() : limits[i].limiter(req, res, () => run(i + 1)));
@@ -226,6 +271,16 @@ const ownershipClaimLimiter = rateLimit({
 const identityCheckLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id || clientIpKey(req),
+  message: { error: 'Too many identity check requests. Please try again later.' },
+});
+
+// While Stripe looks at a resident's ID (VERIFY2) the app reads the result every 3 seconds for up to 30.
+const homeIdCheckStatusLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 120,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   keyGenerator: (req) => req.user?.id || clientIpKey(req),
@@ -557,6 +612,20 @@ const supportFeedbackLimiter = rateLimit({
 });
 
 /**
+ * Messages to support about finished work (routes/gigs.js): 5 per hour per person, apart from other feedback. The first about
+ * each task always goes out, and by the time this counts, the clock of the task has been stopped.
+ */
+const taskProblemLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id || clientIpKey(req),
+  skip: (req) => req.taskProblem?.first === true,
+  message: (req) => ({ error: require('../services/gigConfirm').tooManyWords(req.taskProblem?.gig), code: 'PROBLEM_LIMIT' }),
+});
+
+/**
  * Limiter for Beacon follow/unfollow writes.
  * 15 requests per 5 minutes per user — allows normal correction while
  * slowing audience graph probing and follow-spam.
@@ -671,6 +740,7 @@ module.exports = {
   homeDocumentFactsLimiter,
   ownershipClaimLimiter,
   identityCheckLimiter,
+  homeIdCheckStatusLimiter,
   homeResidencySubmissionLimiter,
   homePostcardRequestLimiter,
   postcardLimiter,
@@ -690,8 +760,11 @@ module.exports = {
   supportTrainDraftLimiter,
   personaFollowLimiter,
   supportFeedbackLimiter,
+  taskProblemLimiter,
   broadcastPublishLimiter,
   residencyLetterIssueLimiter,
   residencyClaimIssueLimiter,
   fridgeCardIssueLimiter,
+  couponCodeLimiter,
+  dealQuestionLimiter,
 };

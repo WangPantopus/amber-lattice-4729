@@ -19,6 +19,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const requireAuthority = require('../middleware/requireAuthority');
 const logger = require('../utils/logger');
+const { shownName } = require('../utils/shownNames');
 const { writeAuditLog } = require('../utils/homePermissions');
 const { ownershipClaimLimiter } = require('../middleware/rateLimiter');
 const homeSecurityPolicy = require('../utils/homeSecurityPolicy');
@@ -27,6 +28,7 @@ const landlordAuthorityService = require('../services/addressValidation/landlord
 const { assertCallerOwnsLease, resolveVerifiedAuthorityForActor, PROPERTY_AUTHORITY_ROLES } = require('../utils/authorityResolution');
 const { getRequestSessionScope, requireExpectedSessionScope } = require('../utils/requestSessionScope');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { onlyHousehold } = require('../utils/homeMailAccess');
 
 // ============================================================
 // VALIDATION SCHEMAS
@@ -186,7 +188,10 @@ router.get('/landlord/authority/setup', verifyToken, async (req, res) => {
   try {
     const { data, error } = await supabaseAdmin.rpc('get_rental_authority_setup', { p_actor: req.user.id });
     if (error) throw error;
-    return res.json({ ...data, session: getRequestSessionScope(req) });
+    // Whoever decides about a request to manage their rental reads who asks (utils/shownNames.js).
+    const managers = (data?.managers || []).map((manager) => (manager.subject_type === 'business' || !manager.name ? manager
+      : { ...manager, name: shownName(null, manager.name, { because: 'askingForAHome' }) }));
+    return res.json({ ...data, managers, session: getRequestSessionScope(req) });
   } catch (err) {
     logger.warn('Rental setup unavailable', { errorCode: err.code });
     return res.status(503).json({ error: 'Could not load rental verification. Please retry.' });
@@ -234,7 +239,7 @@ router.get(
       // Direct user authorities
       const { data: userAuths, error: userAuthsError } = await supabaseAdmin
         .from('HomeAuthority')
-        .select('*, home:home_id(id, name, address_id, home_type)')
+        .select('*, home:home_id(id, name, address, address2, city, state, address_id, home_type)')
         .eq('subject_type', 'user')
         .eq('subject_id', userId)
         .neq('status', 'revoked');
@@ -254,7 +259,7 @@ router.get(
         const bizIds = memberships.map((m) => m.business_user_id);
         const { data, error: businessAuthsError } = await supabaseAdmin
           .from('HomeAuthority')
-          .select('*, home:home_id(id, name, address_id, home_type)')
+          .select('*, home:home_id(id, name, address, address2, city, state, address_id, home_type)')
           .eq('subject_type', 'business')
           .in('subject_id', bizIds)
           .neq('status', 'revoked');
@@ -262,7 +267,8 @@ router.get(
         businessAuths = data || [];
       }
 
-      // A home's own name is shown once the authority is verified; a request still waiting lists the home without it.
+      // A home's own name is shown once the authority is verified; a request still waiting
+      // lists the home by the address the person gave.
       const properties = [...(userAuths || []), ...businessAuths]
         .map((row) => (row.status === 'verified' || !row.home ? row : { ...row, home: { ...row.home, name: null } }));
 
@@ -350,11 +356,10 @@ router.get(
       );
 
       // Match the lease summary's scope, without exposing unmanaged units.
-      const { data: occupants, error: occupantsErr } = await supabaseAdmin
+      const { data: occupants, error: occupantsErr } = await onlyHousehold(supabaseAdmin
         .from('HomeOccupancy')
         .select('id, user_id, role, role_base, verification_status, is_active, start_at')
-        .in('home_id', [homeId, ...managedUnitIds])
-        .eq('is_active', true);
+        .in('home_id', [homeId, ...managedUnitIds]));
       if (occupantsErr) throw occupantsErr;
 
       res.json({
@@ -459,7 +464,7 @@ router.post(
       logger.info('auth.action', { event: 'lease_approved', actor_id: userId, target_id: leaseId, home_id: lease.home_id });
       res.json({
         lease: result.lease,
-        occupancy: result.occupancy,
+        occupancy: require('../utils/homeAccessPolicy').withoutVerifyChecks(result.occupancy),
       });
     } catch (err) {
       logger.error('POST /landlord/lease/:leaseId/approve failed', { error: err.message });
@@ -598,9 +603,9 @@ router.get(
 );
 
 // A lease's tenant goes by the name and handle they show neighbors (services/chatPeople.js), in the keys the lease
-// row already has.
+// row already has, whole: the landlord decides about them (utils/shownNames.js).
 async function namedResidents(leases) {
-  const people = await loadChatPeople(leases.map(lease => lease.primary_resident?.id));
+  const people = await loadChatPeople(leases.map(lease => lease.primary_resident?.id), { because: 'askingForAHome' });
   return leases.map((lease) => {
     if (!lease.primary_resident) return lease;
     const { username, name } = chatPersonRow(lease.primary_resident, people);
@@ -644,7 +649,7 @@ router.get('/tenant/home/:homeId/status', verifyToken, async (req, res) => {
       start_at: lease.start_at, end_at: lease.end_at, created_at: lease.created_at,
       metadata: state === 'pending' ? leaseRequestMetadata(lease.metadata) : {},
     } : null;
-    const mailAvailable = await postcardRequests.available({ homeId, actorId: req.user.id }).catch(() => false);
+    const mailAvailable = await postcardRequests.offered({ homeId, actorId: req.user.id }).catch(() => false);
     return res.json({ home_id: homeId, mail_available: mailAvailable,
       request_context: { home_id: homeId, actor_id: req.user.id, lease_id: lease?.id || null, lease_state: lease?.state || null },
       landlord: authority ? { has_landlord: true, landlord_entity_type: authority.subject_type, verification_tier: authority.verification_tier }
@@ -740,7 +745,7 @@ router.post(
       logger.info('auth.action', { event: 'invite_accepted', actor_id: userId, target_id: result.lease?.id });
       res.status(201).json({
         lease: result.lease,
-        occupancy: result.occupancy,
+        occupancy: require('../utils/homeAccessPolicy').withoutVerifyChecks(result.occupancy),
       });
     } catch (err) {
       logger.error('POST /tenant/accept-invite failed', { error: err.message });
@@ -809,12 +814,11 @@ router.post(
       const { dispute_type, description, target_type, target_id } = req.body;
 
       // Verify user has some relationship to the home (occupancy, authority, or ownership)
-      const { data: occupancy } = await supabaseAdmin
+      const { data: occupancy } = await onlyHousehold(supabaseAdmin
         .from('HomeOccupancy')
         .select('id')
         .eq('home_id', homeId)
-        .eq('user_id', userId)
-        .eq('is_active', true)
+        .eq('user_id', userId))
         .maybeSingle();
 
       const { data: authority } = await supabaseAdmin

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { LayoutDashboard } from 'lucide-react';
-import { breadcrumbLd, jsonLd } from '@/lib/site/jsonLd';
+import { jsonLd, webPageLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
 import SiteFooter from '@/components/site/SiteFooter';
 
@@ -23,7 +23,17 @@ export default function ChildSafetyPage() {
     <div className="min-h-screen bg-app-surface">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbLd([{ name: 'Child Safety', path: '/child-safety' }])) }}
+        dangerouslySetInnerHTML={{
+          __html: jsonLd(
+            webPageLd({
+              path: '/child-safety',
+              name: 'Child safety standards',
+              description:
+                'Pantopus has zero tolerance for child sexual abuse and exploitation: how we prevent it, how to report it in the app, and how we work with the authorities.',
+              breadcrumb: [{ name: 'Child Safety', path: '/child-safety' }],
+            }),
+          ),
+        }}
       />
       <SiteNav />
 
@@ -111,7 +121,7 @@ export default function ChildSafetyPage() {
               Pantopus lets people tell us about child safety concerns inside the app, without leaving it:
             </p>
             <PolicyList items={[
-              { label: 'Send feedback (Android)', detail: 'In the Pantopus app for Android, open the side menu, tap Help & Support, tap "Send feedback" at the top and choose "Report a child safety concern". The form is part of the app: it needs no email app or browser, and it goes straight to our child safety contact.' },
+              { label: 'Send feedback (Android)', detail: 'In the Pantopus app for Android, open the side menu, tap Help (Help & Support in older versions), tap "Send feedback" at the top and choose "Report a child safety concern". The form is part of the app: it needs no email app or browser, and it goes straight to our child safety contact.' },
               { label: 'Report a post', detail: 'Tap the menu icon (•••) on a post and select "Report", then choose "Safety concern".' },
               { label: 'Report a person', detail: 'Open the person\'s profile, tap the menu icon (•••), select "Report" and describe the concern. Our team reviews every report, and reports about children are reviewed first.' },
               { label: 'Block', detail: 'Block anyone from their profile so they cannot contact you.' },
@@ -199,7 +209,7 @@ function SiteNav() {
             </div>
           </Link>
           <div className="flex items-center gap-3">
-            <Link href="/login" className="text-sm font-medium text-app-text-strong hover:text-primary-700 dark:hover:text-primary-300 px-3 py-2 transition">Log in</Link>
+            <Link href="/login" className="text-sm font-medium text-app-text-strong hover:text-primary-700 dark:hover:text-primary-300 px-3 py-2 transition">Sign in</Link>
             <Link href="/register" className="text-sm font-semibold bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700 transition shadow-sm">Get started free</Link>
           </div>
         </div>

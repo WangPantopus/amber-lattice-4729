@@ -109,6 +109,7 @@ public struct PrivacySettingsUpdate: Encodable, Sendable {
     public var showGigHistory: String?
     public var showNeighborhood: String?
     public var showHomeAffiliation: String?
+    public var usageAnalytics: Bool?
 
     public init(
         searchVisibility: String? = nil,
@@ -118,7 +119,8 @@ public struct PrivacySettingsUpdate: Encodable, Sendable {
         profileDefaultVisibility: String? = nil,
         showGigHistory: String? = nil,
         showNeighborhood: String? = nil,
-        showHomeAffiliation: String? = nil
+        showHomeAffiliation: String? = nil,
+        usageAnalytics: Bool? = nil
     ) {
         self.searchVisibility = searchVisibility
         self.findableByName = findableByName
@@ -128,6 +130,7 @@ public struct PrivacySettingsUpdate: Encodable, Sendable {
         self.showGigHistory = showGigHistory
         self.showNeighborhood = showNeighborhood
         self.showHomeAffiliation = showHomeAffiliation
+        self.usageAnalytics = usageAnalytics
     }
 
     enum CodingKeys: String, CodingKey {
@@ -139,6 +142,7 @@ public struct PrivacySettingsUpdate: Encodable, Sendable {
         case showGigHistory = "show_gig_history"
         case showNeighborhood = "show_neighborhood"
         case showHomeAffiliation = "show_home_affiliation"
+        case usageAnalytics = "usage_analytics"
     }
 }
 

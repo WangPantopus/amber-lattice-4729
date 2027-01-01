@@ -12,8 +12,22 @@ import SwiftUI
 /// Shared button-style enum routed through `PantopusButton`.
 public enum PantopusButtonKind: Sendable {
     case primary
+    /// The main action on a business's own screens, in their violet.
+    case business
     case ghost
     case destructive
+}
+
+private struct MainButtonKindKey: EnvironmentKey {
+    static let defaultValue = PantopusButtonKind.primary
+}
+
+public extension EnvironmentValues {
+    /// How a screen's main buttons and its lit chips are filled: `.business`, their violet, on Business Mode's tabs.
+    var mainButtonKind: PantopusButtonKind {
+        get { self[MainButtonKindKey.self] }
+        set { self[MainButtonKindKey.self] = newValue }
+    }
 }
 
 /// Internal core button. Feature code uses the typed wrappers below.
@@ -63,6 +77,8 @@ public struct PantopusButton: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(kind == .primary ? .primary : .sm)
             .opacity(isEnabled ? 1 : 0.5)
+            // An iPad's pointer. Every kind has an opaque fill, which would hide the highlight's platter behind it.
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isLoading)
@@ -72,7 +88,7 @@ public struct PantopusButton: View {
 
     private var foreground: Color {
         switch kind {
-        case .primary: Theme.Color.appTextInverse
+        case .primary, .business: Theme.Color.appTextInverse
         case .ghost: Theme.Color.appText
         case .destructive: Theme.Color.appTextInverse
         }
@@ -81,6 +97,7 @@ public struct PantopusButton: View {
     private var background: Color {
         switch kind {
         case .primary: Theme.Color.primarySolid
+        case .business: Theme.Color.businessSolid
         case .ghost: Theme.Color.appSurface
         case .destructive: Theme.Color.errorSolid
         }
@@ -103,6 +120,7 @@ public struct PrimaryButton: View {
     public var isLoading: Bool = false
     public var isEnabled: Bool = true
     public let action: () async -> Void
+    @Environment(\.mainButtonKind) private var kind
 
     public init(
         title: String,
@@ -119,7 +137,7 @@ public struct PrimaryButton: View {
     public var body: some View {
         PantopusButton(
             title: title,
-            kind: .primary,
+            kind: kind,
             isLoading: isLoading,
             isEnabled: isEnabled,
             action: action

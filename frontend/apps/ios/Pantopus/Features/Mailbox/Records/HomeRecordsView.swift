@@ -18,6 +18,10 @@ import SwiftUI
 
 public struct HomeRecordsView: View {
     @State private var viewModel: HomeRecordsViewModel
+    /// How many assets lie side by side, for the arrow keys.
+    @State private var across = 1
+    /// What the suggestions to link take in their sheet, margins included.
+    @State private var suggestionsHeight: CGFloat = 0
 
     public init(viewModel: HomeRecordsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -54,11 +58,12 @@ public struct HomeRecordsView: View {
                 get: { viewModel.pendingLinkMailId != nil },
                 set: { if !$0 { viewModel.cancelLink() } }
             ),
-            titleVisibility: .visible
-        ) {
+            titleVisibility: .visible,
+            presenting: viewModel.pendingLinkMailId
+        ) { mailId in
             ForEach(viewModel.allAssets) { asset in
                 Button(asset.name) {
-                    Task { await viewModel.linkPendingMail(to: asset) }
+                    Task { await viewModel.linkPendingMail(mailId, to: asset) }
                 }
                 .accessibilityIdentifier("homeRecords_linkTo_\(asset.id)")
             }
@@ -73,6 +78,8 @@ public struct HomeRecordsView: View {
             Button(action: { viewModel.tapBack() }, label: {
                 Icon(.arrowLeft, size: 20, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             })
             .buttonStyle(.plain)
             .accessibilityLabel(viewModel.selectedAsset == nil ? "Back to Mailbox" : "Back to records")
@@ -118,6 +125,7 @@ public struct HomeRecordsView: View {
             ScrollView {
                 VStack(spacing: Spacing.s3) {
                     autoDetect
+                        .mailPadFormWidth(MailPadLayout.barWidth)
                     EmptyState(
                         icon: .home,
                         headline: "No assets yet",
@@ -149,17 +157,21 @@ public struct HomeRecordsView: View {
     private var loadedOverview: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                autoDetect
+                if WideLayout.mayBeBigScreen {
+                    // As wide as one of the cards under it: its button stays beside its words, not at the far edge.
+                    MailCardGrid { autoDetect }
+                } else {
+                    autoDetect
+                }
                 if viewModel.rooms.count > 1 {
                     roomChips
                 }
-                if WideLayout.isPad {
-                    // On an iPad, as many assets across as fit at a phone card's width.
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 340), spacing: Spacing.s3, alignment: .top)],
-                        spacing: Spacing.s3
-                    ) {
-                        assetCards
+                if WideLayout.mayBeBigScreen {
+                    // On a big screen, as many assets across as fit at a phone card's width.
+                    if !viewModel.filteredAssets.isEmpty {
+                        MailCardGrid(across: $across) {
+                            assetCards
+                        }
                     }
                 } else {
                     assetCards
@@ -177,12 +189,17 @@ public struct HomeRecordsView: View {
             .padding(.bottom, Spacing.s10)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
         .accessibilityIdentifier("homeRecords_list")
+        .modifier(MailCardKeys(grids: [viewModel.filteredAssets.map(\.id)], across: across) { id in
+            if let asset = viewModel.filteredAssets.first(where: { $0.id == id }) { viewModel.openAsset(asset) }
+        })
     }
 
     private var assetCards: some View {
         ForEach(viewModel.filteredAssets) { asset in
             AssetLinkCard(asset: asset) { viewModel.openAsset(asset) }
+                .listOfRowsKeyHighlight(asset.id)
         }
     }
 
@@ -195,16 +212,16 @@ public struct HomeRecordsView: View {
         )
     }
 
+    /// All in sight on a big screen, on more lines where they need them; a phone's row scrolls sideways.
     private var roomChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s2) {
-                roomChip(label: "All", room: nil)
-                ForEach(viewModel.rooms, id: \.self) { room in
-                    roomChip(label: room, room: room)
-                }
+        BizChipRow(spacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s2) {
+            roomChip(label: "All", room: nil)
+            ForEach(viewModel.rooms, id: \.self) { room in
+                roomChip(label: room, room: room)
             }
         }
-        .frame(height: 40)
+        .padding(.vertical, WideLayout.isBigScreen ? 7 : 0)
+        .frame(height: WideLayout.isBigScreen ? nil : 40)
     }
 
     private func roomChip(label: String, room: String?) -> some View {
@@ -217,6 +234,8 @@ public struct HomeRecordsView: View {
                 .padding(.vertical, 6)
                 .background(active ? Theme.Color.homeSolid : Theme.Color.appSurfaceSunken)
                 .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
+                .mailTapReach(vertical: 9)
         })
         .buttonStyle(.plain)
         .accessibilityIdentifier("homeRecords_room_\(room ?? "all")")
@@ -225,24 +244,23 @@ public struct HomeRecordsView: View {
 
     private var skeleton: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
-                ForEach(0..<5, id: \.self) { _ in
-                    HStack(spacing: Spacing.s3) {
-                        Shimmer(width: 42, height: 42, cornerRadius: Radii.md)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Shimmer(width: 150, height: 11, cornerRadius: Radii.xs)
-                            Shimmer(width: 90, height: 9, cornerRadius: Radii.xs)
-                            Shimmer(width: 120, height: 9, cornerRadius: Radii.xs)
-                        }
-                        Spacer(minLength: Spacing.s2)
+            MailLoadingGrid(count: 5) {
+                HStack(spacing: Spacing.s3) {
+                    Shimmer(width: 42, height: 42, cornerRadius: Radii.md)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Shimmer(width: 150, height: 11, cornerRadius: Radii.xs)
+                        Shimmer(width: 90, height: 9, cornerRadius: Radii.xs)
+                        Shimmer(width: 120, height: 9, cornerRadius: Radii.xs)
                     }
-                    .padding(Spacing.s3)
-                    .background(Theme.Color.appSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    Spacer(minLength: Spacing.s2)
                 }
+                .padding(Spacing.s3)
+                .background(Theme.Color.appSurface)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .padding(.horizontal, Spacing.s4)
         }
+        .mailCardGridWidens()
         .accessibilityIdentifier("homeRecords_loading")
     }
 
@@ -250,7 +268,7 @@ public struct HomeRecordsView: View {
 
     @ViewBuilder
     private func assetDetail(_ asset: HomeRecordAsset) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             // The details beside the linked mail, where the window holds two columns.
             ScrollView {
                 WideColumns {
@@ -344,8 +362,10 @@ public struct HomeRecordsView: View {
                 Text(message)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextMuted)
-                Button("Try again") {
+                Button {
                     Task { await viewModel.retryAssetDetail() }
+                } label: {
+                    Text("Try again").mailWordHighlight(vertical: 6)
                 }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.primaryInk)
@@ -370,7 +390,7 @@ public struct HomeRecordsView: View {
                     Text(row.subject)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                     if let caption = mailCaption(row) {
                         Text(caption)
                             .font(.system(size: 11))
@@ -378,10 +398,13 @@ public struct HomeRecordsView: View {
                             .lineLimit(1)
                     }
                 }
+                .multilineTextAlignment(.leading)
                 Spacer(minLength: Spacing.s2)
                 Icon(.chevronRight, size: 14, color: Theme.Color.appBorderStrong)
             }
             .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .mailRowHover()
         })
         .buttonStyle(.plain)
         .accessibilityIdentifier("homeRecords_mail_\(row.id)")
@@ -398,13 +421,23 @@ public struct HomeRecordsView: View {
         NavigationStack {
             Group {
                 if viewModel.isLoadingSuggestions {
-                    VStack(spacing: Spacing.s3) {
-                        ForEach(0..<4, id: \.self) { _ in
-                            Shimmer(height: 46, cornerRadius: Radii.lg)
+                    if WideLayout.isBigScreen {
+                        ScrollView {
+                            suggestionGrid(count: viewModel.detections.count) {
+                                ForEach(0..<max(1, viewModel.detections.count), id: \.self) { _ in
+                                    Shimmer(height: 56, cornerRadius: Radii.lg)
+                                }
+                            }
                         }
-                        Spacer(minLength: Spacing.s0)
+                    } else {
+                        VStack(spacing: Spacing.s3) {
+                            ForEach(0..<4, id: \.self) { _ in
+                                Shimmer(height: 46, cornerRadius: Radii.lg)
+                            }
+                            Spacer(minLength: Spacing.s0)
+                        }
+                        .padding(Spacing.s4)
                     }
-                    .padding(Spacing.s4)
                 } else if viewModel.suggestions.isEmpty {
                     EmptyState(
                         icon: .fileSearch,
@@ -418,12 +451,11 @@ public struct HomeRecordsView: View {
                     )
                 } else {
                     ScrollView {
-                        VStack(spacing: Spacing.s2) {
+                        suggestionGrid(count: viewModel.suggestions.count) {
                             ForEach(viewModel.suggestions) { suggestion in
                                 suggestionRow(suggestion)
                             }
                         }
-                        .padding(Spacing.s4)
                     }
                 }
             }
@@ -437,7 +469,33 @@ public struct HomeRecordsView: View {
                 }
             }
         }
+        .frame(idealHeight: suggestionsCardHeight)
+        .closesOnEscape("Done") { viewModel.dismissSuggestions() }
+        // A page-wide card as tall as its suggestions on an iPad, half the open Duo's height to begin with; a phone's
+        // full sheet as before.
+        .presentationSizingPageFittedOnIPad(WideLayout.isBigScreen ? [.medium, .large] : [.large])
         .accessibilityIdentifier("homeRecords_suggestions")
+    }
+
+    /// The navigation stack doesn't pass its content's height on, so the card is told it: the title bar and what the
+    /// suggestions take, about 64 pt a line of two until they are measured; the note's where nothing is left to link.
+    private var suggestionsCardHeight: CGFloat {
+        let count = viewModel.isLoadingSuggestions ? viewModel.detections.count : viewModel.suggestions.count
+        if count == 0 { return 400 }
+        return 64 + (suggestionsHeight > 0 ? suggestionsHeight : CGFloat((count + 1) / 2) * 64 + Spacing.s8)
+    }
+
+    /// One under the other on a phone, two across where the card holds them, so a name and its sender keep to a line
+    /// each; a single one isn't stretched across the card.
+    private func suggestionGrid(count: Int, @ViewBuilder rows: () -> some View) -> some View {
+        LazyVGrid(
+            columns: WideLayout.gridColumns(phone: 1, minimum: MailPadLayout.sheetRow, spacing: Spacing.s2),
+            spacing: Spacing.s2,
+            content: rows
+        )
+        .mailPadFormWidth(count == 1 ? MailPadLayout.barWidth : .infinity)
+        .padding(Spacing.s4)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { suggestionsHeight = $0 }
     }
 
     private func suggestionRow(_ suggestion: HomeRecordSuggestion) -> some View {
@@ -461,12 +519,16 @@ public struct HomeRecordsView: View {
                     .padding(.vertical, 7)
                     .background(Theme.Color.homeSolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(horizontal: Spacing.s1, vertical: Spacing.s2)
             })
             .buttonStyle(.plain)
             .disabled(viewModel.allAssets.isEmpty)
             .accessibilityIdentifier("homeRecords_suggestion_link_\(suggestion.id)")
         }
         .padding(Spacing.s3)
+        // As tall as the one beside it.
+        .frame(maxHeight: WideLayout.isBigScreen ? .infinity : nil)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .accessibilityIdentifier("homeRecords_suggestion_\(suggestion.id)")
@@ -487,8 +549,10 @@ public struct HomeRecordsView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextInverse)
                     Spacer(minLength: Spacing.s2)
-                    Button("Undo") {
+                    Button {
                         Task { await viewModel.undoLastLink() }
+                    } label: {
+                        Text("Undo").mailWordHighlight(vertical: 6)
                     }
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextInverse)
@@ -502,6 +566,8 @@ public struct HomeRecordsView: View {
                 .environment(\.colorScheme, .light)
                 // Not stretched across an iPad window.
                 .mailPadBarWidth()
+                // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+                .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .accessibilityIdentifier("homeRecords_undoBar")
             }
@@ -515,6 +581,8 @@ public struct HomeRecordsView: View {
                     .clipShape(Capsule())
                     // Dark under white words in dark mode too (appText is near white there).
                     .environment(\.colorScheme, .light)
+                    // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                    .besideFoldKeepingSize()
                     .accessibilityIdentifier("homeRecords_toast")
                     .task {
                         try? await Task.sleep(nanoseconds: 2_200_000_000)

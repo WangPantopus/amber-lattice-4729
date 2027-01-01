@@ -91,6 +91,7 @@ struct ClaimProofInHand {
     let proof: ClaimProof?
     let start: ClaimStartResponse?
     let startedAt: Date?
+    let triesLeft: Int?
 }
 
 /// Things the wizard's host does.
@@ -201,8 +202,6 @@ struct ClaimPageDraft: Equatable {
     var city = ""
     var state = ""
     var zip = ""
-    var latitude: Double?
-    var longitude: Double?
     var locationSource: ClaimSourceTag?
     /// The record is at a home: the street is never shown, and service area is the start.
     var homeLike = false
@@ -222,6 +221,11 @@ struct ClaimPageDraft: Equatable {
 
     var locality: String {
         [city, state].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// Hours belong to a location: the page has one, or the owner gives a street.
+    var hoursCanSave: Bool {
+        hasLocation || (servesAtAddress && street.trimmingCharacters(in: .whitespaces).count >= 3)
     }
 
     func text(_ field: ClaimTextField) -> String {
@@ -252,29 +256,33 @@ struct ClaimPageDraft: Equatable {
     }
 }
 
-/// Dates as the boards write them.
+/// Dates as the boards write them. The server sends days ("2026-12-02"): each is that day on this phone, wherever it is.
 enum ClaimDates {
     private static let iso: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.dateFormat = "yyyy-MM-dd HH"
         return formatter
     }()
 
     static func date(_ value: String?) -> Date? {
         guard let value, value.count >= 10 else { return nil }
-        return iso.date(from: String(value.prefix(10)))
+        // Noon, so a change to or from summer time never moves the day.
+        return iso.date(from: "\(value.prefix(10)) 12")
+    }
+
+    /// The day something was checked. The server goes by the clock of the business's state, where it can already be
+    /// tomorrow for a phone further west: that day is today.
+    static func checked(_ value: String?, now: Date = Date()) -> Date? {
+        date(value).map { min($0, now) }
     }
 
     /// "checked today, Dec 2", "checked Nov 11, 2026".
     static func checkedPhrase(_ value: String?, now: Date = Date()) -> String? {
-        guard let date = date(value) else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
-        let today = calendar.isDate(date, inSameDayAs: now)
-        let style = Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: calendar.timeZone)
-        if today {
+        guard let date = checked(value, now: now) else { return nil }
+        let style = Date.FormatStyle(date: .abbreviated, time: .omitted)
+        if Calendar.current.isDate(date, inSameDayAs: now) {
             return "checked today, \(date.formatted(.dateTime.month(.abbreviated).day().locale(Locale(identifier: "en_US"))))"
         }
         return "checked \(date.formatted(style.locale(Locale(identifier: "en_US"))))"
@@ -319,6 +327,11 @@ extension BusinessFindCandidate {
         catalogId ?? also.first { !$0.candidateId.hasPrefix("rec:") }?.candidateId
     }
 
+    /// Made from the website its owner pasted, not found on a list.
+    var isFromWebsite: Bool {
+        candidateId.hasPrefix("web:")
+    }
+
     var isPublicRecord: Bool {
         source == "public_record"
     }
@@ -335,6 +348,7 @@ extension BusinessFindCandidate {
 
     var badgeIcon: PantopusIcon {
         switch source {
+        case _ where isFromWebsite: .globe
         case "public_record": .shield
         case "map_place": .mapPin
         default: .list

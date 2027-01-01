@@ -248,9 +248,10 @@ enum CreateBusinessCategoryCatalog {
             .map(\.hit)
     }
 
-    /// Lowercased, trimmed, with runs of spaces collapsed to one.
+    /// Lowercased, trimmed, without accents, with runs of spaces collapsed to one.
     static func normalize(_ text: String) -> String {
         text.lowercased()
+            .folding(options: .diacriticInsensitive, locale: nil)
             .split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")
     }

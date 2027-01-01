@@ -13,6 +13,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { namingFor } = require('../../utils/shownNames');
 const { namesOf } = require('./sources');
 const { readShare } = require('./parts');
 const { knownForLineOf, monthOf, monthOfUtc, monthLabel, firstWord, KNOWN_FOR_YEAR, knownForWaiting } = require('./compose');
@@ -109,7 +110,7 @@ async function writeSheet(writerId, personId) {
 async function notifyPerson(row, f) {
   try {
     const { createNotification } = require('../notificationService');
-    const writer = namesOf([f.writer]).get(String(row.party_user_id))?.name || 'Someone';
+    const writer = await namingFor(row.user_id, row.party_user_id, () => namesOf([f.writer]).get(String(row.party_user_id))?.name || 'Someone');
     await createNotification({
       userId: row.user_id, type: 'profile_known_for_line', title: `${writer} wrote a line about you`,
       body: 'It shows on your page only if you choose Show it.', icon: '✍️', link: `/u/${row.user_id}?tab=person`,

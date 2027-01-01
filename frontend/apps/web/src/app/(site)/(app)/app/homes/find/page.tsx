@@ -1,12 +1,13 @@
 'use client';
 
-import { Suspense, useCallback, useState } from 'react';
+import { Suspense, useCallback, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Search, Home, ChevronRight, PlusCircle, QrCode } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { useMyHomeCenter } from '@/lib/myHomes';
+import { searchFailedText } from '@/lib/searchText';
 
 function FindContent() {
   const router = useRouter();
@@ -15,6 +16,9 @@ function FindContent() {
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  /** Only the newest search's answer is shown. */
+  const asked = useRef(0);
 
   const [showInvite, setShowInvite] = useState(false);
   const [inviteCode, setInviteCode] = useState('');
@@ -25,16 +29,20 @@ function FindContent() {
   const handleSearch = useCallback(async (picked?: string) => {
     const q = (picked ?? query).trim();
     if (q.length < 2) return;
+    const mine = ++asked.current;
     setLoading(true);
     setSearched(true);
+    setFailed(null);
     try {
       const res = await api.homes.discoverHomes({ q });
+      if (mine !== asked.current) return;
       setResults(res.homes || []);
-    } catch {
-      toast.error('Search failed');
-    } finally {
-      setLoading(false);
+    } catch (error) {
+      if (mine !== asked.current) return;
+      setResults([]);
+      setFailed(searchFailedText(error));
     }
+    setLoading(false);
   }, [query]);
 
   const handleInviteCode = useCallback(async () => {
@@ -93,7 +101,7 @@ function FindContent() {
       ) : results.length > 0 ? (
         <div className="space-y-2 mb-6">
           {results.map((home: any) => (
-            <button key={home.id} onClick={() => router.push(`/app/homes/${home.id}/claim-owner/evidence`)}
+            <button key={home.id} onClick={() => router.push(home.is_member ? `/app/homes/${home.id}` : `/app/homes/${home.id}/claim-owner/evidence`)}
               className="w-full flex items-center gap-3 bg-app-surface border border-app-border rounded-xl p-4 hover:bg-app-hover transition text-left">
               <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center flex-shrink-0">
                 <Home className="w-5 h-5 text-emerald-600" />
@@ -106,9 +114,17 @@ function FindContent() {
             </button>
           ))}
         </div>
+      ) : failed ? (
+        <div role="alert" className="text-center py-12">
+          <p className="text-sm text-app-text-secondary mb-4">{failed}</p>
+          <button onClick={() => { void handleSearch(); }}
+            className="px-4 py-2.5 bg-emerald-100 text-emerald-700 rounded-lg text-sm font-semibold hover:bg-emerald-200 transition">
+            Try again
+          </button>
+        </div>
       ) : searched ? (
         <div className="text-center py-12">
-          <p className="text-sm text-app-text-secondary mb-4">No homes found</p>
+          <p className="text-sm text-app-text-secondary mb-4">No homes found. You can add yours.</p>
           <button onClick={() => router.push('/app/homes/new')}
             className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-100 text-emerald-700 rounded-lg text-sm font-semibold hover:bg-emerald-200 transition">
             <PlusCircle className="w-4 h-4" /> Add a new home

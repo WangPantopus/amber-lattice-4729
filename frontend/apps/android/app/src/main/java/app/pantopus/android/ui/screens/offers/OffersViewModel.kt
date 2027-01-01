@@ -269,6 +269,8 @@ class OffersViewModel
                 checkoutIdentities::permitsAnonymousRead,
                 onAccepted = { _, _ -> finishAction(refetch = true) },
                 onCanceled = { finishAction(refetch = true) },
+                // This list mixes the ways a task can be posted and speaks of offers throughout.
+                offerWord = { "offer" },
             )
 
         private val _state = MutableStateFlow<ListOfRowsUiState>(ListOfRowsUiState.Loading)
@@ -495,7 +497,7 @@ class OffersViewModel
             _acceptCandidate.value = null
             val gigId = dto.gigId ?: dto.gig?.id
             if (gigId.isNullOrBlank() || _actionInFlight.value != null) return
-            bidCheckout.start(gigId, dto.id)
+            bidCheckout.start(gigId, dto.id, helperName = displayName(dto.bidder), asked = true)
         }
 
         /** Poster rejects a received bid — `POST .../bids/:bidId/reject`. */
@@ -719,17 +721,17 @@ class OffersViewModel
              * Confirm copy for Accept. Paid offers authorize a hold first,
              * so the dialog quotes the exact amount (RN `handleAcceptBid`).
              */
-            fun acceptConfirmTitle(dto: BidDto): String = if (agreedAmount(dto) > 0) "Authorize payment method?" else "Accept offer"
+            fun acceptConfirmTitle(dto: BidDto): String = if (agreedAmount(dto) > 0) "Hold the money for this offer?" else "Accept offer"
 
             fun acceptConfirmMessage(dto: BidDto): String {
                 val amount = agreedAmount(dto)
                 if (amount <= 0) return "Accept this offer?"
-                return "Pantopus will place a temporary authorization hold of ${formatUsd(amount)}. " +
-                    "You are charged only after you confirm the task is completed. " +
-                    "If canceled per policy, the hold is released (or only applicable fees apply)."
+                return "${formatUsd(amount)} is held on your card now, and charged when you confirm the work. If you don’t answer or " +
+                    "report a problem within three days after it’s marked done, it counts as confirmed. If you call the task off " +
+                    "before it starts, the hold is released; a late cancellation can cost a fee, which you see first."
             }
 
-            fun acceptConfirmCta(dto: BidDto): String = if (agreedAmount(dto) > 0) "Continue to Payment" else "Accept"
+            fun acceptConfirmCta(dto: BidDto): String = if (agreedAmount(dto) > 0) "Go on" else "Accept"
 
             fun acceptConfirmCancel(dto: BidDto): String = if (agreedAmount(dto) > 0) "Not now" else "Cancel"
 

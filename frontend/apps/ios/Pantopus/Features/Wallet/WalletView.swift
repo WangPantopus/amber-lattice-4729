@@ -13,6 +13,10 @@
 //  (bank verification expired — amber banner, locked withdraw,
 //  re-verify CTA in the payout method card).
 //
+//  "Pay & Wallet" since December 20, 2026 (Navigation & UX Simplification, spec 2.3): Pay · Request · Scan QR at the
+//  top whatever the balance, then what the person was asked to pay while anything is owed (`PayWalletActions.swift`).
+//  Everything the Wallet had stays below, as it was.
+//
 
 // swiftlint:disable file_length type_body_length
 
@@ -25,24 +29,69 @@ public struct WalletView: View {
     /// "the whole available balance", which is what the screen did before.
     @State private var withdrawAmount = ""
     @State private var toast: ToastMessage?
-    /// The screen's width, for the iPad's two columns (`WideColumns`).
+    /// The month in one sentence, and "Your money", which it opens.
+    @State private var money = InsightsViewModel(path: "money?period=month")
+    @State private var moneyPage: InsightsPath?
+    /// The screen's width, for a big screen's two columns (`WideColumns`).
     @State private var screenWidth: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// What the person was asked to pay, above the balance while anything is owed.
+    @State private var toPay = PayWalletToPayModel()
+    /// Pay or Request: the connection picker is up for this one.
+    @State private var picking: PersonMoneyMode?
+    /// The "Pay" / "Request money" sheet, once a connection is picked.
+    @State private var personMoney: PersonMoneyViewModel?
+    /// What the picker asked for as it closed: the money sheet, or the scanner.
+    @State private var afterPicker: AfterPicker?
+    @State private var scanning = false
+    /// A Pantopus link the scanner read, opened once the scanner is gone.
+    @State private var scannedLink: URL?
+    /// Wave 4 (Step 6b): non-nil when the person received 2+ service payments and has no business page yet.
+    @State private var walletBusinessPromptCount: Int?
     private let onBack: () -> Void
     private let onOpenHistory: () -> Void
     private let onOpenTaxDocs: () -> Void
     private let onSeeAllActivity: () -> Void
     private let onOpenInvoices: () -> Void
+    /// A To pay row: the invoice or request; nil opens it through its link (a Wallet shown outside the Place stack).
+    private let onOpenInvoice: ((String) -> Void)?
 
-    public init(
+    /// Pay's "A business": "Order, book & shop"; nil leaves the row out.
+    private let onOpenOrderBookShop: (() -> Void)?
+    /// The saved cards and the receipts, under the balance; nil leaves the rows out (a Wallet shown outside the Place
+    /// stack).
+    private let onOpenPaymentMethods: (() -> Void)?
+    private let onOpenReceipts: (() -> Void)?
+
+    /// What opens after the connection picker closes.
+    private enum AfterPicker {
+        case money(PersonMoneyViewModel)
+        case scan
+        case business
+    }
+
+    /// Which of the three buttons a search asked for ("pay someone"): its own sheet opens with the page, once.
+    @State private var asked: PayWalletAsk?
+
+    init(
         viewModel: WalletViewModel = WalletViewModel(),
+        opening: PayWalletAsk? = nil,
         onBack: @escaping () -> Void = {},
         onOpenHistory: @escaping () -> Void = {},
         onOpenTaxDocs: @escaping () -> Void = {},
         onSeeAllActivity: @escaping () -> Void = {},
-        onOpenInvoices: @escaping () -> Void = {}
+        onOpenInvoices: @escaping () -> Void = {},
+        onOpenInvoice: ((String) -> Void)? = nil,
+        onOpenOrderBookShop: (() -> Void)? = nil,
+        onOpenPaymentMethods: (() -> Void)? = nil,
+        onOpenReceipts: (() -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
+        _asked = State(initialValue: opening)
+        self.onOpenOrderBookShop = onOpenOrderBookShop
+        self.onOpenPaymentMethods = onOpenPaymentMethods
+        self.onOpenReceipts = onOpenReceipts
+        self.onOpenInvoice = onOpenInvoice
         self.onBack = onBack
         self.onOpenHistory = onOpenHistory
         self.onOpenTaxDocs = onOpenTaxDocs
@@ -70,27 +119,243 @@ public struct WalletView: View {
         .sensitiveScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
+        .task { await toPay.load() }
+        .task { await money.load() }
+        .opensInsights($moneyPage, own: moneyDoers)
+        .task { openAsked() }
+        .task { await loadBusinessUpgradePrompt() }
+        .onReceive(NotificationCenter.default.publisher(for: .moneyCardsChanged)) { _ in
+            Task { await toPay.load() }
+        }
         .sheet(isPresented: $showWithdrawSheet) { withdrawSheet }
+        .sheet(item: $picking, onDismiss: openAfterPicker) { mode in
+            PayWalletPersonPicker(
+                mode: mode,
+                onPicked: { model in
+                    // The answer came after Cancel: nothing opens, now or the next time this list closes.
+                    guard picking == mode else { return }
+                    afterPicker = .money(model)
+                    picking = nil
+                },
+                onScan: {
+                    afterPicker = .scan
+                    picking = nil
+                },
+                onClose: { picking = nil },
+                onBusiness: onOpenOrderBookShop == nil ? nil : {
+                    afterPicker = .business
+                    picking = nil
+                }
+            )
+        }
+        .sheet(item: $personMoney) { model in
+            PersonMoneySheet(
+                viewModel: model,
+                onDone: { _, message in
+                    personMoney = nil
+                    toast = ToastMessage(text: message, kind: .success)
+                    ToPayCountStore.shared.moneyChanged()
+                },
+                onClose: { personMoney = nil },
+                // Payouts are set up from this screen.
+                onSetUpPayouts: {
+                    personMoney = nil
+                    Task { await viewModel.setupPayouts() }
+                }
+            )
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+        }
+        .fullScreenCover(isPresented: $scanning, onDismiss: openScannedLink) {
+            PayQRScannerSheet(
+                onOpen: { url in
+                    scannedLink = url
+                    scanning = false
+                },
+                onClose: { scanning = false }
+            )
+        }
         .overlay(alignment: .bottom) { toastOverlay }
         .onChange(of: viewModel.action) { _, newAction in handle(newAction) }
     }
 
-    @ViewBuilder private var content: some View {
-        switch viewModel.state {
-        case .loading:
-            loadingShell
-        case let .populated(walletContent):
-            loadedFrame(walletContent)
-        case let .hold(walletContent):
-            loadedFrame(walletContent)
-        case let .error(message):
-            errorShell(message)
+    /// What the summary's buttons do here: this screen has its own way to get paid, and to the shops.
+    private var moneyDoers: InsightDoers {
+        var doers: InsightDoers = ["payouts": { _ in Task { await viewModel.setupPayouts() } }]
+        if let onOpenOrderBookShop { doers["find_order"] = { _ in onOpenOrderBookShop() } }
+        return doers
+    }
+
+    /// Behind the passcode, as the buttons are.
+    private func openAsked() {
+        guard let asked else { return }
+        self.asked = nil
+        switch asked {
+        case .pay: picking = .pay
+        case .request: picking = .request
+        case .scan: scanning = true
         }
     }
 
-    /// Whether the sections are in two columns now: an iPad window wide enough (`WideColumns`). There the payout
-    /// action sits in the leading column under the balance and the payout account, instead of floating across the
-    /// bottom of the window.
+    /// Pay · Request · Scan QR, then what is owed (spec 2.3).
+    private var payActions: some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            PayWalletTrio(
+                onPay: { picking = .pay },
+                onRequest: { picking = .request },
+                onScan: { scanning = true }
+            )
+            PayWalletToPayCard(model: toPay, onOpenInvoice: openInvoice, onSeeAll: onOpenInvoices)
+            if let paidCount = walletBusinessPromptCount {
+                walletBusinessUpgradeCard(paidCount: paidCount)
+            }
+        }
+    }
+
+    /// Where the business card's Dismiss is kept: for the account signed in, not for everyone who uses this phone.
+    private static var promptKey: String? {
+        guard case let .signedIn(user) = AuthManager.shared.state else { return nil }
+        return "pantopus.wave4.walletPromptDismissed.\(user.id)"
+    }
+
+    private func loadBusinessUpgradePrompt() async {
+        guard let key = Self.promptKey, !UserDefaults.standard.bool(forKey: key) else {
+            walletBusinessPromptCount = nil
+            return
+        }
+        guard let answer = try? await APIClient.shared.request(
+            BusinessMapEndpoints.ownerPrompt(),
+            as: BusinessOwnerPromptResponse.self
+        ) else { return }
+        let shows = answer.showWalletPrompt && !UserDefaults.standard.bool(forKey: key)
+        walletBusinessPromptCount = shows ? answer.receivedPersonPayments : nil
+    }
+
+    /// Everything on the page again: the balance, what is owed and the business card.
+    private func reread() async {
+        async let balance: Void = viewModel.refresh()
+        async let owed: Void = toPay.load()
+        async let prompt: Void = loadBusinessUpgradePrompt()
+        _ = await (balance, owed, prompt)
+    }
+
+    private func walletBusinessUpgradeCard(paidCount: Int) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            HStack(alignment: .top, spacing: Spacing.s3) {
+                Icon(.store, size: 20, strokeWidth: 2, color: Theme.Color.primaryTint)
+                    .padding(Spacing.s2)
+                    .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primary50))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Upgrade to a Pantopus Business page")
+                        .pulseFont(sized: 14, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text(
+                        "You\u{2019}ve been paid \(paidCount) times for services here. "
+                            + "Make a free business page for branded invoices, a public profile, and verification."
+                    )
+                    .pulseFont(sized: 12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    walletBusinessPromptCount = nil
+                    if let key = Self.promptKey { UserDefaults.standard.set(true, forKey: key) }
+                } label: {
+                    Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                        .pointerHighlightsIcon()
+                        .hitArea(horizontal: 14, vertical: 14)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss")
+            }
+            Button {
+                DeepLinkRouter.shared.handle(path: "/businesses/new")
+            } label: {
+                Text("Create free business page")
+                    .pulseFont(sized: 13, weight: .semibold)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Spacing.s2)
+                    .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primarySolid))
+            }
+            .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
+        }
+        .padding(Spacing.s4)
+        .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .padding(.top, Spacing.s3)
+        .accessibilityIdentifier("wallet.businessUpgradePrompt")
+    }
+
+    private func openInvoice(_ id: String) {
+        if let onOpenInvoice {
+            onOpenInvoice(id)
+        } else {
+            DeepLinkRouter.shared.handle(path: "/invoice/\(id)")
+        }
+    }
+
+    private func openAfterPicker() {
+        guard let next = afterPicker else { return }
+        afterPicker = nil
+        switch next {
+        case let .money(model): personMoney = model
+        case .scan: scanning = true
+        case .business: onOpenOrderBookShop?()
+        }
+    }
+
+    private func openScannedLink() {
+        guard let url = scannedLink else { return }
+        scannedLink = nil
+        // A person's own address, or a page only the web has: as when such a link is tapped outside the app.
+        guard !ProfileWebLink.openIfNeeded(url), !WebLinkFallback.openIfNeeded(url) else { return }
+        if case .unknown = DeepLinkRouter.shared.resolve(url: url) {
+            UIApplication.shared.open(url)
+        } else {
+            DeepLinkRouter.shared.handle(url: url)
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch viewModel.state {
+        case let .populated(walletContent), let .hold(walletContent):
+            loadedFrame(walletContent)
+        case .loading, .error:
+            unloadedFrame
+        }
+    }
+
+    /// While the balance reads or can't be read, paying and asking still work; the page scrolls and pulls to refresh.
+    /// In the loaded page's columns, so nothing moves when it arrives.
+    private var unloadedFrame: some View {
+        ScrollView {
+            PadSectionStack {
+                payActions
+                    // The loaded page's own space under it on a big screen, so nothing moves when that arrives.
+                    .padding(.bottom, WideLayout.isBigScreen ? Spacing.s3 : Spacing.s4)
+                    .walletColumn(.leading, order: -1)
+                if case let .error(message) = viewModel.state {
+                    errorShell(message)
+                        .padding(.top, Spacing.s8)
+                        .frame(maxWidth: .infinity)
+                        .walletColumn(.leading, order: 0)
+                } else {
+                    loadingShell
+                }
+            }
+            .walletMargins()
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s8)
+        }
+        .refreshable { await Task { await reread() }.value }
+        .wideColumnsScreen()
+        .background(Theme.Color.appBg)
+    }
+
+    /// Whether the sections are in two columns now: an iPad window wide enough, or the open iPhone Duo held sideways
+    /// (`WideColumns`). There the payout action sits in the leading column under the balance and the payout account,
+    /// instead of floating across the bottom of the window.
     private var columnsSplit: Bool {
         WideLayout.splits(width: screenWidth, dynamicTypeSize: dynamicTypeSize)
     }
@@ -99,7 +364,7 @@ public struct WalletView: View {
         let split = columnsSplit
         return ZStack(alignment: .bottom) {
             scroll(content, split: split)
-            if !split {
+            if !split, !content.waitsForBankAccount {
                 bottomBar(content)
             }
         }
@@ -111,13 +376,27 @@ public struct WalletView: View {
     private func scroll(_ content: WalletContent, split: Bool) -> some View {
         ScrollView {
             sectionsStack {
+                payActions
+                    .padding(.bottom, Spacing.s3)
+                    .walletColumn(.leading, order: -1)
                 if let hold = content.holdState {
                     HoldBanner(headline: hold.bannerHeadline, bodyText: hold.bannerBody)
                         .padding(.bottom, Spacing.s3)
                         .walletColumn(.leading, order: 0)
                 }
-                heroSection(content)
-                    .walletColumn(.leading, order: 1)
+                VStack(spacing: Spacing.s3) {
+                    if let setup = content.payoutSetup, content.waitsForBankAccount {
+                        PayoutSetupCard(setup: setup) { isReady in
+                            if isReady { toast = ToastMessage(text: "Your bank account is added.", kind: .success) }
+                            await viewModel.refresh()
+                        }
+                    }
+                    heroSection(content)
+                    // The month (or another period) in one sentence; what makes it up is one tap away.
+                    WalletMoneySummary(model: money, own: moneyDoers) { moneyPage = $0 }
+                    PayWalletLinks(onOpenPaymentMethods: onOpenPaymentMethods, onOpenReceipts: onOpenReceipts)
+                }
+                .walletColumn(.leading, order: 1)
                 // Invoices businesses sent you: the way back to one once its notification is gone.
                 section(overline: "Invoices") {
                     InvoicesRow(onTap: onOpenInvoices)
@@ -144,14 +423,26 @@ public struct WalletView: View {
                     }
                     .walletColumn(.trailing, order: 4)
                 }
-                section(overline: "Recent activity", action: "See all", onAction: onSeeAllActivity) {
-                    ActivityList(items: content.activity)
+                section(
+                    overline: "Recent activity",
+                    action: content.activity.isEmpty ? nil : "See all",
+                    onAction: onSeeAllActivity
+                ) {
+                    if content.activity.isEmpty {
+                        Text("No activity yet")
+                            .scaledFont(13.5)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .padding(.vertical, Spacing.s2)
+                            .accessibilityIdentifier("walletNoActivity")
+                    } else {
+                        ActivityList(items: content.activity)
+                    }
                 }
                 .walletColumn(.trailing, order: 5)
                 payoutSection(content)
                     .walletColumn(.leading, order: 6)
-                if split {
-                    // Two columns on an iPad: the payout action stays with the balance and the account it pays to.
+                if split, !content.waitsForBankAccount {
+                    // Two columns: the payout action stays with the balance and the account it pays to.
                     payoutAction(content)
                         .padding(.top, Spacing.s5)
                         .walletColumn(.leading, order: 7)
@@ -173,15 +464,15 @@ public struct WalletView: View {
         // RN keeps a `RefreshControl` on the wallet route (`app/wallet.tsx:50`)
         // — without it the balance can only be re-read by leaving and
         // re-entering the screen.
-        .refreshable { await viewModel.refresh() }
+        .refreshable { await Task { await reread() }.value }
         .background(Theme.Color.appBg)
     }
 
-    /// The sections in one lazy column on a phone, as before; on an iPad in `WideColumns`, two columns where the
-    /// window holds them.
+    /// The sections in one lazy column on a phone, as before; on an iPad or an iPhone Duo in `WideColumns`, two columns
+    /// where the window holds them. By the device, so folding the Duo keeps the place on the page.
     @ViewBuilder
     private func sectionsStack(@ViewBuilder _ sections: @escaping () -> some View) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             WideColumns(content: sections)
         } else {
             LazyVStack(alignment: .leading, spacing: Spacing.s0, content: sections)
@@ -198,7 +489,7 @@ public struct WalletView: View {
                     onReverify: { Task { await viewModel.setupPayouts() } }
                 )
             }
-        } else if let payoutAccount = content.payoutAccount {
+        } else if let payoutAccount = content.payoutAccount, content.payoutSetup == nil {
             // Live path: Stripe gives us no bank detail for an Express
             // account, so the connected *account* is what we render —
             // and it carries the only reachable "Open Stripe Dashboard".
@@ -230,7 +521,8 @@ public struct WalletView: View {
                 ),
                 .init(
                     icon: .trendingUp,
-                    overline: "This month",
+                    // What reached the wallet this month: the summary under it counts everything earned.
+                    overline: "Into wallet",
                     value: content.monthValue,
                     note: content.monthMeta
                 )
@@ -262,6 +554,7 @@ public struct WalletView: View {
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("walletSeeAllActivity")
                 }
             }
@@ -295,8 +588,8 @@ public struct WalletView: View {
         }
     }
 
-    /// Withdraw, its locked states, or Set up payouts, with the line under it: the bottom bar's content, and on a wide
-    /// iPad the end of the leading column.
+    /// Withdraw, its locked states, or Set up payouts, with the line under it: the bottom bar's content, and where the
+    /// sections are in two columns the end of the leading one.
     private func payoutAction(_ content: WalletContent) -> some View {
         VStack(spacing: 6) {
             if content.isOnHold {
@@ -312,7 +605,7 @@ public struct WalletView: View {
             } else if !content.payoutsEnabled {
                 // Block 3C — withdraw is gated behind Stripe Connect payouts.
                 SetupPayoutsCTA { Task { await viewModel.setupPayouts() } }
-                Text("Set up payouts to withdraw your earnings.")
+                Text("Add your bank account to withdraw your earnings.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .multilineTextAlignment(.center)
@@ -356,23 +649,29 @@ public struct WalletView: View {
     /// sticky bottom bar. Hold-state needs more headroom for the
     /// footnote.
     private func bottomBarReservedHeight(for content: WalletContent) -> CGFloat {
-        content.canWithdraw ? 96 : 120
+        content.waitsForBankAccount ? Spacing.s8 : content.canWithdraw ? 96 : 120
     }
 
-    private var loadingShell: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Shimmer(height: 188, cornerRadius: Radii.xl + 2)
-                Shimmer(height: 220, cornerRadius: Radii.xl)
-                Shimmer(height: 66, cornerRadius: Radii.xl)
-                Shimmer(height: 66, cornerRadius: Radii.xl)
-            }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .padding(.bottom, Spacing.s8)
+    /// The balance, the activity and two rows, on their way.
+    @ViewBuilder private var loadingShell: some View {
+        Shimmer(height: 188, cornerRadius: Radii.xl + 2)
+            .accessibilityIdentifier("walletLoading")
+            .walletColumn(.leading, order: 0)
+        // The two rows under the balance, where the columns stand side by side.
+        if WideLayout.isBigScreen, onOpenPaymentMethods != nil || onOpenReceipts != nil {
+            Shimmer(height: onOpenPaymentMethods == nil || onOpenReceipts == nil ? 52 : 105, cornerRadius: Radii.lg)
+                .padding(.top, Spacing.s3)
+                .walletColumn(.leading, order: 0)
         }
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("walletLoading")
+        Shimmer(height: 220, cornerRadius: Radii.xl)
+            .padding(.top, Spacing.s4)
+            .walletColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+        Shimmer(height: 66, cornerRadius: Radii.xl)
+            .padding(.top, Spacing.s4)
+            .walletColumn(.leading, order: 2)
+        Shimmer(height: 66, cornerRadius: Radii.xl)
+            .padding(.top, Spacing.s4)
+            .walletColumn(.trailing, order: 3)
     }
 
     private func errorShell(_ message: String) -> some View {
@@ -380,7 +679,7 @@ public struct WalletView: View {
             icon: .alertCircle,
             headline: "Couldn't load wallet",
             subcopy: message,
-            cta: EmptyState.CTA(title: "Try again") { await viewModel.refresh() }
+            cta: EmptyState.CTA(title: "Try again") { await reread() }
         )
         .accessibilityIdentifier("walletError")
     }
@@ -456,6 +755,7 @@ public struct WalletView: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Theme.Color.primaryInk)
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("wallet.withdrawMaxBtn")
                 }
                 .padding(.horizontal, Spacing.s3)
@@ -492,16 +792,19 @@ public struct WalletView: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .disabled(viewModel.action == .withdrawing || currentRecovery?.canRetry == false)
             .accessibilityIdentifier("wallet.withdrawBtn")
             Button("Cancel") { showWithdrawSheet = false }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity)
-        .presentationDetents([.height(400)])
+        .mailClosesOnEscape("Cancel", dropsWords: !withdrawAmount.isEmpty) { showWithdrawSheet = false }
+        .presentationDetentsFittingContentOnIPad([.height(400)])
         .accessibilityIdentifier("wallet.withdrawSheet")
     }
 
@@ -569,7 +872,7 @@ private struct SetupPayoutsCTA: View {
         Button(action: onTap) {
             HStack(spacing: Spacing.s2) {
                 Icon(.shieldCheck, size: 17, strokeWidth: 2.2, color: .white)
-                Text("Set up payouts")
+                Text("Add bank account")
                     .font(.system(size: 15, weight: .bold))
                     .tracking(-0.15)
                     .foregroundStyle(.white)
@@ -582,7 +885,8 @@ private struct SetupPayoutsCTA: View {
             .pantopusShadow(.primary)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Set up payouts")
+        .pointerLift(cornerRadius: Radii.lg + 2)
+        .accessibilityLabel("Add bank account")
         .accessibilityIdentifier("wallet.setupPayoutsBtn")
     }
 }
@@ -601,12 +905,13 @@ private struct WalletTopBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("walletBackButton")
 
             Spacer(minLength: Spacing.s0)
 
-            Text("Wallet")
+            Text("Pay & Wallet")
                 .font(.system(size: 14, weight: .semibold))
                 .tracking(-0.15)
                 .foregroundStyle(Theme.Color.appText)
@@ -620,6 +925,7 @@ private struct WalletTopBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("History")
             .accessibilityIdentifier("walletHistoryButton")
         }
@@ -634,24 +940,24 @@ private struct WalletTopBar: View {
     }
 }
 
-// MARK: - iPad columns
+// MARK: - Two columns
 
 private extension View {
-    /// The column this section goes in on an iPad window wide enough for two (`WideColumns`); a phone keeps its one
+    /// The column this section goes in where the screen is wide enough for two (`WideColumns`); a phone keeps its one
     /// column untouched.
     @MainActor @ViewBuilder
     func walletColumn(_ column: PlaceColumn, order: Int, trimsTop: CGFloat = 0) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             placeColumn(column, order: order, trimsTop: trimsTop)
         } else {
             self
         }
     }
 
-    /// The screen's side margins: the phone's 16 pt, and the iPad's two-column margins where it has two columns.
+    /// The screen's side margins: the phone's 16 pt, and the two columns' margins where it has them.
     @MainActor @ViewBuilder
     func walletMargins() -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             wideColumnsMargins(Spacing.s4)
         } else {
             padding(.horizontal, Spacing.s4)
@@ -730,6 +1036,7 @@ private struct WithdrawCTA: View {
             .pantopusShadow(.primary)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg + 2)
         .accessibilityLabel("\(label) $\(amount)")
         .accessibilityIdentifier("walletWithdrawButton")
     }

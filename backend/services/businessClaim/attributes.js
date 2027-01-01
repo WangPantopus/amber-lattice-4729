@@ -14,6 +14,16 @@ function withoutServerKeys(attributes) {
   return out;
 }
 
+/** The attributes for the business's own team: of the server's keys, only whether a business-file line is hidden. */
+function teamAttributes(attributes) {
+  const out = withoutServerKeys(attributes);
+  const lines = attributes?.file_overrides;
+  if (lines && typeof lines === 'object') {
+    out.file_overrides = Object.fromEntries(Object.entries(lines).map(([key, line]) => [key, { state: line?.state }]));
+  }
+  return out;
+}
+
 /** What a PATCH may store: the client's attributes, with the server's keys as the server last wrote them. */
 function keepServerKeys(current, incoming) {
   const out = withoutServerKeys(incoming && typeof incoming === 'object' && !Array.isArray(incoming) ? incoming : {});
@@ -23,4 +33,4 @@ function keepServerKeys(current, incoming) {
   return out;
 }
 
-module.exports = { SERVER_ATTRIBUTE_KEYS, withoutServerKeys, keepServerKeys };
+module.exports = { SERVER_ATTRIBUTE_KEYS, withoutServerKeys, teamAttributes, keepServerKeys };

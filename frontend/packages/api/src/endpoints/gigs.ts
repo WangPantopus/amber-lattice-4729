@@ -8,6 +8,7 @@ import type { ApiRequestConfig } from '../client';
 export * from './gigStop';
 import { submitGigStopRequest } from './gigStop';
 import type { GigStopCommand, GigStopProgress } from './gigStop';
+import type { BidScope } from './deals';
 import type {
   Gig,
   GigSchema,
@@ -229,6 +230,39 @@ export async function getGigs(
   };
 }
 
+export interface GigBusinessChoice {
+  businessId: string;
+  name: string;
+  distance: string;
+  rating: number | null;
+  reviewCount: number;
+  licenseVerified: boolean;
+  sentAt: string | null;
+}
+
+export interface GigOutreach {
+  actorId: string;
+  sessionScope: string;
+  gigId: string;
+  scopeVersion: number;
+  updatedAt: string;
+  service: string;
+  businesses: GigBusinessChoice[];
+}
+
+/** Read only. A business can offer this service without having a time available. */
+export function getGigOutreach(gigId: string): Promise<GigOutreach> {
+  return get<GigOutreach>(`/api/gigs/${encodeURIComponent(gigId)}/outreach`);
+}
+
+/** Prepare only the direct room. Chat records the inquiry after the message is sent. */
+export function openTaskInquiryRoom(businessId: string) {
+  return post<{ roomId: string }>(
+    `/api/businesses/${encodeURIComponent(businessId)}/inbox/start`,
+    { source: 'gig_outreach' },
+  );
+}
+
 /**
  * Get a single gig by ID with full details
  */
@@ -289,6 +323,12 @@ export async function placeBid(data: {
   bid_amount?: number; // Alias for amount
   proposed_timeline?: string;
   message?: string;
+  /** A yes to the price on the screen: refused if the price has moved since. */
+  at_posted_price?: boolean;
+  /** When, and what it includes (`gig_scope`). */
+  starts_at?: string | null;
+  ends_at?: string | null;
+  scope?: BidScope;
 }): Promise<{ bid: GigBid }> {
   const { gig_id, amount, bid_amount, ...rest } = data;
   const bidAmount = amount || bid_amount;
@@ -310,12 +350,17 @@ export async function updateBid(
     bid_amount?: number;
     message?: string | null;
     proposed_time?: string | null;
+    /** When, and what it includes (`gig_scope`). */
+    starts_at?: string | null;
+    ends_at?: string | null;
+    scope?: BidScope;
   }
 ): Promise<{ bid: GigBid }> {
   const payload = {
     bid_amount: data.amount ?? data.bid_amount,
     message: data.message ?? null,
-    proposed_time: data.proposed_time ?? null,
+    // With a scope the server writes this line from the bid's own time.
+    ...(data.scope ? { scope: data.scope, starts_at: data.starts_at ?? null, ends_at: data.ends_at ?? null } : { proposed_time: data.proposed_time ?? null }),
   };
   return put<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}`, payload);
 }
@@ -354,8 +399,9 @@ export interface AcceptBidResponse {
   roomId?: string | null;
 }
 
-export async function acceptBid(gigId: string, bidId: string): Promise<AcceptBidResponse> {
-  return post<AcceptBidResponse>(`/api/gigs/${gigId}/bids/${bidId}/accept`);
+/** `expected`: the bid as it was read. When it has moved since, nothing begins (409 BID_CHANGED). */
+export async function acceptBid(gigId: string, bidId: string, expected?: { amount_cents: number; updated_at: string }): Promise<AcceptBidResponse> {
+  return post<AcceptBidResponse>(`/api/gigs/${gigId}/bids/${bidId}/accept`, ...(expected ? [{ expected }] : []));
 }
 
 /**
@@ -376,18 +422,24 @@ export async function abortAccept(
   return post<{ bid: GigBid; message: string }>(`/api/gigs/${gigId}/bids/${bidId}/abort-accept`);
 }
 
+export interface GigChatRoom {
+  roomId: string;
+  topicId?: string | null;
+  gigOwnerId?: string;
+  /** Their own direct conversation with the poster: for everyone but the poster and the picked helper. */
+  isDirect?: boolean;
+  asBusinessUserId?: string;
+  workerName?: string;
+}
+
 /**
- * Get (or create) the gig chat room for this gig.
- * Access: gig owner OR accepted worker.
+ * Get (or create) the conversation about this gig: the task's room for its poster and the picked helper (409
+ * `NOBODY_PICKED` for the poster before that), and for anyone else their own direct room with the poster.
  * The owner and staff of the business that posted it also get `asBusinessUserId` (open the room as the business)
- * and, once it is assigned, `workerName`.
+ * and `workerName`.
  */
-export async function getGigChatRoom(
-  gigId: string
-): Promise<{ roomId: string; topicId?: string; gigOwnerId?: string; asBusinessUserId?: string; workerName?: string }> {
-  return get<{ roomId: string; topicId?: string; gigOwnerId?: string; asBusinessUserId?: string; workerName?: string }>(
-    `/api/gigs/${gigId}/chat-room`
-  );
+export async function getGigChatRoom(gigId: string): Promise<GigChatRoom> {
+  return get<GigChatRoom>(`/api/gigs/${gigId}/chat-room`);
 }
 
 /**
@@ -411,12 +463,14 @@ export async function startGig(gigId: string, expected?: StartGigExpectedTerms):
 /**
  * Worker marks gig completed: in_progress -> completed
  * @param proof - Optional proof of completion: note, photos, checklist
+ * @param expected - The assignment shown to the helper, with timestamps as received.
  */
 export async function markGigCompleted(
   gigId: string,
-  proof?: { note?: string; photos?: string[]; checklist?: { item: string; done: boolean }[] }
+  proof?: { note?: string; photos?: string[]; checklist?: { item: string; done: boolean }[] },
+  expected?: StartGigExpectedTerms & { expectedStartedAt: string | null }
 ): Promise<{ gig: GigSchema }> {
-  return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/mark-completed`, proof || {});
+  return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/mark-completed`, { ...proof, ...expected });
 }
 
 /**
@@ -428,6 +482,50 @@ export async function confirmGigCompletion(
   data: { expectedReview: string | null; satisfaction?: number; note?: string }
 ): Promise<{ gig: GigSchema }> {
   return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/confirm-completion`, data || {});
+}
+
+/** Something is wrong with work marked done: nothing is confirmed or charged by itself any more, and support gets the message. */
+export async function reportProblem(gigId: string, message: string): Promise<{ gig: GigSchema }> {
+  return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/problem`, { message });
+}
+
+/** Ending a task that has started: what the reader can do about it, and the server's words for it. */
+export interface GigEnding {
+  state: 'none' | 'goes_on' | 'asked' | 'with_support' | 'agreed';
+  /** Whether the reader's own side suggested it. */
+  mine?: boolean;
+  line: string | null;
+  /** How it works, before somebody suggests it. */
+  rule?: string;
+  reasons?: { key: string; label: string }[];
+  answer_by?: string | null;
+  can: ('ask' | 'agree' | 'decline' | 'withdraw')[];
+}
+/** Suggests ending a started task to the other side; the held money goes back when they agree. */
+export async function suggestEnding(gigId: string, data: { reason: string; note?: string }): Promise<{ gig: GigSchema; ending: GigEnding | null }> {
+  return post(`/api/gigs/${gigId}/ending`, data);
+}
+/** A new time for a booked task, as one side reads it. `mine`: they suggested it. Until the helper says yes the old time stands. */
+export interface GigNewTime {
+  id: string | null;
+  state: 'none' | 'asked' | 'no' | 'no_answer';
+  mine: boolean;
+  start: string | null;
+  old_start: string | null;
+  answer_by: string | null;
+  can: ('suggest' | 'withdraw' | 'yes' | 'no')[];
+  line: string | null;
+  /** Before the poster sends one: what stands meanwhile, and what a later time means for the hold on their card. */
+  rule?: string | null;
+}
+export async function suggestNewTime(gigId: string, data: { start: string; note?: string }): Promise<{ gig: GigSchema; new_time: GigNewTime | null }> {
+  return post(`/api/gigs/${gigId}/new-time`, data);
+}
+export async function answerNewTime(gigId: string, id: string, answer: 'yes' | 'no' | 'withdraw'): Promise<{ gig: GigSchema; new_time: GigNewTime | null }> {
+  return post(`/api/gigs/${gigId}/new-time/${encodeURIComponent(id)}/answer`, { answer });
+}
+export async function answerEnding(gigId: string, answer: 'agree' | 'decline' | 'withdraw'): Promise<{ gig: GigSchema; ending: GigEnding | null }> {
+  return post(`/api/gigs/${gigId}/ending/answer`, { answer });
 }
 
 /**
@@ -475,16 +573,16 @@ export async function cancelBid(gigId: string, bidId: string, reason?: string) {
 export async function counterBid(
   gigId: string,
   bidId: string,
-  data: { amount: number; message?: string }
+  data: { amount: number; message?: string; /** Rows of the task it also asks for (`gig_scope`). */ include?: string[] }
 ): Promise<{ bid: GigBid }> {
   return post<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}/counter`, data);
 }
 
 /**
- * Accept a counter-offer (bidder only)
+ * Accept a counter-offer (bidder only). `include`: the work it also asked for, as it was shown.
  */
-export async function acceptCounter(gigId: string, bidId: string): Promise<{ bid: GigBid }> {
-  return post<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}/counter/accept`);
+export async function acceptCounter(gigId: string, bidId: string, include?: string[]): Promise<{ bid: GigBid }> {
+  return post<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}/counter/accept`, ...(include?.length ? [{ include }] : []));
 }
 
 /**
@@ -739,6 +837,46 @@ export async function autocompleteGigs(
   return get<{ titles: string[]; categories: string[] }>('/api/gigs/autocomplete', { q, limit });
 }
 
+// ── Saved task searches ─────────────────────────────────────
+
+/** A search for tasks a person saved: what it looks for, around which point, and whether it tells of new ones. */
+export interface SavedTaskSearch {
+  id: string;
+  /** Present only when reviewing a search with versioned edits. */
+  version?: string;
+  /** What an app named it; the web gives none. */
+  name: string | null;
+  category: string | null;
+  search: string | null;
+  min_price: number | null;
+  max_price: number | null;
+  schedule_type: 'asap' | 'today' | 'scheduled' | 'flexible' | null;
+  pay_type: 'fixed' | 'hourly' | 'offers' | null;
+  latitude: number;
+  longitude: number;
+  radius_miles: number;
+  notify: boolean;
+  created_at: string;
+  last_notified_at: string | null;
+}
+
+export async function getSavedTaskSearches(reviewId?: string): Promise<{ searches: SavedTaskSearch[] }> {
+  return get('/api/gigs/saved-searches', reviewId ? { review_id: reviewId } : undefined);
+}
+
+/** The same words and filters again change that search's area, distance and alerts (`deduped`). */
+export async function saveTaskSearch(
+  params: Pick<SavedTaskSearch, 'search' | 'category' | 'min_price' | 'max_price' | 'latitude' | 'longitude' | 'radius_miles' | 'notify'> & {
+    previous?: Pick<SavedTaskSearch, 'id' | 'version' | 'name' | 'latitude' | 'longitude' | 'radius_miles' | 'notify'>;
+  },
+): Promise<{ search: SavedTaskSearch; deduped?: boolean }> {
+  return post('/api/gigs/saved-searches', params);
+}
+
+export async function deleteSavedTaskSearch(id: string): Promise<{ message: string }> {
+  return del(`/api/gigs/saved-searches/${id}`);
+}
+
 /**
  * Search gigs by keyword
  */
@@ -890,8 +1028,9 @@ export function workerRelease(
 
 export interface ReliabilityStats {
   user_id: string;
-  reliability_score: number;
-  completion_rate: number;
+  /** Hidden on a saved public profile link, including its owner preview. */
+  reliability_score: number | null;
+  completion_rate: number | null;
   no_show_count: number;
   late_cancel_count: number;
   gigs_completed: number;
@@ -1077,8 +1216,14 @@ export async function createChangeOrder(
 export async function approveChangeOrder(
   gigId: string,
   orderId: string
-): Promise<{ change_order: ChangeOrder }> {
-  return post<{ change_order: ChangeOrder }>(`/api/gigs/${gigId}/change-orders/${orderId}/approve`);
+): Promise<{
+  change_order: ChangeOrder;
+  /** After a new price: the helper's offer, waiting to be accepted at it. */
+  next?: { action: 'accept_offer'; bid_id: string; amount: number };
+  /** HOLD_RELEASING while the first amount is still being let go: ask again. */
+  code?: string;
+}> {
+  return post(`/api/gigs/${gigId}/change-orders/${orderId}/approve`);
 }
 
 /**
@@ -1115,6 +1260,8 @@ export interface InstantAcceptResponse {
   gig: Gig;
   message: string;
   paymentRequired?: boolean;
+  /** The money is held on the poster's saved card already. */
+  paymentHeld?: boolean;
   requiresPaymentSetup?: boolean;
   isSetupIntent?: boolean;
   payment?: {
@@ -1271,6 +1418,21 @@ export interface PriceBenchmark {
   basis: string;
   comparable_count: number;
   category: string;
+  /** With a job length: what neighbors paid nearby, or our own starting estimate. */
+  source?: 'local' | 'estimate';
+  duration_hours?: number;
+  /** With a job length: up to three whole-dollar amounts to show as buttons. */
+  suggested?: number[];
+}
+
+/** The typical price for a job of this kind and length (30 minutes, 1, 2 or 4 hours), or null when there is none. */
+export async function getTypicalGigPrice(
+  category: string,
+  hours: number,
+  lat?: number | null,
+  lng?: number | null,
+): Promise<{ benchmark: PriceBenchmark | null }> {
+  return get('/api/gigs/price-benchmark', { category, duration_hours: hours, ...(lat != null && lng != null ? { lat, lng } : {}) });
 }
 
 /**

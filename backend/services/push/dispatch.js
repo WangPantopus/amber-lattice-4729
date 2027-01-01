@@ -16,7 +16,7 @@
  * See docs/push-native-migration.md.
  */
 
-const { classifyProvider } = require('./tokenRouting');
+const { classifyProvider, takesNotices } = require('./tokenRouting');
 const logger = require('../../utils/logger');
 
 const SEND_ORDER = ['apns', 'fcm', 'expo'];
@@ -27,9 +27,11 @@ const SEND_ORDER = ['apns', 'fcm', 'expo'];
  * @param {{title?:string,body?:string,data?:object}} message
  * @returns {Promise<{invalidTokens:string[], counts:Record<string,number>}>}
  */
-async function dispatchToTokens(rows, senders, message, { receipt = false, registrationReceipts = false } = {}) {
+async function dispatchToTokens(allRows, senders, message, { receipt = false, registrationReceipts = false } = {}) {
+  // An iPhone's call token (PushKit) isn't one to try or to wait for here.
+  const rows = (allRows || []).filter(takesNotices);
   const groups = { apns: [], fcm: [], expo: [] };
-  for (const row of rows || []) {
+  for (const row of rows) {
     if (!row || !row.token) continue;
     const provider = classifyProvider(row);
     if (groups[provider]) groups[provider].push(row.token);
@@ -39,7 +41,7 @@ async function dispatchToTokens(rows, senders, message, { receipt = false, regis
   const acceptedTokens = [];
   const counts = { apns: 0, fcm: 0, expo: 0 };
   let acceptedCount = 0;
-  let unresolvedCount = (rows || []).filter((row) => row?.token && !groups[classifyProvider(row)]).length;
+  let unresolvedCount = rows.filter((row) => row?.token && !groups[classifyProvider(row)]).length;
 
   for (const provider of SEND_ORDER) {
     const tokens = groups[provider];

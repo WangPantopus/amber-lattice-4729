@@ -206,7 +206,7 @@ async function modelPicks({ userId, plan, ask, candidates, timezone }) {
  *   Each pick is a place as the picker lists it, with `why`. `loading` while the area's places
  *   are still on their way (ask again). Throws planPlaces.PlacesUnavailableError like the list.
  */
-async function suggestPlaces({ userId, latitude, longitude, plan, ask = '' }) {
+async function suggestPlaces({ userId, latitude, longitude, plan, ask = '', withoutAi = false }) {
   const list = await planPlaces.placesNear({
     latitude,
     longitude,
@@ -220,7 +220,7 @@ async function suggestPlaces({ userId, latitude, longitude, plan, ask = '' }) {
   const candidates = list.places.filter((place) => place.hours?.status !== 'closed');
   if (candidates.length === 0) return { loading: false, source: 'rules', picks: [] };
   const timezone = timezoneFromCoordinates(latitude, longitude, 'America/Los_Angeles');
-  const chosen = await modelPicks({ userId, plan, ask: String(ask || '').trim(), candidates, timezone });
+  const chosen = withoutAi ? null : await modelPicks({ userId, plan, ask: String(ask || '').trim(), candidates, timezone });
   if (chosen) return { loading: false, source: 'ai', picks: chosen };
   return { loading: false, source: 'rules', picks: rulePicks(candidates, plan) };
 }

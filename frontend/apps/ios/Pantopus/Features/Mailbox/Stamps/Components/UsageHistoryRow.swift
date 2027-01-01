@@ -58,6 +58,7 @@ public struct UsageHistoryCard: View {
                     .overlay(alignment: .top) {
                         Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
                     }
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("stampsUsageSeeAll")

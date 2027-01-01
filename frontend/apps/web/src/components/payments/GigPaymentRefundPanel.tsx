@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as api from '@pantopus/api';
 import type { Payment } from '@pantopus/types';
 import { releaseMessage } from './payeeRelease';
+import AskSupportAboutTask from './AskSupportAboutTask';
 import {
   centsInput, isPending, money, readAttempt, receiptText, recoveryKey, saveAttempt, sameTerms,
   validRequest, validSummary,
@@ -25,6 +26,7 @@ function ScopedRefundPanel({ actorId, payment, onPaymentChanged }: Props) {
   const key = recoveryKey(actorId, payment.id, initialApi.current);
   const [summary, setSummary] = useState<RefundSummary>(payment);
   const [requests, setRequests] = useState<RefundRequest[]>([]);
+  const [returned, setReturned] = useState(false);
   const [attempt, setAttempt] = useState<RefundAttempt | null>(null);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -95,6 +97,7 @@ function ScopedRefundPanel({ actorId, payment, onPaymentChanged }: Props) {
         remember(exact || stored || pending[0] || null);
       }
       setRequests(result.requests);
+      setReturned(Boolean(result.refund_note));
       setSummary(result.payment);
       setReady(true);
     } catch {
@@ -213,18 +216,21 @@ function ScopedRefundPanel({ actorId, payment, onPaymentChanged }: Props) {
     <section className="rounded-xl border border-app-border bg-app-surface p-4 space-y-3" aria-label="Refunds and hold releases">
       <h4 className="font-semibold text-app-text">Refunds and hold releases</h4>
       {ready && releaseNotice && <p className="text-sm text-app-text-secondary">{releaseNotice}</p>}
-      {requests.map((r) => <p key={r.requestId} className="text-sm text-app-text-secondary">{receiptText(r)}</p>)}
+      {/* Finished work has "Report a problem" beside its confirmation. */}
+      {ready && summary.support_asks && !summary.problem_asks && payment.gig_id && <AskSupportAboutTask gigId={payment.gig_id} paymentId={payment.id}
+        charged={summary.payment_status !== 'authorized'} amount={money(remaining)} />}
+      {requests.map((r) => <p key={r.requestId} className="text-sm text-app-text-secondary">{receiptText(r, returned)}</p>)}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {attempt && !activeReceipt && <p className="text-sm">This request has not been confirmed yet.</p>}
       {ready && !requests.length && !attempt && <p role="status" className="text-sm text-app-text-secondary">No requests yet.</p>}
       {<button type="button" onClick={() => void loadHistory()} disabled={busy}
-        className="text-sm font-medium text-app-primary disabled:opacity-50">{busy ? 'Checking…' : 'Check status'}</button>}
+        className="text-sm font-medium text-primary-600 disabled:opacity-50">{busy ? 'Checking…' : 'Check status'}</button>}
       {ready && attempt && (!activeReceipt || (isPending(activeReceipt) && activeReceipt.canRetry)) && (
         <button type="button" onClick={() => void submit(attempt)} disabled={busy}
-          className="block text-sm font-medium text-app-primary disabled:opacity-50">Retry this request</button>
+          className="block text-sm font-medium text-primary-600 disabled:opacity-50">Retry this request</button>
       )}
       {ready && !attempt && mayRequest && !editing && <button ref={requestButtonRef} type="button" disabled={busy} onClick={() => setEditing(true)}
-        className="text-sm font-medium text-app-primary">{releasing ? 'Release authorization hold' : 'Request a refund'}</button>}
+        className="text-sm font-medium text-primary-600">{releasing ? 'Release authorization hold' : 'Request a refund'}</button>}
       {ready && !attempt && editing && mayRequest && (
         <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           <p className="text-sm">{releasing
@@ -243,7 +249,7 @@ function ScopedRefundPanel({ actorId, payment, onPaymentChanged }: Props) {
               <option value="other">Other</option>
             </select>
           </label>
-          <button type="submit" disabled={busy} className="rounded-lg bg-app-primary px-3 py-2 text-white disabled:opacity-50">
+          <button type="submit" disabled={busy} className="rounded-lg bg-primary-600 hover:bg-primary-700 px-3 py-2 text-white disabled:opacity-50">
             {releasing ? 'Confirm hold release' : 'Confirm refund request'}
           </button>
           <button type="button" disabled={busy} onClick={() => setEditing(false)} className="ml-3 text-sm">Cancel</button>

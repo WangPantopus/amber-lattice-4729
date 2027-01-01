@@ -45,6 +45,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.pantopus.android.data.api.models.mailbox.HolidayCardStamps
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SentHolidayCard
+import app.pantopus.android.data.api.models.mailbox.onlyEntry
+import app.pantopus.android.data.api.models.mailbox.onlyPlural
+import app.pantopus.android.data.api.models.mailbox.sendsNow
 import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -88,7 +91,7 @@ fun HolidayCardRow(
     val title =
         when {
             // Once only thank-you cards are open, the server's words (cards-next Wave 5).
-            today == null -> cards.thankYouNow?.takeIf { it.only }?.entry ?: "Send a Christmas card"
+            today == null -> cards.onlyEntry ?: "Send a Christmas card"
             today.byLink && today.status != "claimed" -> "Today’s card · by link"
             else -> "Today’s card · to ${today.toName ?: "them"}"
         }
@@ -163,7 +166,7 @@ private fun HolidayStampPromotion(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                 Text(
                     // Once only thank-you cards are open, "THANK-YOU CARDS" (cards-next Wave 5), as the iPhone.
-                    cards.thankYouNow?.takeIf { it.only }?.plural?.uppercase() ?: "CHRISTMAS CARDS",
+                    cards.onlyPlural?.uppercase() ?: "CHRISTMAS CARDS",
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     fontWeight = FontWeight.Bold,
@@ -199,7 +202,11 @@ private fun HolidayStampPromotion(
             )
         }
         Text(
-            "Free cards first. Then 1 stamp per recipient.",
+            if (cards.linkFree) {
+                "By link, always free. When we deliver it, free cards go first, then 1 stamp each."
+            } else {
+                "Free cards first. Then 1 stamp per recipient."
+            },
             fontSize = 12.5.sp,
             lineHeight = 18.sp,
             color = PantopusColors.cardTextQuiet,
@@ -207,7 +214,7 @@ private fun HolidayStampPromotion(
         PromotionButtons(
             leadsWithCreate = leadsWithCreate(cards, stamps.balance?.available),
             // Once only thank-you cards are open, the entry says so (cards-next Wave 5).
-            createTitle = cards.thankYouNow?.takeIf { it.only }?.entry ?: "Create a Christmas card",
+            createTitle = cards.onlyEntry ?: "Create a Christmas card",
             booksTitle = if (stamps.balance?.salesOpen == false) "View stamp books" else "Buy stamp books",
             onCreate = onOpen,
             onBooks = {
@@ -236,12 +243,13 @@ private fun HolidayStampPromotion(
 
 /**
  * The round is on, a card can be sent now (Christmas cards, or thank-you cards once only they are open), and there is a
- * free card or a stamp to send it with: making a card leads (polish P3, founder November 29), as the iPhone.
+ * free card or a stamp to send it with, or a link, which needs neither: making a card leads (polish P3, founder November
+ * 29), as the iPhone.
  */
 private fun leadsWithCreate(
     cards: HolidayCardsResponse,
     available: Int?,
-): Boolean = cards.improved && (cards.open || cards.thankYouNow != null) && (available ?: cards.stamps?.available ?: 0) > 0
+): Boolean = cards.improved && cards.sendsNow && (cards.linkFree || (available ?: cards.stamps?.available ?: 0) > 0)
 
 /** Making a card and the stamp books: making a card first while it [leadsWithCreate], else the stamp books, as before. */
 @Composable
@@ -273,9 +281,9 @@ private fun todayLine(
             if (card.status == "claimed") {
                 card.toName?.let { "$it opened your link and has your card." } ?: "They opened your link and have your card."
             } else {
-                "Waiting for someone to open your link."
+                "Waiting for someone to save it to a mailbox."
             }
-        card.byEmail -> if (card.status == "claimed") "They joined Pantopus and have it." else "Waiting for them to open the email."
+        card.byEmail -> if (card.status == "claimed") "They joined Pantopus and have it." else "Waiting for them to save it to a mailbox."
         card.status == "delivered" -> "In their mailbox now."
         card.arrival == "christmas_morning" -> "Arrives on Christmas morning."
         else -> {

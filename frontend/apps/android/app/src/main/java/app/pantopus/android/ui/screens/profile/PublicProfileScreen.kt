@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +49,7 @@ import app.pantopus.android.data.store.StoreKeys
 import app.pantopus.android.ui.components.BeaconIdentity
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.InviteLinks
+import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.Shimmer
@@ -61,12 +63,15 @@ import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.feed.pulse.PulseRepostChooserSheet
 import app.pantopus.android.ui.screens.feed.pulse.PulseToastAction
 import app.pantopus.android.ui.screens.feed.pulse.toastButton
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasCardDoorsViewModel
 import app.pantopus.android.ui.screens.moments.MomentRingsHolder
+import app.pantopus.android.ui.screens.profile.sources.ProfilePageAction
 import app.pantopus.android.ui.screens.profile.sources.ProfileShareSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileSourcesState
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderLayout
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderPage
+import app.pantopus.android.ui.screens.settings.signOutWords
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailShell
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBarAction
@@ -79,6 +84,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Public profile detail screen. ViewModel reads the user id via the
@@ -100,12 +106,16 @@ import kotlinx.coroutines.delay
 fun PublicProfileScreen(
     onBack: () -> Unit,
     onOpenMessages: (app.pantopus.android.data.api.models.profile.PublicProfileDto) -> Unit = {},
+    /** A door or a card's write back (profile with sources, P3.3): the conversation with someone, words in the box, unsent. */
+    onOpenConversation: (userId: String, name: String?, draft: String?) -> Unit = { _, _, _ -> },
     onOpenHandshake: (String, Int?) -> Unit = { _, _ -> },
     onOpenInsights: () -> Unit = {},
     onEditPersona: () -> Unit = {},
     onComposeBroadcast: () -> Unit = {},
     onOpenGig: (String) -> Unit = {},
     onOpenProfile: (String) -> Unit = {},
+    /** A business's account: its own page in place of this one (business id), as on the web. Null shows this one. */
+    onOpenBusiness: ((String) -> Unit)? = null,
     /** Opens a post from the Posts tab, as a tap on a Pulse card does. */
     onOpenPost: (String) -> Unit = {},
     /** Your own profile's Edit profile. */
@@ -115,6 +125,10 @@ fun PublicProfileScreen(
     onOpenSupportTrain: (String) -> Unit = {},
     /** ☰ → Your profile: your page as a cover with ✕ (pushed from your own name, it keeps Back). */
     ownerCover: Boolean = false,
+    /** Your page as the bar's Profile tab (founder, 2026-12-03): ☰ opens the side menu where the cover has ✕. */
+    onOpenMenu: (() -> Unit)? = null,
+    /** The Profile tab tapped again: your page goes back to its top. */
+    scrollToTop: Flow<Unit>? = null,
     /** Where your own page's rows and buttons go (PRF step 2). */
     ownerNavigation: OwnerNavigation = OwnerNavigation(),
     /** The `monthly_receipt` push (`?tab=receipt`): last month opens in full. */
@@ -176,6 +190,16 @@ fun PublicProfileScreen(
         mutableStateOf(viewModel.initialTab?.takeIf { it in KNOWN_SOURCES_TABS })
     }
     var sourcesPreviewAudience by remember { mutableStateOf<PreviewAudience?>(null) }
+
+    // Preview as on the new page: the server's `?as=` answer, exactly what that viewer gets.
+    fun startSourcesPreview(audience: PreviewAudience) {
+        sourcesPreviewAudience = audience
+        sourcesTab = null
+        viewModel.sources.startPreview(audience) {
+            sourcesPreviewAudience = null
+            viewModel.showToast("That preview can't be loaded right now.")
+        }
+    }
     var showSourcesShare by rememberSaveable { mutableStateOf(false) }
     var showPersonPosts by rememberSaveable { mutableStateOf(false) }
     var shareReload by remember { mutableIntStateOf(0) }
@@ -206,7 +230,6 @@ fun PublicProfileScreen(
             )
         }
     val sheetState = rememberModalBottomSheetState()
-    val reportSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showReportSheet by remember { mutableStateOf(false) }
     var showBlockConfirm by remember { mutableStateOf(false) }
     var showUnblockConfirm by remember { mutableStateOf(false) }
@@ -227,6 +250,8 @@ fun PublicProfileScreen(
         onPauseOrDispose { }
     }
     RefreshOnStoreChange(viewModel::load)
+    val businessId = onOpenBusiness?.let { state.businessId }
+    LaunchedEffect(businessId) { businessId?.let { onOpenBusiness?.invoke(it) } }
     // The `monthly_receipt` push opens last month in full, once its receipt has loaded.
     LaunchedEffect(expandMonthlyReceipt, ownerExtras?.receipt) {
         if (expandMonthlyReceipt && !receiptOpened && ownerExtras?.receipt != null) {
@@ -293,10 +318,11 @@ fun PublicProfileScreen(
         Column(Modifier.fillMaxSize()) {
             refreshNotice?.let { RefreshFailedLine(it, Modifier.padding(horizontal = Spacing.s4)) }
             Box(Modifier.weight(1f)) {
-                when (val s = state) {
-                    PublicProfileUiState.Loading -> LoadingLayout(onBack = onBack)
-                    is PublicProfileUiState.Error -> ErrorLayout(message = s.message, onRetry = { viewModel.refresh() }, onBack = onBack)
-                    PublicProfileUiState.Refused -> RefusedLayout(onBack = onBack)
+                when (val s = if (businessId == null) state else PublicProfileUiState.Loading) {
+                    PublicProfileUiState.Loading -> LoadingLayout(onBack = onBack, onMenu = onOpenMenu)
+                    is PublicProfileUiState.Error ->
+                        ErrorLayout(message = s.message, onRetry = { viewModel.refresh() }, onBack = onBack, onMenu = onOpenMenu)
+                    PublicProfileUiState.Refused -> RefusedLayout(onBack = onBack, onMenu = onOpenMenu)
                     is PublicProfileUiState.Loaded -> {
                         val content = s.content
                         val neighbor = content.neighbor
@@ -322,6 +348,10 @@ fun PublicProfileScreen(
                                 onSendCard?.takeIf { mayOfferCard && cardGoesTo == personId }?.let { send ->
                                     { send(personId, content.header.displayName) }
                                 }
+                            val sourcesPage = (sourcesState as? ProfileSourcesState.Ready)?.page
+                            val openMessages =
+                                { onOpenMessages(content.profile) }
+                                    .takeIf { mayMessage(connection, relationshipLoaded, sourcesPage?.view) }
                             val frameActions =
                                 ProfileActionsState(
                                     isOwner = content.isOwner,
@@ -337,7 +367,7 @@ fun PublicProfileScreen(
                                     onAccept = { viewModel.connect() },
                                     onDecline = viewModel::declineRequest,
                                     onDisconnect = viewModel::requestDisconnect,
-                                    onMessage = { onOpenMessages(content.profile) },
+                                    onMessage = openMessages,
                                     onEditProfile = onEditProfile,
                                     onSendCard = sendCard,
                                 )
@@ -346,6 +376,8 @@ fun PublicProfileScreen(
                                     ProfileFrameMode.Owner(
                                         extras = ownerExtras,
                                         cover = ownerCover,
+                                        onMenu = onOpenMenu,
+                                        scrollToTop = scrollToTop,
                                         navigation = ownerNavigation,
                                         actions =
                                             OwnerPageActions(
@@ -367,11 +399,10 @@ fun PublicProfileScreen(
                                 } else {
                                     ProfileFrameMode.Visitor
                                 }
-                            val sourcesPage = (sourcesState as? ProfileSourcesState.Ready)?.page
                             val shownPage = sourcesPreview.takeIf { frameMode is ProfileFrameMode.Owner } ?: sourcesPage
                             when {
                                 // The profile with sources is read beside today's page: wait for it rather than flash today's first.
-                                sourcesState == ProfileSourcesState.Loading -> LoadingLayout(onBack = onBack)
+                                sourcesState == ProfileSourcesState.Loading -> LoadingLayout(onBack = onBack, onMenu = onOpenMenu)
                                 shownPage != null && connection != ProfileConnection.Blocked && showPersonPosts ->
                                     ProfileSourcesPostsPage(
                                         firstName = shownPage.header.firstName,
@@ -407,6 +438,7 @@ fun PublicProfileScreen(
                                         piece = sourcesPiece,
                                         circle = sourcesCircle,
                                         viewerId = viewerId,
+                                        viewerFace = viewModel.viewerFace(),
                                         host =
                                             SourcesHostCallbacks(
                                                 onBack = onBack,
@@ -437,6 +469,8 @@ fun PublicProfileScreen(
                                                 onOpenMoments = { userId ->
                                                     MomentRingsHolder.current?.let { entry -> entry.rings.value[userId]?.let(entry.play) }
                                                 },
+                                                onOpenConversation = onOpenConversation,
+                                                onSendCard = { userId, name -> onSendCard?.invoke(userId, name.orEmpty()) },
                                             ),
                                     )
                                 else ->
@@ -533,6 +567,13 @@ fun PublicProfileScreen(
                 val canOfferFollow = canFollow && relationshipLoaded && !isBlockedByViewer
                 OverflowSheetContent(
                     // The header's "Share profile" opens this sheet, so it shares first.
+                    onSendInChat =
+                        loaded?.takeIf { !it.isOwner && !isBlockedByViewer }?.let { shown ->
+                            {
+                                viewModel.setShowOverflow(false)
+                                SendInChat.open("person", shown.profile.id)
+                            }
+                        },
                     shareUrl = profileShareUrl(state),
                     isOwnProfile = loaded?.isOwner == true,
                     isBlockedByViewer = isBlockedByViewer,
@@ -581,6 +622,16 @@ fun PublicProfileScreen(
                     onPickUsername = { current -> usernameShare.open(page.header.userId, current) },
                     onDismiss = { showSourcesShare = false },
                     reloadKey = shareReload,
+                    // Who sees what's "See your profile as" (board 15): the page as that viewer, from here.
+                    onPreview = { audience ->
+                        showSourcesShare = false
+                        startSourcesPreview(audience)
+                    },
+                    // Who sees what's "Change it" on the city note: "Who sees your city", which Android keeps in Edit profile.
+                    onOpenCitySetting = {
+                        showSourcesShare = false
+                        ownerNavigation.onOpenCitySetting()
+                    },
                 )
             }
         }
@@ -615,7 +666,6 @@ fun PublicProfileScreen(
                     userId = loaded.content.profile.id,
                     handle = loaded.content.header.handle,
                     displayName = loaded.content.header.displayName,
-                    sheetState = reportSheetState,
                     onDismiss = { showReportSheet = false },
                     onSubmitted = {
                         showReportSheet = false
@@ -812,22 +862,25 @@ fun PublicProfileScreen(
             )
         }
         if (showPreviewSheet) {
+            // Phase 5: the profile with sources offers a preview at each distance while its `preview_as` names them.
+            val distances =
+                (sourcesState as? ProfileSourcesState.Ready)
+                    ?.page
+                    ?.actions
+                    ?.filterIsInstance<ProfilePageAction.PreviewAs>()
+                    ?.firstOrNull()
+                    ?.distances == true
             PreviewAsSheet(
                 onPick = { audience ->
                     showPreviewSheet = false
                     if (sourcesState is ProfileSourcesState.Ready) {
-                        // Preview as on the new page: the server's `?as=` answer, exactly what that viewer gets.
-                        sourcesPreviewAudience = audience
-                        sourcesTab = null
-                        viewModel.sources.startPreview(audience) {
-                            sourcesPreviewAudience = null
-                            viewModel.showToast("That preview can't be loaded right now.")
-                        }
+                        startSourcesPreview(audience)
                     } else {
                         viewModel.startPreview(audience)
                     }
                 },
                 onDismiss = { showPreviewSheet = false },
+                audiences = if (distances) PreviewAudience.WITH_DISTANCES else PreviewAudience.CLASSIC,
             )
         }
         ownerExtras?.receipt?.takeIf { showReceipt }?.let { receipt ->
@@ -849,9 +902,7 @@ fun PublicProfileScreen(
             AlertDialog(
                 onDismissRequest = { showLogOutConfirm = false },
                 title = { Text("Sign out of Pantopus?") },
-                text = {
-                    Text("You'll need to sign in again to use your account. Signing out removes what Pantopus saved on this phone.")
-                },
+                text = { Text(signOutWords()) },
                 modifier = Modifier.testTag("ownerLogOutDialog"),
                 confirmButton = {
                     TextButton(
@@ -1075,6 +1126,10 @@ internal sealed interface ProfileFrameMode {
         val cover: Boolean,
         val navigation: OwnerNavigation,
         val actions: OwnerPageActions,
+        /** The bar's Profile tab: ☰ in place of ✕ or Back (founder, 2026-12-03). */
+        val onMenu: (() -> Unit)? = null,
+        /** The Profile tab tapped again: the page goes back to its top. */
+        val scrollToTop: Flow<Unit>? = null,
     ) : ProfileFrameMode
 
     data class Preview(
@@ -1254,12 +1309,15 @@ private fun ProfileFrameTopBar(
 ) {
     when (mode) {
         is ProfileFrameMode.Preview -> PreviewBanner(audience = mode.audience, onDone = mode.onDone)
-        is ProfileFrameMode.Owner -> OwnerTopBar(cover = mode.cover, onClose = onBack, onShare = mode.actions.onShare)
+        is ProfileFrameMode.Owner -> OwnerTopBar(cover = mode.cover, onClose = onBack, onShare = mode.actions.onShare, onMenu = mode.onMenu)
         ProfileFrameMode.Visitor -> ProfileTopBar(onBack = onBack, onMore = onOverflow)
     }
 }
 
-/** Under the name: a preview's note, your Edit profile and Preview as (then your tips), or a visitor's actions. */
+/**
+ * Under the name: a preview's note, your Edit profile and Preview as (then your tips, unless [withTips] is false and
+ * they go under the header card, as the profile with sources draws them), or a visitor's actions.
+ */
 @Composable
 internal fun ProfileFrameHeaderActions(
     mode: ProfileFrameMode,
@@ -1268,21 +1326,37 @@ internal fun ProfileFrameHeaderActions(
     actions: ProfileActionsState,
     callbacks: ProfileActionCallbacks,
     hasNoPins: Boolean,
+    withTips: Boolean = true,
 ) {
     val firstName = profileFirstName(header)
     when (mode) {
         is ProfileFrameMode.Preview -> PreviewHeaderActions(audience = mode.audience, firstName = firstName)
         is ProfileFrameMode.Owner -> {
             OwnerHeaderActions(onEditProfile = callbacks.onEditProfile, onPreviewAs = mode.actions.onPreviewAs)
-            OwnerTips(
-                tips = ownerTips(content, header, mode.extras, hasNoPins),
-                // Pins come from a post's ⋯ menu: "Pin a post" opens My posts; the rest open the editor.
-                onOpen = { tip -> if (tip == OwnerTip.Pin) mode.navigation.onSeeAllPosts() else callbacks.onEditProfile() },
-                onDismiss = mode.actions.onDismissTip,
-            )
+            if (withTips) ProfileFrameOwnerTips(mode, content, header, callbacks, hasNoPins)
         }
         ProfileFrameMode.Visitor -> ProfileHeaderActions(state = actions, callbacks = callbacks, firstName = firstName)
     }
+}
+
+/** Your tips, only you see them (nothing for anyone else). [topPadding] is the gap above them. */
+@Composable
+internal fun ProfileFrameOwnerTips(
+    mode: ProfileFrameMode,
+    content: PublicProfileContent,
+    header: PublicProfileHeader,
+    callbacks: ProfileActionCallbacks,
+    hasNoPins: Boolean,
+    topPadding: androidx.compose.ui.unit.Dp = Spacing.s4,
+) {
+    if (mode !is ProfileFrameMode.Owner) return
+    OwnerTips(
+        tips = ownerTips(content, header, mode.extras, hasNoPins),
+        // Pins come from a post's ⋯ menu: "Pin a post" opens My posts; the rest open the editor.
+        onOpen = { tip -> if (tip == OwnerTip.Pin) mode.navigation.onSeeAllPosts() else callbacks.onEditProfile() },
+        onDismiss = mode.actions.onDismissTip,
+        topPadding = topPadding,
+    )
 }
 
 /** Your own Posts tab: your latest two, then "See all N posts" (My posts). */
@@ -1396,6 +1470,10 @@ private fun ConnectHeaderButton(
     }
 }
 
+/** The business this account is, once it's read; null for a person. */
+private val PublicProfileUiState.businessId: String?
+    get() = (this as? PublicProfileUiState.Loaded)?.content?.profile?.takeIf { it.accountType == "business" }?.id
+
 /** The profile's public link (web `/u/:username`, the link web's own profile Share uses), or null without one. */
 private fun profileShareUrl(state: PublicProfileUiState): String? {
     val username = (state as? PublicProfileUiState.Loaded)?.content?.profile?.username
@@ -1411,6 +1489,7 @@ private data class OverflowFollow(
 
 @Composable
 private fun OverflowSheetContent(
+    onSendInChat: (() -> Unit)?,
     shareUrl: String?,
     isOwnProfile: Boolean,
     isBlockedByViewer: Boolean,
@@ -1426,6 +1505,7 @@ private fun OverflowSheetContent(
         modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.s5),
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
+        onSendInChat?.let { OverflowSheetRow(label = "Send in a chat", onClick = it) }
         shareUrl?.let { url -> OverflowSheetRow(label = "Share profile", onClick = { onShare(url) }) }
         follow?.let {
             // Unfollow keeps its confirm (10-30); Follow is one tap, as in the Connect sheet.
@@ -1471,10 +1551,28 @@ private fun OverflowSheetRow(
     }
 }
 
+/** Back while a profile loads or can't; ☰ on the bar's Profile tab ([onMenu]), whose page has no Back. */
 @Composable
-internal fun LoadingLayout(onBack: () -> Unit) {
-    Column(modifier = Modifier.fillMaxSize()) {
+private fun StateTopBar(
+    onBack: () -> Unit,
+    onMenu: (() -> Unit)?,
+) {
+    if (onMenu != null) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.s1)) {
+            NavigationMenuButton(onClick = onMenu, testTag = "profile.menu")
+        }
+    } else {
         ContentDetailTopBar(title = null, onBack = onBack, action = null)
+    }
+}
+
+@Composable
+internal fun LoadingLayout(
+    onBack: () -> Unit,
+    onMenu: (() -> Unit)? = null,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        StateTopBar(onBack = onBack, onMenu = onMenu)
         Column(
             modifier = Modifier.fillMaxWidth().padding(Spacing.s4),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
@@ -1494,11 +1592,12 @@ internal fun ErrorLayout(
     message: String,
     onRetry: () -> Unit,
     onBack: () -> Unit,
+    onMenu: (() -> Unit)? = null,
 ) {
     // Mirror iOS: the error layout keeps a back chevron so a load failure
     // is escapable from in-screen chrome (LoadingLayout already does this).
     Column(modifier = Modifier.fillMaxSize()) {
-        ContentDetailTopBar(title = null, onBack = onBack, action = null)
+        StateTopBar(onBack = onBack, onMenu = onMenu)
         EmptyState(
             icon = PantopusIcon.AlertCircle,
             headline = "Couldn't load this profile",
@@ -1514,9 +1613,12 @@ internal fun ErrorLayout(
  * reading it again can't open it. The top bar's back chevron leaves. Mirrors iOS `RefusedLayout`.
  */
 @Composable
-internal fun RefusedLayout(onBack: () -> Unit) {
+internal fun RefusedLayout(
+    onBack: () -> Unit,
+    onMenu: (() -> Unit)? = null,
+) {
     Column(modifier = Modifier.fillMaxSize().testTag("publicProfilePrivate")) {
-        ContentDetailTopBar(title = null, onBack = onBack, action = null)
+        StateTopBar(onBack = onBack, onMenu = onMenu)
         EmptyState(
             icon = PantopusIcon.Lock,
             headline = "This profile is private",

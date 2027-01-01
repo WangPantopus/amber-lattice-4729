@@ -46,6 +46,7 @@ import app.pantopus.android.ui.components.shareText
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingLoadingSkeleton
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.pillar
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -73,8 +74,7 @@ fun OneOffLinkGeneratorScreen(
                     headline = "Create an event type first",
                     subcopy = "A one-off link points at one of your services. Add one, then mint a private link.",
                     ctaTitle = "Create event type",
-                    // One-off links are personal-only (VM pins Personal) — open the personal catalog.
-                    onCta = { onNavigate(SchedulingRoutes.eventTypeList(null, null)) },
+                    onCta = { onNavigate(SchedulingRoutes.eventTypeList(viewModel.owner.routeKind, viewModel.owner.ownerRouteId)) },
                 )
             is OneOffUiState.Error -> ErrorState(headline = "Couldn't load", message = s.message, onRetry = viewModel::refresh)
             is OneOffUiState.Config -> ConfigBody(s.data, viewModel)
@@ -104,7 +104,7 @@ private fun OneOffTopBar(onClose: () -> Unit) {
 }
 
 @Composable
-private fun SheetTitle() {
+private fun SheetTitle(pillar: SchedulingPillar) {
     Row(verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             Text("Create a one-off link", color = PantopusColors.appText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -115,7 +115,7 @@ private fun SheetTitle() {
                 modifier = Modifier.padding(top = 3.dp),
             )
         }
-        BLHeaderPill(SchedulingPillar.Personal)
+        BLHeaderPill(pillar)
     }
 }
 
@@ -134,7 +134,7 @@ private fun ConfigBody(
                     .padding(horizontal = Spacing.s4, vertical = Spacing.s2),
             verticalArrangement = Arrangement.spacedBy(Spacing.s4),
         ) {
-            SheetTitle()
+            SheetTitle(viewModel.owner.pillar())
 
             SectionLabel("Event type")
             EventTypePicker(cfg, viewModel::selectEventType, viewModel::setDuration)

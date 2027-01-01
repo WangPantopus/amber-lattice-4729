@@ -227,6 +227,7 @@ struct ProfileTogetherSection: View {
                 ProfileTogetherRow(line: line, pictureWidth: pictureWidth)
             }
             .buttonStyle(.plain)
+            .pointerRowHover()
             .accessibilityHint(target.hint)
             .accessibilityIdentifier("publicProfileTogether_\(line.id)")
         case .none:

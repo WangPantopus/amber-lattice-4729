@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pantopus · What does a useful day cost?</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f6f7;color:#1a3340;margin:0;font:16px/1.45 system-ui,sans-serif}
+main{max-width:1150px;margin:auto;padding:36px 22px 80px}h1,h2,p{margin:0 0 10px}h1{font-size:clamp(30px,4vw,46px);letter-spacing:-.045em}h2{font-size:19px}
+small,.muted{color:#516671;font-size:14px}header small{text-transform:uppercase;letter-spacing:.13em;font-weight:700;color:#187567}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:24px 0 14px}button,input{font:inherit;color:inherit}
+button{background:white;padding:10px 16px;cursor:pointer;border:1px solid #bac9d0;border-radius:24px;font-weight:600}
+button[aria-pressed=true]{background:#124d47;color:white}button:hover{border-color:#124d47}
+article,section,aside{background:white;border:1px solid #dee7ea;border-radius:20px;padding:22px;min-width:0}
+section{display:grid;gap:16px;grid-template-columns:repeat(3,minmax(0,1fr));background:#113941;color:white;border:none;margin:20px 0}
+section small{color:#cee6e6;display:block}strong{font-size:clamp(22px,3vw,34px);letter-spacing:-.04em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.layout{display:grid;grid-template-columns:1fr 1.12fr;gap:18px;align-items:start}
+label,.line{display:flex;gap:14px;justify-content:space-between;align-items:center;padding:7px 0;font-size:15px}
+input[type=number]{width:112px;min-width:0;border:1px solid #adbec4;border-radius:9px;padding:9px;text-align:right}
+input:invalid{border-color:#aa411c}input[type=checkbox]{width:22px;height:22px;accent-color:#146953}summary{cursor:pointer;font-weight:650;padding:14px 0}
+details{border-top:1px solid #d8e3e6;margin-top:10px}b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.track{background:#eef3f4;border-radius:16px;overflow:hidden}.bar{height:7px;background:#278774;border-radius:16px}.loss{background:#c87238}
+aside p{background:#eef5f6;padding:14px;border-radius:12px;margin-top:16px}.total{border-top:1px solid #bdccce;margin-top:22px;padding-top:16px;font-weight:700}
+@media(max-width:760px){main{padding:20px 12px}.layout,section{grid-template-columns:1fr}article,aside,section{padding:16px}.line,label{flex-wrap:wrap}section div{display:grid;grid-template-columns:1fr auto;align-items:center}section small{grid-column:1/-1}}
+</style>
+<main>
+<header><small>Pantopus / Decision model · USD per month</small>
+<h1>What does a useful day cost?</h1>
+<p>Try Maya’s March, then compare the five-household pilot and a local launch. All figures are editable assumptions in USD.</p></header>
+<nav id="cases" aria-label="Load example assumptions"></nav>
+<p id="story" class="muted"></p>
+<section id="score" aria-live="polite"></section>
+<div class="layout">
+<article>
+<h2>Who comes back?</h2>
+<form id="fields" onsubmit="return false"></form>
+</article>
+<aside>
+<div id="impact" aria-live="polite"></div>
+<h2>Where the money goes</h2>
+<small>Net receipts and costs · Bars show relative size</small>
+<div id="breakdown"></div>
+<div id="risk"></div>
+<details><summary>How to read this</summary>
+<p>Scale estimates keep people per household, paid share, unit costs and transaction rates constant. Subscriber counts are rounded for today's month. Break-even uses continuous expected shares. Check the next whole cohort before making decisions.</p>
+<p>Subscriptions are monthly equivalents. Cards and travel include only incremental net proceeds. Lost subscriptions affect next month. Expenses exclude taxes, acquisition and costs outside the inputs. Replace every assumption with measured bills and cohort data.</p>
+</details>
+</aside>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const usd=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD'});
+const cases=[
+  ['Everyday',1,0,0,0,0,0,'One solo household · 20 possible commutes, 17 collected orders. Every pickup needs a notice. Costs below are hypotheses. No commission assumed.'],
+  ['Recovery',1,0,0,0,0,0,'March 22 result unknown. One extra inquiry, one paused day and eight support minutes. No income on the unresolved attempt.'],
+  ['Pilot',5,0,0,0,0,0,'Five active households, one person each. Free reminders only. Enter actual support time and new costs before inviting more.'],
+  ['Careful',2000,2.1,7,7.5,19,88,'An illustrative local market with seven paying businesses. See what happens if none renew.'],
+  ['Higher activity',2000,2.1,7,30,75,350,'The same subscriber assumptions with much heavier job and booking use.'],
+  ['Hopeful',2000,15,40,30,75,350,'A deliberately optimistic comparison. No measured demand is implied.']
+];
+const fields=[
+  ['homes','Active households, including solo',5,1,1e7,1],['people','Monthly active people',5,1,1e8,1],
+  ['share','Paying households (%)',0,0,100],['shops','Paying businesses',0,0,1e6,1],
+  ['grow','Scale businesses with households',false],
+  'Everyday use · per household per month',
+  ['days','Distinct days with a verified outcome',0,0,31,1],
+  ['quiet','Of those, days without an app open',0,0,31,1],
+  ['checks','Extra availability or route checks',0],
+  ['checkCost','Cost per extra check ($)',0],
+  ['notices','Required advance notices',0],
+  ['noticeCost','Cost per extra notice ($)',0],
+  ['orders','Collected small orders',0],
+  ['basket','All-in price per small order ($)',6.25],
+  ['commission','Small order commission (%)',0,0,100],
+  ['rate','Processing on small orders (%)',2.9,0,100],
+  ['fixedFee','Processing per small order ($)',.30],
+  'Subscription prices & losses',
+  ['price','Blended household price ($)',10],['fee','Household fees (%)',10.2,0,100],
+  ['pro','Average business price ($)',79],['proFee','Business fees (%)',3.3,0,100],
+  ['churn','Paying households lost next month (%)',0,0,100],
+  'Activity per 1,000 active people',
+  ['jobs','Completed service jobs',0],['ticket','Average job ($)',230],['take','Service take (%)',12,0,100],
+  ['proc','Processing on full job (%)',3.1,0,100],['flat','Additional cost per job ($)',0],
+  ['book','Completed bookings',0],['net','Net per booking ($)',11.5,-1e4],
+  ['extra','Extra card and travel net ($)',0,-1e6],
+  'Model, messaging & printing',
+  ['heavy','Use expensive model estimates',false],
+  ['freeCom','Messages per free person ($)',.03],['paidCom','Messages per paid seat ($)',.16],
+  ['bizCom','Messages per business ($)',.55],['stamps','Included cards used per paid home',1],
+  ['print','Delivered cost per included card ($)',.65],
+  'Support, disputes & overhead',
+  ['minutes','Support minutes per active household',0],['hour','Support cost per hour ($)',30],
+  ['refund','Refunds and disputes per active household ($)',0],
+  ['base','Monthly overhead excluding email ($)',1500],['email','Fixed email plan ($)',16.5],
+  ['newBase','Extra fixed spend for this pilot ($)',0]
+];
+let group=$('fields');
+for(const f of fields){
+  if(typeof f==='string'){
+    group=document.createElement('details');
+    group.innerHTML=`<summary>${f}</summary>`;
+    $('fields').append(group);
+    continue;
+  }
+  const [id,label,val,min=0,max=1e6,step='any']=f;
+  group.insertAdjacentHTML('beforeend',`<label>${label} <input id="${id}" ${typeof val==='boolean'?'type="checkbox"':
+    `type="number" required min="${min}" max="${max}" step="${step}" value="${val}"`}></label>`);
+}
+function setCase(i){
+  $('fields').reset();
+  const [name,h,share,shops,jobs,book,extra,story]=cases[i];
+  for(const [k,v] of Object.entries({homes:h,people:h,share,shops,jobs,book,extra})) $(k).value=v;
+  if(i<2){
+    const n=i===0?17:15;
+    const daily={days:n,quiet:n,checks:i===0?20:21,checkCost:.01,notices:i===0?17:16,
+      noticeCost:.01,orders:n,minutes:i===0?0:8};
+    for(const [key,value] of Object.entries(daily)) $(key).value=value;
+  }
+  $('days').closest('details').open=i<2;
+  $('story').textContent=story;
+  [...$('cases').children].forEach((button,j)=>button.setAttribute('aria-pressed',i===j));
+  render();
+}
+cases.forEach(([name],i)=>$('cases').insertAdjacentHTML('beforeend',`<button onclick="setCase(${i})">${name}</button>`));
+function render(){
+  const x={};
+  for(const f of fields) if(Array.isArray(f)) x[f[0]]=typeof f[2]==='boolean'?$(f[0]).checked:$(f[0]).valueAsNumber;
+  $('impact').textContent='';
+  if(x.quiet>x.days || x.days>31 || x.quiet>31){
+    $('score').textContent='Use up to 31 distinct days. Days without an app open must be a subset of useful days.';
+    $('breakdown').textContent=$('risk').textContent='';
+    return;
+  }
+  if(!$('fields').checkValidity() || x.people<x.homes){
+    $('score').textContent='Check the inputs. Each active household needs at least one active person.';
+    $('breakdown').textContent=$('risk').textContent='';
+    return;
+  }
+  const share=x.share/100, paid=Math.round(share*x.homes), free=x.people-paid;
+  const billed=x.price*(1-x.fee/100), business=x.pro*(1-x.proFee/100);
+  const paidUnit=(x.heavy?1.05:.18)+x.paidCom+x.stamps*x.print;
+  const freeUnit=(x.heavy?.24:.04)+x.freeCom, bizUnit=(x.heavy?1.45:.24)+x.bizCom;
+  const k=x.people/1000, perJob=x.ticket*(x.take-x.proc)/100-x.flat;
+  const service=k*x.jobs*perJob, booking=k*x.book*x.net, extras=k*x.extra;
+  const labor=x.homes*(x.minutes*x.hour/60+x.refund);
+  const smallRevenue=x.homes*x.orders*x.basket*x.commission/100;
+  const processing=x.homes*x.orders*(x.basket*x.rate/100+x.fixedFee);
+  const background=x.homes*(x.checks*x.checkCost+x.notices*x.noticeCost);
+  const everyday=processing+background;
+  const variable=paid*paidUnit+free*freeUnit+x.shops*bizUnit+labor+everyday;
+  const perDay=x.days?usd((variable+x.newBase)/(x.days*x.homes)):'No outcomes';
+  $('impact').innerHTML=`<h2>${perDay} · spend per useful day</h2>
+    <p><b>${(x.homes*x.days).toLocaleString()} useful household days</b> · ${(x.homes*x.quiet).toLocaleString()} without an app open. ${(x.homes*x.notices).toLocaleString()} required notices. Count a date once even with several outcomes.</p>
+    <p>People spend <b>${usd(x.homes*x.orders*x.basket)}</b> on small orders. Pantopus keeps <b>${usd(smallRevenue-processing)}</b> after processing, before extra checks, notices and support.</p>
+    <small>Only enter incremental costs. Exclude these orders from other booking totals. An app open, impression or alert alone earns no day.</small><br><br>`;
+  const fixed=x.base+x.email+x.newBase;
+  const shopContribution=x.shops*(business-bizUnit);
+  const contribution=paid*billed+x.shops*business+service+booking+extras+smallRevenue-variable;
+  const operating=contribution-fixed;
+  const perHome=(service+booking+extras+smallRevenue-everyday-labor-x.people*freeUnit+(x.grow?shopContribution:0))/x.homes+
+    share*(billed-paidUnit+freeUnit);
+  const gap=fixed-(x.grow?0:shopContribution);
+  const target=perHome>0?Math.ceil(Math.max(0,gap)/perHome).toLocaleString():
+    gap>0?'No path':perHome===0?'Covered':'Scale loses money';
+  const rows=[['Household subscriptions',paid*billed],['Business subscriptions',x.shops*business],
+    ['Services',service],['Bookings',booking],['Extra cards and travel',extras],
+    ['Small order commissions',smallRevenue],['Small order processing',-processing],
+    ['Extra checks and notices',-background],['Model, messages and print',-(variable-labor-everyday)],['Support and disputes',-labor],['All fixed costs',-fixed]];
+  const peak=Math.max(1,...rows.map(([,v])=>Math.abs(v)));
+  $('score').innerHTML=[
+    ['Incremental spend',usd(variable+x.newBase),'Variable costs + new fixed spend'],
+    ['Operating result',usd(operating),`${usd(contribution)} before fixed costs`],
+    ['Break-even homes',target,x.grow?'Businesses grow with active homes':'Paying businesses held fixed']
+  ].map(([label,v,sub])=>`<div>${label}<strong>${v}</strong><small>${sub}</small></div>`).join('');
+  $('breakdown').innerHTML=rows.map(([name,v])=>`<div class="line">${name}<b>${usd(v||0)}</b></div>
+    <div class="track"><div class="bar ${v<0?'loss':''}" style="width:${Math.abs(v)*100/peak}%"></div></div>`).join('')+
+    `<div class="line total">Operating result <b>${usd(operating)}</b></div>`;
+  $('risk').innerHTML=`<p><b>Without paying businesses</b><br>${usd(operating-shopContribution)} per month if subscriptions and their direct costs disappear. Transaction volume stays fixed in this comparison.</p>
+    <p><b>${paid} paying households</b><br>One paid seat each. ${free} other people cost the free rate. With no replacements, the next month retains about ${(paid*(1-x.churn/100)).toFixed(1)} paying households.</p>
+    <p>Each completed service job contributes <b>${usd(perJob)}</b>. ${perJob<0?'More jobs increase losses.':''}
+    Each additional active household contributes <b>${usd(perHome)}</b> at the selected mix.</p>`;
+}
+$('fields').addEventListener('input',()=>{
+  for(const b of $('cases').children)b.setAttribute('aria-pressed','false');
+  $('story').textContent='Custom assumptions · Select any preset to restore its original inputs.';
+  render();
+});
+setCase(0);
+</script>
+</html>

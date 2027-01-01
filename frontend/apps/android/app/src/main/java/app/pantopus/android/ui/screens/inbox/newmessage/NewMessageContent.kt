@@ -57,7 +57,11 @@ sealed interface NewMessageUiState {
      * search-affordance empty frame. */
     data object Empty : NewMessageUiState
 
-    data class Loaded(val sections: List<NewMessageSection>) : NewMessageUiState
+    data class Loaded(
+        val sections: List<NewMessageSection>,
+        /** The people search failed, under the connections and chats that match on this phone. */
+        val searchFailed: Boolean = false,
+    ) : NewMessageUiState
 
     /** A search is active, nothing on this device matches and the people
      *  search failed — so "No matches" would be a guess. */

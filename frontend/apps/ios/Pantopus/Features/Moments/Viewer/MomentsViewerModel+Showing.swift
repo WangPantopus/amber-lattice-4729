@@ -43,7 +43,7 @@ extension MomentsViewerModel {
     }
 
     var isMine: Bool {
-        ring?.mine ?? false
+        (ring?.mine ?? false) || moment?.viewerCount != nil
     }
 
     /// On a table, who plays after this person (board T1): the rings after this one, in the queue's order.

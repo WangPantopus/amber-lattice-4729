@@ -23,6 +23,7 @@ import {
   statePath,
   type GuideCountyPage,
 } from '../../_lib/guide';
+import { fetchNewsSitemap, hubPathsOf, newsHubPath, newsStatePath, stateCodesOf } from '@/lib/site/news';
 
 export const revalidate = 86400;
 export const dynamicParams = true;
@@ -47,7 +48,7 @@ function words(page: GuideCountyPage) {
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { state, county } = await params;
   const page = await countyPage(state, county);
-  if (!page) return {};
+  if (!page) return { title: { absolute: 'Property records not found | Pantopus' }, robots: { index: false, follow: true } };
   const { title, description } = words(page);
   const path = countyPath(page.state.slug, page.county.slug);
   const ogUrl = `/api/og/property-records?state=${encodeURIComponent(page.state.slug)}&county=${encodeURIComponent(page.county.slug)}`;
@@ -57,7 +58,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     title: `${title} | Pantopus`,
     description,
     alternates: { canonical: path },
-    robots: { index: true, follow: true },
+    robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } },
     openGraph: { type: 'website', url: path, siteName: 'Pantopus', title, description, images: [ogImage] },
     twitter: { card: 'summary_large_image', title, description, images: [ogUrl] },
   };
@@ -135,11 +136,17 @@ function NextTo({ page }: { page: GuideCountyPage }) {
 
 export default async function CountyPage({ params }: Params) {
   const { state, county } = await params;
-  const page = await countyPage(state, county);
+  const [page, newsSitemap] = await Promise.all([countyPage(state, county), fetchNewsSitemap()]);
   if (!page) notFound();
   const { title, description } = words(page);
   const path = countyPath(page.state.slug, page.county.slug);
   const placeName = oneplace(page) ? page.county.name : `${page.county.name}, ${page.state.name}`;
+  const stateCode = page.state.abbr.toLowerCase();
+  const newsHubs = hubPathsOf(newsSitemap);
+  const hasStateNews = Boolean(stateCodesOf(newsSitemap)?.has(stateCode));
+  const cityNewsLinks = (page.cities ?? [])
+    .map((city) => ({ name: `${city.name}, ${page.state.abbr} news`, href: newsHubPath(stateCode, city.slug) }))
+    .filter((item) => Boolean(newsHubs?.has(item.href)));
   return (
     <div className="min-h-screen bg-app-surface">
       <SiteNav />
@@ -172,11 +179,40 @@ export default async function CountyPage({ params }: Params) {
           hasTax={Boolean(page.exemption || page.appeal)}
         />
         <Cities page={page} />
+        {cityNewsLinks.length || hasStateNews ? (
+          <Section id="local-news" title={`Local news in ${page.state.name}`}>
+            <ul className="flex flex-wrap gap-2">
+              {cityNewsLinks.map((item) => (
+                <li key={item.href}>
+                  <Link href={item.href} className="inline-flex rounded-full border border-app-border-subtle px-3 py-1.5 text-sm font-medium text-app-text dark:text-white hover:border-primary-300">
+                    {item.name}
+                  </Link>
+                </li>
+              ))}
+              {hasStateNews ? (
+                <li>
+                  <Link href={newsStatePath(stateCode)} className="inline-flex rounded-full border border-app-border-subtle px-3 py-1.5 text-sm text-app-text dark:text-white hover:border-primary-300">
+                    {page.state.name} local news
+                  </Link>
+                </li>
+              ) : null}
+            </ul>
+          </Section>
+        ) : null}
         <NextTo page={page} />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: jsonLd(placeWebPageLd({ path, name: title, description, placeName, built: page.built })),
+            __html: jsonLd(
+              placeWebPageLd({
+                path,
+                name: title,
+                description,
+                placeName,
+                containedInPlace: oneplace(page) ? null : page.state.name,
+                built: page.built,
+              }),
+            ),
           }}
         />
         {page.questions.length ? (

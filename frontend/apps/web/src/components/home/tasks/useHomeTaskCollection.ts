@@ -6,7 +6,7 @@ import { HomeTaskClient } from './HomeTaskClient';
 import { TASK_UUID, type HomeTask } from './homeTaskModel';
 import { RETURN_REFRESH_MS, transientFailure } from '../returnRefresh';
 
-type TaskMember = { user_id: string; name?: string; username?: string; user?: { name?: string; username?: string } };
+type TaskMember = { user_id: string; display_name?: string; name?: string; username?: string; user?: { name?: string; username?: string } };
 interface Context { client: HomeTaskClient; active: boolean; loadedRevision?: number }
 
 /** A visible collection belongs to one opening account, Home and API origin. */

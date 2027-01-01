@@ -179,6 +179,7 @@ struct MomentPinsMoreRow: View {
                                     .frame(width: 52, height: 52)
                                     .padding(4)
                                     .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.appSurface))
+                                    .pointerLift(cornerRadius: Radii.md)
                             }
                             .buttonStyle(.plain)
                             .disabled(store.busy)
@@ -203,6 +204,7 @@ struct MomentPinsMoreRow: View {
         .padding(.horizontal, 12)
         .frame(minHeight: 40)
         .background(Capsule().fill(strong ? Theme.Color.primarySolid : Theme.Color.appSurface))
+        .pointerLift(cornerRadius: Radii.pill)
         .contentShape(Capsule())
     }
 }

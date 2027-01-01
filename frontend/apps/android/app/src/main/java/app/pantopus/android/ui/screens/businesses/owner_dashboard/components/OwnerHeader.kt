@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.BizLogoContent
 import app.pantopus.android.ui.components.BizStatusBadge
+import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -60,6 +61,8 @@ fun OwnerTopBar(
     onOpenInsights: (() -> Unit)?,
     onOpenSettings: (() -> Unit)?,
     roleLabel: String = "BUSINESS",
+    /** Wave E: "Scan coupon", for staff; null (always, while its switch is off) draws nothing. */
+    onScanCoupon: (() -> Unit)? = null,
 ) {
     Column(
         modifier =
@@ -69,23 +72,28 @@ fun OwnerTopBar(
                 .statusBarsPadding()
                 .testTag("businessOwner.topBar"),
     ) {
+        // Inside a Business Mode tab (nav simplification): the tab has the business's name and the menu; this bar keeps
+        // the role and its actions.
+        val hosted = LocalHostedInTab.current
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s2, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(icon = PantopusIcon.ChevronLeft, label = "Back", onClick = onBack)
+            if (!hosted) IconButton(icon = PantopusIcon.ChevronLeft, label = "Back", onClick = onBack)
             Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.weight(1f).padding(start = if (hosted) Spacing.s2 else 0.dp),
+                horizontalAlignment = if (hosted) Alignment.Start else Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                Text(
-                    text = "Business",
-                    color = PantopusColors.appText,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.15).sp,
-                )
+                if (!hosted) {
+                    Text(
+                        text = "Business",
+                        color = PantopusColors.appText,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.15).sp,
+                    )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -107,6 +115,9 @@ fun OwnerTopBar(
                         letterSpacing = 0.4.sp,
                     )
                 }
+            }
+            if (onScanCoupon != null) {
+                IconButton(icon = PantopusIcon.ScanLine, label = "Scan coupon", onClick = onScanCoupon)
             }
             if (onOpenInsights != null) {
                 IconButton(icon = PantopusIcon.BarChart3, label = "Insights", onClick = onOpenInsights)
@@ -274,16 +285,19 @@ fun OwnerHeaderBanner(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
             ) {
                 Text(text = handle, color = PantopusColors.primary700, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Box(modifier = Modifier.size(3.dp).clip(CircleShape).background(PantopusColors.appTextMuted))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.MapPin,
-                        contentDescription = null,
-                        size = 11.dp,
-                        strokeWidth = 2f,
-                        tint = PantopusColors.appTextSecondary,
-                    )
-                    Text(text = locality, color = PantopusColors.appTextSecondary, fontSize = 12.sp)
+                // A business without a location yet shows no pin with nothing beside it.
+                if (locality.isNotBlank()) {
+                    Box(modifier = Modifier.size(3.dp).clip(CircleShape).background(PantopusColors.appTextMuted))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        PantopusIconImage(
+                            icon = PantopusIcon.MapPin,
+                            contentDescription = null,
+                            size = 11.dp,
+                            strokeWidth = 2f,
+                            tint = PantopusColors.appTextSecondary,
+                        )
+                        Text(text = locality, color = PantopusColors.appTextSecondary, fontSize = 12.sp)
+                    }
                 }
             }
             Row(

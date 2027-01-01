@@ -46,11 +46,12 @@ router.put('/:id/rent-report', verifyToken, async (req, res) => {
       });
     }
 
-    const { data: home } = await supabaseAdmin
+    const { data: home, error: homeError } = await supabaseAdmin
       .from('Home')
       .select('id, address, address2, city, state, zipcode, bedrooms, map_center_lat, map_center_lng, niche_data')
       .eq('id', id)
       .maybeSingle();
+    if (homeError) throw homeError;
     if (!home) return res.status(404).json({ error: 'Home not found.' });
 
     const report = await realRentService.setReport({

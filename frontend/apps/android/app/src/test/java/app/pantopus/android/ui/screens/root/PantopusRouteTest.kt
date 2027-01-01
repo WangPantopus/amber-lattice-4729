@@ -27,13 +27,14 @@ class PantopusRouteTest {
         LaunchFeatures.overrideForTesting = emptySet()
         // The Pulse redesign is off for launch: the October 13 bar with Plans, its Nearby route named Pulse since the
         // founder's November 7 decision, without Messages.
-        assertEquals(listOf("Place", "Today", "Pulse", "Moments", "Plans"), PantopusRoute.entries.map { it.label })
+        assertEquals(listOf("Place", "Today", "Pulse", "Moments", "Plans", "Profile"), PantopusRoute.entries.map { it.label })
         assertEquals(PantopusRoute.entries, PantopusRoute.barTabs(plansOn = true, momentsOn = true))
-        assertEquals(listOf("Place", "Today", "Pulse", "Plans"), PantopusRoute.barTabs(plansOn = true).map { it.label })
-        assertEquals(listOf("Place", "Today", "Pulse"), PantopusRoute.barTabs(plansOn = false).map { it.label })
+        assertEquals(listOf("Place", "Today", "Pulse", "Plans", "Profile"), PantopusRoute.barTabs(plansOn = true).map { it.label })
+        // Profile is always last (founder decision 2026-12-03).
+        assertEquals(listOf("Place", "Today", "Pulse", "Profile"), PantopusRoute.barTabs(plansOn = false).map { it.label })
         // Moments sits between Pulse and Plans while its switch is on (founder, 2026-11-08).
         assertEquals(
-            listOf("Place", "Today", "Pulse", "Moments"),
+            listOf("Place", "Today", "Pulse", "Moments", "Profile"),
             PantopusRoute.barTabs(plansOn = false, momentsOn = true).map { it.label },
         )
         assertEquals(PantopusRoute.Moments, PantopusRoute.barTabFor(PantopusRoute.Moments))
@@ -45,23 +46,30 @@ class PantopusRouteTest {
         LaunchFeatures.overrideForTesting = setOf(LaunchFeature.PULSE_REDESIGN)
         val entries = PantopusRoute.entries
         assertEquals(
-            listOf(PantopusRoute.Place, PantopusRoute.Today, PantopusRoute.Pulse, PantopusRoute.Moments, PantopusRoute.Plans),
+            listOf(
+                PantopusRoute.Place,
+                PantopusRoute.Today,
+                PantopusRoute.Pulse,
+                PantopusRoute.Moments,
+                PantopusRoute.Plans,
+                PantopusRoute.Profile,
+            ),
             entries,
         )
         // With Mailbox on, Mail is the Mailbox and stays on the bar, third (founder decision 2026-11-13); Messages is off
         // it, with the redesign off and on.
         LaunchFeatures.overrideForTesting = setOf(LaunchFeature.MAILBOX)
-        assertEquals(listOf("Place", "Today", "Mail", "Pulse", "Moments", "Plans"), PantopusRoute.entries.map { it.label })
-        assertEquals(listOf("Place", "Today", "Mail", "Pulse"), PantopusRoute.barTabs(plansOn = false).map { it.label })
+        assertEquals(listOf("Place", "Today", "Mail", "Pulse", "Moments", "Plans", "Profile"), PantopusRoute.entries.map { it.label })
+        assertEquals(listOf("Place", "Today", "Mail", "Pulse", "Profile"), PantopusRoute.barTabs(plansOn = false).map { it.label })
         assertEquals(PantopusRoute.Messages, PantopusRoute.barTabFor(PantopusRoute.Messages))
         assertEquals(PantopusRoute.Messages, PantopusRoute.messagesTab)
         LaunchFeatures.overrideForTesting = setOf(LaunchFeature.PULSE_REDESIGN, LaunchFeature.MAILBOX)
         val mailEntries = PantopusRoute.entries
-        assertEquals(listOf("Place", "Today", "Mail", "Pulse", "Moments", "Plans"), mailEntries.map { it.label })
+        assertEquals(listOf("Place", "Today", "Mail", "Pulse", "Moments", "Plans", "Profile"), mailEntries.map { it.label })
         // The Plans and Moments switches decide whether the bar draws Plans and Moments.
         assertEquals(mailEntries, PantopusRoute.barTabs(plansOn = true, momentsOn = true))
         assertEquals(
-            listOf(PantopusRoute.Place, PantopusRoute.Today, PantopusRoute.Mail, PantopusRoute.Pulse),
+            listOf(PantopusRoute.Place, PantopusRoute.Today, PantopusRoute.Mail, PantopusRoute.Pulse, PantopusRoute.Profile),
             PantopusRoute.barTabs(plansOn = false),
         )
     }

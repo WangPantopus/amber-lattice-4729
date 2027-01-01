@@ -44,6 +44,7 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,6 +67,9 @@ internal object TownFilmState {
     fun evening(now: LocalTime = LocalTime.now()): Boolean = now.hour >= EVENING_HOUR || now.hour < NIGHT_END_HOUR
 
     const val EVERY_MS = 15 * 60_000L
+
+    /** After a read for which the phone gave no fix. */
+    const val NO_FIX_AGAIN_MS = 60_000L
     private const val EVENING_HOUR = 20
     private const val NIGHT_END_HOUR = 4
 }
@@ -79,6 +83,7 @@ class ReinventedTownFilmViewModel
     ) : ViewModel() {
         private val _film = MutableStateFlow<TownFilmDto?>(null)
         private var readAt = 0L
+        private var reading: Job? = null
         val film: StateFlow<TownFilmDto?> = _film.asStateFlow()
 
         fun read() {
@@ -87,12 +92,19 @@ class ReinventedTownFilmViewModel
                 return
             }
             val now = System.currentTimeMillis()
-            if (now - readAt < TownFilmState.EVERY_MS) return
-            viewModelScope.launch {
-                val here = locations.gpsFix() ?: return@launch
-                readAt = System.currentTimeMillis()
-                _film.value = (repository.townFilm(here.latitude, here.longitude) as? NetworkResult.Success)?.data
-            }
+            if (now - readAt < TownFilmState.EVERY_MS || reading?.isActive == true) return
+            reading =
+                viewModelScope.launch {
+                    val here = locations.gpsFix()
+                    if (here == null) {
+                        // No fix came: asked again in a minute, not each time the card comes back into the list (every
+                        // return started another 6 second, high-accuracy request).
+                        readAt = System.currentTimeMillis() - TownFilmState.EVERY_MS + TownFilmState.NO_FIX_AGAIN_MS
+                        return@launch
+                    }
+                    readAt = System.currentTimeMillis()
+                    _film.value = (repository.townFilm(here.latitude, here.longitude) as? NetworkResult.Success)?.data
+                }
         }
     }
 

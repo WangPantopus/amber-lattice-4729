@@ -29,8 +29,13 @@ function useOf(account, building, unit) {
   if (type === 'CONDO') return ['unit', 'condo'];
   if (type === 'TOWNHOUSE') return ['property', 'townhouse'];
   if (type === 'MOBILE HOMES') return ['property', 'mobile_home'];
-  if (type === 'DUPLEX') return ['building', 'multi_unit'];
+  if (type === 'DUPLEX' || type === 'TRIPLEX') return ['building', 'multi_unit'];
   if (type === 'RESIDENTIAL') return unit ? ['unit', 'condo'] : ['property', 'house'];
+  // What a commercial building was built as can name homes ("Multiple - Residential", "High-Rise Apartments"), as it does a "Multi" one's. Its bedrooms don't: a storage
+  // place's are its units, and a hotel's its rooms.
+  const built = String(building?.type_of_construction_description || '').toUpperCase();
+  if (/^MULTIPLE\b|APARTMENT/.test(built)) return ['building', 'apartment'];
+  if (/ W RES U/.test(built)) return [unit ? 'unit' : 'property', null];
   return !building && /^RESIDENTIAL$/i.test(account.account_type || '') ? ['parcel', null] : ['other', null];
 }
 

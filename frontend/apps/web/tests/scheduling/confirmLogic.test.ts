@@ -94,9 +94,6 @@ describe("validateIntake", () => {
         firstName: "Maya",
         lastName: "Chen",
         email: "maya@x.com",
-        // Phone is required — design intake-booking-frames.jsx:274 marks the field
-        // `required`. This test predates that rule and omitted it, so "complete" was
-        // asserting an incomplete form.
         phone: "(415) 555-0142",
       },
       [],
@@ -104,7 +101,7 @@ describe("validateIntake", () => {
     expect(ok).toBe(true);
   });
 
-  it("rejects a form with no phone number", () => {
+  it("takes a form with no phone number", () => {
     const errors = validateIntake(
       {
         ...emptyIntake(),
@@ -114,7 +111,7 @@ describe("validateIntake", () => {
       },
       [],
     );
-    expect(errors.phone).toBe("Enter your phone number");
+    expect(errors.phone).toBeUndefined();
   });
 
   it("enforces required questions and validates guest emails", () => {
@@ -157,6 +154,7 @@ describe("buildBookingInput", () => {
         lastName: "Chen",
         email: " maya@x.com ",
         phone: "",
+        address: "",
         answers: { q1: "Q3 rollout" },
         guests: ["sam@x.com", ""],
       },

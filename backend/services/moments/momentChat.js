@@ -171,7 +171,7 @@ async function replyToMoment({ row, author, replierId, text, io, requestId }) {
     throw fail(403, 'MOMENT_REPLY_UNAVAILABLE', "Pantopus Moments don't take replies.");
   }
   const { isBlocked } = require('../blockService');
-  if (await isBlocked(replierId, row.user_id)) throw fail(403, 'MOMENT_REPLY_UNAVAILABLE', 'Unable to message this person.');
+  if (await isBlocked(replierId, row.user_id)) throw fail(403, 'MOMENT_REPLY_UNAVAILABLE', "You can't message this person.");
 
   const { data: roomId, error: roomError } = await supabaseAdmin.rpc('get_or_create_direct_chat', {
     p_user_id_1: replierId, p_user_id_2: row.user_id,
@@ -192,7 +192,7 @@ async function replyToMoment({ row, author, replierId, text, io, requestId }) {
   // deliverNewMessage names the sender the way chats do (loadChatPeople), so no User join here.
   }).select('*').single();
   // The database re-checks a block inside the insert (20260916010000_direct_message_block_admission).
-  if (error?.code === 'PT403') throw fail(403, 'MOMENT_REPLY_UNAVAILABLE', 'Unable to message this person.');
+  if (error?.code === 'PT403') throw fail(403, 'MOMENT_REPLY_UNAVAILABLE', "You can't message this person.");
   if (error || !message) throw new Error(`Failed to send the reply: ${error?.message || 'no message'}`);
 
   const { deliverNewMessage } = require('../../routes/chats');

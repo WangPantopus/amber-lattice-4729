@@ -7,11 +7,14 @@ import type { HomeBusinessLink } from '@pantopus/api';
 import type { HomeVendor, BusinessUser } from '@pantopus/types';
 import { Building2, Star } from 'lucide-react';
 import { toast } from '@/components/ui/toast-store';
+import { categoryLabel } from '@/components/discover/constants';
 import { confirmStore } from '@/components/ui/confirm-store';
 import ErrorState from '@/components/ui/ErrorState';
 import { failureMessage } from './share/shareFailure';
 import { useHomePermissions } from './useHomePermissions';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
+import { shareBusinessInvite } from '@/lib/businessInvite';
+import { searchFailedText } from '@/lib/searchText';
 
 export default function VendorsTab({ homeId }: { homeId: string }) {
   type BusinessLinkKind = HomeBusinessLink['kind'];
@@ -26,6 +29,8 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<BusinessUser[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState<string | null>(null);
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const [showSearch, setShowSearch] = useState(false);
   const [linkKind, setLinkKind] = useState<BusinessLinkKind>('favorite');
 
@@ -61,19 +66,23 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
   }, [loadAll]);
 
   useEffect(() => {
-    if (searchQuery.length < 2) { setSearchResults([]); return; }
+    const q = searchQuery.trim();
+    setSearchFailed(null);
+    if (q.length < 2) { setSearchResults([]); setSearching(false); return; }
+    // From the first letter, so "No businesses found" only follows an answer; the last results stay till then.
+    setSearching(true);
+    let cancelled = false;
     const timer = setTimeout(async () => {
-      setSearching(true);
       try {
-        const res = await api.homeProfile.searchBusinesses(homeId, searchQuery);
-        setSearchResults(res.results || []);
-      } catch {
-        setSearchResults([]);
+        const res = await api.homeProfile.searchBusinesses(homeId, q);
+        if (!cancelled) setSearchResults(res.results || []);
+      } catch (error) {
+        if (!cancelled) { setSearchResults([]); setSearchFailed(searchFailedText(error)); }
       }
-      setSearching(false);
+      if (!cancelled) setSearching(false);
     }, 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery, homeId]);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [searchQuery, homeId, searchAttempt]);
 
   const handleLinkBusiness = async (businessUserId: string) => {
     try {
@@ -161,6 +170,7 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
         <div className="bg-surface rounded-xl border border-app p-4 space-y-3">
           <div className="flex items-center gap-2">
             <input
+              autoCorrect="off"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search businesses by name or username…"
@@ -197,7 +207,7 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
                       <div className="text-sm font-medium text-app">{biz.name}</div>
                       <div className="text-[10px] text-app-muted">
                         @{biz.username}
-	                        {(biz.profile?.categories?.length || 0) > 0 && ` · ${biz.profile?.categories?.[0]}`}
+	                        {(biz.profile?.categories?.length || 0) > 0 && ` · ${categoryLabel(String(biz.profile?.categories?.[0]))}`}
                       </div>
                     </div>
                   </div>
@@ -212,8 +222,15 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
             </div>
           )}
 
-          {searchQuery.length >= 2 && !searching && searchResults.length === 0 && (
-            <p className="text-xs text-app-muted">No businesses found.</p>
+          {searchFailed && (
+            <p role="alert" className="text-xs text-red-600">
+              {searchFailed}{' '}
+              <button type="button" onClick={() => setSearchAttempt((n) => n + 1)} className="font-semibold underline">Try again</button>
+            </p>
+          )}
+
+          {searchQuery.trim().length >= 2 && !searching && !searchFailed && searchResults.length === 0 && (
+            <p className="text-xs text-app-muted">No businesses found. Try another word, or use Manual Vendor to add them yourself.</p>
           )}
         </div>
       )}
@@ -339,6 +356,9 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
                     {v.notes && (
                       <div className="text-xs text-app-muted mt-1">{v.notes}</div>
                     )}
+                    <button type="button" onClick={() => void shareBusinessInvite(v.name)} className="mt-1 text-xs font-medium text-violet-600 hover:underline">
+                      Invite to Pantopus
+                    </button>
                     {v.rating && (
                       <div className="flex items-center gap-0.5 text-yellow-500 mt-0.5">{Array.from({ length: v.rating }, (_, i) => <Star key={`f${i}`} className="w-3 h-3 fill-current" />)}{Array.from({ length: 5 - v.rating }, (_, i) => <Star key={`e${i}`} className="w-3 h-3" />)}</div>
                     )}

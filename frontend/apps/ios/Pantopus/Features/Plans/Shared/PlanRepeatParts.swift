@@ -173,24 +173,38 @@ struct PlanRepeatLine: View {
 /// Board Details: the Repeats row in the When card, under Ends ("Doesn't repeat", or the pattern's short words).
 struct PlanRepeatsRow: View {
     let value: String
+    /// Beside the open month (`PlanMonthBesideTimes`): what it says is under its name, where there is room for all of it.
+    var isNarrow = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: Spacing.s3) {
                 Icon(.arrowsRepeat, size: 18, color: Theme.Color.appTextSecondary)
-                Text("Repeats").planFont(.body).foregroundStyle(Theme.Color.appText)
-                Spacer(minLength: Spacing.s2)
-                Text(value)
-                    .planFont(.bodyStrong)
-                    .foregroundStyle(Theme.Color.appText)
-                    .multilineTextAlignment(.trailing)
-                    .lineLimit(2)
+                if isNarrow {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Repeats").planFont(.body).foregroundStyle(Theme.Color.appText)
+                        Text(value)
+                            .planFont(.small)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text("Repeats").planFont(.body).foregroundStyle(Theme.Color.appText)
+                    Spacer(minLength: Spacing.s2)
+                    Text(value)
+                        .planFont(.bodyStrong)
+                        .foregroundStyle(Theme.Color.appText)
+                        .multilineTextAlignment(.trailing)
+                        .lineLimit(2)
+                }
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
             }
             .padding(.vertical, Spacing.s2)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

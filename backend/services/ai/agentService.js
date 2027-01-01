@@ -17,6 +17,7 @@
  *   5. generatePlaceBrief() — Place brief from external data
  */
 const { getAnthropicClient, resolveEffort, CHAT_MODEL, DRAFT_MODEL } = require('../../config/anthropic');
+const { clinicalDirectoryMessage } = require('../../utils/clinicalDirectory');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { toolDefinitions, executeTool, closingForDrafts } = require('./tools');
@@ -44,13 +45,15 @@ const { actionCardDefinitions, playdateCardDefinitions, PLAN_CARD_TOOLS, draftPl
 const {
   appGuide, buttonRule, buttonLink, needsDefaultHome, replyWithoutButtons, splitButtonLines, VERIFY_LINK, VERIFIED_SCREEN_URLS,
 } = require('./appGuide');
-const { homesOf } = require('./assistantKit');
+const { homesOf, isUuid } = require('./assistantKit');
 const { screenContextText, screenName } = require('./screenContext');
 const { checkChatBudget } = require('./assistantBudget');
+const crewDay = require('./readToolsCrewDay');
 const { noteChatPrompt } = require('./warmup');
 const memory = require('./memory');
 const followUps = require('./followUps');
 const rules = require('./rules');
+const { dealsOn, itemDealsOn } = require('../deals/switches');
 const agentRecord = require('./agentRecord');
 const cardState = require('./cardState');
 const scope = require('./scope');
@@ -58,8 +61,14 @@ const { MAIL_TOOL_NAMES } = require('./readToolsMail');
 const { CHAT_TOOL_NAMES } = require('./readToolsChats');
 const { MOMENT_TOOL_NAMES } = require('./readToolsMoments');
 const { AROUND_TOOL_NAMES } = require('./readToolsAround');
+const { homeNameFor } = require('../../utils/homeMailAccess');
+const { IDEA_TOOL_NAMES, ORDER_TOOL_NAME, currentOrderCard, careLineLeftOut } = require('./readToolsIdeas');
+const { ordersOn } = require('../ideas/orders');
 const { COMPOSE_TOOL_NAMES, COMPOSE_DRAFT_TYPES, composeToolOffered, cardsOn } = require('./composeDrafts');
 const { WALLET_TOOL_NAMES } = require('./readToolsWallet');
+const { DISPATCH_TOOL_NAMES, DISPATCH_FLAG } = require('./dispatchTools');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
+const { DEAL_TOOL_NAMES, ITEM_DEAL_TOOLS } = require('./dealTools');
 
 // Reading chats (find_chats, read_chat) happens only in a person's own chat turn, when they ask about
 // a chat: these tools exist nowhere else (not in briefs, nudges or any background call).
@@ -90,14 +99,21 @@ const PLAYDATE_TOOLS = new Map([...playdateReadToolDefinitions, ...playdateCardD
 // "Verify it's me" button, so the person is asked only when a question really needs their Mail or their Wallet.
 function launchScopedChatTools({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
-  standingRules = false, sports = false, identity = false, moments = false, momentDrafts = false, letterDrafts = false,
-  cardDrafts = false,
+  crewSurface = null, standingRules = false, sports = false, identity = false, moments = false, momentDrafts = false, letterDrafts = false,
+  cardDrafts = false, dispatch = false, ideas = false, orders = false, deals = false, itemDeals = false, dealCards = false,
 } = {}) {
+  // A Crew Day question has no draft, watch or payment tool.
+  if (crewSurface) return identity ? [crewDay.crewDayDefinition(crewSurface)] : [];
   const giftFunds = isLaunchFeatureEnabled('gift_funds');
   return toolDefinitions
     .filter((tool) => {
       if (['find_games', 'find_teams', 'draft_sports_teams'].includes(tool.name)) return plans && sports && (tool.name !== 'draft_sports_teams' || actionCards);
       if (tool.name === 'draft_pickup_schedule') return pickupSchedule;
+      // Real-world dispatch (Track A): only for a person whose real_world_dispatch is on, in an app that shows its
+      // cards (`cards` lists "dispatch" with "action"); for anyone else the tools do not exist.
+      if (DISPATCH_TOOL_NAMES.has(tool.name)) return dispatch;
+      // The deal agent's filled card: for whoever has that part of it, in an app that draws the card (`cards` lists "deal_card" with "action").
+      if (DEAL_TOOL_NAMES.has(tool.name)) return dealCards && (ITEM_DEAL_TOOLS.has(tool.name) ? itemDeals : deals);
       // Phase 3 memory (`cards` lists "memory"): its cards also need "action", and plan alerts Plans.
       if (memory.MEMORY_TOOL_NAMES.has(tool.name)) {
         if (!memory.MEMORY_CARD_TOOLS.has(tool.name)) return remembers;
@@ -122,6 +138,11 @@ function launchScopedChatTools({
       if (MOMENT_TOOL_NAMES.has(tool.name)) return moments;
       // Around you follows the backend's AROUND_YOU switch, as Today's second half does.
       if (AROUND_TOOL_NAMES.has(tool.name)) return aroundYouEnabled();
+      // One good idea for right now follows the person's `finding_things` switch.
+      // One order to look at is another switch's, `suggest_orders`, beside it.
+      if (tool.name === ORDER_TOOL_NAME) return ideas && orders;
+      if (tool.name === 'my_shop_orders') return identity && links && ideas && orders;
+      if (IDEA_TOOL_NAMES.has(tool.name)) return ideas;
       // A Moment, a letter and a Christmas card go to apps whose composers open them (`cards` lists "moment",
       // "letter", "christmas_card"), with the lookups they need (composeDrafts.js).
       if (COMPOSE_TOOL_NAMES.has(tool.name)) return composeToolOffered(tool.name, { momentDrafts, letterDrafts, cardDrafts, moments });
@@ -158,7 +179,8 @@ function withoutGiftFunds(tool) {
 function launchScopedChatInstructions({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, identityAsk = false, moments = false, momentDrafts = false,
-  letterDrafts = false, cardDrafts = false,
+  letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false, pickupSearch = false,
+  ideas = false, orders = false, deals = false, itemDeals = false, dealCards = false,
 } = {}) {
   const draftsFor = {
     momentDrafts: composeToolOffered('draft_moment', { momentDrafts, moments }),
@@ -184,10 +206,13 @@ function launchScopedChatInstructions({
     moments,
     around: aroundYouEnabled(),
     cards: cardsOn(),
+    dispatch,
+    ideas,
+    orders: ideas && orders,
     ...draftsFor,
-    buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules }) : '',
+    buttons: links ? buttonRule({ pickupSearch, plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, dealsEnabled: deals, itemDealsEnabled: itemDeals, cardSheet }) : '',
     guide: appGuide({
-      identity, chats: chatReading(), moments, ...draftsFor,
+      identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet, askBar, deals, itemDeals, dealCards,
       plans, playdates, sports: plans && sports, suggestions: actionCards, actionCards, links, pickupSchedule, remembers: remembers && actionCards, standingRules: standingRules && actionCards,
     }),
   });
@@ -225,8 +250,21 @@ const TOOL_STATUS = {
   create_listing_draft: 'Drafting your listing…',
   draft_support_train_from_story: 'Drafting your Support Train…',
   draft_pickup_schedule: 'Drafting your pickup days…',
+  draft_dispatch: 'Finding businesses that can help…',
+  rebook_dispatch: 'Looking up who you paid last time…',
+  route_dispatch: 'Getting your request ready…',
+  find_items: 'Looking for one nearby…',
+  draft_item_watch: 'Setting up your heads-up…',
+  draft_item_search: 'Reading what you’re looking for…',
+  draft_work_search: 'Reading what you’re looking for…',
+  draft_bid_help: 'Reading your task…',
+  draft_help_wanted: 'Reading what you need…',
+  draft_offer_help: 'Reading your listing…',
+  show_item_offers: 'Looking at the offers…',
+  get_item: 'Looking at the item…',
   get_place_alerts: 'Checking alerts near your place…',
   get_user_context: 'Looking at your places…',
+  [crewDay.name]: 'Checking this Crew Day…',
   list_user_support_trains: 'Looking up your Support Trains…',
   get_support_train_summary: 'Looking up that Support Train…',
   find_support_trains_nearby: 'Looking at Support Trains near you…',
@@ -239,6 +277,7 @@ const TOOL_STATUS = {
   find_moments: 'Looking at Moments…',
   get_moment: 'Looking at the Moment…',
   get_wallet: 'Checking your Wallet…',
+  my_shop_orders: 'Checking your orders…',
   find_payments: 'Looking at your payments…',
   find_chats: 'Looking at your chats…',
   read_chat: 'Reading the chat…',
@@ -251,6 +290,8 @@ const TOOL_STATUS = {
   catch_up_nearby: 'Catching up on Pulse…',
   find_recommendations: 'Looking at what people near you recommend…',
   find_around_you: 'Looking at what’s around you…',
+  find_idea: 'Looking nearby…',
+  find_order: 'Looking nearby…',
   get_place_facts: 'Checking your home…',
   get_saved_place_facts: 'Checking your saved place…',
   get_today: 'Checking today…',
@@ -493,6 +534,14 @@ async function streamChat({
   // The app that is asking: 'web', 'ios', 'android' or null when it doesn't say (routes/ai.js).
   client: clientKind = null,
 }, sseWriter) {
+  // Also protect older clients. Stop before model configuration, context reads,
+  // budget accounting, conversation creation and the ordinary turn log.
+  const guidance = clinicalDirectoryMessage(message);
+  if (guidance) {
+    sseWriter.write('error', { error: 'DIRECTORY_ONLY', message: guidance });
+    sseWriter.end();
+    return;
+  }
   const startTime = Date.now();
 
   const client = getAnthropicClient();
@@ -516,14 +565,23 @@ async function streamChat({
   const playdatesRead = isFeatureEnabled('plans_playdates', viewer).catch(() => false);
   // Moments is a per-person flag: its lookups and guide exist only for people who have the tab.
   const momentsRead = isFeatureEnabled('moments', viewer).catch(() => false);
+  // "Pulse, reinvented" is per person too: the guide describes the Pulse this person has.
+  const reinventedRead = isFeatureEnabled('pulse_reinvented', viewer).catch(() => false);
+  // Real-world dispatch is per person too: its tools and guide exist only for people who have it.
+  const dispatchRead = isFeatureEnabled(DISPATCH_FLAG, viewer).catch(() => false);
+  // The deal agent (services/deals): the person has it, and this app has its screens.
+  const dealsRead = shown.has('deals') ? dealsOn(viewer).catch(() => false) : Promise.resolve(false);
+  const itemDealsRead = shown.has('item_deals') ? itemDealsOn(viewer).catch(() => false) : Promise.resolve(false);
+  const ideasRead = isFeatureEnabled('finding_things', viewer).catch(() => false);
+  const ordersRead = ordersOn(viewer);
 
   // Pantopus's context, the screen they asked from and the photos are read while the conversation loads.
   const contextRead = buildChatContext(userId).catch((err) => {
     logger.warn('Chat context failed', { userId, error: err.message });
     return { text: null, timeZone: undefined };
   });
-  const screenRead = Promise.all([contextRead, plansRead]).then(([home, plans]) => (screen
-    ? screenContextText(screen, { userId, user: viewer, timeZone: home.timeZone, plansEnabled: plans })
+  const screenRead = Promise.all([contextRead, plansRead, dispatchRead]).then(([home, plans, dispatch]) => (screen
+    ? screenContextText(screen, { userId, user: viewer, timeZone: home.timeZone, plansEnabled: plans, dispatchEnabled: dispatch })
     : null));
   // Their sports settings, for people with Plans and sports (the context line below).
   const sportsPrefsRead = Promise.all([plansRead, sportsRead]).then(([plans, sports]) => (plans && sports
@@ -595,7 +653,7 @@ async function streamChat({
   const momentsLine = momentsEnabled ? null : "- Moments: not available to them yet; don't offer or describe it.";
   // The guide describes the phones first; someone on the web hears where things are on the web.
   const webLine = clientKind === 'web'
-    ? '- They are using the web app, not a phone. When you say where something is, say where it is on the web, as HOW PANTOPUS WORKS describes it: in the sidebar, or on their profile (the Wallet, My homes, Support trains, My tasks). Never tell them to tap a tab or open the side menu. The web has no Suggestions from Pantopus switch: briefings and suggestions arrive on the phones.'
+    ? '- They are using the web app, not a phone. When you say where something is, say where it is on the web, as HOW PANTOPUS WORKS describes it: in the sidebar, or on their profile (Support trains, My tasks, Saved places). Never tell them to tap a tab or open the side menu. The web has no Suggestions from Pantopus switch: briefings and suggestions arrive on the phones.'
     : null;
   const context = {
     timeZone: homeContext.timeZone,
@@ -603,7 +661,9 @@ async function streamChat({
       ? [homeContext.text || `${CONTEXT_HEADER}:`, plansLine, momentsLine, sportsLine, webLine, screenText, memoryText].filter(Boolean).join('\n')
       : null,
   };
+  const crew = crewDay.fromScreen(screen);
   const toolContext = {
+    crewDay: crew,
     userId, user: viewer, sessionScope: sessionScope || null, timeZone: context.timeZone || undefined, plansEnabled,
     // Apps with action cards have the Suggestions switch (phase 2); older builds aren't told about it.
     suggestions: shown.has('action'),
@@ -613,11 +673,24 @@ async function streamChat({
     memory: shown.has('memory'),
     // Apps with the rules list (phase 3, standing rules) can open it from a link.
     rules: shown.has('rules'),
+    pickupSearch: shown.has('pickup_search') && shown.has('link'),
+    // Cards for any occasion, each on its own page, for a client that opens them.
+    cardSheet: shown.has('card_sheet'),
     // The app's identity check for Mail and the Wallet has passed (or, on the web, the sign-in is that check).
     identity: shown.has('identity'),
     // The app asks for that check in the thread: a refused Mail or Wallet lookup says so (tools.js).
     identityAsk: shown.has('identity_ask') && shown.has('link'),
     momentsEnabled,
+    dispatchEnabled: (await dispatchRead) && shown.has('action') && shown.has('dispatch'),
+    dealsEnabled: await dealsRead,
+    dealCards: shown.has('action') && shown.has('deal_card'),
+    itemDealsEnabled: await itemDealsRead,
+    // Finding things: the person has it, and whether this app shows the idea as a card.
+    ideasEnabled: await ideasRead,
+    ideaCard: shown.has('idea'),
+    // One order to look at (services/ideas/orders.js), the same way.
+    ordersEnabled: (await ideasRead) && (await ordersRead),
+    orderCard: shown.has('order'),
   };
   if (images?.length && photos.length === 0) {
     // Answering without the photo or PDF would only confuse: say it couldn't be opened.
@@ -648,7 +721,7 @@ async function streamChat({
         photos,
         unreadable: (images?.length || 0) - photos.length,
         timeZone: context.timeZone,
-        askedFrom: screenText ? screenName(screen) : null,
+        askedFrom: screenText || crew ? screenName(screen) : null,
         coarseLocation,
         contextText: systemMessages ? null : newContext,
       }),
@@ -656,10 +729,13 @@ async function streamChat({
     },
     ...(systemMessages && newContext ? [{ role: 'system', content: newContext, at: sentAt }] : []),
   ];
+  // What they wrote themself, so that a card can mark what the assistant added (dealTools.js).
+  toolContext.said = [...history.filter((m) => m.role === 'user').flatMap((m) => (typeof m.content === 'string' ? [m.content] : (m.content || []).filter((block) => block.type === 'text').map((block) => block.text))), message].filter(Boolean).join('\n');
 
   // The tools this deployment offers, and the cards this app can show; a call to any
   // other name is answered as unknown.
   const capabilities = {
+    ...(crew ? { crewSurface: crew.surface } : {}),
     pickupSchedule: shown.has('pickup_schedule'),
     actionCards: shown.has('action'),
     links: shown.has('link'),
@@ -678,12 +754,27 @@ async function streamChat({
     momentDrafts: shown.has('moment'),
     letterDrafts: shown.has('letter'),
     cardDrafts: shown.has('christmas_card'),
+    // The side menu of December 20, 2026: apps that have it list "new_menu"; the web always does. Without it, the older rows.
+    newMenu: clientKind === 'web' || shown.has('new_menu'),
+    // The simpler Today, for people with its switch: apps that show it list "ask_bar"; the web too.
+    askBar: shown.has('ask_bar'),
+    pickupSearch: toolContext.pickupSearch,
+    cardSheet: toolContext.cardSheet,
+    reinvented: await reinventedRead,
+    // Real-world dispatch: the person has it and this app shows its cards.
+    dispatch: toolContext.dispatchEnabled,
+    ideas: toolContext.ideasEnabled,
+    ...(toolContext.ordersEnabled ? { orders: true } : {}),
+    ...(toolContext.dealsEnabled ? { deals: true } : {}),
+    ...(toolContext.itemDealsEnabled ? { itemDeals: true } : {}),
+    ...(toolContext.dealCards && (toolContext.dealsEnabled || toolContext.itemDealsEnabled) ? { dealCards: true } : {}),
   };
   const tools = launchScopedChatTools(capabilities);
   const toolNames = tools.map((tool) => tool.name);
   // The tools and this prompt are the same for everyone with the same kind of app and features, so one cache
   // entry serves all their conversations. It lives an hour after each use; warmup.js keeps it from running out.
-  const system = systemBlocks(launchScopedChatInstructions(capabilities), { ttl: '1h' });
+  const instructions = launchScopedChatInstructions(capabilities);
+  const system = systemBlocks(crew ? instructions + crewDay.instructions : instructions, { ttl: '1h' });
   noteChatPrompt(JSON.stringify(capabilities), { model: CHAT_MODEL, effort: CHAT_EFFORT, system, tools });
   const ran = new Map();
 
@@ -729,14 +820,17 @@ async function streamChat({
         if (firstTextMs === null) firstTextMs = Date.now() - startTime;
         shownText.push(delta);
       },
-      onToolStart: (name) => sseWriter.write('status', { tool: name, message: TOOL_STATUS[name] || 'Working on it…' }),
+      // A dispatch tool this turn didn't offer (real_world_dispatch off, or an app without its cards) is never named back.
+      onToolStart: (name) => sseWriter.write('status', DISPATCH_TOOL_NAMES.has(name) && !toolNames.includes(name)
+        ? { tool: null, message: 'Working on it…' }
+        : { tool: name, message: TOOL_STATUS[name] || 'Working on it…' }),
       // Run one tool Claude asked for; a draft goes to the client as soon as it exists.
       runTool: async (use) => {
         const name = toolNames.find((known) => known === use.name)
           || toolNames.find((known) => known.toLowerCase() === String(use.name).toLowerCase())
           // No longer offered, but a conversation from before the button line holds its calls, and the model
           // sometimes repeats one: it still makes its button, as it did.
-          || (capabilities.links && String(use.name).toLowerCase() === 'show_link' ? 'show_link' : undefined);
+          || (!crew && capabilities.links && String(use.name).toLowerCase() === 'show_link' ? 'show_link' : undefined);
         const toolStarted = Date.now();
         const result = name
           ? await executeTool(name, use.input || {}, toolContext)
@@ -824,7 +918,7 @@ async function streamChat({
   // in the thread: the reply ends with "Verify it's me", and never also with a button to Mail or the Wallet.
   const askIdentity = turn.outcome === 'complete' && toolContext.identityAsk
     && [...ran.values()].some((call) => call.result?.identity_needed);
-  if (turn.outcome === 'complete' && buttonLines.length) {
+  if (!crew && turn.outcome === 'complete' && buttonLines.length) {
     // A home's screen named without its home opens their default home (the one Today shows).
     const defaultHomeId = capabilities.links && buttonLines.some(needsDefaultHome)
       ? (await homesOf(userId).catch(() => null))?.defaultHomeId || null : null;
@@ -845,6 +939,13 @@ async function streamChat({
     }
   }
   if (askIdentity) links.push({ ...VERIFY_LINK });
+  // A dish was suggested in words: that nobody checked its ingredients is there, whatever the model wrote.
+  const careLine = turn.outcome === 'complete' ? careLineLeftOut([...ran.values()], turn.messages, toolContext) : null;
+  if (careLine) {
+    replyText.push(`\n\n${careLine}`);
+    const last = [...turn.messages].reverse().find((m) => m.role === 'assistant' && Array.isArray(m.content) && m.content.some((b) => b.type === 'text'));
+    if (last) last.content = [...last.content, { type: 'text', text: `\n\n${careLine}` }];
+  }
 
   const logged = {
     inputTokens: usage.inputTokens,
@@ -909,8 +1010,14 @@ async function streamChat({
   // A turn that ran out of tool rounds has no answer to remember. The reply is dated when it
   // finished, as the apps date it while it streams; the messages before it keep their times.
   const answeredAt = new Date().toISOString();
+  // A later conversation may have a different role, or no device verification.
+  // Keep the question and a way back, never replay the private read or its answer.
+  const readCrew = [...ran.values()].some(call => call.name === crewDay.name && call.result?.ok);
+  const transcript = readCrew
+    ? [...messages, { role: 'assistant', content: 'Open the Crew Day again to check the latest details.' }]
+    : turn.messages;
   const saved = turn.outcome === 'complete'
-    ? compactForStorage(turn.messages.map((m, i) => (i < messages.length ? m : { ...m, at: answeredAt })))
+    ? compactForStorage(transcript.map((m, i) => (i < messages.length ? m : { ...m, at: answeredAt })))
     : undefined;
   await updateConversation(conversation.id, {
     messages: saved && await withNudgesSentMeanwhile(conversation, saved),
@@ -1597,16 +1704,17 @@ async function generatePlaceBrief({ placeId, userId }) {
     }
     // User must have access: legacy owner/creator, active occupancy, or verified HomeOwner
     const isLegacyOwner = home.owner_id === userId || home.created_by_user_id === userId;
+    let homeName = home.name;
     if (isLegacyOwner) {
       // allow
     } else {
       const [{ data: occRow }, { data: ownerRow }] = await Promise.all([
         supabaseAdmin
           .from('HomeOccupancy')
-          .select('id')
+          .select('id, verification_status, verification_source')
           .eq('home_id', placeId)
           .eq('user_id', userId)
-          .eq('is_active', true)
+          .eq('is_active', true).or(notEndedYet())
           .maybeSingle(),
         supabaseAdmin
           .from('HomeOwner')
@@ -1620,12 +1728,13 @@ async function generatePlaceBrief({ placeId, userId }) {
         logger.warn('Place brief: no access', { placeId, userId });
         return { error: 'PLACE_NOT_FOUND', message: 'Saved place not found.' };
       }
+      if (!ownerRow) homeName = homeNameFor(userId, home, occRow);
     }
     const lat = home.map_center_lat != null ? Number(home.map_center_lat) : null;
     const lng = home.map_center_lng != null ? Number(home.map_center_lng) : null;
     place = {
       id: home.id,
-      label: home.name || home.address || 'Home',
+      label: homeName || home.address || 'Home',
       latitude: lat,
       longitude: lng,
       city: home.city || null,
@@ -1815,16 +1924,24 @@ function storedResults(messages) {
  * Each item says when it was said (`at`): its message's time, or for a turn saved before times were
  * kept, the time of the item before it or else `startedAt`, the conversation's start.
  */
-function displayMessages(stored, { cards = [], startedAt } = {}) {
+async function displayMessages(stored, { cards = [], startedAt, userId } = {}) {
   const shown = new Set(cards);
   const items = [];
   const history = sanitizeHistory(stored);
   const results = storedResults(history);
+  // Bound the read to one suggestion regardless of transcript length. A
+  // missing or unavailable shop must not prevent opening the conversation.
+  const latestOrder = shown.has('order') && history.flatMap(message =>
+    message.role === 'assistant' && Array.isArray(message.content) ? message.content : []
+  ).findLast(block => block.type === 'tool_use' && block.name === ORDER_TOOL_NAME);
+  const order = latestOrder
+    ? await currentOrderCard(userId, latestOrder, results.get(latestOrder.id)).catch(() => null)
+    : null;
   let at = startedAt;
   // Link buttons (a reply's button lines; show_link calls in older turns) go on the last reply text of their turn.
   // What a button line may open is checked as when it was made, but for the person's own features (Plans,
   // Moments), which a history read doesn't know: a line the chat dropped then was taken out of the stored reply.
-  const buttonContext = { plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules') };
+  const buttonContext = { pickupSearch: shown.has('pickup_search'), plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules'), dispatchEnabled: shown.has('dispatch'), dealsEnabled: shown.has('deals'), itemDealsEnabled: shown.has('item_deals'), cardSheet: shown.has('card_sheet') };
   let turnStart = 0;
   let turnLinks = [];
   // "Verify it's me" (a turn whose Mail or Wallet lookup was refused before the phone's identity check): the button
@@ -1843,6 +1960,8 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
   }
   const flushLinks = () => {
     if (turnAsked && asksIdentity) turnLinks.push({ ...VERIFY_LINK });
+    // Stored show_link replies may have been written by a newer client.
+    if (!buttonContext.pickupSearch) turnLinks = turnLinks.filter((link) => link.url !== 'pantopus://pickup');
     if (!turnLinks.length) return;
     const own = items.slice(turnStart).reverse().find((item) => item.role === 'assistant' && typeof item.text === 'string');
     if (own) own.links = [...(own.links || []), ...turnLinks];
@@ -1901,11 +2020,25 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
       if (block.type !== 'tool_use') continue;
       const result = results.get(block.id);
       if (result?.identity_needed) turnAsked = true;
+      // Restore only the order page. It checks the current viewer on open.
+      if (block.name === 'my_shop_orders' && shown.has('identity') && shown.has('link')
+        && typeof result?.link?.url === 'string' && result.link.url.startsWith('pantopus://order/')
+        && isUuid(result.link.url.slice('pantopus://order/'.length))) {
+        turnLinks.push({ label: 'View order', url: result.link.url });
+      }
       // A link button (show_link) goes with this reply's text.
       if (block.name === 'show_link' && result?.link?.url && shown.has('link')) turnLinks.push(result.link);
+      if (order && block === latestOrder) {
+        if (text.trim()) items.push({ role: 'assistant', text: text.trim(), at });
+        text = '';
+        items.push({ role: 'assistant', draft: { type: 'order', draft: order }, at });
+        continue;
+      }
       // An action card is what its tool returned: the exact request the app sends.
       if (result?.draftType === 'action' && result.draft?.card) {
         if (!shown.has('action')) continue;
+        // The deal agent's card has a whole permission on it: an app that can't draw it gets the words alone, never a bare button.
+        if (result.draft.card === 'deal_start' && !shown.has('deal_card')) continue;
         if (text.trim()) items.push({ role: 'assistant', text: text.trim(), at });
         text = '';
         items.push({ role: 'assistant', draft: { type: 'action', draft: result.draft }, at });
@@ -1959,7 +2092,7 @@ async function getConversationMessages(userId, conversationId, { cards = [] } = 
   }
   if (!data) return null;
   const startedAt = new Date(data.created_at).toISOString();
-  const messages = displayMessages(data.messages, { cards, startedAt });
+  const messages = await displayMessages(data.messages, { cards, startedAt, userId });
   // Each action card's done state, for apps that list "state" (phase 3 contract §4.3).
   if (cards.includes('state')) await cardState.attachStates(userId, messages);
   return { conversationId: data.id, title: data.title, messages };
@@ -2058,7 +2191,7 @@ async function suggestCardNote({ design, to, count, hint, note, passedOver, user
       client,
       model: DRAFT_MODEL,
       system: prompts.cardNoteSystem({ limit: holidayCards.MESSAGE_LIMIT, target: cardNote.TARGET_LETTERS,
-        thankYou: holidayCards.isThankYouDesign(design?.id) }),
+        thankYou: holidayCards.isThankYouDesign(design?.id), photo: holidayCards.isEverydayPhotoDesign(design?.id) }),
       messages: [{ role: 'user', content: cardNote.userContent({ design, to, count, hint, note, passedOver }) }],
       schema: cardNote.cardNoteClaudeSchema,
       effort: DRAFT_EFFORT,

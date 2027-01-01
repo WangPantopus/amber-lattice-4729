@@ -60,6 +60,8 @@ struct InviteMemberWizardView: View {
             }.padding(Spacing.s5).frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Color.appBg)
+        .keepsTypedWords(holdsWords)
+        .mailClosesOnEscape(dropsWords: holdsWords) { onClose(nil) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inviteMemberWizard")
         .task { visible = true
@@ -85,7 +87,6 @@ struct InviteMemberWizardView: View {
             }
         }
         .onChange(of: model.sharingChecked) { _, checked in if !checked { sharing = nil } }
-        .sheet(item: $sharing) { item in HomeInvitationSenderActivity(url: item.url) }
         .confirmationDialog(
             confirmation?.requestId == nil ? confirmationTitle : "Discard this attempt?",
             isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
@@ -107,6 +108,11 @@ struct InviteMemberWizardView: View {
         } message: { selected in
             Text(selected.requestId == nil ? confirmationMessage : cancellationMessage)
         }
+    }
+
+    /// Typed for an invitation that isn't sent. One on its way is saved on the device.
+    private var holdsWords: Bool {
+        model.isCurrent && model.pending == nil && !(model.email.isEmpty && model.message.isEmpty)
     }
 
     private var title: String {
@@ -163,7 +169,9 @@ struct InviteMemberWizardView: View {
                 Text("Member").tag("member")
                 Text("Guest").tag("guest")
             }.pickerStyle(.segmented).accessibilityIdentifier("homeInvitationSenderRole")
-            Text("Members can see and help with household tasks. Guests get limited, view-only access. "
+            Text("Members help with tasks and see who lives here, documents"
+                + (LaunchFeatures.householdExtras ? ", emergency info and the calendar. " : " and emergency info. ")
+                + "Guests get limited, view-only access. "
                 + "For a short visit, send a guest pass from the Guests tab instead.")
                 .scaledFont(12).foregroundStyle(Theme.Color.appTextSecondary)
             Text("Personal note (optional)").scaledFont(12)
@@ -172,6 +180,7 @@ struct InviteMemberWizardView: View {
                 .accessibilityIdentifier("inviteMember_message")
                 .typesInFieldOnTap(reach: Spacing.s2)
             control("Review invitation", "homeInvitationSenderPrepare") { await model.prepare() }
+                .sendsOnCommandReturn("Review invitation", isSending: model.isWorking) { Task { await model.prepare() } }
         }
     }
 
@@ -197,13 +206,20 @@ struct InviteMemberWizardView: View {
                 }
             }
             Text(confirmationMessage).foregroundStyle(Theme.Color.appTextSecondary)
-            Button(submitLabel) {
-                confirmation = Confirmation(token: context.token, requestId: nil, lifetime: model.generation)
-            }.frame(minHeight: 44).disabled(!model.canSubmit).accessibilityIdentifier("homeInvitationSenderSubmit")
+            Button(submitLabel) { asksToSubmit(context) }
+                .frame(minHeight: 44)
+                .disabled(!model.canSubmit)
+                // It asks once more before anything is sent; withdrawing one has no key.
+                .sendsOnCommandReturn(submitLabel, enabled: model.canSubmit && model.target.action != .withdraw) { asksToSubmit(context) }
+                .accessibilityIdentifier("homeInvitationSenderSubmit")
             if model.target.action == .create {
                 Button("Edit invitation") { model.edit() }.frame(minHeight: 44).accessibilityIdentifier("homeInvitationSenderEdit")
             }
         }
+    }
+
+    private func asksToSubmit(_ context: HomeInvitationSenderContext) {
+        confirmation = Confirmation(token: context.token, requestId: nil, lifetime: model.generation)
     }
 
     private func recovery(_ original: PendingHomeInvitationSender) -> some View {
@@ -219,16 +235,21 @@ struct InviteMemberWizardView: View {
                     Text(completedMessage(original.action))
                     if original.action != .withdraw {
                         Text(outcome.deliveryMessage).accessibilityIdentifier("homeInvitationSenderDelivery")
-                        control("Get invitation link", "homeInvitationSenderCheckSharing") {
-                            await model.checkSharing(requestId: original.requestId)
-                        }
-                        if model.shareURL != nil {
-                            control("Share invitation link", "homeInvitationSenderShare") {
-                                if let url = await model.prepareShare(requestId: original.requestId, lifetime: model.generation) {
-                                    sharing = Sharing(url: url)
+                        // One stack for the two, so the share keeps its place while the link is checked again and its own
+                        // button goes and comes back.
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            control("Get invitation link", "homeInvitationSenderCheckSharing") {
+                                await model.checkSharing(requestId: original.requestId)
+                            }
+                            if model.shareURL != nil {
+                                control("Share invitation link", "homeInvitationSenderShare") {
+                                    if let url = await model.prepareShare(requestId: original.requestId, lifetime: model.generation) {
+                                        sharing = Sharing(url: url)
+                                    }
                                 }
                             }
                         }
+                        .systemShareSheet(item: $sharing) { [$0.url] }
                     }
                 } else {
                     Text(
@@ -310,13 +331,4 @@ private extension InviteMemberWizardView {
         if key.hasPrefix("access_request:") { return "Approved from a request to join" }
         return "Relationship: " + HomeInvitationSenderValidation.presetLabel(key)
     }
-}
-
-private struct HomeInvitationSenderActivity: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context _: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
-    }
-
-    func updateUIViewController(_: UIActivityViewController, context _: Context) {}
 }

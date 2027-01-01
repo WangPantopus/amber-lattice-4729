@@ -14,12 +14,17 @@ import {
 } from './listing-detail.types';
 import { sellerIsVerifiedNeighbor } from '../../constants';
 import type { ListingDetail } from '@pantopus/types';
+import type { deals } from '@pantopus/api';
+import Badge from '@/components/deals/Badge';
+import { listingDollars } from '@/lib/listingPrice';
 
 interface ListingInfoProps {
   listing: ListingDetail;
+  /** How the sale stands, in the server's own words, or 'above' when a card over the listing says it. Then the page has none of its own beside it ("Pending pickup" of something nobody paid for). */
+  stands?: deals.Badge | 'above' | null;
 }
 
-export default function ListingInfo({ listing }: ListingInfoProps) {
+export default function ListingInfo({ listing, stands }: ListingInfoProps) {
   const [descExpanded, setDescExpanded] = useState(false);
 
   const description = listing.description || '';
@@ -29,13 +34,13 @@ export default function ListingInfo({ listing }: ListingInfoProps) {
     <>
       {/* Price & Title */}
       <div className="bg-app-surface rounded-xl border border-app-border p-6 mb-6">
-        <div className="flex items-start justify-between gap-4 mb-3">
+        <div className="flex max-[260px]:flex-wrap items-start justify-between gap-4 mb-3">
           <div>
             {listing.is_wanted ? (
               <div>
                 <span className="text-2xl font-bold text-amber-600">WANTED</span>
                 {listing.budget_max && (
-                  <span className="ml-2 text-lg text-app-text-secondary">Budget up to ${Number(listing.budget_max).toFixed(0)}</span>
+                  <span className="ml-2 text-lg text-app-text-secondary">Budget up to {listingDollars(listing.budget_max)}</span>
                 )}
               </div>
             ) : (
@@ -50,7 +55,7 @@ export default function ListingInfo({ listing }: ListingInfoProps) {
             )}
           </div>
           <div className="flex items-center gap-2">
-            {listing.status && listing.status !== 'active' && (
+            {listing.status && listing.status !== 'active' && !(listing.status === 'pending_pickup' && stands) && (
               <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase ${
                 listing.status === 'sold' ? 'bg-red-100 text-red-700' :
                 listing.status === 'pending_pickup' ? 'bg-amber-100 text-amber-700' :
@@ -59,7 +64,7 @@ export default function ListingInfo({ listing }: ListingInfoProps) {
                 {listing.status.replace(/_/g, ' ')}
               </span>
             )}
-            {formatExpiration(listing.expires_at) && (
+            {listing.status === 'active' && formatExpiration(listing.expires_at) && (
               <span className={`px-3 py-1 rounded-full text-xs font-bold ${
                 formatExpiration(listing.expires_at) === 'Expired' ? 'bg-red-100 text-red-700' : 'bg-amber-50 text-amber-700'
               }`}>
@@ -69,6 +74,7 @@ export default function ListingInfo({ listing }: ListingInfoProps) {
           </div>
         </div>
 
+        {stands && stands !== 'above' ? <Badge badge={stands} className="mb-2" /> : null}
         <h1 className="text-2xl font-bold text-app-text mb-3">{listing.title}</h1>
 
         {/* Meta chips */}
@@ -158,6 +164,19 @@ export default function ListingInfo({ listing }: ListingInfoProps) {
       <div className="bg-app-surface rounded-xl border border-app-border p-6 mb-6">
         <h2 className="text-lg font-semibold text-app-text mb-4">Details</h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+          {listing.ingredients && listing.ingredients.length > 0 && (
+            <div className="col-span-full">
+              <p className="text-xs text-app-text-secondary mb-0.5">Ingredients</p>
+              <p className="text-sm font-medium text-app-text break-words">{listing.ingredients.join(', ')}</p>
+            </div>
+          )}
+          {listing.best_by_date && (
+            <div>
+              <p className="text-xs text-app-text-secondary mb-0.5">Best by</p>
+              {/* A calendar day: read as local midnight, or it shows the day before in the Americas */}
+              <p className="text-sm font-medium text-app-text">{formatDate(`${listing.best_by_date}T00:00:00`)}</p>
+            </div>
+          )}
           {listing.layer && (
             <div>
               <p className="text-xs text-app-text-secondary mb-0.5">Layer</p>
@@ -184,9 +203,9 @@ export default function ListingInfo({ listing }: ListingInfoProps) {
             <p className="text-xs text-app-text-secondary mb-0.5">Posted</p>
             <p className="text-sm font-medium text-app-text">{formatDate(listing.created_at)}</p>
           </div>
-          {listing.expires_at && (
+          {listing.status === 'active' && listing.expires_at && (
             <div>
-              <p className="text-xs text-app-text-secondary mb-0.5">Expires</p>
+              <p className="text-xs text-app-text-secondary mb-0.5">Listing expires</p>
               <p className="text-sm font-medium text-app-text">{formatDate(listing.expires_at)}</p>
             </div>
           )}
@@ -197,10 +216,6 @@ export default function ListingInfo({ listing }: ListingInfoProps) {
           <div>
             <p className="text-xs text-app-text-secondary mb-0.5">Saves</p>
             <p className="text-sm font-medium text-app-text">{listing.save_count || 0}</p>
-          </div>
-          <div>
-            <p className="text-xs text-app-text-secondary mb-0.5">Messages</p>
-            <p className="text-sm font-medium text-app-text">{listing.message_count || 0}</p>
           </div>
         </div>
       </div>

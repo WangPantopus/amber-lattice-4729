@@ -121,6 +121,9 @@ const STANDALONE_FILE_PURPOSES = {
   // A picture on a person's profile shelf (services/profilePage/shelf.js). Kept as `other`, a kind the public
   // portfolio grid never lists.
   profile_shelf: 'other',
+  // A photo on a private request (Real-World Dispatch): invited businesses see it by its address, which must not
+  // name who took it (services/dispatch/scope.js only takes photos uploaded this way).
+  dispatch_photo: 'other',
 };
 // Kinds of standalone upload shown to other people by their address (a task's photos, a post's media, a profile's
 // pictures). Some apps send these without a visibility, which reads as private, so a kind outside this list decides
@@ -424,6 +427,11 @@ router.post('/portfolio', verifyToken, filesUploadLimiter, upload.single('file')
     }
     
     const { category, title, description, tags, displayOrder, client_request_id: requestId } = req.body;
+    // A purpose the standalone upload owns is never taken as a free category here: it would mark a file kept under
+    // an address that carries its uploader's id as one of those (a request's photo must name nobody).
+    if (category && Object.hasOwn(STANDALONE_FILE_PURPOSES, String(category))) {
+      return res.status(400).json({ error: "That category can't be used here." });
+    }
     const userId = req.user.id;
     const file = req.file;
 
@@ -704,6 +712,10 @@ router.post('/home/:homeId', verifyToken, filesUploadLimiter, authorizeHomeFileU
     
     const { homeId } = req.params;
     const { fileType, visibility, title, description, category } = req.body;
+    // As for a portfolio file: a home's file never carries a purpose the standalone upload owns.
+    if (category && Object.hasOwn(STANDALONE_FILE_PURPOSES, String(category))) {
+      return res.status(400).json({ error: "That category can't be used here." });
+    }
     const userId = req.user.id;
     const file = req.file;
     
@@ -870,8 +882,9 @@ router.get('/home/:homeId', verifyToken, async (req, res) => {
 
     if (visibility === 'private') {
       // The permission helper checks active membership, time windows and IAM
-      // overrides. A historical occupancy row is not an access grant.
-      const fileViewAccess = await checkHomePermission(homeId, userId, 'docs.view');
+      // overrides. A historical occupancy row is not an access grant. This list knows nothing of who a document is
+      // for (members, managers, sensitive), so it needs the right to manage documents, not only to read them.
+      const fileViewAccess = await checkHomePermission(homeId, userId, 'docs.manage');
       if (fileViewAccess.readFailed) {
         return res.status(503).json({ error: 'Could not check home access. Try again.' });
       }
@@ -953,7 +966,7 @@ router.post('/upload', verifyToken, filesUploadLimiter, upload.single('file'), v
     await checkStorageQuota(userId, file.size);
 
     const ext = path.extname(file.originalname).toLowerCase();
-    const folder = purpose === 'voice_postscript' ? 'voice-postscripts' : 'uploads';
+    const folder = purpose === 'voice_postscript' ? 'voice-postscripts' : purpose === 'dispatch_photo' ? 'dispatch-photos' : 'uploads';
 
     // Verification documents (licenses, EIN letters, utility bills) go to private storage with no
     // public URL; admins review them through short-lived links.
@@ -977,7 +990,7 @@ router.post('/upload', verifyToken, filesUploadLimiter, upload.single('file'), v
       ({ url: fileUrl, key: s3Key } = await s3.uploadToS3(
         uploadBody.body,
         // A voice postscript goes into a letter, which may go out as a business: its key names no uploader.
-        purpose === 'voice_postscript'
+        purpose === 'voice_postscript' || purpose === 'dispatch_photo'
           ? s3.generateOpaqueS3Key(folder, file.originalname)
           : s3.generateS3Key(folder, file.originalname, userId),
         file.mimetype,

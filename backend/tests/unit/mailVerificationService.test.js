@@ -298,7 +298,7 @@ describe('startVerification', () => {
       id: 'occ-1',
       home_id: 'home-1',
       user_id: 'other-user',
-      is_active: true,
+      is_active: true, verification_status: 'verified',
       role_base: 'owner',
       role: 'owner',
     }]);
@@ -678,7 +678,7 @@ describe('confirmCode', () => {
       id: 'occ-existing',
       home_id: 'home-1',
       user_id: 'user-1',
-      is_active: true,
+      is_active: true, verification_status: 'verified',
       verification_status: 'pending_postcard',
       role: 'member',
     }]);

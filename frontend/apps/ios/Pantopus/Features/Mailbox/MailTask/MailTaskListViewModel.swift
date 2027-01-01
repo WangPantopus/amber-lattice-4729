@@ -99,6 +99,8 @@ public final class MailTaskListViewModel {
                 ? .empty
                 : .loaded(active: active, completed: completed)
         case .failure:
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             state = .error(message: "We couldn't load your mail tasks. Check your connection and try again.")
         }
     }
@@ -226,12 +228,11 @@ public final class MailTaskListViewModel {
         }
     }
 
-    /// RN resolves the home with `api.homes.getHomes()` and takes the
-    /// first entry (`tasks.tsx:70-76`).
+    /// The home the person lives in; the list is newest first, so its first may be one they rent out.
     private func firstHomeId() async -> String? {
         let result = await client.perform(HomesEndpoints.myHomes(), as: MyHomesResponse.self)
         guard case let .success(response) = result else { return nil }
-        return response.homes.first?.id
+        return response.defaultHomeId ?? response.homes.first?.id
     }
 
     // MARK: - Complete / reopen
@@ -290,9 +291,10 @@ public final class MailTaskListViewModel {
 
     /// `POST /p3/tasks/:id/to-gig`. On success the backend links the gig
     /// onto the task and flips it to `in_progress`; we mirror that by
-    /// badging the row.
-    public func confirmConvert() async {
-        guard let row = convertTarget else { return }
+    /// badging the row. The dialog passes the row it presented: its
+    /// dismissal clears `convertTarget` before this runs.
+    public func confirmConvert(_ presented: MailTaskRow? = nil) async {
+        guard let row = presented ?? convertTarget else { return }
         convertTarget = nil
         convertingTaskId = row.id
         defer { convertingTaskId = nil }

@@ -23,6 +23,7 @@ const addressConfig = require('../../config/addressVerification');
 const mailVendorService = require('./mailVendorService');
 const observability = require('./addressVerificationObservability');
 const { unitKey, destinationFor, destinationForHome, sameDestination } = require('./mailDestination');
+const { onlyResidents } = require('../../utils/homeMailAccess');
 
 // ── Constants (from config, with env-var overrides) ──────────
 
@@ -833,11 +834,10 @@ class MailVerificationService {
     const homeIds = homes.filter(home => unitKey(home.address2 || canonicalUnit) === unitKey(unit)).map(home => home.id);
     if (!homeIds.length) return { blocked: false };
 
-    const { data: occupants, error: occErr } = await supabaseAdmin
+    const { data: occupants, error: occErr } = await onlyResidents(supabaseAdmin
       .from('HomeOccupancy')
       .select('id, user_id, home_id')
-      .in('home_id', homeIds)
-      .eq('is_active', true);
+      .in('home_id', homeIds));
 
     if (occErr) {
       logger.error('MailVerificationService._checkHouseholdConflict: occupancy lookup failed', {

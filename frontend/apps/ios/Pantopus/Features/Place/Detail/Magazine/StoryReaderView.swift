@@ -81,10 +81,10 @@ struct StoryReaderView: View {
     @AppStorage(StoryReaderSettings.paperKey) private var paperRaw = ""
     @AppStorage(StoryReaderSettings.sizeKey) private var textSize = 16.0
     @Environment(\.colorScheme) private var appScheme
+    @Environment(\.storyFromChat) private var fromChat
     @ScaledMetric(relativeTo: .body) private var typeScale: CGFloat = 100
     @State private var showsAa = false
     @State private var sharing = false
-    @State private var openedLink: MagazineLink?
     @State private var calendarDenied: MagazineCalendarEvent?
     @State private var width: CGFloat = 0
     /// The room the chrome's words need at this text size; in a narrower reader its buttons show only their icons.
@@ -100,8 +100,9 @@ struct StoryReaderView: View {
         .background(paper.ink.surface.ignoresSafeArea())
         .environment(\.colorScheme, paper.colorScheme)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .sheet(item: $openedLink) { link in
-            MagazineSafari(url: link.url).ignoresSafeArea()
+        .sheet(item: Binding { reader.openedLink } set: { reader.openedLink = $0 }) { link in
+            // A web page: page-sized on an iPad, not a narrow form.
+            SafariPage(url: link.url).ignoresSafeArea().presentationSizingPageOnIPad()
         }
         .modifier(MagazineCalendarFlow(deniedEvent: $calendarDenied))
         .modifier(StoryReaderTalkSurfaces(talk: reader.talk))
@@ -116,11 +117,11 @@ struct StoryReaderView: View {
         let compact = width > 0 && width < chromeWordsWidth
         return HStack(spacing: Spacing.s2) {
             if showsBack {
-                chromeButton(ink: ink, named: "Back to the edition", identifier: "storyReader.back", action: onBack) {
+                chromeButton(ink: ink, named: backWords, identifier: "storyReader.back", action: onBack) {
                     HStack(spacing: Spacing.s1) {
                         Icon(.arrowLeft, size: 14, color: ink.text)
                         if !compact {
-                            Text("Edition").scaledFont(12, weight: .bold, relativeTo: .caption)
+                            Text(fromChat ? "Back" : "Edition").scaledFont(12, weight: .bold, relativeTo: .caption)
                         }
                     }
                 }
@@ -139,6 +140,8 @@ struct StoryReaderView: View {
                 StoryReaderAaPanel(followedScheme: appScheme)
                     .frame(minWidth: 320, idealWidth: 360)
                     .presentationCompactAdaptation(.sheet)
+                    // Only where the popover becomes a sheet (a phone).
+                    // swiftlint:disable:next raw_presentation_detents
                     .presentationDetents([.height(240), .medium])
             }
             if let talk = reader.talk {
@@ -232,7 +235,7 @@ struct StoryReaderView: View {
                     reader: reader,
                     magazine: magazine,
                     story: story,
-                    style: style,
+                    readerStyle: style,
                     swipes: showsBack,
                     onStep: onStep,
                     onOpenLink: openLink,
@@ -247,11 +250,15 @@ struct StoryReaderView: View {
     private var backAction: (String, @MainActor () -> Void)? {
         guard showsBack else { return nil }
         let back: @MainActor () -> Void = onBack
-        return ("Back to the edition", back)
+        return (backWords, back)
+    }
+
+    private var backWords: String {
+        fromChat ? "Back" : "Back to the edition"
     }
 
     private func openLink(_ url: URL) {
-        openedLink = MagazineLink(url: url)
+        reader.openedLink = MagazineLink(url: url)
     }
 
     /// "Mute <topic>" on a sensitive story: the topic is muted and the reader goes back to the edition.
@@ -291,6 +298,7 @@ private struct StoryChromeButtonShape: ViewModifier {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .strokeBorder(selected ? ink.primary : ink.border, lineWidth: 1)
             )
+            .pointerHighlight(cornerRadius: Radii.md)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
     }
@@ -309,22 +317,43 @@ private struct StoryReaderTalkSurfaces: ViewModifier {
     }
 }
 
-/// The reader's placeholder while the story is read (a story opened from a link, with no card to show first).
+/// The reader's placeholder while the story is read (a story opened from a link, with no card to show first). Where the
+/// page will have the sources and the replies beside the story, so has this.
 private struct StoryReaderSkeleton: View {
     let ink: ReaderInk
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            Shimmer(height: 180, cornerRadius: Radii.xl)
-            Shimmer(width: 140, height: 14, cornerRadius: Radii.xs)
-            Shimmer(height: 26, cornerRadius: Radii.sm)
-            Shimmer(height: 26, cornerRadius: Radii.sm).padding(.trailing, Spacing.s16)
-            Shimmer(height: 14, cornerRadius: Radii.xs)
-            Shimmer(height: 14, cornerRadius: Radii.xs).padding(.trailing, Spacing.s10)
+        let aside = StoryAsideRoom(width: width, hinge: hinge, typeSize: typeSize)
+        HStack(spacing: aside?.gap ?? 0) {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                Shimmer(height: 180, cornerRadius: Radii.xl)
+                Shimmer(width: 140, height: 14, cornerRadius: Radii.xs)
+                Shimmer(height: 26, cornerRadius: Radii.sm)
+                Shimmer(height: 26, cornerRadius: Radii.sm).padding(.trailing, Spacing.s16)
+                Shimmer(height: 14, cornerRadius: Radii.xs)
+                Shimmer(height: 14, cornerRadius: Radii.xs).padding(.trailing, Spacing.s10)
+            }
+            .padding(Spacing.s5)
+            .frame(maxWidth: 680, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity)
+            if let aside {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Shimmer(width: 120, height: 14, cornerRadius: Radii.xs)
+                    Shimmer(height: 96, cornerRadius: Radii.lg)
+                    Shimmer(height: 140, cornerRadius: Radii.lg)
+                }
+                .padding(Spacing.s5)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .frame(width: aside.width)
+                .overlay(alignment: .leading) { Rectangle().fill(ink.border).frame(width: 1) }
+            }
         }
-        .padding(Spacing.s5)
-        .frame(maxWidth: 680, maxHeight: .infinity, alignment: .top)
-        .frame(maxWidth: .infinity)
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading the story")
     }

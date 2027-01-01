@@ -677,8 +677,7 @@ final class GigsFeedViewModelTests: XCTestCase {
             category: .handyman,
             title: "Hang 3 shelves in the living room",
             description: "Need three IKEA Lack shelves mounted on drywall.",
-            budgetType: .fixed,
-            budgetMin: "60",
+            pricing: GigPriceChoice(style: .setPrice, price: "60"),
             locationMode: .virtual
         )
     }

@@ -47,7 +47,7 @@ public struct MadePayLink: Sendable, Hashable {
 @MainActor
 public final class BusinessSendViewModel {
     public let businessId: String
-    /// The hub's switches; read here when the host didn't pass them.
+    /// Host switches are a hint until this sheet checks access for itself.
     public private(set) var access: BusinessMoneyAccessDTO?
     public private(set) var accessError: String?
     public var tab: BusinessSendTab
@@ -76,6 +76,8 @@ public final class BusinessSendViewModel {
     public var customerLabel: String = ""
     public var recipientEmail: String = ""
     public private(set) var madePayLink: MadePayLink?
+    /// The booking the link is for; then a pay-link is all the sheet makes.
+    public var bookingId: String?
 
     // MARK: Counter QR
 
@@ -88,9 +90,27 @@ public final class BusinessSendViewModel {
     public private(set) var isSending = false
     public private(set) var sendError: String?
 
-    private let api: APIClient
+    // MARK: What the money is (money loop, step 2)
+
+    /// The server's quote for the draft as typed: what the customer pays, what
+    /// Pantopus keeps and why, the card fee, what you get, when it is paid
+    /// out. Nil until the draft has an amount; never computed here.
+    public internal(set) var quote: MoneySendQuoteDTO?
+    public internal(set) var quoteError: String?
+    var quoteTask: Task<Void, Never>?
+
+    let api: APIClient
     private var recipientSearchTask: Task<Void, Never>?
     private var recipientSearchSequence = 0
+    private var accessSequence = 0
+    private var counterSequence = 0
+    private(set) var checkedAccess = false
+    private let accountSession = AuthManager.shared.requestSessionGeneration
+
+    var currentAccount: Bool {
+        api !== APIClient.shared || accountSession == AuthManager.shared.requestSessionGeneration
+    }
+
     /// A retry of the same draft (a lost reply, a second tap) keeps its
     /// request id, so the server answers with what it already made.
     private var pendingInvoice: (draft: CreateBusinessInvoiceRequest, id: String)?
@@ -124,14 +144,16 @@ public final class BusinessSendViewModel {
     /// Sending (an invoice, a pay-link) needs `finance.manage`; without it a
     /// team member only sees the counter QR, and only while pay-links are on.
     public var tabs: [BusinessSendTab] {
+        guard currentAccount, checkedAccess else { return [] }
         let payLinks = access?.switches.payLinks == true
-        guard canManage else { return payLinks ? [.counterQR] : [] }
-        return payLinks ? BusinessSendTab.allCases : [.named]
+        if bookingId != nil { return payLinks && canManage ? [.payLink] : [] }
+        guard canManage else { return canReadCounter ? [.counterQR] : [] }
+        if !payLinks { return [.named] }
+        return canReadCounter ? BusinessSendTab.allCases : [.named, .payLink]
     }
 
-    /// Tips and a tax line follow the business's tips switch.
-    public var offersTipsAndTax: Bool {
-        access?.switches.invoiceTips == true
+    private var canReadCounter: Bool {
+        currentAccount && checkedAccess && access?.canView == true && access?.switches.payLinks == true && bookingId == nil
     }
 
     public var payoutsReady: Bool {
@@ -140,7 +162,7 @@ public final class BusinessSendViewModel {
 
     /// Unknown until the switches are read: nothing that sends shows before.
     public var canManage: Bool {
-        access?.canManage ?? false
+        currentAccount && checkedAccess && access?.canManage == true
     }
 
     /// Pay-links need a business Pantopus has verified, with a published page
@@ -150,27 +172,62 @@ public final class BusinessSendViewModel {
             ? "This needs a business Pantopus has verified, with a published page." : nil
     }
 
-    /// Reads the switches when the host had none, then the counter QR if
-    /// that tab is open.
+    /// Clear the old grant and its results without throwing away what the person typed
+    /// or the request ID needed to retry an interrupted send.
+    func invalidateAccess() {
+        accessSequence += 1
+        counterSequence += 1
+        checkedAccess = false
+        access = nil
+        accessError = nil
+        counterQR = nil
+        counterQRError = nil
+        quoteTask?.cancel()
+        quote = nil
+        quoteError = nil
+        recipientSearchTask?.cancel()
+        recipientSearchSequence += 1
+        recipientOptions = []
+        isSearchingRecipients = false
+    }
+
+    func accessDenied(_ error: Error) -> Bool {
+        switch error as? APIError {
+        case .unauthorized, .forbidden:
+            invalidateAccess()
+            accessError = MoneyErrorBody.message(for: error, fallback: "Check your access and try again.")
+            return true
+        default: return false
+        }
+    }
+
     public func load() async {
-        if access == nil {
-            do {
-                access = try await api.request(BusinessMoneyEndpoints.money(businessId: businessId))
-                accessError = nil
-            } catch {
-                accessError = MoneyErrorBody.message(for: error, fallback: "Couldn't load your money settings.")
-            }
+        invalidateAccess()
+        guard currentAccount else { return }
+        let sequence = accessSequence
+        do {
+            let current: BusinessMoneyAccessDTO = try await api.request(BusinessMoneyEndpoints.money(businessId: businessId))
+            guard currentAccount, sequence == accessSequence, !Task.isCancelled else { return }
+            access = current
+            checkedAccess = true
+        } catch {
+            guard currentAccount, sequence == accessSequence, !Task.isCancelled else { return }
+            accessError = MoneyErrorBody.message(for: error, fallback: "Couldn't load your money settings.")
+            return
         }
         if !tabs.contains(tab), let first = tabs.first { tab = first }
-        if tab == .named, recipient == nil { searchRecipients(immediately: true) }
+        if tab == .named, canManage, recipient == nil { searchRecipients(immediately: true) }
         if tab == .counterQR { await loadCounterQR() }
     }
 
     public func select(_ next: BusinessSendTab) async {
+        guard tabs.contains(next) else { return }
+        counterSequence += 1
+        counterQR = nil
         tab = next
         sendError = nil
         switch next {
-        case .counterQR where counterQR == nil: await loadCounterQR()
+        case .counterQR: await loadCounterQR()
         case .named where recipient == nil && recipientOptions.isEmpty: searchRecipients(immediately: true)
         default: break
         }
@@ -193,7 +250,7 @@ public final class BusinessSendViewModel {
     /// Suggestions as the tab opens, then matches as the owner types (250 ms).
     public func searchRecipients(immediately: Bool = false) {
         recipientSearchTask?.cancel()
-        guard recipient == nil else { return }
+        guard currentAccount, recipient == nil else { return }
         recipientSearchSequence += 1
         let sequence = recipientSearchSequence
         let query = recipientQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -232,52 +289,16 @@ public final class BusinessSendViewModel {
                 as: InvoiceRecipientsResponse.self
             ).people
         } catch {
-            guard sequence == recipientSearchSequence else { return }
+            guard currentAccount, sequence == recipientSearchSequence, !accessDenied(error) else { return }
             recipientOptions = []
             isSearchingRecipients = false
             recipientSearchError = MoneyErrorBody.message(for: error, fallback: "Couldn't load recipients. Try again.")
             return
         }
         // A newer search (or a pick) supersedes this one.
-        guard sequence == recipientSearchSequence else { return }
+        guard currentAccount, sequence == recipientSearchSequence else { return }
         recipientOptions = people
         isSearchingRecipients = false
-    }
-
-    // MARK: - Parsing the draft
-
-    /// The typed lines as integer cents, or an error sentence.
-    private func parsedLineItems() -> Result<[CreateBusinessInvoiceLineItem], DraftError> {
-        var parsed: [CreateBusinessInvoiceLineItem] = []
-        for (index, item) in lineItems.enumerated() {
-            let description = item.description.trimmingCharacters(in: .whitespacesAndNewlines)
-            let amount = item.amount.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !description.isEmpty, !amount.isEmpty else {
-                return .failure(DraftError("Complete the description and amount for line \(index + 1), or remove it."))
-            }
-            guard let cents = BusinessMoneyFormat.cents(fromDollars: amount) else {
-                return .failure(DraftError("Enter the amount for line \(index + 1) like 125.50, with at most two decimals."))
-            }
-            guard let quantity = Int(item.quantity.trimmingCharacters(in: .whitespacesAndNewlines)),
-                  (1...10000).contains(quantity)
-            else {
-                return .failure(DraftError("Quantity for line \(index + 1) must be a whole number from 1 to 10,000."))
-            }
-            parsed.append(CreateBusinessInvoiceLineItem(description: description, amountCents: cents, quantity: quantity))
-        }
-        return parsed.isEmpty ? .failure(DraftError("At least one line item is required")) : .success(parsed)
-    }
-
-    /// The tax line in cents; nil when blank. Fails on an unreadable amount.
-    private func parsedTax() -> Result<Int?, DraftError> {
-        guard offersTipsAndTax else { return .success(nil) }
-        let text = taxText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { return .success(nil) }
-        if text.range(of: #"^\$?0+([.,]0{0,2})?$"#, options: .regularExpression) != nil { return .success(nil) }
-        guard let cents = BusinessMoneyFormat.cents(fromDollars: text) else {
-            return .failure(DraftError("Enter the sales tax as an amount like 4.30, or leave it empty."))
-        }
-        return .success(cents)
     }
 
     private var trimmedMemo: String? {
@@ -328,8 +349,9 @@ public final class BusinessSendViewModel {
                 as: BusinessInvoiceResponse.self
             )
             pendingInvoice = nil
-            return true
+            return currentAccount
         } catch {
+            guard currentAccount, !accessDenied(error) else { return false }
             sendError = MoneyErrorBody.message(for: error, fallback: "Failed to create invoice")
             return false
         }
@@ -360,7 +382,7 @@ public extension BusinessSendViewModel {
         }
         let label = customerLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         let email = recipientEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-        let draft = CreatePayLinkRequest(
+        var draft = CreatePayLinkRequest(
             lineItems: items,
             taxCents: tax,
             tipsOn: offersTipsAndTax ? tipsOn : nil,
@@ -369,27 +391,17 @@ public extension BusinessSendViewModel {
             customerLabel: label.isEmpty ? nil : label,
             recipientEmail: email.isEmpty ? nil : email
         )
+        draft.bookingId = bookingId
         if pendingPayLink?.draft != draft { pendingPayLink = (draft, UUID().uuidString) }
-        guard let requestId = pendingPayLink?.id else { return false }
+        draft.clientRequestId = pendingPayLink?.id
         isSending = true
         defer { isSending = false }
         do {
             let made: CreatePayLinkResponse = try await api.request(
-                BusinessMoneyEndpoints.createPayLink(
-                    businessId: businessId,
-                    body: CreatePayLinkRequest(
-                        lineItems: draft.lineItems,
-                        taxCents: draft.taxCents,
-                        tipsOn: draft.tipsOn,
-                        memo: draft.memo,
-                        dueDate: draft.dueDate,
-                        customerLabel: draft.customerLabel,
-                        recipientEmail: draft.recipientEmail,
-                        clientRequestId: requestId
-                    )
-                )
+                BusinessMoneyEndpoints.createPayLink(businessId: businessId, body: draft)
             )
             pendingPayLink = nil
+            guard currentAccount else { return false }
             guard let url = made.invoice.payLinkUrl else {
                 sendError = "The link was made but has no address yet. Find it under Invoices & links."
                 return false
@@ -403,6 +415,7 @@ public extension BusinessSendViewModel {
             )
             return true
         } catch {
+            guard currentAccount, !accessDenied(error) else { return false }
             sendError = MoneyErrorBody.message(for: error, fallback: "Failed to make the payment link")
             return false
         }
@@ -424,40 +437,45 @@ public extension BusinessSendViewModel {
     // MARK: - Counter QR
 
     func loadCounterQR() async {
+        counterSequence += 1
+        let sequence = counterSequence
+        counterQR = nil
         counterQRError = nil
+        guard canReadCounter, tab == .counterQR else { return }
         do {
-            counterQR = try await api.request(BusinessMoneyEndpoints.counterQR(businessId: businessId))
+            let counter: CounterQRDTO = try await api.request(BusinessMoneyEndpoints.counterQR(businessId: businessId))
+            guard currentAccount, sequence == counterSequence, !Task.isCancelled else { return }
+            counterQR = counter
         } catch {
+            guard currentAccount, sequence == counterSequence, !Task.isCancelled else { return }
+            guard !accessDenied(error) else { return }
             counterQRError = MoneyErrorBody.message(for: error, fallback: "Couldn't load the counter QR.")
         }
     }
 
-    /// `PATCH …/counter-qr { tips_on }` (it answers `{ tips_on }`), then the
-    /// counter QR is read again, so the switch shows the server's state.
     func setCounterTips(_ isOn: Bool) async {
-        guard !isSavingCounterTips, canManage else { return }
+        guard !isSavingCounterTips, canManage, canReadCounter, tab == .counterQR else { return }
+        let sequence = counterSequence
         isSavingCounterTips = true
         defer { isSavingCounterTips = false }
         do {
-            let answer: CounterQRDTO = try await api.request(
+            let _: CounterQRDTO = try await api.request(
                 BusinessMoneyEndpoints.updateCounterQR(businessId: businessId, tipsOn: isOn)
             )
-            // The full counter QR, unless the business has no username yet.
-            if answer.url != nil {
-                counterQR = answer
-                counterQRError = nil
-            } else {
-                await loadCounterQR()
-            }
-        } catch {
+            // Changing a setting and reading a QR use separate permissions.
+            guard currentAccount, canReadCounter, tab == .counterQR else { return }
             await loadCounterQR()
+        } catch {
+            guard currentAccount, sequence == counterSequence else { return }
+            counterQR = nil
+            guard !accessDenied(error) else { return }
             counterQRError = MoneyErrorBody.message(for: error, fallback: "Couldn't change the counter QR's tip.")
         }
     }
 
-    /// The counter QR's address: the server's counter read, else the hub's.
     var counterURL: String? {
-        counterQR?.url ?? access?.counterQrUrl
+        guard canReadCounter, counterQR?.ready == true else { return nil }
+        return counterQR?.url
     }
 }
 
@@ -477,13 +495,5 @@ private extension CreateBusinessInvoiceRequest {
             tipsOn: tipsOn,
             taxCents: taxCents
         )
-    }
-}
-
-struct DraftError: Error {
-    let message: String
-
-    init(_ message: String) {
-        self.message = message
     }
 }

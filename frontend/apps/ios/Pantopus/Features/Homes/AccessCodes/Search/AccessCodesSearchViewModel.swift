@@ -6,8 +6,8 @@
 //  scaffold; the only per-surface customization is the data-source
 //  filter (this VM) and the row template (type tile + label + masked
 //  value + chevron). Values stay masked in the transient search surface
-//  — tapping a result opens the code's editor where it can be revealed
-//  and copied.
+//  — tapping a result opens the code's editor (on a big screen its page
+//  beside the results), masked too, where it can be revealed and copied.
 //
 //  The corpus is the same `GET /api/homes/:id/access` roster the Access
 //  codes list loads; filtering is client-side over label / notes /
@@ -31,6 +31,9 @@ final class AccessCodesSearchViewModel {
     private(set) var errorMessage: String?
     /// The last read was refused (403): the person may not view these codes.
     private(set) var accessDenied = false
+    /// The codes shown on the page open beside the results on a big screen; the results themselves stay masked.
+    private(set) var revealedIds: Set<String> = []
+    private(set) var canManage = false
 
     private var corpus: [HomeAccessSecretDTO] = []
     private var loadedOnce = false
@@ -57,9 +60,19 @@ final class AccessCodesSearchViewModel {
     /// from the searchable text. An empty query yields no results so the
     /// shell renders the recent phase.
     var results: [HomeAccessSecretDTO] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !needle.isEmpty else { return [] }
-        return corpus.filter { Self.searchableText(for: $0).contains(needle) }
+        let words = SearchWords(query)
+        guard !words.isEmpty else { return [] }
+        return corpus.filter { words.match(Self.searchableText(for: $0)) }
+    }
+
+    /// Every code, for a search that opens on all of them (a big screen).
+    var allCodes: [HomeAccessSecretDTO] {
+        corpus
+    }
+
+    /// Nothing typed yet.
+    var isBlank: Bool {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     // MARK: - Lifecycle
@@ -78,6 +91,7 @@ final class AccessCodesSearchViewModel {
             )
             guard generation == readGeneration, !Task.isCancelled else { return }
             corpus = response.secrets
+            canManage = AccessCodesViewModel.canManage(response)
             loadedOnce = true
         } catch {
             guard generation == readGeneration, !Task.isCancelled else { return }
@@ -90,6 +104,8 @@ final class AccessCodesSearchViewModel {
     func suspend() {
         readGeneration &+= 1
         corpus = []
+        revealedIds = []
+        canManage = false
         loadedOnce = false
         isLoading = true
         errorMessage = nil
@@ -144,5 +160,48 @@ final class AccessCodesSearchViewModel {
             },
             body: secret.notes
         )
+    }
+}
+
+/// The code open beside the results on a big screen.
+extension AccessCodesSearchViewModel: AccessCodeReader {
+    var isReadingCodes: Bool {
+        isLoading
+    }
+
+    var readFailure: String? {
+        errorMessage
+    }
+
+    func readAgain() async {
+        await load()
+    }
+
+    func code(_ secretId: String) -> HomeAccessSecretDTO? {
+        corpus.first { $0.id == secretId }
+    }
+
+    /// A found code opens hidden, as its editor does.
+    func opened(_: String) {
+        revealedIds = []
+    }
+
+    func toggleReveal(_ secretId: String) {
+        revealedIds.formSymmetricDifference([secretId])
+    }
+
+    func copyValue(for secretId: String) {
+        guard let code = code(secretId) else { return }
+        SensitivePasteboard.copy(code.secretValue)
+    }
+
+    func editCode(_ secretId: String) {
+        guard let code = code(secretId) else { return }
+        openResult(code)
+    }
+
+    /// Deleted from its editor. With no word typed there are no results to miss it in.
+    func hasLost(_ secretId: String) -> Bool {
+        loadedOnce && code(secretId) == nil
     }
 }

@@ -1,5 +1,5 @@
 const { timezoneFromCoordinates, validTimezone } = require('../utils/timezone');
-const { homeTimezone, resolveTrainTimezone, todayIn, trainToday } = require('../services/supportTrainZone');
+const { homeTimezone, resolveTrainTimezone, todayIn, trainToday, slotOverIn } = require('../services/supportTrainZone');
 const express = require('express');
 const { createHash, createHmac, randomBytes } = require('node:crypto');
 const Joi = require('joi');
@@ -65,6 +65,7 @@ function withTrainPerson(row, people) {
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { applyLocationPrecision } = require('../utils/locationPrivacy');
 const { householdHomeIds } = require('../utils/homeMailAccess');
+const { homesLivedInTogether, PLACE_FIELDS } = require('../utils/visibilityPolicy');
 const blockService = require('../services/blockService');
 
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
@@ -214,9 +215,9 @@ function formatSupportTrainSlotDate(raw) {
   });
 }
 
-/** Whether a date (YYYY-MM-DD) is before today where the train is. */
+/** Whether a day is over where the train is: before today, or today once its hours have passed. */
 async function slotDateHasPassed(st, slot) {
-  return String(slot.slot_date) < (await trainToday(st));
+  return slotOverIn(await resolveTrainTimezone(st), slot);
 }
 
 function formatAddressLabel(address) {
@@ -850,7 +851,17 @@ router.get(
         .json({ error: 'INTERNAL', message: 'Failed to load nearby Support Trains.' });
     }
 
-    res.json({ support_trains: data || [] });
+    // Not the trains of somebody with a block between them and the reader, whichever of the two did the blocking.
+    let trains = data || [];
+    const blocked = trains.length > 0 ? [...await blockService.blockedUserIds(req.user.id)] : [];
+    if (blocked.length > 0) {
+      const { data: theirs, error: theirsError } = await supabaseAdmin.from('SupportTrain').select('id')
+        .in('id', trains.map((train) => train.support_train_id)).in('organizer_user_id', blocked);
+      if (theirsError) return supportTrainUnavailable(res);
+      const hidden = new Set(theirs.map((train) => train.id));
+      trains = trains.filter((train) => !hidden.has(train.support_train_id));
+    }
+    res.json({ support_trains: trains });
   })
 );
 
@@ -1357,13 +1368,13 @@ router.post(
     const end = new Date(end_date + 'T00:00:00Z');
     let sortOrder = 0;
     // A date that is over can't take a signup, so no slot is made for it.
-    const today = await trainToday(st);
+    const zone = await resolveTrainTimezone(st);
 
     for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
       const dow = d.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
       if (config.days !== null && !config.days.includes(dow)) continue;
       const slotDate = d.toISOString().split('T')[0];
-      if (slotDate < today) continue;
+      if (slotOverIn(zone, { slot_date: slotDate, end_time: config.end })) continue;
 
       slots.push({
         support_train_id: st.id,
@@ -1597,7 +1608,7 @@ const NOT_KNOWN = {
 
 /**
  * Whether an organizer can bring this account into a Support Train (an invitation, a co-organizer, the person the
- * train is for): their accepted connections and the people they share a home with, never across a block. The rule
+ * train is for): their accepted connections and the people they live with, never across a block. The rule
  * Plans invitations follow (services/plans/planInvites.js). Throws when it can't be told.
  */
 async function knownToOrganizer(organizerId, userId) {
@@ -1613,7 +1624,13 @@ async function knownToOrganizer(organizerId, userId) {
   if ((data || []).some((row) => row.status === 'blocked')) return false;
   if ((data || []).some((row) => row.status === 'accepted')) return true;
   const [mine, theirs] = await Promise.all([householdHomeIds(organizerId), householdHomeIds(userId)]);
-  return mine.some((id) => theirs.includes(id));
+  const shared = mine.filter((id) => theirs.includes(id));
+  if (!shared.length) return false;
+  // An owner doesn't share their home with the tenant they rent it to (visibilityPolicy.homesLivedInTogether).
+  const { data: places, error: placesError } = await supabaseAdmin.from('HomeOccupancy').select(PLACE_FIELDS)
+    .in('home_id', shared).in('user_id', [organizerId, userId]).eq('is_active', true);
+  if (placesError) throw Object.assign(new Error('Could not check who you can add. Please try again.'), { status: 503 });
+  return (await homesLivedInTogether(places || [], organizerId, userId)).length > 0;
 }
 
 // ─── Co-organizer Management ──────────────────────────────────────────────
@@ -2303,6 +2320,51 @@ router.post(
     await supabaseAdmin.from('Activity').update({ status: 'archived' }).eq('id', st.activity_id);
 
     res.json({ id: st.id, status: 'archived' });
+  })
+);
+
+// ─── Report ─────────────────────────────────────────────────
+
+const reportTrainSchema = Joi.object({
+  reason: Joi.string().valid('spam', 'harassment', 'inappropriate', 'misinformation', 'safety', 'other').required(),
+  details: Joi.string().max(1000).optional(),
+});
+
+/**
+ * POST /:id/report. Somebody who can open the train tells Pantopus that something is wrong with it: a report about its organizer that names the
+ * train (Admin > Reports), never told to them. One open report for each person and train.
+ */
+router.post(
+  '/:id/report',
+  verifyToken,
+  supportTrainWriteLimiter,
+  loadSupportTrain,
+  validate(reportTrainSchema),
+  asyncHandler(async (req, res) => {
+    const st = req.supportTrain;
+    const userId = req.user.id;
+    if (st.organizer_user_id === userId) {
+      return res.status(400).json({ error: 'OWN_TRAIN', message: 'This is your own Support Train.' });
+    }
+    if (st.status === 'draft' || !(await canJoinSupportTrain(st, userId))) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Support Train not found.' });
+    }
+    const again = { message: 'You reported this already. We will review it shortly.', already_reported: true };
+    const { data: open, error: openError } = await supabaseAdmin.from('UserReport').select('id').eq('support_train_id', st.id).eq('reported_by', userId)
+      .in('status', ['pending', 'reviewed']).limit(1);
+    if (openError) return supportTrainUnavailable(res, 'Couldn’t send your report just now. Please try again.');
+    if (open.length) return res.json(again);
+    const { data: filed, error } = await supabaseAdmin.from('UserReport').insert({
+      reported_user_id: st.organizer_user_id, support_train_id: st.id, reported_by: userId, reason: req.body.reason, details: req.body.details || null,
+    }).select('id').maybeSingle();
+    // A second tap at the same moment.
+    if (error?.code === '23505') return res.json(again);
+    if (error) {
+      logger.error('Report Support Train failed', { supportTrainId: st.id, error: error.message });
+      return supportTrainUnavailable(res, 'Couldn’t send your report just now. Please try again.');
+    }
+    require('../services/adminAlerts').notifyReportToReview({ kind: 'train', reason: req.body.reason, reportId: filed?.id }).catch(() => {});
+    res.json({ message: 'Reported. We will review it shortly.', already_reported: false });
   })
 );
 
@@ -3556,8 +3618,6 @@ router.post(
         });
       }
 
-      const people = await loadChatPeople([authenticatedUserId]);
-
       const { data: reservation, error: resErr } = await supabaseAdmin
         .from('SupportTrainReservation')
         .insert({
@@ -3620,7 +3680,8 @@ router.post(
           slot_id: slotId,
           slot_label: slot.slot_label,
           slot_date: slot.slot_date,
-          helper_name: people.get(String(authenticatedUserId))?.displayName || body.guest_name,
+          // Whoever is signed in is named for the people who are told (supportTrainNotifications).
+          helper_name: authenticatedUserId ? null : body.guest_name,
         },
       });
 
@@ -4749,8 +4810,9 @@ router.get(
     }
 
     // Check viewer access based on sharing_mode. A draft (never published, or moved back
-    // to draft) is for its organizers and recipient only: "neighbors stop seeing it".
-    if (viewerLevel === 'none' && st.status !== 'draft') {
+    // to draft) is for its organizers and recipient only: "neighbors stop seeing it". So is
+    // one that Pantopus took down, but for whoever signed up.
+    if (viewerLevel === 'none' && st.status !== 'draft' && !st.taken_down_at) {
       if (st.sharing_mode === 'private_link' || st.sharing_mode === 'direct_share_only') {
         // Nearby neighbors and Link only: anyone with the link can view. A Link only
         // train is simply never listed ("Hidden — share the link with people you trust").
@@ -4881,7 +4943,8 @@ router.get(
     const today = todayIn(timezone);
     try {
       slots = (await normalizeSlotsWithActiveReservations(slots))
-        .map((slot) => ({ ...slot, is_past: String(slot.slot_date) < today }));
+        // An open one takes nobody once its hours are over; one that somebody took stays today's until the day is.
+        .map((slot) => ({ ...slot, is_past: slot.status === 'open' ? slotOverIn(timezone, slot) : String(slot.slot_date) < today }));
     } catch (error) {
       // The stored counts can be stale; open and full come from the signups themselves.
       logger.error('Support Train slot availability normalization failed', {
@@ -4963,6 +5026,8 @@ router.get(
       title: activity?.title || null,
       story: st.story,
       status: st.status,
+      // Pantopus took it down after a report.
+      taken_down: Boolean(st.taken_down_at),
       published_at: st.published_at,
       sharing_mode: st.sharing_mode,
 

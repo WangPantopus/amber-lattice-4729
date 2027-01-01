@@ -27,6 +27,8 @@ export default function CardReplyWriter({
   toName,
   fromName,
   signature,
+  message,
+  onMessage,
   onClose,
 }: {
   cardId: string;
@@ -38,10 +40,12 @@ export default function CardReplyWriter({
   fromName: string;
   /** Their saved signature, beside FROM (null: their typed first name). */
   signature: CardSignature | null;
+  /** The words so far; the card's page keeps them, so putting the sheet away loses nothing. */
+  message: string;
+  onMessage: (words: string) => void;
   onClose: () => void;
 }) {
   const first = firstNameOf(toName);
-  const [message, setMessage] = useState('');
   const [sent, setSent] = useState<CardReplySummary | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +131,7 @@ export default function CardReplyWriter({
                   id="card-reply-note"
                   ref={boxRef}
                   value={message}
-                  onChange={(event) => setMessage([...event.target.value].slice(0, LIMIT).join(''))}
+                  onChange={(event) => onMessage([...event.target.value].slice(0, LIMIT).join(''))}
                   placeholder={`Dear ${first},`}
                   className={styles.box}
                   style={noteStyle}

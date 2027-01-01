@@ -6,15 +6,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.identity.MadeUpUsername
 import app.pantopus.android.data.api.models.homes.showsCopyBeforeRecheck
+import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.neighborhood.NeighborhoodRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.place.PlaceRepository
+import app.pantopus.android.data.profile.ProfileRepository
 import app.pantopus.android.data.saved_places.SavedPlacesRepository
 import app.pantopus.android.ui.screens.place.today.primaryHomeId
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -39,6 +43,7 @@ class RootSessionViewModel
         private val place: PlaceRepository,
         private val nearby: NeighborhoodRepository,
         private val savedPlaces: SavedPlacesRepository,
+        private val profile: ProfileRepository,
         network: NetworkMonitor,
         @ApplicationContext private val context: Context,
     ) : ViewModel() {
@@ -90,6 +95,26 @@ class RootSessionViewModel
                     val user = (state as? AuthRepository.State.SignedIn)?.user
                     user?.displayName?.takeIf { it.isNotBlank() } ?: MadeUpUsername.chosen(user?.username).orEmpty()
                 }.stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+        /** The person's photo, for the side menu's card and switcher; null: their initials. */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val currentPictureUrl: StateFlow<String?> =
+            authRepository.state
+                .map { state -> (state as? AuthRepository.State.SignedIn)?.user?.let { it.id to it.avatarUrl } }
+                .distinctUntilChanged()
+                .transformLatest { session ->
+                    val photo = session?.second?.takeIf { it.isNotBlank() }
+                    emit(photo)
+                    // The answer to a sign-in has no photo, so right after one it comes from the profile.
+                    if (session != null && photo == null) emit(profilePhoto())
+                }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+        /** After the first screen's own reads; the store joins a read of the profile that is already on its way. */
+        private suspend fun profilePhoto(): String? {
+            delay(PREFETCH_DELAY_MS)
+            val user = (profile.ownProfile() as? NetworkResult.Success)?.data?.user
+            return (user?.avatarUrl ?: user?.profilePictureUrl)?.takeIf { it.isNotBlank() }
+        }
 
         private companion object {
             const val PREFETCH_DELAY_MS = 1_000L

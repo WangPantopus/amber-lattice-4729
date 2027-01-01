@@ -554,7 +554,7 @@ export default function IdentityCenterPage() {
             </p>
           )}
           {previewError && <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{previewError}</div>}
-          {preview?.profile && <PreviewProfileCard preview={preview} fallbackViewer={viewer} />}
+          {preview && <PreviewProfileCard preview={preview} fallbackViewer={viewer} />}
         </section>
 
         {/*
@@ -587,6 +587,16 @@ export default function IdentityCenterPage() {
 function PreviewProfileCard({ preview, fallbackViewer }: { preview: ViewAsPreview; fallbackViewer: string }) {
   const profile = preview.profile;
   const viewer = preview.viewer || fallbackViewer;
+  if (preview.canOpen === false || !profile) {
+    return (
+      <div className="mt-4 rounded-lg border border-app bg-surface px-4 py-3" data-testid="identity-preview-closed">
+        <p className="text-xs font-semibold uppercase tracking-wide text-app-secondary">
+          Viewing as {preview.viewerLabel || formatViewerLabel(viewer)}
+        </p>
+        <p className="mt-1 text-sm text-app">They can&apos;t open your profile, so they see nothing of it.</p>
+      </div>
+    );
+  }
   const isPersona = profile.type === 'persona';
   const handlePrefix = isPersona ? '@' : '/';
   const bridgeLocal = isPersona ? profile.bridges?.localProfile : null;

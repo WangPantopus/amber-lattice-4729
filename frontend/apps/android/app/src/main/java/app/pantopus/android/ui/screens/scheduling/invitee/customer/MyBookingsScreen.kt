@@ -2,40 +2,59 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.customer
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,13 +64,21 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.scheduling.MyWaitlistEntryDto
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
+import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.firstTapClosesKeyboard
+import app.pantopus.android.ui.screens.place.today.restsAfterAChange
+import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
+import app.pantopus.android.ui.screens.reviews.BusinessReviewViewModel
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillStatus
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
+import app.pantopus.android.ui.screens.scheduling._shared.rememberOpenBill
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.RescheduleCancelPolicyScreen
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -77,14 +104,25 @@ private val SEGMENT_BUTTON_RADIUS = 7.dp
 fun MyBookingsScreen(
     onBack: () -> Unit = {},
     onNavigate: (String) -> Unit = {},
+    onMessage: (BookedBusiness) -> Unit = {},
+    /** Inside "Orders, bookings & rewards" (nav simplification): no back arrow or title; the hub draws them. */
+    embedded: Boolean = false,
+    /** Over the list (the hub's "Session packages"). */
+    packages: @Composable () -> Unit = {},
+    /** Under "You haven't booked anything yet" (the hub's two ways to begin). */
+    emptyActions: (@Composable () -> Unit)? = null,
     viewModel: MyBookingsViewModel = hiltViewModel(),
+    review: BusinessReviewViewModel = hiltViewModel(),
 ) {
+    val query by viewModel.query.collectAsStateWithLifecycle()
     val tab by viewModel.tab.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val openManage by viewModel.openManage.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
-    var manageToken by remember { mutableStateOf<String?>(null) }
+    // Back from the business's chat is the booking it was opened from.
+    var manageToken by rememberSaveable { mutableStateOf<String?>(null) }
+    var payAtOnce by remember { mutableStateOf(false) }
     var toastText by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(lifecycleOwner) {
@@ -95,6 +133,7 @@ fun MyBookingsScreen(
     LaunchedEffect(openManage) {
         openManage?.let {
             manageToken = it
+            payAtOnce = viewModel.opensToPay
             viewModel.openManageConsumed()
         }
     }
@@ -104,6 +143,8 @@ fun MyBookingsScreen(
             viewModel.toastConsumed()
         }
     }
+    LaunchedEffect(Unit) { review.notices.collect { toastText = it } }
+    LaunchedEffect(Unit) { review.posted.collect { viewModel.readReviewable() } }
     LaunchedEffect(toastText) {
         if (toastText != null) {
             delay(TOAST_MS)
@@ -113,28 +154,66 @@ fun MyBookingsScreen(
 
     val activeToken = manageToken
     if (activeToken != null) {
+        val backToList = {
+            manageToken = null
+            payAtOnce = false
+            viewModel.refresh()
+        }
+        BackHandler(onBack = backToList)
         RescheduleCancelPolicyScreen(
             manageToken = activeToken,
-            onBack = {
-                manageToken = null
-                viewModel.refresh()
-            },
+            onBack = backToList,
             onNavigate = onNavigate,
+            onMessage = onMessage,
+            payAtOnce = payAtOnce,
         )
         return
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg)) {
+    val newTimes by viewModel.newTimes.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle()
+    val waitlist by viewModel.waitlist.collectAsStateWithLifecycle()
+    Box(modifier = Modifier.fillMaxSize().restsAfterAChange(viewModel, viewModel::justChanged).background(PantopusColors.appBg)) {
         MyBookingsContent(
             state = state,
             tab = tab,
             onBack = onBack,
             onTab = viewModel::selectTab,
-            onRow = viewModel::onRowTap,
+            onRow = { viewModel.onRowTap(it) },
+            onPayNow = { viewModel.onRowTap(it, toPay = true) },
             onRetry = viewModel::load,
-            onBookAgain = { slug -> onNavigate(SchedulingRoutes.publicBooking(slug)) },
+            onBookAgain = { slug ->
+                viewModel.bookingAgain()
+                onNavigate(SchedulingRoutes.publicBooking(slug))
+            },
+            onPay = rememberOpenBill(onNavigate),
+            query = query,
+            onSearch = viewModel::search,
+            onReview = { review.open(it.businessId, it.about) },
+            embedded = embedded,
+            packages = packages,
+            emptyActions = emptyActions,
+            newTimes = newTimes,
+            online = online,
+            onNewTime = viewModel::answerNewTime,
+            waiting =
+                waitlist?.let { current ->
+                    { waitlistRows(current, online, viewModel::reviewWaitlist, viewModel::refreshWaitlist) }
+                },
         )
         toastText?.let { ToastBar(it, modifier = Modifier.align(Alignment.BottomCenter)) }
+    }
+    BusinessReviewSheetHost(review)
+    waitlist?.let { current ->
+        current.selected?.let { row ->
+            WaitlistReview(
+                row = row,
+                leaving = current.leaving,
+                online = online,
+                onConfirm = { viewModel.leaveWaitlist(row) },
+                onDismiss = { viewModel.reviewWaitlist(null) },
+            )
+        }
     }
 }
 
@@ -148,22 +227,100 @@ fun MyBookingsContent(
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
     onBookAgain: (String) -> Unit = {},
+    onPay: (bill: String) -> Unit = {},
+    /** Pays for a booking left unpaid. */
+    onPayNow: (bookingId: String) -> Unit = {},
+    query: String = "",
+    onSearch: (String) -> Unit = {},
+    onReview: (BookingReview) -> Unit = {},
+    /** Inside the hub: the bar keeps only its search. */
+    embedded: Boolean = false,
+    packages: @Composable () -> Unit = {},
+    emptyActions: (@Composable () -> Unit)? = null,
+    /** Times businesses suggested, answered here before anything else is looked at. */
+    newTimes: List<NewTimeUi> = emptyList(),
+    online: Boolean = true,
+    onNewTime: (NewTimeUi, accept: Boolean) -> Unit = { _, _ -> },
+    waiting: (LazyListScope.() -> Unit)? = null,
 ) {
     Column(modifier = modifier.fillMaxSize().testTag(MyBookingsTags.SCREEN)) {
-        TopBar(onBack = onBack)
-        SegmentedTabs(tab = tab, onTab = onTab)
+        packages()
+        TopBar(onBack = onBack, query = query, onSearch = onSearch.takeIf { state is MyBookingsUiState.Loaded }, embedded = embedded)
+        if (state !is MyBookingsUiState.Loaded) SegmentedTabs(tab = tab, onTab = onTab, showWaiting = waiting != null)
         when (state) {
             is MyBookingsUiState.Loading -> LoadingSkeleton()
-            is MyBookingsUiState.Empty -> EmptyBody()
-            is MyBookingsUiState.Error -> ErrorState(message = state.message, modifier = Modifier.fillMaxSize(), onRetry = onRetry)
+            is MyBookingsUiState.Empty -> EmptyBody(emptyActions)
+            is MyBookingsUiState.Error ->
+                if (tab == MyBookingsTab.Waiting && waiting != null) {
+                    LazyColumn {
+                        item { GhostButton(title = "Retry loading bookings", onClick = onRetry, modifier = Modifier.padding(Spacing.s4)) }
+                        waiting()
+                    }
+                } else {
+                    ErrorState(message = state.message, modifier = Modifier.fillMaxSize(), onRetry = onRetry)
+                }
             is MyBookingsUiState.Loaded ->
-                Groups(state.groups, showTagline = tab == MyBookingsTab.Upcoming, onRow = onRow, onBookAgain = onBookAgain)
+                Groups(
+                    state = state,
+                    onTab = onTab,
+                    onRow = onRow,
+                    onBookAgain = onBookAgain,
+                    onPay = { row, bill -> if (bill == null) onPayNow(row.id) else onPay(bill) },
+                    onReview = onReview,
+                    newTimes = newTimes.takeUnless { state.searching }.orEmpty(),
+                    newTime = { one, place -> NewTimeCard(one, online, { onNewTime(one, it) }, place) },
+                    waiting = waiting,
+                )
         }
     }
 }
 
 @Composable
-private fun TopBar(onBack: () -> Unit) {
+private fun TopBar(
+    onBack: () -> Unit,
+    query: String,
+    /** Null while there is no list to search. */
+    onSearch: ((String) -> Unit)?,
+    embedded: Boolean = false,
+) {
+    var searching by rememberSaveable { mutableStateOf(false) }
+    if (searching && onSearch != null) {
+        SearchBar(
+            query = query,
+            onSearch = onSearch,
+            onClose = {
+                onSearch("")
+                searching = false
+            },
+        )
+        return
+    }
+    if (embedded) {
+        // Inside "Orders, bookings & rewards": the hub has the title and the way back; the list's search stays here.
+        if (onSearch == null) return
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s2),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(Radii.md))
+                        .clickable(role = Role.Button, onClickLabel = "Search", onClick = { searching = true })
+                        .testTag("myBookings.search"),
+                contentAlignment = Alignment.Center,
+            ) {
+                PantopusIconImage(
+                    icon = PantopusIcon.Search,
+                    contentDescription = "Search bookings",
+                    size = 18.dp,
+                    tint = PantopusColors.appText,
+                )
+            }
+        }
+        return
+    }
     Row(
         modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(horizontal = Spacing.s2, vertical = Spacing.s3),
         verticalAlignment = Alignment.CenterVertically,
@@ -183,9 +340,70 @@ private fun TopBar(onBack: () -> Unit) {
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Center,
         )
-        Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-            PantopusIconImage(icon = PantopusIcon.Search, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextMuted)
+        if (onSearch == null) {
+            Spacer(modifier = Modifier.size(34.dp))
+        } else {
+            Box(
+                modifier =
+                    Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(Radii.md))
+                        .clickable(role = Role.Button, onClickLabel = "Search", onClick = { searching = true })
+                        .testTag("myBookings.search"),
+                contentAlignment = Alignment.Center,
+            ) {
+                PantopusIconImage(icon = PantopusIcon.Search, contentDescription = "Search", size = 18.dp, tint = PantopusColors.appText)
+            }
         }
+    }
+}
+
+/** The top bar while searching: the field in the title's place, and a way back to the list. */
+@Composable
+private fun SearchBar(
+    query: String,
+    onSearch: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    BackHandler(onBack = onClose)
+    Row(
+        modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(horizontal = Spacing.s3, vertical = Spacing.s2),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        BasicTextField(
+            value = query,
+            onValueChange = onSearch,
+            singleLine = true,
+            textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
+            cursorBrush = SolidColor(PantopusColors.primary600),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { defaultKeyboardAction(ImeAction.Done) }),
+            modifier = Modifier.weight(1f).focusRequester(focus).testTag("myBookings.searchField"),
+            decorationBox = { field ->
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(SEGMENT_CONTAINER_RADIUS))
+                            .background(PantopusColors.appSurfaceSunken)
+                            .padding(horizontal = Spacing.s3, vertical = Spacing.s2),
+                ) {
+                    if (query.isEmpty()) {
+                        Text("Service, business or day", style = PantopusTextStyle.body, color = PantopusColors.appTextMuted)
+                    }
+                    field()
+                }
+            },
+        )
+        Text(
+            text = "Cancel",
+            style = PantopusTextStyle.small,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.primary600,
+            modifier = Modifier.clickable(role = Role.Button, onClick = onClose).padding(Spacing.s2),
+        )
     }
 }
 
@@ -193,11 +411,14 @@ private fun TopBar(onBack: () -> Unit) {
 private fun SegmentedTabs(
     tab: MyBookingsTab,
     onTab: (MyBookingsTab) -> Unit,
+    showWaiting: Boolean,
 ) {
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
+                // The list goes by underneath.
+                .background(PantopusColors.appBg)
                 .padding(horizontal = Spacing.s3, vertical = Spacing.s3)
                 // Spec: container radius 10, 3px inner padding, 3px gap between segments.
                 .clip(RoundedCornerShape(SEGMENT_CONTAINER_RADIUS))
@@ -206,6 +427,7 @@ private fun SegmentedTabs(
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         MyBookingsTab.entries.forEach { entry ->
+            if (entry == MyBookingsTab.Waiting && !showWaiting) return@forEach
             val selected = entry == tab
             Box(
                 modifier =
@@ -219,7 +441,7 @@ private fun SegmentedTabs(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = if (entry == MyBookingsTab.Upcoming) "Upcoming" else "Past",
+                    text = entry.name,
                     style = PantopusTextStyle.small,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                     color = if (selected) PantopusColors.primary700 else PantopusColors.appTextSecondary,
@@ -229,38 +451,197 @@ private fun SegmentedTabs(
     }
 }
 
+/** What's to pay, then the tabs, which stay at the top as the list goes by, then the tab's bookings. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Groups(
-    groups: List<MyBookingGroup>,
+    state: MyBookingsUiState.Loaded,
+    onTab: (MyBookingsTab) -> Unit,
     onRow: (String) -> Unit,
-    showTagline: Boolean = true,
-    onBookAgain: (String) -> Unit = {},
+    onBookAgain: (String) -> Unit,
+    onPay: (row: MyBookingRow, bill: String?) -> Unit,
+    onReview: (BookingReview) -> Unit,
+    newTimes: List<NewTimeUi>,
+    newTime: @Composable (NewTimeUi, Modifier) -> Unit,
+    waiting: (LazyListScope.() -> Unit)?,
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.s4),
-        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        if (showTagline) {
-            Text(
-                text = "Everything you've booked, in one place.",
-                style = PantopusTextStyle.caption,
-                color = PantopusColors.appTextSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s2),
+    val inList = Modifier.padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s2)
+
+    fun LazyListScope.group(group: MyBookingGroup) {
+        item { GroupOverline(group, modifier = inList) }
+        items(group.rows) { row ->
+            BookingRow(
+                row = row,
+                onClick = { onRow(row.id) },
+                modifier = inList,
+                onBookAgain = onBookAgain,
+                onPay = { bill -> onPay(row, bill) },
+                onReview = onReview,
             )
         }
-        groups.forEach { group ->
-            GroupOverline(group)
-            group.rows.forEach { row -> BookingRow(row = row, onClick = { onRow(row.id) }, onBookAgain = onBookAgain) }
+    }
+
+    val page = Modifier.fillMaxSize()
+    LazyColumn(
+        modifier = if (state.searching) page.firstTapClosesKeyboard() else page,
+        contentPadding = PaddingValues(bottom = Spacing.s8),
+    ) {
+        if (newTimes.isNotEmpty()) {
+            item { GroupOverline(MyBookingGroup("New time", emptyList(), attention = true), modifier = inList) }
+            items(newTimes, key = { "newTime.${it.bookingId}" }) { newTime(it, inList) }
         }
-        Box(modifier = Modifier.size(Spacing.s8))
+        if (state.toPay.isNotEmpty()) group(MyBookingGroup("To pay", state.toPay, attention = true))
+        // A search still looks in all bookings.
+        if (!state.searching) stickyHeader { SegmentedTabs(tab = state.tab, onTab = onTab, showWaiting = waiting != null) }
+        if (state.searching && state.groups.isEmpty()) {
+            item { NothingHere("No bookings match") }
+        } else if (state.searching) {
+            Unit
+        } else if (state.tab == MyBookingsTab.Waiting) {
+            item {
+                Text(
+                    "These aren’t booked yet.",
+                    modifier = inList,
+                    style = PantopusTextStyle.small,
+                    color = PantopusColors.appTextSecondary,
+                )
+            }
+        } else if (state.groups.isEmpty()) {
+            item { NothingHere(if (state.tab == MyBookingsTab.Upcoming) "No upcoming bookings" else "No past bookings") }
+        } else if (state.tab == MyBookingsTab.Upcoming) {
+            item {
+                Text(
+                    text = "Everything you've booked, in one place.",
+                    style = PantopusTextStyle.caption,
+                    color = PantopusColors.appTextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = inList.fillMaxWidth().padding(vertical = Spacing.s2),
+                )
+            }
+        }
+        state.groups.forEach { group(it) }
+        if (state.tab == MyBookingsTab.Waiting && !state.searching) waiting?.invoke(this)
+    }
+}
+
+private fun LazyListScope.waitlistRows(
+    state: MyWaitlistState,
+    online: Boolean,
+    onReview: (MyWaitlistEntryDto) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val inList = Modifier.fillMaxWidth().padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s2)
+    state.message?.let { message ->
+        item { Text(message, modifier = inList, style = PantopusTextStyle.small, color = PantopusColors.appText) }
+    }
+    when {
+        !online -> item { NothingHere("Reconnect to check your waitlist.") }
+        state.needsRefresh ->
+            item { GhostButton(title = "Check waitlist again", onClick = onRefresh, modifier = inList) }
+        state.loading -> item { NothingHere("Checking your waitlist…") }
+        state.rows.isEmpty() -> item { NothingHere("No active waitlist requests") }
+        else ->
+            items(state.rows, key = { "waitlist.${it.id}" }) { row ->
+                Row(
+                    modifier =
+                        inList
+                            .clip(RoundedCornerShape(Radii.lg))
+                            .background(PantopusColors.appSurface)
+                            .clickable(enabled = !state.leaving, role = Role.Button) { onReview(row) }
+                            .testTag("myBookings.waitlist")
+                            .padding(Spacing.s4),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+                ) {
+                    PantopusIconImage(
+                        icon = PantopusIcon.Bell,
+                        contentDescription = null,
+                        size = 20.dp,
+                        tint = PantopusColors.appTextSecondary,
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+                        Text(
+                            text = "Waitlist · " + row.label(),
+                            style = PantopusTextStyle.body,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PantopusColors.appText,
+                        )
+                        Text(text = row.detail(), style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
+                    }
+                    PantopusIconImage(
+                        icon = PantopusIcon.ChevronRight,
+                        contentDescription = null,
+                        size = 16.dp,
+                        tint = PantopusColors.appTextMuted,
+                    )
+                }
+            }
     }
 }
 
 @Composable
-private fun GroupOverline(group: MyBookingGroup) {
+private fun WaitlistReview(
+    row: MyWaitlistEntryDto,
+    leaving: Boolean,
+    online: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!leaving) onDismiss() },
+        title = { Text("Leave this waitlist?") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Radii.lg))
+                            .background(PantopusColors.successBg)
+                            .padding(Spacing.s3),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.s1),
+                ) {
+                    Text(row.label(), style = PantopusTextStyle.body, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+                    Text(row.detail(), style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
+                }
+                Text("You don’t have an appointment yet. An opening isn’t guaranteed. Leaving only removes this request.")
+                if (!online) Text("Reconnect before leaving the list.")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = online && !leaving, modifier = Modifier.testTag("myBookings.leaveWaitlist")) {
+                Text(if (leaving) "Leaving…" else "Leave the list")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !leaving) { Text("Keep waiting") } },
+    )
+}
+
+/** They have bookings, only none on this tab or in this search. */
+@Composable
+private fun NothingHere(words: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s10),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        PantopusIconImage(icon = PantopusIcon.Calendar, contentDescription = null, size = 26.dp, tint = PantopusColors.appTextMuted)
+        Text(
+            text = words,
+            style = PantopusTextStyle.small,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appTextSecondary,
+        )
+    }
+}
+
+@Composable
+private fun GroupOverline(
+    group: MyBookingGroup,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = Modifier.padding(top = Spacing.s3, bottom = Spacing.s1),
+        modifier = modifier.padding(top = Spacing.s3, bottom = Spacing.s1),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
@@ -282,12 +663,15 @@ private fun GroupOverline(group: MyBookingGroup) {
 private fun BookingRow(
     row: MyBookingRow,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     onBookAgain: (String) -> Unit = {},
+    onPay: (bill: String?) -> Unit = {},
+    onReview: (BookingReview) -> Unit = {},
 ) {
-    val hasFooter = row.footer != null
+    val hasFooter = row.footer != null || row.review != null
     Column(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(Radii.xl))
                 .background(PantopusColors.appSurface)
@@ -316,7 +700,8 @@ private fun BookingRow(
                     text = row.subtitle,
                     style = PantopusTextStyle.caption,
                     color = PantopusColors.appTextSecondary,
-                    maxLines = 1,
+                    // A business's row has its name above the time.
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -337,9 +722,14 @@ private fun BookingRow(
             }
         }
         when (val footer = row.footer) {
-            is BookingRowFooter.BookAgain -> BookAgainFooter(onClick = { onBookAgain(footer.slug) })
-            is BookingRowFooter.Pay -> PayFooter(balance = footer.balance, onPay = onClick)
-            null -> Unit
+            is BookingRowFooter.Pay -> PayFooter(footer = footer, onPay = { onPay(footer.bill) })
+            is BookingRowFooter.BookAgain, null ->
+                if (hasFooter) {
+                    PastFooter(
+                        onBookAgain = (footer as? BookingRowFooter.BookAgain)?.let { { onBookAgain(it.slug) } },
+                        onReview = row.review?.let { { onReview(it) } },
+                    )
+                }
         }
     }
 }
@@ -355,65 +745,71 @@ private fun Modifier.footerDivider(): Modifier =
         )
     }.padding(top = Spacing.s2)
 
-/** Past-row "Book again" link with a top-border divider (spec FramePast). */
+/** A past row's links under a top-border divider (spec FramePast): "Write a review" while one can be, and "Book again". */
 @Composable
-private fun BookAgainFooter(onClick: () -> Unit) {
+private fun PastFooter(
+    onBookAgain: (() -> Unit)?,
+    onReview: (() -> Unit)?,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().footerDivider(),
-        horizontalArrangement = Arrangement.End,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s4, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.clickable(onClick = onClick),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-        ) {
-            // Spec uses rotate-ccw; the icon set ships RefreshCw as the closest "again" glyph.
-            PantopusIconImage(
-                icon = PantopusIcon.RefreshCw,
-                contentDescription = null,
-                size = 12.dp,
-                tint = PantopusColors.primary600,
-            )
-            Text(
-                text = "Book again",
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = PantopusColors.primary600,
-            )
-        }
+        onReview?.let { FooterLink("Write a review", PantopusIcon.Star, "myBookings.review", it) }
+        // Spec uses rotate-ccw; the icon set ships RefreshCw as the closest "again" glyph.
+        onBookAgain?.let { FooterLink("Book again", PantopusIcon.RefreshCw, "myBookings.bookAgain", it) }
     }
 }
 
-/** Action-needed "Pay {balance}" affordance + "{balance} due at confirm" caption (spec FrameActionNeeded). */
+@Composable
+private fun FooterLink(
+    label: String,
+    icon: PantopusIcon,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
+    ) {
+        PantopusIconImage(icon = icon, contentDescription = null, size = 12.dp, tint = PantopusColors.primary600)
+        Text(text = label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = PantopusColors.primary600)
+    }
+}
+
+/** "Pay {balance}" beside what it is. */
 @Composable
 private fun PayFooter(
-    balance: String,
+    footer: BookingRowFooter.Pay,
     onPay: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().footerDivider(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "$balance due at confirm",
-            fontSize = 11.sp,
+            text = footer.text,
+            style = PantopusTextStyle.caption,
             fontWeight = FontWeight.SemiBold,
             color = PantopusColors.warning,
+            modifier = Modifier.weight(1f),
         )
-        Row(
+        Box(
             modifier =
                 Modifier
                     .clip(RoundedCornerShape(Radii.pill))
                     .background(PantopusColors.primary600)
-                    .clickable(onClick = onPay)
-                    .padding(horizontal = Spacing.s4, vertical = Spacing.s1),
-            verticalAlignment = Alignment.CenterVertically,
+                    .clickable(role = Role.Button, onClick = onPay)
+                    .heightIn(min = 40.dp)
+                    .padding(horizontal = Spacing.s4),
+            contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Pay $balance",
-                fontSize = 11.5.sp,
+                text = footer.label,
+                style = PantopusTextStyle.small,
                 fontWeight = FontWeight.Bold,
                 color = PantopusColors.appTextInverse,
             )
@@ -480,6 +876,8 @@ private fun StatusPill(kind: BookingPillKind) {
             )
         BookingPillKind.Past -> SchedulingStatusPill(status = SchedulingPillStatus.Past)
         BookingPillKind.Cancelled -> SchedulingStatusPill(status = SchedulingPillStatus.Cancelled)
+        BookingPillKind.Declined -> SchedulingStatusPill(status = SchedulingPillStatus.Declined)
+        BookingPillKind.NoShow -> SchedulingStatusPill(status = SchedulingPillStatus.NoShow)
         // "Balance due" / "Approve pending" are my-bookings-specific labels not in the
         // shared enum's grammar, so they use a local pill that mirrors the shared pill's
         // geometry (10sp/700, 8×3 padding, tinted fill + hairline border, capsule).
@@ -528,14 +926,25 @@ private fun LocalStatusPill(
 }
 
 @Composable
-private fun EmptyBody() {
-    EmptyState(
-        icon = PantopusIcon.Calendar,
-        headline = "You haven't booked anything yet",
-        subcopy = "Bookings you make show up here — everything in one place.",
-        // No discovery destination exists in the scheduling routes, so no CTA (web parity).
-        modifier = Modifier.fillMaxSize(),
-    )
+private fun EmptyBody(actions: (@Composable () -> Unit)?) {
+    val words =
+        @Composable {
+            EmptyState(
+                icon = PantopusIcon.Calendar,
+                headline = "You haven't booked anything yet",
+                subcopy = "Bookings you make show up here — everything in one place.",
+                // No discovery destination exists in the scheduling routes: the hub brings its own two buttons.
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    if (actions == null) {
+        words()
+    } else {
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4)) {
+            words()
+            actions()
+        }
+    }
 }
 
 @Composable

@@ -6,6 +6,9 @@
  * The profile reads (routes/users.js) and the person's posts and pinned posts (routes/posts.js) take `?as=<audience>`.
  */
 
+const supabaseAdmin = require('../config/supabaseAdmin');
+const { seeingWhole } = require('./shownNames');
+
 const PREVIEW_AUDIENCES = ['anyone', 'neighbors', 'connections'];
 
 // Stands in for the previewing visitor where a read needs a viewer who isn't the owner (the Local Profile name, how
@@ -30,4 +33,44 @@ function previewAudience(req, ownerId) {
   return { audience: as };
 }
 
-module.exports = { PREVIEW_AUDIENCES, PREVIEW_VIEWER_ID, previewAudience };
+// Whether that audience could open the profile and see where its owner lives,
+// decided from the owner's settings the way canAccessPublicUserProfile and canSeeProfileArea decide for a real viewer.
+// A failed settings read throws, like theirs.
+async function previewProfileAccess(audience, userData, localProfileRouteMatch) {
+  const viewerId = audience === 'anyone' ? null : PREVIEW_VIEWER_ID;
+  const { data: settings, error } = await supabaseAdmin
+    .from('UserPrivacySettings')
+    .select('search_visibility, show_neighborhood')
+    .eq('user_id', userData.id)
+    .maybeSingle();
+  if (error) throw error;
+  // "Who can find you" (isSearchable): everyone, only connections, or nobody.
+  const findable = (setting) => setting !== 'nobody' && (setting !== 'mutuals' || audience === 'connections');
+  const accountVisibility = userData.profile_visibility || 'public';
+  let canOpen = (accountVisibility === 'public' || (accountVisibility === 'registered' && Boolean(viewerId)))
+    && findable(settings?.search_visibility || 'everyone');
+  if (canOpen && localProfileRouteMatch) {
+    const visibility = await require('./identityProfiles')
+      .localProfileVisibilityFor(localProfileRouteMatch, viewerId, userData);
+    canOpen = findable(localProfileRouteMatch.search_visibility || 'everyone') && visibility !== 'private'
+      && (!['connections', 'followers'].includes(visibility) || audience === 'connections');
+  }
+  // "Who sees your city" (canViewProfileField 'neighborhood'): everyone, connections and household (the default), or
+  // only the owner. A previewed audience never lives with the owner.
+  const area = settings?.show_neighborhood || 'followers';
+  const seesArea = userData.account_type === 'business' || area === 'public'
+    || (['followers', 'connections'].includes(area) && audience === 'connections');
+  return { canOpen, seesArea };
+}
+
+/**
+ * Middleware, after optionalAuth or verifyToken: a preview (`?as=`, which only the owner may ask for) names people as that
+ * audience reads them, the owner whole for a connection and as "Lena H." for anybody else (utils/shownNames.js).
+ */
+function namesAsPreviewed(req, res, next) {
+  const as = req.query?.as;
+  if (as === undefined || !req.user?.id) return next();
+  return seeingWhole(['connection', 'connections'].includes(as) ? [req.user.id] : [], next);
+}
+
+module.exports = { namesAsPreviewed, PREVIEW_AUDIENCES, PREVIEW_VIEWER_ID, previewAudience, previewProfileAccess };

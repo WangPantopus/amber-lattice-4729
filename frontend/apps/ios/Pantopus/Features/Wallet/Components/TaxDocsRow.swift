@@ -46,6 +46,7 @@ struct TaxDocsRow: View {
             .pantopusShadow(.sm)
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg + 2)
         .accessibilityIdentifier("walletTaxDocsRow")
         .accessibilityLabel(docs.ready ? "Tax documents, new: \(docs.bodyText)" : "Tax documents: \(docs.bodyText)")
     }
@@ -58,7 +59,7 @@ struct TaxDocsRow: View {
                 .fileText,
                 size: 17,
                 strokeWidth: 2,
-                color: docs.ready ? Theme.Color.homeDark : Theme.Color.appTextStrong
+                color: docs.ready ? Theme.Color.home : Theme.Color.appTextStrong
             )
         }
         .frame(width: 34, height: 34)
@@ -70,7 +71,7 @@ struct TaxDocsRow: View {
             .font(.system(size: 9, weight: .bold))
             .tracking(0.4)
             .textCase(.uppercase)
-            .foregroundStyle(Theme.Color.homeDark)
+            .foregroundStyle(Theme.Color.home)
             .padding(.horizontal, Spacing.s1 + 2)
             .padding(.vertical, 1)
             .background(Theme.Color.homeBg)

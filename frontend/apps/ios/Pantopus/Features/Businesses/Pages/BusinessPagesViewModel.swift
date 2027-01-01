@@ -99,7 +99,7 @@ public final class BusinessPagesViewModel {
     /// Page queued for deletion — drives the confirm dialog.
     public var pendingDelete: BusinessPageRow?
 
-    private let businessId: String
+    let businessId: String
     private let api: APIClient
     private var pagesRequestId: UUID?
     private var revisionsRequestId: UUID?
@@ -121,6 +121,12 @@ public final class BusinessPagesViewModel {
 
     public func refresh() async {
         await fetch(showLoading: false)
+    }
+
+    /// A page as the list shows it now; nil once it is gone from it.
+    func row(id: String) -> BusinessPageRow? {
+        guard case let .loaded(rows) = state else { return nil }
+        return rows.first { $0.id == id }
     }
 
     private func fetch(showLoading: Bool) async {
@@ -251,8 +257,10 @@ public final class BusinessPagesViewModel {
         revisions = []
     }
 
-    public func restore(revision: Int, pageId: String) async {
-        guard restoringRevision == nil else { return }
+    /// True once the version is the page's draft again.
+    @discardableResult
+    public func restore(revision: Int, pageId: String) async -> Bool {
+        guard restoringRevision == nil else { return false }
         restoringRevision = revision
         defer { restoringRevision = nil }
         do {
@@ -267,8 +275,10 @@ public final class BusinessPagesViewModel {
             toastMessage = "Revision v\(revision) restored to draft"
             collapseRevisions()
             await fetch(showLoading: false)
+            return true
         } catch {
             toastMessage = message(for: error, fallback: "Failed to restore")
+            return false
         }
     }
 

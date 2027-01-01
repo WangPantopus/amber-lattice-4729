@@ -124,6 +124,12 @@ struct HomeInvitationDecisionContext {
         preview["home"]?.dictValue?["city"]?.stringValue ?? ""
     }
 
+    /// The inviter's own words, as the email has them.
+    var message: String? {
+        guard let words = invitation["message"]?.stringValue, !words.isEmpty else { return nil }
+        return words
+    }
+
     var inviter: String {
         preview["inviter"]?.dictValue?["name"]?.stringValue ?? "The household"
     }

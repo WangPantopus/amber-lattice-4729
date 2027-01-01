@@ -33,7 +33,7 @@ internal class SendCardTown(
 
     /** "Let it travel" is offered for this card: never for a photo card (cards-next 4.2). */
     fun offered(form: SendCardForm): Boolean =
-        cards.value?.let { it.travel?.on == true && !it.isThankYouDesign(form.design) } == true && form.design != PhotoFront.DESIGN
+        cards.value?.let { it.travel?.on == true && !it.isThankYouDesign(form.design) } == true && !PhotoFront.isPhoto(form.design)
 
     /**
      * The switch as it shows: on to begin with (D5), unless the card improvements are on and `travel.default_on` says
@@ -44,7 +44,7 @@ internal class SendCardTown(
     private fun startsOff(): Boolean = cards.value?.let { it.improved && it.travel?.defaultOn == false } == true
 
     /** The card would travel but its sender has no town yet. */
-    private fun needsTown(form: SendCardForm): Boolean = travels(form) && cards.value?.travel?.town.isNullOrBlank()
+    fun needsTown(form: SendCardForm): Boolean = travels(form) && cards.value?.travel?.town.isNullOrBlank()
 
     /** "Let it travel" turned on or off; on with no town yet asks for it. */
     fun set(on: Boolean) {

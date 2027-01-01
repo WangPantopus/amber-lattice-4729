@@ -1,13 +1,10 @@
 "use client";
 
 // W15 · G11 — My Packages / remaining credits (customer). Buyer-side counterpart
-// to the owner list. Source: GET /my-packages (remaining_sessions + nested
+// to the owner list. Source: GET /my-packages (sessions left + nested
 // BookingPackage). Buyer chrome is Personal sky; each card carries the owning
-// pillar's accent. We only sell/list — actual redemption (apply-credit) lives in
-// the booking flow (W7/W8), so "Book with a credit" hands off there.
-//
-// Backend note: my-packages exposes no expiry or redemption history, so the
-// design's "expiring soon" banner and per-credit history are omitted (no data).
+// pillar's accent. "Book with a credit" opens the business's booking page, whose
+// last step offers the session.
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -31,6 +28,7 @@ import {
 } from "@/components/scheduling/packages/credits";
 import { EmptyHero } from "@/components/scheduling/packages/ui";
 import { launchFeatures } from "@/lib/featureFlags";
+import { buildBookingEventPath, buildBookingPagePath } from "@pantopus/utils";
 
 export default function MyPackages() {
   const router = useRouter();
@@ -105,7 +103,9 @@ export default function MyPackages() {
             <CreditCard
               key={credit.id}
               credit={credit}
-              onBook={() => router.push("/app/scheduling/my-bookings")}
+              onBook={() => router.push(credit.page_slug
+                ? (credit.event_type_slug ? buildBookingEventPath(credit.page_slug, credit.event_type_slug) : buildBookingPagePath(credit.page_slug))
+                : "/app/scheduling/my-bookings")}
             />
           ))}
         </div>
@@ -125,9 +125,9 @@ function CreditCard({
   const ownerType = creditOwnerType(credit);
   const tk = pillarTokens(pillarForOwner(ownerType));
   const spent = progress.state === "used";
-  // Owner name: 'Personal provider' for personal, matches iOS/Android parity.
-  const ownerName =
-    ownerType === "business"
+  // The business's own name; a kind of provider only from a server that doesn't send it.
+  const ownerName = credit.owner_name ? credit.owner_name
+    : ownerType === "business"
       ? "Business provider"
       : ownerType === "home"
         ? "Home provider"

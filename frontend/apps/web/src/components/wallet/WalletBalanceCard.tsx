@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { wallet as walletApi } from '@pantopus/api';
+import { wallet as walletApi, type payments } from '@pantopus/api';
 
 interface WalletData {
   id: string;
@@ -20,8 +20,8 @@ interface WalletBalanceCardProps {
   /** Show withdraw button */
   showActions?: boolean;
   onWithdraw?: () => void;
-  /** Called after wallet data loads */
-  onLoad?: (wallet: WalletData) => void;
+  /** Called after wallet data loads. `setup`: there is no bank account yet; the page shows what to do (PayoutSetupCard) and this card no "Withdraw". */
+  onLoad?: (wallet: WalletData, setup?: payments.PayoutSetup | null) => void;
 }
 
 export default function WalletBalanceCard({
@@ -31,6 +31,7 @@ export default function WalletBalanceCard({
   onLoad,
 }: WalletBalanceCardProps) {
   const [walletData, setWalletData] = useState<WalletData | null>(null);
+  const [noBank, setNoBank] = useState(false);
   const [pendingRelease, setPendingRelease] = useState<{
     in_review_cents: number;
     releasing_soon_cents: number;
@@ -51,7 +52,8 @@ export default function WalletBalanceCard({
       ]);
       if (walletRes.status === 'fulfilled') {
         setWalletData(walletRes.value.wallet);
-        onLoad?.(walletRes.value.wallet);
+        setNoBank(Boolean(walletRes.value.payout_setup));
+        onLoad?.(walletRes.value.wallet, walletRes.value.payout_setup);
       } else if ((walletRes.reason as any)?.statusCode !== 404) {
         setError((walletRes.reason as any)?.message || 'Failed to load wallet');
       }
@@ -165,7 +167,7 @@ export default function WalletBalanceCard({
       )}
 
       {/* Withdraw button */}
-      {showActions && !walletData?.frozen && (
+      {showActions && !walletData?.frozen && !noBank && (
         <div className="mt-5">
           <button
             onClick={onWithdraw}

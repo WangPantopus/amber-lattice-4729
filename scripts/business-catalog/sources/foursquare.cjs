@@ -11,7 +11,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { duck, literal } = require('../lib/duck.cjs');
-const { stateCodeSql } = require('../lib/states.cjs');
+const { COUNTRIES_SQL, placeStateSql, stateCodeSql } = require('../lib/states.cjs');
 
 const ENDPOINT = 'https://catalog.h3-hub.foursquare.com/iceberg';
 
@@ -33,7 +33,7 @@ async function fetchPlaces({ states, rawDir, today, log }) {
   fs.mkdirSync(dir, { recursive: true });
   const started = Date.now();
   const partial = `${file}.part`;
-  const inStates = states ? `AND ${stateCodeSql('region')} IN (${states.map((s) => `'${s}'`).join(',')})` : '';
+  const inStates = states ? `AND ${stateCodeSql(`(${placeStateSql('country', 'region')})`)} IN (${states.map((s) => `'${s}'`).join(',')})` : '';
   try {
     await duck(`INSTALL httpfs; LOAD httpfs; INSTALL iceberg; LOAD iceberg;
       CREATE SECRET fsq_portal (TYPE ICEBERG, TOKEN ${literal(token)});
@@ -43,7 +43,7 @@ async function fetchPlaces({ states, rawDir, today, log }) {
                date_created, date_refreshed, date_closed, tel, website, email, facebook_id, instagram, twitter,
                fsq_category_ids, fsq_category_labels, unresolved_flags
         FROM fsq.datasets.places_os
-        WHERE country = 'US' ${inStates}
+        WHERE country IN (${COUNTRIES_SQL}) ${inStates}
       ) TO ${literal(partial)} (FORMAT PARQUET, COMPRESSION ZSTD)`, { secrets: [token] });
   } catch (error) {
     fs.rmSync(partial, { force: true });

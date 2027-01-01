@@ -32,6 +32,18 @@ export async function getSeatDetail(businessId: string, seatId: string): Promise
   return get<SeatDetail>(`/api/businesses/${businessId}/seats/${seatId}`);
 }
 
+/** What the person in a seat may do. 409 INVITE_PENDING while nobody has accepted it. */
+export async function getSeatPermissions(businessId: string, seatId: string): Promise<{ permissions: string[]; role_base: BusinessRoleBase }> {
+  return get(`/api/businesses/${businessId}/seats/${seatId}/permissions`);
+}
+
+/** Switches one permission on or off for the person in a seat. */
+export async function setSeatPermission(
+  businessId: string, seatId: string, data: { permission: string; allowed: boolean },
+): Promise<{ message: string; permission: string; allowed: boolean }> {
+  return post(`/api/businesses/${businessId}/seats/${seatId}/permissions`, data);
+}
+
 // ---- My Seats (cross-business) ----
 
 /**
@@ -55,6 +67,8 @@ export async function createSeatInvite(
   invite_token: string;
   /** True when this renewed the inviter's pending invite for the same email (the old link stops working). */
   renewed?: boolean;
+  /** The invite was emailed to the address; absent from older servers. */
+  email_sent?: boolean;
 }> {
   return post(`/api/businesses/${businessId}/seats/invite`, data);
 }

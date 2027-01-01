@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.settings.help
 
 import android.os.Build
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.BuildConfig
@@ -16,6 +17,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/** Nav arg of the form: what it is about. */
+const val FEEDBACK_ABOUT_KEY = "about"
 
 /** What the person is writing to us about; [key] is the backend's `category` (`backend/routes/supportFeedback.js`). */
 enum class FeedbackKind(
@@ -48,11 +52,15 @@ class SendFeedbackViewModel
     @Inject
     constructor(
         private val repo: SupportFeedbackRepository,
+        saved: SavedStateHandle,
     ) : ViewModel() {
+        /** What it is about, when it was opened from there: "Order P-1042, Mill Café". It goes with the words. */
+        val about: String? = saved.get<String>(FEEDBACK_ABOUT_KEY)?.takeIf { it.isNotBlank() }
+
         private val _state = MutableStateFlow<SendFeedbackUiState>(SendFeedbackUiState.Idle)
         val state: StateFlow<SendFeedbackUiState> = _state.asStateFlow()
 
-        private val _kind = MutableStateFlow(FeedbackKind.Feedback)
+        private val _kind = MutableStateFlow(if (about == null) FeedbackKind.Feedback else FeedbackKind.Problem)
         val kind: StateFlow<FeedbackKind> = _kind.asStateFlow()
 
         private val _message = MutableStateFlow("")
@@ -63,7 +71,7 @@ class SendFeedbackViewModel
         }
 
         fun updateMessage(value: String) {
-            _message.value = value.take(MAX_MESSAGE)
+            _message.value = value.take(MAX_MESSAGE - (about?.length ?: 0) - 2)
             if (_state.value is SendFeedbackUiState.Failed) _state.value = SendFeedbackUiState.Idle
         }
 
@@ -75,7 +83,7 @@ class SendFeedbackViewModel
             val body =
                 SupportFeedbackRequest(
                     category = _kind.value.key,
-                    message = _message.value.trim(),
+                    message = listOfNotNull(about, _message.value.trim()).joinToString(": "),
                     platform = "android",
                     appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     osVersion = "Android ${Build.VERSION.RELEASE}",

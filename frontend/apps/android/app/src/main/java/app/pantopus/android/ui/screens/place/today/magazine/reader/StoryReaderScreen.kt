@@ -26,6 +26,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -37,6 +38,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,6 +87,9 @@ import kotlin.math.roundToInt
  * foldable the live pane on the right of the magazine. Both wear the paper and size chosen under Aa.
  */
 
+/** False for a story opened from a chat: Back is the chat, not the edition. */
+internal val LocalOverEdition = staticCompositionLocalOf { true }
+
 /** Phone: the pushed route `today/around/{storyKey}`. Pager over [StoryReaderViewModel.order], starting at the opened story. */
 @Composable
 fun StoryReaderScreen(
@@ -97,7 +102,8 @@ fun StoryReaderScreen(
      * post id): the route hands it to Today's 2-pane split when the window widens (a foldable unfolding).
      */
     onShowing: (storyId: String) -> Unit = {},
-) {
+    overEdition: Boolean = true,
+) = CompositionLocalProvider(LocalOverEdition provides overEdition) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val order = viewModel.order
     val paged = order.size > 1
@@ -109,7 +115,7 @@ fun StoryReaderScreen(
             ReaderFrame(currentKey = null, viewModel = viewModel, settings = settings, onBack = onBack) {
                 ReaderColumn(modifier = Modifier.padding(top = Spacing.s5)) {
                     ReaderNote(text = "This story is no longer available.") {
-                        ReaderTextButton(text = "Back to the edition", testTag = "storyReader.backToEdition", onClick = onBack)
+                        ReaderTextButton(text = backWords(), testTag = "storyReader.backToEdition", onClick = onBack)
                     }
                 }
             }
@@ -346,6 +352,10 @@ private fun BoxScope.ReaderToast(viewModel: StoryReaderViewModel) {
     }
 }
 
+/** What the reader's ways back say. */
+@Composable
+internal fun backWords(): String = if (LocalOverEdition.current) "Back to the edition" else "Back"
+
 /** The reader's top bar. Save shows only once the story's post is known; Share only when there is a link to share. */
 @Composable
 private fun ReaderChrome(
@@ -370,14 +380,15 @@ private fun ReaderChrome(
                         Modifier
                             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(RoundedCornerShape(Radii.md))
-                            .clickable(role = Role.Button, onClickLabel = "Back to the edition", onClick = back)
+                            .clickable(role = Role.Button, onClickLabel = backWords(), onClick = back)
                             .padding(horizontal = Spacing.s2)
                             .testTag("storyReader.back"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     PantopusIconImage(icon = PantopusIcon.ArrowLeft, contentDescription = null, size = 20.dp, tint = colors.primary)
-                    Text(text = "Edition", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.primary)
+                    val word = if (LocalOverEdition.current) "Edition" else "Back"
+                    Text(text = word, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.primary)
                 }
             }
             Text(

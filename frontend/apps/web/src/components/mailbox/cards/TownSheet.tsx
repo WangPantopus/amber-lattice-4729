@@ -59,6 +59,7 @@ export default function TownSheet({ onDone, onClose }: {
         <h2 id={`${listId}-title`} className={styles.title}>Where does it start?</h2>
         <label htmlFor={`${listId}-q`} className={styles.label}>Your town or ZIP code</label>
         <input
+          autoCorrect="off"
           id={`${listId}-q`}
           ref={field}
           className={styles.field}

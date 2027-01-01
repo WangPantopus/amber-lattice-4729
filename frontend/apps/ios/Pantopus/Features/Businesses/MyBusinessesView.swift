@@ -14,6 +14,8 @@ import SwiftUI
 
 struct MyBusinessesView: View {
     @State private var viewModel: MyBusinessesViewModel
+    /// How many cards lie side by side, for the arrow keys.
+    @State private var cardsAcross = 1
 
     init(viewModel: MyBusinessesViewModel = MyBusinessesViewModel()) {
         _viewModel = State(initialValue: viewModel)
@@ -25,6 +27,7 @@ struct MyBusinessesView: View {
             if showsFab {
                 AddBusinessFab(action: viewModel.onRegister)
                     .padding(Spacing.s4)
+                    .offersKeys(create: AppCommandAction(title: "Add a Business") { viewModel.onRegister() })
             }
         }
         .background(Theme.Color.appBg)
@@ -67,17 +70,27 @@ struct MyBusinessesView: View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 BusinessesIntroCard(count: cards.count)
-                ForEach(cards) { card in
-                    BusinessCardView(model: card) {
-                        viewModel.onOpenBusiness(card.id)
+                FoldClearGrid(
+                    phone: 1,
+                    minimum: MyBusinessesPage.narrowestCard,
+                    spacing: Spacing.s3,
+                    cardsAcross: $cardsAcross
+                ) {
+                    ForEach(cards) { card in
+                        BusinessCardView(model: card) {
+                            viewModel.onOpenBusiness(card.id)
+                        }
+                        .listKeyHighlight(card.id, cornerRadius: Radii.xl)
                     }
                 }
             }
+            .modifier(MyBusinessesPage(cards: cards.count))
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, 96)
         }
         .refreshable { await viewModel.refresh() }
+        .listKeys(cards, across: cardsAcross) { viewModel.onOpenBusiness($0.id) }
     }
 }
 
@@ -147,6 +160,7 @@ private struct BusinessCardView: View {
             .background(Theme.Color.appSurface)
             .overlay(cardBorder)
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.xl)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -173,7 +187,7 @@ private struct BusinessCardView: View {
             Text(model.name)
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
-                .lineLimit(1)
+                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
             HStack(spacing: Spacing.s1) {
                 if let cat = model.categoryLabel {
                     Text(cat)
@@ -437,6 +451,7 @@ private struct AddBusinessFab: View {
                 )
                 .clipShape(Circle())
                 .pantopusShadow(WizardIdentity.business.ctaShadow)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Create a business")

@@ -321,7 +321,7 @@ final class OwnersListViewModel: ListOfRowsDataSource {
     ///       backend follow-up (see PR description).
     ///   - subtitle: role ("Sole owner" / "Primary owner" / "Co-owner" /
     ///       "Invited · awaiting verification") with a shield prefix.
-    ///   - body:     verbose proof label ("Deed on file" /
+    ///   - body:     verbose proof label ("Ownership confirmed" /
     ///       "Pending review") with the proof glyph prefix.
     ///   - trailing: kebab → confirms removal. "View claim" and "Edit"
     ///       are deferred — there's no `claim_id` exposed on the
@@ -383,6 +383,11 @@ final class OwnersListViewModel: ListOfRowsDataSource {
             bodyIcon: proof.icon,
             inlineChip: youChip
         )
+    }
+
+    /// The person whose profile a row opens beside the list on a big screen; nil for a business or a trust.
+    func profile(ofRow id: String) -> String? {
+        owners.first { $0.id == id }?.user?.id
     }
 
     private func displayName(for owner: OwnerDTO) -> String {

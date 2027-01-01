@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +93,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.moments.MomentBusinessActionRefBody
 import app.pantopus.android.data.moments.MomentMedia
 import app.pantopus.android.data.moments.MomentMediaFile
 import app.pantopus.android.ui.components.keepsKeyboard
@@ -99,7 +101,13 @@ import app.pantopus.android.ui.screens.compose.placepicker.MediaCaptureLocation
 import app.pantopus.android.ui.screens.compose.placepicker.PlacePickerLimits
 import app.pantopus.android.ui.screens.compose.placepicker.PlacePickerSheet
 import app.pantopus.android.ui.screens.compose.placepicker.PostPlaceTag
+import app.pantopus.android.ui.screens.feed.reinvented.PulseMakeCountsViewModel
+import app.pantopus.android.ui.screens.feed.reinvented.PulseMakeStep
+import app.pantopus.android.ui.screens.feed.reinvented.ReinventedCreateKind
+import app.pantopus.android.ui.screens.feed.reinvented.after.StudioPostState
+import app.pantopus.android.ui.screens.feed.reinvented.after.StudioPostViewModel
 import app.pantopus.android.ui.screens.feed.reinvented.after.rememberStudioPost
+import app.pantopus.android.ui.screens.feed.reinvented.after.studioPostKind
 import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.MomentHaptics
 import app.pantopus.android.ui.screens.moments.components.StageKeyboardResize
@@ -124,7 +132,22 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
+
+/** A Moment, or a post of a kind, being made from the new Pulse's +: counted as posted, refused or left ([PulseMakeCountsViewModel]). */
+@Composable
+private fun CountsWhatIsMade(
+    state: MomentsComposeUiState,
+    viewModel: MomentsComposeViewModel,
+) {
+    val counts: PulseMakeCountsViewModel = hiltViewModel()
+    val posts: StudioPostViewModel = hiltViewModel()
+    val draft by StudioPostState.draft
+    val kind = if (state.studioPostKind(draft) == null) ReinventedCreateKind.Moment else ReinventedCreateKind.Post
+    SideEffect { counts.at(PulseMakeStep.Studio, kind) }
+    LaunchedEffect(viewModel, posts) { merge(viewModel.presses, posts.presses).collect { counts.press(it) } }
+}
 
 /**
  * Posting a Moment (boards P1 to P4): the camera first, with Library (any photo or video) and Text beside it; then the
@@ -139,6 +162,8 @@ fun MomentsComposeScreen(
     viewModel: MomentsComposeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    CountsWhatIsMade(state, viewModel)
+    LaunchedEffect(Unit) { viewModel.loadBusinessOptions() }
     // Back from the Studio to today's Post screen (the switch went off): the Studio's own choices go.
     LaunchedEffect(studio) { if (!studio) viewModel.leaveStudio() }
     var bothCameras by rememberSaveable { mutableStateOf(false) }
@@ -176,7 +201,7 @@ fun MomentsComposeScreen(
             }
         if (allowed) {
             viewModel.start()
-        } else {
+        } else if (!state.asBusiness) {
             location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
     }
@@ -249,7 +274,8 @@ fun MomentsComposeScreen(
                     onLibrary = openLibrary,
                 )
             ComposeStep.Review ->
-                if (studio) {
+                // A Business Moment posts from today's Post screen: the Studio's stamps, games and people aren't on one.
+                if (studio && !state.asBusiness) {
                     MomentsStudioStep(
                         state = state,
                         avatarUrl = viewModel.avatarUrl,
@@ -295,6 +321,9 @@ fun MomentsComposeScreen(
                         waitingPicked = viewModel.waitingPicked,
                         onPickNext = viewModel::pickNext,
                         onLeaveOut = viewModel::leaveOut,
+                        onSelectBusiness = viewModel::selectBusiness,
+                        onSelectBusinessLocation = viewModel::selectBusinessLocation,
+                        onSelectBusinessAction = viewModel::selectBusinessAction,
                     )
                 } else {
                     ReviewStep(
@@ -314,6 +343,9 @@ fun MomentsComposeScreen(
                         onShowHeight = viewModel::setShowHeight,
                         onShowWeather = viewModel::setShowWeather,
                         sky = MomentsSkyActions(viewModel::setPinAtPlace, viewModel::setShareLater, viewModel::pickShareLater),
+                        onSelectBusiness = viewModel::selectBusiness,
+                        onSelectBusinessLocation = viewModel::selectBusinessLocation,
+                        onSelectBusinessAction = viewModel::selectBusinessAction,
                     )
                 }
         }
@@ -328,7 +360,7 @@ fun MomentsComposeScreen(
                 onClose = viewModel::closeMarks,
                 video = (state.media as? MomentMediaFile.Video)?.file,
                 // "Pulse, reinvented": opened from the Studio, Text offers its letterings.
-                studio = studio,
+                studio = studio && !state.asBusiness,
             )
         }
         // The place picker (the Pulse composer's) around the Moment's pin: venues within reach of it, and search.
@@ -406,7 +438,16 @@ fun MomentsComposeScreen(
                 },
             )
         }
-        when (state.gate) {
+        state.businessRefusal?.let { why ->
+            AlertDialog(
+                onDismissRequest = close,
+                title = { Text("Can't share a Business Moment") },
+                text = { Text(why) },
+                confirmButton = { TextButton(onClick = close) { Text("OK") } },
+                modifier = Modifier.testTag("moments.business.refused"),
+            )
+        }
+        when (state.entry) {
             ComposeGate.NeedsLocation ->
                 GateCard(
                     title = "Turn on location",
@@ -432,7 +473,7 @@ fun MomentsComposeScreen(
             ComposeGate.NeedsAdult ->
                 AdultSheet(
                     onConfirm = {
-                        val motion = if (studio) StudioMotion.selection(state) else null
+                        val motion = if (studio && !state.asBusiness) StudioMotion.selection(state) else null
                         viewModel.confirmAdult(then = if (state.step == ComposeStep.Review) ({ viewModel.post(motion = motion) }) else null)
                     },
                     onNotNow = close,
@@ -461,8 +502,8 @@ private fun CameraStep(
     onNotice: (String?) -> Unit,
 ) {
     // Not while something shared from another app is about to take the Post screen: it needs no camera.
-    LaunchedEffect(hasCamera, state.gate, state.sharedWaiting) {
-        if (!hasCamera && state.gate == ComposeGate.Open && !state.sharedWaiting) askCamera()
+    LaunchedEffect(hasCamera, state.entry, state.sharedWaiting) {
+        if (!hasCamera && state.entry == ComposeGate.Open && !state.sharedWaiting) askCamera()
     }
     val controller = remember { MomentsCameraController() }
     var front by remember { mutableStateOf(false) }
@@ -489,7 +530,7 @@ private fun CameraStep(
         onPauseOrDispose { }
     }
     Box(modifier = Modifier.fillMaxSize().testTag("moments.camera")) {
-        if (granted && state.gate == ComposeGate.Open) {
+        if (granted && state.entry == ComposeGate.Open) {
             MomentsCameraPreview(
                 controller = controller,
                 front = front,
@@ -558,7 +599,7 @@ private fun CameraStep(
             Spacer(Modifier.weight(1f))
             PlaceChip(
                 label = state.chipPlace,
-                locating = state.gate == ComposeGate.Locating,
+                locating = state.entry == ComposeGate.Locating,
                 modifier = Modifier.testTag("moments.camera.place"),
             )
             Spacer(Modifier.weight(1f))
@@ -655,7 +696,7 @@ private fun TextStep(
     onLibrary: () -> Unit,
 ) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(state.gate) { if (state.gate == ComposeGate.Open) runCatching { focus.requestFocus() } }
+    LaunchedEffect(state.entry) { if (state.entry == ComposeGate.Open) runCatching { focus.requestFocus() } }
     val density = LocalDensity.current
     val keyboardPx = WindowInsets.ime.getBottom(density)
     val belowPx = WindowInsets.navigationBars.getBottom(density)
@@ -680,10 +721,11 @@ private fun TextStep(
                 modifier = Modifier.testTag("moments.camera.close"),
             )
             Spacer(Modifier.weight(1f))
-            PlaceChip(label = state.chipPlace, locating = state.gate == ComposeGate.Locating, light = true)
+            PlaceChip(label = state.chipPlace, locating = state.entry == ComposeGate.Locating, light = true)
             Spacer(Modifier.weight(1f))
-            // Next waits for the fix the card pins at, unless it has no location (posting with location off).
-            val canGo = state.text.isNotBlank() && (state.here != null || state.noLocation)
+            // Next waits for the fix the card pins at, unless it has no location (posting with location off) or pins at a
+            // business's storefront.
+            val canGo = state.text.isNotBlank() && (state.here != null || state.noLocation || state.isBusinessMode)
             Text(
                 text = "Next",
                 color = state.background.top.copy(alpha = if (canGo) 1f else 0.5f),
@@ -801,6 +843,9 @@ private fun ReviewStep(
     onShowHeight: (Boolean) -> Unit,
     onShowWeather: (Boolean) -> Unit,
     sky: MomentsSkyActions,
+    onSelectBusiness: (String?) -> Unit = {},
+    onSelectBusinessLocation: (String) -> Unit = {},
+    onSelectBusinessAction: (MomentBusinessActionRefBody?) -> Unit = {},
 ) {
     // Over a photo or a video the sheet pulls down to show it as it will post ([MomentsPostLowering]).
     val lowering = remember { MomentsPostLowering() }.takeIf { state.media != null }
@@ -911,12 +956,15 @@ private fun ReviewStep(
             sky = sky,
             lowering = lowering,
             onOpenMap = { fullMap = true },
+            onSelectBusiness = onSelectBusiness,
+            onSelectBusinessLocation = onSelectBusinessLocation,
+            onSelectBusinessAction = onSelectBusinessAction,
         )
         if (fullMap) {
             state.postMapSpot?.let { spot ->
                 MomentsPostFullMap(
                     spot = spot,
-                    avatarUrl = avatarUrl,
+                    avatarUrl = if (state.isBusinessMode) state.selectedBusiness?.avatarUrl else avatarUrl,
                     placeLabel = state.postPlaceLabel,
                     placeKind = state.postPlaceKind,
                     atHome = (state.postAtHome && !state.showArea) || state.skyAtHome,

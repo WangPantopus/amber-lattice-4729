@@ -18,15 +18,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -209,61 +206,6 @@ fun LandingHeaderCard(
     }
 }
 
-/** "Get a faster booking experience · Open" deep-link banner → in-app interstitial. */
-@Composable
-fun OpenInAppBanner(
-    onOpen: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var dismissed by remember { mutableStateOf(false) }
-    if (dismissed) return
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(Radii.xl))
-                .background(PantopusColors.primary50)
-                .border(1.dp, PantopusColors.primary100, RoundedCornerShape(Radii.xl))
-                .padding(horizontal = Spacing.s3, vertical = Spacing.s3),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
-    ) {
-        Box(
-            modifier = Modifier.size(30.dp).clip(RoundedCornerShape(Radii.md)).background(PantopusColors.appSurface),
-            contentAlignment = Alignment.Center,
-        ) {
-            PantopusIconImage(icon = PantopusIcon.Smartphone, contentDescription = null, size = 16.dp, tint = PantopusColors.primary600)
-        }
-        Text(
-            text = "Get a faster booking experience",
-            style = PantopusTextStyle.caption,
-            fontWeight = FontWeight.Bold,
-            color = PantopusColors.appText,
-            modifier = Modifier.weight(1f),
-        )
-        Box(
-            modifier =
-                Modifier
-                    .clip(RoundedCornerShape(Radii.md))
-                    .background(PantopusColors.primary600)
-                    .clickable(onClick = onOpen)
-                    .padding(horizontal = Spacing.s3, vertical = Spacing.s2),
-        ) {
-            Text(text = "Open", style = PantopusTextStyle.caption, fontWeight = FontWeight.Bold, color = PantopusColors.appTextInverse)
-        }
-        Box(
-            modifier =
-                Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .clickable(onClickLabel = "Dismiss", onClick = { dismissed = true }),
-            contentAlignment = Alignment.Center,
-        ) {
-            PantopusIconImage(icon = PantopusIcon.X, contentDescription = "Dismiss", size = 14.dp, tint = PantopusColors.appTextMuted)
-        }
-    }
-}
-
 /** A bookable event-type row (leading tile + name + duration + mode chip + chevron). */
 @Composable
 fun EventTypeRow(
@@ -301,8 +243,43 @@ fun EventTypeRow(
                     )
                     Text(text = row.durationLabel, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
                 }
-                ModeChip(icon = row.locationIcon, label = row.locationLabel)
+                if (row.facts.isEmpty()) ModeChip(icon = row.locationIcon, label = row.locationLabel)
             }
+            row.facts.forEach { Text(text = it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
+        }
+        PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextMuted)
+    }
+}
+
+/** A package the page sells: its name, how many sessions, what they cost and what for. */
+@Composable
+fun PackageRow(
+    row: PackageRowUi,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.xl))
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.xl))
+                .clickable(onClick = onClick)
+                .padding(horizontal = Spacing.s3, vertical = Spacing.s3)
+                .testTag("bookerLanding.package.${row.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        Box(
+            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(Radii.lg)).background(PantopusColors.appSurfaceSunken),
+            contentAlignment = Alignment.Center,
+        ) {
+            PantopusIconImage(icon = PantopusIcon.Package, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextStrong)
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+            Text(text = row.name, style = PantopusTextStyle.small, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            Text(text = row.detail, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
         }
         PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextMuted)
     }
@@ -375,39 +352,12 @@ private fun InfoCard(
 
 /** "View {name}'s profile" link + "Powered by Pantopus" footer. */
 @Composable
-fun LandingFooter(
-    modifier: Modifier = Modifier,
-    profileName: String? = null,
-    onViewProfile: (() -> Unit)? = null,
-) {
+fun LandingFooter(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier.fillMaxWidth().padding(top = Spacing.s5, bottom = Spacing.s6),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        if (!profileName.isNullOrBlank()) {
-            Row(
-                modifier =
-                    Modifier
-                        .then(if (onViewProfile != null) Modifier.clickable(onClick = onViewProfile) else Modifier)
-                        .padding(Spacing.s1),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-            ) {
-                Text(
-                    text = "View $profileName's profile",
-                    style = PantopusTextStyle.caption,
-                    fontWeight = FontWeight.Bold,
-                    color = PantopusColors.primary600,
-                )
-                PantopusIconImage(
-                    icon = PantopusIcon.ArrowUpRight,
-                    contentDescription = null,
-                    size = 13.dp,
-                    tint = PantopusColors.primary600,
-                )
-            }
-        }
         Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             PantopusIconImage(
                 icon = PantopusIcon.CalendarClock,

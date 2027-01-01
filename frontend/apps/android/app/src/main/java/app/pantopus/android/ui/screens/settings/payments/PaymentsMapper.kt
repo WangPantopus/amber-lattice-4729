@@ -3,7 +3,9 @@
 package app.pantopus.android.ui.screens.settings.payments
 
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.businesses.REFUND_CAME_BACK
 import app.pantopus.android.data.api.models.connect.ConnectAccountDto
+import app.pantopus.android.data.api.models.connect.PayoutSetupDto
 import app.pantopus.android.data.api.models.payments.EarningsSummaryDto
 import app.pantopus.android.data.api.models.payments.PaymentHistoryEntryDto
 import app.pantopus.android.data.api.models.payments.PaymentMethodDto
@@ -81,9 +83,12 @@ object PaymentsMapper {
      * dashboard (reachable through the Wallet payout surface) rather than
      * inventing a bank name. Mirrors iOS `PaymentsViewModel.payouts(from:)`.
      */
-    fun payouts(account: ConnectAccountDto?): PaymentsPayouts {
+    fun payouts(
+        account: ConnectAccountDto?,
+        setup: PayoutSetupDto? = null,
+    ): PaymentsPayouts {
         if (account == null || account.stripeAccountId.isNullOrEmpty()) return notConnectedPayouts
-        if (!account.chargesEnabled || !account.payoutsEnabled) return verifyingPayouts
+        if (!account.chargesEnabled || !account.payoutsEnabled) return unfinishedPayouts(account.detailsSubmitted, setup)
         val connectedOn = connectedDate(account.createdAt)?.let { "Connected $it" }
         return PaymentsPayouts(
             stripe =
@@ -114,21 +119,30 @@ object PaymentsMapper {
         )
     }
 
-    private val verifyingPayouts =
-        PaymentsPayouts(
+    /**
+     * Begun, and nobody can be paid yet. The server says how it stands ([setup], the words of the wallet); without its words only
+     * whether Stripe has their details is known.
+     */
+    private fun unfinishedPayouts(
+        isWithStripe: Boolean,
+        setup: PayoutSetupDto?,
+    ): PaymentsPayouts {
+        val title = setup?.title ?: if (isWithStripe) "Stripe is checking your details" else "Your bank account isn’t added yet"
+        val button = if (setup == null) "Go on" else setup.button.takeIf { setup.action == "setup" }
+        return PaymentsPayouts(
             stripe =
                 PaymentsPayoutRow(
                     id = "payouts.stripe",
                     leadingBrand = PaymentMethodBrand.Stripe,
                     label = "Stripe Connect",
-                    subtext = "Account verification in progress",
-                    trailing = PaymentsRowTrailing.CtaChip("Continue setup", PaymentsChipTone.Primary),
+                    subtext = title.removeSuffix("."),
+                    trailing = button?.let { PaymentsRowTrailing.CtaChip(it, PaymentsChipTone.Primary) } ?: PaymentsRowTrailing.Chevron,
                 ),
             payoutMethod =
                 PaymentsPayoutRow(
                     id = "payouts.method",
                     label = "Payout method",
-                    subtext = "Available once Stripe finishes verification",
+                    subtext = "Available once you can be paid",
                     trailing = PaymentsRowTrailing.GatedDash,
                 ),
             payoutSchedule = null,
@@ -139,8 +153,15 @@ object PaymentsMapper {
                     subtext = "W-9 collected during setup",
                     trailing = PaymentsRowTrailing.GatedDash,
                 ),
-            helper = "Stripe is verifying your identity. This usually takes 1–2 business days.",
+            helper =
+                setup?.line
+                    ?: if (isWithStripe) {
+                        "This usually takes 1–2 business days."
+                    } else {
+                        "You began, but Stripe doesn’t have everything it needs to pay you."
+                    },
         )
+    }
 
     private val connectedDateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
 
@@ -175,8 +196,10 @@ object PaymentsMapper {
             isPayout ||
                 entry.direction?.lowercase(Locale.US) == "debit" ||
                 (entry.direction == null && entry.isSender == true)
+        val charged = isPayout || entry.status !in NEVER_CHARGED
         val kind =
             when {
+                !charged -> PaymentsTransaction.Kind.NotCharged
                 isTip -> PaymentsTransaction.Kind.Tip
                 isPayout -> PaymentsTransaction.Kind.Payout
                 isOutgoing -> PaymentsTransaction.Kind.Sent
@@ -187,8 +210,14 @@ object PaymentsMapper {
             kind = kind,
             title = transactionTitle(entry, isPayout),
             meta = transactionMeta(entry, isPayout, isOutgoing),
-            amount = (if (isOutgoing) "-" else "+") + centsToCurrency(entry.amountCents),
+            amount =
+                when {
+                    !charged -> ""
+                    isOutgoing -> "-"
+                    else -> "+"
+                } + centsToCurrency(entry.amountCents),
             isOutgoing = isOutgoing,
+            refundNote = entry.refundNote,
         )
     }
 
@@ -214,7 +243,8 @@ object PaymentsMapper {
     ): String {
         val parts = mutableListOf<String>()
         shortDate(entry.createdAt)?.let { parts += it }
-        entry.status?.takeIf { it.isNotEmpty() }?.let { parts += humanised(it) }
+        val status = if (entry.refundNote == null) (if (isPayout) PAYOUT_WORDS else PAYMENT_WORDS)[entry.status] else REFUND_CAME_BACK
+        status?.let { parts += it }
         if (!isPayout) {
             val counterparty = if (isOutgoing) entry.payee?.displayName else entry.payer?.displayName
             if (counterparty != null) {
@@ -224,7 +254,51 @@ object PaymentsMapper {
         return parts.joinToString(" · ")
     }
 
-    /** `gig_payment` → `Gig payment`, `authorize_pending` → `Authorize pending`. */
+    /** A payment that never took money: canceled, refused or not finished (the website's `NEVER_CHARGED`). */
+    private val NEVER_CHARGED =
+        setOf(
+            "none",
+            "setup_pending",
+            "ready_to_authorize",
+            "authorize_pending",
+            "authorized",
+            "authorization_failed",
+            "capture_pending",
+            "canceled",
+            "failed",
+        )
+
+    /** What became of a payment and of a payout, for the person whose money it is (the website's words). */
+    private val PAYMENT_WORDS =
+        mapOf(
+            "setup_pending" to "Not charged",
+            "ready_to_authorize" to "Not charged",
+            "authorize_pending" to "Not charged yet",
+            "authorized" to "On hold, not charged yet",
+            "authorization_failed" to "Not charged",
+            "capture_pending" to "Not charged yet",
+            "canceled" to "Not charged",
+            "failed" to "Not charged",
+            "captured_hold" to "Paid",
+            "transfer_scheduled" to "Paid",
+            "transfer_pending" to "Paid",
+            "transferred" to "Paid",
+            "succeeded" to "Paid",
+            "refund_pending" to "Refund on the way",
+            "refunded_partial" to "Partly refunded",
+            "refunded_full" to "Refunded",
+            "disputed" to "In dispute",
+        )
+    private val PAYOUT_WORDS =
+        mapOf(
+            "paid" to "Paid out",
+            "pending" to "On the way",
+            "in_transit" to "On the way",
+            "failed" to "Didn't go through",
+            "canceled" to "Canceled",
+        )
+
+    /** `gig_payment` → `Gig payment`. */
     private fun humanised(raw: String): String = raw.replace('_', ' ').replaceFirstChar(Char::uppercase)
 
     private val centsFormat: NumberFormat =

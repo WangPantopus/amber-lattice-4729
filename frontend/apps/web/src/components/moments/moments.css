@@ -993,7 +993,8 @@
   background: #ffffff26;
 }
 .mo-watch-over {
-  bottom: 72px;
+  /* Over the bottom row. The new Pulse's viewer says how tall that row is: a video's sound button makes it taller. */
+  bottom: max(72px, var(--mo-foot-h, 0px));
   padding: 30px 16px 12px;
   background: linear-gradient(transparent, #001214a8);
   pointer-events: none;

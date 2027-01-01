@@ -20,6 +20,8 @@ struct MomentPlayReportButton: View {
     let momentId: String
     let item: MomentPlayItem
     let answerId: String
+    /// True while the report is on its way: the list stays until it is known how that went.
+    @Binding var isReporting: Bool
     /// The report is in: the list reads again, without that person's rows.
     let onReported: () -> Void
     @State private var asking = false
@@ -29,6 +31,7 @@ struct MomentPlayReportButton: View {
         Button("Report") { asking = true }
             .font(.system(size: 13.5, weight: .semibold))
             .buttonStyle(.borderless)
+            .disabled(isReporting)
             .accessibilityIdentifier("moments.play.answers.report")
             .confirmationDialog(
                 item.kind == .board ? "Report this note?" : "Report this answer?",
@@ -54,6 +57,9 @@ struct MomentPlayReportButton: View {
     }
 
     private func report(_ reason: String) async {
+        guard !isReporting else { return }
+        isReporting = true
+        defer { isReporting = false }
         do {
             try await StudioPlayAPI.send(
                 StudioPlayEndpoints.reportAnswer(postId: momentId, item: item.id, answer: answerId, reason: reason)

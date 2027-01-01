@@ -47,7 +47,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { readRow, writeRow } = require('./placeSectionCache');
+const { readKeptRow, writeRow } = require('./placeSectionCache');
 
 const OPENFEMA_BASE = 'https://www.fema.gov/api/open/v3/NfipPolicies';
 // FEMA's terms require this sentence wherever OpenFEMA data is shown.
@@ -224,22 +224,7 @@ function computeBenchmark(rows, now = new Date()) {
  *   on, a marker row is written so the warm job picks it up.
  */
 async function getTractBenchmark(tractId, { enqueue = true } = {}) {
-  if (!isValidTract(tractId)) return { status: 'pending' };
-
-  const row = await readRow(cacheKeyFor(tractId), SECTION_ID);
-  const payload = row && row.payload;
-  if (payload && !payload.pending) {
-    if (payload.suppressed) return { status: 'suppressed' };
-    return { status: 'ready', data: payload, fetchedAt: row.fetched_at };
-  }
-
-  if (!payload && enqueue) {
-    // First sighting: leave a pending marker for the warm job. A lost
-    // race between instances just writes the same marker twice.
-    const nowIso = new Date().toISOString();
-    await writeRow(cacheKeyFor(tractId), SECTION_ID, { pending: true, requested_at: nowIso }, PENDING_TTL_MS, nowIso);
-  }
-  return { status: 'pending' };
+  return isValidTract(tractId) ? storedBenchmark(cacheKeyFor(tractId), enqueue) : { status: 'pending' };
 }
 
 /**
@@ -249,18 +234,25 @@ async function getTractBenchmark(tractId, { enqueue = true } = {}) {
  * @param {string} countyFips 5-digit county FIPS
  */
 async function getCountyBenchmark(countyFips, { enqueue = true } = {}) {
-  if (!isValidCounty(countyFips)) return { status: 'pending' };
+  return isValidCounty(countyFips) ? storedBenchmark(countyKeyFor(countyFips), enqueue) : { status: 'pending' };
+}
 
-  const row = await readRow(countyKeyFor(countyFips), SECTION_ID);
+const isBenchmark = (payload) => Boolean(payload) && !payload.pending && !payload.suppressed;
+
+async function storedBenchmark(cacheKey, enqueue) {
+  const row = await readKeptRow(cacheKey, SECTION_ID, (payload) => Boolean(payload) && !payload.pending);
   const payload = row && row.payload;
   if (payload && !payload.pending) {
     if (payload.suppressed) return { status: 'suppressed' };
-    return { status: 'ready', data: payload, fetchedAt: row.fetched_at };
+    // A refresh being tried moves the row's own date (claimCandidate); the figures keep theirs.
+    return { status: 'ready', data: payload, fetchedAt: payload.benchmark_fetched_at || row.fetched_at };
   }
 
   if (!payload && enqueue) {
+    // First sighting: leave a pending marker for the warm job. A lost
+    // race between instances just writes the same marker twice.
     const nowIso = new Date().toISOString();
-    await writeRow(countyKeyFor(countyFips), SECTION_ID, { pending: true, requested_at: nowIso }, PENDING_TTL_MS, nowIso);
+    await writeRow(cacheKey, SECTION_ID, { pending: true, requested_at: nowIso }, PENDING_TTL_MS, nowIso);
   }
   return { status: 'pending' };
 }
@@ -286,7 +278,12 @@ async function getCountyBenchmark(countyFips, { enqueue = true } = {}) {
  */
 async function claimCandidate(row, nowIso) {
   const attempts = ((row.payload && row.payload.attempts) || 0) + 1;
-  const claimedPayload = { ...(row.payload || {}), attempts, claimed_at: nowIso };
+  const claimedPayload = {
+    ...(row.payload || {}),
+    ...(isBenchmark(row.payload) ? { benchmark_fetched_at: row.payload.benchmark_fetched_at || row.fetched_at } : {}),
+    attempts,
+    claimed_at: nowIso,
+  };
   const { data: claimed, error } = await supabaseAdmin
     .from('PlaceSectionCache')
     .update({
@@ -377,13 +374,16 @@ async function warmPendingTracts({ limit = 3 } = {}) {
       await writeRow(
         keyFor(tractId),
         SECTION_ID,
-        {
-          suppressed: true,
-          unavailable: true,
-          reason: 'fetch_failed',
-          attempts: 0,
-          last_failed_after: claim.attempts,
-        },
+        // Figures already held stay, with their own date; only a tract without any is suppressed.
+        isBenchmark(row.payload)
+          ? { ...row.payload, benchmark_fetched_at: row.payload.benchmark_fetched_at || row.fetched_at, attempts: 0 }
+          : {
+            suppressed: true,
+            unavailable: true,
+            reason: 'fetch_failed',
+            attempts: 0,
+            last_failed_after: claim.attempts,
+          },
         INDETERMINATE_TTL_MS,
         new Date().toISOString(),
       );

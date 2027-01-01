@@ -49,7 +49,7 @@ class OnboardingHomeBusinessViewModelTest {
     private val businessTeam: BusinessTeamRepository = mockk(relaxed = true)
     private val auth: AuthRepository = mockk(relaxed = true)
     private val errors = SchedulingErrorDecoder(Moshi.Builder().build())
-    private val flags = SchedulingFeatureFlags().apply { environment = "development" }
+    private val flags = SchedulingFeatureFlags().apply { paidForTesting = true }
 
     @Before fun setup() = Dispatchers.setMain(dispatcher)
 
@@ -160,7 +160,7 @@ class OnboardingHomeBusinessViewModelTest {
     @Test
     fun `paid flag off nulls priceCents and hides the price field state`() =
         runTest(dispatcher) {
-            flags.environment = "production"
+            flags.paidForTesting = false
             coEvery { repo.createEventType(any(), any()) } returns
                 NetworkResult.Success(EventTypeResponse(EventTypeDto(id = "e", name = "n", slug = "s", durations = listOf(30))))
             coEvery { repo.updateBookingPage(any(), any()) } returns NetworkResult.Success(BookingPageResponse(BookingPageDto(id = "p")))
@@ -177,7 +177,7 @@ class OnboardingHomeBusinessViewModelTest {
             vm.onPrimary() // 4 -> finishSetup
             advanceUntilIdle()
             assertNull(body.captured.priceCents)
-            flags.environment = "development"
+            flags.paidForTesting = true
         }
 
     @Test

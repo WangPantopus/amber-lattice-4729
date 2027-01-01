@@ -56,11 +56,8 @@ async function homeName(homeId) {
 }
 
 /** The name a person shows neighbors (services/chatPeople.js), never their account name. */
-async function personName(userId) {
-  try {
-    const people = await require('./chatPeople').loadChatPeople([userId]);
-    return people.get(String(userId))?.displayName || null;
-  } catch { return null; }
+async function personName(userId, readers) {
+  try { return await require('./chatPeople').nameFor(readers, userId, null); } catch { return null; }
 }
 
 /** Notices never reject: the vote is already saved. */
@@ -70,7 +67,7 @@ async function tell(notice) {
 }
 
 async function tellOpened({ homeId, voteId, targetId, voters, targetProven }) {
-  const [home, name] = await Promise.all([homeName(homeId), personName(targetId)]);
+  const [home, name] = await Promise.all([homeName(homeId), personName(targetId, voters)]);
   const link = `/homes/${homeId}/members`;
   for (const userId of new Set((voters || []).filter(id => UUID.test(String(id))))) {
     await tell({ userId, type: 'home_removal_vote_opened', title: 'A household vote is open',

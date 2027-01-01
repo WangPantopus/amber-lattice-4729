@@ -35,7 +35,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.ui.screens.place.PlaceDetailGroup
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -69,18 +68,18 @@ fun isRecentMove(
     return days >= -LOOKAHEAD_DAYS && days <= JUST_MOVED_WINDOW_DAYS
 }
 
-enum class JustMovedStepId { PICKUP, MAIL, MONEY, CIVIC, BLOCK }
+enum class JustMovedStepId { PICKUP, MONEY, CIVIC, BLOCK }
 
 private data class JustMovedStep(
     val id: JustMovedStepId,
     val icon: PantopusIcon,
     val label: String,
     val payoff: String,
-    val target: PlaceDetailGroup?,
+    val target: PlaceDetailGroup,
 )
 
 private val STEPS =
-    listOfNotNull(
+    listOf(
         JustMovedStep(
             JustMovedStepId.PICKUP,
             PantopusIcon.Trash2,
@@ -88,14 +87,6 @@ private val STEPS =
             "Reminders the night before, every week",
             PlaceDetailGroup.TODAY,
         ),
-        // Launch cut #10 (Mailbox): returning mail happens in the mailbox (My Mail Day).
-        JustMovedStep(
-            JustMovedStepId.MAIL,
-            PantopusIcon.Mailbox,
-            "Send back the previous resident's mail",
-            "One tap returns it; yours gets filed",
-            null,
-        ).takeIf { LaunchFeatures.mailbox },
         JustMovedStep(
             JustMovedStepId.MONEY,
             PantopusIcon.Zap,
@@ -142,7 +133,6 @@ fun JustMovedCard(
     homeId: String,
     moveInDate: String?,
     onOpenDetail: (PlaceDetailGroup) -> Unit,
-    onOpenMailDay: () -> Unit,
     modifier: Modifier = Modifier,
     /** From the address calendar: false once the household has set its own pickup day. */
     needsPickupDay: Boolean? = null,
@@ -275,7 +265,7 @@ fun JustMovedCard(
                     Row(
                         modifier =
                             Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                                .clickable { step.target?.let(onOpenDetail) ?: onOpenMailDay() }
+                                .clickable { onOpenDetail(step.target) }
                                 .padding(vertical = 10.dp, horizontal = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,

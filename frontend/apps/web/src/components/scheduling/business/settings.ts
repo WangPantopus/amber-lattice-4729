@@ -67,8 +67,6 @@ export function brandingPatch(
     maxHorizonDays: number;
     bufferBeforeMin: number;
     bufferAfterMin: number;
-    /** Per-member "not bookable" overrides keyed by member id (G3). */
-    bookableOff: string[];
   }>,
 ): Record<string, unknown> {
   const b: Record<string, unknown> = { ...((page?.branding ?? {}) as object) };
@@ -84,18 +82,7 @@ export function brandingPatch(
     b["default_buffer_before_min"] = patch.bufferBeforeMin;
   if (patch.bufferAfterMin !== undefined)
     b["default_buffer_after_min"] = patch.bufferAfterMin;
-  if (patch.bookableOff !== undefined) b["bookable_off"] = patch.bookableOff;
   return b;
-}
-
-/** Per-member opt-out list for the team-availability "bookable" toggle (G3). */
-export function readBookableOff(page: BookingPage | null): string[] {
-  const v = (page?.branding as Record<string, unknown> | undefined)?.[
-    "bookable_off"
-  ];
-  return Array.isArray(v)
-    ? v.filter((x): x is string => typeof x === "string")
-    : [];
 }
 
 // ─── Labels ──────────────────────────────────────────────────────────────────

@@ -19,6 +19,8 @@
  * point, and it can't be traced back to the stored point without the secret.
  *
  * location_address is always nulled for non-owners unless reveal_policy is "public".
+ * location_name goes with it: some apps saved the picked address as the name, so whoever isn't shown the exact place reads
+ * only what is left of it without its street and house number (areaName).
  * Owners and address grantees always see their exact data.
  * Null viewer is treated as non-owner.
  *
@@ -42,6 +44,19 @@ function approximate(listing) {
     return;
   }
   applyLocationPrecision(listing, 'approx_area', false, { setUnlockedFlag: false, stripAddress: false });
+}
+
+const plainText = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/**
+ * A place's name without a street in it: "100 Test St, Camas WA 98607" → "Camas WA". Null when nothing else is left. A part with a number in it is a
+ * street or a unit, except a ZIP code at its end; and the street of the listing's own address isn't shown without its number either.
+ */
+function areaName(name, address = null) {
+  if (!name) return null;
+  const street = plainText(String(address || '').split(',')[0]).replace(/^\d+ /, '');
+  const parts = String(name).split(',').map((part) => part.replace(/\s*\b\d{5}(?:-\d{4})?\s*$/, '').trim())
+    .filter((part) => part && !/\d/.test(part) && !(street && plainText(part) === street));
+  return parts.join(', ') || null;
 }
 
 // ---------------------------------------------------------------------------
@@ -72,6 +87,11 @@ function applyLocationPrivacy(listing, viewerUserId, opts = {}) {
     return out;
   }
 
+  // Which home a listing belongs to, and how the server rates it, are its owner's and the server's. An address can be
+  // tried against a home's id, so the id gives the place away even where no place is shown.
+  if ('home_id' in out) out.home_id = null;
+  delete out.risk_score;
+
   // Check address grants
   const grantedUserIds = opts.grantedUserIds || null;
   const isGrantee = grantedUserIds != null &&
@@ -92,6 +112,9 @@ function applyLocationPrivacy(listing, viewerUserId, opts = {}) {
   if (policy !== 'public') {
     out.location_address = null;
   }
+
+  const { location_address: address } = listing;
+  if (!(precision === 'exact_place' && policy === 'public')) out.location_name = areaName(out.location_name, address);
 
   switch (precision) {
     case 'exact_place':
@@ -157,9 +180,21 @@ async function fetchGrantsForViewer(viewerUserId, listingIds) {
   }
 
   const wanted = new Set(listingIds.map(String));
-  for (const row of data || []) {
-    const lid = String(row.listing_id);
-    if (!wanted.has(lid)) continue;
+  const granted = (data || []).map((row) => String(row.listing_id)).filter((id) => wanted.has(id));
+  if (!granted.length) return map;
+  // An address is given for a sale, and ends with it.
+  const { data: agreed, error: agreedError } = await supabaseAdmin
+    .from('ListingOffer')
+    .select('listing_id')
+    .eq('buyer_id', viewerUserId)
+    .in('status', ['accepted', 'completed']);
+  if (agreedError) {
+    logger.warn('fetchGrantsForViewer failed, proceeding without grants', { error: agreedError.message });
+    return map;
+  }
+  const sales = new Set((agreed || []).map((row) => String(row.listing_id)));
+  for (const lid of granted) {
+    if (!sales.has(lid)) continue;
     if (!map.has(lid)) map.set(lid, new Set());
     map.get(lid).add(String(viewerUserId));
   }
@@ -264,6 +299,7 @@ module.exports = {
   applyLocationPrivacy,
   applyLocationPrivacyBatch,
   applyLocationPrivacyWithSearchPoints,
+  areaName,
   fetchGrantsForViewer,
   isPointInBounds,
   listingSearchPoint,

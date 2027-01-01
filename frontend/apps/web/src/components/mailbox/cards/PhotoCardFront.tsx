@@ -13,10 +13,11 @@
 // box; a style this build doesn't know, or one whose chunk couldn't load, draws its fallback frame.
 // ============================================================
 
-import { createContext, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, type CSSProperties, type ReactNode } from 'react';
 import type { CardFrame } from '@pantopus/api';
-import { PAPER_SERIF, postmarkDay } from './cardArt';
+import { handLineSize, PAPER_SERIF, postmarkDay, postmarkYear } from './cardArt';
 import { cardHand } from './cardFont';
+import { CardStripContext } from './cardKind';
 import paper from './CardPaper.module.css';
 import { usePhotoStyles } from './photoStyles';
 import styles from './PhotoCardFront.module.css';
@@ -97,6 +98,8 @@ export default function PhotoCardFront({
   /** What moves over the face on the table (sheen, shade). */
   children?: ReactNode;
 }) {
+  // What the card's read says to print under the photo ("2027" on the year-round photo card); none: as before.
+  const pageStrip = useContext(CardStripContext);
   const { kit, failed } = usePhotoStyles(Boolean(front.style));
   const decorated = front.style && kit ? kit.styleOf(front.style) : null;
   const frame: CardFrame = AREA[front.frame] ? front.frame : 'heirloom';
@@ -104,7 +107,7 @@ export default function PhotoCardFront({
   const box = photoBox(frame, front.aspect);
   const text = (caption || '').trim();
   const hand = frame === 'heirloom';
-  const captionSize = hand ? Math.min(4.8, 70 / Math.max(1, text.length * 0.53)) : Math.min(4.2, 82 / Math.max(1, text.length * 0.55));
+  const captionSize = hand ? handLineSize(text) : Math.min(4.2, 82 / Math.max(1, text.length * 0.55));
   const day = postmarkDay(mailedOn || new Date().toISOString());
   const boxStyle: CSSProperties = { left: `${box.left}cqw`, top: `${box.top}cqw`, width: `${box.width}cqw`, height: `${box.height}cqw` };
   const inBox = front.crop ?? (front.covered ? (
@@ -161,9 +164,9 @@ export default function PhotoCardFront({
         {text ? (
           <div className={`${styles.caption} ${styles[`caption_${frame}`]} ${hand ? cardHand.className : ''}`} style={{ fontSize: `${captionSize}cqw` }} data-testid="photoCardCaption">{text}</div>
         ) : null}
-        <div className={`${styles.year} ${styles[`year_${frame}`]}`}>CHRISTMAS, {year}</div>
+        <div className={`${styles.year} ${styles[`year_${frame}`]}`} data-testid="photoCardStrip">{pageStrip ?? `CHRISTMAS, ${year}`}</div>
         {frame === 'arch' ? null : (
-          <div className={paper.pm}><Postmark day={day} year={year} ink={frame === 'midnight' ? '#d8b76f' : '#b2413a'} /></div>
+          <div className={paper.pm}><Postmark day={day} year={postmarkYear(mailedOn || new Date().toISOString(), year)} ink={frame === 'midnight' ? '#d8b76f' : '#b2413a'} /></div>
         )}
         <div className={`${paper.grain} ${frame === 'midnight' ? styles.grainDark : paper.grainFront}`} />
         <div className={paper.edges} />

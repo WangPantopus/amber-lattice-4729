@@ -31,7 +31,7 @@ final class ReinventedAtlasPostsModel {
         let picture: URL?
         /// How many photos and videos the post has.
         let mediaCount: Int
-        /// The word drawn in the tile of a post without a picture.
+        /// The kind's name, drawn in the tile of a post without a picture.
         let kind: String
     }
 
@@ -145,15 +145,17 @@ final class ReinventedAtlasPostsModel {
         let byId = Dictionary(cards.map { ($0.id, $0) }) { first, _ in first }
         return posts.map { post in
             let card = byId[post.id]
-            let kind = kindWords(post)
-            let parts = [named ? post.authorName : nil, kind, dateWords(post.createdAt)].compactMap { $0 }.filter { !$0.isEmpty }
+            let kind = ReinventedPostKind(post)
+            let parts = [named ? post.authorName : nil, kind.nameAndEnding, dateWords(post.createdAt)]
+                .compactMap { $0 }
+                .filter { !$0.isEmpty }
             return Row(
                 id: post.id,
                 title: title(of: post),
                 meta: parts.joined(separator: " · "),
                 picture: card.flatMap(picture),
                 mediaCount: card?.mediaURLs.count ?? 0,
-                kind: kind.split(separator: " ").first.map(String.init) ?? "Post"
+                kind: kind.name
             )
         }
     }
@@ -176,22 +178,6 @@ final class ReinventedAtlasPostsModel {
             if !type.hasPrefix("video") { return URL(string: url) }
         }
         return nil
-    }
-
-    /// What the post is, in the words the new Pulse's status lines use.
-    private static func kindWords(_ post: MyPostDTO) -> String {
-        switch post.postType {
-        case "ask_local": post.state == "solved" || post.resolution == "answered" ? "Solved" : "Question"
-        case "share", "recommendation": "Spot"
-        case "event": "Plan"
-        case "alert": "Heads-up"
-        case "lost_found": "Lost and found"
-        case "offer", "service_offer": "Offer"
-        case "deal": "Deal"
-        case "local_update": "Local update"
-        case "announcement": "Announcement"
-        default: "Post"
-        }
     }
 
     private static func dateWords(_ iso: String) -> String {
@@ -234,6 +220,7 @@ struct ReinventedAtlasShelfPill: View {
                 .frame(height: 28)
                 // The side that is on is filled, so it shows in dark mode too.
                 .background(Capsule().fill(lit ? Theme.Color.primarySolid : Color.clear))
+                .pointerControl(filled: lit, cornerRadius: Radii.pill)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -247,8 +234,26 @@ struct ReinventedAtlasShelfPill: View {
 struct ReinventedAtlasPostsView: View {
     let model: ReinventedAtlasPostsModel
     let onOpenPost: (String) -> Void
+    @State private var keys = ReinventedListKeys()
 
     var body: some View {
+        ScrollViewReader { proxy in
+            list.modifier(ReinventedListArrowKeys(
+                keys: keys,
+                lines: model.phase == .loaded ? model.rows.map { ReinventedKeyLine(id: $0.id, rows: [Self.key($0)]) } : [],
+                proxy: proxy
+            ) { key in
+                if let row = model.rows.first(where: { Self.key($0) == key }) { onOpenPost(row.id) }
+            })
+        }
+    }
+
+    /// The row's name for the keys and for the window that shows its post (`ReinventedPostWindowModel.openRow`).
+    private static func key(_ row: ReinventedAtlasPostsModel.Row) -> String {
+        "post-\(row.id)"
+    }
+
+    private var list: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s2) {
                 shelves
@@ -284,6 +289,7 @@ struct ReinventedAtlasPostsView: View {
                     }
                     ForEach(model.rows) { row in
                         rowView(row)
+                            .reinventedKeyLine(row.id, keys)
                             .task { await model.loadMoreIfNeeded(after: row) }
                     }
                     if model.loadingMore {
@@ -293,6 +299,7 @@ struct ReinventedAtlasPostsView: View {
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s6)
+            .modifier(ReinventedRaisesSheet())
         }
         .refreshable { await model.load() }
         .task { await model.load() }
@@ -311,6 +318,7 @@ struct ReinventedAtlasPostsView: View {
                         .frame(height: 28)
                         .background(Capsule().fill(lit ? Theme.Color.primarySolid : Theme.Color.appSurface))
                         .overlay(Capsule().stroke(lit ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -322,7 +330,10 @@ struct ReinventedAtlasPostsView: View {
     }
 
     private func rowView(_ row: ReinventedAtlasPostsModel.Row) -> some View {
-        Button { onOpenPost(row.id) } label: {
+        Button {
+            keys.opened(Self.key(row))
+            onOpenPost(row.id)
+        } label: {
             HStack(spacing: Spacing.s3) {
                 tile(row)
                 VStack(alignment: .leading, spacing: 2) {
@@ -338,15 +349,18 @@ struct ReinventedAtlasPostsView: View {
                 Spacer(minLength: 0)
             }
             .padding(Spacing.s2)
-            .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.appSurface))
+            .background(ReinventedCardFill().clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous)))
             .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(row.title). \(row.meta)")
         .accessibilityAddTraits(.isButton)
+        .modifier(ReinventedOpenTrait())
         .accessibilityIdentifier("reinventedAtlas.post.\(row.id)")
+        .reinventedKeyRing(keys, row: Self.key(row), cornerRadius: Radii.md)
     }
 
     private func tile(_ row: ReinventedAtlasPostsModel.Row) -> some View {
@@ -375,7 +389,8 @@ struct ReinventedAtlasPostsView: View {
                     Text(row.kind)
                         .pulseFont(sized: 11, weight: .bold)
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.7)
                         .padding(.horizontal, 2)
                 }

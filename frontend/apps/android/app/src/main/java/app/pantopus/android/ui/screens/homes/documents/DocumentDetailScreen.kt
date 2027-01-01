@@ -67,6 +67,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.security.SecureScreenEffect
 import app.pantopus.android.data.api.models.homes.HomeDocumentDto
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.Toast
@@ -148,6 +149,8 @@ fun DocumentDetailScreen(
             viewModel.dismissToast()
         }
     }
+
+    SecureScreenEffect()
 
     Box(
         modifier =

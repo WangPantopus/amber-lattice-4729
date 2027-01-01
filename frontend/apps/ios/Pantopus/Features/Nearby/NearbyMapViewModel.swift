@@ -346,7 +346,7 @@ public final class NearbyMapViewModel {
                 longitude: coord.longitude,
                 title: listing.title ?? "Listing",
                 summary: nil,
-                price: priceLabel(price: listing.price, payType: nil),
+                price: listing.isLookedFor ? WantedWords.wanted : priceLabel(price: listing.price, payType: nil),
                 distanceLabel: distanceLabel(distance),
                 bidCount: 0
             ))

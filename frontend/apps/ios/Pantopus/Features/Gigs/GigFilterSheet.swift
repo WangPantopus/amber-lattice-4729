@@ -639,7 +639,8 @@ public extension GigFilterCriteria {
 /// When `onSaveSearch` is supplied (the Gigs feed), the footer grows a
 /// "Save this search" button — enabled by the **live working**
 /// criteria or feed search text — plus a "Saved searches" link that
-/// presents the manage sheet (P6a).
+/// presents the manage sheet (P6a); on a big screen the saved searches
+/// stand after the filters instead.
 @MainActor
 public struct GigFilterSheet: View {
     private let criteria: GigFilterCriteria
@@ -649,6 +650,12 @@ public struct GigFilterSheet: View {
     private let onSaveSearch: (@MainActor (GigFilterCriteria) -> Void)?
 
     @State private var showManageSheet = false
+    @State private var savedSearches = GigSavedSearchesViewModel()
+
+    /// On a big screen the saved searches stand in the sheet itself, after the filters; elsewhere the footer opens them.
+    private var showsSavedSearches: Bool {
+        onSaveSearch != nil && WideLayout.isBigScreen
+    }
 
     public init(
         criteria: GigFilterCriteria,
@@ -669,13 +676,22 @@ public struct GigFilterSheet: View {
             title: "Filters",
             sections: criteria.sections(),
             footerAccessory: footerAccessory,
+            lastSection: showsSavedSearches ? AnyView(savedSearchesSection) : nil,
             onApply: { sections in onApply(GigFilterCriteria(sections: sections)) },
             onClose: onClose
         )
         .sheet(isPresented: $showManageSheet) {
-            GigSavedSearchesSheet()
+            if WideLayout.mayBeBigScreen {
+                GigSavedSearchesSheet(viewModel: savedSearches)
+            } else {
+                GigSavedSearchesSheet()
+            }
         }
         .accessibilityIdentifier("gigFilterSheet")
+    }
+
+    private var savedSearchesSection: some View {
+        GigSavedSearchesSection(viewModel: savedSearches) { showManageSheet = true }
     }
 
     /// Save/manage footer row, present only when the host wires
@@ -716,25 +732,29 @@ public struct GigFilterSheet: View {
                 }
                 .frame(minHeight: 36)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(!canSave)
             .accessibilityLabel("Save this search")
             .accessibilityIdentifier("gigFilters.saveSearch")
             Spacer()
-            Button {
-                showManageSheet = true
-            } label: {
-                Text("Saved searches")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .underline()
-                    .frame(minHeight: 36)
-                    .contentShape(Rectangle())
+            if !showsSavedSearches {
+                Button {
+                    showManageSheet = true
+                } label: {
+                    Text("Saved searches")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .underline()
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Saved searches")
+                .accessibilityIdentifier("gigFilters.manageSearches")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Saved searches")
-            .accessibilityIdentifier("gigFilters.manageSearches")
         }
     }
 }

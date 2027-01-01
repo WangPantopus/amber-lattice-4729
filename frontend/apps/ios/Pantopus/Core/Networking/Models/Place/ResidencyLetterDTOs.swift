@@ -82,22 +82,3 @@ public struct ResidencyLetterResponse: Decodable, Sendable, Hashable {
 public struct ResidencyLettersResponse: Decodable, Sendable, Hashable {
     public let letters: [ResidencyLetter]
 }
-
-/// Public third-party check result — exactly what the paper shows.
-/// Unknown codes come back as a uniform `{ valid: false }`.
-public struct ResidencyLetterVerification: Decodable, Sendable, Hashable {
-    public let valid: Bool
-    public let status: ResidencyLetterStatus?
-    public let residentName: String?
-    public let address: ResidencyLetterAddress?
-    public let purpose: String?
-    public let issuedAt: String?
-    public let revokedAt: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case valid, status, purpose, address
-        case residentName = "resident_name"
-        case issuedAt = "issued_at"
-        case revokedAt = "revoked_at"
-    }
-}

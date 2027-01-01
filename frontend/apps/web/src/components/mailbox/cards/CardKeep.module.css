@@ -1,0 +1,35 @@
+/* Keeping a card (CardKeep): over everything else on the page, dark as the table is. */
+.keep {
+  position: fixed; inset: 0; z-index: 1200; overflow-y: auto; outline: none; color-scheme: dark; background: #1b1512; color: #f6ecd9; overscroll-behavior: contain;
+  font: 0.9375rem/1.4 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; --serif: ui-serif, 'New York', Georgia, 'Times New Roman', serif;
+}
+.inner {
+  display: flex; flex-direction: column; align-items: center; gap: 0.875rem; box-sizing: border-box; width: 100%; max-width: 34rem; min-height: 100%; margin: 0 auto;
+  padding: max(0.75rem, env(safe-area-inset-top, 0px)) max(1.25rem, env(safe-area-inset-right, 0px)) max(1.5rem, env(safe-area-inset-bottom, 0px)) max(1.25rem, env(safe-area-inset-left, 0px));
+}
+.head { position: relative; width: 100%; min-height: 2.75rem; display: flex; align-items: center; justify-content: center; }
+.head h2 { margin: 0; font: 400 1.5rem/1.2 var(--serif); color: #fbf1dc; }
+.close { position: absolute; left: -0.5rem; top: 0; width: 2.75rem; height: 2.75rem; padding: 0.625rem; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.09); color: inherit; cursor: pointer; }
+.close svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.picture { width: 100%; aspect-ratio: 800 / 590; display: flex; align-items: center; justify-content: center; border-radius: 0.375rem; overflow: hidden; background: rgba(255, 255, 255, 0.05); box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.45); }
+.picture[data-tall] { aspect-ratio: 800 / 640; }
+.picture img { display: block; width: 100%; height: 100%; }
+.picture p { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem; margin: 0; padding: 1rem; color: rgba(246, 236, 217, 0.8); text-align: center; }
+.again { padding: 0; border: 0; background: none; color: #f6ecd9; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+.primary, .secondary { width: 100%; max-width: 26.25rem; min-height: 3rem; padding: 0.5rem 1rem; box-sizing: border-box; border: 0; border-radius: 0.75rem; cursor: pointer; line-height: 1.2; font-family: inherit; font-size: 1rem; font-weight: 600; }
+.primary { background: #f6ecd9; color: #2a1c14; }
+.secondary { background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 0 0 1px rgba(246, 236, 217, 0.28); color: #f6ecd9; }
+.primary:disabled, .secondary:disabled { opacity: 0.55; cursor: default; }
+.small { margin: 0; max-width: 26.25rem; font-size: 0.8125rem; line-height: 1.45; color: rgba(246, 236, 217, 0.78); text-align: center; text-wrap: balance; }
+.paper { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 0.5rem; padding-top: 1.125rem; border-top: 1px solid rgba(246, 236, 217, 0.16); }
+.folds { width: 11rem; height: auto; color: rgba(246, 236, 217, 0.72); }
+.keep button:focus-visible { outline: 2px solid #f0cd85; outline-offset: 3px; }
+
+/* The sheet of paper (sharePicture drawPrintSheet), over the whole of the one page there is to print. */
+.sheet { display: none; }
+@media print {
+  :global(html):has(.sheet), :global(body):has(.sheet) { height: 100% !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; background: none !important; overflow: hidden !important; }
+  :global(body):has(.sheet) > *:not(.sheet) { display: none !important; }
+  .sheet { display: block; overflow: hidden; }
+  .sheet img { display: block; width: 100%; height: auto; max-height: 10.98in; break-inside: avoid; }
+}

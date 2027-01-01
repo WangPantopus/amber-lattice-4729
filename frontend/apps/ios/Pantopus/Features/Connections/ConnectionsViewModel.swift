@@ -6,8 +6,8 @@
 //  shared `ListOfRows` archetype with the new design contract:
 //
 //    - Three equal-width tabs: "All (N)" / "Neighbors (N)" / "Pending (N)".
-//    - Top-bar trailing `user-plus` icon (find people / invite — wired to
-//      onFindPeople callback).
+//    - Top-bar trailing `user-plus` icon invites somebody from the contacts (onInvite); the round button and an
+//      empty list find people on Pantopus (onFindPeople).
 //    - Search bar between the top bar and tab strip; filter is applied
 //      client-side over the loaded rows on each tab.
 //    - Each row uses Shape F:
@@ -139,9 +139,9 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
     public var topBarAction: TopBarAction? {
         TopBarAction(
             icon: .userPlus,
-            accessibilityLabel: "Find people"
+            accessibilityLabel: "Invite someone"
         ) { [weak self] in
-            MainActor.assumeIsolated { self?.onFindPeople() }
+            MainActor.assumeIsolated { self?.onInvite() }
         }
     }
 
@@ -171,7 +171,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
 
     public var fab: FABAction? {
         FABAction(
-            icon: .userPlus,
+            icon: .search,
             accessibilityLabel: "Find people",
             variant: .secondaryCreate
         ) { [weak self] in
@@ -210,6 +210,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
     private let store: ScreenStore
     private let onMessage: @MainActor (ConnectionsChatTarget) -> Void
     private let onFindPeople: @MainActor () -> Void
+    private let onInvite: @MainActor () -> Void
     private let onOpenProfile: @MainActor (String) -> Void
     private let onOpenBlockedUsers: @MainActor () -> Void
     private let now: @Sendable () -> Date
@@ -233,6 +234,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
         initialTab: String? = nil,
         onMessage: @escaping @MainActor (ConnectionsChatTarget) -> Void = { _ in },
         onFindPeople: @escaping @MainActor () -> Void = {},
+        onInvite: @escaping @MainActor () -> Void = {},
         onOpenProfile: @escaping @MainActor (String) -> Void = { _ in },
         onOpenBlockedUsers: @escaping @MainActor () -> Void = {},
         now: @escaping @Sendable () -> Date = { Date() },
@@ -243,6 +245,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
         selectedTab = ConnectionsTab.linked(initialTab)
         self.onMessage = onMessage
         self.onFindPeople = onFindPeople
+        self.onInvite = onInvite
         self.onOpenProfile = onOpenProfile
         self.onOpenBlockedUsers = onOpenBlockedUsers
         self.now = now
@@ -267,14 +270,23 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
 
     /// The store's copies of the lists, if it holds the accepted list.
     private func showStoredCopy() {
-        guard let copy = store.peek(RelationshipsEndpoints.list(status: "accepted"), as: RelationshipsListResponse.self)
-        else { return }
-        accepted = copy.value.relationships
+        guard let connections = storedConnections() else { return }
+        accepted = connections
         pending = store.peek(RelationshipsEndpoints.pending, as: PendingRequestsResponse.self)?.value.requests ?? []
         sent = store.peek(ConnectionsEndpoints.sentRequests, as: SentRequestsResponse.self)?.value.requests ?? []
         blocked = store.peek(ConnectionsEndpoints.blocked, as: BlockedRelationshipsResponse.self)?.value.blocked ?? []
         loadedOnce = true
         rebuild()
+    }
+
+    /// Every page of the accepted list the store holds; nil while one is missing.
+    private func storedConnections() -> [RelationshipDTO]? {
+        var people: [RelationshipDTO] = []
+        while let page = store.peek(RelationshipsEndpoints.accepted(offset: people.count), as: RelationshipsListResponse.self) {
+            people += page.value.relationships
+            if page.value.relationships.count < RelationshipsEndpoints.pageSize { return people }
+        }
+        return nil
     }
 
     /// Your change went through: the next showing reads the lists again.
@@ -291,7 +303,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
     }
 
     public func loadMoreIfNeeded() async {
-        // Single-shot list — no pagination on the new design.
+        // Every page is read at once, so the search looks through all of them.
     }
 
     // MARK: - Search
@@ -337,6 +349,12 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
                 at: 0
             )
         }
+        // Connected people read each other's whole name: the row has it at once, not only at the next visit.
+        guard accepted.contains(where: { $0.id == requestId }) else { return }
+        let shown = accepted
+        guard await fetchAccepted(force: true) else { return }
+        if !accepted.contains(where: { $0.id == requestId }) { accepted = shown }
+        rebuild()
     }
 
     /// Decline / ignore a pending request. It stays as "Ignoring…" until the
@@ -498,12 +516,9 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
 
     private func fetchAccepted(force: Bool) async -> Bool {
         do {
-            let response = try await read(
-                RelationshipsEndpoints.list(status: "accepted"),
-                as: RelationshipsListResponse.self,
-                force: force
-            )
-            accepted = response.relationships
+            accepted = try await RelationshipsEndpoints.allAccepted { page in
+                try await read(page, as: RelationshipsListResponse.self, force: force)
+            }
             return true
         } catch {
             return false
@@ -561,9 +576,8 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
     }
 
     private func applySearch<T>(_ items: [T], by text: (T) -> String) -> [T] {
-        let needle = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !needle.isEmpty else { return items }
-        return items.filter { text($0).contains(needle) }
+        let words = SearchWords(searchText)
+        return words.isEmpty ? items : items.filter { words.match(text($0)) }
     }
 
     private func rebuild() {
@@ -818,6 +832,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
             body: body,
             subtitleIcon: Self.localityText(user) == nil ? nil : .mapPin,
             bodyIcon: .userPlus,
+            note: request.note?.isEmpty == false ? request.note : nil,
             momentsUserId: user?.id
         )
     }
@@ -881,7 +896,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
         if let username = user?.username { parts.append(username) }
         if let city = user?.city { parts.append(city) }
         if let state = user?.state { parts.append(state) }
-        return parts.joined(separator: " ").lowercased()
+        return parts.joined(separator: " ")
     }
 
     // MARK: - Date helpers

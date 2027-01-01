@@ -25,6 +25,10 @@ final class BusinessFileViewModel {
     private(set) var state: BusinessFileState = .loading
     /// The key whose Confirm, Fix or Hide is on its way.
     private(set) var workingKey: String?
+    /// What the business's own website says differently, once the owner asked.
+    private(set) var website: BusinessWebsiteCheck?
+    /// What the website card is doing: `read`, `all` or the key of the line being saved.
+    private(set) var websiteWork: String?
     var toast: String?
 
     private let businessId: String
@@ -119,6 +123,52 @@ final class BusinessFileViewModel {
 
     func removeAnswer(_ line: BusinessFileLine) async {
         await act(key: line.key, action: "unrespond", value: nil, done: "Your answer is off your page.")
+    }
+
+    /// Reads the business's website. Nothing is saved until the owner takes a line.
+    func checkWebsite() async {
+        guard websiteWork == nil else { return }
+        websiteWork = "read"
+        defer { websiteWork = nil }
+        website = nil
+        do {
+            website = try await api.request(BusinessClaimEndpoints.websiteCheck(businessId: businessId))
+        } catch {
+            toast = BusinessClaimModel.refusal(from: error, fallback: "We couldn't check your website. Try again.").message
+        }
+    }
+
+    /// Saves lines as the website has them: hours to the location, the rest as the owner's own answer.
+    func take(_ changes: [BusinessWebsiteChange]) async {
+        guard websiteWork == nil, workingKey == nil else { return }
+        websiteWork = changes.count > 1 ? "all" : changes.first?.key
+        defer { websiteWork = nil }
+        do {
+            for change in changes {
+                try await save(change)
+                website?.changes.removeAll { $0.key == change.key }
+            }
+            toast = website?.changes.isEmpty == false ? "Saved." : "Your page says what your website says."
+        } catch {
+            toast = BusinessClaimModel.refusal(from: error, fallback: "That didn't save. Try again.").message
+        }
+        await refresh()
+    }
+
+    private func save(_ change: BusinessWebsiteChange) async throws {
+        if let locationId = change.locationId, let hours = change.hours {
+            let _: BusinessLocationHoursResponse = try await api.request(
+                BusinessesEndpoints.setLocationHours(
+                    businessId: businessId,
+                    locationId: locationId,
+                    body: SetBusinessHoursRequest(hours: hours)
+                )
+            )
+        } else {
+            let _: BusinessFileResponse = try await api.request(
+                BusinessClaimEndpoints.fileAction(businessId: businessId, key: change.key, action: "fix", value: change.value)
+            )
+        }
     }
 
     @discardableResult

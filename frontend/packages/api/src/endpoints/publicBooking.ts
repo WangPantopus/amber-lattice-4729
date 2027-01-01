@@ -16,6 +16,7 @@
 import { get, post } from "../client";
 import type {
   PublicBookingPage,
+  PublicPackage,
   PublicSlotsResponse,
   PublicOneOff,
   PublicBookingInput,
@@ -41,11 +42,15 @@ export function getPublicPage(slug: string, tz?: string) {
   );
 }
 
-/** GET /public/book/:slug/:eventTypeSlug/slots — availability (fetch client-side, no-store). */
+/**
+ * GET /public/book/:slug/:eventTypeSlug/slots — availability (fetch client-side, no-store). `asked`, from a customer's
+ * page only: 'page' as it opens, or the day (YYYY-MM-DD) somebody tapped that has no time. A business is told how many
+ * asked and had none, never who. Use the same offered duration_min here and when booking.
+ */
 export function getPublicSlots(
   slug: string,
   eventTypeSlug: string,
-  params: { from: string; to: string; tz?: string },
+  params: { from: string; to: string; tz?: string; asked?: string; duration_min?: number },
 ) {
   return get<PublicSlotsResponse>(
     `${PUBLIC}/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventTypeSlug)}/slots`,
@@ -62,6 +67,13 @@ export function createPublicBooking(
   return post<CreatePublicBookingResult>(
     `${PUBLIC}/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventTypeSlug)}`,
     body,
+  );
+}
+
+/** GET /public/book/:slug/packages/:packageId. 404 PACKAGE_NOT_FOUND when it isn't sold here. */
+export function getPublicPackage(slug: string, packageId: string) {
+  return get<{ package: PublicPackage }>(
+    `${PUBLIC}/book/${encodeURIComponent(slug)}/packages/${encodeURIComponent(packageId)}`,
   );
 }
 
@@ -92,6 +104,26 @@ export function createOneOffBooking(token: string, body: PublicBookingInput) {
 export function getBookingByToken(token: string) {
   return get<BookingManageView>(
     `${PUBLIC}/booking/${encodeURIComponent(token)}`,
+  );
+}
+
+/**
+ * After the card form closes: has the booking been paid? Safe to ask again. 409 PAYMENT_NOT_COMPLETE (closed without
+ * paying), 409 BOOKING_CLOSED (they took too long and the time was let go), 503 (ask again in a moment).
+ */
+export function confirmBookingPayment(
+  token: string,
+  /** Someone paying without an account: once paid, the answer also has what saves it to one. */
+  guestReceiptToken?: string | null,
+) {
+  return post<{
+    booking: Pick<Booking, "id" | "status">;
+    paid: boolean;
+    claim_token?: string;
+    claim_expires_at?: string;
+  }>(
+    `${PUBLIC}/booking/${encodeURIComponent(token)}/confirm-payment`,
+    guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {},
   );
 }
 
@@ -130,11 +162,27 @@ export function cancelByToken(
   }>(`${PUBLIC}/booking/${encodeURIComponent(token)}/cancel`, body || {});
 }
 
+/** Finish paying for a booking of one's own: its payment, or that it is paid already. Safe to send again. */
+export function payForBooking(token: string, guestReceiptToken?: string | null) {
+  return post<{ booking: Pick<Booking, "id" | "status">; paid: boolean; clientSecret: string | null }>(
+    `${PUBLIC}/booking/${encodeURIComponent(token)}/pay`,
+    guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {},
+  );
+}
+
 /** One-click unsubscribe from reminder emails (transactional confirmations still sent). */
 export function unsubscribeByToken(token: string) {
   return post<{ ok: true }>(
     `${PUBLIC}/booking/${encodeURIComponent(token)}/unsubscribe`,
     {},
+  );
+}
+
+/** Takes, or doesn't, the new time that was on the page. 409 NEW_TIME_CHANGED (it was changed or withdrawn) | TIME_TAKEN. */
+export function answerNewTimeByToken(token: string, startAt: string, accept: boolean) {
+  return post<{ booking: PublicBookingSummary & Pick<Booking, "new_time"> }>(
+    `${PUBLIC}/booking/${encodeURIComponent(token)}/new-time`,
+    { start_at: startAt, accept },
   );
 }
 

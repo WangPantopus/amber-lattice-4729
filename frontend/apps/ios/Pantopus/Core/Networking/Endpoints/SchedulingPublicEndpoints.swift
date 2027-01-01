@@ -23,39 +23,57 @@ public enum SchedulingPublicEndpoints {
 
     // MARK: - Discovery (book page + slots)
 
+    /// `GET /api/public/book/:slug/packages/:packageId` — one package a business sells. 404 `PACKAGE_NOT_FOUND`.
+    /// Route `backend/routes/schedulingPublic.js:242`.
+    public static func package(slug: String, packageId: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/public/book/\(Endpoint.pathSegment(slug))/packages/\(Endpoint.pathSegment(packageId))",
+            authenticated: false
+        )
+    }
+
     /// `GET /api/public/book/:slug` — page + status + event types.
     public static func bookPage(slug: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/public/book/\(Endpoint.pathSegment(slug))", authenticated: false)
     }
 
-    /// `GET /api/public/book/:slug/:eventTypeSlug/slots?from&to&tz` — slots.
+    /// `GET /api/public/book/:slug/:eventTypeSlug/slots?from&to&tz` — slots. `asked`, from a customer's page only: `page` as
+    /// it opens, or the day (yyyy-MM-dd) somebody tapped that has no time. A business is told how many asked and had none,
+    /// never who; the session goes along so that its own team isn't counted.
     public static func slots(
         slug: String,
         eventTypeSlug: String,
         from: String,
         to: String,
-        tz: String? = nil
+        tz: String? = nil,
+        asked: String? = nil,
+        durationMin: Int? = nil
     ) -> Endpoint {
         Endpoint(
             method: .get,
             path: "/api/public/book/\(Endpoint.pathSegment(slug))/\(Endpoint.pathSegment(eventTypeSlug))/slots",
-            query: filtered(["from": from, "to": to, "tz": tz]),
-            authenticated: false
+            query: filtered(["from": from, "to": to, "tz": tz, "asked": asked, "duration_min": durationMin.map(String.init)]),
+            authenticated: asked != nil
         )
     }
 
     /// `POST /api/public/book/:slug/:eventTypeSlug` — invitee commit. Returns the
     /// one-time `manageToken` (PERSIST it). 409 alternatives on conflict.
+    /// With someone signed in the token goes too: a booking is theirs, and can be paid for, only then.
     public static func createBooking(
         slug: String,
         eventTypeSlug: String,
-        _ request: PublicBookingCreateRequest
+        _ request: PublicBookingCreateRequest,
+        signedIn: Bool = false,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
     ) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/public/book/\(Endpoint.pathSegment(slug))/\(Endpoint.pathSegment(eventTypeSlug))",
             body: request,
-            authenticated: false
+            authenticated: signedIn,
+            dispatchGuard: dispatchGuard
         )
     }
 
@@ -107,8 +125,9 @@ public enum SchedulingPublicEndpoints {
     // MARK: - Manage (manage token)
 
     /// `GET /api/public/booking/:token` — booking + actions + payment + page.
-    public static func manage(token: String) -> Endpoint {
-        Endpoint(method: .get, path: "/api/public/booking/\(Endpoint.pathSegment(token))", authenticated: false)
+    /// With someone signed in the token goes too: the customer's own address is there only for the account that booked.
+    public static func manage(token: String, signedIn: Bool = false) -> Endpoint {
+        Endpoint(method: .get, path: "/api/public/booking/\(Endpoint.pathSegment(token))", authenticated: signedIn)
     }
 
     /// `GET /api/public/booking/:token/available-slots?from&to&tz` — reschedule

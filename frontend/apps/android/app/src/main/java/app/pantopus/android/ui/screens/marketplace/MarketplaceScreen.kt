@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -78,12 +80,18 @@ import coil.compose.AsyncImage
  * suppressed for Rentals / Free per design. Compose FAB is identity-
  * business violet.
  */
-@OptIn(ExperimentalMaterialApi::class)
+@OptIn(ExperimentalMaterialApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun MarketplaceScreen(
     onOpenListing: (String) -> Unit = {},
     onCompose: () -> Unit = {},
     onBack: (() -> Unit)? = null,
+    /** A saved search, looked for as the page opens. */
+    opensOn: ItemSearch? = null,
+    /** "Find it for me", with the words and the category that stand here; null while it is off. */
+    onFindItem: ((query: String, category: String?) -> Unit)? = null,
+    /** Everything they sell, public and private; null while private matches are off. */
+    onSelling: (() -> Unit)? = null,
     viewModel: MarketplaceViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -94,7 +102,7 @@ fun MarketplaceScreen(
 
     // Re-fires when popping back from the compose wizard or a listing
     // detail — refresh so a just-posted listing appears (iOS onAppear).
-    LaunchedEffect(Unit) { viewModel.load() }
+    LaunchedEffect(Unit) { viewModel.load(opensOn) }
 
     val pullState = rememberPullRefreshState(refreshing = isRefreshing, onRefresh = viewModel::refresh)
     // Cold first load shimmers the whole chrome (A08 loading frame);
@@ -118,7 +126,19 @@ fun MarketplaceScreen(
                     onTextChange = viewModel::setSearchText,
                     onSubmit = viewModel::submitSearch,
                 )
-                MarketCategoryChips(active = activeCategory, onSelect = viewModel::selectCategory)
+                val extras by viewModel.extras.collectAsStateWithLifecycle()
+                MarketCategoryChips(
+                    active = activeCategory,
+                    onSelect = viewModel::selectCategory,
+                    extras = extras.inWords().joinToString(" · "),
+                    onClearExtras = viewModel::clearExtras,
+                )
+                SaveSearchRow(viewModel)
+                // Side by side while there is room for both.
+                FlowRow {
+                    onFindItem?.let { FindItemRow(viewModel, it) }
+                    onSelling?.let { MarketplaceWay("What you sell", PantopusIcon.Tag, "marketplace.selling", it) }
+                }
             }
             // While typing in the search box, the first tap on the listings only puts the keyboard away.
             Box(modifier = Modifier.fillMaxSize().firstTapClosesKeyboard().pullRefresh(pullState)) {
@@ -127,6 +147,7 @@ fun MarketplaceScreen(
                     is MarketplaceUiState.Empty ->
                         EmptyFrame(
                             radiusMiles = s.radiusMiles,
+                            words = s.words,
                             canWiden = viewModel.canWidenRadius,
                             onWiden = viewModel::widenRadius,
                             onCompose = onCompose,
@@ -155,6 +176,7 @@ fun MarketplaceScreen(
                     .padding(end = Spacing.s4, bottom = Spacing.s10)
                     .testTag("marketplaceComposeFAB"),
         )
+        SavedSearchToast(viewModel.savedSearches, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -242,7 +264,7 @@ private fun MarketSearchBar(
                         color = PantopusColors.appText,
                     ),
                 cursorBrush = SolidColor(PantopusColors.primary600),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 keyboardActions =
                     KeyboardActions(
                         onSearch = {
@@ -261,7 +283,6 @@ private fun MarketSearchBar(
                         .clip(CircleShape)
                         .clickable {
                             onTextChange("")
-                            onSubmit()
                         },
                 contentAlignment = Alignment.Center,
             ) {
@@ -280,6 +301,9 @@ private fun MarketSearchBar(
 internal fun MarketCategoryChips(
     active: MarketplaceCategory,
     onSelect: (MarketplaceCategory) -> Unit,
+    /** What a saved search is narrowed by that has no chip here ("Furniture · Under $25"): one chip that takes it off. */
+    extras: String = "",
+    onClearExtras: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     Row(
@@ -292,6 +316,7 @@ internal fun MarketCategoryChips(
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (extras.isNotEmpty()) ExtrasChip(text = extras, onClear = onClearExtras)
         MarketplaceCategory.entries.forEach { category ->
             val selected = category == active
             Box(
@@ -395,6 +420,8 @@ internal fun EmptyFrame(
     canWiden: Boolean,
     onWiden: () -> Unit,
     onCompose: () -> Unit,
+    /** What was searched for, when that is why there is nothing. */
+    words: String? = null,
 ) {
     Column(
         modifier =
@@ -423,7 +450,7 @@ internal fun EmptyFrame(
         }
         Spacer(modifier = Modifier.size(Spacing.s3))
         Text(
-            text = "Nothing for sale nearby yet",
+            text = if (words == null) "Nothing for sale nearby yet" else "Nothing for “$words” nearby",
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,
@@ -432,7 +459,12 @@ internal fun EmptyFrame(
         )
         Spacer(modifier = Modifier.size(Spacing.s1))
         Text(
-            text = "Be the first to post. Tap the camera to snap and sell.",
+            text =
+                if (words == null) {
+                    "Be the first to post. Tap the camera to snap and sell."
+                } else {
+                    "Try other words, or look farther away."
+                },
             fontSize = 13.5.sp,
             color = PantopusColors.appTextSecondary,
             textAlign = TextAlign.Center,

@@ -58,6 +58,7 @@ struct MomentsStripButtons: View {
             .frame(width: Self.size, height: Self.size)
             .background(Circle().fill(Color.white.opacity(0.14)))
             .contentShape(Circle())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .opacity(item.enabled ? 1 : 0.4)

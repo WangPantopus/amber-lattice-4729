@@ -7,9 +7,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import app.pantopus.android.ui.screens.inbox.chat.ConversationIdentityChip
 import app.pantopus.android.ui.theme.PantopusColors
+import java.text.Normalizer
 
 /** Which conversation endpoint backs a result, so the router can rebuild
  *  the typed destination (`person` vs `room`). */
@@ -43,18 +43,57 @@ data class ChatSearchResult(
  * mirror the iOS `ChatSearchText` helper.
  */
 object ChatSearchText {
-    /** Case-insensitive containment — the single matching rule used for
-     *  names, bodies, and the highlight scan so search and highlight never
-     *  disagree about what counts as a hit. */
-    fun matches(
-        haystack: String,
+    /**
+     * Where [query] is in [text], in order: as typed or, where its words are in another order, each of them. Case, accents
+     * and the kind of apostrophe don't matter, as in the search itself.
+     */
+    private fun places(
+        text: String,
         query: String,
-    ): Boolean {
-        val q = query.trim()
-        return q.isNotEmpty() && haystack.contains(q, ignoreCase = true)
+    ): List<IntRange> {
+        val said = plain(text)
+        val typed = plain(query).trim()
+        val words = typed.split(SPACES).map { word -> word.trim { !it.isLetterOrDigit() } }.filter { it.isNotEmpty() }
+        val telling = words.filter { it !in FILLER }.ifEmpty { words }
+        return placesOfEach(said, listOf(typed)).ifEmpty { placesOfEach(said, telling) }
     }
 
-    /** Build a snippet centred on the first match. Short bodies are
+    private fun placesOfEach(
+        text: String,
+        words: List<String>,
+    ): List<IntRange> {
+        val found =
+            words.filter { it.isNotEmpty() }.flatMap { word ->
+                generateSequence(text.indexOf(word)) { text.indexOf(word, it + word.length) }
+                    .takeWhile { it >= 0 }
+                    .map { it until it + word.length }
+            }
+        // Two words can share letters ("rage" in "garage"): one place.
+        return found.sortedBy { it.first }.fold(emptyList<IntRange>()) { places, next ->
+            val last = places.lastOrNull()
+            if (last != null && next.first <= last.last + 1) {
+                places.dropLast(1).plusElement(last.first..maxOf(last.last, next.last))
+            } else {
+                places.plusElement(next)
+            }
+        }
+    }
+
+    /** Lower case, without accents and with one apostrophe, each letter in its place. */
+    private fun plain(text: String): String =
+        buildString(text.length) {
+            text.forEach { letter ->
+                append(
+                    when {
+                        letter in APOSTROPHES -> '\''
+                        letter.code < FIRST_ACCENTED -> letter.lowercaseChar()
+                        else -> Normalizer.normalize(letter.toString(), Normalizer.Form.NFD).first().lowercaseChar()
+                    },
+                )
+            }
+        }
+
+    /** Build a snippet around the match, or the longest of its words. Short bodies are
      *  returned whole; long bodies are windowed with leading/trailing
      *  ellipses so the matched term stays visible in the row's two lines. */
     fun snippet(
@@ -63,11 +102,9 @@ object ChatSearchText {
         maxLength: Int = DEFAULT_SNIPPET_LENGTH,
     ): String {
         val collapsed = body.trim().replace("\n", " ")
-        val q = query.trim()
         if (collapsed.length <= maxLength) return collapsed
-        val matchIndex = if (q.isEmpty()) -1 else collapsed.indexOf(q, ignoreCase = true)
-        if (matchIndex < 0) return collapsed.take(maxLength) + "…"
-        val start = maxOf(0, matchIndex - SNIPPET_LEAD)
+        val match = places(collapsed, query).maxByOrNull { it.last - it.first } ?: return collapsed.take(maxLength) + "…"
+        val start = maxOf(0, match.first - SNIPPET_LEAD)
         val window = collapsed.substring(start)
         val truncated = window.take(maxLength)
         val prefix = if (start > 0) "…" else ""
@@ -75,32 +112,25 @@ object ChatSearchText {
         return prefix + truncated + suffix
     }
 
-    /** Render [text] with every case-insensitive occurrence of [query]
+    /** Render [text] with [query], or each of its words,
      *  bolded and tinted — colour paired WITH weight so the highlight
      *  reads without relying on colour alone. */
     fun highlighted(
         text: String,
         query: String,
-    ): AnnotatedString {
-        val q = query.trim()
-        if (q.isEmpty()) return AnnotatedString(text)
-        return buildAnnotatedString {
-            var index = 0
-            while (index <= text.length) {
-                val match = text.indexOf(q, startIndex = index, ignoreCase = true)
-                if (match < 0) {
-                    append(text.substring(index))
-                    break
-                }
-                append(text.substring(index, match))
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = PantopusColors.primary700)) {
-                    append(text.substring(match, match + q.length))
-                }
-                index = match + q.length
+    ): AnnotatedString =
+        buildAnnotatedString {
+            append(text)
+            places(text, query).forEach {
+                addStyle(SpanStyle(fontWeight = FontWeight.Bold, color = PantopusColors.primary700), it.first, it.last + 1)
             }
         }
-    }
 
+    /** Left out beside other words, as on the server (backend/utils/typedWords.js). */
+    private val FILLER = setOf("a", "an", "and", "at", "by", "for", "from", "in", "my", "of", "on", "or", "the", "to", "with")
+    private val SPACES = Regex("\\s+")
+    private const val APOSTROPHES = "'’‘ʼ`´"
+    private const val FIRST_ACCENTED = 0xC0
     private const val DEFAULT_SNIPPET_LENGTH = 90
     private const val SNIPPET_LEAD = 24
 }

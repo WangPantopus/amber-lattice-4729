@@ -24,15 +24,23 @@ import SwiftUI
 @MainActor
 struct OwnerTopBar: View {
     let onBack: @MainActor () -> Void
+    /// Business Mode's Home: ☰ in place of Back (NAV-7).
+    @Environment(\.ownerIsTabRoot) private var isTabRoot
     /// Nil hides the Insights action (no native Insights screen yet).
     var onOpenInsights: (@MainActor () -> Void)?
+    /// Wave E — the staff coupon scanner; nil (the switch is off, or the member doesn't serve customers) hides it.
+    var onScanCoupon: (@MainActor () -> Void)?
     let onOpenSettings: @MainActor () -> Void
     var canEdit = false
     var roleLabel = "BUSINESS"
 
     var body: some View {
         HStack(spacing: Spacing.s0) {
-            iconButton(.chevronLeft, label: "Back", action: onBack)
+            if isTabRoot {
+                NavigationMenuButton(accessibilityIdentifier: "business.businessHome.menu")
+            } else {
+                iconButton(.chevronLeft, label: "Back", action: onBack)
+            }
             VStack(spacing: 1) {
                 Text("Business")
                     .font(.system(size: 14, weight: .semibold))
@@ -47,6 +55,10 @@ struct OwnerTopBar: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            if let onScanCoupon {
+                iconButton(.scanLine, label: "Scan coupon", action: onScanCoupon)
+                    .accessibilityIdentifier("businessOwner.scanCoupon")
+            }
             if let onOpenInsights {
                 iconButton(.barChart3, label: "Insights", action: onOpenInsights)
             }
@@ -73,6 +85,8 @@ struct OwnerTopBar: View {
         Button { action() } label: {
             Icon(icon, size: 19, color: Theme.Color.appText)
                 .frame(width: 34, height: 34)
+                .pointerClickArea()
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -85,7 +99,8 @@ struct OwnerTopBar: View {
 struct OwnerLiveBar: View {
     let isLive: Bool
     let editedMeta: String
-    let onPreview: @MainActor () -> Void
+    /// Nil where the dock's Preview, which does the same, is in view with it (a big screen).
+    let onPreview: (@MainActor () -> Void)?
 
     var body: some View {
         HStack(spacing: 7) {
@@ -102,25 +117,28 @@ struct OwnerLiveBar: View {
                 .font(.system(size: 11.5))
                 .foregroundStyle(Theme.Color.appTextSecondary)
             Spacer(minLength: Spacing.s2)
-            Button { onPreview() } label: {
-                HStack(spacing: Spacing.s1) {
-                    Icon(.eye, size: 13, color: Theme.Color.appText)
-                    Text("View as the public")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
+            if let onPreview {
+                Button { onPreview() } label: {
+                    HStack(spacing: Spacing.s1) {
+                        Icon(.eye, size: 13, color: Theme.Color.appText)
+                        Text("View as the public")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Theme.Color.appText)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(Theme.Color.appSurface)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                            .stroke(Theme.Color.appBorder, lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
                 }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(Theme.Color.appSurface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .buttonStyle(.plain)
+                .accessibilityLabel("View as the public")
+                .accessibilityIdentifier("businessOwner.viewAsNeighbor")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("View as the public")
-            .accessibilityIdentifier("businessOwner.viewAsNeighbor")
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, 10)
@@ -147,19 +165,39 @@ struct OwnerHeaderBanner: View {
     let isVerified: Bool
     var logoImageURL: URL?
     var bannerImageURL: URL?
+    /// A card at the head of the page's own column, on a wide window, with more of the picture; elsewhere it runs from
+    /// edge to edge over the dashboard.
+    var isCard = false
     /// Opens Edit Business Page (shared by the camera / logo / name fabs).
     let onEdit: @MainActor () -> Void
 
     var body: some View {
+        if isCard {
+            let card = RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+            parts
+                .clipShape(card)
+                .overlay(card.stroke(Theme.Color.appBorder, lineWidth: 1))
+                .accessibilityIdentifier("businessOwner.header")
+        } else {
+            parts
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+                }
+                .accessibilityIdentifier("businessOwner.header")
+        }
+    }
+
+    private var parts: some View {
         VStack(spacing: Spacing.s0) {
             banner
             content
         }
         .background(Theme.Color.appSurface)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
-        }
-        .accessibilityIdentifier("businessOwner.header")
+    }
+
+    /// In a column a picture has nearly its own shape (the editor crops it to 1600 by 700); without one it is only colour.
+    private var bannerHeight: CGFloat {
+        isCard && bannerImageURL != nil ? 160 : 116
     }
 
     private var banner: some View {
@@ -168,7 +206,7 @@ struct OwnerHeaderBanner: View {
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
-        .frame(height: 116)
+        .frame(height: bannerHeight)
         .overlay { BusinessHeaderImage(url: bannerImageURL) }
         .overlay(
             LinearGradient(
@@ -248,6 +286,7 @@ struct OwnerHeaderBanner: View {
                     .multilineTextAlignment(.leading)
                 Icon(.pencil, size: 14, color: Theme.Color.business)
             }
+            .pointerHighlight(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Edit name, \(name)")
@@ -258,12 +297,15 @@ struct OwnerHeaderBanner: View {
             Text(handle)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.Color.primaryInkStrong)
-            Circle().fill(Theme.Color.appTextMuted).frame(width: 3, height: 3)
-            HStack(spacing: 3) {
-                Icon(.mapPin, size: 11, strokeWidth: 2, color: Theme.Color.appTextSecondary)
-                Text(locality)
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
+            // A business without a location yet shows no pin with nothing beside it.
+            if !locality.isEmpty {
+                Circle().fill(Theme.Color.appTextMuted).frame(width: 3, height: 3)
+                HStack(spacing: 3) {
+                    Icon(.mapPin, size: 11, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                    Text(locality)
+                        .pantopusTextStyle(.caption)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
             }
         }
     }
@@ -276,7 +318,7 @@ struct OwnerHeaderBanner: View {
                     dot: nil,
                     text: "Business · Verified",
                     background: Theme.Color.businessBg,
-                    foreground: Theme.Color.businessDark
+                    foreground: Theme.Color.businessInk
                 )
             } else {
                 chip(
@@ -349,6 +391,7 @@ private struct EditFab: View {
                 .overlay(
                     Circle().stroke(Theme.Color.appTextInverse.opacity(0.9), lineWidth: 1.5)
                 )
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
     }

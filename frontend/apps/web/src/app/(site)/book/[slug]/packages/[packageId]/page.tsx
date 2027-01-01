@@ -2,10 +2,10 @@
 // generateMetadata (fetchPublicBooking gives the host identity, pillar, and
 // cancellation policy). The interactive checkout is the client BuyPackage.
 //
-// Package summary fields ride in via link query params — there is no public
-// single-package read endpoint, and they're display-only (the charged amount is
-// the server-created PaymentIntent). Missing essentials → a clean unavailable
-// state. Everything stays behind schedulingPaid + Stripe TEST mode.
+// The package comes from the server (GET /api/public/book/:slug/packages/:id), at
+// today's price: never from the link, which may be older than the last price
+// change. What is shown is sent with the purchase, and the server refuses another
+// price. Everything stays behind schedulingPaid.
 
 import type { Metadata } from "next";
 import type {
@@ -14,19 +14,14 @@ import type {
   SchedulingOwnerType,
 } from "@pantopus/types";
 import { webFeatureFlags } from "@/lib/featureFlags";
-import { fetchPublicBooking } from "@/lib/publicShare";
+import { fetchPublicBooking, fetchPublicPackage } from "@/lib/publicShare";
 import { UnavailableView, pillarForOwner } from "@/components/scheduling";
 import { BuyPackage } from "@/components/scheduling/packages";
 
 type RouteParams = { slug: string; packageId: string };
 type Search = {
-  name?: string;
-  sessions?: string;
-  price_cents?: string;
-  currency?: string;
   owner_type?: string;
   owner_id?: string;
-  event_type_id?: string;
 };
 
 function hostName(
@@ -35,11 +30,6 @@ function hostName(
 ): string {
   const t = String(title ?? "").trim();
   return t || fallback;
-}
-
-function intParam(v: string | undefined, fallback: number): number {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? Math.round(n) : fallback;
 }
 
 function ownerTypeOf(raw: string | undefined): SchedulingOwnerType {
@@ -63,16 +53,14 @@ function buildOwnerRef(
 
 export async function generateMetadata({
   params,
-  searchParams,
 }: {
   params: Promise<RouteParams>;
-  searchParams: Promise<Search>;
 }): Promise<Metadata> {
-  const [{ slug }, sp] = await Promise.all([params, searchParams]);
-  const result = await fetchPublicBooking(slug);
+  const { slug, packageId } = await params;
+  const [result, sold] = await Promise.all([fetchPublicBooking(slug), fetchPublicPackage(slug, packageId)]);
   const data = result.data as PublicBookingPage | null;
   const host = hostName(data?.page.title, "a Pantopus host");
-  const name = sp.name?.trim() || "a session package";
+  const name = sold.data?.name || "a session package";
   return {
     title: `Buy ${name} from ${host} | Pantopus`,
     description: "Prepay for a bundle of sessions and book any time.",
@@ -98,7 +86,7 @@ export default async function BuyPackagePage({
     );
   }
 
-  const result = await fetchPublicBooking(slug);
+  const [result, sold] = await Promise.all([fetchPublicBooking(slug), fetchPublicPackage(slug, packageId)]);
   const data = result.data as PublicBookingPage | null;
 
   if (!data) {
@@ -118,38 +106,36 @@ export default async function BuyPackagePage({
   const pillar = pillarForOwner(page.owner_type);
   const host = hostName(page.title);
 
-  const name = sp.name?.trim();
-  const priceCents = Number(sp.price_cents);
-  if (!name || !Number.isFinite(priceCents) || priceCents < 0) {
-    // No public single-package read — without the summary params we can't show
-    // an honest order. Send them back to the host's page rather than guess.
+  if (!sold.data) {
     return (
       <UnavailableView
-        title="This package isn't available"
-        message={`Pick a package from ${host}'s page to get started.`}
+        title={
+          sold.status >= 500
+            ? "Something went wrong"
+            : "This package isn't available"
+        }
+        message={
+          sold.status >= 500
+            ? "We couldn't load this package. Please try again in a moment."
+            : `${host} may have stopped selling it, or changed the link.`
+        }
         pillar={pillar}
       />
     );
   }
 
-  const sessionsCount = intParam(sp.sessions, 1);
-  const currency = (sp.currency || "USD").toUpperCase().slice(0, 3);
   const ownerType = sp.owner_type
     ? ownerTypeOf(sp.owner_type)
     : page.owner_type;
   const ownerRef = buildOwnerRef(ownerType, sp.owner_id);
 
-  // Resolve eligibility from the public event-type list when the package is
-  // scoped to one; otherwise it redeems against any booking.
-  const eventType = sp.event_type_id
-    ? (data.eventTypes ?? []).find((e) => e.id === sp.event_type_id)
-    : null;
-  const eligibleLabel = sp.event_type_id
-    ? (eventType?.name ?? null)
-    : "Any service from this host";
+  const { name, sessions_count: sessionsCount, price_cents: priceCents, currency, event_type: eventType } = sold.data;
+  const eligibleLabel = eventType?.name ?? "Any service from this host";
 
+  // Not what a bank's page added on its way back: the next payment brings its own.
+  const fromBank = ["payment_intent", "payment_intent_client_secret", "redirect_status"];
   const qs = new URLSearchParams(
-    Object.entries(sp).filter(([, v]) => v != null) as [string, string][],
+    Object.entries(sp).filter(([k, v]) => v != null && !fromBank.includes(k)) as [string, string][],
   ).toString();
   const returnPath = `/book/${encodeURIComponent(slug)}/packages/${encodeURIComponent(packageId)}${qs ? `?${qs}` : ""}`;
 
@@ -159,7 +145,7 @@ export default async function BuyPackagePage({
       ownerRef={ownerRef}
       name={name}
       sessionsCount={sessionsCount}
-      priceCents={Math.round(priceCents)}
+      priceCents={priceCents}
       currency={currency}
       ownerName={host}
       ownerSubtitle={page.tagline ?? null}

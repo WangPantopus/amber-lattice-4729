@@ -105,3 +105,43 @@ enum HolidayCardDraftStore {
         UserDefaults.standard.removeObject(forKey: key)
     }
 }
+
+/// An answer being written on a card's back ("Write back"), kept on this device too: the words for each card, for this
+/// account only, gone once the answer is sent or emptied, on sign-out, and after 30 days.
+@MainActor
+enum CardAnswerStore {
+    private static let key = "pantopus.cardAnswers.v1"
+    private static let lifetime: TimeInterval = 30 * 24 * 60 * 60
+
+    private struct Kept: Codable {
+        var user: String
+        var savedAt: Date
+        var words: String
+    }
+
+    static func read(card: String, user: String) -> String {
+        guard let kept = kept(for: user)[card] else { return "" }
+        return kept.words
+    }
+
+    /// Empty words: nothing to keep any more.
+    static func save(_ words: String, card: String, user: String) {
+        var all = kept(for: user)
+        let isEmpty = words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if isEmpty, all[card] == nil { return }
+        all[card] = isEmpty ? nil : Kept(user: user, savedAt: Date(), words: words)
+        guard !all.isEmpty, let data = try? JSONEncoder().encode(all) else { return clear() }
+        UserDefaults.standard.set(data, forKey: key)
+    }
+
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+
+    /// What's still worth bringing back, this account's only.
+    private static func kept(for user: String) -> [String: Kept] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let all = try? JSONDecoder().decode([String: Kept].self, from: data) else { return [:] }
+        return all.filter { $0.value.user == user && Date().timeIntervalSince($0.value.savedAt) < lifetime }
+    }
+}

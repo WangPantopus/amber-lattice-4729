@@ -82,10 +82,10 @@ public enum BusinessRole: String, CaseIterable, Sendable, Hashable {
     public var tileSubcopy: String {
         switch self {
         case .owner: "Full control over the business."
-        case .admin: "Manages team, finances, and settings."
-        case .editor: "Edits profile, catalog, pages, reviews."
-        case .staff: "Day-to-day operations — catalog, gigs."
-        case .viewer: "Read-only access to business info."
+        case .admin: "Runs everything, money and the team included."
+        case .editor: "Edits the page and the catalog, takes orders, answers customers. Doesn't see money."
+        case .staff: "Takes orders and answers customers. Doesn't see money."
+        case .viewer: "Sees the page, the catalog and the reviews. Changes nothing and doesn't see money."
         }
     }
 

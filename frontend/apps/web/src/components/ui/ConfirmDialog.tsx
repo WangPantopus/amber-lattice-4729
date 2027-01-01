@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { confirmStore } from './confirm-store';
 
+/** The Enter that opened a question about giving something up, pressed twice, is no answer to it. */
+const READ_MS = 500;
+
 export default function ConfirmDialog() {
   const state = useSyncExternalStore(
     confirmStore.subscribe,
@@ -12,23 +15,40 @@ export default function ConfirmDialog() {
 
   const [visible, setVisible] = useState(false);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
+  const openedAt = useRef(0);
+  const givesUp = state?.options.variant === 'destructive' || state?.options.givesUp === true;
   const dialogRef = useRef<HTMLDivElement>(null);
 
   // Animate in when state appears
   useEffect(() => {
     if (state) {
+      openedAt.current = performance.now();
       const raf = requestAnimationFrame(() => setVisible(true));
       return () => cancelAnimationFrame(raf);
     }
     setVisible(false);
   }, [state]);
 
-  // Focus the confirm button when dialog opens
+  // Closed: the keyboard goes back to the button that asked, unless something else has taken it or it is gone.
+  const openerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!state) return;
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      const opener = openerRef.current;
+      requestAnimationFrame(() => {
+        if (opener?.isConnected && (!document.activeElement || document.activeElement === document.body)) opener.focus();
+      });
+    };
+  }, [state]);
+
+  // Focus the confirm button when dialog opens; the safe one where something is given up
   useEffect(() => {
     if (state && visible) {
-      confirmBtnRef.current?.focus();
+      (givesUp ? cancelBtnRef : confirmBtnRef).current?.focus();
     }
-  }, [state, visible]);
+  }, [state, visible, givesUp]);
 
   // Escape key to dismiss
   useEffect(() => {
@@ -40,6 +60,14 @@ export default function ConfirmDialog() {
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
+  }, [state]);
+
+  // Back or Forward: the page that asked may be gone, so nothing is answered with a yes any more.
+  useEffect(() => {
+    if (!state) return;
+    const left = () => confirmStore.close(false);
+    window.addEventListener('popstate', left);
+    return () => window.removeEventListener('popstate', left);
   }, [state]);
 
   // Trap focus inside dialog
@@ -78,8 +106,10 @@ export default function ConfirmDialog() {
 
   // The second click of the double-click that opened the dialog lands on whatever is now under the pointer: Cancel,
   // Confirm or the backdrop. Only a fresh click (detail 1) or a keyboard press (detail 0) answers the dialog.
-  const answer = (value: boolean) => (event: MouseEvent) => {
+  const answer = (value: boolean, said?: () => void) => (event: MouseEvent) => {
     if (event.detail > 1) return;
+    if (givesUp && event.detail === 0 && performance.now() - openedAt.current < READ_MS) return;
+    said?.();
     confirmStore.close(value);
   };
 
@@ -106,6 +136,8 @@ export default function ConfirmDialog() {
       {/* Dialog card */}
       <div
         ref={dialogRef}
+        // An Enter still held from the button before answers nothing.
+        onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
@@ -132,8 +164,9 @@ export default function ConfirmDialog() {
 
         <div className="mt-6 flex justify-end gap-3">
           <button
+            ref={cancelBtnRef}
             type="button"
-            onClick={answer(false)}
+            onClick={answer(false, state.options.onNo)}
             className="px-4 py-2 text-sm font-medium rounded-lg
               text-app-text-strong
               border border-app-border

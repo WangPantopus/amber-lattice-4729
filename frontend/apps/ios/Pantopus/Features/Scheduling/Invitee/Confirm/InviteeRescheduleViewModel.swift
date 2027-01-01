@@ -118,10 +118,12 @@ final class InviteeRescheduleViewModel {
     func selectDate(_ date: Date) {
         selectedDate = date
         selectedSlotStart = nil
+        inlineBanner = nil
     }
 
     func selectSlot(_ slot: SlotDTO) {
         selectedSlotStart = slot.start
+        inlineBanner = nil
     }
 
     func changeMonth(_ delta: Int) async {
@@ -178,22 +180,38 @@ final class InviteeRescheduleViewModel {
             return true
         } catch let error as SchedulingError {
             if case let .slotConflict(_, _, alternatives) = error {
-                slotTakenAlternatives = alternatives
-                showSlotTakenSheet = true
+                if alternatives.isEmpty {
+                    await timeIsGone()
+                } else {
+                    slotTakenAlternatives = alternatives
+                    showSlotTakenSheet = true
+                }
+            } else if case .transport = error {
+                inlineBanner = Self.notHeard
             } else {
                 inlineBanner = error.userMessage ?? "We couldn't reschedule. Try another time."
             }
             return false
         } catch {
-            inlineBanner = "We couldn't reschedule. Try another time."
+            inlineBanner = Self.notHeard
             return false
         }
+    }
+
+    /// The picked time went to someone else: the times are read again, to pick another.
+    private func timeIsGone() async {
+        selectedSlotStart = nil
+        await fetchMonth()
+        inlineBanner = "That time was just taken. Pick another."
     }
 
     func selectAlternative(_ alternative: SchedulingSlotAlternative) {
         selectedSlotStart = alternative.start
         showSlotTakenSheet = false
     }
+
+    /// It may have moved; asking for the same time again is safe.
+    private static let notHeard = "We couldn't hear back. Try again."
 
     var slotTakenLabel: String? {
         selectedSlotStart.map { ConfirmFormat.dayAndTime(startUTC: $0, endUTC: nil, tz: timezoneId) }

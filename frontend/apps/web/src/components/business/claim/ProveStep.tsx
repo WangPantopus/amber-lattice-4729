@@ -638,7 +638,7 @@ function DocumentProof({ businessId, candidate, onSent, onOtherWay }: {
 
   return (
     <div data-testid="claim-prove-document">
-      <StepHeading title="A document">Upload your licence or registration. A person at Pantopus checks it.</StepHeading>
+      <StepHeading title="A document">Upload your license or registration. A person at Pantopus checks it.</StepHeading>
       {done ? (
         <div className="space-y-4">
           <Notice tone="success" testId="claim-document-sent">Sent. A person at Pantopus will check it and let you know. You can finish your page now.</Notice>
@@ -649,7 +649,7 @@ function DocumentProof({ businessId, candidate, onSent, onOtherWay }: {
           <label className="block">
             <span className="block text-sm font-medium text-app-text-strong mb-1">What it is</span>
             <select value={type} onChange={(e) => setType(e.target.value)} className="w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm">
-              <option value="business_license">A business or contractor licence</option>
+              <option value="business_license">A business or contractor license</option>
               <option value="state_registration">A state registration</option>
               <option value="ein_letter">An IRS EIN letter</option>
               <option value="tax_exempt_letter">An IRS tax-exempt letter</option>
@@ -679,7 +679,7 @@ const WAY_TEXT: Record<ProofKind, { title: string; body: (c: FindResult) => stri
   domain_email: { title: 'Email at your domain', body: (c) => `We send a code to an address at ${c.website_domain || 'your website'}. Free mail like Gmail doesn't count.`, icon: <Mail className="h-5 w-5" />, cta: 'Continue with email' },
   dns_txt: { title: 'A code on your website', body: (c) => `Add a short code to ${c.website_domain || 'your website'}'s DNS or homepage.`, icon: <Globe className="h-5 w-5" />, cta: 'Continue with your website' },
   mail_code: { title: 'A code in the mail', body: () => 'A postcard with a code goes to your business address. About a week.', icon: <StickyNote className="h-5 w-5" />, cta: 'Continue with a postcard' },
-  document: { title: 'A document', body: () => 'Upload your licence or registration. A person at Pantopus checks it.', icon: <FileText className="h-5 w-5" />, cta: 'Continue with a document' },
+  document: { title: 'A document', body: () => 'Upload your license or registration. A person at Pantopus checks it.', icon: <FileText className="h-5 w-5" />, cta: 'Continue with a document' },
 };
 
 function OtherWays({ candidate, proofs, current, backLabel, onBack, onChoose, onSkip }: {

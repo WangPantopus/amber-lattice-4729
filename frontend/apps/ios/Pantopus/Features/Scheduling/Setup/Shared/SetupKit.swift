@@ -52,6 +52,9 @@ struct SetupTopBar: View {
             Button { onLeading?() } label: {
                 Icon(leading == .back ? .chevronLeft : .x, size: 22, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: Spacing.s1)
             }
             .accessibilityIdentifier(leading == .back ? "schedulingTopBarBack" : "schedulingTopBarClose")
             .accessibilityLabel(leading == .back ? "Back" : "Close")
@@ -62,6 +65,10 @@ struct SetupTopBar: View {
         if let trailingIcon {
             Button { onTrailing?() } label: {
                 Icon(trailingIcon, size: 22, color: Theme.Color.appText).frame(width: 36, height: 36)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
+                    .hoverEffectDisabled(onTrailing == nil)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: Spacing.s1)
             }
             .accessibilityIdentifier("schedulingTopBarTrailing")
             .accessibilityLabel(trailingLabel ?? "More options")
@@ -91,7 +98,9 @@ struct SetupIdentityPills: View {
         .background(Theme.Color.appSurface)
         .clipShape(Capsule())
         .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-        .padding(.horizontal, Spacing.s4)
+        .overLeadingColumn()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .wideColumnsMargins()
         .padding(.top, Spacing.s3)
         .padding(.bottom, 14)
         .background(
@@ -114,6 +123,9 @@ struct SetupIdentityPills: View {
             .frame(height: 32)
             .background(on ? choice.accent : Color.clear)
             .clipShape(Capsule())
+            .clickTakesAll()
+            .pointerCardHover(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 6)
         }
         .accessibilityIdentifier("schedulingPillar_\(choice.rawValue)")
         .accessibilityAddTraits(on ? [.isSelected] : [])
@@ -193,6 +205,7 @@ struct SetupPrimaryCTA: View {
             .background(enabled ? owner.theme.accent : Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(enabled ? owner.theme.ctaShadow : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .disabled(!enabled)
         .accessibilityIdentifier("schedulingPrimaryCTA")
@@ -250,6 +263,8 @@ struct SetupMiniToggle: View {
             Circle().fill(Theme.Color.appSurface).frame(width: 14, height: 14).pantopusShadow(.sm).padding(.horizontal, 2)
         }
         .animation(.easeInOut(duration: 0.15), value: isOn)
+        .pointerLift(cornerRadius: Radii.pill)
+        .hitAreaOnBigScreens(horizontal: 6, vertical: 13)
         .accessibilityAddTraits(isOn ? [.isSelected] : [])
     }
 }
@@ -275,10 +290,11 @@ struct SetupSectionHeader: View {
                         Icon(.chevronRight, size: 13, color: Theme.Color.primaryInk)
                     }
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlight(outset: Spacing.s2)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                 }
             }
         }
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s5)
         .padding(.bottom, Spacing.s2)
     }

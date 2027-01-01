@@ -19,12 +19,14 @@ const COLUMNS = ['FOLIO', 'USE_CODE', 'JUST_LAND_VALUE', 'JUST_BUILDING_VALUE', 
 // Florida's Department of Revenue use codes.
 const USES = { '00': 'Vacant residential', '01': 'Single family', '02': 'Mobile home', '03': 'Multi-family, 10 units or more', '04': 'Condominium', '05': 'Cooperative', '06': 'Retirement home', '08': 'Multi-family, fewer than 10 units', '09': 'Residential common elements' };
 
-function useOf(code, unit) {
+function useOf(code, unit, bedrooms) {
   if (code === '01') return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (code === '02') return ['property', 'mobile_home'];
   if (code === '04' || code === '05') return ['unit', 'condo'];
   if (code === '08') return ['building', 'multi_unit'];
   if (code === '03') return ['building', 'apartment'];
+  // Bedrooms in a building with a value, on a ranch, over a shop or in a home for the aged: a home, of a kind the use doesn't say. (A hotel's, 39, are its guests'.)
+  if (bedrooms && code !== '39') return [unit ? 'unit' : 'property', null];
   if (code === '00') return ['parcel', null];
   return ['other', null];
 }
@@ -40,7 +42,9 @@ function fromRow(row) {
   const folio = word(row.FOLIO);
   if (!address || !folio) return null;
   const code = String(row.USE_CODE ?? '').trim().padStart(2, '0');
-  const [kind, homeType] = useOf(code, address.unit);
+  // A cleared lot's building is given a few dollars, and one of over 8,000 square feet is a business's.
+  const dwelling = positive(row.JUST_BUILDING_VALUE) >= 1000 && !(positive(row.BLDG_ADJ_SQ_FOOTAGE) > 8000);
+  const [kind, homeType] = useOf(code, address.unit, dwelling && inRange(row.BEDS, 15));
   const facts = { parcel_number: folio, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([row.SITUS_STREET_NUMBER, row.SITUS_STREET_DIRECTION, row.SITUS_STREET_NAME, row.SITUS_STREET_TYPE, row.SITUS_STREET_POST_DIR].map(word).filter(Boolean).join(' '), unit));

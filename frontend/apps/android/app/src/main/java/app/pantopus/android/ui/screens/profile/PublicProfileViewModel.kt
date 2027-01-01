@@ -926,7 +926,10 @@ class PublicProfileViewModel
                         inCommon.clear()
                         pins.clear()
                         sources.drop()
-                        _toastMessage.value = "User blocked"
+                        // The way out of a task they still share waits on the task and among the notices.
+                        val shared = !result.data.tasks.isNullOrEmpty()
+                        _toastMessage.value =
+                            if (shared) "Blocked. You still have a task together: see your notifications." else "User blocked"
                     }
                     is NetworkResult.Failure -> {
                         val message = friendlyMessage(result.error)
@@ -1150,6 +1153,12 @@ class PublicProfileViewModel
 
         /** The signed-in person's account id ("You and …" words on the profile with sources). */
         fun viewerId(): String? = signedInId()
+
+        /** The signed-in person's own name and picture, beside another's face on a handshake (board 19). */
+        fun viewerFace(): app.pantopus.android.ui.screens.profile.sources.HandshakeFace? =
+            (authRepository.state.value as? AuthRepository.State.SignedIn)?.user?.let {
+                app.pantopus.android.ui.screens.profile.sources.HandshakeFace(it.displayName, it.avatarUrl)
+            }
 
         /**
          * A21.2 — the Local profile's post feed. Mirrors the RN
@@ -1428,7 +1437,12 @@ private fun buildNeighbor(
             NeighborStat(
                 id = "rating",
                 value = if (rating > 0) "%.1f".format(rating) else "—",
-                label = if (reviewCount > 0) "$reviewCount reviews" else "No reviews yet",
+                label =
+                    when (reviewCount) {
+                        0 -> "No reviews yet"
+                        1 -> "1 review"
+                        else -> "$reviewCount reviews"
+                    },
                 icon = PantopusIcon.Star,
                 valueColor = if (reviewCount > 0) PantopusColors.appText else PantopusColors.appTextMuted,
                 iconColor = if (reviewCount > 0) PantopusColors.warning else PantopusColors.appTextMuted,

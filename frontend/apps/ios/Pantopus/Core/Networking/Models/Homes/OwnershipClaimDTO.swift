@@ -30,6 +30,8 @@ public struct OwnershipClaimDTO: Decodable, Sendable, Hashable, Identifiable {
     public var approval: ClaimApprovalProgressDTO?
     /// What a Pantopus reviewer asked for while the claim waits (Request info); nil when nothing is asked.
     public var infoRequest: ClaimInfoRequestDTO?
+    /// VERIFY2: where an owner's ID check and its 7 days stand; nil unless the newer screens are on for them.
+    public var owner: HomeOwnerProgress?
 
     /// The claimed Home's address lines.
     public struct ClaimedHome: Decodable, Sendable, Hashable {
@@ -72,6 +74,12 @@ public struct OwnershipClaimDTO: Decodable, Sendable, Hashable, Identifiable {
         return infoRequest
     }
 
+    /// The bill or lease that shows they live here is with a person at Pantopus, and nothing more was asked (the
+    /// website's `billInReview`).
+    var isDocumentBeingRead: Bool {
+        isInReview && claimType == "resident" && hasEvidence == true && openInfoRequest == nil
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id
         case homeId = "home_id"
@@ -83,6 +91,7 @@ public struct OwnershipClaimDTO: Decodable, Sendable, Hashable, Identifiable {
         case hasEvidence = "has_evidence"
         case approval
         case infoRequest = "info_request"
+        case owner
     }
 }
 
@@ -150,11 +159,46 @@ public struct ClaimIdentityCheckStartResponse: Decodable, Sendable, Hashable {
 /// Reply to `GET …/identity-check`.
 public struct ClaimIdentityCheckResponse: Decodable, Sendable, Hashable {
     public let approval: ClaimApprovalProgressDTO?
+    /// VERIFY2: where the person stands as the owner; nil unless the newer screens are on for them.
+    public let owner: HomeOwnerProgress?
+
+    private enum CodingKeys: String, CodingKey {
+        case approval, owner
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        approval = try c.decodeIfPresent(ClaimApprovalProgressDTO.self, forKey: .approval)
+        owner = try? c.decodeIfPresent(HomeOwnerProgress.self, forKey: .owner)
+    }
 }
 
 /// Envelope for `GET /api/homes/my-ownership-claims`.
 public struct MyOwnershipClaimsResponse: Decodable, Sendable, Hashable {
     public let claims: [OwnershipClaimDTO]
     let uploadSession: ClaimUploadSession?
-    enum CodingKeys: String, CodingKey { case claims, uploadSession = "upload_session" }
+    /// The claims Pantopus turned down, with the reviewer's reason. Older servers don't send them.
+    public var refused: [RefusedClaimDTO]?
+    enum CodingKeys: String, CodingKey { case claims, refused, uploadSession = "upload_session" }
+}
+
+/// A claim whose document Pantopus turned down: "Not approved" in My homes.
+public struct RefusedClaimDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let homeId: String
+    public let claimType: String?
+    public let refusedAt: String?
+    /// What the reviewer wrote for the person.
+    public let reason: String?
+    /// Another document can be sent from then on.
+    public let canClaimAgainAt: String?
+    /// They have the home in the app, but nothing proves yet that they live there. Older servers don't say.
+    public let needsProof: Bool?
+    public let home: OwnershipClaimDTO.ClaimedHome?
+
+    enum CodingKeys: String, CodingKey {
+        case id, reason, home
+        case homeId = "home_id", claimType = "claim_type"
+        case refusedAt = "refused_at", canClaimAgainAt = "can_claim_again_at", needsProof = "needs_proof"
+    }
 }

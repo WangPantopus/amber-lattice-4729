@@ -4,8 +4,8 @@
 //
 //  The new Pulse's list (PHASE-1 §2 pieces 3 and 4): two looks for two lifetimes. A Moment that fades is a borderless
 //  tile, two to a row, with its time left (`ReinventedMomentTiles.swift`); a post that stays is today's Pulse card
-//  (`PulsePostCard`, its reactions, Save, Repost and Reply as everywhere) under a status line ("Question, 3 answers",
-//  "Solved", "Spot", "Plan"). The band's label where the distance band changes ("Your street", "Camas", "2 mi"); the
+//  (`PulsePostCard`, its reactions, Save, Repost and Reply as everywhere) under a status line ("Question · 3 answers",
+//  "Heads-up · Road hazard", "Spot", "Plan"). The band's label where the distance band changes ("Your street", "Camas", "2 mi"); the
 //  end line from the server ("Caught up around you. Keep exploring?").
 //
 
@@ -32,24 +32,27 @@ struct ReinventedPulseList: View {
     var nearMeMap: ReinventedMapModel?
     /// The plans' tickets on the part of the map the list follows (the list holds posts and Moments only).
     var plansHere = 0
+    /// "Back to where I am" (2026-12-04): the full list kept a part of the map away from the person's own place.
+    var onBackToOwnPlace: (() -> Void)?
+    /// "See what's near me" found where they are, and the map is about to fly there.
+    var onNearMe: () -> Void = {}
+    /// Tapping a citation chip on the grounded Ask-the-Map answer card.
+    var onAskCitation: ((PulseAskCitation) -> Void)?
+    /// 1-tap recovery when Ask-the-Map found matches in All time.
+    var onSwitchAllTime: (() -> Void)?
 
     /// Where the phone is, for "380 ft away" beside a Moment with a row to itself.
     @State private var here: CLLocation?
+    @State private var keys = ReinventedListKeys()
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         switch model.load {
         case .loading:
-            ScrollView { ReinventedTilesSkeleton() }
+            ScrollView { ReinventedTilesSkeleton().modifier(ReinventedRaisesSheet()) }
                 .accessibilityLabel("Loading Pulse")
         case let .failed(message):
-            EmptyState(
-                icon: .alertTriangle,
-                headline: "Pulse didn't load",
-                subcopy: message,
-                cta: EmptyState.CTA(title: "Try again") { await model.refresh() }
-            )
-            .padding(.top, Spacing.s5)
+            ReinventedPulseDidntLoad(message: message) { await model.refresh() }
         case .needsPlace:
             EmptyState(
                 icon: .mapPin,
@@ -59,12 +62,27 @@ struct ReinventedPulseList: View {
             )
             .padding(.top, Spacing.s5)
         case .loaded:
-            list.modifier(ReinventedCardSurfaces(cards: model.cards))
+            VStack(spacing: 0) {
+                if let ask = nearMeMap?.ask, let lit = ask.lit, let answer = lit.answer, let onAskCitation {
+                    ReinventedPulseAnswerCard(
+                        answer: answer,
+                        fallbackTime: lit.fallbackTime,
+                        fallbackCount: lit.fallbackCount,
+                        onCitation: onAskCitation,
+                        onSwitchAllTime: onSwitchAllTime
+                    ) { ask.clear() }
+                }
+                // "Back to where I am" (2026-12-04) stays over the list: as a row at its top it was added above the
+                // first row on screen and stayed scrolled out of sight.
+                if model.reach == "around", let onBackToOwnPlace {
+                    ReinventedOwnPlaceChip(action: onBackToOwnPlace).padding(.bottom, Spacing.s2)
+                }
+                list.modifier(ReinventedCardSurfaces(cards: model.cards))
+            }
         }
     }
 
-    /// The rows as drawn: fading Moments two to a row, the odd one of a run with a row to itself. More pages come by
-    /// themselves except where Explore pauses; at the largest text sizes every Moment has a row to itself.
+    /// The rows as drawn: fading Moments two to a row, an odd one (at the largest text sizes every one) alone.
     private var lines: [ReinventedPulseLine] {
         ReinventedPulseLine.lines(
             of: model.rows,
@@ -75,19 +93,29 @@ struct ReinventedPulseList: View {
     }
 
     private var list: some View {
-        ScrollViewReader { proxy in
-            scroll
+        let lines = lines
+        return ScrollViewReader { proxy in
+            scroll(lines)
+                .modifier(ReinventedListArrowKeys(keys: keys, lines: lines.map { ReinventedKeyLine($0) }, proxy: proxy) { row in
+                    lines.lazy.compactMap { $0.opens(row) }.first?.open(post: onOpenPost, moment: onOpenMoment)
+                })
                 // A pin tapped on the map (PHASE-6 B): the list goes to the line that shows its row.
                 .onChange(of: model.scrollTarget) { _, target in
                     guard let target else { return }
+                    model.place.leavesOff(gliding: model.landings)
                     let line = lines.first { $0.shows(target) }?.id ?? target
                     withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(line, anchor: .top) }
                     model.scrollTarget = nil
                 }
-                // A new area's first page (PHASE-6 B, H): back to the top, unless a pin's row is about to be shown.
-                .onChange(of: model.areasShown) { _, _ in
-                    guard model.scrollTarget == nil else { return }
-                    proxy.scrollTo(Self.top, anchor: .top)
+                // Another list's rows (PHASE-6 B, H): the row first on the screen stays where it is (founder, 2026-12-21),
+                // or the list starts at its top.
+                .onChange(of: model.landings) { _, _ in
+                    // Asked for in the same moment, the glide to a pin's row has the last word.
+                    guard model.place.glided != model.landings else { return }
+                    guard let spot = model.place.landing, let row = spot.rows.first,
+                          let line = lines.first(where: { $0.shows(row) }) else { return proxy.scrollTo(Self.top, anchor: .top) }
+                    proxy.scrollTo(line.id, anchor: model.place.anchor(keeping: spot))
+                    model.place.check(spot)
                 }
         }
     }
@@ -100,42 +128,53 @@ struct ReinventedPulseList: View {
         ReinventedPulseFilterStore.shared.filters.kinds
     }
 
-    private var scroll: some View {
+    /// What the list shows above its rows, each part only where it has something to say.
+    @ViewBuilder private var aboveRows: some View {
+        MomentsUnsentCard().padding(.horizontal, Spacing.s3)
+        // "See what's near me" (2026-11-30): no Home and no location shared yet; the location is asked on a tap.
+        if let nearMeMap, ReinventedNearMeChip.offered(reach: model.reach, searched: nearMeMap.searched.place) {
+            ReinventedNearMeChip(map: nearMeMap, onFound: onNearMe).padding(.horizontal, Spacing.s3)
+        }
+        // The place searched in the lens, at the top of its list (2026-11-29).
+        if model.reach == "around", let place = nearMeMap?.searched.place {
+            ReinventedPlacePill(place: place, onClear: onClearPlace).padding(.horizontal, Spacing.s3)
+        }
+        // "Alive right now" is Moments: with only other kinds picked (Posts, the original Pulse), it steps aside,
+        // and so do the day's own photos and the town's film of Moments.
+        let momentsShow = ReinventedPulseFilterStore.shared.filters.showsMoments
+        if let strip, !strip.isEmpty || MomentsScheduled.shared.waiting, model.reach != "explore", momentsShow {
+            ReinventedAliveStrip(strip: strip, onOpenMoment: onOpenMoment, onOpenRing: onOpenRing)
+        }
+        // Your day (CONTRACT 8k): in the evening, the person's own photos of the day, private until they share.
+        if model.reach == "around", model.chip == "all", momentsShow { YourDayCard() }
+        // Tonight in <town> (CONTRACT 8k): in the evening, on Around me's whole list, read once the list has come.
+        if model.reach == "around", model.chip == "all", momentsShow { ReinventedTownFilmCard(onPlay: onOpenRun) }
+        // Eyes on near you (CONTRACT 8f): read only once the Ask chip is picked.
+        // (By the Filters sheet's "Asks": the chip row this once hung on was replaced by Filters, so nothing set
+        // `model.chip` any more and the section could never show.)
+        if filterKinds.contains("ask") { EyesOnNearSection(viewer: model.viewer) }
+        // Relics near you (CONTRACT 8g): read only once the Spots chip is picked.
+        if filterKinds.contains("spots") { RelicsNearSection() }
+        // Places you follow (CONTRACT 9c, phase 4): at the top of Explore.
+        if model.reach == "explore" { ReinventedFollowedPlacesSection(pulse: model, moment: onOpenMoment, post: onOpenPost) }
+        if model.reach == "close" { ReinventedWindowsRow() } // phase 4: homes talk to homes (CONTRACT 9f)
+    }
+
+    private func scroll(_ lines: [ReinventedPulseLine]) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 Color.clear.frame(height: 0).id(Self.top)
-                // "See what's near me" (2026-11-30): no Home and no location shared yet; the location is asked on a tap.
-                if let nearMeMap, ReinventedNearMeChip.offered(reach: model.reach) {
-                    ReinventedNearMeChip(map: nearMeMap).padding(.horizontal, Spacing.s3)
-                }
-                // The place searched in the lens, at the top of its list (2026-11-29).
-                if model.reach == "around", let place = ReinventedSearchedPlace.shared.place {
-                    ReinventedPlacePill(place: place, onClear: onClearPlace).padding(.horizontal, Spacing.s3)
-                }
-                // "Alive right now" is Moments: with only other kinds picked (Posts, the original Pulse), it steps aside,
-                // and so do the day's own photos and the town's film of Moments.
-                let momentsShow = ReinventedPulseFilterStore.shared.filters.showsMoments
-                if let strip, !strip.isEmpty, model.reach != "explore", momentsShow {
-                    ReinventedAliveStrip(strip: strip, onOpenMoment: onOpenMoment, onOpenRing: onOpenRing)
-                }
-                // Your day (CONTRACT 8k): in the evening, the person's own photos of the day, private until they share.
-                if model.reach == "around", model.chip == "all", momentsShow { YourDayCard() }
-                // Tonight in <town> (CONTRACT 8k): in the evening, on Around me's whole list, read once the list has come.
-                if model.reach == "around", model.chip == "all", momentsShow { ReinventedTownFilmCard(onPlay: onOpenRun) }
-                // Eyes on near you (CONTRACT 8f): read only once the Ask chip is picked.
-                // (By the Filters sheet's "Asks": the chip row this once hung on was replaced by Filters, so nothing set
-                // `model.chip` any more and the section could never show.)
-                if filterKinds.contains("ask") { EyesOnNearSection(viewer: model.viewer) }
-                // Relics near you (CONTRACT 8g): read only once the Spots chip is picked.
-                if filterKinds.contains("spots") { RelicsNearSection() }
-                // Places you follow (CONTRACT 9c, phase 4): at the top of Explore.
-                if model.reach == "explore" { ReinventedFollowedPlacesSection(pulse: model, moment: onOpenMoment, post: onOpenPost) }
-                if model.reach == "close" { ReinventedWindowsRow() } // phase 4: homes talk to homes (CONTRACT 9f)
-                if model.isLocallyEmpty {
+                aboveRows
+                if model.saysQuiet {
                     emptyNote
                 }
                 ForEach(lines) { line in
-                    lineView(line).id(line.id)
+                    lineView(line)
+                        .reinventedKeyLine(line.id, keys)
+                        .modifier(ReinventedOwnLight(rows: line.things))
+                        // A heading is no row to keep a place by.
+                        .background { if !line.things.isEmpty { ReinventedLineMark(rows: line.things, place: model.place) } }
+                        .id(line.id)
                 }
                 // After the last placed item: the reader's people's posts and Moments without a place (2026-11-29).
                 if !model.isLocallyEmpty, !model.hasMore { ReinventedNoPlaceRow(model: model).padding(.horizontal, Spacing.s3) }
@@ -145,9 +184,12 @@ struct ReinventedPulseList: View {
             .opacity(model.stale ? 0.6 : 1)
             .animation(.easeOut(duration: 0.2), value: model.stale)
             .padding(.bottom, 120)
+            .modifier(ReinventedRaisesSheet { list in
+                if model.place.found(list) { Task { await model.goBackToLine() } }
+            })
         }
         .refreshable {
-            await model.refresh()
+            await model.pulled()
             await onRefreshStrip()
         }
         // Tonight in <town> (8k): only in the evening, only once the list's first page is here (this view is the loaded list).
@@ -158,14 +200,19 @@ struct ReinventedPulseList: View {
                 await day
             }
         }
-        .task { here = CLLocationManager().location }
+        .task {
+            here = DeviceLocationProvider.shared.lastKnown().map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
+        }
         // A post edited or deleted on its own page, or someone blocked there: the list reads again, as today's Pulse does
-        // (coming back no longer reads it). A reaction, a save or a reply leaves the list and its pages as they are, and
-        // a new post is shown by `ReinventedPostedNote`.
+        // (coming back no longer reads it). A reaction, a save or a reply changes its card where it is ("1 answer") and
+        // leaves the list and its pages, and a new post is shown by `ReinventedPostedNote`.
         .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { note in
             guard note.userInfo?[PulsePostsRefresh.createdKey] == nil else { return }
-            let change = note.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange
-            if change?.removed ?? true { Task { await model.refresh(forgettingKept: true) } }
+            if let change = note.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange, !change.removed {
+                model.cards.apply(change)
+            } else {
+                Task { await model.refresh(forgettingKept: true) }
+            }
         }
         .accessibilityIdentifier("reinventedPulse.list")
     }
@@ -190,8 +237,9 @@ struct ReinventedPulseList: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Spacing.s4)
                 // Once per page: a row that stays on screen after a page came (or after the area's first page came back)
-                // reads the next one, instead of spinning.
-                .task(id: model.nextPage) { await model.loadMore() }
+                // reads the next one, instead of spinning. And again when a read ends without a page (one of an area the
+                // list had left was dropped): the row is still here and nothing else asked.
+                .task(id: "\(model.nextPage ?? "")|\(model.loadingMore)|\(model.counting)") { await model.loadMore() }
         } else if let end = model.end, !model.isEmpty {
             Text(end)
                 .pulseFont(14, weight: .semibold)
@@ -213,13 +261,14 @@ struct ReinventedPulseList: View {
                 .foregroundStyle(Theme.Color.primaryTint)
                 .padding(.horizontal, Spacing.s3)
                 .padding(.top, Spacing.s3)
-            ReinventedMomentLead(cell: cell, kept: true, here: here, onOpen: { onOpenMoment(moment) }, onAuthor: authorTap(moment))
+            ReinventedMomentLead(cell: cell, kept: true, here: here, onOpen: { open(cell) }, onAuthor: authorTap(moment))
                 .padding(.horizontal, Spacing.s3)
                 .padding(.bottom, Spacing.s3)
         }
-        .background(Theme.Color.appSurface)
+        .background(ReinventedCardFill())
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .reinventedKeyRing(keys, row: cell.rowId)
         .padding(.horizontal, Spacing.s3)
         .accessibilityIdentifier("reinventedPulse.kept.\(moment.id)")
     }
@@ -233,6 +282,83 @@ struct ReinventedPulseList: View {
             .accessibilityAddTraits(.isHeader)
     }
 
+    /// The band's label, at the list's left edge like "Alive right now".
+    private func bandLine(_ band: ReinventedBandDTO) -> some View {
+        Text(band.label)
+            .pulseFont(13, weight: .bold)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Spacing.s3)
+            .padding(.top, Spacing.s1)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("reinventedPulse.band.\(band.band)")
+    }
+
+    /// A post that stays: its status line over today's Pulse card, in a border.
+    private func postCard(_ card: PulsePostCardContent) -> some View {
+        let cards = model.cards
+        let postId = card.id
+        let open: @MainActor () -> Void = {
+            keys.opened("post-\(postId)")
+            onOpenPost(postId)
+        }
+        let going: @MainActor () -> Void = { Task { await cards.tapReaction(postId: postId) } }
+        var options: (@MainActor () -> Void)?
+        if cards.hasOptions(card) {
+            options = { cards.overflowPostId = postId }
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(Self.status(of: card))
+                .pulseFont(12.5, weight: .bold)
+                .foregroundStyle(Theme.Color.primaryTint)
+                .padding(.horizontal, Spacing.s3)
+                .padding(.top, Spacing.s3)
+                .accessibilityIdentifier("reinventedPulse.status.\(postId)")
+            if let line = model.travel(of: postId)?.line {
+                Text(line)
+                    .pulseFont(12.5, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .padding(.horizontal, Spacing.s3)
+                    .padding(.top, Spacing.s1)
+                    .accessibilityIdentifier("reinventedPulse.travel.\(postId)")
+            }
+            PulsePostCard(
+                content: card,
+                showsKind: false,
+                onTap: open,
+                onPickReaction: { emoji in Task { await cards.pickReaction(postId: postId, emoji: emoji) } },
+                onRSVP: card.attendees == nil ? nil : going,
+                onOverflow: options,
+                optionsDialogs: ProfilePostCardSurfaces.behindOptions(of: postId, model: cards),
+                onToggleSave: { Task { await cards.toggleSave(postId: postId) } },
+                onToggleRepost: { cards.openRepostChooser(postId: postId) },
+                // The author's photo and name open their profile, as in today's Pulse.
+                onOpenAuthor: card.authorLink.flatMap { link in onOpenAuthor.map { open in { open(link) } } },
+                repostChooser: PulseCardRepostChooser(
+                    target: Binding(get: { cards.repostChooser }, set: { cards.repostChooser = $0 }),
+                    onToggle: { postId in Task { await cards.toggleRepost(postId: postId) } },
+                    onQuote: { postId in cards.beginQuote(postId: postId) }
+                ),
+                onReply: open
+            )
+            .opensInOwnWindow(card.windowLink)
+            // Something is placed on the first photo: its tile is marked, and today's viewer draws it there.
+            .environment(\.postMediaCover, model.cover(of: postId))
+            if let travel = model.travel(of: postId) {
+                ReinventedPassItOn(postId: postId, travel: travel, pulse: model)
+            }
+        }
+        .background(ReinventedCardFill())
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .reinventedKeyRing(keys, row: "post-\(postId)")
+        .padding(.horizontal, Spacing.s3)
+    }
+}
+
+// MARK: - Nothing here
+
+extension ReinventedPulseList {
     /// Nothing here: what there is to do.
     private var emptyNote: some View {
         VStack(spacing: Spacing.s2) {
@@ -269,92 +395,6 @@ struct ReinventedPulseList: View {
         }
     }
 
-    /// The band's label, at the list's left edge like "Alive right now".
-    private func bandLine(_ band: ReinventedBandDTO) -> some View {
-        Text(band.label)
-            .pulseFont(13, weight: .bold)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Spacing.s3)
-            .padding(.top, Spacing.s1)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("reinventedPulse.band.\(band.band)")
-    }
-
-    /// A post that stays: its status line over today's Pulse card, in a border.
-    private func postCard(_ card: PulsePostCardContent) -> some View {
-        let cards = model.cards
-        let postId = card.id
-        let reply: @MainActor () -> Void = { onOpenPost(postId) }
-        let going: @MainActor () -> Void = { Task { await cards.tapReaction(postId: postId) } }
-        return VStack(alignment: .leading, spacing: 0) {
-            if let status = Self.status(of: card) {
-                Text(status)
-                    .pulseFont(12.5, weight: .bold)
-                    .foregroundStyle(Theme.Color.primaryTint)
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.top, Spacing.s3)
-                    .accessibilityIdentifier("reinventedPulse.status.\(postId)")
-            }
-            if let line = model.travel(of: postId)?.line {
-                Text(line)
-                    .pulseFont(12.5, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.top, Spacing.s1)
-                    .accessibilityIdentifier("reinventedPulse.travel.\(postId)")
-            }
-            PulsePostCard(
-                content: card,
-                onTap: { onOpenPost(postId) },
-                onPickReaction: { emoji in Task { await cards.pickReaction(postId: postId, emoji: emoji) } },
-                onRSVP: card.attendees == nil ? nil : going,
-                onToggleSave: { Task { await cards.toggleSave(postId: postId) } },
-                onToggleRepost: { cards.openRepostChooser(postId: postId) },
-                // The author's photo and name open their profile, as in today's Pulse.
-                onOpenAuthor: card.authorLink.flatMap { link in onOpenAuthor.map { open in { open(link) } } },
-                repostChooser: PulseCardRepostChooser(
-                    target: Binding(get: { cards.repostChooser }, set: { cards.repostChooser = $0 }),
-                    onToggle: { postId in Task { await cards.toggleRepost(postId: postId) } },
-                    onQuote: { postId in cards.beginQuote(postId: postId) }
-                ),
-                onReply: reply
-            )
-            // Something is placed on the first photo: its tile is marked, and today's viewer draws it there.
-            .environment(\.postMediaCover, model.cover(of: postId))
-            if let travel = model.travel(of: postId) {
-                ReinventedPassItOn(postId: postId, travel: travel, viewer: model.viewer)
-            }
-        }
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-        .padding(.horizontal, Spacing.s3)
-    }
-
-    /// The status line for a post that stays, from the kinds today's Pulse has.
-    static func status(of card: PulsePostCardContent) -> String? {
-        let replies = card.commentCount
-        switch card.intent {
-        case .ask:
-            if card.actions.isSolved { return "Solved" }
-            return replies == 1 ? "Question, 1 answer" : "Question, \(replies) answers"
-        case .recommend:
-            // "Spot, 8 want to go" (PHASE-1 §2.3): the Want to go signal's count, on a post that carries signals.
-            let want = card.reaction.signals?.count(of: .wantToGo) ?? 0
-            return want > 0 ? "Spot, \(want) want to go" : "Spot"
-        case .event:
-            let going = card.reaction.likeCount
-            return going > 0 ? "Plan, \(going) going" : "Plan"
-        default:
-            return nil
-        }
-    }
-}
-
-// MARK: - Nothing here
-
-extension ReinventedPulseList {
     /// `following`: the list is what the map shows (PHASE-6 B), so moving the map or searching a place finds more.
     /// `plans`: the plans' tickets on that part of the map, which open from the map.
     static func emptyLine(_ reach: String, following: Bool = false, plans: Int = 0) -> String {
@@ -369,7 +409,7 @@ extension ReinventedPulseList {
 
     static func emptyTitle(_ reach: String) -> String {
         switch reach {
-        case "close": "Nothing from your circle right now"
+        case "close": "Nothing from your connections right now"
         case "explore": "Nothing from elsewhere yet today"
         default: "Quiet around here right now"
         }
@@ -420,7 +460,8 @@ extension ReinventedPulseList {
             }
             .padding(.horizontal, Spacing.s3)
         case let .lead(cell):
-            ReinventedMomentLead(cell: cell, here: here, onOpen: { onOpenMoment(cell.moment) }, onAuthor: authorTap(cell.moment))
+            ReinventedMomentLead(cell: cell, here: here, onOpen: { open(cell) }, onAuthor: authorTap(cell.moment))
+                .reinventedKeyRing(keys, row: cell.rowId, rows: cell.rowIds, outset: Spacing.s1)
                 .padding(.horizontal, Spacing.s3)
         case let .waiting(cell):
             HStack(alignment: .top, spacing: Spacing.s2) {
@@ -432,8 +473,15 @@ extension ReinventedPulseList {
     }
 
     private func tile(_ cell: ReinventedMomentCell) -> some View {
-        ReinventedMomentTile(cell: cell, onOpen: { onOpenMoment(cell.moment) }, onAuthor: authorTap(cell.moment))
+        ReinventedMomentTile(cell: cell, onOpen: { open(cell) }, onAuthor: authorTap(cell.moment))
             .frame(maxWidth: .infinity, alignment: .topLeading)
+            .reinventedKeyRing(keys, row: cell.rowId, rows: cell.rowIds, outset: Spacing.s1 - 1)
+    }
+
+    /// A Moment opened by hand.
+    private func open(_ cell: ReinventedMomentCell) {
+        keys.opened(cell.rowId)
+        onOpenMoment(cell.moment)
     }
 
     /// A Moment's face and name open its author's profile (none for the Pantopus account or a made-up name).

@@ -349,7 +349,9 @@ function cardWaitingEmailContent({
   // The card's own front is in the picture: "this" card.
   const front = Boolean(shown?.caption);
   // What to call it: a thank-you card says so (its design is one of the thank-you pictures; services/holidayCards).
-  const noun = /^thank-you-\d{2}$/.test(String(design || '')) ? 'thank-you card' : 'Christmas card';
+  // The year-round photo card (holidayCards.EVERYDAY_PHOTO_CARD) is a "photo card".
+  const noun = /^thank-you-\d{2}$/.test(String(design || '')) ? 'thank-you card'
+    : String(design || '') === 'photo-card' ? 'photo card' : 'Christmas card';
   const card = front ? `this ${noun}` : `a ${noun}`;
   const first = unsealedReminder
     ? `${senderName}’s ${noun} is ready to open!`
@@ -493,7 +495,8 @@ ${words.footer[1]}
  * area, never an address. A playdate keeps its title in the app and its time a part of the day, as everywhere else.
  * While the host picks a date (`picking`) it names none: "Sam invited you to a dinner. Tick the times that work for
  * you." as the subject and the lead, and `when` reads "Picking a date".
- * @param {Object} words - { hostFirst, noun, icon, title, when, where, playdate, picking, ask }
+ * @param {Object} words - { hostFirst, noun, icon, title, when, where, playdate, picking, ask, noAccount }: noAccount, the
+ *   page behind the button takes their answer without one
  * @param {string} toEmail - the invited address, so the person signs up with it
  */
 function planInviteEmailContent(words, toEmail) {
@@ -509,7 +512,9 @@ function planInviteEmailContent(words, toEmail) {
       words.where,
     ].filter(Boolean),
     button: words.playdate ? 'See the playdate' : 'See the plan',
-    footnote: words.playdate
+    footnote: words.noAccount
+      ? 'No account needed: answer in your browser.'
+      : words.playdate
       ? `Pantopus is free. Sign up or sign in with this address, ${toEmail}, and the playdate opens for you.`
       : `Pantopus is free. Sign up or sign in with this address, ${toEmail}, and the plan opens for you.`,
     footer: `You got this because ${words.hostFirst} invited you to a plan on Pantopus.`,
@@ -613,7 +618,7 @@ Don’t send me invitations: ${unsubscribeLink}
  * docs/product/plans-holidays/06-screens.md, "The emails"): You're in, one reminder, and a change or cancellation;
  * and, to a guest a move to the host's home makes wait (contract 6.8), the move.
  * Never an address: the guest's own link opens the page that shows it.
- * @param {'in'|'reminder'|'changed'|'moved_home'|'cancelled'} kind
+ * @param {'in'|'reminder'|'changed'|'moved_home'|'removed'|'cancelled'} kind
  * @param {Object} words - { hostFirst, title, icon, when, people, day, openCount, changed, newPlace, cancelNote }
  *   people: "2 adults and 1 kid"; day: 'Today' | 'Tomorrow'; changed: 'time' | 'place' | 'both'.
  */
@@ -707,7 +712,7 @@ function planGuestEmailContent(kind, words) {
       subject: `${words.hostFirst} changed ${what} of ${title}`,
       heading: `${words.hostFirst} changed ${what}`,
       lines: [],
-      facts: [title, words.changed !== 'place' ? words.when : null, words.changed !== 'time' ? words.newPlace : null].filter(Boolean),
+      facts: [title, words.changed !== 'place' ? words.when : null, words.changed !== 'place' && words.was ? `It was ${words.was}` : null, words.changed !== 'time' ? words.newPlace : null].filter(Boolean),
       button: 'Open your invitation',
       after: [],
       footer,
@@ -721,6 +726,18 @@ function planGuestEmailContent(kind, words) {
       lines: [`${title} is now at ${words.hostFirst}’s home. ${words.hostFirst} lets each guest in. When ${words.hostFirst} says yes, the address comes to this email.`],
       facts: [title, words.when].filter(Boolean),
       button: 'Open your invitation',
+      after: [],
+      footer,
+    };
+  }
+  if (kind === 'removed') {
+    // Taken off the plan, or not let in: the words somebody with an account reads, and no link to the plan.
+    return {
+      subject: `${title}: this one didn’t work out`,
+      heading: 'This one didn’t work out',
+      lines: [`${words.hostFirst} couldn’t fit you this time.`],
+      facts: [title, words.when].filter(Boolean),
+      button: null,
       after: [],
       footer,
     };
@@ -924,13 +941,14 @@ Pantopus — Your household, organized.
  * @param {string} opts.toEmail - recipient email
  * @param {string} opts.verifyLink - full URL the user taps to confirm their email
  * @param {boolean} [opts.isResend] - true if this is a resend (adjusts copy)
- * @param {string} [opts.linkExpiresIn] - human-readable link lifetime
+ * @param {string} [opts.linkExpiresIn] - human-readable link lifetime: Supabase Auth's for every emailed link
+ *   (otp_expiry in supabase/config.toml), a sign-up's too
  */
 async function sendVerificationEmail({
   toEmail,
   verifyLink,
   isResend = false,
-  linkExpiresIn = isResend ? '1 hour' : '24 hours',
+  linkExpiresIn = '1 hour',
 }) {
   const subject = isResend
     ? 'Your Pantopus verification link'
@@ -1090,14 +1108,14 @@ async function sendMonthlyReceipt(toEmail, receipt) {
     <!-- Body -->
     <div style="padding:32px;">
       ${section('💰', 'Earnings', [
-        ['Gigs completed', earnings.gig_count],
-        ['Total earned', `$${earningsDollars}`],
-        ['Top category', earnings.top_category || 'N/A'],
+        ['Total earned, after fees', `$${earningsDollars}`],
+        ['Tasks you were paid for', earnings.gig_count],
+        ['Top category', earnings.top_category],
       ])}
 
       ${section('🛒', 'Spending', [
-        ['Gigs posted (completed)', spending.gig_count],
-        ['Total spent', `$${spendingDollars}`],
+        ['Total spent, after refunds', `$${spendingDollars}`],
+        ['Tasks you hired for', spending.gig_count],
       ])}
 
       ${showMarketplace ? section('🏪', 'Marketplace', [
@@ -1222,7 +1240,8 @@ async function sendGuestReservationConfirmationEmail({
 
   const daySuffix = ['tomorrow', 'today'].includes(reminderDay) ? ` ${reminderDay}` : '';
   const subject = typed ? `Reminder: ${trainTitle}${daySuffix}`
-    : isReminder ? `Reminder: your Support Train sign-up${daySuffix}` : "You're signed up to help with a Support Train";
+    // The day tells two sign-ups apart: it is the slot's, nothing anybody typed.
+    : isReminder ? `Reminder: your Support Train sign-up${daySuffix}` : `You're signed up to help with a Support Train${slotDate ? ` on ${slotDate}` : ''}`;
   const contributionDetail = typed ? (contributionMode === 'takeout' ? restaurantName : dishTitle) : null;
   const greetingHtml = typed
     ? `Hi <strong>${escapeHtml(guestName)}</strong>, this is a reminder about your upcoming help with <strong>${escapeHtml(trainTitle)}</strong>.`
@@ -1321,21 +1340,22 @@ async function sendGuestReservationReminderEmail(options) {
  */
 // `confirmed`: the address opened the link in its signup email. Until then the email uses fixed wording, as the signup
 // and reminder emails do: no name, title or reason anyone typed (C6).
-async function sendGuestSignupReleasedEmail({ toEmail, guestName, trainTitle, slots, removed = false, reason = null, confirmed = false }) {
+async function sendGuestSignupReleasedEmail({ toEmail, guestName, trainTitle, slots, removed = false, reason = null, confirmed = false, takenDown = false }) {
   const typed = confirmed === true;
   const subject = typed
     ? (removed ? `Signup removed: ${trainTitle}` : `No longer needed: ${trainTitle}`)
     : (removed ? 'Your Support Train sign-up was removed' : 'Your Support Train sign-up is no longer needed');
   const heading = removed ? 'Your signup was removed' : 'This Support Train has closed';
-  const what = removed ? 'an organizer removed your signup for' : 'the organizer closed';
+  const closedBy = takenDown ? 'Pantopus took down' : 'the organizer closed';
+  const what = removed ? 'an organizer removed your signup for' : closedBy;
   const reasonText = typed && typeof reason === 'string' && reason.trim() ? reason.trim() : null;
   const slotRows = (slots || []).map((s) => `${s.slotLabel} · ${s.slotDate}`);
   const greetingHtml = typed
     ? `Hi <strong>${escapeHtml(guestName)}</strong>, ${what} <strong>${escapeHtml(trainTitle)}</strong>. You don't need to bring anything for:`
-    : `Hi, ${removed ? 'an organizer removed your sign-up for a Support Train on Pantopus' : 'the organizer closed a Support Train you signed up for on Pantopus'}. You don't need to bring anything for:`;
+    : `Hi, ${removed ? 'an organizer removed your sign-up for a Support Train on Pantopus' : `${closedBy} a Support Train you signed up for on Pantopus`}. You don't need to bring anything for:`;
   const greetingText = typed
     ? `Hi ${guestName}, ${what} ${trainTitle}. You don't need to bring anything for:`
-    : `Hi, ${removed ? 'an organizer removed your sign-up for a Support Train on Pantopus' : 'the organizer closed a Support Train you signed up for on Pantopus'}. You don't need to bring anything for:`;
+    : `Hi, ${removed ? 'an organizer removed your sign-up for a Support Train on Pantopus' : `${closedBy} a Support Train you signed up for on Pantopus`}. You don't need to bring anything for:`;
 
   const html = `
 <!DOCTYPE html>
@@ -1528,7 +1548,7 @@ View Support Train: ${appUrl}
  */
 function buildDisplayNameMigrationEmailContent({ username, previousDisplayName }) {
   const subject = "We've updated how your name is displayed on Pantopus";
-  const settingsUrl = `${APP_URL}/settings/profile`;
+  const settingsUrl = `${APP_URL}/app/profile/edit`;
   const safeUsername = escapeHtml(username);
   const safePrevious = escapeHtml(previousDisplayName);
   const safeSettingsUrl = escapeHtml(settingsUrl);
@@ -1805,6 +1825,25 @@ async function sendClaimNoticeEmail({ toEmail, heading, paragraphs, quote = null
   return sendEmail({ to: toEmail, subject: heading, html, text });
 }
 
+/**
+ * An invite to a business's team, to the address it was made for (it works for no other). Says who invites, as what and
+ * until when; never whether the address has an account.
+ * @param {Object} opts - { toEmail, businessName, role: "an admin", path, expiresAt }
+ */
+async function sendBusinessSeatInviteEmail({ toEmail, businessName, role, path, expiresAt }) {
+  const until = new Date(expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'America/Los_Angeles' });
+  return sendClaimNoticeEmail({
+    toEmail,
+    heading: `${businessName} invited you to its team on Pantopus`,
+    paragraphs: [
+      `You're invited to join as ${role}. Open the invite and sign in with this email address, or make a free account with it.`,
+      `The invite works until ${until}. Not expecting it? You can ignore this email.`,
+    ],
+    buttonLabel: 'Open the invite',
+    path,
+  });
+}
+
 // ============================================================
 //  HELPERS
 // ============================================================
@@ -1818,12 +1857,25 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+/** An email's plain-text side, made from its HTML: a line per block, and every link with its address ("Manage booking: https://…"). */
 function stripHtml(html) {
   if (!html) return '';
-  return html
+  const words = (piece) => piece.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  // Bold and the like stand inside a sentence: no space where they end ("Repair, tomorrow").
+  return html.replace(/<\/?(?:strong|b|em|i|span)\b[^>]*>/gi, '')
+    .replace(/<head[^>]*>[\s\S]*?<\/head>/gi, '')
     .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<a\b[^>]*?\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_link, href, inside) => {
+      const label = words(inside);
+      return !label || label === href || /^mailto:/i.test(href) ? (label || href) : `${label}: ${href}`;
+    })
+    .replace(/\s+/g, ' ')
+    .replace(/<br\s*\/?>|<\/(?:p|div|h[1-6]|tr|li|table)>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/\s{2,}/g, ' ')
+    .replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;/g, "'")
+    .replace(/&amp;/gi, '&')
+    .split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).join('\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
@@ -1837,10 +1889,14 @@ function stripHtml(html) {
  * stop link (and the mail app's one-click header) stops every later payment request from this business to it.
  * @param {Object} opts - { toEmail, businessName, verified, amountText, memo, dueText, link, stopLink, oneClickStopLink }
  */
-async function sendPayLinkEmail({ toEmail, businessName, verified, amountText, memo, dueText, link, stopLink, oneClickStopLink }) {
+async function sendPayLinkEmail({ toEmail, businessName, verified, amountText, memo, dueText, link, stopLink, oneClickStopLink, isReminder = false }) {
   const name = String(businessName || 'A business').slice(0, 120);
-  const subject = `${name} sent you a payment request for ${amountText}`;
-  const facts = [`${amountText}${dueText ? ` · due ${dueText}` : ''}`, ...(memo ? [String(memo).slice(0, 300)] : [])];
+  // A reminder (once, after its due day: businessMoney/overdueInvoices) says only that the day has passed.
+  const subject = isReminder ? `Reminder: ${amountText} to ${name} was due ${dueText}` : `${name} sent you a payment request for ${amountText}`;
+  const lead = isReminder ? `A reminder from Pantopus: ${name}'s payment request isn't paid yet.` : `${name} asked you to pay:`;
+  const nothingYet = isReminder ? `Already paid ${name} another way? Let them know. Nothing is charged unless you pay, and we won't remind you again.`
+    : 'Not expecting this? Ignore it; nothing is charged unless you pay.';
+  const facts = [`${amountText}${dueText ? ` · ${isReminder ? 'was due' : 'due'} ${dueText}` : ''}`, ...(memo ? [String(memo).slice(0, 300)] : [])];
   const html = `
 <!DOCTYPE html>
 <html>
@@ -1855,7 +1911,7 @@ async function sendPayLinkEmail({ toEmail, businessName, verified, amountText, m
       ${verified ? '<p style="color:#93c5fd; font-size:13px; margin:6px 0 0;">✓ Verified business on Pantopus</p>' : ''}
     </div>
     <div style="padding:32px;">
-      <p style="color:#374151; font-size:15px; line-height:1.6; margin:0 0 20px;">${escapeHtml(name)} asked you to pay:</p>
+      <p style="color:#374151; font-size:15px; line-height:1.6; margin:0 0 20px;">${escapeHtml(lead)}</p>
       <div style="border:1px solid #e5e7eb; border-radius:12px; padding:16px 18px;">
         ${facts.map((fact, i) => `<p style="color:${i === 0 ? '#111827' : '#4b5563'}; font-size:${i === 0 ? 18 : 14}px; font-weight:${i === 0 ? 600 : 400}; line-height:1.5; margin:0;">${escapeHtml(fact)}</p>`).join('\n        ')}
       </div>
@@ -1865,7 +1921,7 @@ async function sendPayLinkEmail({ toEmail, businessName, verified, amountText, m
       <p style="color:#9ca3af; font-size:12px; text-align:center; margin:20px 0 0;">Pay with Apple Pay, Google Pay or a card. Pantopus takes the payment for ${escapeHtml(name)} and saves your receipt.</p>
     </div>
     <div style="background:#f9fafb; border-top:1px solid #e5e7eb; padding:16px 32px; text-align:center;">
-      <p style="color:#9ca3af; font-size:11px; margin:0;">Not expecting this? Ignore it; nothing is charged unless you pay.</p>
+      <p style="color:#9ca3af; font-size:11px; margin:0;">${escapeHtml(nothingYet)}</p>
       <p style="color:#d1d5db; font-size:10px; margin:8px 0 0;">
         <a href="${escapeHtml(stopLink)}" style="color:#9ca3af; text-decoration:underline;">Don’t send me payment requests</a>
       </p>
@@ -1874,14 +1930,14 @@ async function sendPayLinkEmail({ toEmail, businessName, verified, amountText, m
 </body>
 </html>`;
   const text = `
-${name} asked you to pay:
+${lead}
 
 ${facts.join('\n')}
 
 Pay now: ${link}
 
 Pay with Apple Pay, Google Pay or a card. Pantopus takes the payment for ${name} and saves your receipt.
-Not expecting this? Ignore it; nothing is charged unless you pay.
+${nothingYet}
 Don’t send me payment requests: ${stopLink}
 `;
   return sendEmail({
@@ -1896,9 +1952,271 @@ Don’t send me payment requests: ${stopLink}
   });
 }
 
+/**
+ * A signed-in person's invoice or a person's request arrived (money loop, December 3): who it is from, what it is
+ * for, the amount, and a link that opens it on the web. The stop link (and the mail app's one-click header) stops
+ * every later invoice or request email from this sender to this address.
+ * @param {Object} opts - { toEmail, fromName, isPerson, whatFor, amountText, link, stopLink, oneClickStopLink }
+ */
+async function sendMoneyRequestEmail({ toEmail, fromName, isPerson, isQuote = false, whatFor, amountText, link, stopLink, oneClickStopLink, wasDueText = null }) {
+  const name = String(fromName || (isPerson ? 'Someone' : 'A business')).slice(0, 120);
+  const what = String(whatFor || '').slice(0, 300);
+  // `wasDueText`: the one reminder of an invoice after its due day (businessMoney/overdueInvoices).
+  const subject = wasDueText ? `Reminder: ${amountText} to ${name} was due ${wasDueText}`
+    : isQuote ? `${name} sent you a quote for ${amountText}`
+    : isPerson ? `${name} asked you for ${amountText}` : `${name} sent you an invoice for ${amountText}`;
+  const lead = wasDueText ? `A reminder from Pantopus: ${name}'s invoice isn't paid yet. It was due ${wasDueText}.`
+    : isQuote ? `${name} sent you a quote on Pantopus:`
+    : isPerson ? `${name} asked you for money on Pantopus:` : `${name} sent you an invoice on Pantopus:`;
+  const where = isQuote ? `It is in your messages with ${name}. Accept it, or ask about it, there.`
+    : `It is also under To pay in Pantopus. No fee is added: you pay ${amountText}.`;
+  const nothingYet = wasDueText ? `Already paid ${name} another way? Let them know. Nothing is charged unless you pay, and we won't remind you again.`
+    : isQuote ? 'Not expecting this? Ignore it; nothing is charged unless you accept it.'
+    : 'Not expecting this? Ignore it; nothing is charged unless you pay.';
+  const facts = [amountText, ...(what ? [what] : [])];
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="margin:0; padding:0; background-color:#f9fafb; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <div style="max-width:480px; margin:40px auto; background:#ffffff; border-radius:16px; overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+    <div style="background:#111827; padding:28px 32px 22px; text-align:center;">
+      <h1 style="color:#ffffff; font-size:20px; font-weight:600; margin:0;">${escapeHtml(name)}</h1>
+    </div>
+    <div style="padding:32px;">
+      <p style="color:#374151; font-size:15px; line-height:1.6; margin:0 0 20px;">${escapeHtml(lead)}</p>
+      <div style="border:1px solid #e5e7eb; border-radius:12px; padding:16px 18px;">
+        ${facts.map((fact, i) => `<p style="color:${i === 0 ? '#111827' : '#4b5563'}; font-size:${i === 0 ? 18 : 14}px; font-weight:${i === 0 ? 600 : 400}; line-height:1.5; margin:0;">${escapeHtml(fact)}</p>`).join('\n        ')}
+      </div>
+      <div style="text-align:center; margin:28px 0;">
+        <a href="${escapeHtml(link)}" style="display:inline-block; background:#111827; color:#ffffff; font-size:15px; font-weight:600; padding:14px 32px; border-radius:10px; text-decoration:none;">Open in Pantopus</a>
+      </div>
+      <p style="color:#9ca3af; font-size:12px; text-align:center; margin:20px 0 0;">${escapeHtml(where)}</p>
+    </div>
+    <div style="background:#f9fafb; border-top:1px solid #e5e7eb; padding:16px 32px; text-align:center;">
+      <p style="color:#9ca3af; font-size:11px; margin:0;">${escapeHtml(nothingYet)}</p>
+      <p style="color:#d1d5db; font-size:10px; margin:8px 0 0;">
+        <a href="${escapeHtml(stopLink)}" style="color:#9ca3af; text-decoration:underline;">Don’t email me requests from ${escapeHtml(name)}</a>
+      </p>
+    </div>
+  </div>
+</body>
+</html>`;
+  const text = `
+${lead}
+
+${facts.join('\n')}
+
+Open in Pantopus: ${link}
+
+${where}
+${nothingYet}
+Don’t email me requests from ${name}: ${stopLink}
+`;
+  return sendEmail({
+    to: toEmail,
+    subject,
+    html,
+    text,
+    headers: {
+      'List-Unsubscribe': `<${oneClickStopLink}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
+  });
+}
+
+/**
+ * A receipt for one payment to a business, its PDF attached (services/receipts/receiptEmails). `link` opens it in
+ * Pantopus; `saveLink`, for someone who paid without an account, keeps it there.
+ * @param {Object} opts - { toEmail, sellerName, amountText, dayText, title?, items, lines, refundedText?, reference, link?, saveLink?, attachment }
+ */
+async function sendReceiptEmail({ toEmail, sellerName, amountText, dayText, title = null, items, lines, refundedText = null, reference, link = null, saveLink = null, attachment }) {
+  const name = String(sellerName || 'the business').slice(0, 120);
+  const subject = `Your receipt from ${name}: ${amountText}`;
+  const lead = `You paid ${name} ${amountText} on ${dayText}.${title ? ` This was the ${title.toLowerCase()}.` : ''}`;
+  const shown = items.slice(0, 12);
+  const rows = [...shown.map((item) => [item.text, item.amount, false]),
+    ...(items.length > shown.length ? [[`and ${items.length - shown.length} more, in the attached receipt`, '', false]] : []),
+    ...lines.map((line) => [line.label, line.text, line.strong === true])];
+  const button = saveLink ? ['Save to Pantopus', saveLink] : link ? ['See it in Pantopus', link] : null;
+  const why = saveLink ? 'Keep this receipt, book again and leave a review with a free account.' : null;
+  const closing = `${name} is the seller. Pantopus took the payment for ${name}. Reference ${reference}.`;
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+</head>
+<body style="margin:0; padding:0; background-color:#f9fafb; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <div style="max-width:480px; margin:40px auto; background:#ffffff; border-radius:16px; overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+    <div style="background:#111827; padding:28px 32px 22px; text-align:center;">
+      <h1 style="color:#ffffff; font-size:20px; font-weight:600; margin:0;">${escapeHtml(name)}</h1>
+      <p style="color:#93c5fd; font-size:13px; margin:6px 0 0;">Receipt</p>
+    </div>
+    <div style="padding:32px;">
+      <p style="color:#374151; font-size:15px; line-height:1.6; margin:0 0 20px;">${escapeHtml(lead)}</p>
+      <table role="presentation" width="100%" style="border-collapse:collapse; border:1px solid #e5e7eb; border-radius:12px;">
+        ${rows.map(([label, value, strong]) => `<tr><td style="padding:8px 16px; color:${strong ? '#111827' : '#4b5563'}; font-size:14px; font-weight:${strong ? 600 : 400};">${escapeHtml(label)}</td><td style="padding:8px 16px; color:#111827; font-size:14px; font-weight:${strong ? 600 : 400}; text-align:right; white-space:nowrap; vertical-align:top;">${escapeHtml(value)}</td></tr>`).join('\n        ')}
+      </table>
+      ${refundedText ? `<p style="color:#b45309; font-size:14px; margin:14px 0 0;">${escapeHtml(refundedText)}</p>` : ''}
+      ${button ? `<div style="text-align:center; margin:28px 0 0;">
+        <a href="${escapeHtml(button[1])}" style="display:inline-block; background:#111827; color:#ffffff; font-size:15px; font-weight:600; padding:14px 32px; border-radius:10px; text-decoration:none;">${button[0]}</a>
+      </div>` : ''}
+      ${why ? `<p style="color:#9ca3af; font-size:12px; text-align:center; margin:12px 0 0;">${why}</p>` : ''}
+      <p style="color:#9ca3af; font-size:12px; text-align:center; margin:20px 0 0;">The receipt is attached as a PDF.</p>
+    </div>
+    <div style="background:#f9fafb; border-top:1px solid #e5e7eb; padding:16px 32px; text-align:center;">
+      <p style="color:#9ca3af; font-size:11px; margin:0;">${escapeHtml(closing)}</p>
+    </div>
+  </div>
+</body>
+</html>`;
+  const text = `
+${lead}
+
+${rows.map(([label, value]) => (value ? `${label}: ${value}` : label)).join('\n')}
+${refundedText ? `\n${refundedText}\n` : ''}
+${button ? `${button[0]}: ${button[1]}\n` : ''}${why ? `${why}\n` : ''}
+The receipt is attached as a PDF.
+${closing}
+`;
+  return sendEmail({ to: toEmail, subject, html, text, attachments: [attachment] });
+}
+
+// ============================================================
+//  CREW DAY EMAILS
+// ============================================================
+
+/**
+ * A Crew Day notice by email (services/crewDay/notices.js): the
+ * notice's title and body, the day it is about, and a button to the page the notice opens. A receipt adds its rows.
+ * @param {Object} opts
+ * @param {string} opts.toEmail
+ * @param {string} opts.subject - the notice's title
+ * @param {string} [opts.lead] - the notice's body
+ * @param {string[]} [opts.facts] - the card: the day's title first, then its date and anything else
+ * @param {{ label: string, value: string, strong?: boolean }[]} [opts.rows] - a receipt's lines and total
+ * @param {string} opts.button
+ * @param {string} opts.link - absolute
+ * @param {string} opts.footer - why this person got it
+ * @param {string} [opts.settingsLink] - the account settings with the Email Notifications switch
+ */
+async function sendCrewDayEmail({ toEmail, subject, lead, facts = [], rows = [], button, link, footer, settingsLink }) {
+  const [title, ...otherFacts] = facts;
+  const card = facts.length || rows.length ? `
+      <div style="border:1px solid #e5e7eb; border-radius:12px; padding:16px 18px;">
+        ${title ? `<p style="color:#111827; font-size:16px; font-weight:600; line-height:1.4; margin:0 0 6px;">${escapeHtml(title)}</p>` : ''}
+        ${otherFacts.map((fact) => `<p style="color:#4b5563; font-size:14px; line-height:1.5; margin:0;">${escapeHtml(fact)}</p>`).join('\n        ')}
+        ${rows.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:${facts.length ? '12px' : '0'}; border-top:${facts.length ? '1px solid #e5e7eb' : '0'};">
+          ${rows.map((row) => `<tr>
+            <td style="color:${row.strong ? '#111827' : '#4b5563'}; font-size:14px; font-weight:${row.strong ? '600' : '400'}; padding:8px 0 0;">${escapeHtml(row.label)}</td>
+            <td style="color:${row.strong ? '#111827' : '#4b5563'}; font-size:14px; font-weight:${row.strong ? '600' : '400'}; padding:8px 0 0; text-align:right; white-space:nowrap;">${escapeHtml(row.value)}</td>
+          </tr>`).join('\n          ')}
+        </table>` : ''}
+      </div>` : '';
+
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="margin:0; padding:0; background-color:#f9fafb; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <div style="max-width:480px; margin:40px auto; background:#ffffff; border-radius:16px; overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+
+    <!-- Header -->
+    <div style="background:#111827; padding:28px 32px 24px; text-align:center;">
+      <p style="color:#9ca3af; font-size:12px; font-weight:600; letter-spacing:0.08em; text-transform:uppercase; margin:0 0 8px;">Crew Day</p>
+      <h1 style="color:#ffffff; font-size:20px; font-weight:600; line-height:1.3; margin:0;">${escapeHtml(subject)}</h1>
+    </div>
+
+    <!-- Body -->
+    <div style="padding:32px;">
+      ${lead ? `<p style="color:#374151; font-size:15px; line-height:1.6; margin:0 0 20px;">${escapeHtml(lead)}</p>` : ''}
+      ${card}
+
+      <!-- CTA -->
+      <div style="text-align:center; margin:28px 0 4px;">
+        <a href="${escapeHtml(link)}" style="display:inline-block; background:#111827; color:#ffffff; font-size:15px; font-weight:600; padding:14px 32px; border-radius:10px; text-decoration:none;">
+          ${escapeHtml(button)}
+        </a>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div style="background:#f9fafb; border-top:1px solid #e5e7eb; padding:16px 32px; text-align:center;">
+      <p style="color:#9ca3af; font-size:11px; margin:0;">
+        ${escapeHtml(footer)}
+      </p>
+      ${settingsLink ? `<p style="color:#d1d5db; font-size:10px; margin:8px 0 0;">
+        <a href="${escapeHtml(settingsLink)}" style="color:#9ca3af; text-decoration:underline;">Email settings</a>
+      </p>` : ''}
+    </div>
+  </div>
+</body>
+</html>`;
+
+  const text = [
+    subject,
+    '',
+    ...(lead ? [lead, ''] : []),
+    ...facts,
+    ...rows.map((row) => `${row.label}: ${row.value}`),
+    ...(facts.length || rows.length ? [''] : []),
+    `${button}: ${link}`,
+    '',
+    footer,
+    ...(settingsLink ? [`Email settings: ${settingsLink}`] : []),
+  ].join('\n');
+
+  return sendEmail({ to: toEmail, subject, html, text });
+}
+
+/** The six-digit code that proves a guest's email address before the crew sees their request. */
+async function sendCrewDayCodeEmail({ toEmail, code, title, minutes }) {
+  const subject = `${code} is your Pantopus code`;
+  const text = [`Your code for ${title} is ${code}.`, '', `Type it on the page you came from within ${minutes} minutes.`, '',
+    "If you didn't ask about this, you can ignore this email. Nothing is sent to the crew until the code is entered."].join('\n');
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f9fafb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:16px;padding:28px 32px;border:1px solid #e5e7eb;">
+    <p style="font-size:15px;color:#374151;margin:0 0 12px;">Your code for <strong>${escapeHtml(title)}</strong>:</p>
+    <p style="font-size:34px;font-weight:700;letter-spacing:8px;color:#111827;margin:0 0 16px;">${escapeHtml(code)}</p>
+    <p style="font-size:14px;color:#374151;margin:0 0 16px;">Type it on the page you came from within ${minutes} minutes.</p>
+    <p style="font-size:12px;color:#6b7280;margin:0;">If you didn't ask about this, you can ignore this email. Nothing is sent to the crew until the code is entered.</p>
+  </div></body></html>`;
+  return sendEmail({ to: toEmail, subject, html, text });
+}
+
+/** The six digits that open an order placed without an account (services/guestProof.js). */
+async function sendGuestOrderCodeEmail({ toEmail, code, businessName, minutes }) {
+  const subject = `${code} opens your ${businessName} order`;
+  const after = "If you didn't ask for this, you can ignore this email. Nobody can open the order without these digits, so don't pass them on.";
+  const text = [`Your six digits are ${code}.`, '', `Type them on your order's page within ${minutes} minutes to see your order from ${businessName}.`, '', after].join('\n');
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f9fafb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:16px;padding:28px 32px;border:1px solid #e5e7eb;">
+    <p style="font-size:15px;color:#374151;margin:0 0 12px;">Your six digits:</p>
+    <p style="font-size:34px;font-weight:700;letter-spacing:8px;color:#111827;margin:0 0 16px;">${escapeHtml(code)}</p>
+    <p style="font-size:14px;color:#374151;margin:0 0 16px;">Type them on your order's page within ${minutes} minutes to see your order from ${escapeHtml(businessName)}.</p>
+    <p style="font-size:12px;color:#6b7280;margin:0;">${escapeHtml(after)}</p>
+  </div></body></html>`;
+  return sendEmail({ to: toEmail, subject, html, text });
+}
+
 module.exports = {
+  sendGuestOrderCodeEmail,
+  sendCrewDayEmail,
+  sendCrewDayCodeEmail,
+  sendReceiptEmail,
+  sendBusinessSeatInviteEmail,
   checkDeliveryAvailability,
   sendPayLinkEmail,
+  sendMoneyRequestEmail,
   sendEmail,
   sendHomeInviteEmail,
   sendLetterWaitingEmail,

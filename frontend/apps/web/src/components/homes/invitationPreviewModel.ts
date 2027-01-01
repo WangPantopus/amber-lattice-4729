@@ -4,6 +4,8 @@ export interface InvitationPreview {
     status: 'pending' | 'accepted' | 'expired' | 'revoked';
     proposed_role?: string;
     invitee_email?: string | null;
+    /** The inviter's own words, as the email has them. */
+    message?: string | null;
     expires_at?: string | null;
     created_at?: string;
     access_start_at?: string | null;
@@ -38,6 +40,7 @@ export function validateInvitationPreview(value: unknown): asserts value is Invi
       valid = !preview.expired && !preview.alreadyUsed && !!preview.home && uuid(preview.home.id)
         && typeof preview.home.name === 'string'
         && typeof preview.home.city === 'string' && (preview.home.home_type === null || typeof preview.home.home_type === 'string')
+        && (invitation.message == null || typeof invitation.message === 'string')
         && typeof invitation.proposed_role === 'string' && invitation.proposed_role.trim().length > 0
         && date(invitation.created_at) && (invitation.expires_at === null || date(invitation.expires_at))
         && [invitation.access_start_at, invitation.access_end_at].every(value => value == null || date(value))

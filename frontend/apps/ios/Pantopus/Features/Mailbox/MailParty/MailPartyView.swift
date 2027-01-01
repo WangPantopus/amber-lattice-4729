@@ -52,10 +52,6 @@ struct MailPartyView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        // On an iPad window wide enough the piece being opened sits beside the reactions and who to hand it to.
-        .readableColumnWidens(
-            from: WideLayout.isPad && viewModel.live != nil ? WideLayout.minimumScreenWidth : .infinity
-        )
         .accessibilityIdentifier("mailParty")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toastOverlay }
@@ -69,6 +65,8 @@ struct MailPartyView: View {
             Button(action: { Task { await tapBack() } }, label: {
                 Icon(.arrowLeft, size: 20, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             })
             .buttonStyle(.plain)
             .accessibilityLabel(viewModel.live == nil ? "Back to Mailbox" : "Leave this party")
@@ -111,7 +109,7 @@ struct MailPartyView: View {
     private var discoverFrame: some View {
         switch viewModel.discover {
         case .loading:
-            skeleton
+            discoverSkeleton
                 .accessibilityIdentifier("mailParty_discoverLoading")
         case .empty:
             EmptyState(
@@ -137,6 +135,8 @@ struct MailPartyView: View {
         }
     }
 
+    /// The parties happening now, then the mail to start one from: one under another on phones, as many across as fit on a
+    /// big screen. Not one list beside the other: a single party left half the page empty beside a dozen letters.
     private func discoverBody(
         sessions: [MailPartySessionCard],
         startable: [MailPartyStartableItem]
@@ -145,7 +145,7 @@ struct MailPartyView: View {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 if !sessions.isEmpty {
                     sectionHeader("HAPPENING NOW")
-                    VStack(spacing: Spacing.s2) {
+                    MailCardGrid(spacing: Spacing.s2) {
                         ForEach(sessions) { session in
                             sessionCard(session)
                         }
@@ -153,7 +153,7 @@ struct MailPartyView: View {
                 }
                 if !startable.isEmpty {
                     sectionHeader("START A PARTY")
-                    VStack(spacing: Spacing.s2) {
+                    MailCardGrid(spacing: Spacing.s2) {
                         ForEach(startable) { item in
                             startableRow(item)
                         }
@@ -165,6 +165,7 @@ struct MailPartyView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
         .accessibilityIdentifier("mailParty_discoverList")
     }
 
@@ -201,7 +202,8 @@ struct MailPartyView: View {
             .opacity(viewModel.canStart ? 1 : 0.5)
         }
         .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // As tall as the one beside it on a big screen, as the rows below are.
+        .frame(maxWidth: .infinity, maxHeight: WideLayout.isBigScreen ? .infinity : nil, alignment: .topLeading)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(
@@ -224,7 +226,7 @@ struct MailPartyView: View {
                 Text(item.title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(1)
+                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 Text(item.senderDisplay)
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -234,10 +236,12 @@ struct MailPartyView: View {
             CompactButton(title: "Start", variant: .primary, size: .inlineAction) {
                 Task { await viewModel.startParty(with: item) }
             }
+            // It fills what the words leave it, so in a wide row each would start somewhere else: one width on a big screen.
+            .frame(width: WideLayout.isBigScreen ? 88 : nil)
             .accessibilityIdentifier("mailParty_start.\(item.id)")
         }
         .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 56, maxHeight: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(
@@ -256,7 +260,7 @@ struct MailPartyView: View {
         if let live = viewModel.live {
             switch live {
             case .loading:
-                skeleton
+                sessionSkeleton
                     .accessibilityIdentifier("mailParty_sessionLoading")
             case let .empty(session):
                 liveBody(session, rosterIsEmpty: true)
@@ -276,7 +280,7 @@ struct MailPartyView: View {
 
     @ViewBuilder
     private func liveBody(_ session: MailPartyLiveSession, rosterIsEmpty: Bool) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             // The piece in one column, reacting and handing it on in the other, where the window holds two.
             ScrollView {
                 WideColumns {
@@ -291,6 +295,8 @@ struct MailPartyView: View {
                 .wideColumnsMargins(Spacing.s4)
                 .padding(.bottom, Spacing.s10)
             }
+            // Only this two-column page takes a big window's width.
+            .wideColumnsScreen()
             .accessibilityIdentifier("mailParty_session")
         } else {
             ScrollView {
@@ -361,6 +367,7 @@ struct MailPartyView: View {
                         .background(Theme.Color.appSurface)
                         .clipShape(Circle())
                         .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                 })
                 .buttonStyle(.plain)
                 .disabled(viewModel.sendingReaction != nil)
@@ -386,25 +393,6 @@ struct MailPartyView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func rosterEmptyCard(restricted: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s1) {
-            Text(restricted ? "Member assignment unavailable" : "No one to hand this to")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-            Text(restricted
-                ? "You can still take part. Your home permissions don't include the household member list."
-                : "Only household members can take this item. Invite someone to your home first.")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Spacing.s3)
-        .background(Theme.Color.appSurfaceSunken)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("mailParty_rosterEmpty")
     }
 
     private func memberRow(_ member: MailPartyMember) -> some View {
@@ -439,30 +427,12 @@ struct MailPartyView: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerCardHover()
         })
         .buttonStyle(.plain)
         .disabled(viewModel.assigningMemberId != nil)
         .accessibilityLabel("Hand it to \(member.name)")
         .accessibilityIdentifier("mailParty_assign.\(member.id)")
-    }
-
-    // MARK: - Shared chrome
-
-    private func sectionHeader(_ text: String) -> some View {
-        Text(text, style: .overline)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private var skeleton: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Shimmer(width: 160, height: 14, cornerRadius: Radii.xs)
-            ForEach(0..<3, id: \.self) { _ in
-                Shimmer(height: 84, cornerRadius: Radii.lg)
-            }
-        }
-        .padding(.horizontal, Spacing.s4)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var toastOverlay: some View {

@@ -5,7 +5,7 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = public, extensions, pg_catalog;
 SELECT plan(1);
 SELECT lives_ok($contract$
--- Actual shipped 33 role rows, trusted provider evidence, no local role grants.
+-- Actual shipped 35 role rows, trusted provider evidence, no local role grants.
 SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='30s';
 SET LOCAL search_path=public,extensions,pg_catalog;
 CREATE FUNCTION pg_temp.cr_id(n integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$
@@ -24,9 +24,9 @@ DO $$ DECLARE f text; t text; BEGIN
  IF has_table_privilege('authenticated','public."HomeClaimReviewReceipt"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
   OR has_table_privilege('anon','public."HomeClaimReviewReceipt"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') THEN
   RAISE EXCEPTION 'Review provenance table is client accessible'; END IF;
- IF (SELECT count(*) FROM public."HomeRolePermission")<>33 THEN RAISE EXCEPTION 'Expected shipped role rows'; END IF;
+ IF (SELECT count(*) FROM public."HomeRolePermission")<>79 THEN RAISE EXCEPTION 'Expected shipped role rows'; END IF;
  FOREACH f IN ARRAY ARRAY['public.get_home_claim_review(uuid,uuid,uuid,boolean)',
- 'public.mutate_home_claim_review(uuid,uuid,uuid,text,text,text,boolean,integer,public.home_role_base,boolean)',
+ 'public.mutate_home_claim_review(uuid,uuid,uuid,text,text,text,boolean,integer,public.home_role_base,boolean,boolean,boolean)',
  'public.record_home_claim_provider_evidence(uuid,uuid,uuid,text,boolean,numeric,jsonb,text)'] LOOP
   IF has_function_privilege('anon',f,'EXECUTE') OR has_function_privilege('authenticated',f,'EXECUTE')
    OR NOT has_function_privilege('service_role',f,'EXECUTE') THEN RAISE EXCEPTION 'Unsafe review RPC ACL: %',f; END IF;
@@ -212,10 +212,15 @@ DO $$ DECLARE h uuid:=pg_temp.cr_id(100); actor uuid:=pg_temp.cr_id(1); admin_id
  r:=public.mutate_home_claim_review(h,pg_temp.cr_id(223),actor,'request_more_info',tok);PERFORM pg_temp.cr_expect(r);
  r:=public.mutate_home_claim_review(h,pg_temp.cr_id(223),actor,'request_more_info',tok);PERFORM pg_temp.cr_expect(r);
  IF r->>'replayed'<>'true' THEN RAISE EXCEPTION 'More-info lost-response replay failed'; END IF;
- -- Unsupported challenge review is an unchanged 409.
+ -- A claim against the household is Pantopus's to decide: the home's own owner sees no documents and gets a 409.
  UPDATE public."HomeOwnershipClaim" SET claim_phase_v2='challenged',challenge_state='challenged',routing_classification='challenge_claim' WHERE id=pg_temp.cr_id(219);
+ r:=public.get_home_claim_review(h,pg_temp.cr_id(219),actor);PERFORM pg_temp.cr_expect(r);
+ IF r->'evidence'<>'[]'::jsonb OR r->'claim'->'evidence'<>'[]'::jsonb THEN RAISE EXCEPTION 'Household saw a competing claim''s evidence'; END IF;
+ PERFORM pg_temp.cr_expect(public.mutate_home_claim_review(h,pg_temp.cr_id(219),actor,'reject',r->'claim'->>'review_token'),'CLAIM_CHALLENGE_REVIEW_REQUIRED');
  r:=public.get_home_claim_review(h,pg_temp.cr_id(219),admin_id,true);
- PERFORM pg_temp.cr_expect(public.mutate_home_claim_review(h,pg_temp.cr_id(219),admin_id,'reject',r->'claim'->>'review_token',NULL,true),'CLAIM_CHALLENGE_REVIEW_REQUIRED');
+ PERFORM pg_temp.cr_expect(public.mutate_home_claim_review(h,pg_temp.cr_id(219),admin_id,'reject',r->'claim'->>'review_token',NULL,true,365,NULL,false,true),'CLAIM_REVIEW_INVALID');
+ PERFORM pg_temp.cr_expect(public.mutate_home_claim_review(h,pg_temp.cr_id(219),admin_id,'reject',r->'claim'->>'review_token',NULL,true));
+ IF (SELECT challenge_state FROM public."HomeOwnershipClaim" WHERE id=pg_temp.cr_id(219))<>'resolved_upheld' THEN RAISE EXCEPTION 'Decided challenge stayed open'; END IF;
  -- Claimant withdrawal is terminal, exact, idempotent and never deletes evidence/proof.
  PERFORM pg_temp.cr_expect(public.mutate_home_claim_review(h,pg_temp.cr_id(220),pg_temp.cr_id(21),'withdraw'),'CLAIM_RECIPIENT_MISMATCH');
  r:=public.mutate_home_claim_review(h,pg_temp.cr_id(220),pg_temp.cr_id(20),'withdraw');PERFORM pg_temp.cr_expect(r);

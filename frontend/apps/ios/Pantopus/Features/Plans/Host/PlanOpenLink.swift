@@ -203,10 +203,6 @@ struct PlanOpenLinkCard: View {
         } message: {
             Text("People who already answered stay.")
         }
-        .sheet(item: $model.share) { share in
-            SystemShareSheet(items: share.items) {}
-                .presentationDetents([.medium, .large])
-        }
     }
 
     private var buttons: some View {
@@ -218,6 +214,8 @@ struct PlanOpenLinkCard: View {
                 shareButton
             }
         }
+        // On the pair, not the Share button: a row that becomes a stack would take the button, and an open share, away.
+        .systemShareSheet(item: $model.share, detents: [.medium, .large]) { $0.items }
     }
 
     private var copyButton: some View {

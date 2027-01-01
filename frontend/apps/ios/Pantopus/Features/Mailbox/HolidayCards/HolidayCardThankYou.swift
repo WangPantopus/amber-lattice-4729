@@ -20,21 +20,40 @@ extension HolidayCardFlowViewModel {
         thankYouSpec?.holds(designId) == true
     }
 
-    /// What it is called in the flow's words: "thank-you card", else "Christmas card".
+    /// What it is called in the flow's words: "thank-you card", the year-round "photo card", else "Christmas card".
     var cardName: String {
-        isThankYou ? thankYouSpec?.name ?? "thank-you card" : "Christmas card"
+        if isEverydayPhotoCard, let name = everydayPhotoSpec?.name { return name }
+        return isThankYou ? thankYouSpec?.name ?? "thank-you card" : "Christmas card"
     }
 
-    /// A thank-you card's own fields for the table and its fronts; nil for a Christmas card.
+    /// A thank-you card's or the year-round photo card's own fields for the table and its fronts; nil for a Christmas
+    /// card.
     var cardThankYou: CardThankYou? {
+        if isEverydayPhotoCard, let spec = everydayPhotoSpec {
+            return CardThankYou(name: spec.name, strip: spec.strip, envelope: spec.envelope, kind: "photo")
+        }
         guard isThankYou, let spec = thankYouSpec else { return nil }
         return CardThankYou(name: spec.name, strip: spec.strip, envelope: spec.envelope)
     }
 
-    /// A thank-you card's choices of when it comes: the server's, never sealed (they keep the order of `christmas`).
+    /// What the card being made prints under its picture, as the server says it will (verbatim); nil for a Christmas
+    /// card: "CHRISTMAS, {year}".
+    var cardStrip: String? {
+        cardThankYou?.strip
+    }
+
+    /// A thank-you card's or the year-round photo card's choices of when it comes: the server's, never sealed (they
+    /// keep the order of `christmas`).
     func thankYouArrivals(_ christmas: [HolidayCardArrival]) -> [HolidayCardArrival] {
-        guard isThankYou, let spec = thankYouSpec, let recipient else { return christmas }
-        let allowed = recipient.isLink ? spec.linkArrivals : recipient.isEmail ? spec.emailArrivals : spec.personArrivals
+        guard let recipient else { return christmas }
+        let allowed: [HolidayCardArrival]
+        if isEverydayPhotoCard, let spec = everydayPhotoSpec {
+            allowed = recipient.isLink ? spec.linkArrivals : recipient.isEmail ? spec.emailArrivals : spec.personArrivals
+        } else if isThankYou, let spec = thankYouSpec {
+            allowed = recipient.isLink ? spec.linkArrivals : recipient.isEmail ? spec.emailArrivals : spec.personArrivals
+        } else {
+            return christmas
+        }
         let kept = christmas.filter(allowed.contains)
         return kept.isEmpty ? allowed : kept
     }
@@ -69,7 +88,8 @@ extension HolidayCardWords {
 }
 
 extension HolidayCardWords {
-    /// What a card is called with a capital: "Christmas card", or a thank-you card's own name ("Thank-you card").
+    /// What a card is called with a capital: "Christmas card", or the name a card of another kind carries
+    /// ("Thank-you card", "Photo card").
     static func kindName(_ thankYou: CardThankYou?) -> String {
         guard let name = thankYou?.name, let first = name.first else { return "Christmas card" }
         return first.uppercased() + name.dropFirst()
@@ -87,16 +107,42 @@ extension HolidayCardsResponse {
         thankYou?.only == true ? thankYou : nil
     }
 
-    /// This picture can be sent now: once only thank-you cards are open, a thank-you design alone (`designs` still
-    /// names the Christmas ones, for drawing cards already sent).
+    /// The year-round photo card (G5.3), while the server offers it and Christmas cards are closed (`only`, or its own
+    /// `open` false): then it is the photo card to make, in place of the Christmas one. While a Christmas season is
+    /// open the Christmas photo card stays, as before.
+    var everydayPhoto: HolidayCardEverydayPhotoSpec? {
+        guard let spec = photoCardEveryday, spec.only || !christmasOpen else { return nil }
+        return spec
+    }
+
+    /// Christmas cards are closed while something else can be sent: a thank-you read says so, or the year-round photo
+    /// card's does.
+    var christmasClosed: Bool {
+        onlyThankYou != nil || photoCardEveryday?.only == true
+    }
+
+    /// Only the year-round photo card can be sent now (no thank-you cards with it): the way in leads straight to its
+    /// studio.
+    var onlyEverydayPhoto: HolidayCardEverydayPhotoSpec? {
+        thankYou == nil && christmasClosed ? everydayPhoto : nil
+    }
+
+    /// This picture can be sent now: once Christmas cards are closed, a thank-you design alone (`designs` still
+    /// names the Christmas ones, for drawing cards already sent). The photo cards are never among them.
     func sendsNow(_ designId: String) -> Bool {
-        if let onlyThankYou { return onlyThankYou.holds(designId) }
+        if christmasClosed { return thankYou?.holds(designId) == true }
         return designs.contains { $0.id == designId }
     }
 
-    /// The way in: "Send a Christmas card", or the server's `entry` once only thank-you cards are open.
+    /// The way in: "Send a Christmas card", or the server's `entry` once only thank-you cards are open (they keep the
+    /// entry while the year-round photo card is offered beside them), or only the year-round photo card is.
     var entryTitle: String {
-        onlyThankYou?.entry ?? "Send a Christmas card"
+        onlyThankYou?.entry ?? onlyEverydayPhoto?.entry ?? "Send a Christmas card"
+    }
+
+    /// What the cards open now are called together, once Christmas cards are closed: "thank-you cards", "photo cards".
+    var onlyPlural: String? {
+        onlyThankYou?.plural ?? onlyEverydayPhoto?.plural
     }
 }
 

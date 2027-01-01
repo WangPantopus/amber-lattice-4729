@@ -775,6 +775,13 @@ body {
   }
 }
 
+/* ── A search's last results, kept while the next answer is on its way: dimmed only when that takes a while,
+      so typing doesn't flicker, and back at once. The element says aria-busy meanwhile. ── */
+.kept-results[aria-busy='true'] {
+  opacity: 0.6;
+  transition: opacity 200ms ease 400ms;
+}
+
 /* ── Reduced motion: disable custom animations ───────────── */
 @media (prefers-reduced-motion: reduce) {
   *,

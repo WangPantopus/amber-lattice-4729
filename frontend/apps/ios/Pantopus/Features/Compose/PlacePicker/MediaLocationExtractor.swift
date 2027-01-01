@@ -66,6 +66,14 @@ public enum MediaLocationExtractor {
         )
     }
 
+    /// When a still was taken, whether or not it says where.
+    public static func imageTakenAt(from data: Data) async -> Date? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else { return nil }
+        return exifTime(properties[kCGImagePropertyExifDictionary] as? [CFString: Any])
+    }
+
     // MARK: - Videos (AVFoundation)
 
     /// Common-identifier location from video bytes. AVAsset cannot read

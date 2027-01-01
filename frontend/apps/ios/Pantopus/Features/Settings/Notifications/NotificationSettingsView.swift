@@ -52,6 +52,7 @@ public struct NotificationSettingsView: View {
             .refreshesOnStoreChange(affects: { $0.names(topic: ScreenTopic.profileMe) }, perform: {
                 await viewModel.refreshFromSignal()
             })
+            .onChange(of: WideLayout.isBigScreen) { _, _ in viewModel.screenChanged() }
             // The notifications-off banner sends people to iOS Settings; drop
             // it as soon as they come back with notifications allowed.
             .onChange(of: scenePhase) { _, phase in

@@ -2,12 +2,12 @@
 //  DeliveryProofSheet.swift
 //  Pantopus
 //
-//  §1B-4 — Proof-of-delivery / completion sheet a hired worker uses to
-//  mark a V2 task delivered. Presented over the A09.1 Task-V2 detail
+//  §1B-4 — The sheet a helper marks their work done with. A photo is asked for, and
+//  needed only where the poster wanted one. Presented over the A09.1 Task-V2 detail
 //  (`GigDetailView`). Design: docs/design/new/Delivery Proof Sheet.html
 //  + delivery-proof-frames.jsx. One sheet · two states: ENTRY (compose
-//  the proof — ≥1 photo required, optional note) and SUBMITTED
-//  ("Marked as delivered" recap with a "Back to task" CTA).
+//  the proof — optional photos and note) and SUBMITTED
+//  ("Marked as done" recap with a "Back to task" CTA).
 //
 //  Submit roundtrip is owned by the host (`GigDetailViewModel`): each
 //  photo is uploaded via `POST /api/files/upload`, then the resulting
@@ -30,12 +30,15 @@ public struct DeliveryProofTarget: Identifiable, Sendable, Hashable {
     public let gigTitle: String
     /// False on a $0 task: there is no payment to release.
     public let paid: Bool
+    /// The poster asked for a photo of the finished work (`delivery_proof_required`).
+    public let photoRequired: Bool
 
-    public init(id: String, gigId: String, gigTitle: String, paid: Bool = true) {
+    public init(id: String, gigId: String, gigTitle: String, paid: Bool = true, photoRequired: Bool = false) {
         self.id = id
         self.gigId = gigId
         self.gigTitle = gigTitle
         self.paid = paid
+        self.photoRequired = photoRequired
     }
 }
 
@@ -81,6 +84,10 @@ public struct DeliveryProofSheetView: View {
     @State private var errorText: String?
     @State private var pickerItem: PhotosPickerItem?
     @State private var photoPickerPresented = false
+    /// Dropped photos are still coming in; the proof waits for them.
+    @State private var isLoadingDrop = false
+    /// Library photos still coming in: a second one can be chosen while the first is on its way.
+    @State private var picksLoading = 0
     @State private var submittedAt = Date()
 
     public init(
@@ -104,8 +111,7 @@ public struct DeliveryProofSheetView: View {
             }
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents(submitted ? [.medium] : [.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(submitted ? [.medium] : [.large], dragIndicator: .visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("deliveryProofSheet")
         .photosPicker(
@@ -116,6 +122,19 @@ public struct DeliveryProofSheetView: View {
         .onChange(of: pickerItem) { _, newItem in
             handlePicked(newItem)
         }
+        .acceptsDroppedPhotos(limit: photoRoom, enabled: photoRoom > 0, isLoading: $isLoadingDrop, perform: takeDropped)
+        .sendsOnCommandReturn("Mark as Done", enabled: canSubmit && !submitted, isSending: submitting) {
+            Task { await submit() }
+        }
+        // While it is being sent it stays, on a phone too: closed, the task would stay undelivered without a word.
+        .keepsTypedWords(!closesFreely, isBusy: submitting)
+        .closesOnEscape(enabled: closesFreely, perform: onDismiss)
+    }
+
+    /// Delivered, or no photo, no word and nothing on its way: Esc closes the sheet, and so does a tap beside it on a big
+    /// screen.
+    private var closesFreely: Bool {
+        !submitting && (submitted || (photos.isEmpty && !isLoading && note.isEmpty))
     }
 
     // MARK: - State 1: ENTRY
@@ -146,13 +165,13 @@ public struct DeliveryProofSheetView: View {
     private var entryHeader: some View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             VStack(alignment: .leading, spacing: Spacing.s1) {
-                Text("Confirm delivery")
+                Text("Mark as done")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
-                Text(target.paid
-                    ? "Add a photo so the poster can release your payment."
-                    : "Add a photo so the poster can see it's done.")
+                Text(target.photoRequired
+                    ? "The poster asked for a photo of the finished work."
+                    : "Photos and a note help the poster confirm faster.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -162,8 +181,10 @@ public struct DeliveryProofSheetView: View {
                 Icon(.x, size: 17, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
+            .disabled(submitting)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("deliveryProof.close")
         }
@@ -173,9 +194,9 @@ public struct DeliveryProofSheetView: View {
 
     private var photoProofSection: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            overline("Photo proof *")
+            overline(target.photoRequired ? "Photo *" : "Photos (optional)")
             LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 3),
+                columns: WideLayout.gridColumns(phone: 3, minimum: 96, spacing: Spacing.s2),
                 spacing: Spacing.s2
             ) {
                 ForEach(photos) { photo in
@@ -185,7 +206,7 @@ public struct DeliveryProofSheetView: View {
                     addTile
                 }
             }
-            Text("Show the completed work or the drop-off spot. At least one photo.")
+            Text("Show the finished work or the drop-off spot.\(target.photoRequired ? " At least one photo." : "")")
                 .font(.system(size: 11))
                 .italic()
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -216,6 +237,7 @@ public struct DeliveryProofSheetView: View {
                         Icon(.x, size: 12, strokeWidth: 2.6, color: Theme.Color.appTextInverse)
                             .frame(width: 22, height: 22)
                             .background(Circle().fill(Color.black.opacity(0.6)))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove photo")
@@ -267,6 +289,7 @@ public struct DeliveryProofSheetView: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .strokeBorder(Theme.Color.appBorderStrong, style: StrokeStyle(lineWidth: 1.5, dash: [5]))
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add photo")
@@ -295,7 +318,7 @@ public struct DeliveryProofSheetView: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .accessibilityIdentifier("deliveryProof.note")
-            Text("The poster sees this with your proof.")
+            Text("The poster reads this.")
                 .font(.system(size: 11))
                 .italic()
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -306,8 +329,9 @@ public struct DeliveryProofSheetView: View {
         HStack(spacing: Spacing.s2) {
             Icon(.shieldCheck, size: 16, strokeWidth: 2.2, color: Theme.Color.primaryInkStrong)
             Text(target.paid
-                ? "Once the poster confirms, your payment is held for 48 hours, then added to your wallet."
-                : "The poster confirms the task once they've seen your proof.")
+                ? "Once the poster confirms, your payment is held for 48 hours, then added to your wallet. If they don’t answer "
+                + "or report a problem within three days, your work counts as confirmed."
+                : "The poster confirms the task. If they don’t answer within three days, your work counts as confirmed.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(Theme.Color.primaryInkStrong)
                 .fixedSize(horizontal: false, vertical: true)
@@ -329,7 +353,7 @@ public struct DeliveryProofSheetView: View {
                 if submitting {
                     ProgressView().tint(Theme.Color.appTextInverse)
                 } else {
-                    Text("Mark as delivered")
+                    Text("Mark as done")
                         .font(.system(size: 15.5, weight: .bold))
                         .foregroundStyle(Theme.Color.appTextInverse)
                     Icon(.checkCheck, size: 18, strokeWidth: 2.6, color: Theme.Color.appTextInverse)
@@ -341,6 +365,7 @@ public struct DeliveryProofSheetView: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .fill(canSubmit ? Theme.Color.primarySolid : Theme.Color.primary200)
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!canSubmit || submitting)
@@ -364,7 +389,7 @@ extension DeliveryProofSheetView {
                     .padding(.top, Spacing.s5)
 
                 VStack(spacing: Spacing.s2) {
-                    Text("Marked as delivered")
+                    Text("Marked as done")
                         .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
                         .accessibilityAddTraits(.isHeader)
@@ -372,7 +397,7 @@ extension DeliveryProofSheetView {
                     // 48-hour hold before it reaches the wallet (stripeService COOLING_OFF_MS).
                     Text(target.paid
                         ? "We’ve let the poster know. Once they confirm, your payment is held for 48 hours, then added to your wallet."
-                        : "We’ve let the poster know. They confirm the task once they’ve seen your proof.")
+                        : "We’ve let the poster know. They look at it and confirm the task.")
                         .font(.system(size: 13.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .multilineTextAlignment(.center)
@@ -380,8 +405,10 @@ extension DeliveryProofSheetView {
                 }
                 .padding(.horizontal, Spacing.s4)
 
-                recapCard
-                    .padding(.horizontal, Spacing.s5)
+                if !photos.isEmpty || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    recapCard
+                        .padding(.horizontal, Spacing.s5)
+                }
             }
 
             Spacer(minLength: Spacing.s5)
@@ -399,6 +426,7 @@ extension DeliveryProofSheetView {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .fill(Theme.Color.primarySolid)
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, Spacing.s5)
@@ -458,14 +486,25 @@ extension DeliveryProofSheetView {
     }
 
     private var canSubmit: Bool {
-        !photos.isEmpty
+        (!photos.isEmpty || !target.photoRequired) && !isLoading
+    }
+
+    /// A photo chosen or dropped is still coming in.
+    private var isLoading: Bool {
+        picksLoading > 0 || isLoadingDrop
+    }
+
+    /// How many more photos it takes; none while it is sent, or once it was.
+    private var photoRoom: Int {
+        submitting || submitted ? 0 : max(0, Self.maxPhotos - photos.count)
     }
 
     private var recapTitle: String {
         let count = photos.count
         let photoLabel = "\(count) photo\(count == 1 ? "" : "s")"
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmedNote.isEmpty ? "Proof sent · \(photoLabel)" : "Proof sent · \(photoLabel), note"
+        let sent = [count > 0 ? photoLabel : nil, trimmedNote.isEmpty ? nil : "a note"].compactMap { $0 }
+        return "Sent: \(sent.joined(separator: " and "))"
     }
 
     private var recapTimestamp: String {
@@ -480,12 +519,23 @@ extension DeliveryProofSheetView {
 
     private func handlePicked(_ newItem: PhotosPickerItem?) {
         guard let newItem else { return }
+        picksLoading += 1
         Task {
-            if let data = try? await newItem.loadTransferable(type: Data.self), !data.isEmpty {
-                let filename = "proof-\(UUID().uuidString.prefix(6)).jpg"
-                photos.append(DeliveryProofPhoto(data: data, filename: filename, mimeType: "image/jpeg"))
+            if let data = try? await newItem.loadTransferable(type: Data.self), !data.isEmpty, photoRoom > 0 {
+                let file = MultipartFile.photo(data, name: "proof-\(UUID().uuidString.prefix(6))")
+                photos.append(DeliveryProofPhoto(data: data, filename: file.filename, mimeType: file.mimeType))
             }
+            picksLoading -= 1
             pickerItem = nil
+        }
+    }
+
+    /// Photos dragged in from another app beside it.
+    private func takeDropped(_ dropped: [DroppedPhoto]) {
+        guard !submitting, !submitted else { return }
+        for photo in dropped.prefix(photoRoom) {
+            let filename = "proof-\(UUID().uuidString.prefix(6)).\(photo.fileExtension)"
+            photos.append(DeliveryProofPhoto(data: photo.data, filename: filename, mimeType: photo.mimeType))
         }
     }
 
@@ -500,7 +550,7 @@ extension DeliveryProofSheetView {
             submittedAt = Date()
             withAnimation { submitted = true }
         } else {
-            errorText = failureMessage() ?? "Couldn't send your proof. Check your connection and try again."
+            errorText = failureMessage() ?? "That didn't go out. Check your connection and try again."
         }
     }
 }

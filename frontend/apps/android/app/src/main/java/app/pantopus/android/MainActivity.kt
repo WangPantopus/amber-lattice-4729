@@ -7,18 +7,25 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import app.pantopus.android.core.notifications.LiveCards
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.core.routing.InstallReferrerLink
+import app.pantopus.android.core.routing.ProfileWebLink
 import app.pantopus.android.core.routing.WebLinkFallback
 import app.pantopus.android.core.security.AppLockManager
 import app.pantopus.android.core.security.SecureWindowController
@@ -26,19 +33,28 @@ import app.pantopus.android.data.analytics.PilotEvents
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.data.auth.TokenStorage
+import app.pantopus.android.data.away.HomeWhileAwayFeature
+import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.chats.ActiveChatThread
 import app.pantopus.android.data.chats.ChatOutbox
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.guidance.GuidanceRepository
 import app.pantopus.android.data.homerecord.HomeRecordFixtures
 import app.pantopus.android.data.moments.MomentsDot
 import app.pantopus.android.data.moments.MomentsFeature
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.plans.PlansFeature
+import app.pantopus.android.data.profile.LinkProofReturns
 import app.pantopus.android.data.pulse.PulseReinventedFeature
 import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.saved_places.TodayAreaStore
+import app.pantopus.android.data.scheduling.PublicSchedulingSwitch
+import app.pantopus.android.data.social.UserSocialRepository
 import app.pantopus.android.data.store.SavedCopyReadAhead
 import app.pantopus.android.data.store.StoreSync
+import app.pantopus.android.data.takencare.FindingThingsFeature
+import app.pantopus.android.data.takencare.TakenCareFeature
+import app.pantopus.android.data.takencare.YourWeekFeature
 import app.pantopus.android.push.ASSISTANT_RECIPIENT
 import app.pantopus.android.push.PushTokenSyncer
 import app.pantopus.android.push.ReminderActionReceiver
@@ -49,11 +65,14 @@ import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.closesKeyboardOnTapOrScroll
 import app.pantopus.android.ui.guidance.GuidanceDebug
 import app.pantopus.android.ui.navigation.PantopusNavHost
+import app.pantopus.android.ui.screens.calls.CallBar
+import app.pantopus.android.ui.screens.calls.CallManager
 import app.pantopus.android.ui.screens.feed.reinvented.after.PostcardWidgetSync
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasToday
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTheme
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
@@ -80,6 +99,8 @@ import javax.inject.Inject
 class MainActivity : FragmentActivity() {
     @Inject lateinit var pushTokenSyncer: PushTokenSyncer
 
+    @Inject lateinit var liveCards: LiveCards
+
     /** Chat-push suppression: notifications skip rooms the user is viewing. */
     @Inject lateinit var activeChatThread: ActiveChatThread
 
@@ -100,6 +121,12 @@ class MainActivity : FragmentActivity() {
 
     @Inject lateinit var tokenStorage: TokenStorage
 
+    /** Whether a pantopus.com/<username> link is a person's ([ProfileWebLink]). */
+    @Inject lateinit var userSocial: UserSocialRepository
+
+    /** The pantopus.com/<username> link being looked up; a newer one takes its place. */
+    private var profileLink: Job? = null
+
     /** Instant Screens §8: the change signal and the catch-up marks for the screens' store. */
     @Inject lateinit var storeSync: StoreSync
 
@@ -118,11 +145,32 @@ class MainActivity : FragmentActivity() {
     /** "Pulse, reinvented"'s one server switch (founder, 2026-11-26): read at sign-in and on every foreground. */
     @Inject lateinit var pulseReinvented: PulseReinventedFeature
 
+    /** The simpler Today's one server switch, `taken_care_of` (founder, 2026-12-24): read the same way. */
+    @Inject lateinit var takenCare: TakenCareFeature
+
+    @Inject lateinit var findingThings: FindingThingsFeature
+
+    /** Your week (`your_week`), only while the simpler Today is on. */
+    @Inject lateinit var yourWeek: YourWeekFeature
+
+    @Inject lateinit var homeWhileAway: HomeWhileAwayFeature
+
+    @Inject lateinit var dealSwitches: DealSwitches
+
+    /** The business map's server switch (founder, 2026-12-09): read at sign-in and on every foreground. */
+    @Inject lateinit var businessMap: BusinessMapFeature
+
+    /** Whether the server takes bookings (`public_scheduling`), which is what opens paying for them here. */
+    @Inject lateinit var publicScheduling: PublicSchedulingSwitch
+
     /** "Pulse, reinvented"'s postcard widget (CONTRACT 8j): follows the switch above; reads nothing unless one is placed. */
     @Inject lateinit var postcardWidget: PostcardWidgetSync
 
     /** The guidance cards' record: app opens (a cold start, or a return after 30 minutes) and the seen cards. */
     @Inject lateinit var guidance: GuidanceRepository
+
+    /** Voice calls ring and go on whatever screen is open. */
+    @Inject lateinit var callManager: CallManager
 
     /**
      * App-wide [ToastController]. Survives configuration changes via the
@@ -154,8 +202,12 @@ class MainActivity : FragmentActivity() {
         plansFeature.start()
         momentsFeature.start()
         pulseReinvented.start()
+        takenCare.start()
+        businessMap.start()
+        publicScheduling.start()
         postcardWidget.start()
         guidance.start()
+        callManager.start()
         observeAppLockPrivacyHold()
         lifecycleScope.launch {
             authRepository.state.collect { state ->
@@ -203,7 +255,8 @@ class MainActivity : FragmentActivity() {
                 // The app is always light: paint the band it leaves so a dark system
                 // theme's window background never sits behind dark status-bar icons.
                 // A tap or a scroll outside the text box puts the keyboard away, on every screen.
-                Box(
+                val call = callManager.showing.collectAsStateWithLifecycle().value
+                Column(
                     modifier =
                         Modifier
                             .closesKeyboardOnTapOrScroll()
@@ -213,8 +266,13 @@ class MainActivity : FragmentActivity() {
                             .windowInsetsPadding(WindowInsets.displayCutout)
                             .clipToBounds(),
                 ) {
-                    PantopusNavHost()
-                    ToastHost(controller = toastController)
+                    CallBar()
+                    // Under a call's bar the pages start below it, so it never lies over a Back or Close button.
+                    val belowBar = if (call?.hasBar == true) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
+                    Box(Modifier.fillMaxWidth().weight(1f).then(belowBar)) {
+                        PantopusNavHost()
+                        ToastHost(controller = toastController)
+                    }
                 }
             }
         }
@@ -237,6 +295,13 @@ class MainActivity : FragmentActivity() {
         plansFeature.foregrounded()
         momentsFeature.foregrounded()
         pulseReinvented.foregrounded()
+        takenCare.foregrounded()
+        findingThings.refresh()
+        yourWeek.refresh()
+        homeWhileAway.refresh()
+        dealSwitches.refresh()
+        businessMap.foregrounded()
+        publicScheduling.foregrounded()
         postcardWidget.foregrounded()
         guidance.foregrounded()
         launchPushTokenSync()
@@ -323,10 +388,38 @@ class MainActivity : FragmentActivity() {
             OAuthSessionStore.deliver(uri)
             return
         }
+        // Back from the site a link is on: for the piece editor, which is still open underneath.
+        if (LinkProofReturns.isReturn(uri)) {
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) LinkProofReturns.deliver(uri)
+            return
+        }
         val handled =
-            forwardWebOnlyLink(intent, uri) || forwardOpenLink(intent, uri) ||
+            forwardProfileLink(intent, uri) || forwardWebOnlyLink(intent, uri) || forwardOpenLink(intent, uri) ||
                 forwardReminderAction(intent, uri) || forwardAccountScopedPush(intent, uri)
         if (!handled) DeepLinkRouter.handle(uri)
+    }
+
+    /**
+     * A person's own address (`https://pantopus.com/<username>`): their profile in the app for someone signed in, else
+     * the web's page ([ProfileWebLink]). A cold start waits for the saved session first. True when [uri] is such a link.
+     */
+    private fun forwardProfileLink(
+        intent: Intent,
+        uri: Uri,
+    ): Boolean {
+        val username = ProfileWebLink.username(uri) ?: return false
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        profileLink?.cancel()
+        profileLink =
+            lifecycleScope.launch {
+                val state = authRepository.state.first { it != AuthRepository.State.Unknown }
+                when {
+                    state is AuthRepository.State.SignedIn && ProfileWebLink.isPerson(username, userSocial) ->
+                        DeepLinkRouter.handle(ProfileWebLink.inApp(username, uri))
+                    !fromHistory -> WebLinkFallback.open(this@MainActivity, uri)
+                }
+            }
+        return true
     }
 
     /**
@@ -394,6 +487,8 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch {
             val outcome = pushTokenSyncer.syncIfNeeded()
             Timber.d("Push token sync outcome=$outcome")
+            // Cards on the lock screen (an order's, a task's) catch up on what they missed.
+            liveCards.resume()
         }
     }
 

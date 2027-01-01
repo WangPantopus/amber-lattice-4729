@@ -36,74 +36,22 @@ struct PlaceHomeDetailContent: View {
         return "County public records · estimate model"
     }
 
+    /// One column on a phone; on a big screen the property, its value and the systems side by side
+    /// (`PlaceColumns(balanced:)`), each section whole.
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        PlaceColumns(balanced: true) {
             if let env = vm.section(.yourHome, in: intel) {
                 if let data = home {
-                    PlaceDetailSectionLabel(text: "Property")
-                    // A home with only estimates has no facts to show: the empty grid would read as a record.
-                    if data.estimate == nil || Self.hasFacts(data) {
-                        FactsCard(data: data)
-                        // The server names where the facts came from: county records,
-                        // or the details the household entered.
-                        if let label = env.provenance?.label {
-                            PlaceSourceNote(name: label)
-                        } else {
-                            PlaceSourceNote(
-                                name: factsSource(env),
-                                asOf: PlacePresentation.fmtMonthYear(env.asOf)
-                            )
-                        }
-                    }
-                    // The estimate's own last line names where its figures came from.
-                    if let estimate = data.estimate {
-                        EstimateCard(estimate: estimate)
-                    }
-
-                    switch intel.valueAccess {
-                    case .shown:
-                        PlaceDetailSectionLabel(text: "Value")
-                        if let card = data.valueCard {
-                            RecordValueCard(card: card)
-                            if let source = card.source {
-                                PlaceSourceNote(name: source)
-                            }
-                        } else {
-                            ValueCard(data: data)
-                            if let assessed = data.assessedValue {
-                                AssessmentCard(assessed: assessed)
-                            }
-                            if let valueSource = data.valueSource {
-                                PlaceSourceNote(name: valueSource)
-                            } else if data.estimatedValue != nil || data.assessedValue != nil {
-                                PlaceSourceNote(
-                                    name: "County public records · estimate model",
-                                    asOf: PlacePresentation.fmtMonthYear(env.asOf)
-                                )
-                            }
-                        }
-
-                        // An assessment alone isn't a value to borrow against.
-                        if data.valueCard == nil || data.estimatedValue != nil {
-                            PlaceDetailSectionLabel(text: "Equity")
-                            EquityCalculator(estimatedValue: data.estimatedValue)
-                        }
-                    case .pending:
-                        // The value is the confirmed owner's; a pending owner waits for the ownership review.
-                        PlaceDetailSectionLabel(text: "Value")
-                        PlaceLockedCard(
-                            icon: .landmark,
-                            title: "Estimated value",
-                            reason: "Available once your ownership is confirmed.",
-                            cta: "Confirm ownership"
-                        )
-                    case .hidden:
-                        // Renters and other household members see the Home's facts.
-                        EmptyView()
-                    }
+                    VStack(alignment: .leading, spacing: 0) { property(data, env: env) }
+                        .placeColumn(.leading, order: 0)
+                    VStack(alignment: .leading, spacing: 0) { value(data, env: env) }
+                        .placeColumn(.leading, order: 1)
                 } else {
-                    PlaceDetailSectionLabel(text: "Your home")
-                    vm.fallbackCard(env)
+                    VStack(alignment: .leading, spacing: 0) {
+                        PlaceDetailSectionLabel(text: "Your home")
+                        vm.fallbackCard(env)
+                    }
+                    .placeColumn(.leading, order: 0)
                 }
             }
 
@@ -111,24 +59,98 @@ struct PlaceHomeDetailContent: View {
             // unavailable on plenty of installs. The Systems Ledger is
             // Band C — the household's own record — and renders either way.
             if let systemsEnv = vm.section(.homeSystems, in: intel) {
-                PlaceDetailSectionLabel(text: "Systems")
-                if let systems = systemsEnv.homeSystems,
-                   systemsEnv.status == .ready || systemsEnv.status == .stale {
-                    PlaceDetailCard {
-                        VStack(alignment: .leading, spacing: 12) {
-                            PlaceSystemsTimeline(data: systems, full: true)
-                            if let onAsk {
-                                PlaceTextButton(title: "Add or correct an install year", minHeight: 44, action: onAsk)
-                                    .accessibilityHint("Asks Pantopus, which can record the year for this home.")
-                                    .accessibilityIdentifier("place.systems.correct")
-                            }
-                        }
-                    }
-                    PlaceSourceNote(name: systemsEnv.source ?? "", asOf: "typical service life")
-                } else {
-                    vm.fallbackCard(systemsEnv)
+                VStack(alignment: .leading, spacing: 0) { systems(systemsEnv) }
+                    .placeColumn(.leading, order: 2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func property(_ data: PlaceYourHomeData, env: PlaceSectionEnvelope) -> some View {
+        PlaceDetailSectionLabel(text: "Property")
+        // A home with only estimates has no facts to show: the empty grid would read as a record.
+        if data.estimate == nil || Self.hasFacts(data) {
+            FactsCard(data: data)
+            // The server names where the facts came from: county records,
+            // or the details the household entered.
+            if let label = env.provenance?.label {
+                PlaceSourceNote(name: label)
+            } else {
+                PlaceSourceNote(
+                    name: factsSource(env),
+                    asOf: PlacePresentation.fmtMonthYear(env.asOf)
+                )
+            }
+        }
+        // The estimate's own last line names where its figures came from.
+        if let estimate = data.estimate {
+            EstimateCard(estimate: estimate)
+        }
+    }
+
+    @ViewBuilder
+    private func value(_ data: PlaceYourHomeData, env: PlaceSectionEnvelope) -> some View {
+        switch intel.valueAccess {
+        case .shown:
+            PlaceDetailSectionLabel(text: "Value")
+            if let card = data.valueCard {
+                RecordValueCard(card: card)
+                if let source = card.source {
+                    PlaceSourceNote(name: source)
+                }
+            } else {
+                ValueCard(data: data)
+                if let assessed = data.assessedValue {
+                    AssessmentCard(assessed: assessed)
+                }
+                if let valueSource = data.valueSource {
+                    PlaceSourceNote(name: valueSource)
+                } else if data.estimatedValue != nil || data.assessedValue != nil {
+                    PlaceSourceNote(
+                        name: "County public records · estimate model",
+                        asOf: PlacePresentation.fmtMonthYear(env.asOf)
+                    )
                 }
             }
+
+            // An assessment alone isn't a value to borrow against.
+            if data.valueCard == nil || data.estimatedValue != nil {
+                PlaceDetailSectionLabel(text: "Equity")
+                EquityCalculator(estimatedValue: data.estimatedValue)
+            }
+        case .pending:
+            // The value is the confirmed owner's; a pending owner waits for the ownership review.
+            PlaceDetailSectionLabel(text: "Value")
+            PlaceLockedCard(
+                icon: .landmark,
+                title: "Estimated value",
+                reason: "Available once your ownership is confirmed.",
+                cta: "Confirm ownership"
+            )
+        case .hidden:
+            // Renters and other household members see the Home's facts.
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func systems(_ systemsEnv: PlaceSectionEnvelope) -> some View {
+        PlaceDetailSectionLabel(text: "Systems")
+        if let systems = systemsEnv.homeSystems,
+           systemsEnv.status == .ready || systemsEnv.status == .stale {
+            PlaceDetailCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    PlaceSystemsTimeline(data: systems, full: true)
+                    if let onAsk {
+                        PlaceTextButton(title: "Add or correct an install year", minHeight: 44, action: onAsk)
+                            .accessibilityHint("Asks Pantopus, which can record the year for this home.")
+                            .accessibilityIdentifier("place.systems.correct")
+                    }
+                }
+            }
+            PlaceSourceNote(name: systemsEnv.source ?? "", asOf: "typical service life")
+        } else {
+            vm.fallbackCard(systemsEnv)
         }
     }
 }
@@ -317,6 +339,7 @@ private struct EquityCalculator: View {
                             PlaceChevron()
                         }
                     }
+                    .pointerCardHover(cornerRadius: Radii.xl)
                 }
                 .buttonStyle(.plain)
             case .form:

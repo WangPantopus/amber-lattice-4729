@@ -17,13 +17,9 @@ export type StatusFacet =
 
 export type DateFacet = "all" | "today" | "week" | "month" | "custom";
 
-export type OwnerScopeFacet = "all" | "personal" | "home" | "business";
-
 export interface BookingFilters {
   q: string;
   status: StatusFacet;
-  /** Owner context (pillar scope) facet — maps to owner_type query param. */
-  scope: OwnerScopeFacet;
   eventTypeId: string | null;
   date: DateFacet;
   /** Custom range (YYYY-MM-DD), only used when date === "custom". */
@@ -34,7 +30,6 @@ export interface BookingFilters {
 export const DEFAULT_FILTERS: BookingFilters = {
   q: "",
   status: "all",
-  scope: "all",
   eventTypeId: null,
   date: "all",
   from: null,
@@ -101,6 +96,19 @@ export function dateRange(
   }
 }
 
+/**
+ * The moment a day (YYYY-MM-DD) starts here, or the last one of it: the list reads a bare date as its midnight in UTC,
+ * which loses the last day. Nothing for a day that isn't one (a hand-typed address).
+ */
+export function instantOf(day: string | undefined, end = false): string | undefined {
+  const [y, m, d] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? "")?.slice(1).map(Number) ?? [];
+  if (!y) return undefined;
+  // February 31 isn't a day: it would be read as a day in March.
+  const at = new Date(y, m - 1, d);
+  if (at.getMonth() !== m - 1 || at.getDate() !== d) return undefined;
+  return new Date(end ? new Date(y, m - 1, d + 1).getTime() - 1 : new Date(y, m - 1, d).getTime()).toISOString();
+}
+
 /** Map UI filters to the GET /bookings query the backend understands. */
 export function buildBookingListParams(
   filters: BookingFilters,
@@ -113,7 +121,9 @@ export function buildBookingListParams(
   if (filters.eventTypeId) params.event_type_id = filters.eventTypeId;
   const q = filters.q.trim();
   if (q) params.q = q;
-  const { from, to } = dateRange(filters, now);
+  const range = dateRange(filters, now);
+  const from = instantOf(range.from);
+  const to = instantOf(range.to, true);
   if (from) params.from = from;
   if (to) params.to = to;
   return params;
@@ -135,7 +145,6 @@ export function countActiveFilters(filters: BookingFilters): number {
   let n = 0;
   if (filters.q.trim()) n++;
   if (filters.status !== "all") n++;
-  if (filters.scope !== "all") n++;
   if (filters.eventTypeId) n++;
   if (filters.date !== "all") n++;
   return n;
@@ -150,7 +159,6 @@ export function serializeFilters(filters: BookingFilters): string {
   const sp = new URLSearchParams();
   if (filters.q.trim()) sp.set("q", filters.q.trim());
   if (filters.status !== "all") sp.set("status", filters.status);
-  if (filters.scope !== "all") sp.set("scope", filters.scope);
   if (filters.eventTypeId) sp.set("event_type", filters.eventTypeId);
   if (filters.date !== "all") sp.set("date", filters.date);
   if (filters.date === "custom") {
@@ -168,12 +176,6 @@ const STATUS_SET: ReadonlySet<string> = new Set([
   "cancelled",
   "no_show",
 ]);
-const SCOPE_SET: ReadonlySet<string> = new Set([
-  "all",
-  "personal",
-  "home",
-  "business",
-]);
 const DATE_SET: ReadonlySet<string> = new Set([
   "all",
   "today",
@@ -189,12 +191,10 @@ export function parseFilters(
   const sp =
     query instanceof URLSearchParams ? query : new URLSearchParams(query ?? "");
   const status = sp.get("status");
-  const scope = sp.get("scope");
   const date = sp.get("date");
   return {
     q: sp.get("q") ?? "",
     status: (status && STATUS_SET.has(status) ? status : "all") as StatusFacet,
-    scope: (scope && SCOPE_SET.has(scope) ? scope : "all") as OwnerScopeFacet,
     eventTypeId: sp.get("event_type") || null,
     date: (date && DATE_SET.has(date) ? date : "all") as DateFacet,
     from: sp.get("from") || null,

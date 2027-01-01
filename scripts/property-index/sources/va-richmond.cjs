@@ -23,7 +23,7 @@ const COLUMNS = ['PIN', 'NBHD', 'PRIMARY_USE', 'PROP_TYPE', 'PARCEL_LOCATION', '
 // The Assessor's primary use codes ("120 - R Two Story"): 109-155 and 193 a single-family home by its number of stories or form, 750 a
 // community land trust home on a ground lease; 160-181 two to four families; 210-212 condominium units; 3xx apartments; 101, 201 and
 // 301-303 vacant residential land. The style says when a single-family home is a townhouse ("017 - Townhouse Newer", "058 - Semi-Attached
-// Townhouse").
+// Townhouse"). 196 and 396 (restricted rents) are second accounts of homes and buildings that have their own.
 const HOUSES = new Set(['109', '110', '115', '120', '130', '150', '155', '193', '750']);
 const FAMILIES = new Set(['160', '161', '170', '171', '180', '181']);
 const CONDOS = new Set(['210', '211', '212']);
@@ -34,6 +34,8 @@ function useOf(row, unit) {
   if (CONDOS.has(code)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (FAMILIES.has(code)) return ['building', 'multi_unit'];
   if (/^3[1-4]\d$/.test(code)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, over a shop or in assisted living: a home, of a kind the use doesn't say.
+  if (positive(row.ASSSESS_IMP_VALUE_1) && positive(row.BED_COUNT) && code !== '196' && code !== '396') return [unit ? 'unit' : 'property', null];
   if (VACANT.has(code)) return ['parcel', null];
   return ['other', null];
 }

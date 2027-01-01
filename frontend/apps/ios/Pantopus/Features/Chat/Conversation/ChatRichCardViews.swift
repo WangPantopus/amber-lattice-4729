@@ -31,17 +31,19 @@ struct ChatLocationCardView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                Divider()
-                    .overlay(isOutgoing ? Theme.Color.primary500.opacity(0.5) : Theme.Color.appBorder)
-                HStack(spacing: 6) {
-                    Text("🧭")
-                        .pantopusTextStyle(.caption)
-                    Text("Open in Maps")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(isOutgoing ? Theme.Color.appTextInverse : Theme.Color.primaryInk)
+                if card.hasPoint {
+                    Divider()
+                        .overlay(isOutgoing ? Theme.Color.primary500.opacity(0.5) : Theme.Color.appBorder)
+                    HStack(spacing: 6) {
+                        Text("🧭")
+                            .pantopusTextStyle(.caption)
+                        Text("View on map")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(isOutgoing ? Theme.Color.appTextInverse : Theme.Color.primaryInk)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
             }
             .frame(maxWidth: 260, alignment: .leading)
             .background(isOutgoing ? Theme.Color.primarySolid : Theme.Color.appSurface)
@@ -51,7 +53,11 @@ struct ChatLocationCardView: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityLabel("Location: \(card.address)")
+        .accessibilityHint(card.hasPoint ? "Opens the map" : "")
+        .accessibilityRemoveTraits(card.hasPoint ? [] : .isButton)
+        .accessibilityIdentifier("chatLocationCard")
     }
 
     private var richCardShape: UnevenRoundedRectangle {
@@ -122,6 +128,7 @@ struct ChatGigOfferCardView: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityLabel("Task: \(card.title)")
     }
 
@@ -217,35 +224,14 @@ struct ChatListingOfferCardView: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityLabel("Listing: \(card.title)")
     }
 
-    /// Listing category name for a marketplace category key, from the marketplace contract
-    /// (`packages/ui-utils/src/marketplace-contract.ts`).
+    /// Listing category name for a marketplace category key.
     static func categoryLabel(_ raw: String) -> String {
-        listingCategoryLabels[raw] ?? raw.replacingOccurrences(of: "_", with: " ").capitalized
+        ListingCategory(rawValue: raw)?.label ?? raw.replacingOccurrences(of: "_", with: " ").capitalized
     }
-
-    private static let listingCategoryLabels: [String: String] = [
-        "furniture": "Furniture",
-        "electronics": "Electronics",
-        "clothing": "Clothing",
-        "kids_baby": "Kids & Baby",
-        "tools": "Tools",
-        "home_garden": "Home & Garden",
-        "sports_outdoors": "Sports & Outdoors",
-        "vehicles": "Vehicles",
-        "books_media": "Books & Media",
-        "collectibles": "Collectibles",
-        "appliances": "Appliances",
-        "free_stuff": "Free Stuff",
-        "food_baked_goods": "Food & Baked Goods",
-        "plants_garden": "Plants & Garden",
-        "pet_supplies": "Pet Supplies",
-        "arts_crafts": "Arts & Crafts",
-        "tickets_events": "Tickets & Events",
-        "other": "Other"
-    ]
 
     private static func conditionLabel(_ raw: String) -> String {
         switch raw {

@@ -127,6 +127,16 @@ extension HomeDashboardProjection {
         if allowed("home.view") {
             out.append(QuickActionTile(id: "view_property_details", label: "Property details", icon: .home, tone: .home))
         }
+        // Each only for who may open it (founder, 2026-12-26), as the menu's rows: a guest without the codes sees no codes.
+        if allowed("access.view_wifi") || allowed("access.view_codes") {
+            out.append(QuickActionTile(id: "access_codes", label: "Wi-Fi and codes", icon: .keyRound, tone: .home))
+        }
+        if allowed("members.manage") {
+            out.append(QuickActionTile(id: "guest_passes", label: "Guest passes", icon: .ticket, tone: .home))
+        }
+        if allowed("ownership.view") {
+            out.append(QuickActionTile(id: "view_owners", label: "Owners", icon: .userCheck, tone: .home))
+        }
         return out
     }
 
@@ -271,12 +281,13 @@ extension HomeDashboardProjection {
     /// The aggregate has no emergency block, so the configured flag comes
     /// from the health score's `emergency` dimension
     /// (`backend/services/homeHealthService.js:83` — score 0 means "no
-    /// emergency contacts set").
+    /// emergency contacts set"). Whoever reads the information but can't
+    /// change the home gets no score: then the line says what is behind it.
     static func emergency(health: HomeHealthScoreDTO?) -> HomeDashboardEmergencyInfo {
         guard let dimension = health?.breakdown["emergency"] else {
             return HomeDashboardEmergencyInfo(
                 title: "Emergency info",
-                body: "Current emergency information could not be confirmed.",
+                body: "Shut-off valves, contacts and insurance: tap to see what is saved.",
                 isConfigured: false
             )
         }

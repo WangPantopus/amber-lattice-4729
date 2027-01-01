@@ -32,6 +32,7 @@ struct ProCategoryChip: View {
                 .overlay(Capsule().stroke(border, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
         .disabled(isDisabled)
         .accessibilityIdentifier(identifier)
         .accessibilityLabel(label)

@@ -26,6 +26,8 @@ struct HolidayCardMediaRow: View {
     let gift: Bool
     /// No bought stamp left, and books are on sale: the buttons open the stamp books (`onNeedsStamp`).
     var needsStamp = false
+    /// The same for the photo alone: false on a card by link, where a photo needs no stamp (`link_free`).
+    var photoNeedsStamp = false
     /// What the line under the buttons says while they open the stamp books.
     var needsStampText = HolidayCardMediaRow.needsStampLine
     /// One quiet line under the buttons while free photo cards are left (cards-next Wave 2); nil: none.
@@ -40,6 +42,7 @@ struct HolidayCardMediaRow: View {
     @State private var listen = HolidayCardGreetingPlayer()
     @FocusState private var describing: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.appSceneID) private var sceneID
 
     private var showsPhoto: Bool {
         photoIsFront ? photo != nil : takesPhoto || attachments.photo != nil
@@ -153,14 +156,14 @@ struct HolidayCardMediaRow: View {
     /// The picker, or the stamp books while no bought stamp is left.
     private func pickPhoto() {
         Keyboard.close()
-        if needsStamp { onNeedsStamp() } else { picking = true }
+        if photoNeedsStamp { onNeedsStamp() } else { picking = true }
     }
 
     /// The recorder, or the stamp books while no bought stamp is left.
     private func startRecording() {
         Keyboard.close()
         listen.stop()
-        if needsStamp { onNeedsStamp() } else { Task { await attachments.recorder.start() } }
+        if needsStamp { onNeedsStamp() } else { Task { await attachments.recorder.start(in: sceneID) } }
     }
 
     // MARK: The photo
@@ -242,6 +245,12 @@ struct HolidayCardMediaRow: View {
                     Task { await listen.toggle() }
                 }
                 .accessibilityIdentifier("sendCardListen")
+                if listen.state == .recordingElsewhere {
+                    Text(HolidayCardGreetingWords.recordingElsewhere)
+                        .font(.system(size: 13))
+                        .foregroundStyle(HolidayCardDesk.muted(scheme))
+                        .accessibilityIdentifier("sendCardListenWaits")
+                }
             }
             if takesVoice {
                 HolidayCardPaperButton(title: "Record again", isPressed: false) { startRecording() }

@@ -22,7 +22,7 @@ const QUESTIONS = [
   { q: 'Can I use Pantopus without the app?', a: 'Yes. Sign in at pantopus.com in a browser. Looking up an address needs no account.' },
   {
     q: 'Who sees my address after I add my home?',
-    a: 'Others see a first name and a street, at most. Addresses are never sold and never used for ads.',
+    a: 'Others see a first name, a last initial and a street, at most. Addresses are never sold and never used for ads.',
   },
 ];
 

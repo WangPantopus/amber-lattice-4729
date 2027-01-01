@@ -23,14 +23,14 @@ struct MyPackagesView: View {
             PkgTopBar(title: "My packages") { dismiss() }
             content
         }
+        .cardGridScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $model.creditForUse) { credit in
             UseCreditSheet(credit: credit) { await model.creditApplied() }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .accessibilityIdentifier("scheduling.myPackages")
     }
@@ -66,22 +66,26 @@ struct MyPackagesView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .padding(.horizontal, Spacing.s1)
-                ForEach(model.credits) { credit in
-                    CreditCard(
-                        credit: credit,
-                        ownerTheme: model.theme(for: credit),
-                        remaining: model.remaining(credit),
-                        total: model.total(credit),
-                        progress: model.progress(credit),
-                        spent: model.isSpent(credit),
-                        purchased: PackagesFormat.dayString(credit.purchasedAt),
-                        onUse: { model.useCredit(credit) },
-                        onBuyAgain: { model.buyAgain(credit) }
-                    )
+                // As many across as fit on a big screen; one under another on phones.
+                SchedulingCardGrid(spacing: Spacing.s3) {
+                    ForEach(model.credits) { credit in
+                        CreditCard(
+                            credit: credit,
+                            ownerTheme: model.theme(for: credit),
+                            remaining: model.remaining(credit),
+                            total: model.total(credit),
+                            progress: model.progress(credit),
+                            spent: model.isSpent(credit),
+                            purchased: PackagesFormat.dayString(credit.purchasedAt),
+                            onUse: { model.useCredit(credit) },
+                            onBuyAgain: { model.buyAgain(credit) }
+                        )
+                    }
                 }
                 Color.clear.frame(height: Spacing.s8)
             }
-            .padding(.horizontal, Spacing.s4)
+            .singleCardColumn(model.credits.count == 1)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
@@ -89,10 +93,10 @@ struct MyPackagesView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
+            SchedulingCardGrid(spacing: Spacing.s3) {
                 ForEach(0..<2, id: \.self) { _ in Shimmer(height: 180, cornerRadius: Radii.xl) }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }
     }
@@ -146,11 +150,9 @@ private struct CreditCard: View {
         .opacity(spent ? 0.7 : 1)
     }
 
-    /// Displayed owner label. The `my-packages` contract carries no owner display
-    /// name, so we fall back to the pillar label ("Business provider"); the real
-    /// owner name + per-owner accent badge is a backend follow-up.
+    /// The business's name; a person's or a home's package has none to show, so its kind stands in.
     private var ownerName: String {
-        "\(ownerTheme.title) provider"
+        credit.ownerName ?? "\(ownerTheme.title) provider"
     }
 
     /// First letter of the owner label for the gradient initial-disc (JSX `name[0]`).
@@ -167,7 +169,6 @@ private struct CreditCard: View {
                 .background(SchedulingGradient.linear(for: ownerTheme.title.lowercased()))
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             Text(ownerName).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.Color.appText)
-            Icon(.badgeCheck, size: 13, color: ownerTheme.accent)
         }
     }
 
@@ -192,6 +193,9 @@ private struct CreditCard: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 40)
                     .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .clickTakesAll()
+                    .pointerHighlight(cornerRadius: 11)
+                    .hitAreaOnBigScreens(vertical: 2)
             }
             .buttonStyle(.plain)
         } else {
@@ -210,6 +214,8 @@ private struct CreditCard: View {
                 // (`0 6px 16px rgba(2,132,199,0.22)`); buyer chrome is always
                 // personal-sky regardless of the package owner.
                 .pantopusShadow(SchedulingOwner.personal.theme.ctaShadow)
+                .pointerLift(cornerRadius: 11)
+                .hitAreaOnBigScreens(vertical: 1)
             }
             .buttonStyle(.plain)
         }

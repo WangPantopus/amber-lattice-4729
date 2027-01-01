@@ -2,15 +2,27 @@
 
 package app.pantopus.android.ui.screens.business_profile
 
+import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogBookingDto
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
 import app.pantopus.android.data.api.models.businesses.BusinessHoursDto
 import app.pantopus.android.data.api.models.businesses.BusinessLocationDto
 import app.pantopus.android.data.api.models.businesses.BusinessProfileDetailDto
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
+import app.pantopus.android.data.api.models.businesses.BusinessSpecialHoursDto
 import app.pantopus.android.data.api.models.businesses.BusinessUserDetailDto
+import app.pantopus.android.data.api.models.profile.GigReviewDto
+import app.pantopus.android.data.api.models.profile.GigReviewsResponse
 import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.models.profile.PublicProfileReview
+import app.pantopus.android.data.api.models.rewards.GiftCardOfferDto
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontContent
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontItem
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlaces
+import app.pantopus.android.ui.screens.business_profile.storefront.asPlace
+import app.pantopus.android.ui.screens.business_profile.storefront.onlyAtWords
+import app.pantopus.android.ui.screens.business_profile.storefront.soldAtSome
 import app.pantopus.android.ui.screens.businesses.MyBusinessesViewModel
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
@@ -35,19 +47,21 @@ import java.util.UUID
 object BusinessProfileMapper {
     private const val MINUTES_PER_DAY = 24 * 60
     private const val LAST_MINUTE_OF_DAY = MINUTES_PER_DAY - 1
+    private const val DAY_LETTERS = 3
 
+    /** [booksHere] says which services this app can book; left out (the owner's own frame), none is offered. */
     fun build(
         detail: BusinessDetailResponse,
         publicResponse: BusinessPublicResponse?,
         reviewsResponse: PublicProfileDto?,
         now: LocalDateTime? = null,
+        booksHere: (BusinessCatalogBookingDto) -> Boolean = { false },
     ): BusinessProfileContent {
         val business = detail.business
         val profile = detail.profile
         val primaryLocation = primaryLocation(detail)
 
         val businessNow = now ?: businessTime(primaryLocation)
-        val weekday = businessNow.dayOfWeek.value % 7
 
         // Newly claimed = no track record yet (no reviews, no jobs).
         val reviewCount = business.reviewCount ?: reviewsResponse?.reviewCount ?: 0
@@ -72,8 +86,9 @@ object BusinessProfileMapper {
             )
 
         val scoped = scopedHours(publicResponse?.hours.orEmpty(), primaryLocation?.id)
-        val status = computeOpenState(scoped, businessNow)
-        val hours = buildHours(scoped, weekday)
+        val openNow = publicResponse?.locations?.firstOrNull { it.id == primaryLocation?.id }?.isOpenNow
+        val opening = openingOf(scoped, publicResponse?.specialHours.orEmpty(), primaryLocation?.id, openNow, businessNow)
+        val status = opening.status
 
         val about =
             profile?.description?.takeIf { it.isNotEmpty() }
@@ -82,18 +97,22 @@ object BusinessProfileMapper {
 
         val serviceArea = buildServiceArea(primaryLocation, profile)
         val phoneNumber = profile?.publicPhone ?: primaryLocation?.phone
+        val services = (publicResponse?.catalog ?: emptyList()).map { buildService(it, detail, booksHere) }
 
         return BusinessProfileContent(
             businessId = business.id,
             header = header,
             stats = buildStats(business, reviewsResponse, isNewlyClaimed),
             categories = buildCategories(profile?.categories ?: emptyList()),
+            allCategories = profile?.categories.orEmpty().filter { it.isNotBlank() }.distinct(),
             about = about,
             aboutChips = buildAboutChips(profile),
             status = status,
-            hours = hours,
+            hours = opening.hours,
+            holidayHours = opening.holidays,
             serviceArea = serviceArea,
-            services = (publicResponse?.catalog ?: emptyList()).map { buildService(it) },
+            otherLocations = otherLocations(publicResponse, primaryLocation?.id, now),
+            services = services,
             gallery = emptyList(),
             reviewSummary = buildReviewSummary(business, reviewsResponse),
             reviews = (reviewsResponse?.reviews ?: emptyList()).map { buildReview(it) },
@@ -103,10 +122,57 @@ object BusinessProfileMapper {
             phoneNumber = phoneNumber,
             websiteUrl = normalizedWebsite(profile?.website),
             viewerIsOwner = detail.access?.isOwner == true,
+            canAskForQuote = canAskForQuote(detail),
+            bookingPageSlug = services.firstNotNullOfOrNull { it.booking?.pageSlug },
             hasPublicPage = publicResponse != null,
             trust = trustCard(publicResponse),
+            viewerOnTeam = !isCustomer(detail),
+            liveMoments = publicResponse?.activeMoments.orEmpty(),
+            bookingPage = publicResponse?.booking?.takeIf { it.enabled && isCustomer(detail) },
+            storefront = storefront(publicResponse, services),
+            punchCard = publicResponse?.loyaltySummary,
+            giftCards = giftCards(detail, publicResponse),
         )
     }
+
+    /** Wave 1: that it sells gift cards, to a customer only. */
+    private fun giftCards(
+        detail: BusinessDetailResponse,
+        response: BusinessPublicResponse?,
+    ): GiftCardOfferDto? = response?.giftCards?.takeIf { it.available && isCustomer(detail) }
+
+    /** Wave D: the page as a place to order from, once the business takes orders and has something to order, or that couldn't be read. */
+    private fun storefront(
+        response: BusinessPublicResponse?,
+        services: List<BusinessServiceRow>,
+    ): StorefrontContent? {
+        val commerce = response?.commerce?.takeIf { it.orderingEnabled || it.catalogUnread == true } ?: return null
+        if (commerce.catalogUnread != true && response.catalog.none { it.isOrderable == true }) return null
+        val everywhere = response.locations.map { it.asPlace() }
+        return StorefrontContent(
+            commerce = commerce,
+            places = StorefrontPlaces.of(response.locations, response.catalog.soldAtSome()),
+            items =
+                response.catalog.zip(services) { item, row ->
+                    StorefrontItem.from(
+                        dto = item,
+                        priceLabel = row.priceLabel,
+                        booking = row.booking,
+                        quotable = row.quotable,
+                        onlyAt = onlyAtWords(item.soldAt, everywhere),
+                    )
+                },
+        )
+    }
+
+    /**
+     * Whether this app books a service here: while paying to book is off ([paidEnabled]), a service that takes money
+     * isn't booked here, so nobody holds a time they can't pay for. The business page and the business map's card ask this.
+     */
+    fun booksHere(
+        booking: BusinessCatalogBookingDto,
+        paidEnabled: Boolean,
+    ): Boolean = LaunchFeatures.publicScheduling && (paidEnabled || (booking.payNowCents ?: 0) == 0)
 
     /** P1: the official lines the public answer carries (only while `business_claim` is on); none draws nothing. */
     private fun trustCard(response: BusinessPublicResponse?): BusinessTrustCard? {
@@ -154,7 +220,7 @@ object BusinessProfileMapper {
                 BusinessStatCell(
                     id = "rating",
                     value = String.format(Locale.US, "%.1f", rating),
-                    label = "$reviewCount reviews",
+                    label = if (reviewCount == 1) "1 review" else "$reviewCount reviews",
                     leadingStar = true,
                     tint = BusinessStatTint.Star,
                 )
@@ -168,7 +234,8 @@ object BusinessProfileMapper {
                 )
             }
 
-        val jobsCell = BusinessStatCell(id = "jobs", value = "$jobs", label = "Jobs done")
+        // Most businesses sell or book rather than do posted jobs: "0 Jobs done" on a café says nothing.
+        val jobsCell = if (jobs > 0) BusinessStatCell(id = "jobs", value = "$jobs", label = "Jobs done") else null
 
         val thirdCell =
             if (isNewlyClaimed) {
@@ -177,8 +244,15 @@ object BusinessProfileMapper {
                 BusinessStatCell(id = "followers", value = formatStat(followers), label = "Followers")
             }
 
-        return listOf(ratingCell, jobsCell, thirdCell)
+        return listOfNotNull(ratingCell, jobsCell, thirdCell)
     }
+
+    /** The followers stat with the count its own read gives: the profile's number doesn't count business follows. */
+    fun withFollowers(
+        stats: List<BusinessStatCell>,
+        followers: Int?,
+    ): List<BusinessStatCell> =
+        if (followers == null) stats else stats.map { if (it.id == "followers") it.copy(value = formatStat(followers)) else it }
 
     private fun formatStat(value: Int): String {
         if (value < 1_000) return value.toString()
@@ -243,41 +317,89 @@ object BusinessProfileMapper {
 
     // MARK: Hours + open/closed
 
+    /** The main location's hours: never another location's in their place. */
     private fun scopedHours(
         rows: List<BusinessHoursDto>,
         primaryLocationId: String?,
-    ): List<BusinessHoursDto> {
-        if (primaryLocationId == null) return rows
-        val scoped = rows.filter { it.locationId == primaryLocationId }
-        return scoped.ifEmpty { rows }
+    ): List<BusinessHoursDto> = rows.filter { primaryLocationId == null || it.locationId == null || it.locationId == primaryLocationId }
+
+    private class Opening(
+        val status: BusinessOpenState?,
+        val hours: List<BusinessHoursRow>,
+        val holidays: List<BusinessHolidayRow>,
+    )
+
+    /** One place's week, its coming holidays, and whether it is open at [now], its own clock. */
+    private fun openingOf(
+        week: List<BusinessHoursDto>,
+        special: List<BusinessSpecialHoursDto>,
+        locationId: String?,
+        openNow: Boolean?,
+        now: LocalDateTime,
+    ): Opening {
+        val today = now.toLocalDate()
+        val holidays = BusinessHolidayHours.upcoming(special, locationId, today)
+        val state = computeOpenState(BusinessHolidayHours.inWeek(week, holidays, today), now)
+        return Opening(
+            status = BusinessHolidayHours.asServerSays(state, openNow),
+            hours = buildHours(week, now.dayOfWeek.value % 7),
+            holidays = BusinessHolidayHours.rows(holidays, today, ::formatTime),
+        )
     }
 
-    /** By day, then by opening time: the hours reads order by day only. */
+    /** Where else the business is: each place as the public page gives it, with its own hours, holidays and clock. */
+    private fun otherLocations(
+        answer: BusinessPublicResponse?,
+        mainId: String?,
+        now: LocalDateTime?,
+    ): List<BusinessOtherLocation> {
+        if (answer == null || mainId == null) return emptyList()
+        return answer.locations.filter { it.id != mainId }.mapNotNull { location ->
+            val place = buildServiceArea(location, profile = null) ?: return@mapNotNull null
+            val opening =
+                openingOf(
+                    week = answer.hours.filter { it.locationId == location.id },
+                    special = answer.specialHours.filter { it.locationId == location.id },
+                    locationId = location.id,
+                    openNow = location.isOpenNow,
+                    now = now ?: businessTime(location),
+                )
+            BusinessOtherLocation(
+                id = location.id,
+                name = location.label?.takeIf { it.isNotBlank() } ?: place.title,
+                place = place,
+                phoneNumber = location.phone?.takeIf { it.isNotBlank() },
+                status = opening.status,
+                hours = opening.hours,
+                holidayHours = opening.holidays,
+            )
+        }
+    }
+
+    /** One row a day, its hours in the order they open: lunch and dinner go under each other. */
     private fun buildHours(
         rows: List<BusinessHoursDto>,
         weekday: Int,
     ): List<BusinessHoursRow> =
-        rows.sortedWith(compareBy<BusinessHoursDto> { it.dayOfWeek }.thenBy { minutes(it.openTime) ?: -1 }).map { row ->
-            val dayIndex = row.dayOfWeek.coerceIn(0, 6)
-            val isClosed = row.isClosed == true
-            val overnight =
-                minutes(row.closeTime)?.let { close -> minutes(row.openTime)?.let { open -> close < open } } == true
-            val time =
-                when {
-                    isClosed -> "Closed"
-                    isAllDay(row) -> "Open 24 hours"
-                    row.openTime != null && row.closeTime != null ->
-                        "${formatTime(row.openTime)} – ${formatTime(row.closeTime)}" + if (overnight) " (next day)" else ""
-                    else -> "—"
-                }
+        rows.groupBy { it.dayOfWeek.coerceIn(0, 6) }.toSortedMap().map { (day, stretches) ->
+            val open = stretches.filter { it.isClosed != true }.sortedBy { minutes(it.openTime) ?: -1 }
             BusinessHoursRow(
-                id = row.id ?: "${row.locationId.orEmpty()}-${row.dayOfWeek}",
-                dayLabel = fullDayName(dayIndex),
-                timeLabel = time,
-                isClosed = isClosed,
-                isToday = dayIndex == weekday,
+                id = stretches.first().id ?: "${stretches.first().locationId.orEmpty()}-$day",
+                dayLabel = fullDayName(day),
+                timeLabel = if (open.isEmpty()) "Closed" else open.joinToString("\n", transform = ::stretchLabel),
+                isClosed = open.isEmpty(),
+                isToday = day == weekday,
             )
         }
+
+    private fun stretchLabel(row: BusinessHoursDto): String {
+        if (isAllDay(row)) return "Open 24 hours"
+        val opens = minutes(row.openTime)
+        val closes = minutes(row.closeTime)
+        if (row.openTime == null || row.closeTime == null) return "—"
+        val overnight = opens != null && closes != null && closes < opens
+        return "${formatTime(row.openTime)} – ${formatTime(row.closeTime)}" + if (overnight) " (next day)" else ""
+    }
 
     /** Pure, testable open/closed projection — `now` is injected. */
     fun computeOpenState(
@@ -306,7 +428,7 @@ object BusinessProfileMapper {
             )
         }
         val laterToday = intervals.filter { it.start > minutesNow }.minByOrNull { it.start }
-        if (laterToday != null) return closedState("today", laterToday.openTime)
+        if (laterToday != null) return closedState("today", laterToday.openTime, chipDay = "")
 
         return nextOpening(byDay, weekday) ?: BusinessOpenState(false, "Closed", "Hours vary", "Closed")
     }
@@ -355,15 +477,17 @@ object BusinessProfileMapper {
         return last
     }
 
+    /** [chipDay]: the day in the short chip, with a space after it; nothing for today. */
     private fun closedState(
         whenLabel: String,
         time: String,
+        chipDay: String = "$whenLabel ",
     ): BusinessOpenState =
         BusinessOpenState(
             isOpen = false,
             statusLabel = "Closed now",
             statusDetail = "Opens $whenLabel at ${formatTime(time)}",
-            chipLabel = "Closed · opens ${formatTime(time)}",
+            chipLabel = "Closed · opens $chipDay${formatTime(time)}",
         )
 
     private fun nextOpening(
@@ -373,7 +497,10 @@ object BusinessProfileMapper {
         for (offset in 1..7) {
             val day = (weekday + offset) % 7
             val open = earliestOpening(byDay[day].orEmpty())
-            if (open != null) return closedState(if (offset == 1) "tomorrow" else fullDayName(day), open)
+            if (open != null) {
+                val name = fullDayName(day)
+                return if (offset == 1) closedState("tomorrow", open) else closedState(name, open, chipDay = "${name.take(DAY_LETTERS)} ")
+            }
         }
         return null
     }
@@ -397,7 +524,8 @@ object BusinessProfileMapper {
         return hour * 60 + minute
     }
 
-    private fun formatTime(raw: String): String {
+    /** "17:00" as people read it: "5 PM". */
+    internal fun formatTime(raw: String): String {
         val parts = raw.split(":")
         if (parts.size < 2) return raw
         val hour = parts[0].toIntOrNull() ?: return raw
@@ -438,7 +566,7 @@ object BusinessProfileMapper {
             serviceArea = serviceAreaText,
             latitude = location.location?.lat,
             longitude = location.location?.lng,
-            isApproximate = location.isApproximateHome,
+            isApproximate = location.isApproximateHome || street == null,
         )
     }
 
@@ -464,7 +592,11 @@ object BusinessProfileMapper {
 
     // MARK: Services
 
-    private fun buildService(item: BusinessCatalogItemDto): BusinessServiceRow =
+    private fun buildService(
+        item: BusinessCatalogItemDto,
+        business: BusinessDetailResponse,
+        booksHere: (BusinessCatalogBookingDto) -> Boolean,
+    ): BusinessServiceRow =
         BusinessServiceRow(
             id = item.id,
             name = item.name,
@@ -472,7 +604,26 @@ object BusinessProfileMapper {
             priceLabel = priceLabel(item),
             unit = null,
             icon = PantopusIcon.Tag,
+            quotable = canAskForQuote(business) && item.canAskQuote == true,
+            booking = if (isCustomer(business)) booking(item, booksHere) else null,
+            imageUrl = item.imageUrl,
         )
+
+    /** Nobody books or asks for a quote from a business they work for. */
+    private fun isCustomer(business: BusinessDetailResponse): Boolean = business.access?.hasAccess != true
+
+    private fun canAskForQuote(business: BusinessDetailResponse): Boolean = isCustomer(business) && business.canAskQuote == true
+
+    /** Only a service the server says can be booked (`book_url`), and this app can book. */
+    private fun booking(
+        item: BusinessCatalogItemDto,
+        booksHere: (BusinessCatalogBookingDto) -> Boolean,
+    ): BusinessServiceBooking? {
+        val booking = item.booking?.takeIf { !item.bookUrl.isNullOrBlank() && booksHere(it) } ?: return null
+        val pageSlug = booking.pageSlug?.takeIf(String::isNotBlank) ?: return null
+        val eventTypeSlug = booking.eventTypeSlug?.takeIf(String::isNotBlank) ?: return null
+        return BusinessServiceBooking(pageSlug, eventTypeSlug, payText = booking.payText?.takeIf(String::isNotBlank))
+    }
 
     private fun priceLabel(item: BusinessCatalogItemDto): String {
         val currency = item.currency?.uppercase(Locale.US) ?: "USD"
@@ -509,6 +660,21 @@ object BusinessProfileMapper {
         return BusinessReviewSummary(average = average, count = count, distribution = null)
     }
 
+    /** A review as the reviews list's own read sends it ("See all"), drawn as the page draws its own. */
+    fun buildReview(review: GigReviewDto): BusinessReviewCard =
+        BusinessReviewCard(
+            id = review.id,
+            reviewerName = review.reviewerName?.takeIf { it.isNotBlank() } ?: "Anonymous",
+            reviewerAvatarUrl = review.reviewerAvatar,
+            rating = review.rating.coerceIn(0, 5),
+            body = review.comment.orEmpty(),
+            timestamp = relativeTimestamp(review.createdAt),
+            ownerReply = review.ownerResponse?.takeIf { it.isNotBlank() },
+            paidCustomer = review.paidCustomer == true,
+            reportId = review.id,
+            photos = photosOf(review.mediaUrls),
+        )
+
     private fun buildReview(review: PublicProfileReview): BusinessReviewCard =
         BusinessReviewCard(
             id = review.id ?: UUID.randomUUID().toString(),
@@ -519,7 +685,39 @@ object BusinessProfileMapper {
             timestamp = relativeTimestamp(review.createdAt),
             verified = false,
             ownerReply = review.ownerResponse?.takeIf { it.isNotBlank() },
+            paidCustomer = review.paidCustomer == true,
+            reportId = review.id,
+            photos = photosOf(review.mediaUrls),
         )
+
+    fun photosOf(mediaUrls: List<String>?): List<String> = mediaUrls.orEmpty().filter(::isPhoto)
+
+    /**
+     * A review can carry a video or a document as well (a PDF, a Word, Excel or text file); only its pictures are shown.
+     * The server keeps each file's own ending in its address.
+     */
+    private fun isPhoto(url: String): Boolean {
+        val ending = url.substringBefore('?').substringBefore('#').substringAfterLast('.')
+        return ending.lowercase() in PHOTOS
+    }
+
+    /** The summary with each star's share and the paid customers, once their own read has them (Wave C). */
+    fun withNumbers(
+        summary: BusinessReviewSummary?,
+        numbers: GigReviewsResponse?,
+    ): BusinessReviewSummary? {
+        if (summary == null || numbers == null) return summary
+        val counts = STARS_DOWN.map { numbers.distribution?.get(it.toString()) ?: 0 }
+        val total = counts.sum()
+        return summary.copy(
+            distribution = if (total > 0) counts.map { it.toDouble() / total } else summary.distribution,
+            paidCustomers = numbers.paidCustomerCount ?: 0,
+        )
+    }
+
+    /** The endings of the pictures the server takes (`ALLOWED_IMAGE_TYPES`, `backend/services/s3Service.js`). */
+    private val PHOTOS = setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif")
+    private val STARS_DOWN = 5 downTo 1
 
     private fun relativeTimestamp(iso: String?): String {
         if (iso.isNullOrEmpty()) return ""
@@ -548,8 +746,8 @@ object BusinessProfileMapper {
         phoneNumber: String?,
     ): BusinessActionDock {
         val isClosed = status?.isOpen == false
-        // "Book" needs the business's booking page, which the payload doesn't
-        // carry yet, so it isn't offered. "Call" only when there is a number.
+        // The ghost "Book" isn't offered: a business that is booked online has Book as its main
+        // button (`bookingPageSlug`). "Call" only when there is a number.
         val secondary = if (phoneNumber.isNullOrBlank()) null else BusinessActionDock.Secondary.Call
         val note = if (isClosed) "Closed now — messages answered when they reopen" else null
         return BusinessActionDock(secondary = secondary, note = note)

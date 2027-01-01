@@ -10,15 +10,18 @@
 //  shell's row.
 //
 //  The screen-bespoke pieces are the kebab confirmation dialog your own
-//  posts' ⋯ opens (Edit, Pin, Archive/Restore + Delete), the destructive
-//  delete confirmation alert, and the Saved and Reposts cards' menus
-//  (Share…, Report post) — all attached at the bottom of the view.
+//  posts' ⋯ opens (Edit, Pin, Archive/Restore + Delete) and the Saved and
+//  Reposts cards' menus (Share…, Report post), each at its card's own ⋯,
+//  and the destructive delete confirmation alert.
 //
 
 import SwiftUI
 
 public struct MyPostsView: View {
     @State private var viewModel: MyPostsViewModel
+    @Environment(\.openBeside) private var openBeside
+    /// The post last opened beside the list, and the list as that post sees it.
+    @State private var openPost: OpenPost?
 
     public init(viewModel: MyPostsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -30,6 +33,9 @@ public struct MyPostsView: View {
             .rowContent { row in
                 viewModel.visibleCards.cards.first { $0.id == row.id }.map { AnyView(postCard($0, row: row)) }
             }
+            .opensPosts(beside: openBeside) { openPost = $0 }
+            // For a post drawn as the shell's row; a Pulse card has its own (`postCard`).
+            .rowDialogs { row in AnyView(ownOptions(of: row.id)) }
             .overlay(alignment: .bottom) {
                 // A failed archive, restore or delete says so (the row is already back); so does a pin.
                 if let toast = viewModel.toastMessage {
@@ -64,66 +70,14 @@ public struct MyPostsView: View {
                 }
             }
             .accessibilityIdentifier("my-posts")
-            .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { _ in
-                Task { await viewModel.refresh() }
-            }
-            .confirmationDialog(
-                "Post options",
-                isPresented: Binding(
-                    get: { bindable.kebabTarget != nil },
-                    set: { newValue in if !newValue { bindable.kebabTarget = nil } }
-                ),
-                titleVisibility: .hidden,
-                presenting: bindable.kebabTarget
-            ) { target in
-                if !target.isArchived, !target.isPlanPost {
-                    // The row's Edit, now that each post is its Pulse card.
-                    Button("Edit post") {
-                        viewModel.editPost(postId: target.postId)
-                    }
-                    .accessibilityIdentifier("kebab-edit")
-                }
-                if target.isPlanPost {
-                    // A plan's own post changes or is cancelled from its plan, which
-                    // tells everyone; the server refuses archiving or deleting it.
-                    Button("Open plan") {
-                        viewModel.openPlan(postId: target.postId)
-                    }
-                    .accessibilityIdentifier("kebab-open-plan")
-                    if target.isArchived, !target.isRemovedByModerator {
-                        Button("Restore post") {
-                            restore(postId: target.postId)
-                        }
-                        .accessibilityIdentifier("kebab-restore")
-                    }
+            .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { note in
+                // Changed on its own page beside the list: it stays open, even when that takes its row away (unsaved,
+                // its repost undone).
+                if let openPost, let change = note.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange,
+                   change.postId == openPost.id {
+                    openPost.list.itemChanged()
                 } else {
-                    if target.isArchived {
-                        // A post a moderator removed can't be restored (the backend refuses).
-                        if !target.isRemovedByModerator {
-                            Button("Restore post") {
-                                restore(postId: target.postId)
-                            }
-                            .accessibilityIdentifier("kebab-restore")
-                        }
-                    } else {
-                        if let pinTitle = viewModel.profilePinTitle(postId: target.postId) {
-                            Button(pinTitle) {
-                                Task { await viewModel.toggleProfilePin(postId: target.postId) }
-                            }
-                            .accessibilityIdentifier("kebab-profile-pin")
-                        }
-                        Button("Archive post") {
-                            archive(postId: target.postId)
-                        }
-                        .accessibilityIdentifier("kebab-archive")
-                    }
-                    Button("Delete post", role: .destructive) {
-                        deleteRequest(postId: target.postId)
-                    }
-                    .accessibilityIdentifier("kebab-delete")
-                }
-                Button("Cancel", role: .cancel) {
-                    viewModel.cancelKebab()
+                    Task { await viewModel.refresh() }
                 }
             }
             .alert(
@@ -155,11 +109,70 @@ public struct MyPostsView: View {
                     onClose: { viewModel.isFilterPresented = false }
                 )
             }
-            // Saved and Reposts cards: Post options (Share…, Report post) and the report reasons, as on a profile.
-            .modifier(ProfilePostCardSurfaces(model: viewModel.saved.cards))
-            .modifier(ProfilePostCardSurfaces(model: viewModel.reposts.cards))
-            // "Repost with your words" on one of your own posts.
+            // "Repost with your words" on a saved or reposted post, or one of your own.
+            .modifier(ProfilePostQuoteComposer(model: viewModel.saved.cards))
+            .modifier(ProfilePostQuoteComposer(model: viewModel.reposts.cards))
             .modifier(ProfilePostQuoteComposer(model: viewModel.cards))
+    }
+
+    /// One of your own posts' options, at its own ⋯.
+    private func ownOptions(of postId: String) -> some View {
+        Color.clear.confirmationDialog(
+            "Post options",
+            isPresented: DialogPlace.button(postId).isPresented(viewModel.kebabTarget?.postId) { viewModel.cancelKebab() },
+            titleVisibility: .hidden,
+            presenting: viewModel.kebabTarget
+        ) { target in
+            if !target.isArchived, !target.isPlanPost {
+                // The row's Edit, now that each post is its Pulse card.
+                Button("Edit post") {
+                    viewModel.editPost(postId: target.postId)
+                }
+                .accessibilityIdentifier("kebab-edit")
+            }
+            if target.isPlanPost {
+                // A plan's own post changes or is cancelled from its plan, which
+                // tells everyone; the server refuses archiving or deleting it.
+                Button("Open plan") {
+                    viewModel.openPlan(postId: target.postId)
+                }
+                .accessibilityIdentifier("kebab-open-plan")
+                if target.isArchived, !target.isRemovedByModerator {
+                    Button("Restore post") {
+                        restore(postId: target.postId)
+                    }
+                    .accessibilityIdentifier("kebab-restore")
+                }
+            } else {
+                if target.isArchived {
+                    // A post a moderator removed can't be restored (the backend refuses).
+                    if !target.isRemovedByModerator {
+                        Button("Restore post") {
+                            restore(postId: target.postId)
+                        }
+                        .accessibilityIdentifier("kebab-restore")
+                    }
+                } else {
+                    if let pinTitle = viewModel.profilePinTitle(postId: target.postId) {
+                        Button(pinTitle) {
+                            Task { await viewModel.toggleProfilePin(postId: target.postId) }
+                        }
+                        .accessibilityIdentifier("kebab-profile-pin")
+                    }
+                    Button("Archive post") {
+                        archive(postId: target.postId)
+                    }
+                    .accessibilityIdentifier("kebab-archive")
+                }
+                Button("Delete post", role: .destructive) {
+                    deleteRequest(postId: target.postId)
+                }
+                .accessibilityIdentifier("kebab-delete")
+            }
+            Button("Cancel", role: .cancel) {
+                viewModel.cancelKebab()
+            }
+        }
     }
 
     // MARK: - Post cards
@@ -176,7 +189,7 @@ public struct MyPostsView: View {
         } else if model.hasOptions(card) {
             options = { model.overflowPostId = postId }
         }
-        let going: @MainActor () -> Void = { Task { await model.tapReaction(postId: postId) } }
+        let going: @MainActor () -> Void = { act(on: postId) { await model.tapReaction(postId: postId) } }
         let onTap = row.onTap
         return VStack(alignment: .leading, spacing: Spacing.s0) {
             if ownPost, viewModel.isRemovedByModerator(postId: postId) {
@@ -185,22 +198,39 @@ public struct MyPostsView: View {
             PulsePostCard(
                 content: card,
                 onTap: { onTap() },
-                onPickReaction: { emoji in Task { await model.pickReaction(postId: postId, emoji: emoji) } },
+                onPickReaction: { emoji in act(on: postId) { await model.pickReaction(postId: postId, emoji: emoji) } },
                 onRSVP: card.attendees == nil ? nil : going,
                 onOverflow: options,
-                onToggleSave: { Task { await model.toggleSave(postId: postId) } },
+                // Saved and Reposts cards: Post options (Share…, Report post) and the report reasons, as on a profile.
+                optionsDialogs: ownPost
+                    ? AnyView(ownOptions(of: postId))
+                    : ProfilePostCardSurfaces.behindOptions(of: postId, model: model),
+                onToggleSave: { act(on: postId) { await model.toggleSave(postId: postId) } },
                 // ↻ opens the Repost chooser, as on every Pulse card.
                 onToggleRepost: { model.openRepostChooser(postId: postId) },
                 onOpenQuotedPost: { viewModel.openPost(postId: $0) },
                 repostChooser: PulseCardRepostChooser(
                     target: Binding(get: { model.repostChooser }, set: { model.repostChooser = $0 }),
-                    onToggle: { postId in Task { await model.toggleRepost(postId: postId) } },
+                    onToggle: { postId in act(on: postId) { await model.toggleRepost(postId: postId) } },
                     onQuote: { postId in model.beginQuote(postId: postId) }
                 )
             )
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("myPostsCard_\(postId)")
+    }
+
+    /// A tap on a card. The same post open beside the list reads itself again after it, so its buttons match the card's.
+    private func act(on postId: String, _ action: @escaping @MainActor () async -> Void) {
+        Task {
+            await action()
+            guard openPost?.id == postId else { return }
+            NotificationCenter.default.post(
+                name: .screenStoreChanged,
+                object: nil,
+                userInfo: ["topics": Set([ScreenTopic.post(postId)])]
+            )
+        }
     }
 
     /// Above an archived post a moderator removed: why its menu has no Restore (the old row's REMOVED chip).
@@ -261,5 +291,35 @@ public struct MyPostsView: View {
 #Preview {
     NavigationStack {
         MyPostsView(viewModel: MyPostsViewModel())
+    }
+}
+
+/// A post open beside My posts.
+private struct OpenPost {
+    let id: String
+    let list: BesideList
+}
+
+private extension ListOfRowsView {
+    func opensPosts(beside openBeside: OpenBeside?, onOpen: @escaping @MainActor (OpenPost) -> Void) -> Self {
+        guard let openBeside else { return self }
+        return opensBeside(placeholder: "Pick a post to see it here.", icon: .messageSquare) { row in
+            guard let screen = openBeside(HubRoute.pulsePost(postId: row.id), YouRoute.pulsePost(postId: row.id)) else {
+                return nil
+            }
+            return AnyView(screen.modifier(TellsOpened(postId: row.id, onOpen: onOpen)))
+        }
+    }
+}
+
+private struct TellsOpened: ViewModifier {
+    let postId: String
+    let onOpen: @MainActor (OpenPost) -> Void
+    @Environment(\.besideList) private var besideList
+
+    func body(content: Content) -> some View {
+        content.onAppear {
+            if let besideList { onOpen(OpenPost(id: postId, list: besideList)) }
+        }
     }
 }

@@ -186,7 +186,7 @@ describe('POST /resend-verification', () => {
 
     expect(res._status).toBe(200);
     expect(res._json).toEqual({
-      message: 'If that email needs verification, we will attempt to send a new link.',
+      message: 'If this address still needs confirming, a new link is on its way. Already confirmed? Just sign in.',
     });
     expect(adminGenerateLink).not.toHaveBeenCalled();
     expect(emailService.sendVerificationEmail).not.toHaveBeenCalled();
@@ -223,7 +223,7 @@ describe('POST /resend-verification', () => {
 
     expect(res._status).toBe(200);
     expect(res._json).toEqual({
-      message: 'If that email needs verification, we will attempt to send a new link.',
+      message: 'If this address still needs confirming, a new link is on its way. Already confirmed? Just sign in.',
     });
     expect(adminGenerateLink).not.toHaveBeenCalled();
     expect(emailService.sendVerificationEmail).not.toHaveBeenCalled();

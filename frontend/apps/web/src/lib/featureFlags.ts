@@ -26,22 +26,6 @@ const persona = identityFirewall && enabled(process.env.NEXT_PUBLIC_PERSONA_ENAB
 const personaBroadcast = persona && enabled(process.env.NEXT_PUBLIC_PERSONA_BROADCAST_ENABLED, defaultEnabled);
 const personaPaidMemberships = persona && enabled(process.env.NEXT_PUBLIC_PERSONA_PAID_MEMBERSHIPS_ENABLED, false);
 
-// Calendarly scheduling. `scheduling` is the master gate; `schedulingPaid`
-// gates priced surfaces (Stripe TEST mode; payout settlement deferred).
-// Default ON in non-prod / OFF in prod, like the identity flags.
-const scheduling = enabled(process.env.NEXT_PUBLIC_SCHEDULING_ENABLED, defaultEnabled);
-const schedulingPaid =
-  scheduling && enabled(process.env.NEXT_PUBLIC_SCHEDULING_PAID_ENABLED, defaultEnabled);
-
-export const webFeatureFlags = {
-  identityFirewall,
-  persona,
-  personaBroadcast,
-  personaPaidMemberships,
-  scheduling,
-  schedulingPaid,
-};
-
 // First-launch scope (founder direction, 2026-09-27; Mailbox 2026-10-09). These
 // features are hidden for the first launch; their code stays. A feature is OFF in every
 // environment unless its key is listed in NEXT_PUBLIC_LAUNCH_FEATURES
@@ -76,6 +60,23 @@ export function parseLaunchFeatures(raw: string | undefined): Set<LaunchFeatureK
 }
 
 const enabledLaunchFeatures = parseLaunchFeatures(process.env.NEXT_PUBLIC_LAUNCH_FEATURES);
+
+// Scheduling, and the owner's side of taking money for it. `public_scheduling` is the one switch: with it on, both are on
+// in production too, unless their own variable says "0". What a customer pays to book is never a setting of this build:
+// the server says it on each service (confirmUtils.bookableHere).
+const schedulingDefault = defaultEnabled || enabledLaunchFeatures.has('public_scheduling');
+const scheduling = enabled(process.env.NEXT_PUBLIC_SCHEDULING_ENABLED, schedulingDefault);
+const schedulingPaid =
+  scheduling && enabled(process.env.NEXT_PUBLIC_SCHEDULING_PAID_ENABLED, schedulingDefault);
+
+export const webFeatureFlags = {
+  identityFirewall,
+  persona,
+  personaBroadcast,
+  personaPaidMemberships,
+  scheduling,
+  schedulingPaid,
+};
 
 export const launchFeatures = {
   beacon: enabledLaunchFeatures.has('beacon'),
@@ -114,8 +115,8 @@ const LAUNCH_CUT_ROUTES: ReadonlyArray<readonly [boolean, RegExp]> = [
   [launchFeatures.personas, /^\/app\/identity(?:\/|$)/],
   // #2 + #4: Professional mode, a second public profile for open gig work.
   [launchFeatures.personas && launchFeatures.openGigs, /^\/app\/professional(?:\/|$)/],
-  // #3 Marketplace.
-  [launchFeatures.marketplace, /^\/app\/(?:marketplace|my-listings|saved-listings|listing-offers)(?:\/|$)/],
+  // #3 Marketplace. The page of an item whose buyer's card is held stays: it opens for its two people alone, who can still confirm or cancel it.
+  [launchFeatures.marketplace, /^\/app\/(?:marketplace(?!\/[0-9a-f-]{36}\/handover\/[0-9a-f-]{36}\/?$)|my-listings|saved-listings|listing-offers)(?:\/|$)/i],
   [launchFeatures.marketplace, /^\/(?:listing|listings|marketplace)(?:\/|$)/],
   // #4 Open Gigs: browse, composers, bookmarks and bids.
   [launchFeatures.openGigs, /^\/app\/gigs(?:\/new|\/saved)?\/?$/],
@@ -123,12 +124,19 @@ const LAUNCH_CUT_ROUTES: ReadonlyArray<readonly [boolean, RegExp]> = [
   [launchFeatures.openGigs, /^\/app\/gigs\/[^/]+\/edit\/?$/],
   [launchFeatures.openGigs, /^\/app\/gigs-v2(?:\/new)?\/?$/],
   [launchFeatures.openGigs, /^\/app\/(?:my-bids|offers)(?:\/|$)/],
+  // Compare bids, an offer for discussion, and the deal agent's pages about tasks (each is behind its own switch too).
+  [launchFeatures.openGigs, /^\/app\/gigs\/[^/]+\/(?:bids|talks)(?:\/|$)|^\/app\/deals\/(?:find-work|plan-weekend|repeat-tasks)(?:\/|$)/],
+  // Its page for something to buy, and its pages that are about a task or an item: they need the one or the other, as on the phones.
+  [launchFeatures.marketplace, /^\/app\/deals\/find-item(?:\/|$)/],
+  [launchFeatures.openGigs || launchFeatures.marketplace, /^\/app\/deals(?:\/|$)/],
   [launchFeatures.openGigs, /^\/gigs(?:\/new)?\/?$/],
   // #5 Public scheduling; its invoices, packages and payouts pages stay.
   [launchFeatures.publicScheduling, /^\/app\/scheduling(?:\/(?!(?:invoices|packages|my-packages)(?:\/|$)|payments\/?$)|$)/],
   [launchFeatures.publicScheduling, /^\/book(?:\/(?![^/]+\/packages\/)|$)|^\/booking(?:\/|$)/],
   // #5 + #7: the Home scheduling hub (household agenda, find-a-time polls).
   [launchFeatures.publicScheduling && launchFeatures.householdExtras, /^\/app\/homes\/[^/]+\/scheduling(?:\/|$)|^\/poll(?:\/|$)/],
+  // #6 Business directory: the public one, open to anyone (/businesses and business pages stay).
+  [launchFeatures.businessDirectory, /^\/businesses\/explore(?:\/|$)/],
   // #3 + #4 + #6: the Discover hub (business, task and listing rails).
   [launchFeatures.businessDirectory && launchFeatures.openGigs && launchFeatures.marketplace, /^\/app\/discover-hub(?:\/|$)/],
   // #7 Household extras, incl. the mailbox's package tracking and unboxing.
@@ -150,6 +158,9 @@ const LAUNCH_CUT_ROUTES: ReadonlyArray<readonly [boolean, RegExp]> = [
   // Postcard verification (/app/homes/<id>/verify-postcard) stays.
   [launchFeatures.mailbox, /^\/app\/mailbox(?:\/|$)/],
 ];
+
+/** One item's own address. While the Marketplace is hidden, nothing links to it; an old link leads its buyer and its seller to what is still held, and anybody else to Place (marketplace/[id]/page.tsx). */
+export const isItemPath = (pathname: string): boolean => /^\/app\/marketplace\/[0-9a-f-]{36}\/?$/i.test(pathname);
 
 /** True when `path` opens a page of a feature hidden for the first launch. */
 export function isLaunchCutPath(path: string): boolean {

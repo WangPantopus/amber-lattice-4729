@@ -212,6 +212,16 @@ final class FindATimeSuggestedViewModel {
         expandedSlotStart = (expandedSlotStart == slot.slot.start) ? nil : slot.slot.start
     }
 
+    /// Beside the list (a big screen): shows this time; the one shown stays until another is tapped.
+    func pick(_ slot: SuggestedSlot) {
+        expandedSlotStart = slot.slot.start
+    }
+
+    /// The time shown beside the list: the open one, or the best when none is.
+    var pickedSlot: SuggestedSlot? {
+        suggested.first { $0.slot.start == expandedSlotStart } ?? suggested.first(where: isBest)
+    }
+
     func isBest(_ slot: SuggestedSlot) -> Bool {
         slot.slot.start == bestSlotStart
     }

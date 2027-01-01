@@ -323,6 +323,8 @@ public struct PlanDealPreviewBody: Encodable, Sendable, Hashable {
 public struct PlanDealPreviewResponse: Decodable, Sendable, Hashable {
     public let ok: Bool
     public let text: String?
+    /// The one tag the plan carries in the list with this deal: "Deal", "20% off", "$4 off".
+    public let tag: String?
     public let conditionText: String?
     public let ifShortText: String?
     public let claimText: String?
@@ -332,7 +334,7 @@ public struct PlanDealPreviewResponse: Decodable, Sendable, Hashable {
     public let errors: [String: String]
 
     enum CodingKeys: String, CodingKey {
-        case ok, text, errors
+        case ok, text, tag, errors
         case conditionText = "condition_text"
         case ifShortText = "if_short_text"
         case claimText = "claim_text"
@@ -343,6 +345,7 @@ public struct PlanDealPreviewResponse: Decodable, Sendable, Hashable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         ok = (try? container.decodeIfPresent(Bool.self, forKey: .ok)) ?? false
         text = try? container.decodeIfPresent(String.self, forKey: .text)
+        tag = try? container.decodeIfPresent(String.self, forKey: .tag)
         conditionText = try? container.decodeIfPresent(String.self, forKey: .conditionText)
         ifShortText = try? container.decodeIfPresent(String.self, forKey: .ifShortText)
         claimText = try? container.decodeIfPresent(String.self, forKey: .claimText)

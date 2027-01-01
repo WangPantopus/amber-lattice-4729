@@ -396,7 +396,10 @@ private fun LoadedShell(
                     }
                 }
                 if (detail.claim.requiresDisputeReview) {
-                    Text("This disputed claim needs the dedicated dispute review flow.", color = PantopusColors.appTextSecondary)
+                    Text(
+                        "This home already has an owner, or the claim is disputed. Decide it at pantopus.com.",
+                        color = PantopusColors.appTextSecondary,
+                    )
                 } else if (!isReviewable) {
                     TerminalStateBanner(
                         state = detail.claim.state,

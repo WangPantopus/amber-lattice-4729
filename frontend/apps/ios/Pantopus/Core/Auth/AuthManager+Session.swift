@@ -79,16 +79,22 @@ extension AuthManager {
         Observability.shared.identify(userId: user.id, email: user.email)
         Analytics.identify(userId: user.id)
         SocketClient.shared.connect(token: token)
-        if apiClient === APIClient.shared { ChatOutbox.shared.start(account: user.id) }
+        if apiClient === APIClient.shared {
+            ChatOutbox.shared.start(account: user.id)
+            SavedDrafts.signedIn(user.id)
+        }
     }
 
     /// Tells `PantopusNotificationService` who is signed in. `.resumable` leaves
     /// it as it was: the account is still on this phone, one gesture away.
     func publishPushAccount(_ state: State) {
         switch state {
-        case let .signedIn(user): PushAccountMarker.write(userId: user.id)
+        case let .signedIn(user):
+            PushAccountMarker.write(userId: user.id)
+            CallCenter.shared.accountChanged(to: user.id)
         case .signedOut:
             PushAccountMarker.write(userId: nil)
+            CallCenter.shared.accountChanged(to: nil)
             // Nor does the share extension offer anyone's name, or keep what was shared.
             ShareInbox.write(account: nil)
             ShareInbox.clear()
@@ -116,6 +122,7 @@ extension AuthManager {
     func restoreSession() async {
         let access = nonEmpty(store.get(SecureStoreKey.accessToken))
         let refresh = nonEmpty(store.get(SecureStoreKey.refreshToken))
+        if apiClient === APIClient.shared { SavedDrafts.appOpened() }
         guard access != nil || refresh != nil else {
             setState(.signedOut)
             return
@@ -588,22 +595,20 @@ extension AuthManager {
     func clearLocalSession(preservingContentArrival: Bool = false, preservingLoginArrival: String? = nil) -> Bool {
         invalidateRequestSession()
         let hadSession = accessToken != nil || store.get(SecureStoreKey.accessToken) != nil
+        let userID: String? = if case let .signedIn(user) = state {
+            user.id
+        } else {
+            store.get(SecureStoreKey.userId)
+        }
         if preservingContentArrival {
             // Concurrent terminal responses after the first teardown must not
             // erase the already preserved handoff when tokens are now absent.
-            if hadSession {
-                let userID: String? = if case let .signedIn(user) = state {
-                    user.id
-                } else {
-                    store.get(SecureStoreKey.userId)
-                }
-                PendingDeepLinkStore.retainForReauthentication(userID: userID)
-            }
+            if hadSession { PendingDeepLinkStore.retainForReauthentication(userID: userID) }
         } else if let preservingLoginArrival, PendingDeepLinkStore.peek() == preservingLoginArrival {
             // Explicit account switching has already saved this unbound link.
             // Preserve only that exact handoff before publishing signedOut.
         } else {
-            PendingDeepLinkStore.clear()
+            PendingDeepLinkStore.clearUnlessInvitation()
         }
         for key in [
             SecureStoreKey.accessToken, SecureStoreKey.refreshToken, SecureStoreKey.userId,
@@ -636,6 +641,7 @@ extension AuthManager {
         ChatBadgeStore.shared.reset()
         MailBadgeStore.shared.reset()
         LinkPreviewStore.shared.clear()
+        ChatItemStore.shared.clear()
         ChatPhotoPreviews.shared.clear()
         AIConversationStore.shared.clear()
         SupportTrainReservationsStore.shared.reset()
@@ -644,16 +650,18 @@ extension AuthManager {
         ChatLocalStore.shared.clear()
         // A Christmas card's own photos and voice greetings this account opened or added.
         HolidayCardMediaStore.shared.clear()
-        // And the card this account was writing (kept across the system closing the app).
+        // And the card this account was writing (kept across the system closing the app), here or on a card's own page.
         HolidayCardDraftStore.clear()
+        CardPageModel.signedOut(userID)
         // A Moment still posting was this account's: it stops and its files go.
-        MomentsUploader.shared.reset()
+        stopUploadsAndCards()
         MomentPinPictures.shared.reset()
         // The new Pulse and Moments keep what they read in memory for as long as the app runs: one account's circles
         // (their names are private), followed places, day, map pins' pictures, answers and reactions, and its Pantopus
         // AI choice, were all still there for the next account on this phone. The postcard widget's letter and its
         // private photo stayed on the Home Screen. All of it goes with the session.
         PulseReinventedFlags.shared.signedOut()
+        TakenCareOfFlags.shared.signedOut()
         PostcardWidgetStore.clear()
         ReinventedCirclesModel.shared.signedOut()
         ReinventedPlacesYouFollow.shared.signedOut()
@@ -682,8 +690,7 @@ extension AuthManager {
         try? HomeDocumentTemporaryFiles.clearPreviousLaunch()
         // The next person on this device must not read the last account's
         // notifications on the lock screen or in Notification Center.
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        NotificationLine.removeAll()
         // Nor keep getting its pushes: the logout that deletes this phone's token
         // on the server may never get there, and a session that ended some other
         // way sends none. Dropping the token too means the next sign-in can't hand
@@ -698,18 +705,41 @@ extension AuthManager {
         return true
     }
 
+    /// A Moment still posting stops, and nothing of this account's stays on the Lock Screen: its posting, task and pickup
+    /// order cards go (the server lets them go with the session).
+    private func stopUploadsAndCards() {
+        MomentsUploader.shared.reset()
+        LiveCardLink.shared.stop()
+        GigLiveActivityController.shared.removeAll()
+        OrderLiveActivityController.shared.removeAll()
+    }
+
     /// What the last account left open or waiting in memory, which the next one on this phone would be shown: a
-    /// viewer or the Studio left open (their presenters outlive the tabs), a share's cover with the photos read for
-    /// it, a shared photo waiting for a card or for the Moments composer, the layers read for posts, and the replies
-    /// open over a Moment. A session the server ends can go while any of these is up.
+    /// viewer or the Studio left open (their presenters outlive the tabs), what its Mailbox was to open at, a shared
+    /// photo waiting for a card or for the Moments composer, a Moment the assistant wrote, the layers read for posts,
+    /// the replies open over a Moment, and the replies half typed. A session the server ends can go while any of these
+    /// is up. And two things kept on the phone: where the business map was left, and what was searched for lately.
     private func closeWhatWasLeftOpen() {
+        // And a broadcast's saved draft, answers half written on cards' backs, and a post not sent yet.
+        BroadcastDraftStore.clearAll()
+        CardAnswerStore.clear()
+        PulseUnsentPostStore.clear()
+        BusinessMapModel.signedOut()
+        UniversalSearchRecents.signedOut()
         ReinventedViewerPresenter.shared.close()
-        ReinventedStudioPresenter.shared.close()
-        ShareInCoordinator.shared.presented = nil
+        ReinventedStudioPresenter.shared.abandon()
+        MailboxRootViewModel.signedOut()
         ShareInCardPhoto.shared.clear()
         MomentsNavigator.shared.pendingShare = nil
+        MomentsNavigator.shared.pendingDraft = nil
         ReinventedPostLayersStore.shared.signedOut()
         MomentRepliesPrompt.shared.signedOut()
+        UnsentReplies.shared.signedOut()
+        CustomerPapers.clear()
+        CheckoutWindow.shared.closeAll()
+        // What it had in its bags at businesses, and a coupon riding along with a booking.
+        StorefrontBags.shared.signedOut()
+        BookingCoupon.shared.signedOut()
     }
 
     // MARK: - Helpers

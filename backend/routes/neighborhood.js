@@ -31,6 +31,7 @@ const verifyToken = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const { encodeGeohash6, decodeGeohashBbox } = require('../utils/geohash');
 const { K_ANON_MIN, FEW_MAX, bucketForCount, unlockThreshold } = require('../services/place/densityReader');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 // Unlock threshold: aligned with densityReader.FEW_MAX so "unlocked" and
 // the 'growing' density bucket agree (a cell reads 'growing' above FEW_MAX).
@@ -46,7 +47,7 @@ async function resolvePrimaryHome(userId) {
     .from('HomeOccupancy')
     .select('home_id')
     .eq('user_id', userId)
-    .eq('is_active', true)
+    .eq('is_active', true).or(notEndedYet())
     .order('created_at', { ascending: true })
     .limit(1)
     .maybeSingle();

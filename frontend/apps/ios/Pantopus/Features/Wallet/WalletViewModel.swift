@@ -66,6 +66,8 @@ public final class WalletViewModel {
     /// The withdrawal in progress (idempotency key, amount), kept until a final outcome; see `withdraw`.
     private var pendingWithdrawal: WalletWithdrawalRecoveryDTO?
     private var recoveryChecked = false
+    /// The balance is being read, with the last one on screen.
+    private var isReading = false
     private var loadedWalletId: String?
     private var withdrawalRecoveryCount = 0
     static let withdrawalReviewMessage =
@@ -137,7 +139,16 @@ public final class WalletViewModel {
             state = sampleContent.isOnHold ? .hold(sampleContent) : .populated(sampleContent)
             return
         }
-        await fetchLive()
+        // Back from a screen it opened, the balance stays while it is read again.
+        await fetchLive(showLoading: !isLoaded, keepsFrame: true)
+    }
+
+    /// A balance is on screen.
+    private var isLoaded: Bool {
+        switch state {
+        case .populated, .hold: true
+        case .loading, .error: false
+        }
     }
 
     /// Pull-to-refresh + the error frame's Retry. Keeps a loaded frame on
@@ -151,16 +162,20 @@ public final class WalletViewModel {
             return
         }
         let showLoading: Bool = if case .error = state { true } else { false }
-        await fetchLive(showLoading: showLoading)
+        await fetchLive(showLoading: showLoading, keepsFrame: true)
     }
 
     // MARK: - Live fetch
 
     /// `showLoading == false` keeps the current frame visible while a post-action
     /// refresh runs (e.g. after a withdraw) so the screen doesn't flash the
-    /// loading shell.
-    private func fetchLive(showLoading: Bool = true) async {
+    /// loading shell. With `keepsFrame`, a read that fails leaves the balance on
+    /// screen and says so in a toast; after money moved it doesn't, so an old
+    /// balance is never shown as the new one.
+    private func fetchLive(showLoading: Bool = true, keepsFrame: Bool = false) async {
         recoveryChecked = false
+        isReading = true
+        defer { isReading = false }
         if showLoading { state = .loading }
         do {
             let balance: WalletBalanceResponse = try await api.request(WalletEndpoints.balance())
@@ -207,10 +222,19 @@ public final class WalletViewModel {
             )
             state = .populated(content)
         } catch {
-            state = .error(
-                message: (error as? APIError)?.errorDescription ?? "Couldn't load your wallet."
-            )
+            readFailed(error, keepsFrame: keepsFrame)
         }
+    }
+
+    private func readFailed(_ error: any Error, keepsFrame: Bool) {
+        let message = (error as? APIError)?.errorDescription ?? "Couldn't load your wallet."
+        guard keepsFrame, isLoaded else {
+            state = .error(message: message)
+            return
+        }
+        // Left before the answer came, or an action has something to say: nothing to add.
+        guard !Task.isCancelled, action == .idle else { return }
+        action = .actionFailed(message: message)
     }
 
     // MARK: - Payout actions (Block 3C)
@@ -225,7 +249,7 @@ public final class WalletViewModel {
         guard action != .withdrawing else { return }
         withdrawError = nil
         guard recoveryChecked else {
-            action = .withdrawFailed(message: "Couldn't check previous withdrawals. Refresh your wallet and try again.")
+            sayUnchecked()
             return
         }
         guard pendingWithdrawal?.canRetry != false else {
@@ -291,6 +315,16 @@ public final class WalletViewModel {
         }
     }
 
+    /// Whether an earlier withdrawal is unsettled isn't known: the balance is still being read (the sheet stays up for
+    /// another try), or that read failed.
+    private func sayUnchecked() {
+        if isReading {
+            withdrawError = "Still checking your balance. Try again in a moment."
+        } else {
+            action = .withdrawFailed(message: "Couldn't check previous withdrawals. Refresh your wallet and try again.")
+        }
+    }
+
     /// The server's sentence for a withdrawal it's still settling (503 `withdrawal_pending`): the
     /// debit is held and the next request with the same key settles it, so it isn't a failure.
     static func withdrawalPendingMessage(_ error: Error) -> String? {
@@ -314,7 +348,7 @@ public final class WalletViewModel {
         }
     }
 
-    /// "Set up payouts" / "Re-verify" — ensure a connected account exists, then
+    /// "Add bank account" / "Re-verify" — ensure a connected account exists, then
     /// open the Stripe-hosted Account Link. On return, re-read status so the
     /// gate flips to Withdraw if payouts are now enabled.
     public func setupPayouts() async {
@@ -381,14 +415,13 @@ public final class WalletViewModel {
         _ raw: String,
         availableCents: Int
     ) -> WithdrawAmount {
-        let cleaned = raw
-            .replacingOccurrences(of: "$", with: "")
-            .replacingOccurrences(of: ",", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let dollars = Double(cleaned), dollars > 0 else {
+        // Read as text into whole cents, by the rule every money screen uses:
+        // "1,234.50" is thousands, "12,50" (a comma-decimal keypad) is $12.50,
+        // and a third decimal is not an amount. Deleting every comma and
+        // reading a float turned "12,50" into $1,250.00.
+        guard let cents = BusinessMoneyFormat.cents(fromDollars: raw) else {
             return .failure("Please enter a valid amount to withdraw.")
         }
-        let cents = Int((dollars * 100).rounded())
         guard cents >= 100 else {
             return .failure("The minimum withdrawal is $1.00.")
         }
@@ -406,7 +439,7 @@ public final class WalletViewModel {
             return "Your wallet is frozen. Please contact support."
         }
         if !payoutsEnabled {
-            return "Set up payouts before withdrawing."
+            return "Add your bank account before withdrawing."
         }
         return "No funds to withdraw."
     }
@@ -434,7 +467,7 @@ public final class WalletViewModel {
         let pendingCents = pending?.totalPendingCents ?? 0
         let pendingCount = (pending?.inReviewCount ?? 0) + (pending?.releasingSoonCount ?? 0)
         let activity = transactions.map { activityItem(from: $0, calendar: calendar, now: now) }
-        return WalletContent(
+        var content = WalletContent(
             available: centsToPlain(balance.wallet.balance),
             pending: centsToCurrency(pendingCents),
             pendingMeta: pendingMeta(count: pendingCount, cents: pendingCents),
@@ -454,6 +487,8 @@ public final class WalletViewModel {
             withdrawalRecovery: withdrawalRecovery,
             withdrawalRecoveryCount: withdrawalRecoveryCount
         )
+        content.payoutSetup = balance.payoutSetup
+        return content
     }
 
     /// The hold frame while something is still owed for a payment refunded or
@@ -504,9 +539,9 @@ public final class WalletViewModel {
         }
         guard let id = account.stripeAccountId, !id.isEmpty else { return nil }
         return WalletPayoutAccount(
-            headline: "Account verification in progress",
-            bodyText: "Stripe is verifying your identity. This usually takes 1–2 business days.",
-            actionLabel: "Continue setup",
+            headline: "Stripe is checking your details",
+            bodyText: "This usually takes 1–2 business days.",
+            actionLabel: "Go on",
             warn: true
         )
     }

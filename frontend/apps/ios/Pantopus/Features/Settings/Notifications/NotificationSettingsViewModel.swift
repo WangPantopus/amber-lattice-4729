@@ -75,6 +75,9 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
     /// What the server last confirmed: where a failed save goes back to.
     private var confirmedAccountPush: Bool?
 
+    /// What Suggestions wait for while they are on: the person's OK, or their Pantopus AI switch. Nil: nothing known.
+    private var suggestionsStanding: AINotice.Standing?
+
     /// iOS has notifications turned off for Pantopus, so nothing below can
     /// arrive until they are back on in Settings.
     public private(set) var systemNotificationsDenied = false
@@ -148,11 +151,20 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
         }
         await fetch(force: false)
         await fetchAccountPush()
+        await readSuggestionsStanding()
     }
 
     public func refresh() async {
         await fetch(force: true)
         await fetchAccountPush()
+        await readSuggestionsStanding()
+    }
+
+    private func readSuggestionsStanding() async {
+        guard preferences?.suggestionsEnabled == true,
+              let standing = await AINotice.shared.standing(), preferencesScopeIsCurrent else { return }
+        suggestionsStanding = standing
+        screenChanged()
     }
 
     /// `profile:me` while the screen is open (a change on another device, or
@@ -169,6 +181,7 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
         if rowId == "plans.teams", canChooseTeams, preferencesScopeIsCurrent { showsTeams = true
             return
         }
+        if rowId == RowID.suggestionsWait { return await letSuggestionsStart() }
         guard rowId == RowID.suggestionsReset, preferencesScopeIsCurrent, let prefs = preferences else { return }
         guard !prefs.activeSuggestionMutes().isEmpty else {
             toast = ToastMessage(text: "Nothing is muted", kind: .neutral)
@@ -184,9 +197,38 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
         guard preferencesScopeIsCurrent, preferences != nil else { return }
         if rowId == RowID.pushNotifications {
             await setAccountPush(isOn)
+        } else if rowId == RowID.reviewReminders {
+            preferences?.reviewRemindersEnabled = isOn
+            enqueue(["review_reminders_enabled": .bool(isOn)])
+        } else if rowId == RowID.suggestions, isOn {
+            await turnOnSuggestions()
         } else {
             togglePreference(rowId, isOn: isOn)
         }
+    }
+
+    /// Pantopus AI writes them: who runs it is told first, once per account. "Not now" puts the switch back.
+    private func turnOnSuggestions() async {
+        let before = preferences?.suggestionsEnabled
+        preferences?.suggestionsEnabled = true
+        guard await AINotice.shared.allows(), preferencesScopeIsCurrent else {
+            preferences?.suggestionsEnabled = before
+            return
+        }
+        enqueue(["suggestions_enabled": .bool(true)])
+        await readSuggestionsStanding()
+    }
+
+    /// The row under the switch while Suggestions wait: the notice, and Pantopus AI on again where it was off.
+    private func letSuggestionsStart() async {
+        guard preferencesScopeIsCurrent, await AINotice.shared.allows(), preferencesScopeIsCurrent else { return }
+        if suggestionsStanding == .off, await MomentsStudioAI.shared.set(true) != true {
+            toast = ToastMessage(text: "Couldn\u{2019}t turn on Pantopus AI. Try again.", kind: .error)
+            return
+        }
+        guard preferencesScopeIsCurrent else { return }
+        suggestionsStanding = .ready
+        screenChanged()
     }
 
     private func togglePreference(_ rowId: String, isOn: Bool) {
@@ -442,6 +484,12 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
 
     // MARK: - Group projection
 
+    /// The Duo opened or closed: the Push card's words are made for one or the other (`pushGroup`).
+    func screenChanged() {
+        guard preferences != nil, case .loaded = state else { return }
+        state = .loaded(groups())
+    }
+
     private func groups() -> [GroupedListGroup] {
         guard let prefs = preferences else { return [] }
         var groups: [GroupedListGroup] = []
@@ -464,10 +512,12 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
     /// The same switch as Profile → Settings on the web. It isn't the phone's
     /// own notification permission, which is the banner above.
     private func pushGroup(isOn: Bool) -> GroupedListGroup {
-        GroupedListGroup(
+        // On a big screen half of the groups stand in the column beside it.
+        let place = WideLayout.isBigScreen ? "here" : "below"
+        return GroupedListGroup(
             id: GroupID.push,
             overline: "Account",
-            helper: isOn ? nil : "Push is off, so nothing below will reach your \(DeviceWords.plainName).",
+            helper: isOn ? nil : "Push is off, so nothing \(place) will reach your \(DeviceWords.plainName).",
             rows: [
                 GroupedListRow(
                     id: RowID.pushNotifications,
@@ -537,7 +587,9 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
                 control: .toggle(isOn: isOn)
             )
         ]
-        if isOn {
+        if isOn, let waits = suggestionsWaitRow {
+            rows.append(waits)
+        } else if isOn {
             let muted = prefs.activeSuggestionMutes().count
             rows.append(
                 GroupedListRow(
@@ -557,10 +609,27 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
         return GroupedListGroup(id: GroupID.suggestions, overline: "Suggestions", rows: rows)
     }
 
+    /// In place of the reset row while the switch is on and nothing is written: why, and the way on.
+    private var suggestionsWaitRow: GroupedListRow? {
+        let (label, subtext): (String, String)
+        switch suggestionsStanding {
+        case .waitsForOK:
+            label = "Waiting for your OK"
+            subtext = "Pantopus AI writes suggestions. Until you say yes, your morning briefing comes without them."
+        case .off:
+            label = "Turn on Pantopus AI"
+            subtext = "It writes suggestions, and it\u{2019}s off. Until it\u{2019}s on, your morning briefing comes without them."
+        case .ready, nil:
+            return nil
+        }
+        return GroupedListRow(id: RowID.suggestionsWait, label: label, subtext: subtext, control: .chevron)
+    }
+
     private func alertsGroup(_ prefs: NotificationPreferencesDTO) -> GroupedListGroup {
         GroupedListGroup(
             id: GroupID.alerts,
             overline: "Alert preferences",
+            helper: "A payment that fails or needs you, and decisions about your home, are never turned off here.",
             rows: [
                 GroupedListRow(
                     id: RowID.weatherAlerts,
@@ -584,8 +653,15 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
                 GroupedListRow(
                     id: RowID.gigUpdates,
                     label: "Gig Updates",
-                    subtext: "Active gig status changes",
+                    subtext: "Offers, questions, progress and payouts on your gigs",
                     control: .toggle(isOn: prefs.gigUpdatesEnabled)
+                ),
+                GroupedListRow(
+                    id: RowID.reviewReminders,
+                    label: "Review reminders",
+                    subtext: "A day after you pay or visit a business",
+                    control: .toggle(isOn: prefs.reviewRemindersEnabled ?? true),
+                    accessibilityIdentifier: "settings.notifications.reviewReminders"
                 ),
                 GroupedListRow(
                     id: RowID.moments,
@@ -611,6 +687,7 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
                 // Moments: only while they're on for the account and the server keeps the switch.
             ].filter {
                 ($0.id != RowID.beaconPush || LaunchFeatures.beacon) && ($0.id != RowID.mailSummary || LaunchFeatures.mailbox)
+                    && ($0.id != RowID.reviewReminders || prefs.reviewRemindersEnabled != nil)
                     && ($0.id != RowID.moments || (MomentsFlags.shared.moments && prefs.momentsEnabled != nil))
             }
         )
@@ -692,10 +769,12 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
         public static let eveningTime = "briefings.eveningTime"
         public static let suggestions = "suggestions.enabled"
         public static let suggestionsReset = "suggestions.resetFewer"
+        public static let suggestionsWait = "suggestions.wait"
         public static let weatherAlerts = "alerts.weather"
         public static let aqiAlerts = "alerts.aqi"
         public static let homeReminders = "alerts.homeReminders"
         public static let gigUpdates = "alerts.gigUpdates"
+        public static let reviewReminders = "alerts.reviewReminders"
         public static let moments = "alerts.moments"
         public static let beaconPush = "alerts.beaconPush"
         public static let mailSummary = "alerts.mailSummary"
@@ -711,7 +790,7 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
 
     public static let suggestionsTitle = "Suggestions from Pantopus"
     public static let suggestionsCaption =
-        "A morning brief with buttons, and at most two nudges a day, never during quiet hours."
+        "A morning brief with buttons, and at most two suggestions a day, never during quiet hours."
 
     // MARK: - Option catalogues (parity contract — mirrored on Android)
 

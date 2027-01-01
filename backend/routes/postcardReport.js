@@ -71,6 +71,9 @@ async function report(homeId, code) {
   if (cancelError || !cancelled?.length) return;
   logger.warn('postcard_report.recorded', { home_id: homeId, postcard_id: card.id });
   // The person who asked loses the Verified mark here until the case is decided (homeFastCheckService.admit refuses).
+  // Kept checks go too, so none can bring the mark back (VERIFY2; nobody has any with home_verify_v2 never on for them).
+  await require('../services/homeVerifyV2').forget({ homeId, userId: card.user_id }).catch((err) =>
+    logger.warn('postcard_report.forget_failed', { error: err.message }));
   await homeFastCheckService.clearFastCheck({ homeId, userId: card.user_id }).catch((err) =>
     logger.warn('postcard_report.fast_check_not_cleared', { home_id: homeId, error: err.message }));
   const caseId = await addressReviewService.flagPostcardReport({ homeId, userId: card.user_id });

@@ -38,6 +38,8 @@ export interface ConnectionRequest {
   id: string;
   status: string;
   created_at: string;
+  /** What the person wrote with it. */
+  note?: string | null;
   requester?: RelationshipUser;
   addressee?: RelationshipUser;
 }
@@ -130,6 +132,20 @@ export async function getConnections(params?: {
   offset?: number;
 }): Promise<{ relationships: Relationship[] }> {
   return get('/api/relationships', { status: 'accepted', ...params });
+}
+
+const CONNECTIONS_PAGE = 200;
+
+/** Every accepted connection, read a page at a time: the server answers 50 when it isn't asked for more. */
+export async function getAllConnections(): Promise<Relationship[]> {
+  const all: Relationship[] = [];
+  for (let offset = 0; ; offset += CONNECTIONS_PAGE) {
+    const { relationships } = await getConnections({ limit: CONNECTIONS_PAGE, offset });
+    all.push(...(relationships || []));
+    if ((relationships || []).length < CONNECTIONS_PAGE) break;
+  }
+  // One accepted while the pages were read moves the others down by one.
+  return [...new Map(all.map((relationship) => [relationship.id, relationship])).values()];
 }
 
 /**

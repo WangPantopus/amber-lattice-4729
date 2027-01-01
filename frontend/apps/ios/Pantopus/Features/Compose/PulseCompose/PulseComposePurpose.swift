@@ -73,6 +73,14 @@ public enum PulseComposePurpose: String, CaseIterable, Sendable, Hashable, Ident
         rawValue
     }
 
+    /// It asks for more than words (a date, a business, what happened): the short Post opens the whole form for it.
+    var hasOwnFields: Bool {
+        switch self {
+        case .headsUp, .recommend, .lostFound, .event, .deal: true
+        case .ask, .localUpdate, .neighborhoodWin, .visitorGuide: false
+        }
+    }
+
     /// Bridge into the legacy five-intent draft form where sections exist.
     public var legacyIntent: PulseComposeIntent {
         switch self {

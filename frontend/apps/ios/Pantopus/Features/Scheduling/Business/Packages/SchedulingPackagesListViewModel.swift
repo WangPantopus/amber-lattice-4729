@@ -35,6 +35,9 @@ final class SchedulingPackagesListViewModel {
     /// Stripe connection — nil while unknown; drives the payouts gate.
     private(set) var paymentsConnected = false
     private(set) var paymentsApplicable = true
+    /// False once the server says this person's role may not change the packages (L50): the list as it is, no button that
+    /// would be refused.
+    private(set) var canEdit = true
     var filter: Filter = .active
 
     // MARK: Derived
@@ -85,6 +88,11 @@ final class SchedulingPackagesListViewModel {
             return
         }
         phase = .loading
+        // Beside the list, never before it: only a clear no closes the buttons.
+        Task { [weak self, owner, client] in
+            guard let mayEdit = await BusinessCatalogRights.mayEditServices(of: owner, client: client) else { return }
+            self?.canEdit = mayEdit
+        }
         do {
             let result: PackagesResponse = try await client.request(SchedulingEndpoints.getPackages(owner: owner))
             packages = result.packages

@@ -10,6 +10,11 @@ import Foundation
 
 /// Typed routes within the Inbox tab's NavigationStack.
 public enum InboxRoute: Hashable {
+    /// Whose chat it opens; nil for any other screen.
+    var chat: InboxConversationDestination.Mode? {
+        if case let .conversation(chat) = self { chat.mode } else { nil }
+    }
+
     case conversation(InboxConversationDestination)
     case compose
     case search
@@ -29,6 +34,8 @@ public enum InboxRoute: Hashable {
     case post(postId: String)
     /// One of your own posts, edited from its page.
     case editPost(postId: String)
+    /// An invoice or a request, opened from its card in a conversation: the pay screen.
+    case invoice(invoiceId: String)
 }
 
 /// Routing payload for a conversation push — captures the mode the
@@ -64,6 +71,9 @@ public struct InboxConversationDestination: Hashable, Sendable {
     public let arrivalRoomId: String?
     /// Explicit business-inbox context; ordinary chats keep the person's identity.
     public let asBusinessUserId: String?
+    /// The other person in a room of two, such as a task's chat: the name at the top opens their profile, where they can be
+    /// reported or blocked.
+    public let personUserId: String?
     /// The assistant thread opened at a brief or nudge (`pantopus://assistant?nudge=`).
     public let assistantNudge: AIAssistantNudge?
     /// What the assistant thread does once open: a starter sent, the composer started, or
@@ -83,6 +93,7 @@ public struct InboxConversationDestination: Hashable, Sendable {
         gigId: String? = nil,
         arrivalRoomId: String? = nil,
         asBusinessUserId: String? = nil,
+        personUserId: String? = nil,
         assistantNudge: AIAssistantNudge? = nil,
         assistantLaunch: AIAssistantLaunch? = nil
     ) {
@@ -98,6 +109,7 @@ public struct InboxConversationDestination: Hashable, Sendable {
         self.gigId = gigId
         self.arrivalRoomId = arrivalRoomId
         self.asBusinessUserId = asBusinessUserId
+        self.personUserId = personUserId
         self.assistantNudge = assistantNudge
         self.assistantLaunch = assistantLaunch
     }

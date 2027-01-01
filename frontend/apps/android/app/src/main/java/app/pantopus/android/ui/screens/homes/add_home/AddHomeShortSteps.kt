@@ -38,7 +38,8 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
 /** The founder's line about the typed address, verbatim, with no added period (FASTVERIFY SPEC section 6). */
-private const val ADDRESS_PRIVACY_LINE = "Only you see the address you type, others see your first name, never your address"
+private const val ADDRESS_PRIVACY_LINE =
+    "Only you see the address you type, others see your first name and last initial, never your address"
 
 /** The founder's line, on "1 of 2" from the first keystroke to the checked address: it is about the address being typed. */
 @Composable
@@ -108,7 +109,7 @@ private fun CheckedAddressCard(
             verticalArrangement = Arrangement.spacedBy(Spacing.s1),
         ) {
             Text(
-                "Checked address".uppercase(),
+                (if (state.validatedAddressId != null) "Checked address" else "Your address").uppercase(),
                 style = PantopusTextStyle.overline,
                 color = PantopusColors.appTextSecondary,
                 modifier = Modifier.align(Alignment.CenterVertically),
@@ -217,23 +218,27 @@ internal fun ShortRoleStep(
             }
         }
     }
-    if (!state.isClaimingExistingHome) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radii.lg))
-                    .background(PantopusColors.appSurfaceSunken)
-                    .padding(Spacing.s3)
-                    .testTag("addHome_countyNote"),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-        ) {
-            PantopusIconImage(icon = PantopusIcon.Info, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextSecondary)
-            Text(
-                "We fill in your home's type, size and year built from the county record. Check them anytime in Place.",
-                style = PantopusTextStyle.caption,
-                color = PantopusColors.appTextSecondary,
-            )
-        }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.appSurfaceSunken)
+                .padding(Spacing.s3)
+                .testTag("addHome_countyNote"),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        PantopusIconImage(icon = PantopusIcon.Info, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextSecondary)
+        Text(
+            // For a home somebody already added nothing is filled in: an owner shows that they own it, everybody else asks.
+            when {
+                !state.isClaimingExistingHome ->
+                    "We fill in your home's type, size and year built from the county record. Check them anytime in Place."
+                state.form.role == AddHomeRole.Owner -> "Next you show that you own it."
+                else -> "We tell the people there who can let you in. Until then you see nothing of the home."
+            },
+            style = PantopusTextStyle.caption,
+            color = PantopusColors.appTextSecondary,
+        )
     }
 }

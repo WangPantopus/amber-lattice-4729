@@ -26,6 +26,8 @@ data class MailAddressBook(
     val ownAddress: String? get() = homes.firstOrNull { it.mailAccess == "open" }?.addressLine?.takeIf { it.isNotBlank() }
 
     fun homeAddress(homeId: String?): String? = homes.firstOrNull { it.homeId == homeId }?.addressLine?.takeIf { it.isNotBlank() }
+
+    fun homeName(homeId: String): String = homes.firstOrNull { it.homeId == homeId }?.name?.takeIf { it.isNotBlank() } ?: "Current resident"
 }
 
 /** A row drawn once: its piece and the day it came, so a growing list is grouped again without reading it again. */
@@ -101,7 +103,11 @@ object MailPieceMapper {
             kind = kind,
             from = from,
             fromLine = row.senderAddress?.takeIf { it.isNotBlank() },
-            to = row.recipientName?.takeIf { it.isNotBlank() } ?: book.personName?.takeIf { it.isNotBlank() },
+            to =
+                row.recipientName?.takeIf { it.isNotBlank() }
+                    // Mail to the Home is everybody's there: it says the Home, not whoever is looking.
+                    ?: row.recipientHomeId?.takeIf { row.recipientUserId == null }?.let { book.homeName(it) }
+                    ?: book.personName?.takeIf { it.isNotBlank() },
             toLine = if (row.recipientHomeId != null) book.homeAddress(row.recipientHomeId) else book.ownAddress,
             sender = sender,
             opened = opened,
@@ -138,7 +144,8 @@ object MailPieceMapper {
                 number = it.number,
                 year = it.year,
                 openedAt = row.openedAt ?: row.viewedAt,
-                name = it.name.takeIf { _ -> it.isThankYou },
+                name = it.ownName,
+                strip = it.ownStrip,
             )
         } ?: row.cardReply?.let { replyCard(it, from) }
 
@@ -239,13 +246,13 @@ object MailPieceMapper {
         val card = row.card
         if (card != null) {
             val state = if (card.sealed) "Opens Christmas morning" else "Opened".takeIf { row.viewed }
-            val name = card.name?.takeIf { card.isThankYou }?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
+            val name = card.ownName?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
             return listOfNotNull(whenWords, name, state).joinToString(" · ")
         }
         return listOfNotNull(
             whenWords,
             "Opened".takeIf { row.viewed },
-            "Paid".takeIf { row.invoice?.status == "paid" },
+            row.invoice?.settledWords,
             "Special delivery".takeIf { row.specialDelivery },
             dueWords?.replaceFirstChar { it.uppercase() },
             "On the Counter".takeIf { row.onCounter && dueWords == null },
@@ -277,7 +284,7 @@ object MailPieceMapper {
             append("${kind.word} from $from")
             spokenSender?.let { append(", $it") }
             append(if (row.viewed) ", opened" else ", sealed")
-            if (row.invoice?.status == "paid") append(", paid")
+            row.invoice?.settledWords?.let { append(", ${it.lowercase(Locale.US)}") }
             if (row.specialDelivery) append(", special delivery")
             dueWords?.let { append(", $it") }
             if (row.onCounter && dueWords == null) append(", on the counter")
@@ -304,7 +311,7 @@ object MailPieceMapper {
         val came = whenWords?.let { if (cameToday) ", came today at $it" else ", came $it" }.orEmpty()
         // "7:00 a.m." already ends the sentence.
         // A thank-you card says so (cards-next Wave 5).
-        val kind = card.name?.takeIf { card.isThankYou }?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
+        val kind = card.ownName?.replaceFirstChar { it.uppercase() } ?: "Christmas card"
         val description = "$kind from $from$state$came".let { if (it.endsWith(".")) it else "$it." }
         // A photo card's decorated style is read by its name and words once its photo shows (photo-styles round).
         val front = card.frontThumb?.let { PhotoStyles.spoken(it) ?: it.rowCaption }

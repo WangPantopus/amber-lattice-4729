@@ -58,6 +58,12 @@ extension MomentsComposerModel {
         PenNameStore.shared.me?.allowed == true && !noLocationLocked
     }
 
+    /// The businesses "As …" offers: those the server says this person may post Moments for, while it is a Moment being
+    /// made (not a post of a kind, nor what the Studio was opened for: a frame, an answer, a pinboard's piece).
+    var studioBusinesses: [BusinessMomentOptionDTO] {
+        studioPostKind == nil && TogetherStudio.shared.context == nil ? businessOptions : []
+    }
+
     /// A chip was picked. Made-up name is people nearby only, with a place, and none of what says where its writer is
     /// now or how high: those rows go from the drawer, and their switches go off.
     func pickStudioAudience(_ picked: MomentsStudioAudience) {

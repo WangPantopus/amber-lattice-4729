@@ -106,9 +106,10 @@ export class HomeTaskCreationController {
     this.client.requireCurrent(revision);
     const task = await this.client.detail(confirmed.task_id, revision);
     this.client.requireCurrent(revision);
-    // Keep the confirmed command durable through UI completion, close and
-    // background. Only an explicit later request to start another task consumes
-    // it; IndexedDB deletion cannot be atomic with React navigation.
+    // Keep the confirmed command durable until the form has saved everything
+    // (`release`), through close and background. What a close leaves behind is
+    // offered as "Start another task": IndexedDB deletion cannot be atomic with
+    // React navigation.
     this.finished = true;
     return task;
   }
@@ -123,6 +124,14 @@ export class HomeTaskCreationController {
       this.client.requireCurrent(revision);
       this.snapshot = null; this.observed = null; this.sawRequest = false; this.terminal = false;
     });
+  }
+
+  /** The form is done with its finished request: the next new task starts empty. One that isn't confirmed stays. */
+  async release(): Promise<void> {
+    const done = this.snapshot;
+    if (!this.finished || !done?.draft.confirmed) return;
+    await this.store.clear(done, () => { this.client.requireCurrent(); return true; });
+    this.snapshot = null; this.observed = null;
   }
 
   async acknowledge(): Promise<void> {

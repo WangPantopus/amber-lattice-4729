@@ -82,23 +82,6 @@ private struct ReinventedBeamsResponse: Decodable {
     }
 }
 
-/// The two words of the map's answer the living map reads (CONTRACT 6b).
-private struct ReinventedMapLight: Decodable {
-    let heightsOn: Bool
-    let floatOn: Bool
-
-    private enum CodingKeys: String, CodingKey {
-        case heightsOn = "heights_on"
-        case floatOn = "float_on"
-    }
-
-    init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        heightsOn = (try? c.decodeIfPresent(Bool.self, forKey: .heightsOn)) ?? false
-        floatOn = (try? c.decodeIfPresent(Bool.self, forKey: .floatOn)) ?? false
-    }
-}
-
 extension ReinventedEndpoints {
     /// `GET /api/reinvented/beams` (CONTRACT 9h): the live beams in the map's box.
     static func beams(south: Double, west: Double, north: Double, east: Double) -> Endpoint {
@@ -109,7 +92,8 @@ extension ReinventedEndpoints {
                 "south": String(format: "%.5f", south),
                 "west": String(format: "%.5f", west),
                 "north": String(format: "%.5f", north),
-                "east": String(format: "%.5f", east)
+                "east": String(format: "%.5f", east),
+                "far": "1" // as the map's own read: this build takes beams far out too
             ],
             cachePolicy: .reloadIgnoringLocalCacheData
         )
@@ -121,17 +105,35 @@ extension ReinventedEndpoints {
 @MainActor
 final class ReinventedLivingMap {
     static let shared = ReinventedLivingMap()
+    private static var byWindow: [String: ReinventedLivingMap] = [:]
+
+    /// One per window of the app (`\.appSceneID`), as `ReinventedSearchedPlace.of(window:)`: with one window, the shared one.
+    static func of(window id: String?) -> ReinventedLivingMap {
+        guard let id else { return shared }
+        if let known = byWindow[id] { return known }
+        let living = byWindow.isEmpty ? shared : ReinventedLivingMap()
+        byWindow[id] = living
+        return living
+    }
+
+    /// The one of the window in use.
+    static var current: ReinventedLivingMap {
+        of(window: AppScenes.current?.session.persistentIdentifier)
+    }
 
     /// Rings float, plans glow: the map's answer said `heights_on` and `float_on`.
     private(set) var floats = false
     /// The sun over the middle of the map, moved only when it moves enough to change a shadow.
     private(set) var sun: MomentSunDTO?
-    /// Live beams in the box, on the Live map only.
+    /// Live beams in the box, where the map holds every Moment still live: Live and All time (the default since 2026-12-03).
     private(set) var beams: [ReinventedBeamDTO] = []
+
+    /// What this map was asked, and the pins it lit.
+    let ask = ReinventedMapAsk()
 
     /// The box and the time of the map's last answer (Ask the map asks for that box).
     @ObservationIgnored private(set) var region: MKCoordinateRegion?
-    @ObservationIgnored private(set) var time = "live"
+    @ObservationIgnored private(set) var time = ReinventedMapModel.defaultTime
     @ObservationIgnored private var beamsRead: Task<Void, Never>?
     @ObservationIgnored private var beamsMissing = false
     @ObservationIgnored private let api: APIClient
@@ -145,13 +147,28 @@ final class ReinventedLivingMap {
         (sun?.elevationDeg ?? 30) <= 0
     }
 
-    /// The map's answer came (a 200): what it says about floating, the sun over the box's middle, and the beams.
-    func answered(_ data: Data, region: MKCoordinateRegion, time: String) {
-        if time != self.time { ReinventedMapAsk.shared.clear() }
+    /// The account signed out (or another signed in): the next one's map starts without the last one's light and beams.
+    static func signedOut() {
+        shared.clear()
+        byWindow.values.forEach { $0.clear() }
+    }
+
+    private func clear() {
+        ask.clear()
+        beamsRead?.cancel()
+        floats = false
+        sun = nil
+        beams = []
+        region = nil
+        time = ReinventedMapModel.defaultTime
+        beamsMissing = false
+    }
+
+    /// The map's answer came (a 200): what it says about floating (`on`), the sun over the box's middle, and the beams.
+    func answered(floats on: Bool, region: MKCoordinateRegion, time: String) {
+        if time != self.time { ask.whenChanged(to: time) }
         self.region = region
         self.time = time
-        let light = try? JSONDecoder().decode(ReinventedMapLight.self, from: data)
-        let on = (light?.heightsOn ?? false) && (light?.floatOn ?? false)
         if floats != on { floats = on }
         let next = ReinventedSun.position(latitude: region.center.latitude, longitude: region.center.longitude)
         if let sun, abs(sun.azimuthDeg - next.azimuthDeg) < 3, abs(sun.elevationDeg - next.elevationDeg) < 1.5,
@@ -160,8 +177,8 @@ final class ReinventedLivingMap {
         } else {
             sun = next
         }
-        readBeams(region: region, live: time == "live")
-        ReinventedTownSound.shared.moved(region: region, time: time)
+        readBeams(region: region, live: ["live", "all"].contains(time))
+        ReinventedTownSound.shared.moved(region: region, time: time, on: self)
     }
 
     private func readBeams(region: MKCoordinateRegion, live: Bool) {
@@ -200,6 +217,8 @@ final class ReinventedLivingMap {
 /// The peek deck's pins stay flat (they are cards, not the map).
 extension EnvironmentValues {
     @Entry var reinventedFlat = false
+    /// The light of this window's Pulse map (`ReinventedPulseOwnWindow`); nil reads the shared one.
+    @Entry var reinventedLiving: ReinventedLivingMap?
 }
 
 /// A ring on the Pulse map: today's pin, or, while rings float, at its height by day, a lantern by night, or a cloud
@@ -211,7 +230,10 @@ struct ReinventedLivingRing: View {
     /// True when zoomed in close enough that low-elevation tags add clarity instead of regional clutter.
     var showElevation = true
     @Environment(\.reinventedFlat) private var flat
-    private let living = ReinventedLivingMap.shared
+    @Environment(\.reinventedLiving) private var ofWindow
+    private var living: ReinventedLivingMap {
+        ofWindow ?? .shared
+    }
 
     var body: some View {
         if clustered {
@@ -361,7 +383,10 @@ enum ReinventedLivingPalette {
 private struct ReinventedBeacon: ViewModifier {
     let ticket: PlanPinDTO
     @Environment(\.reinventedFlat) private var flat
-    private let living = ReinventedLivingMap.shared
+    @Environment(\.reinventedLiving) private var ofWindow
+    private var living: ReinventedLivingMap {
+        ofWindow ?? .shared
+    }
 
     func body(content: Content) -> some View {
         let lit = !flat && living.floats
@@ -418,7 +443,10 @@ extension View {
 
 private struct ReinventedNight: ViewModifier {
     @Environment(\.colorScheme) private var scheme
-    private let living = ReinventedLivingMap.shared
+    @Environment(\.reinventedLiving) private var ofWindow
+    private var living: ReinventedLivingMap {
+        ofWindow ?? .shared
+    }
 
     func body(content: Content) -> some View {
         content.environment(\.colorScheme, living.night ? .dark : scheme)

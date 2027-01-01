@@ -31,6 +31,8 @@ final class PropertyDetailsViewModel {
     private(set) var staleNotice: String?
     /// A change to the household's facts is on its way.
     private(set) var savingFacts = false
+    /// What the server said when it refused the last save ("Year built: Use a year between 1600 and 2100."), until the next try.
+    private(set) var factsRefusal: String?
 
     /// Link and confirm: the group "Fix something" saves for after the county's page, when the screen shows it.
     var countyCheckGroup: String? {
@@ -90,10 +92,12 @@ final class PropertyDetailsViewModel {
     func saveFacts(_ changes: [HouseholdFactChange]) async -> Bool {
         guard !savingFacts, !changes.isEmpty else { return false }
         savingFacts = true
+        factsRefusal = nil
         defer { savingFacts = false }
         do {
             let _: HouseholdWriteResponse = try await api.request(HomesEndpoints.updateHouseholdFacts(homeId: homeId, changes: changes))
         } catch {
+            if case .clientError(_, .some) = error as? APIError { factsRefusal = error.localizedDescription }
             return false
         }
         await fetch(force: true)
@@ -105,7 +109,7 @@ final class PropertyDetailsViewModel {
 
     /// Send the picked PDF to be read (`MultipartUploader.readDocumentFacts`). The server keeps nothing; the answer is
     /// what the report states, for the household to check. Nil when it couldn't be read (the card says why).
-    func readDocument(at url: URL) async -> DocumentFactsAnswerDTO? {
+    func readDocument(at url: URL) async -> HouseholdReadDocument? {
         guard !documents.reading else { return nil }
         documents = HouseholdDocumentsState(reading: true)
         defer { documents.reading = false }
@@ -115,7 +119,10 @@ final class PropertyDetailsViewModel {
             let data = try Data(contentsOf: url)
             // Named report.pdf on the way up: the file's own name stays on the phone.
             let file = MultipartFile(fieldName: "file", filename: "report.pdf", mimeType: "application/pdf", data: data)
-            return try await uploader.readDocumentFacts(homeId: homeId, file: file)
+            let answer = try await uploader.readDocumentFacts(homeId: homeId, file: file)
+            // Kept only where it can be shown beside what was read in it.
+            let shown = WideLayout.mayBeBigScreen && answer.message == nil
+            return HouseholdReadDocument(answer: answer, report: shown ? data : nil)
         } catch {
             documents.error = (error as? LocalizedError)?.errorDescription ?? "Couldn't read that file. Please try again."
             return nil

@@ -54,7 +54,7 @@ public struct TimezoneSelectorSheet: View {
             searchField
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.s2) {
-                    if query.isEmpty {
+                    if SearchWords(query).isEmpty {
                         defaultList
                     } else {
                         searchResults
@@ -65,6 +65,7 @@ public struct TimezoneSelectorSheet: View {
             }
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Done", perform: onDone)
         .accessibilityIdentifier("scheduling.timezoneSheet")
     }
 
@@ -78,10 +79,14 @@ public struct TimezoneSelectorSheet: View {
                 .foregroundStyle(Theme.Color.appText)
             HStack {
                 Spacer()
-                Button("Done", action: onDone)
-                    .font(Theme.Font.small)
-                    .fontWeight(.bold)
-                    .foregroundStyle(accent)
+                Button(action: onDone) {
+                    Text("Done")
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
+                }
+                .font(Theme.Font.small)
+                .fontWeight(.bold)
+                .foregroundStyle(accent)
             }
         }
         .padding(.horizontal, Spacing.s4)
@@ -101,6 +106,7 @@ public struct TimezoneSelectorSheet: View {
                 Button { query = "" } label: {
                     Icon(.x, size: 16, color: Theme.Color.appTextMuted)
                         .hitArea(horizontal: 8, vertical: 8)
+                        .iconPointer()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -163,12 +169,7 @@ public struct TimezoneSelectorSheet: View {
     }
 
     private var filteredIdentifiers: [String] {
-        let needle = query.lowercased().replacingOccurrences(of: " ", with: "_")
-        return Array(
-            SchedulingTime.ianaIdentifiers
-                .filter { $0.lowercased().contains(needle) }
-                .prefix(60)
-        )
+        TimeZoneSearch.identifiers(matching: query, first: Self.common)
     }
 
     private var overriddenBanner: some View {
@@ -192,6 +193,8 @@ public struct TimezoneSelectorSheet: View {
                             .fontWeight(.bold)
                             .foregroundStyle(accent)
                     }
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                 }
                 .buttonStyle(.plain)
             }
@@ -289,6 +292,7 @@ public struct TimezoneSelectorSheet: View {
             .padding(.vertical, Spacing.s3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)

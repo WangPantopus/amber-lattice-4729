@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
+import { clinicalDirectoryOnly } from '@/lib/clinicalDirectory';
 import * as api from '@pantopus/api';
 
 const SUGGESTION_CHIPS = ['Pet Care', 'Handyman', 'Yard Work', 'Tutoring', 'Cleaning'];
@@ -11,7 +12,10 @@ const MAX_RECENT = 10;
 function getRecentSearches(): string[] {
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const entries: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(entries)
+      ? entries.filter((entry): entry is string => typeof entry === 'string' && !clinicalDirectoryOnly(entry))
+      : [];
   } catch {
     return [];
   }
@@ -19,7 +23,7 @@ function getRecentSearches(): string[] {
 
 function saveSearch(query: string) {
   const trimmed = query.trim();
-  if (!trimmed) return;
+  if (!trimmed || clinicalDirectoryOnly(trimmed)) return;
   const recent = getRecentSearches().filter((s) => s.toLowerCase() !== trimmed.toLowerCase());
   recent.unshift(trimmed);
   sessionStorage.setItem(STORAGE_KEY, JSON.stringify(recent.slice(0, MAX_RECENT)));
@@ -56,19 +60,22 @@ export default function SmartSearch({ value, onChange, onSearch }: SmartSearchPr
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     const q = value.trim();
-    if (!q) {
+    if (!q || clinicalDirectoryOnly(q)) {
       setSuggestions({ titles: [], categories: [] });
       return;
     }
+    let cancelled = false;
     debounceRef.current = setTimeout(async () => {
       try {
         const result = await api.gigs.autocompleteGigs(q, 5);
+        if (cancelled) return;
         setSuggestions(result);
       } catch {
-        setSuggestions({ titles: [], categories: [] });
+        if (!cancelled) setSuggestions({ titles: [], categories: [] });
       }
     }, 200);
     return () => {
+      cancelled = true;
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, [value]);
@@ -104,10 +111,10 @@ export default function SmartSearch({ value, onChange, onSearch }: SmartSearchPr
   // Flatten suggestions for keyboard nav
   const allItems: { type: 'title' | 'category' | 'recent'; text: string }[] = [];
   const q = value.trim();
-  if (q) {
+  if (q && !clinicalDirectoryOnly(q)) {
     suggestions.titles.forEach((t) => allItems.push({ type: 'title', text: t }));
     suggestions.categories.forEach((c) => allItems.push({ type: 'category', text: c }));
-  } else {
+  } else if (!q) {
     recentSearches.slice(0, 5).forEach((s) => allItems.push({ type: 'recent', text: s }));
   }
 
@@ -138,7 +145,7 @@ export default function SmartSearch({ value, onChange, onSearch }: SmartSearchPr
     }
   };
 
-  const showDropdown = focused && (q ? allItems.length > 0 : recentSearches.length > 0 || true);
+  const showDropdown = focused && (!q || allItems.length > 0);
 
   function highlightMatch(text: string, query: string) {
     if (!query) return text;
@@ -173,6 +180,7 @@ export default function SmartSearch({ value, onChange, onSearch }: SmartSearchPr
       </svg>
 
       <input
+        autoCorrect="off"
         ref={inputRef}
         value={value}
         onChange={(e) => onChange(e.target.value)}

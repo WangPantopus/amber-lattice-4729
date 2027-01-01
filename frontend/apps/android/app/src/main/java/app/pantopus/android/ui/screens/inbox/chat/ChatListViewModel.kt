@@ -61,6 +61,9 @@ class ChatListViewModel
         private val _paging = MutableStateFlow(ChatListPaging())
         val paging: StateFlow<ChatListPaging> = _paging.asStateFlow()
         private var hiddenKeys: Set<String> = emptySet()
+
+        /** Chats with a person whose hiding the server hasn't answered yet. */
+        private var hidingKeys: Set<String> = emptySet()
         private var mutedKeys: Set<String> = emptySet()
         private val pendingMutes = mutableSetOf<String>()
         private var muteRevision = 0L
@@ -71,8 +74,17 @@ class ChatListViewModel
         private var fetchJob: Job? = null
         private var followUpRead = false
         private var followUpForce = false
-        private val _actionError = MutableStateFlow<String?>(null)
-        val actionError: StateFlow<String?> = _actionError.asStateFlow()
+        private val _actionError = MutableStateFlow<ChatListActionError?>(null)
+        val actionError: StateFlow<ChatListActionError?> = _actionError.asStateFlow()
+
+        private val _muteNotice = MutableStateFlow<String?>(null)
+
+        /** What muting or unmuting did, said once over the list. */
+        val muteNotice: StateFlow<String?> = _muteNotice.asStateFlow()
+
+        fun muteNoticeSaid() {
+            _muteNotice.value = null
+        }
 
         fun dismissActionError() {
             _actionError.value = null
@@ -135,13 +147,52 @@ class ChatListViewModel
             applyFilter()
         }
 
+        /**
+         * The swipe's Hide. A chat with a person is hidden by the server, so on every device, until a new message
+         * arrives, and never kept hidden on this phone too: it would hold back the next messages by what was unread
+         * before. A group's is hidden on this phone alone.
+         */
         fun hideConversation(storageKey: String) {
             if (storageKey == aiRow.storageKey) return
-            val unreadBaseline = allRows.firstOrNull { it.storageKey == storageKey }?.unread ?: 0
-            preferences.hide(storageKey, unreadBaseline)
-            hiddenKeys = preferences.hiddenKeys()
+            val row = allRows.firstOrNull { it.storageKey == storageKey }
+            if (row == null || row.variant is ConversationRowVariant.Group) {
+                preferences.hide(storageKey, row?.unread ?: 0)
+                hiddenKeys = preferences.hiddenKeys()
+                applyFilter()
+                publishBadgeSnapshot()
+                return
+            }
+            hidingKeys = hidingKeys + storageKey
             applyFilter()
-            publishBadgeSnapshot()
+            val generation = visibleGeneration
+            viewModelScope.launch {
+                val result = repo.setConversationHidden(row.id, hidden = true)
+                hidingKeys = hidingKeys - storageKey
+                if (generation != visibleGeneration) return@launch
+                if (result !is NetworkResult.Success) {
+                    _actionError.value = ChatListActionError("Couldn't hide this chat", "Please try again.")
+                    applyFilter()
+                    return@launch
+                }
+                // The server leaves it out from here on, and brings it back with the next message.
+                allRows = allRows.filterNot { it.storageKey == storageKey }
+                applyFilter()
+                publishBadgeSnapshot()
+                fetch(force = true)
+            }
+        }
+
+        val justHidden: StateFlow<String?> get() = repo.justHidden
+
+        fun justHiddenSaid() = repo.justHiddenSaid()
+
+        fun bringBack(
+            otherUserId: String,
+            onFailed: () -> Unit,
+        ) {
+            viewModelScope.launch {
+                if (repo.setConversationHidden(otherUserId, hidden = false) is NetworkResult.Success) fetch(force = true) else onFailed()
+            }
         }
 
         fun toggleMute(storageKey: String) {
@@ -166,9 +217,16 @@ class ChatListViewModel
                             decorateRowsWithMuteState()
                             applyFilter()
                             publishBadgeSnapshot()
+                            _muteNotice.value =
+                                if (result.data.notificationsEnabled) {
+                                    "Notifications from ${row.displayName} are on again."
+                                } else {
+                                    "Muted. Messages from ${row.displayName} arrive without a notification."
+                                }
                             fetch(force = true)
                         }
-                        is NetworkResult.Failure -> _actionError.value = result.error.message
+                        is NetworkResult.Failure ->
+                            _actionError.value = ChatListActionError("Couldn't update notifications", result.error.message)
                     }
                 } finally {
                     pendingMutes.remove(storageKey)
@@ -369,7 +427,7 @@ class ChatListViewModel
 
         private fun applyFilter() {
             autoUnhideConversationsWithUnread()
-            val visibleRows = allRows.filter { it.storageKey !in hiddenKeys }
+            val visibleRows = allRows.filter { it.storageKey !in hiddenKeys && it.storageKey !in hidingKeys }
             val filtered =
                 when (_activeFilter.value) {
                     ChatFilter.All -> visibleRows
@@ -506,7 +564,7 @@ class ChatListViewModel
                     else -> null
                 }
             val variant: ConversationRowVariant =
-                if (isRoom) ConversationRowVariant.Group() else ConversationRowVariant.Dm
+                if (isRoom) ConversationRowVariant.Group(startedByPeople = dto.roomType == "group") else ConversationRowVariant.Dm
             val verified = dto.otherParticipantIdentity?.isVerified == true
             val preview =
                 dto.lastMessagePreview ?: if (isRoom) "No messages yet" else "Start the conversation"
@@ -542,6 +600,8 @@ class ChatListViewModel
                         ConversationRowTopic(title = title, topicType = type)
                     },
                 gigId = if (isRoom) dto.gigId else null,
+                roomIds = dto.roomIds.orEmpty(),
+                isBusiness = dto.otherParticipantIsBusiness,
                 lastMessageAt = dto.lastMessageAt,
                 momentReply =
                     dto.lastMessageMoment?.let { moment ->

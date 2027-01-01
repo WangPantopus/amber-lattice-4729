@@ -43,6 +43,7 @@ import app.pantopus.android.ui.screens.place.components.PlaceChipTone
 import app.pantopus.android.ui.screens.place.components.PlaceIconTile
 import app.pantopus.android.ui.screens.place.components.PlaceTileTone
 import app.pantopus.android.ui.screens.place.components.placeCard
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.screens.place.detail.PlaceDetailHeader
 import app.pantopus.android.ui.screens.place.detail.PlaceDetailSectionLabel
 import app.pantopus.android.ui.theme.PantopusColors
@@ -103,6 +104,7 @@ private fun Composer(viewModel: NeighborMessageComposeViewModel) {
                 Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
+                    .placeColumn()
                     .padding(horizontal = 16.dp),
         ) {
             PlaceDetailSectionLabel(text = "To")
@@ -134,15 +136,13 @@ private fun Composer(viewModel: NeighborMessageComposeViewModel) {
             PlaceDetailSectionLabel(text = "Good to know")
             SafetyCard()
 
-            sendError?.let {
-                Spacer(modifier = Modifier.height(16.dp))
-                NeighborErrorBanner(message = it)
-            }
-            Spacer(modifier = Modifier.height(132.dp))
+            // The bar over the page's end is taller with a failed send's line on it.
+            Spacer(modifier = Modifier.height(if (sendError == null) 132.dp else 220.dp))
         }
         SendBar(
             sending = sending,
             enabled = canSend,
+            error = sendError,
             onSend = viewModel::send,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
@@ -487,6 +487,8 @@ private fun SafetyCard() {
 private fun SendBar(
     sending: Boolean,
     enabled: Boolean,
+    /** Why the last send failed: over the button, where the person is looking. */
+    error: String?,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -495,10 +497,12 @@ private fun SendBar(
             modifier
                 .fillMaxWidth()
                 .background(PantopusColors.appBg)
+                .placeColumn()
                 .padding(horizontal = 16.dp)
                 .padding(top = 12.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        error?.let { NeighborErrorBanner(message = it, modifier = Modifier.padding(bottom = 10.dp)) }
         Row(
             modifier =
                 Modifier
@@ -552,7 +556,13 @@ private fun SendBar(
 @Composable
 private fun SentConfirmation(onDone: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 24.dp),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .placeColumn()
+                .padding(horizontal = 16.dp)
+                .padding(top = 24.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().placeCard().padding(20.dp),
@@ -604,7 +614,7 @@ private fun SentConfirmation(onDone: () -> Unit) {
 @Suppress("MagicNumber")
 private fun ComposeSkeleton() {
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 12.dp),
+        modifier = Modifier.fillMaxSize().placeColumn().padding(horizontal = 16.dp).padding(top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         FullWidthShimmer(height = 64.dp, cornerRadius = 16.dp)

@@ -3,7 +3,8 @@
 // every effort to keep the data accurate, that use is the user's sole responsibility and that it takes no liability; it states no license and no
 // limit on use. Year built, living area, bedrooms, baths, style, stories, roof, finished basement, garage, parcel size, actual (market) values
 // and the last sale. Owner, care-of and owner address columns are never asked for. Condominium accounts carry no building facts here. Parcels
-// carry no site city or ZIP, so the county's ZIPs come from the Census.
+// carry no site city or ZIP: each is looked up by those of its address in Pantopus's own address registry (lib/address-places.cjs), beside the
+// Census's ZIPs for the county.
 
 const path = require('node:path');
 const { layerRows, cached } = require('../lib/services.cjs');
@@ -11,6 +12,7 @@ const { streetParts, year, isoDate, onRecord } = require('../lib/addresses.cjs')
 const { positive, put, word } = require('../lib/values.cjs');
 const { hold, mapLot } = require('../lib/held.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { placeRecords } = require('../lib/address-places.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { log } = require('../lib/log.cjs');
@@ -21,13 +23,15 @@ const LAYER = 'https://services1.arcgis.com/vXSRPZbyyOmH9pek/arcgis/rest/service
 const COLUMNS = ['PARCELNUMBER', 'ACCOUNTNUMBER', 'ACCOUNTTYPE', 'ZONING', 'ACTUALYEARBUILT', 'ARCHITECTURESTYLE', 'BATHS', 'BEDROOMS', 'FINALACTUALVALUE', 'IMPROVEMENTSACTUAL', 'LANDACTUAL', 'LEGALSUMMARY', 'LIVINGAREA', 'PARCELSIZE', 'PARCELSIZEUNITOFMEASURE', 'PLATTEDSUBDIVISION', 'PROPERTYUSE', 'ROOFCOVER', 'SALEDOCUMENTTYPE', 'SALEDATE', 'SALEPRICE', 'STORIES', 'SUBAREA_BSMTFN', 'SUBAREA_GARATT', 'SUBAREA_GARDET', 'TAXYEAR', 'UNITS', 'GIS_ACRES', 'SITUS_ADDRESS_NUMBER', 'SITUS_ADDRESS_NUMBER_SUFFIX', 'SITUS_STREET_PREDIRECTIONAL', 'SITUS_STREET_PRETYPE', 'SITUS_STREET_NAME', 'SITUS_STREET_POSTTYPE', 'SITUS_STREET_POSTDIRECTIONAL', 'SITUS_UNIT_TYPE', 'SITUS_UNIT_IDENTIFIER', 'PLATTEDLOT'];
 
 // The Assessor's property use words.
-function useOf(use, unit) {
+function useOf(use, unit, bedrooms) {
   const u = String(use || '').replace(/\s+/g, ' ').trim().toUpperCase();
-  if (u === 'RESIDENTIAL SINGLE FAMILY') return unit ? ['unit', 'condo'] : ['property', 'house'];
+  if (u === 'RESIDENTIAL SINGLE FAMILY' || u === 'RESIDENTIAL SINGLE FAMILY W / AG') return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (u === 'RESIDENTIAL TOWNHOUSE') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (u === 'RESIDENTIAL CONDOMINIUM') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (u === 'RESIDENTIAL DUPLEX TRIPLEX') return ['building', 'multi_unit'];
   if (/^APARTMENT /.test(u)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, on a farm, over a shop or at a church: a home, of a kind the use doesn't say.
+  if (bedrooms) return [unit ? 'unit' : 'property', null];
   if (u === 'RESIDENTIAL LAND' || u === 'COMMON AREA RESIDENTIAL') return ['parcel', null];
   return ['other', null];
 }
@@ -44,7 +48,7 @@ function fromRow(row) {
   const address = /^\d+$/.test(number) && name ? streetParts({ number, numberSuffix: word(row.SITUS_ADDRESS_NUMBER_SUFFIX) || '', pre: word(row.SITUS_STREET_PREDIRECTIONAL) || '', name, suffix: word(row.SITUS_STREET_POSTTYPE) || '', post: word(row.SITUS_STREET_POSTDIRECTIONAL) || '', unit }) : null;
   const parcel = word(row.ACCOUNTNUMBER) || word(row.PARCELNUMBER);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.PROPERTYUSE, address.unit);
+  const [kind, homeType] = useOf(row.PROPERTYUSE, address.unit, positive(row.IMPROVEMENTSACTUAL) && positive(row.BEDROOMS));
   const facts = { parcel_number: word(row.PARCELNUMBER) || parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([number, word(row.SITUS_ADDRESS_NUMBER_SUFFIX), row.SITUS_STREET_PREDIRECTIONAL, name, row.SITUS_STREET_POSTTYPE, row.SITUS_STREET_POSTDIRECTIONAL].map(word).filter(Boolean).join(' '), [word(row.SITUS_UNIT_TYPE), unit].filter(Boolean).join(' ')));
@@ -102,17 +106,22 @@ function fromRow(row) {
 
 async function* build({ work, today }) {
   const records = new Map();
+  const points = new Map();
   let noAddress = 0;
   let repeated = 0;
-  for await (const row of cached(path.join(work, 'co-broomfield', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS))) {
+  for await (const row of cached(path.join(work, 'co-broomfield', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { centroids: '4326' }))) {
     const record = fromRow(row);
     if (!record) noAddress += 1;
     else if (records.has(record.id)) repeated += 1;
-    else records.set(record.id, record);
+    else {
+      records.set(record.id, record);
+      points.set(record.id, row.centroid);
+    }
   }
   const list = [...records.values()];
   log(`${COUNTY}: ${list.length} accounts, ${noAddress} without a street number, ${repeated} repeated`);
   for (const building of condoBuildings(list, { fips: FIPS, county: COUNTY })) list.push(building);
+  placeRecords(list, ({ id }) => points.get(id), { work, fips: FIPS, state: 'CO', name: COUNTY });
   yield {
     fips: FIPS, state: 'CO', name: COUNTY, publisher: 'City and County of Broomfield', dataset: 'parcels with Assessor data, open data', method: 'county', source: 'co-broomfield', as_of: isoDate(today.getTime()), stale_after_days: 450, extra_zips: zipsByCounty(work, ['08']).get(FIPS) || [], records: list,
   };

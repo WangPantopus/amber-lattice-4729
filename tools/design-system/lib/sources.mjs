@@ -5,7 +5,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
-import { ANDROID_THEME, IOS_COLORSETS, IOS_DESIGN, PACKAGES, WEB_SRC, read, webRequire } from './repo.mjs';
+import { ANDROID_COLORS, ANDROID_THEME, IOS_COLORSETS, IOS_DESIGN, PACKAGES, WEB_SRC, read, webRequire } from './repo.mjs';
 
 export const SOURCE_FILES = {
   webCss: join(WEB_SRC, 'app/globals.css'),
@@ -14,7 +14,7 @@ export const SOURCE_FILES = {
   iosShadows: join(IOS_DESIGN, 'Shadows.swift'),
   iosSpacing: join(IOS_DESIGN, 'Spacing.swift'),
   iosRadii: join(IOS_DESIGN, 'Radii.swift'),
-  androidColors: join(ANDROID_THEME, 'Color.kt'),
+  androidColors: ANDROID_COLORS,
   androidShadows: join(ANDROID_THEME, 'Shadows.kt'),
   androidSpacing: join(ANDROID_THEME, 'Spacing.kt'),
   androidRadii: join(ANDROID_THEME, 'Radii.kt'),

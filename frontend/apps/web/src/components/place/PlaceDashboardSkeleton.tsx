@@ -47,7 +47,8 @@ export default function PlaceDashboardSkeleton() {
     <div className="flex flex-col" role="status">
       <span className="sr-only">Loading your place…</span>
       <div aria-hidden="true" className="contents">
-      {/* header */}
+      {/* the link over the header, then the header */}
+      <ShimmerBlock className="mt-1 mb-5 h-4 w-40" />
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-2">
           <ShimmerBlock className="h-7 w-40" />
@@ -57,6 +58,7 @@ export default function PlaceDashboardSkeleton() {
       </div>
 
       <div className="mt-4">
+        <ShimmerBlock className="mb-4 h-10 w-full rounded-xl" />
         <HeroSkeleton />
       </div>
 

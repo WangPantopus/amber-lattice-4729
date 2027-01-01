@@ -303,10 +303,42 @@ async function notify(opts) {
     }
     return rows.find(Boolean) || null;
   }
-  return notifyOne(opts);
+  return opts.userId ? notifyOne(opts) : emailGuest(opts);
 }
 
-async function notifyOne({ userId, type, title, body, link, plan, metadata = {}, recipientIsIn = false, holdUntil = null, idempotencyKey = null }) {
+// What someone who paid without an account is told: the changes to what they bought, never a question they can't answer.
+const GUEST_EMAILS = new Set(['plan_accepted', 'plan_declined', 'plan_changed', 'plan_cancelled', 'plan_reminder', 'plan_refunded']);
+
+/**
+ * A notice to a guest with no account (planGuestSpots.js), by the email their receipt went to, with the link that saves
+ * their spot to an account. Answers true when it was sent; never throws.
+ */
+async function emailGuest({ type, title, body, plan, metadata = {} }) {
+  if (!GUEST_EMAILS.has(type) || !metadata.request_id) return null;
+  try {
+    const { data: row } = await supabaseAdmin.from('PlanRequest').select('*').eq('id', metadata.request_id).maybeSingle();
+    if (!row?.guest_email || row.user_id) return null;
+    const guestCheckout = require('../guestCheckout');
+    const words = { plan_declined: `You were taken off ${plan.post.title}. Anything you paid is on its way back.`,
+      plan_changed: `${String(body).replace(/ Still coming\?$/, '')} If you can't make it now, open your spot and leave: you get your money back.` }[type] || capitalized(body);
+    const link = row.status === 'accepted' ? guestCheckout.saveLink({ kind: 'plan', row }) : null;
+    const { escapeText } = guestCheckout;
+    const sent = await require('../emailService').sendEmail({
+      to: row.guest_email,
+      subject: String(title).slice(0, 200),
+      text: [plan.post.title, words, link ? `Open your spot: ${link}` : null].filter(Boolean).join('\n\n'),
+      html: `<div style="max-width:480px;margin:32px auto;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#374151;font-size:15px;line-height:1.6;">
+        <h1 style="font-size:19px;color:#111827;">${escapeText(title)}</h1><p style="font-weight:600;">${escapeText(plan.post.title)}</p><p>${escapeText(words)}</p>
+        ${link ? `<p><a href="${escapeText(link)}" style="display:inline-block;background:#111827;color:#fff;padding:12px 24px;border-radius:10px;text-decoration:none;">Open your spot</a></p>` : ''}</div>`,
+    });
+    return sent?.success === false ? null : true;
+  } catch (err) {
+    logger.warn('plans.notify.guest_email_failed', { type, requestId: metadata.request_id, error: err.message });
+    return null;
+  }
+}
+
+async function notifyOne({ userId, type, title, body, link, plan, metadata = {}, recipientIsIn = false, holdUntil = null, idempotencyKey = null, orThrow = false }) {
   try {
     const category = CATEGORY_BY_TYPE[type] || null;
     const fullMetadata = {
@@ -327,7 +359,7 @@ async function notifyOne({ userId, type, title, body, link, plan, metadata = {},
       metadata: fullMetadata,
     };
     const row = idempotencyKey
-      ? await notificationService.createNotification({ ...notice, idempotencyKey, sendPush: false })
+      ? await notificationService.createNotification({ ...notice, idempotencyKey, sendPush: false, ...(orThrow ? { orThrow } : {}) })
       : (await notificationService.createBulkNotifications([notice], { sendPush: false }))?.[0];
     if (!row) return null;
 
@@ -352,6 +384,7 @@ async function notifyOne({ userId, type, title, body, link, plan, metadata = {},
     return row;
   } catch (err) {
     logger.warn('plans.notify.failed', { type, userId, error: err.message });
+    if (orThrow) throw err;
     return null;
   }
 }

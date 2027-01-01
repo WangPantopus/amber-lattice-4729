@@ -12,15 +12,24 @@
 //  chips — the device fix otherwise), with a debounced place search on
 //  top and the venues' data credit under the list. Chrome mirrors
 //  `TimezoneSelectorSheet` (header w/ Done, sunken search field,
-//  overline section headers, bordered list card).
+//  overline section headers, bordered list card). On a big screen the
+//  sheet is wide enough for a map of the listed places beside the list
+//  (`PlacePickerMap`).
 //
 
+import CoreLocation
 import SwiftUI
 
 /// Searchable nearby-place picker. The parent owns the selected tag and
 /// applies it in `onSelect`; `onRemove` clears an existing tag.
 public struct PlacePickerSheet: View {
     @State private var viewModel: PlacePickerViewModel
+    /// The sheet's width and the Duo's fold down it, for the map beside the list.
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+    /// The pin tapped on the map, marked in the list.
+    @State private var pinnedId: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private let currentTag: PostPlaceTag?
     private let onSelect: (PostPlaceTag) -> Void
@@ -80,21 +89,63 @@ public struct PlacePickerSheet: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             header
+            HStack(spacing: Spacing.s0) {
+                listColumn
+                    .frame(minWidth: mapBeside ? listWidth : 0, maxWidth: mapBeside ? listWidth : .infinity)
+                if mapBeside {
+                    PlacePickerMap(
+                        places: viewModel.listedPlaces.filter(placeFilter),
+                        subject: viewModel.listSubject,
+                        center: viewModel.anchorPoint.map { .init(latitude: $0.latitude, longitude: $0.longitude) },
+                        selectedId: $pinnedId
+                    ) { onSelect(PostPlaceTag(place: $0)) }
+                        .padding([.trailing, .bottom], Spacing.s4)
+                        .padding(.leading, hinge.map { $0.maxX - $0.minX } ?? 0)
+                }
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
+        .background(Theme.Color.appSurface)
+        .task { await viewModel.load() }
+        .accessibilityIdentifier("placePickerSheet")
+        .closesOnEscape("Done", perform: onDismiss)
+    }
+
+    /// A list as wide as a phone's and a map at least as wide as a small one: a page-wide sheet on an iPad (half of a 13"
+    /// one gives it 633 pt), the open Duo.
+    private var mapBeside: Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= 620
+    }
+
+    /// Up to the Duo's fold where it runs down the sheet.
+    private var listWidth: CGFloat {
+        if let hinge, hinge.minX >= 320, width - hinge.maxX >= 240 { return hinge.minX }
+        return min(420, max(340, width * 0.45))
+    }
+
+    private var listColumn: some View {
+        VStack(spacing: Spacing.s0) {
             searchField
             if viewModel.hasMediaAnchor, anchorChips {
                 anchorChipsRow
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Spacing.s2) {
-                    listArea
+            ScrollViewReader { proxy in
+                ScrollView {
+                    ListKeySections(spacing: Spacing.s2) {
+                        listArea
+                    }
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.bottom, Spacing.s6)
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.bottom, Spacing.s6)
+                .listKeys(shownPlaces, marked: mapBeside ? pinnedId : nil) { onSelect(PostPlaceTag(place: $0)) }
+                .onChange(of: pinnedId) { _, id in
+                    guard let id else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
+                }
             }
         }
-        .background(Theme.Color.appSurface)
-        .task { await viewModel.load() }
-        .accessibilityIdentifier("placePickerSheet")
     }
 
     // MARK: - Chrome
@@ -107,7 +158,7 @@ public struct PlacePickerSheet: View {
                 .foregroundStyle(Theme.Color.appText)
             HStack {
                 Spacer()
-                Button("Done", action: onDismiss)
+                Button(action: onDismiss) { Text("Done").pointerHighlight(outset: Spacing.s2) }
                     .font(Theme.Font.small)
                     .fontWeight(.bold)
                     .foregroundStyle(Theme.Color.primaryInk)
@@ -130,6 +181,7 @@ public struct PlacePickerSheet: View {
             if !viewModel.searchText.isEmpty {
                 Button { viewModel.searchText = "" } label: {
                     Icon(.x, size: 16, color: Theme.Color.appTextMuted)
+                        .pointerHighlight(outset: Spacing.s2)
                         .hitArea(horizontal: 8, vertical: 8)
                 }
                 .buttonStyle(.plain)
@@ -185,6 +237,7 @@ public struct PlacePickerSheet: View {
                         .stroke(isActive ? .clear : Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -193,6 +246,14 @@ public struct PlacePickerSheet: View {
     }
 
     // MARK: - List area
+
+    /// The places in the list, top to bottom.
+    private var shownPlaces: [GeoPlace] {
+        let places = viewModel.listedPlaces.filter(placeFilter)
+        guard case let .loaded(_, locality) = viewModel.state else { return places }
+        if viewModel.isSearchOnly { return [] }
+        return places + [showsLocality ? locality : nil].compactMap(\.self)
+    }
 
     @ViewBuilder
     private var listArea: some View {
@@ -320,6 +381,7 @@ public struct PlacePickerSheet: View {
             .padding(.horizontal, Spacing.s4)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)
@@ -371,112 +433,20 @@ public struct PlacePickerSheet: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
     }
 
+    private func row(for place: GeoPlace, identifier: String) -> some View {
+        PlacePickerRow(place: place, isPinned: mapBeside && pinnedId == place.id) {
+            onSelect(PostPlaceTag(place: place))
+        }
+        .accessibilityIdentifier(identifier)
+        .listKeyHighlight(place.id, cornerRadius: 0)
+        // Its own mark, for the list to go to it when its pin is tapped.
+        .id(place.id)
+    }
+
     private var divider: some View {
         Divider()
             .overlay(Theme.Color.appBorder)
             .padding(.leading, Spacing.s4)
-    }
-
-    // MARK: - Row
-
-    private func row(for place: GeoPlace, identifier: String) -> some View {
-        Button {
-            onSelect(PostPlaceTag(place: place))
-        } label: {
-            HStack(spacing: Spacing.s3) {
-                Icon(Self.icon(for: place), size: 16, strokeWidth: 2, color: Theme.Color.appTextSecondary)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(place.name)
-                        .pantopusTextStyle(.small)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Theme.Color.appText)
-                        .multilineTextAlignment(.leading)
-                    if let secondary = Self.secondaryLine(for: place) {
-                        Text(secondary)
-                            .pantopusTextStyle(.caption)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: Spacing.s2)
-                if place.contains == true {
-                    Text("Here")
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                } else if let distance = place.distanceM {
-                    Text(Self.distanceLabel(meters: distance))
-                        .pantopusTextStyle(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                }
-            }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.vertical, Spacing.s3)
-            .frame(minHeight: 44)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(place.name)
-        .accessibilityIdentifier(identifier)
-    }
-
-    /// A venue: its kind and address ("Barbecue restaurant · 123 Elm St").
-    /// Otherwise address first, category fallback ("coffee shop, cafe"),
-    /// locality full line last.
-    static func secondaryLine(for place: GeoPlace) -> String? {
-        if place.icon != nil {
-            let parts = [place.category, place.address].compactMap { $0 }.filter { !$0.isEmpty }
-            if !parts.isEmpty { return parts.joined(separator: " · ") }
-        }
-        if let address = place.address, !address.isEmpty { return address }
-        if let category = place.category, !category.isEmpty { return category }
-        if let full = place.fullAddress, !full.isEmpty, full != place.name { return full }
-        return nil
-    }
-
-    /// Row icons by the server's venue `icon` key (as Android's
-    /// `PLACE_ICONS`): a house for a street address.
-    private static let icons: [String: PantopusIcon] = [
-        "restaurant": .utensils,
-        "bar": .utensils,
-        "cafe": .coffee,
-        "school": .graduationCap,
-        "worship": .landmark,
-        "museum": .landmark,
-        "government": .landmark,
-        "library": .landmark,
-        "park": .trees,
-        "stadium": .ticket,
-        "venue": .ticket,
-        "arts": .palette,
-        "sports": .activity,
-        "attraction": .camera,
-        "zoo": .pawPrint,
-        "pet": .pawPrint,
-        "shop": .shoppingBag,
-        "hotel": .building2,
-        "transit": .bus,
-        "airport": .plane,
-        "health": .stethoscope,
-        "community": .usersRound,
-        "water": .waves,
-        "address": .home
-    ]
-
-    /// The row's icon for a venue's kind; a pin for localities and
-    /// anything unknown.
-    static func icon(for place: GeoPlace) -> PantopusIcon {
-        place.icon.flatMap { icons[$0] } ?? .mapPin
-    }
-
-    /// "450 ft" under a tenth of a mile, "0.3 mi" beyond.
-    static func distanceLabel(meters: Double) -> String {
-        let miles = meters / 1609.34
-        if miles < 0.1 {
-            return "\(Int((meters * 3.28084).rounded())) ft"
-        }
-        return String(format: "%.1f mi", miles)
     }
 }
 

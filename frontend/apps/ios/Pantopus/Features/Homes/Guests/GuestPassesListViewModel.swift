@@ -177,6 +177,24 @@ public final class GuestPassesListViewModel: ListOfRowsDataSource {
         Array(passes.filter { !Self.isActive($0, now: now()) }.prefix(10))
     }
 
+    /// The pass open beside the list on a big screen.
+    func pass(_ id: String) -> GuestPassDTO? {
+        passes.first { $0.id == id }
+    }
+
+    /// The pass works or will: read from the rows shown, so the open pass changes when they do (it ran out), and from the
+    /// pass itself while the list has none to show (it couldn't be read again).
+    func isCurrent(_ pass: GuestPassDTO) -> Bool {
+        guard case let .loaded(sections, _) = state else { return Self.isActive(pass, now: now()) }
+        return sections.contains { $0.id == GuestPassesSection.active && $0.rows.contains { $0.id == pass.id } }
+    }
+
+    /// The link opens already: by the pass's start, as its row counts, not by the status of the last read.
+    func hasStarted(_ pass: GuestPassDTO) -> Bool {
+        guard let start = pass.startAt.flatMap(Self.parseISO) else { return pass.status != "scheduled" }
+        return start <= now()
+    }
+
     static func isActive(_ pass: GuestPassDTO, now: Date) -> Bool {
         // A scheduled link becomes usable at its start, so it stays current
         // and revocable instead of being filed under Past as "Expired".
@@ -337,17 +355,18 @@ public final class GuestPassesListViewModel: ListOfRowsDataSource {
         return expiryLabel(endAt: pass.endAt, now: now)
     }
 
-    /// RN parity — `share.tsx:93-99` (`formatExpiry`).
     /// `nil` end stamp renders "No expiry"; a past stamp renders
-    /// "Expired"; otherwise m / h / d remaining.
+    /// "Expired"; otherwise the days, hours and minutes left, a started
+    /// minute counted whole: a pass just made for two hours says two hours.
     static func expiryLabel(endAt: String?, now: Date) -> String {
         guard let endAt, let end = parseISO(endAt) else { return "No expiry" }
         let diff = end.timeIntervalSince(now)
         if diff < 0 { return "Expired" }
-        let hours = Int(diff / 3600)
-        if hours < 1 { return "\(Int(diff / 60))m remaining" }
-        if hours < 24 { return "\(hours)h remaining" }
-        return "\(hours / 24)d remaining"
+        let minutes = Int((diff / 60).rounded(.up))
+        let hours = minutes / 60
+        let parts = hours >= 24 ? [(hours / 24, "d"), (hours % 24, "h")] : [(hours, "h"), (minutes % 60, "m")]
+        let said = parts.filter { $0.0 > 0 }.map { "\($0.0)\($0.1)" }.joined(separator: " ")
+        return "\(said.isEmpty ? "1m" : said) remaining"
     }
 
     /// Backend stamps are Postgres `timestamptz` serialised by Supabase —

@@ -7,7 +7,6 @@
 //  host (requests, who's going, message guests, share, change, cancel).
 //
 
-import MapKit
 import SwiftUI
 
 // MARK: - J7
@@ -81,10 +80,14 @@ struct PlanGoingSection: View {
         if let bring = card.bring { PlanBringGuestCard(viewModel: viewModel, bring: bring).id(PlanBringScroll<EmptyView>.anchor) }
         HStack(spacing: Spacing.s2) {
             if !card.isOnline { // nowhere to go for an online plan
-                Button(action: openDirections) { PlanButtonLabel(title: "Directions", icon: .locationArrow, kind: .tonal, stacked: true) }
+                MapsAsk { ask in
+                    Button { mapsPlace.map(ask) } label: {
+                        PlanButtonLabel(title: "Directions", icon: .locationArrow, kind: .tonal, stacked: true)
+                    }
                     .planButton(.tonal, size: .stack)
-                    .disabled(viewModel.plan?.place?.coordinate == nil)
+                    .disabled(mapsPlace == nil)
                     .accessibilityIdentifier("planDirections")
+                }
             }
             Button { showsCalendar = true } label: {
                 PlanButtonLabel(title: "Calendar", icon: .calendar, kind: .tonal, stacked: true)
@@ -98,6 +101,7 @@ struct PlanGoingSection: View {
                 .disabled(viewModel.plan?.chatRoomId == nil)
                 .accessibilityIdentifier("planGroupChat")
         }
+        PlanMyWords(note: viewModel.plan?.myRequest?.note, host: hostFirst)
         PlanBringFriendRow(viewModel: viewModel, card: card)
         if let people = viewModel.plan?.people, !people.isEmpty {
             PlanPeopleLine(
@@ -189,11 +193,8 @@ struct PlanGoingSection: View {
         }
     }
 
-    private func openDirections() {
-        guard let place = viewModel.plan?.place, let point = place.coordinate else { return }
-        let item = MKMapItem(placemark: MKPlacemark(coordinate: point))
-        item.name = place.name ?? card.title
-        item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDefault])
+    private var mapsPlace: MapsPlace? {
+        viewModel.plan?.place.flatMap { place in place.coordinate.map { .point($0, name: place.name ?? card.title) } }
     }
 }
 
@@ -256,6 +257,7 @@ struct PlanHostingSection: View {
                 )
             }
             requests
+            if let row = viewModel.plan?.tableRow { PlanTableRow(row: row) { viewModel.askingTable = $0 } }
             invite
             if card.payHere != nil { PlanChecksEntryCard(card: card) }
             if let answers = card.answerCounts {
@@ -270,7 +272,7 @@ struct PlanHostingSection: View {
                 VStack(spacing: 10) { hostButtons }
             }
             VStack(spacing: 0) {
-                Button(card.isOnline ? "Change the time or link" : "Change the time or place", action: onChange)
+                Button(changeTitle(card), action: onChange)
                     .planButton(.text, size: .small)
                     .accessibilityIdentifier("planChange")
                 Button("Cancel plan", action: onCancel)
@@ -278,6 +280,10 @@ struct PlanHostingSection: View {
                     .accessibilityIdentifier("planCancel")
             }
         }
+    }
+
+    private func changeTitle(_ card: PlanCardDTO) -> String { // as the page behind it: a plan at home stays there
+        card.isOnline ? "Change the time or link" : card.placeKind == .home ? "Change the time" : "Change the time or place"
     }
 
     /// "Share link" (board 4), "Message guests" and, on a public plan, "Share".
@@ -297,7 +303,7 @@ struct PlanHostingSection: View {
         }
         // A private plan is shared by invitation only: "Invite friends" above (Plans step 1).
         if !card.isPrivate, let url = card.shareUrl.flatMap(URL.init(string:)) {
-            ShareLink(item: url, message: Text(card.title)) {
+            ThingShareMenu(ref: ChatItemRef(kind: "plan", id: card.id), url: url, message: card.title) {
                 PlanButtonLabel(title: "Share", icon: .share, kind: .secondary)
             }
             .planButton(.secondary, size: .small)
@@ -321,10 +327,11 @@ struct PlanHostingSection: View {
                         .overlay(Icon(.bell, size: 22, color: Theme.Color.primary700))
                     VStack(alignment: .leading, spacing: 0) {
                         Text("\(count) request\(count == 1 ? "" : "s")").planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
+                        // Whole in the narrower column a plan has beside a page of its own; the invitations' line too.
                         Text(requestNames(count))
                             .planFont(.small)
                             .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(2)
+                            .lineLimit(WideLayout.isBigScreen ? nil : 2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -333,6 +340,7 @@ struct PlanHostingSection: View {
                 .background(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).fill(Theme.Color.appSurface))
                 .overlay(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.xl2)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -355,7 +363,7 @@ struct PlanHostingSection: View {
                         Text(PlanInviteHostLines.summary(invites, atHome: card.placeKind == .home))
                             .planFont(.small)
                             .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(2)
+                            .lineLimit(WideLayout.isBigScreen ? nil : 2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -364,6 +372,7 @@ struct PlanHostingSection: View {
                 .background(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).fill(Theme.Color.appSurface))
                 .overlay(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.xl2)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -424,15 +433,16 @@ struct PlanHostingSection: View {
                             Text(person.partySize > 1 ? "\(person.displayName) + \(person.partySize - 1)" : person.displayName)
                                 .planFont(.rowTitle)
                                 .foregroundStyle(Theme.Color.appText)
-                                .lineLimit(1)
+                                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                             Text(PlanPersonMoney.facts(person, guestFacts(person)))
                                 .planFont(.footnote)
                                 .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(1)
+                                .lineLimit(WideLayout.isBigScreen ? nil : 1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .contentShape(Rectangle())
+                    .placeCardHover(opens: !card.isBusiness, isCard: false)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
@@ -454,10 +464,12 @@ struct PlanHostingSection: View {
                     Icon(.moreHorizontal, size: 20, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .accessibilityLabel("Options for \(PlanCardLines.firstName(person.displayName))")
             }
             .padding(.vertical, 11)
+            if person.note?.isEmpty == false { PlanGuestWords(note: person.note).padding(.bottom, 11).padding(.leading, 40 + Spacing.s3) }
         }
     }
 
@@ -477,24 +489,12 @@ struct PlanHostingSection: View {
         } else if person.newToPantopus {
             parts.append("new to Pantopus")
         }
-        if person.reconfirmNeeded { parts.append("asked \u{201C}Still coming?\u{201D}") }
+        if person.reconfirmNeeded {
+            // Someone who answered without an account isn't told: their page asks them.
+            parts.append(person.isGuest ? "hasn\u{2019}t answered since the change" : "asked \u{201C}Still coming?\u{201D}")
+        }
         guard let first = parts.first else { return "Going" }
         parts[0] = first.prefix(1).uppercased() + first.dropFirst()
         return parts.joined(separator: " · ")
-    }
-}
-
-/// The host's invitation summary (the same on Android).
-enum PlanInviteHostLines {
-    /// "3 waiting · 1 said yes", or what inviting does before anyone is invited.
-    static func summary(_ invites: PlanHostInvitesDTO, atHome: Bool) -> String {
-        var parts: [String] = []
-        if invites.invited > 0 { parts.append("\(invites.invited) waiting") }
-        if invites.saidYes > 0 { parts.append("\(invites.saidYes) said yes") }
-        if invites.cantMakeIt > 0 { parts.append("\(invites.cantMakeIt) can't make it") }
-        if !parts.isEmpty { return parts.joined(separator: " · ") }
-        return atHome
-            ? "People on Pantopus, by email or text. They see your address once they say they're in."
-            : "People on Pantopus, by email or text. They're in as soon as they say yes."
     }
 }

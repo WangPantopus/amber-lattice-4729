@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { plans, posts } from '@pantopus/api';
+import { useDebouncedText } from '@/hooks/useDebouncedText';
+import { searchFailedText } from '@/lib/searchText';
 import { fieldClass, plansPath, secondaryClass, usePlansArea } from './PlansWorkspace';
 import { localInput } from './PlanScheduleFields';
 
@@ -153,9 +155,11 @@ function TeamPreferences() {
     queryFn: posts.getFeedPreferences,
     gcTime: 0,
   });
+  const words = useDebouncedText(query);
   const teams = useQuery({
-    queryKey: ['plans', 'teams', point, query],
-    queryFn: () => plans.teams(query, point),
+    queryKey: ['plans', 'teams', point, words],
+    queryFn: () => plans.teams(words, point),
+    placeholderData: keepPreviousData,
   });
   const sports = prefs.data?.preferences.sports || {};
   const change = useMutation({
@@ -172,7 +176,7 @@ function TeamPreferences() {
     });
   }
   const choices = new Map((teams.data?.results || []).map((t) => [t.id, t]));
-  if (!query) for (const t of teams.data?.suggested || []) choices.set(t.id, t);
+  if (!words) for (const t of teams.data?.suggested || []) choices.set(t.id, t);
   return (
     <fieldset disabled={busy} className="space-y-2 rounded-xl border border-app p-3">
       <legend className="font-medium">Teams and leagues</legend>
@@ -208,6 +212,11 @@ function TeamPreferences() {
           </button>
         </div>
       ))}
+      {!!query.trim() && query.trim() === words && !choices.size && !teams.isError && (
+        <p role="status" className="text-sm text-app-muted">
+          {teams.isPending || teams.isPlaceholderData ? 'Searching…' : 'No team by that name. Try its city, or check the spelling.'}
+        </p>
+      )}
 
       <div className="flex flex-wrap gap-3">
         {['nfl', 'nba', 'wnba', 'mlb', 'nhl', 'mls', 'nwsl', 'ncaaf'].map((l) => (
@@ -221,8 +230,14 @@ function TeamPreferences() {
           </label>
         ))}
       </div>
-      {(change.error || prefs.error || teams.error) && (
-        <p role="alert">{(change.error || prefs.error || teams.error)?.message}</p>
+      {(change.error || prefs.error) && <p role="alert">{(change.error || prefs.error)?.message}</p>}
+      {teams.isError && (
+        <p role="alert">
+          {searchFailedText(teams.error)}{' '}
+          <button type="button" className="text-primary-700" onClick={() => void teams.refetch()}>
+            Try again
+          </button>
+        </p>
       )}
     </fieldset>
   );

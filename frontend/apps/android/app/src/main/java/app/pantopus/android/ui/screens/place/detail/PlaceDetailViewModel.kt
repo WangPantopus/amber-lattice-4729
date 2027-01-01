@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.place.detail
 import android.app.KeyguardManager
 import android.content.Context
 import android.net.Uri
+import androidx.compose.runtime.MutableState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,6 +15,7 @@ import app.pantopus.android.data.api.models.hub.NotificationPreferencesPatch
 import app.pantopus.android.data.api.models.place.BlockInviteRecipient
 import app.pantopus.android.data.api.models.place.FridgeCardItem
 import app.pantopus.android.data.api.models.place.IssueFridgeCardRequest
+import app.pantopus.android.data.api.models.place.PickupCollection
 import app.pantopus.android.data.api.models.place.PlaceIntelligence
 import app.pantopus.android.data.api.models.place.PlaceSectionEnvelope
 import app.pantopus.android.data.api.models.place.PlaceSectionId
@@ -27,6 +29,7 @@ import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import app.pantopus.android.data.homes.HomeAdminRepository
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.hub.NotificationPreferencesRepository
+import app.pantopus.android.data.place.EmergencyPlanStore
 import app.pantopus.android.data.place.PlaceRepository
 import app.pantopus.android.data.saved_places.SavedPlacesRepository
 import app.pantopus.android.data.store.StoreKind
@@ -35,11 +38,14 @@ import app.pantopus.android.ui.components.RefreshNotice
 import app.pantopus.android.ui.screens.homes.claim_review.HomeClaimSessionScope
 import app.pantopus.android.ui.screens.homes.claim_review.HomeClaimSessionScopeFactory
 import app.pantopus.android.ui.screens.place.PlaceDetailGroup
+import app.pantopus.android.ui.screens.place.refusalOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -47,6 +53,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
@@ -112,9 +119,17 @@ class PlaceDetailViewModel
         private val _state = copy.state
         val state: StateFlow<PlaceDetailUiState> = _state.asStateFlow()
         val refreshing = copy.refreshing.asStateFlow()
+        val reading = copy.reading.asStateFlow()
         val refreshNotice = copy.refreshNotice.asStateFlow()
         private val visible: Boolean get() = copy.visible
         private val pageGeneration: Long get() = copy.generation
+
+        /** What is typed on the page and not sent yet. */
+        val drafts = PlaceDetailDrafts()
+        override val pickupEdits = KeptDraft<MutableState<List<PickupCollection>>>()
+
+        /** The page's own panels that have asked for their data: coming back to a page that stayed reads them again. */
+        private val panels = linkedMapOf<PlacePanel, () -> Unit>()
 
         private val _pickupPrimerHomeId = MutableStateFlow<String?>(null)
         override val pickupPrimerHomeId = _pickupPrimerHomeId.asStateFlow()
@@ -247,7 +262,26 @@ class PlaceDetailViewModel
             }
         }
 
-        fun load() = copy.load()
+        /** The emergency plan's ticks on this phone (unit tests build this without Hilt). */
+        @Inject lateinit var emergencyPlan: EmergencyPlanStore
+        private val _emergencyReady = MutableStateFlow<Set<String>>(emptySet())
+        val emergencyReady: StateFlow<Set<String>> = _emergencyReady.asStateFlow()
+
+        fun toggleEmergencyItem(item: String) {
+            _emergencyReady.update { if (item in it) it - item else it + item }
+            emergencyPlan.save(homeId, _emergencyReady.value)
+        }
+
+        /** Entry and every return. */
+        fun load() {
+            if (savedPlaceId == null && group == PlaceDetailGroup.RISK) _emergencyReady.value = emergencyPlan.ready(homeId)
+            if (copy.load()) panels.values.toList().forEach { it() }
+        }
+
+        /** A change signal, for any topic: the page is read again only when the signal concerns it. */
+        fun recheck() {
+            if (copy.recheck() && _fridgeCards.value !is FridgeCardsUiState.Loading) loadFridgeCards()
+        }
 
         fun refresh() {
             copy.refresh()
@@ -256,19 +290,25 @@ class PlaceDetailViewModel
             }
         }
 
+        /**
+         * The page left the screen. An owner or household member finds it as it was on return, while it is read again;
+         * anyone else's is blanked (founder decision 3).
+         */
         fun suspendContent() {
             if (!visible) return
             copy.pause()
+            fridgeReadJob?.cancel()
+            _claimLinkToCopy.value = null
+            _cardLinkToCopy.value = null
+            if (copy.allowsCopy()) return
+            panels.clear()
             _letters.value = ResidencyLetterUiState.Loading
             _claims.value = ResidencyClaimsUiState.Loading
             _rateWatch.value = RateWatchUiState.Loading
             _rentReport.value = RealRentUiState.Loading
-            _claimLinkToCopy.value = null
             _roleBase.value = null
-            fridgeReadJob?.cancel()
             _fridgeCards.value = FridgeCardsUiState.Loading
             _utilitySeed.value = emptyList()
-            _cardLinkToCopy.value = null
             _unlisted.value = UnlistedUiState.Loading
         }
 
@@ -284,6 +324,7 @@ class PlaceDetailViewModel
 
         fun loadLetters() {
             if (!visible) return
+            panels[PlacePanel.LETTERS] = ::loadLetters
             val generation = pageGeneration
             viewModelScope.launch {
                 val result = repo.readLetterState(homeId)
@@ -316,7 +357,7 @@ class PlaceDetailViewModel
                     }
                     is NetworkResult.Failure ->
                         _actionToast.value =
-                            PlaceActionToast(r.error.displayMessage("Couldn't issue the letter."), isError = true)
+                            PlaceActionToast(PlacePanel.LETTERS, r.error.displayMessage("Couldn't issue the letter."), isError = true)
                 }
                 _isIssuing.value = false
                 loadLetters()
@@ -347,12 +388,12 @@ class PlaceDetailViewModel
                         if (bytes != null) {
                             onReady(bytes)
                         } else {
-                            _actionToast.value = PlaceActionToast("Couldn't open the letter PDF.", isError = true)
+                            _actionToast.value = PlaceActionToast(PlacePanel.LETTERS, "Couldn't open the letter PDF.", isError = true)
                         }
                     }
                     is NetworkResult.Failure ->
                         _actionToast.value =
-                            PlaceActionToast(r.error.displayMessage("Couldn't open the letter PDF."), isError = true)
+                            PlaceActionToast(PlacePanel.LETTERS, r.error.displayMessage("Couldn't open the letter PDF."), isError = true)
                 }
                 _openingLetterId.value = null
             }
@@ -369,7 +410,7 @@ class PlaceDetailViewModel
                     is NetworkResult.Success -> Unit
                     is NetworkResult.Failure ->
                         _actionToast.value =
-                            PlaceActionToast(r.error.displayMessage("Couldn't revoke the letter."), isError = true)
+                            PlaceActionToast(PlacePanel.LETTERS, r.error.displayMessage("Couldn't revoke the letter."), isError = true)
                 }
                 loadLetters()
             }
@@ -385,6 +426,7 @@ class PlaceDetailViewModel
 
         fun loadAccess() {
             if (!visible) return
+            panels[PlacePanel.ACCESS] = ::loadAccess
             val generation = pageGeneration
             viewModelScope.launch {
                 val role = (adminRepo.myAccess(homeId) as? NetworkResult.Success)?.data?.roleBase
@@ -422,6 +464,7 @@ class PlaceDetailViewModel
 
         fun loadClaims() {
             if (!visible) return
+            panels[PlacePanel.PASSES] = ::loadClaims
             val generation = pageGeneration
             viewModelScope.launch {
                 val result = repo.readClaimState(homeId)
@@ -449,12 +492,13 @@ class PlaceDetailViewModel
                         pendingClaimRequestId = null
                         if (generation == pageGeneration && visible) {
                             _claimLinkToCopy.value = r.data.claim.verifyUrl
-                            _actionToast.value = PlaceActionToast("Claim issued — verification link copied.", isError = false)
+                            _actionToast.value =
+                                PlaceActionToast(PlacePanel.PASSES, "Claim issued — verification link copied.", isError = false)
                         }
                     }
                     is NetworkResult.Failure ->
                         _actionToast.value =
-                            PlaceActionToast(r.error.displayMessage("Couldn't issue the claim."), isError = true)
+                            PlaceActionToast(PlacePanel.PASSES, r.error.displayMessage("Couldn't issue the claim."), isError = true)
                 }
                 _isIssuingClaim.value = false
                 loadClaims()
@@ -471,7 +515,7 @@ class PlaceDetailViewModel
                     is NetworkResult.Success -> Unit
                     is NetworkResult.Failure ->
                         _actionToast.value =
-                            PlaceActionToast(r.error.displayMessage("Couldn't revoke the claim."), isError = true)
+                            PlaceActionToast(PlacePanel.PASSES, r.error.displayMessage("Couldn't revoke the claim."), isError = true)
                 }
                 loadClaims()
             }
@@ -528,12 +572,12 @@ class PlaceDetailViewModel
                         pendingFridgeRequestId = null
                         if (generation == pageGeneration && visible) {
                             _cardLinkToCopy.value = r.data.card.cardUrl
-                            _actionToast.value = PlaceActionToast("Card issued — link copied.", isError = false)
+                            _actionToast.value = PlaceActionToast(PlacePanel.FRIDGE_CARD, "Card issued — link copied.", isError = false)
                         }
                     }
                     is NetworkResult.Failure ->
                         _actionToast.value =
-                            PlaceActionToast(r.error.displayMessage("Couldn't issue the card."), isError = true)
+                            PlaceActionToast(PlacePanel.FRIDGE_CARD, r.error.displayMessage("Couldn't issue the card."), isError = true)
                 }
                 _isIssuingCard.value = false
                 loadFridgeCards()
@@ -551,7 +595,7 @@ class PlaceDetailViewModel
                     is NetworkResult.Success -> Unit
                     is NetworkResult.Failure ->
                         _actionToast.value =
-                            PlaceActionToast(r.error.displayMessage("Couldn't revoke the card."), isError = true)
+                            PlaceActionToast(PlacePanel.FRIDGE_CARD, r.error.displayMessage("Couldn't revoke the card."), isError = true)
                 }
                 loadFridgeCards()
             }
@@ -563,6 +607,7 @@ class PlaceDetailViewModel
         val mailboxCheck: StateFlow<MailboxCheckUiState> = _mailboxCheck.asStateFlow()
 
         fun loadMailboxCheck() {
+            panels[PlacePanel.MAILBOX] = ::loadMailboxCheck
             viewModelScope.launch {
                 _mailboxCheck.value = repo.readMailboxCheckState(homeId)
             }
@@ -578,6 +623,7 @@ class PlaceDetailViewModel
 
         fun loadRateWatch() {
             if (!visible) return
+            panels[PlacePanel.RATE_WATCH] = ::loadRateWatch
             val generation = pageGeneration
             viewModelScope.launch {
                 val result = repo.readRateWatchState(homeId)
@@ -602,6 +648,7 @@ class PlaceDetailViewModel
                 // typo into an apparent feature outage with no way back.
                 when (val r = repo.setRecordWatch(homeId, month.trim())) {
                     is NetworkResult.Success -> {
+                        drafts.loanMonth = ""
                         if (generation == pageGeneration && visible) {
                             _rateWatch.value =
                                 r.data.watch?.let { RateWatchUiState.Loaded(it) } ?: RateWatchUiState.None
@@ -615,10 +662,19 @@ class PlaceDetailViewModel
         }
 
         fun removeRateWatch() {
+            if (_isSavingWatch.value) return
             val generation = pageGeneration
             viewModelScope.launch {
-                repo.removeRecordWatch(homeId)
-                if (generation == pageGeneration && visible) _rateWatch.value = RateWatchUiState.None
+                _isSavingWatch.value = true
+                _watchSaveError.value = null
+                when (val r = repo.removeRecordWatch(homeId)) {
+                    is NetworkResult.Success ->
+                        if (generation == pageGeneration && visible) _rateWatch.value = RateWatchUiState.None
+                    // The watch still runs and its alerts still come: it is never shown as removed.
+                    is NetworkResult.Failure ->
+                        _watchSaveError.value = r.error.displayMessage("Couldn't remove the watch.")
+                }
+                _isSavingWatch.value = false
             }
         }
 
@@ -646,6 +702,7 @@ class PlaceDetailViewModel
         val isEditingRent: StateFlow<Boolean> = _isEditingRent.asStateFlow()
 
         fun beginEditingRent() {
+            drafts.rent.clear()
             _rentSaveError.value = null
             _isEditingRent.value = true
         }
@@ -657,13 +714,17 @@ class PlaceDetailViewModel
 
         fun loadRentReport() {
             if (!visible) return
+            panels[PlacePanel.RENT] = ::loadRentReport
             val generation = pageGeneration
             viewModelScope.launch {
                 // A stale save error must not outlive the composer it was
                 // written for — otherwise a fresh visit opens with a
-                // rejection the viewer never triggered.
-                _rentSaveError.value = null
-                _isEditingRent.value = false
+                // rejection the viewer never triggered. A form still on
+                // screen keeps both.
+                if (_rentReport.value is RealRentUiState.Loading) {
+                    _rentSaveError.value = null
+                    _isEditingRent.value = false
+                }
                 val result = repo.readRentState(homeId)
                 if (generation == pageGeneration && visible) _rentReport.value = result
             }
@@ -701,6 +762,7 @@ class PlaceDetailViewModel
                 _rentSaveError.value = null
                 when (val r = repo.setRentReport(homeId, amount, parseBedrooms(bedrooms))) {
                     is NetworkResult.Success -> {
+                        drafts.rent.clear()
                         _isEditingRent.value = false
                         if (generation == pageGeneration && visible) {
                             _rentReport.value =
@@ -754,7 +816,7 @@ class PlaceDetailViewModel
             val generation = pageGeneration
             val result = repo.intelligence(homeId)
             if (result is NetworkResult.Success && generation == pageGeneration && visible) {
-                _state.value = PlaceDetailUiState.Loaded(result.data)
+                _state.value = PlaceDetailUiState.Loaded(result.data, fetchedAt = System.currentTimeMillis())
             }
         }
 
@@ -767,6 +829,7 @@ class PlaceDetailViewModel
         val isSendingInvite: StateFlow<Boolean> = _isSendingInvite.asStateFlow()
 
         fun loadBlockFounders() {
+            panels[PlacePanel.BLOCK_FOUNDERS] = ::loadBlockFounders
             viewModelScope.launch {
                 _blockFounders.value = repo.readBlockFoundersState(homeId)
             }
@@ -802,13 +865,18 @@ class PlaceDetailViewModel
                         val plural = if (left == 1) "invite" else "invites"
                         _actionToast.value =
                             PlaceActionToast(
+                                PlacePanel.BLOCK_FOUNDERS,
                                 r.data.message.takeIf { r.data.pending } ?: "Postcard on its way — $left $plural left this week.",
                                 isError = false,
                             )
                     }
                     is NetworkResult.Failure ->
                         _actionToast.value =
-                            PlaceActionToast(r.error.displayMessage("Couldn't send the invitation."), isError = true)
+                            PlaceActionToast(
+                                PlacePanel.BLOCK_FOUNDERS,
+                                r.error.displayMessage("Couldn't send the invitation."),
+                                isError = true,
+                            )
                 }
                 _isSendingInvite.value = false
                 loadBlockFounders()
@@ -829,6 +897,7 @@ class PlaceDetailViewModel
 
         fun loadUnlisted() {
             if (!visible) return
+            panels[PlacePanel.UNLISTED] = ::loadUnlisted
             val generation = pageGeneration
             viewModelScope.launch {
                 val result = repo.readUnlistedState(homeId)
@@ -873,11 +942,11 @@ class PlaceDetailViewModel
                         } else {
                             loadUnlisted()
                         }
-                        _actionToast.value = PlaceActionToast(removalSavedMessage(status), isError = false)
+                        _actionToast.value = PlaceActionToast(PlacePanel.UNLISTED, removalSavedMessage(status), isError = false)
                     }
                     is NetworkResult.Failure ->
                         _actionToast.value =
-                            PlaceActionToast(r.error.displayMessage("Couldn't save that step."), isError = true)
+                            PlaceActionToast(PlacePanel.UNLISTED, r.error.displayMessage("Couldn't save that step."), isError = true)
                 }
                 _pendingRemovalBrokerId.value = null
             }
@@ -1000,8 +1069,11 @@ private suspend fun PlaceRepository.readBlockFoundersState(homeId: String): Bloc
         is NetworkResult.Failure -> BlockFoundersUiState.Error(r.error.displayMessage("Couldn't load your block."))
     }
 
-/** One consumable outcome message for the claim/card composers. */
-data class PlaceActionToast(val message: String, val isError: Boolean)
+/** The parts of the section pages that read their own data. */
+enum class PlacePanel { ACCESS, LETTERS, PASSES, MAILBOX, UNLISTED, RATE_WATCH, RENT, BLOCK_FOUNDERS, FRIDGE_CARD }
+
+/** One consumable outcome message for the claim/card composers, shown in the [panel] it is about. */
+data class PlaceActionToast(val panel: PlacePanel, val message: String, val isError: Boolean)
 
 /** Every field the Block Founders route requires, non-blank. */
 // The server refuses a malformed ZIP with BAD_ADDRESS; enabling Mail on
@@ -1108,12 +1180,6 @@ sealed interface PlaceDetailUiState {
     data class Error(val message: String, val denied: Boolean = false) : PlaceDetailUiState
 }
 
-/** Sections that belong to this detail page, in contract order. */
-fun PlaceIntelligence.sectionsFor(group: PlaceDetailGroup): List<PlaceSectionEnvelope> {
-    val groups = group.groups.toSet()
-    return groups.let { gs -> this.groups.filter { it.groupId in gs }.flatMap { it.sections } }
-}
-
 /** Find a single section across the payload. */
 fun PlaceIntelligence.section(id: PlaceSectionId): PlaceSectionEnvelope? = groups.flatMap { it.sections }.firstOrNull { it.sectionId == id }
 
@@ -1175,17 +1241,35 @@ private class PlaceDetailCopy(
 ) {
     val state = MutableStateFlow<PlaceDetailUiState>(PlaceDetailUiState.Loading)
     val refreshing = MutableStateFlow(false)
+
+    /** A read is out, asked for or not: an alert check past its age says "Checking" meanwhile. */
+    val reading = MutableStateFlow(false)
     val refreshNotice = MutableStateFlow<RefreshNotice?>(null)
     var visible = true
         private set
     var generation = 0L
         private set
     private var readJob: Job? = null
+    private var pulled = false
     private val sensitive: Boolean get() = group == PlaceDetailGroup.IDENTITY || group == PlaceDetailGroup.MONEY
 
-    fun load() {
+    /** Entry and every return. False when the page never left the screen (the phone was turned): nothing is read. */
+    fun load(): Boolean {
+        if (visible && state.value is PlaceDetailUiState.Loaded) return false
         visible = true
         read(force = false)
+        return true
+    }
+
+    /**
+     * A change signal: this page is read again only when it concerns the Home, which marks its Place copy out of date.
+     * A chat or a plan changes nothing here. A saved place's store entries answer for themselves.
+     */
+    fun recheck(): Boolean {
+        val unchanged = savedPlaceId == null && state.value is PlaceDetailUiState.Loaded && repo.placeIsCurrent(homeId)
+        if (!visible || unchanged) return false
+        read(force = false)
+        return true
     }
 
     /** Pull to refresh and Retry: read now, and say so if it fails. */
@@ -1197,14 +1281,19 @@ private class PlaceDetailCopy(
         generation++
         readJob?.cancel()
         refreshing.value = false
-        if (!allowsCopy() || sensitive) {
-            state.value = PlaceDetailUiState.Loading
-            refreshNotice.value = null
-        }
-        if (!allowsCopy()) repo.forgetPlace(homeId)
+        reading.value = false
+        pulled = false
+        if (allowsCopy()) return
+        refreshNotice.value = null
+        blank()
     }
 
-    private fun allowsCopy(): Boolean =
+    private fun blank() {
+        repo.forgetPlace(homeId)
+        state.value = PlaceDetailUiState.Loading
+    }
+
+    fun allowsCopy(): Boolean =
         savedPlaceId != null || homes.myHomesCopy()?.homes?.any {
             it.id == homeId && it.showsCopyBeforeRecheck
         } == true
@@ -1215,68 +1304,94 @@ private class PlaceDetailCopy(
         force: Boolean,
         asked: Boolean = false,
     ) {
-        if (readJob?.isActive == true || !visible) return
-        if (state.value !is PlaceDetailUiState.Loaded) {
-            val stored =
-                if (savedPlaceId != null) {
-                    if (group == PlaceDetailGroup.TODAY) {
-                        savedPlaces.todayCopy(savedPlaceId)
-                    } else {
-                        savedPlaces.detailsCopy(savedPlaceId)
-                    }
-                } else {
-                    Stored(data = repo.placeCopy(homeId)?.takeIf { allowsCopy() && !sensitive && !it.nonResidentViewer })
-                }
-            state.value = stored.data?.let {
-                PlaceDetailUiState.Loaded(it, stored.fetchedAt, stored.failure != null)
-            } ?: PlaceDetailUiState.Loading
+        if (!visible) return
+        pulled = pulled || asked
+        if (readJob?.isActive == true) {
+            // A pull during a quiet read waits for that answer, with the indicator out.
+            refreshing.value = pulled && state.value is PlaceDetailUiState.Loaded
+            return
         }
+        if (state.value !is PlaceDetailUiState.Loaded) state.value = firstFrame()
         refreshing.value = force && state.value is PlaceDetailUiState.Loaded
+        reading.value = true
         val version = generation
         readJob =
             scope.launch {
-                val stored = readAuthorized(force, version)
+                var stored = readAuthorized(force, version)
+                if (current(version) && stored.dropped) stored = readAuthorized(true, version)
                 if (!current(version)) return@launch
                 refreshing.value = false
-                // A pull or Retry that failed says so (the iPhone shows a toast), as any failed read of a saved place
-                // does; otherwise the line waits until the copy is past its max shown age (contract §3).
-                refreshNotice.value =
-                    RefreshNotice(stored.fetchedAt, ::refresh).takeIf {
-                        stored.showsRefreshFailure(StoreKind.PLACE) ||
-                            ((asked || savedPlaceId != null) && stored.data != null && stored.failure != null)
-                    }
+                reading.value = false
+                val asked = pulled
+                pulled = false
+                refreshNotice.value = RefreshNotice(stored.fetchedAt, ::refresh).takeIf { saysFailed(stored, asked) }
                 publish(stored)
             }
     }
+
+    /** The stored copy this viewer may see before the server answers, else the placeholder. */
+    private fun firstFrame(): PlaceDetailUiState {
+        val stored =
+            when {
+                savedPlaceId == null ->
+                    repo.placeCopy(homeId).takeIf { allowsCopy() && !sensitive && it.data?.nonResidentViewer == false }
+                group == PlaceDetailGroup.TODAY -> savedPlaces.todayCopy(savedPlaceId)
+                else -> savedPlaces.detailsCopy(savedPlaceId)
+            }
+        val data = stored?.data ?: return PlaceDetailUiState.Loading
+        return PlaceDetailUiState.Loaded(data, stored.fetchedAt, stored.failure != null)
+    }
+
+    /**
+     * A pull or Retry that failed says so (the iPhone shows a toast), as any failed read of a saved place does; otherwise
+     * the line waits until the copy is past its max shown age (contract §3).
+     */
+    private fun saysFailed(
+        stored: Stored<PlaceIntelligence>,
+        asked: Boolean,
+    ): Boolean =
+        stored.showsRefreshFailure(StoreKind.PLACE) ||
+            ((asked || savedPlaceId != null) && stored.data != null && stored.failure != null)
 
     private suspend fun readAuthorized(
         force: Boolean,
         version: Long,
     ): Stored<PlaceIntelligence> {
-        if (savedPlaceId != null) {
-            return if (group == PlaceDetailGroup.TODAY) {
-                savedPlaces.todayStored(savedPlaceId, force)
-            } else {
-                savedPlaces.detailsStored(savedPlaceId, force)
+        if (savedPlaceId != null) return readSaved(savedPlaceId, force)
+        val household = allowsCopy()
+        if (!household) blank()
+        return coroutineScope {
+            // Where a request is certain it goes out with the list of homes, which decides whether its answer may show.
+            val sure = force || !household || sensitive
+            val place = if (sure) async { repo.placeStored(homeId, force = true, persist = household) } else null
+            val access = homes.myHomesStored(force || !household)
+            val keep = allowsCopy()
+            val listed = access.data?.homes?.any { it.id == homeId }
+            // Not one of their Homes: a claim in review on it reads the Home's public view, never kept on the phone.
+            val claimed = listed == false && claimInReview(force)
+            val refusal = if (claimed) null else access.refusalOf(homeId)
+            when {
+                access.dropped || !current(version) -> Stored<PlaceIntelligence>().also { place?.cancel() }
+                refusal != null -> {
+                    place?.cancel()
+                    blank()
+                    Stored(failure = refusal)
+                }
+                place != null && keep == household -> place.await()
+                else -> {
+                    // The list changed what this viewer may keep: the copy read under the old answer goes.
+                    if (!keep) blank()
+                    repo.placeStored(homeId, force = !keep, persist = keep)
+                }
             }
         }
-        val access = homes.myHomesStored(force || !allowsCopy())
-        if (!current(version)) return Stored()
-        val keep = allowsCopy()
-        if (!keep) {
-            repo.forgetPlace(homeId)
-            state.value = PlaceDetailUiState.Loading
-        }
-        // Not one of their Homes: a claim in review on it reads the Home's public view, never kept on the phone.
-        if (access.data?.homes?.none { it.id == homeId } == true && claimInReview(force)) {
-            return repo.placeStored(homeId, force = true, persist = false)
-        }
-        return when {
-            access.data?.homes?.none { it.id == homeId } != false -> Stored(failure = access.failure ?: NetworkError.NotFound)
-            !keep && access.failure != null -> Stored(failure = access.failure)
-            else -> repo.placeStored(homeId, force || !keep || sensitive, persist = keep)
-        }
     }
+
+    private suspend fun readSaved(
+        id: String,
+        force: Boolean,
+    ): Stored<PlaceIntelligence> =
+        if (group == PlaceDetailGroup.TODAY) savedPlaces.todayStored(id, force) else savedPlaces.detailsStored(id, force)
 
     /** My homes' claims (the kept copy unless [force]) have one in review on this Home. */
     private suspend fun claimInReview(force: Boolean): Boolean =
@@ -1286,7 +1401,6 @@ private class PlaceDetailCopy(
         val data = stored.data.takeUnless { (sensitive || !allowsCopy()) && stored.failure != null }
         when {
             data != null -> state.value = PlaceDetailUiState.Loaded(data, stored.fetchedAt, stored.failure != null)
-            stored.failure == null -> state.value = PlaceDetailUiState.Loading
             stored.failure.refusesStoredCopy -> state.value = failure(stored.failure)
             state.value !is PlaceDetailUiState.Loaded -> state.value = failure(stored.failure)
         }

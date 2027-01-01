@@ -4,14 +4,17 @@
 //
 //  The extension's one screen: "Sharing as <name>", then a card for each
 //  place in Pantopus the shared thing can go, each a small picture of how it
-//  will look there with its button underneath. Nobody signed in: a line
-//  saying so and "Open Pantopus".
+//  will look there with its button underneath. A phone shows them in one row;
+//  the larger sheet on an iPad and the open iPhone Duo fills with them, in one
+//  row or two, and with what is being shared above them where they leave room,
+//  nothing on the fold while the Duo is half folded (`ShareSheetPlan`). Nobody
+//  signed in: a line saying so and "Open Pantopus".
 //
 
 import SwiftUI
 
 /// The extension is its own bundle, without the app's design tokens: these are the same colours.
-private enum ShareColor {
+enum ShareColor {
     /// `Theme.Color.primaryFill`: white words on it in light and dark.
     static let fill = Color(red: 3 / 255, green: 105 / 255, blue: 161 / 255)
     static let line = Color(uiColor: .separator)
@@ -26,6 +29,15 @@ struct SharePicker: View {
     let onOpenApp: () -> Void
     let onDone: () -> Void
     let onCancel: () -> Void
+
+    /// The half-folded iPhone Duo's fold where it crosses the cards' part of the sheet, else nil.
+    @State private var fold: CGRect?
+    @State private var duoIsOpen = false
+
+    /// An iPad, or the iPhone Duo while it is open. Phones and the closed Duo keep their sheet as it was.
+    private var isBigScreen: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad || duoIsOpen
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -50,7 +62,7 @@ struct SharePicker: View {
                             .font(.system(size: 15))
                             .foregroundStyle(.secondary)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .centeredClearOfFold()
                 } else {
                     cards
                 }
@@ -73,6 +85,8 @@ struct SharePicker: View {
             }
             HStack {
                 Button("Cancel", action: onCancel)
+                    // Not once a card is tapped: Cancel drops what was shared, and Esc there means Done.
+                    .keyboardShortcut(model.sending == nil ? KeyboardShortcut.cancelAction : nil)
                     .font(.system(size: 16))
                     .foregroundStyle(ShareColor.fill)
                     .accessibilityIdentifier("shareIn.cancel")
@@ -85,32 +99,76 @@ struct SharePicker: View {
 
     private var cards: some View {
         GeometryReader { box in
+            let thing = isBigScreen ? model.thing : nil
+            let plan = ShareSheetPlan(count: model.destinations.count, box: box.size, fold: fold, tallest: thing?.tallest)
+            ZStack(alignment: .topLeading) {
+                if let thing, let area = plan.thing {
+                    SharedThing(thing: thing, picture: model.thumbnail, isVideo: model.showsVideo, height: area.height)
+                        .frame(width: area.width, height: area.height)
+                        .offset(x: area.minX, y: area.minY)
+                }
+                if let grid = plan.grid {
+                    gridCards(grid)
+                } else {
+                    rowOfCards(box.size)
+                        .frame(width: plan.row.width, height: plan.row.height)
+                        .offset(x: plan.row.minX, y: plan.row.minY)
+                }
+            }
+        }
+        .readsActiveFold($fold)
+        .readsOpenDuo($duoIsOpen)
+    }
+
+    /// The large sheet's cards: as large as fit, in one row or two, the last row centered.
+    private func gridCards(_ grid: ShareCardGrid) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(grid.areas.indices, id: \.self) { index in
+                let area = grid.areas[index]
+                VStack(spacing: ShareCardGrid.rowGap) {
+                    ForEach(grid.rows(of: model.destinations, in: index), id: \.self) { row in
+                        HStack(alignment: .top, spacing: ShareCardGrid.gap) {
+                            ForEach(row, id: \.self) { destination in
+                                card(destination, width: grid.width, buttonHeight: ShareCardGrid.button)
+                            }
+                        }
+                    }
+                }
+                .frame(width: area.width, height: area.height)
+                .offset(x: area.minX, y: area.minY)
+            }
+        }
+    }
+
+    /// A phone's cards.
+    private func rowOfCards(_ box: CGSize) -> some View {
+        Group {
             let destinations = model.destinations
-            // All of them show at once: four across at the size of the phone's own share cards, five a little
-            // smaller and closer. Sized for four when there are fewer, so two or three aren't oversized.
-            let across = CGFloat(min(max(destinations.count, 4), 5))
-            let gap: CGFloat = across > 4 ? 8 : 12
-            let width = min(96, (box.size.width - 32 - gap * (across - 1)) / across)
+            let row = ShareCardGrid.phoneRow(count: destinations.count, box: box)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: gap) {
+                HStack(alignment: .top, spacing: row.gap) {
                     ForEach(destinations, id: \.self) { destination in
-                        card(destination, width: width)
+                        card(destination, width: row.width)
                     }
                 }
                 .padding(.horizontal, 16)
-                .frame(minWidth: box.size.width)
+                .frame(minWidth: box.width)
             }
             .frame(maxHeight: .infinity)
         }
     }
 
-    private func card(_ destination: ShareInDestination, width: CGFloat) -> some View {
+    private func card(
+        _ destination: ShareInDestination,
+        width: CGFloat,
+        buttonHeight: CGFloat = ShareCardGrid.phoneButton
+    ) -> some View {
         Button {
             onPick(destination)
         } label: {
-            VStack(spacing: 14) {
-                ShareMock(destination: destination, thumbnail: model.thumbnail)
-                    .frame(width: width, height: width * 1.75)
+            VStack(spacing: ShareCardGrid.aboveButton) {
+                mock(destination, width: width)
+                    .frame(width: width, height: width * ShareCardGrid.shape)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(ShareColor.line, lineWidth: 0.5))
                     .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
@@ -125,14 +183,28 @@ struct SharePicker: View {
                             .minimumScaleFactor(0.7)
                     }
                 }
-                .frame(width: width, height: 34)
+                .frame(width: width, height: buttonHeight)
                 .background(ShareColor.fill, in: Capsule())
             }
         }
         .buttonStyle(.plain)
+        .hoverEffect(.lift)
         .disabled(model.sending != nil)
         .accessibilityLabel(destination.spoken)
         .accessibilityIdentifier("shareIn.\(destination.rawValue)")
+    }
+
+    /// The small picture; on a card larger than a phone's it is enlarged whole, so its bars and corners grow with it.
+    @ViewBuilder
+    private func mock(_ destination: ShareInDestination, width: CGFloat) -> some View {
+        let drawn = ShareCardGrid.phoneWidth
+        let mock = ShareMock(destination: destination, thumbnail: model.thumbnail)
+        if width > drawn {
+            mock.frame(width: drawn, height: drawn * ShareCardGrid.shape)
+                .scaleEffect(width / drawn)
+        } else {
+            mock
+        }
     }
 
     private func message(_ title: String, _ detail: String?, button: String, action: @escaping () -> Void) -> some View {
@@ -155,10 +227,30 @@ struct SharePicker: View {
                     .background(ShareColor.fill, in: Capsule())
             }
             .buttonStyle(.plain)
+            .keyboardShortcut(model.waitsForApp ? KeyboardShortcut.cancelAction : nil)
             .padding(.top, 8)
             .accessibilityIdentifier("shareIn.messageButton")
         }
         .padding(.horizontal, 32)
+        .centeredClearOfFold()
+    }
+}
+
+private extension View {
+    /// `open`: this is an iPhone Duo, open: its fold is there, flat or half folded. Closed it has none, nor has any other phone.
+    @ViewBuilder
+    func readsOpenDuo(_ open: Binding<Bool>) -> some View {
+        #if compiler(>=6.4)
+        if #available(iOS 27.1, *) {
+            onGeometryChange(for: Bool.self) { proxy in
+                !proxy.reservedRegions(kind: .division, options: .includeInactive).isEmpty
+            } action: { open.wrappedValue = $0 }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }
 

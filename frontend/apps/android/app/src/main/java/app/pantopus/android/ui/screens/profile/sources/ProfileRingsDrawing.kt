@@ -103,7 +103,8 @@ private fun pointOn(
 /**
  * The mark around a portrait (board 1, `header_mark`): one line a year in the text colour, the strongest ink per month,
  * a faint guide circle under each year, and a sky dot where today is. The portrait sits in the middle ([content]); the
- * mark is [size] across (176 on the board, with an 80 portrait).
+ * mark is [size] across (176 on the board, with an 80 portrait). [portraitRatio] is the portrait's share of the mark
+ * (the phone hero's 88 in 140): the rings fill the band between it, a small gap out, and the plate's edge.
  */
 @Composable
 fun ProfileRingMark(
@@ -111,6 +112,7 @@ fun ProfileRingMark(
     contentDescription: String,
     modifier: Modifier = Modifier,
     size: Dp = 176.dp,
+    portraitRatio: Float = BOARD_PORTRAIT_RATIO,
     content: @Composable () -> Unit = {},
 ) {
     val merged = remember(rings) { rings.merged() }
@@ -127,7 +129,8 @@ fun ProfileRingMark(
             val unit = this.size.minDimension / MARK_UNITS
             val c = center
             val n = years.size
-            val rIn = 47f
+            // The board's 80 portrait (radius 40) leaves 7 units before the first ring.
+            val rIn = portraitRatio * MARK_UNITS / 2 + 7f
             val rOut = 83f
             val pitch = if (n > 1) minOf(5.6f, (rOut - rIn) / (n - 1)) else 0f
             val seenW = if (n > 1) (pitch * 0.62f).coerceIn(1.7f, 2.6f) else 2.6f
@@ -153,6 +156,9 @@ fun ProfileRingMark(
 }
 
 private const val MARK_UNITS = 176f
+
+/** The board's portrait in its mark: 80 of 176. */
+private const val BOARD_PORTRAIT_RATIO = 80f / MARK_UNITS
 
 /** A month on the full chart: the year (calendar year) and the month (0 = January). */
 data class RecordMonth(

@@ -7,9 +7,13 @@
 // group under day buckets; pending rows offer inline approve/decline. Every
 // fetchable surface ships loading / empty / loaded / error+Retry.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarClock,
+  ChevronLeft,
   History,
   Inbox as InboxIcon,
   Link2,
@@ -23,6 +27,10 @@ import type { Booking, SchedulingOwnerRef } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { toast } from "@/components/ui/toast-store";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
+import { BOOKING_REQUESTS_KEY } from "@/components/business/home/useBusinessWaiting";
+import { businessDashboardPath } from "@/components/business/workspaceTabs";
+import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { decodeError } from "@/components/scheduling/decodeError";
 import {
   pillarForOwner,
@@ -30,15 +38,19 @@ import {
   PRIMARY_BLUE_CLS,
   type Pillar,
 } from "@/components/scheduling/pillarTokens";
+import MyDay from "@/components/scheduling/bookings/MyDay";
 import BookingRow, {
   type InboxRow,
 } from "@/components/scheduling/bookings/BookingRow";
+import ApproveDeclineSheet from "@/components/scheduling/bookings/ApproveDeclineSheet";
 import ScopePills from "@/components/scheduling/bookings/ScopePills";
 import ShareBookingSheet from "@/components/scheduling/bookings/ShareBookingSheet";
 import { SegmentedTabs } from "@/components/scheduling/bookings/primitives";
 import { useScopeOwners } from "@/components/scheduling/bookings/useScopeOwners";
+import { useBookingNews } from "@/components/scheduling/useBookingNews";
 import {
   availablePillars,
+  ownerFromQuery,
   ownerQueryString,
   ownersForScope,
   type Scope,
@@ -49,6 +61,9 @@ import {
 } from "@/components/scheduling/bookings/format";
 
 type Tab = "upcoming" | "pending" | "past" | "cancelled";
+
+/** As long as the pause the iPhone and Android apps make. */
+const DOUBLE_CLICK_MS = 600;
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: "upcoming", label: "Upcoming" },
@@ -75,6 +90,7 @@ function toRow(
     pillar,
     ownerLabel: ownerName,
     eventName:
+      booking.service_name ||
       (booking.event_type_id && eventNames[booking.event_type_id]) ||
       (booking.event_type_id ? "Booking" : "Resource booking"),
     assignedLabel,
@@ -86,12 +102,55 @@ interface Row extends InboxRow {
   ownerRef: SchedulingOwnerRef;
 }
 
+/** A booking's page. Opened from the person's own list of everything, its Back returns there, not to the business's list. */
+function bookingHref(row: Row, fromAll: boolean): string {
+  const query = ownerQueryString(row.ownerRef);
+  return `/app/scheduling/bookings/${row.booking.id}${query}${query && fromAll ? "&list=all" : ""}`;
+}
+
 export default function BookingsInboxPage() {
-  const { owners } = useScopeOwners();
+  const params = useSearchParams();
+  // A direct link to a worker's day shouldn't request the full customer list.
+  if (params.get("view") === "my-day") {
+    const scope = ownerFromQuery((key) => params.get(key));
+    if (scope.ownerType !== "business" || !scope.ownerId) {
+      return <Link href="/app/scheduling/bookings">Choose a business in Bookings</Link>;
+    }
+    return <MyDay key={scope.ownerId} businessId={scope.ownerId} />;
+  }
+  return <BookingsInbox />;
+}
+
+function BookingsInbox() {
+  const {
+    owners,
+    loading: ownersLoading,
+    businessesUnread,
+    retry: readOwners,
+  } = useScopeOwners();
   const tz = useMemo(() => viewerTz(), []);
 
-  const [scope, setScope] = useState<Scope>("all");
-  const [tab, setTab] = useState<Tab>("upcoming");
+  // A business's workspace opens this page on that business alone (?ot=business&oid=); choosing a scope lets it go.
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const searchParams = useSearchParams();
+  const focusId = ownerFromQuery((key) => searchParams.get(key)).ownerId ?? null;
+  const [chosenScope, setScope] = useState<Scope>("all");
+  const focus = focusId
+    ? ownersForScope("business", owners).find((t) => t.owner.ownerId === focusId)
+    : undefined;
+  // The address names a business this person isn't on, or theirs couldn't be read: the page says so, and shows nobody else's.
+  const lost = Boolean(focusId) && !ownersLoading && !focus;
+  const scope: Scope = focusId ? "business" : chosenScope;
+  const targets = useMemo(
+    () => (focus ? [focus] : focusId ? [] : ownersForScope(scope, owners)),
+    // `focus` is rebuilt on every render: its id and the list it comes from say when it changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [focus?.owner.ownerId, focusId, scope, owners],
+  );
+  const waitingForFocus = Boolean(focusId) && ownersLoading;
+  // "1 booking request" on a business's Home opens the requests, not what is already agreed.
+  const [tab, setTab] = useState<Tab>(searchParams.get("view") === "pending" ? "pending" : "upcoming");
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -103,6 +162,28 @@ export default function BookingsInboxPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  // Someone else changed a booking: the list stays while it is read again. With no list on screen it loads as usual.
+  const quietly = useRef(false);
+  // The list last read: a quiet read is only ever of the same one.
+  const lastRead = useRef<unknown[]>([]);
+  useBookingNews(() => {
+    quietly.current = phase === "ready";
+    setReloadKey((k) => k + 1);
+  });
+
+  // Saying yes or no to a business's request is for whoever runs its bookings; the others only read them.
+  const businessIds = ownersForScope("business", owners).flatMap((t) => t.owner.ownerId ?? []);
+  const access = useQueries({ queries: businessIds.map((id) => ({ ...businessAccessQuery(id), enabled: tab === "pending" })) });
+  const runs = new Set(businessIds.filter((_, i) => {
+    const a = access[i].data;
+    return a?.hasAccess && (a.isOwner || a.permissions?.includes("bookings.manage"));
+  }));
+  const maySayYes = (row: Row) => row.ownerRef.ownerType !== "business" || runs.has(row.ownerRef.ownerId ?? "");
+  // Not read yet, or the read failed: neither is "may not". A refusal is an answer, and asking again wouldn't change it.
+  const unread = new Set(businessIds.filter((_, i) => access[i].data === undefined
+    && (access[i].error as { statusCode?: number } | null)?.statusCode !== 403));
+  const failed = new Set(businessIds.filter((id, i) => unread.has(id) && access[i].isError));
+  const of = (ids: Set<string>) => (row: Row) => row.ownerRef.ownerType === "business" && ids.has(row.ownerRef.ownerId ?? "");
 
   const pillars = availablePillars(owners);
   const multiOwner = pillars.length > 1;
@@ -112,15 +193,14 @@ export default function BookingsInboxPage() {
 
   // Debounce the search query.
   useEffect(() => {
-    const id = setTimeout(() => setDebouncedQ(q.trim()), 300);
+    const id = setTimeout(() => setDebouncedQ(q.trim()), q.trim() ? 300 : 0);
     return () => clearTimeout(id);
   }, [q]);
 
   // Owner-scoped meta: event-type names (for row subtitles) + pending badge.
   useEffect(() => {
     let alive = true;
-    const targets = ownersForScope(scope, owners);
-    if (targets.length === 0) return;
+    if (waitingForFocus || targets.length === 0) return;
     Promise.allSettled(
       targets.map((t) => api.scheduling.listEventTypes(t.owner)),
     ).then((results) => {
@@ -150,13 +230,21 @@ export default function BookingsInboxPage() {
     return () => {
       alive = false;
     };
-  }, [owners, scope, reloadKey]);
+  }, [targets, waitingForFocus, reloadKey]);
 
   // Bookings for the active scope + tab + search.
   useEffect(() => {
     let alive = true;
-    setPhase("loading");
-    const targets = ownersForScope(scope, owners);
+    // Another tab, scope or search asked for in the same moment is a different list: it loads as usual.
+    const list = [targets, tab, debouncedQ];
+    const quiet = quietly.current && list.every((v, i) => v === lastRead.current[i]);
+    // Only the words changed: the last ones' bookings stay, dimmed, until these are here.
+    const otherList = targets !== lastRead.current[0] || tab !== lastRead.current[1];
+    quietly.current = false;
+    lastRead.current = list;
+    if (!quiet) setPhase("loading");
+    if (otherList) setRows([]);
+    if (waitingForFocus) return;
     if (targets.length === 0) {
       setRows([]);
       setPhase("ready");
@@ -174,7 +262,10 @@ export default function BookingsInboxPage() {
         r.status === "fulfilled" ? [r.value] : [],
       );
       if (ok.length === 0) {
-        setPhase("error");
+        if (!quiet) {
+          setRows([]);
+          setPhase("error");
+        }
         return;
       }
       const merged: Row[] = [];
@@ -197,7 +288,7 @@ export default function BookingsInboxPage() {
     // eventNames intentionally excluded — it only enriches subtitles and would
     // otherwise refetch the list; rows re-render with names as they arrive.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [owners, scope, tab, debouncedQ, reloadKey]);
+  }, [targets, waitingForFocus, tab, debouncedQ, reloadKey]);
 
   // Re-map subtitles when names resolve without refetching bookings.
   const displayRows = useMemo(
@@ -205,43 +296,58 @@ export default function BookingsInboxPage() {
       rows.map((r) => ({
         ...r,
         eventName:
+          r.booking.service_name ||
           (r.booking.event_type_id && eventNames[r.booking.event_type_id]) ||
           r.eventName,
       })),
     [rows, eventNames],
   );
 
-  const quickAction = useCallback(
-    async (row: Row, action: "approve" | "decline") => {
+  // The request being turned down: asked about first, with its reason.
+  const [declining, setDeclining] = useState<Row | null>(null);
+  const answeredAt = useRef(0);
+
+  /** Its row goes, and the next one moves up under the pointer. */
+  const answered = useCallback(
+    (row: Row) => {
+      answeredAt.current = Date.now();
+      void queryClient.invalidateQueries({ queryKey: BOOKING_REQUESTS_KEY });
+      setRows((rs) => rs.filter((r) => r.booking.id !== row.booking.id));
+      // The count is the server's: its own notice of this may have counted it already.
+      quietly.current = true;
+      setReloadKey((k) => k + 1);
+    },
+    [queryClient],
+  );
+
+  const approve = useCallback(
+    async (row: Row) => {
+      // The rest of a double click would approve the next person, and take their payment.
+      if (Date.now() - answeredAt.current < DOUBLE_CLICK_MS) return;
       setBusyId(row.booking.id);
       try {
-        if (action === "approve") {
-          await api.scheduling.approveBooking(row.booking.id, row.ownerRef);
-          toast.success("Booking approved.");
-        } else {
-          await api.scheduling.declineBooking(
-            row.booking.id,
-            undefined,
-            row.ownerRef,
-          );
-          toast.success("Request declined.");
-        }
-        setRows((rs) => rs.filter((r) => r.booking.id !== row.booking.id));
-        setPendingCount((c) => Math.max(0, c - 1));
+        await api.scheduling.approveBooking(row.booking.id, row.ownerRef, {
+          start_at: row.booking.start_at, host_user_id: row.booking.host_user_id ?? null,
+        });
+        toast.success("Booking approved.");
+        answered(row);
       } catch (err) {
-        toast.error(decodeError(err).message);
+        const d = decodeError(err);
+        toast.error(d.message);
+        // The guest moved it meanwhile: the list shows the new time before anyone says yes again.
+        if (d.kind === "error" && d.code === "BOOKING_CHANGED") setReloadKey((k) => k + 1);
       } finally {
         setBusyId(null);
       }
     },
-    [],
+    [answered],
   );
 
   const past = tab === "past" || tab === "cancelled";
   const groups =
     tab === "pending"
       ? displayRows.length
-        ? [{ key: "pending", label: "Needs your approval", items: displayRows }]
+        ? [{ key: "pending", label: displayRows.some(maySayYes) ? "Needs your approval" : displayRows.some(of(unread)) ? "Pending" : "Waiting for approval", items: displayRows }]
         : []
       : groupBookings(displayRows, (r) => r.booking.start_at, tz, past);
 
@@ -261,22 +367,32 @@ export default function BookingsInboxPage() {
   return (
     <div className="pb-24">
       <header className="mb-4">
+        {focus && (
+          <Link
+            href={businessDashboardPath(focus.owner.ownerId!)}
+            className="mb-2 inline-flex items-center gap-1 text-sm font-medium text-violet-600 hover:underline"
+            data-testid="bookings-back-to-business"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden />
+            {focus.name}
+          </Link>
+        )}
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p
-              className={clsx(
-                "text-xs font-bold uppercase tracking-wider",
-                accentText,
-              )}
-            >
-              Calendarly
-            </p>
             <h1 className="text-xl font-bold text-app-text">Bookings</h1>
-            <p className="mt-0.5 text-sm text-app-text-secondary">
-              Every booking across your spaces, organized by lifecycle.
-            </p>
+            {!lost && <p className="mt-0.5 text-sm text-app-text-secondary">
+              {focus
+                ? `Every booking with ${focus.name}, organized by lifecycle.`
+                : "Every booking across your spaces, organized by lifecycle."}
+            </p>}
           </div>
-          <button
+          {focus && (
+            <Link href={`/app/scheduling/bookings${ownerQueryString(focus.owner)}&view=my-day`}
+              className="ml-auto shrink-0 rounded-xl border border-app-border bg-app-surface px-3 py-2 text-sm font-semibold text-primary-600 hover:bg-app-hover">
+              My day
+            </Link>
+          )}
+          {!lost && <button
             type="button"
             onClick={() => {
               setSearchOpen((v) => {
@@ -293,16 +409,18 @@ export default function BookingsInboxPage() {
             ) : (
               <Search className="h-4 w-4" aria-hidden />
             )}
-          </button>
+          </button>}
         </div>
 
-        {searchOpen && (
+        {searchOpen && !lost && (
           <div className="mt-3">
             <input
+              autoCorrect="off"
               autoFocus
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search by invitee name…"
+              placeholder="Search by name or email"
+              aria-label="Search by name or email"
               className="w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm text-app-text placeholder:text-app-text-muted focus:border-app-border-strong focus:outline-none"
             />
           </div>
@@ -310,7 +428,14 @@ export default function BookingsInboxPage() {
 
         {multiOwner && (
           <div className="mt-4">
-            <ScopePills scope={scope} onScope={setScope} owners={owners} />
+            <ScopePills
+              scope={lost ? null : scope}
+              onScope={(next) => {
+                setScope(next);
+                if (focusId) router.replace("/app/scheduling/bookings");
+              }}
+              owners={owners}
+            />
           </div>
         )}
 
@@ -327,17 +452,25 @@ export default function BookingsInboxPage() {
           </div>
         )}
 
-        <div className="mt-3">
+        {!lost && <div className="mt-3">
           <SegmentedTabs
             options={tabOptions}
             value={tab}
             onChange={(k) => setTab(k as Tab)}
             accentText={accentText}
           />
-        </div>
+        </div>}
       </header>
 
-      {phase === "loading" && (
+      {lost && (
+        <AccessNeeded
+          problem={businessesUnread ? "unread" : "refused"}
+          onRetry={readOwners}
+          above={multiOwner}
+        />
+      )}
+
+      {!lost && phase === "loading" && groups.length === 0 && (
         <div className="flex flex-col gap-2">
           <ShimmerBlock className="mb-1 h-3 w-20 rounded" />
           {[0, 1, 2].map((i) => (
@@ -346,19 +479,25 @@ export default function BookingsInboxPage() {
         </div>
       )}
 
-      {phase === "error" && (
+      {!lost && phase === "error" && (
         <ErrorState
           message="We couldn't load your bookings."
           onRetry={() => setReloadKey((k) => k + 1)}
         />
       )}
 
-      {phase === "ready" && groups.length === 0 && (
-        <EmptyInbox tab={tab} onShare={() => setShareOpen(true)} />
+      {!lost && phase === "ready" && groups.length === 0 && (
+        debouncedQ ? (
+          <Empty
+            icon={Search}
+            title={`No bookings match “${debouncedQ}” here`}
+            body="Only this tab was searched. Look in another tab, or check the spelling."
+          />
+        ) : <EmptyInbox tab={tab} onShare={() => setShareOpen(true)} />
       )}
 
-      {phase === "ready" && groups.length > 0 && (
-        <div className="flex flex-col gap-5">
+      {phase !== "error" && groups.length > 0 && (
+        <div className="kept-results flex flex-col gap-5" aria-busy={phase === "loading"}>
           {groups.map((g) => (
             <section key={g.key}>
               <h2 className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-app-text-muted">
@@ -370,12 +509,12 @@ export default function BookingsInboxPage() {
                     key={row.booking.id}
                     row={row}
                     tz={tz}
-                    href={`/app/scheduling/bookings/${row.booking.id}${ownerQueryString(row.ownerRef)}`}
+                    href={bookingHref(row, !focus)}
                     unread={tab === "pending"}
-                    quickActions={tab === "pending"}
+                    quickActions={tab === "pending" && maySayYes(row)}
                     busy={busyId === row.booking.id}
-                    onApprove={() => quickAction(row, "approve")}
-                    onDecline={() => quickAction(row, "decline")}
+                    onApprove={() => approve(row)}
+                    onDecline={() => setDeclining(row)}
                   />
                 ))}
               </div>
@@ -384,24 +523,52 @@ export default function BookingsInboxPage() {
         </div>
       )}
 
-      {/* Share-link FAB — fixed PRIMARY blue regardless of active scope */}
-      <button
+      {declining && (
+        <ApproveDeclineSheet
+          open
+          onClose={() => setDeclining(null)}
+          booking={declining.booking}
+          eventName={declining.eventName}
+          owner={declining.ownerRef}
+          pillar={declining.pillar}
+          initialMode="decline"
+          onDone={() => {
+            toast.success("Request declined.");
+            answered(declining);
+          }}
+        />
+      )}
+
+      {/* Approve and Decline wait on what this person may do for the business: unread, the page says so. */}
+      {phase === "ready" && tab === "pending" && displayRows.some(of(failed)) && (
+        <p role="alert" className="mt-6 text-center text-sm text-app-text-secondary" data-testid="bookings-access-unread">
+          We couldn&rsquo;t load everything you can do here.{" "}
+          <button type="button" onClick={() => access.forEach((a, i) => failed.has(businessIds[i]) && void a.refetch())} disabled={access.some((a) => a.isFetching)}
+            className="font-semibold text-app-text underline disabled:opacity-60">
+            Try again
+          </button>
+        </p>
+      )}
+
+      {/* Share-link FAB — fixed PRIMARY blue regardless of active scope; it shares the link of whoever's list this is,
+          so not before that is known */}
+      {!lost && !waitingForFocus && <button
         type="button"
         onClick={() => setShareOpen(true)}
         className={clsx(
-          "fixed bottom-6 right-6 z-30 inline-flex h-12 items-center gap-2 rounded-full px-5 text-sm font-bold shadow-lg transition",
+          "fixed bottom-[calc(1.5rem+var(--fab-lift,0px))] right-6 z-30 inline-flex h-12 items-center gap-2 rounded-full px-5 text-sm font-bold shadow-lg transition",
           PRIMARY_BLUE_CLS.bg,
           PRIMARY_BLUE_CLS.textOn,
         )}
       >
         <Link2 className="h-4 w-4" strokeWidth={2.4} aria-hidden />
         Share booking link
-      </button>
+      </button>}
 
       <ShareBookingSheet
         open={shareOpen}
         onClose={() => setShareOpen(false)}
-        owner={ownersForScope(scope, owners)[0]?.owner ?? { ownerType: "user" }}
+        owner={targets[0]?.owner ?? { ownerType: "user" }}
         pillar={activePillar ?? "personal"}
       />
     </div>

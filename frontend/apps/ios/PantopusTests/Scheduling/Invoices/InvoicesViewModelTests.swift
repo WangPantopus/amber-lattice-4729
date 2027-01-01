@@ -51,7 +51,8 @@ final class InvoicesViewModelTests: XCTestCase {
         XCTAssertEqual(model.phase, .loaded)
         XCTAssertEqual(model.invoices.count, 2)
         XCTAssertEqual(model.sections.count, 2)
-        XCTAssertEqual(model.collectedMonthLabel, "2")
+        // Neither row says it was paid: nothing is collected, and both are outstanding.
+        XCTAssertTrue(model.collectedMonthLabel.contains("0.00"))
         XCTAssertTrue(model.outstandingLabel.contains("300"))
         XCTAssertTrue(model.reference(model.invoices[0]).hasPrefix("INV-"))
     }

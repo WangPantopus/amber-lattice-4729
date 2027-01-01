@@ -51,6 +51,9 @@ public struct OccupantDTO: Decodable, Sendable, Hashable, Identifiable {
     /// What a viewer who proved the address may do about this member, whose
     /// access is a claim (home claims PR 3). Only such a viewer gets it.
     public let claimReview: MemberClaimReviewDTO?
+    /// `tenant_or_roommate`: somebody invited as "Tenant / Roommate", whose documents stay closed until it is said which.
+    /// Only whoever manages members gets it.
+    public let roleQuestion: String?
 
     public init(
         id: String,
@@ -69,7 +72,8 @@ public struct OccupantDTO: Decodable, Sendable, Hashable, Identifiable {
         canManageTasks: Bool? = nil,
         canViewSensitive: Bool? = nil,
         verificationSource: String? = nil,
-        claimReview: MemberClaimReviewDTO? = nil
+        claimReview: MemberClaimReviewDTO? = nil,
+        roleQuestion: String? = nil
     ) {
         self.id = id
         self.userId = userId
@@ -88,6 +92,7 @@ public struct OccupantDTO: Decodable, Sendable, Hashable, Identifiable {
         self.canViewSensitive = canViewSensitive
         self.verificationSource = verificationSource
         self.claimReview = claimReview
+        self.roleQuestion = roleQuestion
     }
 
     /// Household members joined by invitation haven't proved the address (F3b),
@@ -115,6 +120,7 @@ public struct OccupantDTO: Decodable, Sendable, Hashable, Identifiable {
         case canViewSensitive = "can_view_sensitive"
         case verificationSource = "verification_source"
         case claimReview = "claim_review"
+        case roleQuestion = "role_question"
     }
 }
 
@@ -126,17 +132,22 @@ public struct MemberClaimReviewDTO: Decodable, Sendable, Hashable {
     public let setAside: Bool
     public let canConfirm: Bool
     public let canRemove: Bool
+    /// `unanswered`: they proved the address by mail and nobody at home
+    /// answered in the seven days. Absent for a claim.
+    public let reason: String?
 
-    public init(setAside: Bool, canConfirm: Bool, canRemove: Bool) {
+    public init(setAside: Bool, canConfirm: Bool, canRemove: Bool, reason: String? = nil) {
         self.setAside = setAside
         self.canConfirm = canConfirm
         self.canRemove = canRemove
+        self.reason = reason
     }
 
     private enum CodingKeys: String, CodingKey {
         case setAside = "set_aside"
         case canConfirm = "can_confirm"
         case canRemove = "can_remove"
+        case reason
     }
 }
 

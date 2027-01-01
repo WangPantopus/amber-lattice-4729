@@ -5,23 +5,33 @@ package app.pantopus.android.ui.screens.scheduling.invitee.discovery
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.scheduling.PackageDto
 import app.pantopus.android.data.api.models.scheduling.PublicBookingPageResponse
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
+import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingTerminalState
 import app.pantopus.android.ui.screens.scheduling._shared.toTerminalState
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.InviteeConfirmArgs
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.InviteePrefill
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.chargedNowCents
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.ownerTypeShown
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
 
@@ -31,8 +41,11 @@ import javax.inject.Inject
  * to the picker). Loads `GET /api/public/book/:slug` (or the one-off view) with
  * **no auth header**, surfaces `status:'active'|'paused'` and the bookable
  * event types, and routes 404 (`unavailable`/`expired`) + 403 (`secret`) to the
- * shared terminal state. This stream **stops at slot selection** — A6 owns
- * confirm/checkout.
+ * shared terminal state. [confirmArgsFor] hands a picked time to A6's
+ * confirm/checkout flow. Opened for one service, it goes straight to its times.
+ *
+ * While [SchedulingFeatureFlags.paidSchedulingEnabled] is off, a service that is paid for when booking isn't offered here, so
+ * nobody holds a time they can't pay for; one with nothing to pay then books as usual.
  */
 @HiltViewModel
 class BookerLandingViewModel
@@ -40,11 +53,23 @@ class BookerLandingViewModel
     constructor(
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
-        savedStateHandle: SavedStateHandle,
+        private val savedStateHandle: SavedStateHandle,
+        private val auth: AuthRepository? = null,
+        private val flags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
     ) : ViewModel() {
         private val slug: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SLUG)?.takeIf { it.isNotBlank() }
         private val oneOffToken: String? =
             savedStateHandle.get<String>(SchedulingRoutes.ARG_ONEOFF_TOKEN)?.takeIf { it.isNotBlank() }
+
+        /** The service the page was opened for, by its slug: its times come up at once (Wave C). */
+        val service: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SERVICE)?.takeIf { it.isNotBlank() }
+
+        /** The start of the time a link asked for, for [service]. */
+        private val wantedStart: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SLOT)?.takeIf { it.isNotBlank() }
+
+        private var publicPage: PublicBookingPageResponse? = null
+        private var opening: LinkedOpening? = null
+        private var oneOffEventType: PublicEventTypeView? = null
 
         /** The invitee's own device zone — the default the picker renders times in. */
         val detectedTimezone: String = runCatching { ZoneId.systemDefault().id }.getOrDefault("UTC")
@@ -54,13 +79,62 @@ class BookerLandingViewModel
         private val _state = MutableStateFlow<BookerLandingUiState>(BookerLandingUiState.Loading)
         val state: StateFlow<BookerLandingUiState> = _state.asStateFlow()
 
+        private val _picking = MutableStateFlow<SlotPickerArgs?>(null)
+
+        /** The service whose times are up; null is the page itself. Kept here so that turning the phone keeps it. */
+        val picking: StateFlow<SlotPickerArgs?> = _picking.asStateFlow()
+
+        private val _confirming = MutableStateFlow<InviteeConfirmArgs?>(null)
+
+        /** The time being booked, kept as [picking] is: a card sheet may be up, and how it ends has to reach someone. */
+        val confirming: StateFlow<InviteeConfirmArgs?> = _confirming.asStateFlow()
+
+        private val _interrupted = MutableStateFlow<String?>(null)
+
+        /** A booking whose payment was cut short by Android closing the app, to open on its own page. */
+        val interrupted: StateFlow<String?> = _interrupted.asStateFlow()
+
         private var started = false
         private var fetchJob: Job? = null
 
         fun start() {
             if (started) return
             started = true
+            val token = savedStateHandle.get<String>(PAYING)
+            if (token == null) load() else resume(token)
+        }
+
+        /** Its page says what became of it; asking first has the payment counted if it went through. */
+        private fun resume(manageToken: String) {
+            viewModelScope.launch {
+                repo.confirmBookingPayment(manageToken)
+                _interrupted.value = manageToken
+            }
+        }
+
+        /** The booking opened; were this page ever seen again, it starts over. */
+        fun interruptedOpened() {
+            _interrupted.value = null
+            paying(null)
             load()
+        }
+
+        fun pick(args: SlotPickerArgs?) {
+            _picking.value = args
+        }
+
+        fun confirm(selection: SlotSelection) {
+            _confirming.value = confirmArgsFor(selection)
+        }
+
+        fun leaveConfirming() {
+            _confirming.value = null
+            paying(null)
+        }
+
+        /** The booking being paid for, remembered even if Android closes the app meanwhile; null once nobody is paying. */
+        fun paying(manageToken: String?) {
+            savedStateHandle[PAYING] = manageToken
         }
 
         fun load() {
@@ -81,7 +155,10 @@ class BookerLandingViewModel
                 return
             }
             when (val result = repo.publicGetPage(s)) {
-                is NetworkResult.Success -> _state.value = result.data.toLanding(s)
+                is NetworkResult.Success -> {
+                    publicPage = result.data
+                    _state.value = result.data.toLanding(s)
+                }
                 is NetworkResult.Failure -> _state.value = result.error.toLandingError()
             }
         }
@@ -93,7 +170,10 @@ class BookerLandingViewModel
                     val eventType = result.data.eventType
                     if (eventType == null) {
                         _state.value = BookerLandingUiState.Terminal(SchedulingTerminalState.Expired)
+                    } else if (!eventType.canBeBooked()) {
+                        _state.value = BookerLandingUiState.Terminal(SchedulingTerminalState.Unavailable)
                     } else {
+                        oneOffEventType = eventType
                         _state.value = BookerLandingUiState.DirectPicker(eventType)
                     }
                 }
@@ -103,7 +183,16 @@ class BookerLandingViewModel
             }
         }
 
+        private fun PublicEventTypeView.canBeBooked(): Boolean = flags.paidSchedulingEnabled || chargedNowCents == 0
+
         private fun PublicBookingPageResponse.toLanding(pageSlug: String): BookerLandingUiState {
+            val raw = savedStateHandle.get<String>(SchedulingRoutes.ARG_MINUTES)?.takeIf { service != null }
+            opening =
+                raw?.let {
+                    val event = eventTypes.singleOrNull { it.slug == service && it.canBeBooked() }
+                    LinkedOpening.from(event, wantedStart, it)
+                        ?: return BookerLandingUiState.Error("This opening changed. Go back to check the service again.")
+                }
             val page = page
             val pillar = pillarForOwnerType(page?.ownerType)
             val title = page?.title.orEmpty().ifBlank { "Book a time" }
@@ -114,7 +203,8 @@ class BookerLandingViewModel
                 headline = page?.tagline?.takeIf { it.isNotBlank() },
                 blurb = page?.intro?.takeIf { it.isNotBlank() },
                 isPaused = status == STATUS_PAUSED,
-                eventTypes = eventTypes.map { it.toRowUi() },
+                eventTypes = eventTypes.filter { it.canBeBooked() }.map { it.toRowUi() },
+                packages = if (flags.paidSchedulingEnabled) packages.map { it.toRowUi() } else emptyList(),
                 shareUrl = "https://pantopus.com/book/$pageSlug",
                 pageTimezone = page?.timezone,
             )
@@ -126,23 +216,50 @@ class BookerLandingViewModel
                 ?: BookerLandingUiState.Error(decoded.landingMessage())
         }
 
+        /** "3 sessions · $150 · Haircut". */
+        private fun PackageDto.toRowUi(): PackageRowUi =
+            PackageRowUi(
+                id = id,
+                name = name,
+                detail =
+                    listOfNotNull(
+                        "$sessionsCount session${if (sessionsCount == 1) "" else "s"}",
+                        MoneyAndFlag.formatPrice(priceCents, currency),
+                        service?.name,
+                    ).joinToString(" · "),
+            )
+
+        fun buyRoute(row: PackageRowUi): String = SchedulingRoutes.buyPackage(row.id, slug)
+
         /** Build the picker args once the invitee picks an event type (slug flow). */
         fun pickerArgsFor(
             row: EventTypeRowUi,
             landing: BookerLandingUiState.Landing,
-        ): SlotPickerArgs =
-            SlotPickerArgs(
+        ): SlotPickerArgs {
+            val hint = savedStateHandle.get<String>(SchedulingRoutes.ARG_PREFERRED_DAY)
+            val day =
+                if (row.slug == service && wantedStart == null && opening == null) {
+                    publicPage?.preferredBusinessDay(hint)
+                } else {
+                    null
+                }
+            return SlotPickerArgs(
                 slug = slug,
                 oneOffToken = null,
                 eventTypeSlug = row.slug,
+                waitlistService = publicPage?.eventTypes?.singleOrNull { !landing.isPaused && it.slug == row.slug && it.canBeBooked() },
                 eventTypeName = row.name,
                 hostName = landing.hostName,
-                durationMin = row.durationMin,
+                durationMin = opening?.takeIf { row.slug == service }?.minutes ?: row.durationMin,
+                opening = opening?.takeIf { row.slug == service },
                 locationIcon = row.locationIcon,
-                pageTimezone = landing.pageTimezone,
+                placeTimezone = landing.pageTimezone.takeIf { row.isVisit || day != null },
                 detectedTimezone = detectedTimezone,
                 pillar = landing.pillar,
+                wantedStart = wantedStart.takeIf { row.slug == service },
+                preferredDay = day,
             )
+        }
 
         /** Build the picker args for a one-off link (single event type, no landing list). */
         fun oneOffPickerArgs(eventType: PublicEventTypeView): SlotPickerArgs =
@@ -154,15 +271,62 @@ class BookerLandingViewModel
                 hostName = null,
                 durationMin = eventType.bookingDuration(),
                 locationIcon = locationIconFor(eventType.locationMode),
-                pageTimezone = null,
+                placeTimezone = null,
                 detectedTimezone = detectedTimezone,
-                pillar = SchedulingPillar.Personal,
+                pillar = pillarForOwnerType(eventType.ownerTypeShown),
             )
 
+        /** A picked time, ready to confirm as the signed-in person; null when its service is no longer on the page. */
+        fun confirmArgsFor(selection: SlotSelection): InviteeConfirmArgs? {
+            val page = publicPage?.page
+            val eventType =
+                publicPage?.eventTypes?.firstOrNull { it.slug == selection.eventTypeSlug } ?: oneOffEventType ?: return null
+            val start = runCatching { Instant.parse(selection.startAtUtc) }.getOrNull()
+            val linked = opening?.takeIf { selection.eventTypeSlug == service }
+            if (linked != null) {
+                if (!linked.matches(eventType) || selection.durationMin != linked.minutes || selection.slug != slug) return null
+            }
+            val user = (auth?.state?.value as? AuthRepository.State.SignedIn)?.user
+            return InviteeConfirmArgs(
+                slug = selection.slug,
+                eventTypeSlug = selection.eventTypeSlug,
+                oneOffToken = selection.oneOffToken,
+                opening = linked,
+                eventType = linked?.let { eventType.copy(defaultDuration = it.minutes) } ?: eventType,
+                page = page,
+                // A one-off link doesn't name whose it is.
+                hostName = page?.title.orEmpty().ifBlank { "your host" },
+                ownerType = page?.ownerType ?: eventType.ownerTypeShown,
+                startAtUtc = selection.startAtUtc,
+                endAtUtc = selection.durationMin?.let { minutes -> start?.plusSeconds(minutes * SECONDS_PER_MINUTE)?.toString() },
+                tz = selection.timezone,
+                host = selection.host,
+                prefill = user?.displayName?.takeIf { it.isNotBlank() }?.let { InviteePrefill(name = it, email = user.email) },
+            )
+        }
+
         private companion object {
+            const val SECONDS_PER_MINUTE = 60L
             const val STATUS_PAUSED = "paused"
+            const val PAYING = "payingForBooking"
         }
     }
+
+private val DAY = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+private const val MAX_SERVICE_DAYS = 730L
+
+/** A day is in the business calendar, even for work at the customer's home. No fallback to the phone's zone. */
+private fun PublicBookingPageResponse.preferredBusinessDay(raw: String?): LocalDate? {
+    val timezone = page?.timezone ?: return null
+    if (page?.ownerType != "business" || raw == null || !DAY.matches(raw)) return null
+    return runCatching {
+        val zone = ZoneId.of(timezone)
+        val today = LocalDate.now(zone)
+        LocalDate.parse(raw).takeIf {
+            it in today..today.plusDays(MAX_SERVICE_DAYS) && it.atStartOfDay(zone).toLocalDate() == it
+        }
+    }.getOrNull()
+}
 
 /** The first two characters of the host's name, for the avatar disc. */
 internal fun initialsOf(name: String): String = name.trim().take(2).uppercase()
@@ -193,6 +357,8 @@ sealed interface BookerLandingUiState {
         val eventTypes: List<EventTypeRowUi>,
         val shareUrl: String,
         val pageTimezone: String?,
+        /** Sessions sold in advance; empty hides the section. */
+        val packages: List<PackageRowUi> = emptyList(),
     ) : BookerLandingUiState
 
     data class DirectPicker(

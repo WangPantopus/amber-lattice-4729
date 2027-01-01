@@ -213,6 +213,8 @@ public enum StepUpPurpose: String, Sendable, Hashable, CaseIterable {
     case revokeDevice = "revoke_device"
     case revokeSessions = "revoke_sessions"
     case changeSecurityPrefs = "change_security_prefs"
+    /// "Reserve one match for me", and one automatic hold on a card. Good once.
+    case allowItemHold = "allow_item_hold"
     /// Wildcard, minted by `/api/users/reauthenticate`.
     case generic
 }

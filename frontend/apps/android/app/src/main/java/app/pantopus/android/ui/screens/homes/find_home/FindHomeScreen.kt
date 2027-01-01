@@ -66,7 +66,8 @@ const val FIND_HOME_SCREEN_TAG: String = "findHome"
 fun FindHomeScreen(
     onBack: () -> Unit,
     onOpenClaimOwnership: (String) -> Unit,
-    onOpenAddHome: () -> Unit,
+    onOpenHome: (String) -> Unit,
+    onOpenAddHome: (typed: String) -> Unit,
     onOpenInviteToken: (String) -> Unit,
     viewModel: FindHomeViewModel = hiltViewModel(),
 ) {
@@ -85,9 +86,13 @@ fun FindHomeScreen(
                 viewModel.acknowledgeEvent()
                 onOpenClaimOwnership(event.homeId)
             }
-            FindHomeOutboundEvent.OpenAddHome -> {
+            is FindHomeOutboundEvent.OpenHome -> {
                 viewModel.acknowledgeEvent()
-                onOpenAddHome()
+                onOpenHome(event.homeId)
+            }
+            is FindHomeOutboundEvent.OpenAddHome -> {
+                viewModel.acknowledgeEvent()
+                onOpenAddHome(event.typed)
             }
             is FindHomeOutboundEvent.OpenInviteToken -> {
                 viewModel.acknowledgeEvent()
@@ -117,7 +122,10 @@ fun FindHomeScreen(
                     addressSuggestions?.onTextChanged(it)
                 },
                 onSubmit = viewModel::submitSearch,
-                onClear = viewModel::clearQuery,
+                onClear = {
+                    viewModel.clearQuery()
+                    addressSuggestions?.dismiss()
+                },
             )
             AddressSuggestionList(
                 addressSuggestions,
@@ -240,7 +248,7 @@ private fun FindHomeSearchHeader(
                     singleLine = true,
                     textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
                     cursorBrush = SolidColor(PantopusColors.primary600),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                     keyboardActions =
                         KeyboardActions(
                             onSearch = {

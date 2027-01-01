@@ -93,12 +93,13 @@ fun SchedulingHubScreen(
             is SchedulingHubUiState.Empty -> current.canEdit
             else -> false
         }
-    val showFooter = state is SchedulingHubUiState.Loaded && canEdit
+    val showFooter = (state as? SchedulingHubUiState.Loaded)?.isLive == true && canEdit
 
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg)) {
         Column(modifier = Modifier.fillMaxSize()) {
             HubTopBar(
                 canEdit = canEdit,
+                onBack = onBack,
                 onSettings = { onNavigate(viewModel.settingsRoute()) },
             )
             HubPillBand(pillar = pillar, showBusiness = hasBusiness, onSelect = viewModel::selectPillar)
@@ -173,6 +174,7 @@ fun SchedulingHubScreen(
 @Composable
 private fun HubTopBar(
     canEdit: Boolean,
+    onBack: () -> Unit,
     onSettings: () -> Unit,
 ) {
     Column {
@@ -184,13 +186,18 @@ private fun HubTopBar(
                     .background(PantopusColors.appSurface)
                     .padding(horizontal = Spacing.s3),
         ) {
-            // Hub is a tab-root destination — design shows an inert 36×36 spacer, no back button.
+            // Opened from a business's menu or dashboard, so it goes back there.
             Box(
                 modifier =
                     Modifier
                         .align(Alignment.CenterStart)
-                        .size(36.dp),
-            )
+                        .size(36.dp)
+                        .clickable(onClickLabel = "Back", onClick = onBack)
+                        .testTag("schedulingHub.back"),
+                contentAlignment = Alignment.Center,
+            ) {
+                PantopusIconImage(icon = PantopusIcon.ChevronLeft, contentDescription = "Back", size = 22.dp, tint = PantopusColors.appText)
+            }
             Text(
                 "Scheduling",
                 style = PantopusTextStyle.body,
@@ -288,13 +295,14 @@ private fun HubLoadedBody(
     // (retry) come from the already-fetched summary; the hub skeleton covers
     // the initial loading frame and the card's own shimmer covers a
     // summary-only retry.
+    val content = summaryContent(state)
     SummaryCard(
-        content = summaryContent(state),
+        content = content,
         pillar = state.pillar,
         onShare = onShare,
         onRetry = onRetrySummary,
         onInsights = onInsights,
-        readOnly = !state.canEdit,
+        readOnly = !state.canEdit || (!state.isLive && content == SummaryCardContent.Empty),
     )
     if (state.isComposed) {
         Spacer(Modifier.height(Spacing.s3))
@@ -303,22 +311,26 @@ private fun HubLoadedBody(
         HubComposedNote(pillar = state.pillar, initials = listOf(lead) + state.memberInitials)
     }
     Spacer(Modifier.height(Spacing.s3 + 2.dp))
-    BookingLinkCard(
-        pillar = state.pillar,
-        displayName = state.displayName,
-        displayRole = state.displayRole,
-        handle = state.handle,
-        isPaused = state.isPaused,
-        readOnly = !state.canEdit,
-        previewTimes = state.previewTimes,
-        onCopy = onCopy,
-        onShare = onShare,
-    )
-    Spacer(Modifier.height(Spacing.s3))
-    when {
-        !state.canEdit -> HubReadOnlyStatus(pillar = state.pillar, isPaused = state.isPaused)
-        state.isPaused -> HubPausedBanner(onResume = onResume)
-        else -> HubPauseRow(pillar = state.pillar, isAccepting = true, onToggle = onToggle)
+    if (!state.isLive) {
+        HubDraftPage(state, onNavigate)
+    } else {
+        BookingLinkCard(
+            pillar = state.pillar,
+            displayName = state.displayName,
+            displayRole = state.displayRole,
+            handle = state.handle,
+            isPaused = state.isPaused,
+            readOnly = !state.canEdit,
+            previewTimes = state.previewTimes,
+            onCopy = onCopy,
+            onShare = onShare,
+        )
+        Spacer(Modifier.height(Spacing.s3))
+        when {
+            !state.canEdit -> HubReadOnlyStatus(pillar = state.pillar, isPaused = state.isPaused)
+            state.isPaused -> HubPausedBanner(onResume = onResume)
+            else -> HubPauseRow(pillar = state.pillar, isAccepting = true, onToggle = onToggle)
+        }
     }
     if (state.agenda.isNotEmpty()) {
         HubSectionHeader(
@@ -326,7 +338,7 @@ private fun HubLoadedBody(
             actionLabel = if (state.canEdit) "See all bookings" else null,
             onAction = if (state.canEdit) onSeeAllBookings else null,
         )
-        if (state.isPaused) {
+        if (state.isLive && state.isPaused) {
             Row(
                 modifier =
                     Modifier
@@ -353,6 +365,25 @@ private fun HubLoadedBody(
     HubSectionHeader(title = "Manage")
     HubManageGroup(rows = state.manageRows, readOnly = !state.canEdit, onNavigate = onNavigate)
     Spacer(Modifier.height(Spacing.s6))
+}
+
+@Composable
+private fun HubDraftPage(
+    state: SchedulingHubUiState.Loaded,
+    onNavigate: (String) -> Unit,
+) {
+    Text("Booking page is a draft", color = PantopusColors.appText, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+    Spacer(Modifier.height(Spacing.s2))
+    Text(
+        "Customers can’t book through this link yet. Existing bookings stay on your calendar.",
+        color = PantopusColors.appTextSecondary,
+        fontSize = 14.sp,
+    )
+    if (state.canEdit) {
+        Spacer(Modifier.height(Spacing.s3))
+        val item = HubManageItem("page", PantopusIcon.Link, "Review booking page", null, route = state.pageRoute)
+        HubManageGroup(rows = listOf(item), readOnly = false, onNavigate = onNavigate)
+    }
 }
 
 /**

@@ -43,7 +43,7 @@ class BusinessSchedulingSettingsViewModelTest {
     private val team: BusinessTeamRepository = mockk(relaxed = true)
     private val auth: AuthRepository = mockk()
     private val errors = SchedulingErrorDecoder(Moshi.Builder().build())
-    private val flags = SchedulingFeatureFlags().apply { environment = "local" }
+    private val flags = SchedulingFeatureFlags().apply { paidForTesting = true }
 
     @Before
     fun setup() {

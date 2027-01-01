@@ -1,4 +1,5 @@
 const db = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
 
 const messages = {
   HOME_NOT_FOUND: 'Home not found.',
@@ -73,8 +74,76 @@ async function generateDue(limit = 25) {
   }
   return stats;
 }
+
+// ─── A repeat that stopped ─────────────────────────────────────────────────
+
+// Why, and what to do. `notes.untold` has the cause (generate_home_task_recurrence).
+const STOPPED = {
+  changed: 'It was changed. Start it again if you want it to go on.',
+  canceled: 'It was canceled. Make a new one if you want it to go on.',
+  deleted: 'Its first task was deleted. Make a new one if you want it to go on.',
+  person: "The person it was for can't take it any more. Make a new one for someone else if you want it to go on.",
+  viewers: "Someone who could see it can't any more. Make a new one if you want it to go on.",
+  starter: "You can't change this task any more. Someone at home who can may start it again.",
+};
+const TOLD_AT_ONCE = 25;
+
+/** The task's title as this person may read it now, or null. */
+async function titleFor(homeId, userId, taskId) {
+  if (!taskId) return null;
+  try {
+    const { records } = await require('./homeRecordService').list({ homeId, actorId: userId, kind: 'task', recordId: taskId });
+    return String(records[0]?.title || '').trim() || null;
+  } catch (error) {
+    if ([403, 404].includes(error?.statusCode)) return null;
+    throw error;
+  }
+}
+
+/** The notice to whoever started it, unless they have left the home. The stored one names no task, as for every Home task (notificationService.homeTaskPushText). */
+async function tellStopped(row) {
+  const userId = row.actor_user_id;
+  const access = await require('../utils/homePermissions').getUserAccess(row.home_id, userId);
+  if (!access.hasAccess || !access.permissions.includes('tasks.view')) return false;
+  const gone = row.notes.untold === 'deleted';
+  // Of a deleted one, the last that it made still has the name.
+  const title = await titleFor(row.home_id, userId, gone ? row.last_task_id : row.source_task_id);
+  const { quietHoursOf, inQuietHours } = require('./plans/planNotifications');
+  const quiet = inQuietHours(await quietHoursOf(userId), new Date());
+  const body = STOPPED[row.notes.untold] || STOPPED.changed;
+  const there = !gone && title;
+  const stored = await require('./notificationService').createNotification({
+    userId, type: 'task_repeat_stopped', title: 'A repeating task stopped', body, icon: '🔁',
+    link: there ? `/app/homes/${row.home_id}/tasks/${row.source_task_id}` : `/app/homes/${row.home_id}/dashboard?tab=tasks`,
+    metadata: { home_id: row.home_id, ...(there ? { task_id: row.source_task_id } : {}) },
+    pushText: title ? { title: `“${title.length > 60 ? `${title.slice(0, 59).trimEnd()}…` : title}” stopped repeating`, body } : null,
+    idempotencyKey: `home-repeat-stopped:${row.id}:${row.revision}`, sendPush: !quiet, orThrow: true,
+  });
+  return Boolean(stored);
+}
+
+/** Tells the people whose repeats have stopped, once each. One that can't be told now is tried again with the next run. */
+async function tellAllStopped() {
+  const { data, error } = await db.from('HomeTaskRecurrence').select('id, home_id, source_task_id, last_task_id, actor_user_id, revision, notes')
+    .eq('state', 'needs_review').not('notes->>untold', 'is', null).order('updated_at').order('id').limit(TOLD_AT_ONCE);
+  if (error) throw failure();
+  let told = 0;
+  for (const row of data || []) {
+    try {
+      if (await tellStopped(row)) told += 1;
+      const { untold: _told, ...notes } = row.notes;
+      // Started again meanwhile, it is another revision and isn't touched.
+      const { error: unsaved } = await db.from('HomeTaskRecurrence').update({ notes }).eq('id', row.id).eq('revision', row.revision);
+      if (unsaved) throw new Error(unsaved.message);
+    } catch (err) {
+      logger.warn('A stopped repeat was not told of', { recurrenceId: row.id, error: err.message });
+    }
+  }
+  return told;
+}
+
 function sendError(res, error) {
   const safe = error?.code && (Object.hasOwn(messages, error.code) || error.code === 'HOME_TASK_RECURRENCE_UNAVAILABLE') ? error : failure();
   return res.status(safe.statusCode).json({ error: safe.message, code: safe.code });
 }
-module.exports = { read, change, generateDue, sendError };
+module.exports = { read, change, generateDue, tellAllStopped, sendError };

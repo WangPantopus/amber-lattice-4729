@@ -7,7 +7,7 @@
 // runs in TEST mode; W2 never collects payment itself — it only configures it.
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import { CreditCard, ExternalLink } from "lucide-react";
 import * as api from "@pantopus/api";
 import type { PaymentsStatus, SchedulingOwnerRef } from "@pantopus/types";
@@ -117,10 +117,8 @@ export default function PricingFields({
                     value={values.currency}
                     onChange={(v) => onPatch({ currency: v })}
                     disabled={disabled}
-                    options={[
-                      { value: "USD", label: "USD" },
-                      { value: "EUR", label: "EUR" },
-                    ]}
+                    // US dollars only: wallets, payouts and refunds are in dollars (the server refuses any other).
+                    options={[{ value: "USD", label: "USD" }]}
                   />
                 </div>
               </div>

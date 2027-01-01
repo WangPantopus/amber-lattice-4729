@@ -98,7 +98,6 @@ struct PlaceSectionView: View {
             caption: state == .unavailable ? env.unavailableReason : reading.caption,
             chip: reading.chip,
             statusDot: reading.statusDot,
-            sparkline: cfg.sparkline && isLive,
             actionLabel: nil,
             inline: cfg.inline,
             onTap: onOpen,

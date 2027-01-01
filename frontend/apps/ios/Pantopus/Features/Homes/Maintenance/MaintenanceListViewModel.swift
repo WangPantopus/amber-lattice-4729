@@ -112,8 +112,9 @@ final class MaintenanceListViewModel: ListOfRowsDataSource {
     var topBarAction: TopBarAction? {
         guard let onOpenIssues else { return nil }
         return TopBarAction(
-            icon: .alertCircle,
-            accessibilityLabel: "Home issues"
+            label: "Issues",
+            accessibilityLabel: "Home issues",
+            icon: .alertCircle
         ) { onOpenIssues() }
     }
 
@@ -221,7 +222,7 @@ final class MaintenanceListViewModel: ListOfRowsDataSource {
     private func refreshPermissions() async {
         canManage = false
         rebuildState()
-        canManage = await (try? authority.read().access?.can("home.edit")) == true
+        canManage = await (try? authority.read().access?.canManageMaintenance) == true
         rebuildState()
     }
 

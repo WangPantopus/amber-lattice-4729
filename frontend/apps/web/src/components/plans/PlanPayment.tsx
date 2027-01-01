@@ -15,6 +15,9 @@ export function paymentError(error: unknown) {
   };
 }
 
+// The server's last word on a spot's payment: they aren't in, and the sentence says what happened to the money.
+const CLOSED = new Set(['full', 'ended', 'gone']);
+
 function returnUrl(target?: string) {
   const url = new URL(window.location.pathname, window.location.origin);
   if (target) url.searchParams.set('plan_payment', target);
@@ -49,7 +52,13 @@ export function PlanPaymentReturn({ id, onComplete }: { id: string; onComplete: 
       setMessage(status);
       onComplete();
     } catch (error) {
-      setMessage(paymentError(error).message);
+      const problem = paymentError(error);
+      // Nothing left to check: the words stay, the way back to this payment goes.
+      if (value === 'spot' && CLOSED.has(problem.code ?? '')) {
+        window.history.replaceState(window.history.state, '', returnUrl());
+        setTarget('');
+      }
+      setMessage(problem.message);
     } finally {
       setBusy(false);
     }
@@ -100,7 +109,7 @@ interface FormProps {
   payment: plans.PlanPayment;
   onComplete: (text: string) => void;
   onAccepted?: () => void;
-  onClosed?: (text: string) => void;
+  onClosed?: (text: string, code: string) => void;
 }
 
 function PaymentForm({ id, target, payment, onComplete, onAccepted, onClosed }: FormProps) {
@@ -138,9 +147,9 @@ function PaymentForm({ id, target, payment, onComplete, onAccepted, onClosed }: 
           onComplete(status);
         } catch (error) {
           const problem = paymentError(error);
-          if (onClosed && (problem.code === 'full' || problem.code === 'ended')) {
+          if (onClosed && problem.code && CLOSED.has(problem.code)) {
             window.history.replaceState(window.history.state, '', returnUrl());
-            onClosed(problem.message);
+            onClosed(problem.message, problem.code);
           } else setMessage(problem.message);
         } finally {
           setBusy(false);

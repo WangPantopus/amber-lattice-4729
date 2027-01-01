@@ -24,15 +24,13 @@ public struct CancelClaimView: View {
     }
 
     public var body: some View {
-        FormShell(
+        // On a big screen the button sits with the question, in a card; on phones it is the form's bottom button.
+        let isCard = WideLayout.isBigScreen
+        return FormShell(
             title: "Cancel claim",
             leading: .back,
             rightActionLabel: nil,
-            bottomActionLabel: {
-                if viewModel.isSubmitting { return "Cancelling…" }
-                if case .error = viewModel.phase, viewModel.canSubmit { return "Try again" }
-                return "Cancel claim"
-            }(),
+            bottomActionLabel: isCard ? nil : actionLabel,
             isValid: viewModel.canSubmit,
             isDirty: false,
             isSaving: viewModel.isSubmitting,
@@ -72,9 +70,18 @@ public struct CancelClaimView: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     }
+                    if isCard {
+                        PrimaryButton(
+                            title: actionLabel,
+                            isLoading: viewModel.isSubmitting,
+                            isEnabled: viewModel.canSubmit && !viewModel.isSubmitting
+                        ) { viewModel.submit() }
+                            .accessibilityIdentifier("formBottomCommitButton")
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Spacing.s4)
+                .shortPageCard(pageInsets: Spacing.s4 + Spacing.s8)
             }
         )
         .hidesTabBar()
@@ -86,5 +93,11 @@ public struct CancelClaimView: View {
             viewModel.acknowledgeDismiss()
             onCancelled()
         }
+    }
+
+    private var actionLabel: String {
+        if viewModel.isSubmitting { return "Cancelling…" }
+        if case .error = viewModel.phase, viewModel.canSubmit { return "Try again" }
+        return "Cancel claim"
     }
 }

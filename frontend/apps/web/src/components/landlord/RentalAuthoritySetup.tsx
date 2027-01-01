@@ -39,7 +39,7 @@ export default function RentalAuthoritySetup({ properties, onChanged }: {
     if (!options.has(h.id)) options.set(h.id, h.address || h.name || 'Home ' + ref(h.id));
   }
   for (const p of properties) {
-    if (!options.has(p.home_id)) options.set(p.home_id, p.home?.name || 'Property ' + ref(p.home_id));
+    if (!options.has(p.home_id)) options.set(p.home_id, p.home?.name || [p.home?.address, p.home?.address2].filter(Boolean).join(' ') || 'Property ' + ref(p.home_id));
   }
   if (pickedHome && !options.has(pickedHome)) options.set(pickedHome, 'Selected rental property ' + ref(pickedHome));
   const home = pickedHome || options.keys().next().value || '';

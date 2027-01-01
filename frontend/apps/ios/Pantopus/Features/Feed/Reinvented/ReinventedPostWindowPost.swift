@@ -162,7 +162,10 @@ private struct ReinventedPostWindowMedia: View {
 private struct ReinventedPostWindowVideo: View {
     let url: URL
     let isActive: Bool
+    @Environment(\.appSceneID) private var sceneID
     @State private var player: AVPlayer?
+    /// It would be playing, but something is over the window: it plays on when that closes.
+    @State private var waits = false
 
     var body: some View {
         ZStack {
@@ -174,15 +177,48 @@ private struct ReinventedPostWindowVideo: View {
         }
         .task(id: url) {
             if player == nil { player = AVPlayer(url: url) }
-            if isActive { player?.play() }
+            if isActive { start() }
         }
         .onChange(of: isActive) { _, active in
-            if active { player?.play() } else { player?.pause() }
+            if active {
+                start()
+            } else {
+                waits = false
+                player?.pause()
+            }
+        }
+        // + over the window, as for a Moment. One the person had paused stays paused.
+        .onChange(of: isUnder) { _, isUnder in
+            if isUnder {
+                waits = isActive && player.map { $0.timeControlStatus != .paused } ?? false
+                player?.pause()
+            } else if waits {
+                start()
+            }
         }
         .onDisappear {
             player?.pause()
             player = nil
         }
         .accessibilityLabel("Video player")
+    }
+
+    /// The Studio is over it, or a Retake or a sky piece opened from a row of this window's list.
+    private var isUnder: Bool {
+        ReinventedStudioPresenter.shared.isOver(sceneID)
+            || covers(RetakePrompt.shared.fromList, "moments.retake.list")
+            || covers(ConvergencePrompt.shared.fromList, "moments.sky.list")
+    }
+
+    /// The sheet `name` shows `item` in this window (`AppScenes.oneWindow`): just opened, in the one in use, where it comes up.
+    private func covers(_ item: (some Identifiable)?, _ name: String) -> Bool {
+        guard let item else { return false }
+        guard AppScenes.windowScenes.count > 1 else { return true }
+        return (AppScenes.shared.window(showing: item, name) ?? AppScenes.current)?.session.persistentIdentifier == sceneID
+    }
+
+    private func start() {
+        waits = isUnder
+        if !waits { player?.play() }
     }
 }

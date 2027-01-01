@@ -7,7 +7,7 @@
 // (range), the event-type list, and GET /bookings/insights/no-shows.
 
 import { useMemo } from "react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import {
   ArrowRight,
   BarChart3,

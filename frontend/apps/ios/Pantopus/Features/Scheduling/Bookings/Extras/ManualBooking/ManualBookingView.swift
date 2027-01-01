@@ -16,6 +16,7 @@ import SwiftUI
 struct ManualBookingView: View {
     @State private var viewModel: ManualBookingViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(viewModel: ManualBookingViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -29,6 +30,9 @@ struct ManualBookingView: View {
         WizardShell(model: viewModel, identity: viewModel.identity) {
             stepContent
         }
+        .livePreview { ManualBookingLivePreview(viewModel: viewModel) }
+        // The question drawn over the form has the keys while it is up.
+        .keysRest(while: viewModel.showDoubleBook)
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
         .onChange(of: viewModel.shouldDismiss) { _, shouldDismiss in
@@ -104,18 +108,30 @@ struct ManualBookingView: View {
         stepTitle("Pick an event type")
         switch viewModel.eventTypesPhase {
         case .loading:
-            VStack(spacing: Spacing.s2 + 1) {
+            choiceGrid(spacing: Spacing.s2 + 1) {
                 ForEach(0..<4, id: \.self) { _ in Shimmer(height: 62, cornerRadius: Radii.lg + 2) }
             }
         case let .error(message):
             retryBlock(message) { await viewModel.load() }
         case .loaded:
-            VStack(spacing: Spacing.s2 + 1) {
+            choiceGrid(spacing: Spacing.s2 + 1) {
                 ForEach(viewModel.eventTypes) { eventType in
                     eventTypeTile(eventType)
                 }
             }
         }
+    }
+
+    /// A step's choices, or their places while they load: one under another on phones and at the accessibility text
+    /// sizes; on a big screen as many side by side as the step holds.
+    private func choiceGrid(spacing: CGFloat, @ViewBuilder choices: () -> some View) -> some View {
+        LazyVGrid(
+            columns: dynamicTypeSize.isAccessibilitySize
+                ? [GridItem(.flexible(), spacing: spacing)]
+                : WideLayout.gridColumns(phone: 1, minimum: 240, spacing: spacing),
+            spacing: spacing,
+            content: choices
+        )
     }
 
     private func eventTypeTile(_ eventType: EventTypeDTO) -> some View {
@@ -149,6 +165,7 @@ struct ManualBookingView: View {
                     .strokeBorder(selected ? theme.accent : Theme.Color.appBorder, lineWidth: selected ? 1.5 : 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg + 2)
         }
         .buttonStyle(.plain)
     }
@@ -167,7 +184,7 @@ struct ManualBookingView: View {
             HStack(spacing: Spacing.s2) {
                 ForEach(0..<5, id: \.self) { _ in Shimmer(width: 48, height: 58, cornerRadius: Radii.lg) }
             }
-            VStack(spacing: Spacing.s2) {
+            choiceGrid(spacing: Spacing.s2) {
                 ForEach(0..<4, id: \.self) { _ in Shimmer(height: 46, cornerRadius: Radii.lg) }
             }
         case let .error(message):
@@ -195,7 +212,7 @@ struct ManualBookingView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .padding(.vertical, Spacing.s4)
             } else {
-                VStack(spacing: Spacing.s2) {
+                choiceGrid(spacing: Spacing.s2) {
                     ForEach(slots, id: \.start) { slot in
                         SchedulingSlotRow(
                             time: viewModel.slotTimeLabel(slot),
@@ -250,6 +267,7 @@ struct ManualBookingView: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }
@@ -263,16 +281,16 @@ struct ManualBookingView: View {
     ///   `badge-check` glyph badge, and trailing `check-circle-2`. Followed by
     ///   an optional note field.
     ///
-    /// • **Frame 4 — unregistered** (lines 210–234): blue info banner
-    ///   ("Not on Pantopus yet — invite them to book"), then the "Invite by"
+    /// • **Frame 4 — unregistered** (lines 210–234): the "Invite by"
     ///   card-row selector (Phone / Email) and the matching contact field.
+    ///   Nothing looks the name up, so nothing says whether they are on Pantopus.
     ///
     /// The directory search that populates `inviteeResolution` is deferred
     /// (no invitee-directory API yet); the VM defaults to `.unregistered`.
     @ViewBuilder private var detailsStep: some View {
         @Bindable var viewModel = viewModel
         stepTitle("Who's it for?")
-        searchField($viewModel.inviteeName)
+        labeledField(label: "Name", icon: .user, placeholder: "Their name", text: $viewModel.inviteeName)
 
         switch viewModel.inviteeResolution {
         case let .verified(neighborLabel):
@@ -284,7 +302,6 @@ struct ManualBookingView: View {
                 text: $viewModel.note
             )
         case .unregistered:
-            notOnPantopusBanner
             ExtrasOverline(text: "Invite by")
             VStack(spacing: Spacing.s2 + 1) {
                 inviteByRow(
@@ -309,6 +326,9 @@ struct ManualBookingView: View {
             } else {
                 labeledField(label: "Phone number", icon: .phone, placeholder: "Phone number", text: $viewModel.inviteePhone)
             }
+        }
+        if viewModel.takesAddress {
+            labeledField(label: "Their address", icon: .mapPin, placeholder: "Street, city (optional)", text: $viewModel.address)
         }
     }
 
@@ -359,50 +379,6 @@ struct ManualBookingView: View {
         .accessibilityIdentifier("manualBooking.verifiedInviteeCard")
     }
 
-    /// Frame 4 — "Not on Pantopus yet" info banner (onbehalf-frames.jsx
-    /// lines 217–220). Blue50 background, Blue200 border, Blue600 user-plus
-    /// glyph. Maps to `Theme.Color.primary50 / primary200 / primary600`.
-    private var notOnPantopusBanner: some View {
-        HStack(alignment: .center, spacing: Spacing.s2) {
-            Icon(.userPlus, size: 16, color: Theme.Color.primaryInk)
-            Text("Not on Pantopus yet — invite them to book")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.Color.appTextStrong)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, Spacing.s2 + 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.primary50)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.primary200, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityIdentifier("manualBooking.notOnPantopusBanner")
-    }
-
-    /// Design step-3 invitee search field — `search` glyph on a sunken fill.
-    private func searchField(_ text: Binding<String>) -> some View {
-        HStack(spacing: Spacing.s2 + 1) {
-            Icon(.search, size: 16, color: Theme.Color.appTextMuted)
-                .allowsHitTesting(false)
-            TextField("Search or enter a name", text: text)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-                .textInputAutocapitalization(.words)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .frame(height: 42)
-        .typesInFieldOnTap()
-        .background(Theme.Color.appSurfaceSunken)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-    }
-
     /// A single "Invite by" channel selector row — pillar-accented when on, with
     /// an optional "Recommended" subtitle and a trailing check on selection.
     private func inviteByRow(
@@ -436,6 +412,8 @@ struct ManualBookingView: View {
                     .strokeBorder(isSelected ? theme.accent : Theme.Color.appBorder, lineWidth: isSelected ? 1.5 : 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
+            .hitAreaOnBigScreens(vertical: 2)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -451,6 +429,9 @@ struct ManualBookingView: View {
             summaryRow("Time", timeSummary)
             summaryRow("Invitee", viewModel.inviteeName.isEmpty ? "—" : viewModel.inviteeName)
             summaryRow("Contact", contactSummary)
+            if viewModel.takesAddress {
+                summaryRow("Address", viewModel.address.isEmpty ? "—" : viewModel.address)
+            }
         }
         .padding(.horizontal, Spacing.s3 + 1)
         .padding(.vertical, Spacing.s1)
@@ -460,9 +441,6 @@ struct ManualBookingView: View {
                 .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
-
-        reviewToggle("Skip approval", sub: "Confirm the booking now", isOn: $viewModel.skipApproval)
-        reviewToggle("Skip notifications", sub: "Don't notify the invitee", isOn: $viewModel.skipNotifications)
 
         if let createError = viewModel.createError {
             ExtrasInlineError(message: createError)
@@ -484,29 +462,6 @@ struct ManualBookingView: View {
         .overlay(alignment: .top) {
             if !isFirst { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
         }
-    }
-
-    private func reviewToggle(_ label: String, sub: String, isOn: Binding<Bool>) -> some View {
-        HStack(spacing: Spacing.s3) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(label)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-                Text(sub)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Toggle("", isOn: isOn).labelsHidden().tint(theme.accent)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, Spacing.s3 - 1)
-        .background(Theme.Color.appSurface)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
 
     // MARK: Created
@@ -649,6 +604,9 @@ struct ManualBookingView: View {
             onSelect: { viewModel.selectAlternative($0) },
             onPickAnotherTime: { viewModel.dismissSlotTaken() }
         )
+        .dismissesOnEscape()
+        // A card sized to what it says on iPad; the phone keeps its full-height sheet.
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     @ViewBuilder private var doubleBookOverlay: some View {

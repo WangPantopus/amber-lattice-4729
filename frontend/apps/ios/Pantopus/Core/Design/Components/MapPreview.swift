@@ -67,6 +67,7 @@ public struct MapPreview: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .contentShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .pointerCardHover(cornerRadius: Radii.lg, when: onTap != nil)
         .onTapGesture { onTap?() }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(onTap == nil ? [] : .isButton)

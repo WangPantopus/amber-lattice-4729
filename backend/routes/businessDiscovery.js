@@ -14,19 +14,28 @@
  */
 
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
+const optionalAuth = require('../middleware/optionalAuth');
+const businessGroups = require('../services/businessCatalog/groups');
+const { businessMapOn } = require('../services/businessMap/on');
+const storefrontItems = require('../services/storefrontItems');
+const publicSearch = require('../services/businessDiscovery/publicSearch');
 const logger = require('../utils/logger');
 const verificationAge = require('../utils/verificationAge');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
-const { VERIFICATION_MULTIPLIERS } = require('../utils/businessConstants');
+const saleOrigin = require('../services/businessCommerce/saleOrigin');
+const { VERIFICATION_MULTIPLIERS, PANTOPUS_VERIFIED_STATUSES, HIDDEN_ADDRESS_TYPES } = require('../utils/businessConstants');
 const { checkBusinessPermission, getActiveMembership } = require('../utils/businessPermissions');
 const { getSeatForUser } = require('../utils/seatPermissions');
-const { resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
+const { resolveHomeRole, NON_RESIDENT_ROLES, notEndedYet } = require('../utils/homeAccessPolicy');
+
+// How the apps say that somebody came from one of these answers: the search and the map show each other's shops (saleOrigin.js).
+const SHOWN_IN = ['search', 'business_map'];
 const {
   isNewBusiness,
-  computeCompositeScore,
   NEW_BUSINESS_GIG_THRESHOLD,
   NEW_BUSINESS_MAX_AGE_DAYS,
   NEW_BUSINESS_PHANTOM_COUNT,
@@ -84,7 +93,7 @@ async function resolveRequestedViewerHomeId(userId, requestedHomeId) {
       .select('home_id')
       .eq('user_id', userId)
       .eq('home_id', requestedHomeId)
-      .eq('is_active', true)
+      .eq('is_active', true).or(notEndedYet())
       .limit(1)
       .maybeSingle();
 
@@ -95,63 +104,43 @@ async function resolveRequestedViewerHomeId(userId, requestedHomeId) {
 }
 
 async function resolveViewerHomeId(userId) {
-  // 1. Owner/admin residence (highest priority)
-  const { data: ownerOcc } = await supabaseAdmin
+  // Where the person lives or manages, oldest first, in one read: one per kind of role, one after another, was up to five
+  // before a search began.
+  const { data: occupancies } = await supabaseAdmin
     .from('HomeOccupancy')
-    .select('home_id')
+    .select('home_id, role_base')
     .eq('user_id', userId)
-    .in('role_base', ['owner', 'admin'])
-    .eq('is_active', true)
+    .in('role_base', ['owner', 'admin', 'lease_resident', 'member', 'manager'])
+    .eq('is_active', true).or(notEndedYet())
     .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (ownerOcc?.home_id) return ownerOcc.home_id;
+    .limit(200);
+  const homeAs = (roles) => (occupancies || []).find((row) => row.home_id && roles.includes(row.role_base))?.home_id;
 
-  // 2. Resident (tenant, household member)
-  const { data: residentOcc } = await supabaseAdmin
-    .from('HomeOccupancy')
-    .select('home_id')
-    .eq('user_id', userId)
-    .in('role_base', ['lease_resident', 'member'])
-    .eq('is_active', true)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (residentOcc?.home_id) return residentOcc.home_id;
+  // 1. Owner/admin residence (highest priority), 2. resident (tenant, household member)
+  const residence = homeAs(['owner', 'admin']) || homeAs(['lease_resident', 'member']);
+  if (residence) return residence;
 
-  // 3. Verified owner (no occupancy row yet)
-  const { data: ownerRow } = await supabaseAdmin
-    .from('HomeOwner')
-    .select('home_id')
-    .eq('subject_id', userId)
-    .eq('owner_status', 'verified')
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (ownerRow?.home_id) return ownerRow.home_id;
-
+  const [{ data: ownerRow }, { data: owned }] = await Promise.all([
+    // 3. Verified owner (no occupancy row yet)
+    supabaseAdmin
+      .from('HomeOwner')
+      .select('home_id')
+      .eq('subject_id', userId)
+      .eq('owner_status', 'verified')
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    // 5. Legacy fallback: Home where user is owner_id
+    supabaseAdmin
+      .from('Home')
+      .select('id')
+      .eq('owner_id', userId)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+  ]);
   // 4. Manager (managed property — lower priority than residence)
-  const { data: mgrOcc } = await supabaseAdmin
-    .from('HomeOccupancy')
-    .select('home_id')
-    .eq('user_id', userId)
-    .eq('role_base', 'manager')
-    .eq('is_active', true)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (mgrOcc?.home_id) return mgrOcc.home_id;
-
-  // 5. Legacy fallback: Home where user is owner_id
-  const { data: owned } = await supabaseAdmin
-    .from('Home')
-    .select('id')
-    .eq('owner_id', userId)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-
-  return owned?.id || null;
+  return ownerRow?.home_id || homeAs(['manager']) || owned?.id || null;
 }
 
 /**
@@ -346,8 +335,14 @@ function formatSearchResult(row, kThreshold) {
  *                              either side is spelled (SQL business_category_key)
  *   open_now                 — boolean
  *   limit                    — max results (default 500)
+ *   q                        — optional (2–80 chars): each marker then says which of its
+ *                              items match (matched_items, at most 3)
  */
-router.get('/map', async (req, res) => {
+// With listings=1 the caller is read (optional sign-in) to check the business_map switch; without it nothing about
+// the caller is read and the answer is today's.
+const readCallerForListings = (req, res, next) => (req.query.listings === '1' ? optionalAuth(req, res, next) : next());
+
+router.get('/map', readCallerForListings, async (req, res) => {
   const startTime = process.hrtime.bigint();
   try {
     const south = parseFloat(req.query.south);
@@ -373,7 +368,31 @@ router.get('/map', async (req, res) => {
     const openNow = req.query.open_now === 'true';
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 500, 1), 1000);
 
-    const { data: rows, error: rpcErr } = await supabaseAdmin.rpc(
+    // The business map (switch business_map, CONTRACT.md §5): catalog listings beside the markers, read at the same
+    // time as them.
+    const listingsOn = req.query.listings === '1' && await businessMapOn(req.user);
+    const mapGroups = listingsOn ? businessGroups.parseGroups(req.query.groups) : null;
+    const listingsPart = listingsOn ? (() => {
+      const businessMap = require('../services/businessMap/reads');
+      const view = require('../services/businessCatalog').viewOf({ south, west, north, east });
+      if (!view) return Promise.resolve(null);
+      return businessMap.listingsForMap({
+        view,
+        zoom: req.query.zoom,
+        groups: mapGroups,
+        openNow,
+        onPantopus: req.query.on_pantopus === 'true',
+        verified: req.query.verified === 'true',
+      });
+    })().catch((err) => {
+      logger.warn('business_map.listings_failed', { error: err.message });
+      return undefined; // not read: not the same as none
+    }) : null;
+
+    // The map's Verified chip keeps only businesses Pantopus verified. The read that takes every parameter
+    // (20261210051500) decides it before its limit, so a busy view doesn't lose the ones past the cut.
+    const verifiedChip = listingsOn && req.query.verified === 'true';
+    let { data: rows, error: rpcErr } = await supabaseAdmin.rpc(
       'find_businesses_in_bounds',
       {
         p_south: south,
@@ -383,31 +402,56 @@ router.get('/map', async (req, res) => {
         p_categories: categories,
         p_open_now_only: openNow,
         p_limit: limit,
+        ...(verifiedChip ? { p_verified_only: true } : {}),
       },
     );
 
     if (rpcErr) {
       logger.error('find_businesses_in_bounds error', { error: rpcErr.message });
-      return res.status(500).json({ error: 'Map query failed' });
+      if (!listingsOn) return res.status(500).json({ error: 'Map query failed' });
+      // The listings are on this server's own disk: they are shown without the businesses on Pantopus, and asked for again.
+      rows = [];
     }
+    let markersUnread = Boolean(rpcErr);
 
-    // Batch-fetch verified address status for returned businesses
+    // Which of the returned businesses Pantopus verified (a reviewed document or a registry check). An address
+    // that was accepted says nothing about the business, and self_attested is the owner's own word.
     const businessIds = (rows || []).map(r => r.business_user_id);
     let verifiedSet = new Set();
+    let homeBasedSet = new Set();
+    let outsideDates = new Set();
     if (businessIds.length > 0) {
-      const { data: verifiedRows } = await supabaseAdmin
-        .from('BusinessLocation')
-        .select('business_user_id')
-        .in('business_user_id', businessIds)
-        .eq('is_primary', true)
-        .eq('decision_status', 'ok');
-      if (verifiedRows) {
-        verifiedSet = new Set(verifiedRows.map(r => r.business_user_id));
+      const { readByIds } = require('../services/businessMoney/shared');
+      let verifiedRows;
+      try {
+        // And which keep their address private (nobody comes to them): their point is near them, not at them, so the apps
+        // give no directions to it.
+        let homeRows;
+        [verifiedRows, homeRows] = await Promise.all([
+          readByIds(businessIds, (ids) => supabaseAdmin.from('BusinessProfile')
+            .select('business_user_id, verification_status, business_type, active_from, active_until').in('business_user_id', ids)),
+          listingsOn ? readByIds(businessIds, (ids) => supabaseAdmin.from('BusinessLocation')
+            .select('business_user_id').eq('is_active', true).eq('is_primary', true).in('location_type', [...HIDDEN_ADDRESS_TYPES])
+            .not('show_exact_location', 'is', true).in('business_user_id', ids)) : [],
+        ]);
+        homeBasedSet = new Set(homeRows.map(r => r.business_user_id));
+      } catch (err) {
+        // Unread, nobody is said to be unverified: the map goes without them, or fails when they are all it has.
+        logger.error('business map verification read error', { error: err.message });
+        if (!listingsOn) return res.status(500).json({ error: 'Map query failed' });
+        rows = [];
+        verifiedRows = [];
+        markersUnread = true;
       }
+      verifiedSet = new Set(verifiedRows
+        .filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status))
+        .map(r => r.business_user_id));
+      const now = new Date();
+      outsideDates = new Set(verifiedRows.filter(r => !publicSearch.insideActiveWindow(r, now)).map(r => r.business_user_id));
     }
 
-    // Compute pin tier and verified flag for each marker
-    const markers = (rows || []).map(row => {
+    // Compute pin tier and verified flag for each marker (a pop-up outside its dates has none)
+    let markers = (rows || []).filter(row => !outsideDates.has(row.business_user_id)).map(row => {
       const gigs = parseInt(row.completed_gigs, 10) || 0;
       let pinTier = 'small';
       if (gigs >= 10) pinTier = 'large';
@@ -431,6 +475,84 @@ router.get('/map', async (req, res) => {
         verified: verifiedSet.has(row.business_user_id),
       };
     });
+
+    // The business map: each marker says the catalog listing it claimed and its group, and takes the map's chips.
+    let listings = null;
+    if (listingsOn) {
+      const exclusions = require('../services/businessMap/exclusions');
+      const ex = await exclusions.current().catch(() => null);
+      markers = markers
+        .map(marker => ({
+          ...marker,
+          listing_id: ex?.byBusiness.get(marker.business_user_id) || null,
+          is_home_based: homeBasedSet.has(marker.business_user_id),
+          group: businessGroups.groupOf(marker.categories) || 'other',
+        }))
+        .filter(marker => (!mapGroups || mapGroups.includes(marker.group))
+          && (req.query.verified !== 'true' || marker.verified));
+      // Their live Business Moments, as this viewer may see them (one batched read; CONTRACT §5), beside the listings.
+      // And for each that takes orders the server's word that it showed it to them (saleOrigin).
+      const marksPart = saleOrigin.marksOf(markers.map((marker) => marker.business_user_id), { channels: SHOWN_IN, userId: req.user?.id });
+      let marks;
+      [markers, listings, marks] = await Promise.all([
+        require('../services/businessMap/live').withLiveMoments(markers, req.user?.id),
+        listingsPart,
+        marksPart,
+      ]);
+      if (marks.size) markers = markers.map((marker) => (marks.has(marker.business_user_id) ? { ...marker, origin_marks: marks.get(marker.business_user_id) } : marker));
+      // A business on Pantopus and its listing nobody claimed are one, as in the search.
+      if (markers.length && listings?.listings?.length) {
+        const pins = require('../services/businessMap/closest').pinsBeside(listings.listings, markers);
+        listings = { ...listings, listings: pins, listings_total: listings.listings_total - (listings.listings.length - pins.length) };
+      }
+
+      // Read-time OSM storefront fallback (Step 3; strict ODbL isolation, 100 ms fail-open):
+      // fills missing commercial storefronts in non-truncated pin viewports at zoom >= 13.
+      const onPantopusChip = req.query.on_pantopus === 'true';
+      const verifiedFilter = req.query.verified === 'true';
+      if (listings && listings.listings_mode === 'pins' && !listings.listings_truncated
+        && !onPantopusChip && !verifiedFilter) {
+        const businessMap = require('../services/businessMap/map');
+        const osmFallback = require('../services/businessMap/osmFallback');
+        const view = require('../services/businessCatalog').viewOf({ south, west, north, east });
+        const maxAdd = businessMap.MAX_PINS - listings.listings.length;
+        if (view && maxAdd > 0 && businessMap.zoomOf(view, req.query.zoom) >= businessMap.PINS_ZOOM) {
+          const { pins: osmPins, pending } = await osmFallback.fallbackPinsForMap({
+            view,
+            groups: mapGroups,
+            openNow,
+            markers,
+            ex,
+            maxAdd,
+          });
+          if (osmPins.length) {
+            listings = {
+              ...listings,
+              listings: [...listings.listings, ...osmPins],
+              listings_total: (listings.listings_total || 0) + osmPins.length,
+            };
+          }
+          // The first look at a place: some of its shops are still being read. The apps ask again in a moment.
+          if (pending) listings = { ...listings, listings_pending: true };
+        }
+      }
+    }
+
+    // Nothing to show only because something couldn't be read: the apps offer to try again, not an empty area.
+    if (listingsOn && markers.length === 0 && (listings === undefined || (markersUnread && !listings?.listings_total))) {
+      return res.status(503).json({ error: "We couldn't load the businesses here. Please try again.", code: 'LISTINGS_UNAVAILABLE' });
+    }
+
+    // With q (Wave D): what each business in view sells that matches it. Without q the markers are today's.
+    const itemText = storefrontItems.searchText(req.query.q);
+    if (itemText && markers.length > 0) {
+      try {
+        const matched = await storefrontItems.matchedItemsFor(markers.map(marker => marker.business_user_id), itemText);
+        markers = markers.map(marker => ({ ...marker, matched_items: matched.get(String(marker.business_user_id)) || [] }));
+      } catch (itemErr) {
+        logger.warn('business map: item match failed (non-critical)', { error: itemErr.message });
+      }
+    }
 
     // When viewport is empty, find the nearest activity center
     let nearest_activity_center = null;
@@ -460,6 +582,20 @@ router.get('/map', async (req, res) => {
       zoom_level: zoomLevel,
     });
 
+    if (listingsOn) {
+      const businessMap = require('../services/businessMap/map');
+      // Half of it couldn't be read: the apps ask again in a moment, as they do for shops still being read, and nobody keeps it.
+      const halfRead = markersUnread || listings === undefined;
+      res.set('Cache-Control', halfRead || listings?.listings_pending ? 'no-store' : 'private, max-age=30, stale-while-revalidate=120');
+      return res.json({
+        markers, count: markers.length, nearest_activity_center,
+        ...(listings || {
+          listings_mode: 'pins', listings: [], cells: [], listings_total: 0, listings_truncated: false,
+          release: null, attribution: businessMap.ATTRIBUTION,
+        }),
+        ...(halfRead ? { listings_pending: true } : {}),
+      });
+    }
     res.json({ markers, count: markers.length, nearest_activity_center });
   } catch (err) {
     const elapsed = Number(process.hrtime.bigint() - startTime) / 1e6;
@@ -472,6 +608,101 @@ router.get('/map', async (req, res) => {
   }
 });
 
+
+const suggestLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id || req.ip,
+  message: { error: 'Too many suggestions requested. Wait a moment and try again.', code: 'rate_limited' },
+});
+
+/**
+ * GET /suggest
+ *
+ * Fast unified typeahead for businesses (Pantopus + national catalog + OSM fallback),
+ * categories, and optional street addresses/places (`include_addresses=1`).
+ */
+router.get('/suggest', verifyToken, suggestLimiter, async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim().slice(0, 100);
+    if (q.length < 2) {
+      return res.json({ query: q, suggestions: [] });
+    }
+
+    const catalogOn = await businessMapOn(req.user);
+    const mapGroups = businessGroups.parseGroups(req.query.groups);
+    const view = require('../services/businessCatalog').viewOf({
+      south: req.query.south, west: req.query.west, north: req.query.north, east: req.query.east,
+    });
+
+    let centerLat = parseFloat(req.query.lat) || parseFloat(req.query.latitude) || null;
+    let centerLon = parseFloat(req.query.lng) || parseFloat(req.query.lon) || parseFloat(req.query.longitude) || null;
+    if ((centerLat == null || centerLon == null) && view) {
+      centerLat = (view.south + view.north) / 2;
+      centerLon = (view.west + view.east) / 2;
+    }
+    if (centerLat == null || centerLon == null) {
+      const homeId = await resolveViewerHomeId(req.user.id);
+      if (homeId) {
+        const homeLoc = await resolveHomeLocation(homeId);
+        if (homeLoc?.lat != null && homeLoc?.lon != null) {
+          centerLat = homeLoc.lat;
+          centerLon = homeLoc.lon;
+        }
+      }
+    }
+
+    const center = Number.isFinite(centerLat) && Number.isFinite(centerLon)
+      ? { lat: centerLat, lng: centerLon }
+      : null;
+
+    const { suggest } = require('../services/businessMap/suggest');
+    const answer = await suggest({
+      q,
+      center,
+      view,
+      groups: mapGroups,
+      openNow: req.query.open_now === 'true',
+      onPantopus: req.query.on_pantopus === 'true',
+      verified: req.query.verified === 'true',
+      includeAddresses: req.query.include_addresses === '1' || req.query.include_addresses === 'true',
+      catalogOn,
+      limit: req.query.limit,
+    });
+
+    const named = (answer.suggestions || []).map((one) => one.business_user_id).filter(Boolean);
+    const marks = await saleOrigin.marksOf(named, { channels: SHOWN_IN, userId: req.user.id });
+    // On a copy: the answer itself may be kept for others.
+    const suggestions = marks.size ? answer.suggestions.map((one) => (marks.has(one.business_user_id) ? { ...one, origin_marks: marks.get(one.business_user_id) } : one)) : answer.suggestions;
+
+    res.set('Cache-Control', 'private, max-age=15');
+    return res.json({ ...answer, suggestions });
+  } catch (err) {
+    logger.error('Business suggest error', { error: err.message });
+    return res.status(500).json({ error: 'Suggest failed' });
+  }
+});
+
+/** `expanded_near` for a headquarters, whose town has its state. */
+function nearOf({ city, lat, lng }) {
+  const [town, state] = String(city || '').split(', ');
+  return { city: town || null, state: state || null, lat, lng };
+}
+
+/** The headquarters of a well-known company called this, and other places of its name; none when it is no such company. */
+async function wellKnown(user, words, limit) {
+  if (words.length < 2 || !await businessMapOn(user)) return [];
+  try {
+    const { ledByHeadquarters, listingsFor } = require('../services/businessMap/suggest');
+    if (!(await ledByHeadquarters([], { q: words, limit })).length) return [];
+    return await listingsFor({ q: words, limit });
+  } catch (err) {
+    logger.warn('business_map.search_known_failed', { error: err.message });
+    return [];
+  }
+}
 
 /**
  * GET /search
@@ -497,6 +728,7 @@ router.get('/map', async (req, res) => {
 router.get('/search', verifyToken, async (req, res) => {
   try {
     const userId = req.user.id;
+    const queryWords = require('../services/businessMap/searchWords').typedText(req.query.q);
 
     // 1. Parse params
     let radiusMiles = parseFloat(req.query.radius_miles) || SEARCH_DEFAULT_RADIUS_MILES;
@@ -504,7 +736,6 @@ router.get('/search', verifyToken, async (req, res) => {
     const radiusMeters = Math.round(radiusMiles * MILES_TO_METERS);
 
     const sort = req.query.sort || 'relevance';
-    const q = (req.query.q || '').toString().trim().toLowerCase();
     const ratingMin = req.query.rating_min ? parseFloat(req.query.rating_min) : null;
     const openNow = req.query.open_now === 'true';
     const workedNearby = req.query.worked_nearby === 'true';
@@ -520,6 +751,20 @@ router.get('/search', verifyToken, async (req, res) => {
       : null;
 
     const foundingOnly = req.query.founding_only === 'true';
+    const verifiedOnly = req.query.verified_only === 'true';
+    // Read when answering: a box changes the radius.
+    const filtersActive = () => ({
+      categories: categories || [],
+      radius_miles: radiusMiles,
+      open_now: openNow,
+      worked_nearby: workedNearby,
+      accepts_gigs: acceptsGigs,
+      new_on_pantopus: newOnly,
+      verified_only: verifiedOnly,
+      rating_min: ratingMin,
+      entity_type: entityTypes || [],
+      founding_only: foundingOnly,
+    });
 
     // Nearby counts in results follow neighbor-count's k-anonymity threshold for the category asked about OR any
     // sensitive category the business itself belongs to. The search has no home density for the area, so the default
@@ -530,10 +775,33 @@ router.get('/search', verifyToken, async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(Math.max(parseInt(req.query.page_size, 10) || DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE);
 
+    // The business map (switch business_map, CONTRACT.md §7): catalog listings beside the results, `groups`, and a box
+    // (south, west, north, east) as another way to say where. Off, none of these is read.
+    const listingsOn = req.query.listings === '1' && await businessMapOn(req.user);
+    const mapGroups = listingsOn ? businessGroups.parseGroups(req.query.groups) : null;
+    const box = listingsOn
+      ? require('../services/businessCatalog').viewOf({
+        south: req.query.south, west: req.query.west, north: req.query.north, east: req.query.east,
+      })
+      : null;
+
     // 2. Resolve center point and viewer home
     let viewerHomeId = await resolveViewerHomeId(userId);
     let centerLat = parseFloat(req.query.lat) || parseFloat(req.query.latitude) || null;
     let centerLon = parseFloat(req.query.lon) || parseFloat(req.query.longitude) || parseFloat(req.query.lng) || null;
+    if (box && (centerLat == null || centerLon == null)) {
+      centerLat = (box.south + box.north) / 2;
+      centerLon = (box.west + box.east) / 2;
+      // The box's corner from its middle, as the radius the businesses are found in.
+      const halfDiagonalMiles = Math.hypot((box.north - box.south) * 69 / 2,
+        (box.east - box.west) * 69 * Math.cos(centerLat * Math.PI / 180) / 2);
+      radiusMiles = Math.min(Math.max(halfDiagonalMiles, 0.5), SEARCH_MAX_RADIUS_MILES);
+    } else if (box && !req.query.radius_miles) {
+      // Around a point in it: as far as its farthest side, so a business there and its unclaimed listing are told as one.
+      const reach = Math.max((box.north - centerLat) * 69, (centerLat - box.south) * 69,
+        (box.east - centerLon) * 69 * Math.cos(centerLat * Math.PI / 180), (centerLon - box.west) * 69 * Math.cos(centerLat * Math.PI / 180));
+      radiusMiles = Math.min(Math.max(reach, radiusMiles), SEARCH_MAX_RADIUS_MILES);
+    }
 
     // If no explicit center, resolve from viewer's home
     if (centerLat == null || centerLon == null) {
@@ -547,127 +815,132 @@ router.get('/search', verifyToken, async (req, res) => {
     }
 
     if (centerLat == null || centerLon == null) {
+      // "google" can be answered without a place, "pizza" can't: then the apps ask where to look.
+      const known = page === 1 && !categories && !mapGroups && await wellKnown(req.user, queryWords, pageSize);
+      if (known?.length) {
+        return res.json({
+          results: [],
+          pagination: { page: 1, page_size: pageSize, total_count: 0, total_pages: 0, has_more: false },
+          sort,
+          sort_label: 'Best match',
+          filters_active: filtersActive(),
+          banner: null,
+          // Not "nearby": nobody knows near what.
+          ...(listingsOn ? {
+            expanded_search: true, expanded_near: nearOf(known[0]),
+            listings: known, listings_total: known.length, listings_page: 1, listings_has_more: false,
+          } : {}),
+        });
+      }
       return res.status(400).json({
         error: 'Location required. Provide lat/lon or set up your home address.',
       });
     }
 
-    // 3. Call SQL function to get candidates
-    const { data: candidates, error: searchErr } = await supabaseAdmin.rpc(
-      'find_businesses_nearby',
-      {
-        p_center_lat: centerLat,
-        p_center_lon: centerLon,
-        p_radius_meters: radiusMeters,
-        p_viewer_home_id: viewerHomeId,
-        p_categories: categories,
-        p_rating_min: ratingMin,
-        p_limit: 200,
-        p_entity_types: entityTypes,
-      },
-    );
-
-    if (searchErr) {
-      logger.error('Error calling find_businesses_nearby', { error: searchErr.message });
-      return res.status(500).json({ error: 'Search failed' });
-    }
-
-    let results = candidates || [];
-
-    // 3b. Apply text-search filter (JS-side, case-insensitive match on name, username, description, categories)
-    if (q) {
-      results = results.filter(r => {
-        const haystack = [
-          r.name,
-          r.username,
-          r.description,
-          ...(Array.isArray(r.categories) ? r.categories : []),
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        return q.split(/\s+/).every(word => haystack.includes(word));
-      });
-    }
+    // 3. The candidates near the centre that what was typed finds, by their own text or by an item they sell (Wave D):
+    // the read this route shares with the public MCP server (services/businessDiscovery/publicSearch.js).
+    const found = await publicSearch.findCandidates({
+      lat: centerLat,
+      lon: centerLon,
+      radiusMeters: box ? Math.round(radiusMiles * MILES_TO_METERS) : radiusMeters,
+      box,
+      viewerHomeId,
+      categories,
+      ratingMin,
+      // A Verified filter keeps few of them, so it reads as many of the nearest as one read answers.
+      candidateLimit: req.query.verified_only === 'true' || (listingsOn && req.query.verified === 'true') ? 1000 : 200,
+      entityTypes,
+      q: queryWords,
+    });
+    let matchedItems = found.matchedItems;
 
     // 4. Apply JS-side filters
-    if (openNow) {
-      results = results.filter(r => r.is_open_now === true);
-    }
-    if (workedNearby) {
-      results = results.filter(r => (parseInt(r.neighbor_count, 10) || 0) >= searchKThresholdFor(r));
-    }
-    if (acceptsGigs) {
-      results = results.filter(r => r.accepts_gigs === true);
-    }
-    if (newOnly) {
-      results = results.filter(r => isNewBusiness(r.completed_gigs, r.profile_created_at));
-    }
-    const verifiedOnly = req.query.verified_only === 'true';
-    if (verifiedOnly) {
-      results = results.filter(r => ['document_verified', 'government_verified'].includes(r.verification_status));
-    }
-    if (foundingOnly) {
-      results = results.filter(r => r.founding_badge === true);
-    }
-
-    // Filter out pop-up businesses outside their active window
+    // The map's Verified chip: the same tick its markers carry (Pantopus verified the business).
+    const verifiedChip = listingsOn && req.query.verified === 'true';
     const now = new Date();
-    results = results.filter(r => {
-      if (r.business_type !== 'pop_up_temporary') return true;
-      if (r.active_from && new Date(r.active_from) > now) return false;
-      if (r.active_until && new Date(r.active_until) < now) return false;
-      return true;
-    });
+    const keep = (r) => (!openNow || r.is_open_now === true)
+      && (!workedNearby || (parseInt(r.neighbor_count, 10) || 0) >= searchKThresholdFor(r))
+      && (!acceptsGigs || r.accepts_gigs === true)
+      && (!newOnly || isNewBusiness(r.completed_gigs, r.profile_created_at))
+      && (!(verifiedOnly || verifiedChip) || PANTOPUS_VERIFIED_STATUSES.has(r.verification_status))
+      && (!foundingOnly || r.founding_badge === true)
+      && (!mapGroups || mapGroups.includes(businessGroups.groupOf(r.categories) || 'other'))
+      // Pop-up businesses outside their active window
+      && publicSearch.insideActiveWindow(r, now);
+    let results = found.rows.filter(keep);
 
-    // 5. Compute scores and sort by Trust Lens
-    results = results.map(r => ({
-      ...r,
-      _compositeScore: computeCompositeScore(r),
-      _isNew: isNewBusiness(r.completed_gigs, r.profile_created_at),
-    }));
-
-    switch (sort) {
-      case 'distance':
-        results.sort((a, b) => (a.distance_meters || 0) - (b.distance_meters || 0));
-        break;
-      case 'rating':
-        results.sort((a, b) => {
-          const ra = (parseFloat(b.average_rating) || 0) * Math.min((b.review_count || 0), 20) / 20;
-          const rb = (parseFloat(a.average_rating) || 0) * Math.min((a.review_count || 0), 20) / 20;
-          return ra - rb; // desc
+    // The listings beside them (the catalog's, and the storefronts it doesn't have). With words that nothing in view
+    // holds, neither a business on Pantopus nor a listing, the answer is the closest that do, and says so.
+    let listingsPart = {};
+    let expanded = null;
+    if (listingsOn) {
+      const { besides, closestMatches } = require('../services/businessMap/closest');
+      const onPantopus = req.query.on_pantopus === 'true';
+      const center = { lat: centerLat, lng: centerLon };
+      try {
+        const { listingsForSearch } = require('../services/businessMap/reads');
+        const halfLat = radiusMiles / 69;
+        const halfLng = radiusMiles / (69 * Math.max(0.1, Math.cos(centerLat * Math.PI / 180)));
+        const view = box || require('../services/businessCatalog').viewOf({
+          south: centerLat - halfLat, north: centerLat + halfLat, west: centerLon - halfLng, east: centerLon + halfLng,
         });
-        break;
-      case 'fastest_response':
-        results.sort((a, b) => {
-          const aMin = a.avg_response_minutes;
-          const bMin = b.avg_response_minutes;
-          if (aMin == null && bMin == null) return 0;
-          if (aMin == null) return 1; // nulls last
-          if (bMin == null) return -1;
-          return aMin - bMin;
+        const inView = await listingsForSearch({
+          q: queryWords, view, center, groups: mapGroups,
+          page: req.query.listings_page, pageSize, openNow, onPantopus, verified: verifiedChip,
         });
-        break;
-      case 'relevance':
-      default:
-        results.sort((a, b) => b._compositeScore - a._compositeScore);
-        break;
-    }
-
-    // 6. Reserved new-business slot: insert one new business per page if available
-    if (sort === 'relevance' && !newOnly) {
-      const newBizPool = results.filter(r => r._isNew);
-      const nonNew = results.filter(r => !r._isNew);
-
-      if (newBizPool.length > 0 && nonNew.length > 0) {
-        // Pick the best new business not already in the first page
-        const insertIdx = Math.min(3, nonNew.length); // Position 4 (0-indexed 3)
-        const bestNew = newBizPool[0];
-        // Remove it from its current position and insert at reserved slot
-        results = nonNew.filter(r => r.business_user_id !== bestNew.business_user_id);
-        results.splice(insertIdx, 0, bestNew);
+        // A business on Pantopus and its unclaimed listing are one.
+        const listings = besides(inView.listings, results);
+        listingsPart = { ...inView, listings, listings_total: inView.listings_total - (inView.listings.length - listings.length) };
+        // While some of the shops in view are still being read, one of them may be it: asked again in a moment.
+        if (queryWords.length >= 2 && page === 1 && inView.listings_page === 1 && !results.length && !inView.listings_total
+          && !inView.listings_pending) {
+          expanded = await closestMatches({
+            q: queryWords, center, businesses: (await found.further()).filter(keep), listingsToo: !onPantopus && !verifiedChip,
+            limit: pageSize, groups: mapGroups, openNow, now,
+          });
+        }
+      } catch (err) {
+        logger.warn('business_map.search_listings_failed', { error: err.message });
+        if (!results.length) {
+          return res.status(503).json({ error: "We couldn't search the businesses here. Please try again.", code: 'LISTINGS_UNAVAILABLE' });
+        }
+        listingsPart = { listings: [], listings_total: 0, listings_page: 1, listings_has_more: false };
       }
     }
+    if (expanded?.near) {
+      results = expanded.businesses;
+      listingsPart = {
+        listings: expanded.listings, listings_total: expanded.listings.length, listings_page: 1, listings_has_more: false,
+      };
+      const itemText = storefrontItems.searchText(queryWords);
+      if (itemText && results.length) {
+        matchedItems = await storefrontItems.matchedItemsFor(results.map(r => r.business_user_id), itemText).catch(() => null);
+      }
+    } else {
+      expanded = null;
+    }
+    // A well-known company is found wherever it is; in a box, the list is what the map shows.
+    if (listingsOn && !box && queryWords.length >= 2 && page === 1 && listingsPart.listings_page === 1
+      && !(mapGroups || categories || openNow || verifiedOnly || verifiedChip || req.query.on_pantopus === 'true')) {
+      const { ledByHeadquarters } = require('../services/businessMap/suggest');
+      const led = await ledByHeadquarters(listingsPart.listings, {
+        q: queryWords, center: { lat: centerLat, lng: centerLon }, businesses: results, limit: pageSize, now,
+      });
+      if (led !== listingsPart.listings) {
+        const { shown } = require('../services/businessMap/closest');
+        const added = led.length - listingsPart.listings.length;
+        // Nothing around here: "showing closest near Mountain View".
+        if (led[0].headquarters && (expanded || !(results.length || listingsPart.listings.length))) {
+          expanded = { near: nearOf(led[0]) };
+        }
+        listingsPart = { ...listingsPart, listings: led.map(shown), listings_total: listingsPart.listings_total + added };
+      }
+    }
+
+    // 5–6. Scores, the Trust Lens order and the reserved new-business slot (publicSearch.rankRows). The closest ones are
+    // in that order whatever was asked for.
+    const order = expanded ? 'distance' : sort;
+    results = publicSearch.rankRows(results, { matchedItems, sort: order, newOnly });
 
     // 7. Paginate
     const totalCount = results.length;
@@ -678,19 +951,48 @@ router.get('/search', verifyToken, async (req, res) => {
     // 8. Format response
     const formattedResults = pageResults.map((row) => formatSearchResult(row, searchKThresholdFor(row)));
 
-    // 9. Fetch top 2 catalog items for each result (batch)
+    // 9–10. What each result shows beside itself, read together: its top 2 catalog items, whether its address was
+    // verified, its endorsements within the viewer's radius (Phase 7; non-critical), and whether people can order,
+    // book or ask for a quote there.
     const businessIds = pageResults.map(r => r.business_user_id);
-    let catalogMap = {};
-    if (businessIds.length > 0) {
-      const { data: catalogItems } = await supabaseAdmin
+    const orderable = businessIds.length > 0 ? storefrontItems.takingOrders(businessIds).catch((err) => {
+      logger.warn('Business search: who takes orders was not read', { error: err.message });
+      return null;
+    }) : null;
+    const [{ data: catalogItems }, { data: verifiedLocs }, { data: endorseRows }, takingOrders, bookingPages, quotable, marks] = businessIds.length > 0 ? await Promise.all([
+      supabaseAdmin
         .from('BusinessCatalogItem')
         .select('business_user_id, name, price_cents, price_unit, currency, kind')
         .in('business_user_id', businessIds)
         .eq('status', 'active')
         .eq('is_featured', true)
         .order('sort_order')
-        .limit(businessIds.length * 2);
-
+        .limit(businessIds.length * 2),
+      supabaseAdmin
+        .from('BusinessLocation')
+        .select('business_user_id')
+        .in('business_user_id', businessIds)
+        .eq('is_primary', true)
+        .eq('decision_status', 'ok'),
+      viewerHomeId ? supabaseAdmin.rpc('batch_endorsement_counts', {
+        p_business_user_ids: businessIds,
+        p_viewer_home_id: viewerHomeId,
+        p_radius_meters: Math.round(radiusMiles * MILES_TO_METERS),
+      }).then((read) => read, (endorseErr) => {
+        logger.warn('Batch endorsement count failed (non-critical)', { error: endorseErr.message });
+        return { data: null };
+      }) : { data: null },
+      orderable,
+      // Answers none when it can't be read.
+      require('../services/scheduling/serviceBooking').bookingSlugs(businessIds),
+      require('../services/quotes/askForQuote').quotableBusinesses(pageResults).catch((err) => {
+        logger.warn('Business search: who can be asked for a quote was not read', { error: err.message });
+        return null;
+      }),
+      saleOrigin.marksOf(businessIds, { channels: SHOWN_IN, userId, selling: orderable }),
+    ]) : [{ data: null }, { data: null }, { data: null }, null, new Map(), null, new Map()];
+    let catalogMap = {};
+    if (businessIds.length > 0) {
       for (const item of (catalogItems || [])) {
         if (!catalogMap[item.business_user_id]) {
           catalogMap[item.business_user_id] = [];
@@ -709,51 +1011,30 @@ router.get('/search', verifyToken, async (req, res) => {
 
     // Batch-fetch verified address status for search results
     let searchVerifiedSet = new Set();
-    if (businessIds.length > 0) {
-      const { data: verifiedLocs } = await supabaseAdmin
-        .from('BusinessLocation')
-        .select('business_user_id')
-        .in('business_user_id', businessIds)
-        .eq('is_primary', true)
-        .eq('decision_status', 'ok');
-      if (verifiedLocs) {
-        searchVerifiedSet = new Set(verifiedLocs.map(r => r.business_user_id));
-      }
-    }
+    if (verifiedLocs) searchVerifiedSet = new Set(verifiedLocs.map(r => r.business_user_id));
 
     // Attach catalog previews and verified address flag
     for (const result of formattedResults) {
       result.catalog_preview = catalogMap[result.business_user_id] || [];
       result.address_verified = searchVerifiedSet.has(result.business_user_id);
+      // Left out when they couldn't be read: the apps promise "Order", "Book" and "Ask for a quote" only on a yes.
+      const id = String(result.business_user_id);
+      if (takingOrders) result.takes_orders = takingOrders.has(id);
+      if (marks.has(id)) result.origin_marks = marks.get(id);
+      result.booking_slug = bookingPages.get(id) || null;
+      if (quotable) result.can_ask_quote = quotable.has(id);
+      if (matchedItems) result.matched_items = matchedItems.get(String(result.business_user_id)) || [];
     }
 
-    // 10. Batch-fetch endorsement counts for search results (Phase 7)
-    if (businessIds.length > 0 && viewerHomeId) {
-      try {
-        // Batch query: count endorsements per business within viewer radius
-        const endorseRadiusMeters = Math.round(radiusMiles * MILES_TO_METERS);
-        const { data: endorseRows } = await supabaseAdmin.rpc(
-          'batch_endorsement_counts',
-          {
-            p_business_user_ids: businessIds,
-            p_viewer_home_id: viewerHomeId,
-            p_radius_meters: endorseRadiusMeters,
-          },
-        );
-
-        if (endorseRows) {
-          const endorseMap = {};
-          for (const row of (Array.isArray(endorseRows) ? endorseRows : [])) {
-            endorseMap[row.business_user_id] = parseInt(row.endorsement_count, 10) || 0;
-          }
-          for (const result of formattedResults) {
-            const endorsements = endorseMap[result.business_user_id] || 0;
-            result.endorsement_count = endorsements >= searchKThresholdFor(result) ? endorsements : 0;
-          }
-        }
-      } catch (endorseErr) {
-        logger.warn('Batch endorsement count failed (non-critical)', { error: endorseErr.message });
-        // Leave endorsement_count at 0 — non-critical
+    // Endorsements within the viewer's radius; left at 0 when they weren't read.
+    if (endorseRows) {
+      const endorseMap = {};
+      for (const row of (Array.isArray(endorseRows) ? endorseRows : [])) {
+        endorseMap[row.business_user_id] = parseInt(row.endorsement_count, 10) || 0;
+      }
+      for (const result of formattedResults) {
+        const endorsements = endorseMap[result.business_user_id] || 0;
+        result.endorsement_count = endorsements >= searchKThresholdFor(result) ? endorsements : 0;
       }
     }
 
@@ -762,7 +1043,7 @@ router.get('/search', verifyToken, async (req, res) => {
       distance: 'Closest',
       rating: 'Best rated',
       fastest_response: 'Fastest response',
-    }[sort] || 'Most hired nearby';
+    }[order] || 'Most hired nearby';
 
     res.json({
       results: formattedResults,
@@ -775,19 +1056,10 @@ router.get('/search', verifyToken, async (req, res) => {
       },
       sort,
       sort_label: sortLabel,
-      filters_active: {
-        categories: categories || [],
-        radius_miles: radiusMiles,
-        open_now: openNow,
-        worked_nearby: workedNearby,
-        accepts_gigs: acceptsGigs,
-        new_on_pantopus: newOnly,
-        verified_only: verifiedOnly,
-        rating_min: ratingMin,
-        entity_type: entityTypes || [],
-        founding_only: foundingOnly,
-      },
+      filters_active: filtersActive(),
       banner: workedNearby ? 'Showing businesses with verified local work history' : null,
+      ...(expanded ? { expanded_search: true, expanded_near: expanded.near } : {}),
+      ...listingsPart,
     });
   } catch (err) {
     logger.error('Business search error', { error: err.message, stack: err.stack });
@@ -1011,6 +1283,63 @@ router.get('/:businessId/combined-trust', verifyToken, async (req, res) => {
 
 // ============ ENDORSEMENTS (Phase 7) ============
 
+// Endorsements are stored lowercased ("pet care"), while a business lists its categories its own way ("Pet care", or
+// "home_services" from an earlier phone build), and the apps send and compare that spelling. So endorsement categories
+// match by the key Discover's filters use (the SQL helper business_category_key): lowercase, with "_", "-" and runs of
+// spaces read as one space, and the slugs earlier phone builds saved read as their names. Keep the two in step.
+const LEGACY_PHONE_CATEGORY_NAMES = new Map([
+  ['home_services', 'Home services'],
+  ['personal_services', 'Personal services'],
+  ['tech_repair', 'Tech & repair'],
+  ['delivery_errands', 'Delivery & errands'],
+  ['goods_retail', 'Goods & retail'],
+  ['rentals', 'Rentals'],
+  ['vehicles_rideshare', 'Vehicles & rideshare'],
+  ['other', 'Other'],
+]);
+
+function businessCategoryKey(category) {
+  const name = LEGACY_PHONE_CATEGORY_NAMES.get(category) ?? String(category);
+  return name.toLowerCase().replace(/[\s_-]+/g, ' ').trim();
+}
+
+/** The categories a business lists, as it spells them. */
+async function getListedCategories(businessId) {
+  const { data, error } = await supabaseAdmin
+    .from('BusinessProfile')
+    .select('categories')
+    .eq('business_user_id', businessId)
+    .maybeSingle();
+  if (error) logger.warn('Error reading business categories for endorsements', { error: error.message });
+  return (data?.categories || []).filter((c) => typeof c === 'string');
+}
+
+/** A stored endorsement category in the business's own spelling, or as stored if it no longer lists it. */
+function listedSpelling(category, listed) {
+  const key = businessCategoryKey(category);
+  return listed.find((c) => businessCategoryKey(c) === key) ?? category;
+}
+
+/**
+ * The home a person endorses for: the first active home they're verified at or, where they're only a guest there, the
+ * first one they live in. Endorsing, "mine" and taking back all ask here, so what one of them saves the others find,
+ * whatever other homes the person has. `guestOnly`: they're a guest there, and verified at no home they live in.
+ */
+async function getEndorserHome(userId) {
+  const { data, error } = await supabaseAdmin
+    .from('HomeOccupancy')
+    .select('home_id, role, role_base, verified_at')
+    .eq('user_id', userId)
+    .eq('is_active', true).or(notEndedYet())
+    .eq('verification_status', 'verified')
+    .order('created_at', { ascending: true });
+  const homes = data || [];
+  const occupancy = resolveHomeRole(homes[0]) === 'guest'
+    ? homes.find((occ) => !NON_RESIDENT_ROLES.has(resolveHomeRole(occ)))
+    : homes[0];
+  return { occupancy, guestOnly: homes.length > 0 && !occupancy, error };
+}
+
 /**
  * GET /:businessId/endorsements
  *
@@ -1036,15 +1365,20 @@ router.get('/:businessId/endorsements', verifyToken, async (req, res) => {
     const radiusMeters = Math.round(radiusMiles * MILES_TO_METERS);
     const category = req.query.category || null;
 
-    const { data: result, error } = await supabaseAdmin.rpc(
-      'get_endorsement_count',
-      {
-        p_business_user_id: businessId,
-        p_viewer_home_id: viewerHomeId,
-        p_radius_meters: radiusMeters,
-        p_category: category,
-      },
-    );
+    // Counted for every category, then grouped here by category key, so a category's endorsements count together
+    // however each was stored.
+    const [{ data: result, error }, listed] = await Promise.all([
+      supabaseAdmin.rpc(
+        'get_endorsement_count',
+        {
+          p_business_user_id: businessId,
+          p_viewer_home_id: viewerHomeId,
+          p_radius_meters: radiusMeters,
+          p_category: null,
+        },
+      ),
+      getListedCategories(businessId),
+    ]);
 
     if (error) {
       logger.error('Error fetching endorsement count', { error: error.message });
@@ -1052,13 +1386,26 @@ router.get('/:businessId/endorsements', verifyToken, async (req, res) => {
     }
 
     const row = Array.isArray(result) ? result[0] : result;
-    const count = parseInt(row?.endorsement_count, 10) || 0;
-    const byCategory = row?.by_category || [];
+    const byKey = new Map();
+    for (const entry of row?.by_category || []) {
+      const key = businessCategoryKey(entry.category);
+      const entryCount = parseInt(entry.count, 10) || 0;
+      const same = byKey.get(key);
+      if (same) same.count += entryCount;
+      else byKey.set(key, { category: listedSpelling(entry.category, listed), count: entryCount });
+    }
+    let count = parseInt(row?.endorsement_count, 10) || 0;
+    let byCategory = [...byKey.values()].sort((a, b) => b.count - a.count);
+    if (category) {
+      const wanted = byKey.get(businessCategoryKey(category));
+      count = wanted ? wanted.count : 0;
+      byCategory = wanted ? [wanted] : [];
+    }
 
     res.json({
       count,
       by_category: byCategory,
-      show: count >= 2, // Only display if >= 2 endorsements (meaningful signal)
+      show: count > 0, // every app shows one as it is ("1 neighbor")
     });
   } catch (err) {
     logger.error('endorsements error', { error: err.message, stack: err.stack });
@@ -1088,9 +1435,10 @@ router.post('/:businessId/endorsements', verifyToken, async (req, res) => {
     let businessUser;
     let onTeam;
     let occupancy;
+    let guestOnly;
     let occErr;
     try {
-      const [userRead, membership, seat, occupancyRead] = await Promise.all([
+      const [userRead, membership, seat, endorserHome] = await Promise.all([
         supabaseAdmin
           .from('User')
           .select('id, account_type')
@@ -1099,19 +1447,11 @@ router.post('/:businessId/endorsements', verifyToken, async (req, res) => {
           .maybeSingle(),
         getActiveMembership(businessId, userId, { throwOnError: true }),
         getSeatForUser(businessId, userId),
-        supabaseAdmin
-          .from('HomeOccupancy')
-          .select('home_id, role_base, verified_at')
-          .eq('user_id', userId)
-          .eq('is_active', true)
-          .eq('verification_status', 'verified')
-          .order('created_at', { ascending: true })
-          .limit(1)
-          .maybeSingle(),
+        getEndorserHome(userId),
       ]);
       businessUser = userRead.data;
       onTeam = Boolean(membership || seat);
-      ({ data: occupancy, error: occErr } = occupancyRead);
+      ({ occupancy, guestOnly, error: occErr } = endorserHome);
     } catch (readErr) {
       logger.warn('create endorsement: team check unavailable', { error: readErr.message });
       return res.status(503).json({ error: 'Could not check this endorsement right now. Please try again.' });
@@ -1126,16 +1466,16 @@ router.post('/:businessId/endorsements', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Cannot endorse your own business' });
     }
 
-    if (occErr || !occupancy) {
+    // Must not be only a guest: someone who also lives in a home they're verified at endorses for that one.
+    if (guestOnly) {
       return res.status(403).json({
-        error: 'You need a verified home address to endorse businesses',
+        error: 'Guests cannot endorse businesses. Ask a household member.',
       });
     }
 
-    // Must not be guest
-    if (occupancy.role_base === 'guest') {
+    if (occErr || !occupancy) {
       return res.status(403).json({
-        error: 'Guests cannot endorse businesses. Ask a household member.',
+        error: 'You need a verified home address to endorse businesses',
       });
     }
 
@@ -1149,7 +1489,26 @@ router.post('/:businessId/endorsements', verifyToken, async (req, res) => {
       });
     }
 
-    // Insert endorsement (unique constraint handles duplicates)
+    // One endorsement per category, however it's spelled: "Home services" after "home_services" is a repeat.
+    const { data: existing, error: existingErr } = await supabaseAdmin
+      .from('NeighborEndorsement')
+      .select('category')
+      .eq('endorser_home_id', occupancy.home_id)
+      .eq('business_user_id', businessId);
+
+    if (existingErr) {
+      logger.error('Error reading endorsements before endorsing', { error: existingErr.message });
+      return res.status(500).json({ error: 'Failed to create endorsement' });
+    }
+
+    const key = businessCategoryKey(category);
+    if ((existing || []).some((e) => businessCategoryKey(e.category) === key)) {
+      return res.status(409).json({
+        error: 'You have already endorsed this business for this category',
+      });
+    }
+
+    // Insert endorsement (the unique constraint catches a concurrent duplicate)
     const { data: endorsement, error: insertErr } = await supabaseAdmin
       .from('NeighborEndorsement')
       .insert({
@@ -1193,34 +1552,42 @@ router.delete('/:businessId/endorsements/:category', verifyToken, async (req, re
     const { businessId, category } = req.params;
     const userId = req.user.id;
 
-    // Find the endorser's home: the first one they are part of the household of. A guest or service provider
-    // there doesn't speak for the household, so their access never removes its endorsement.
-    const { data: occupancies } = await supabaseAdmin
-      .from('HomeOccupancy')
-      .select('home_id, role, role_base')
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .order('created_at', { ascending: true });
-    const occupancy = (occupancies || []).find((occ) => !NON_RESIDENT_ROLES.has(resolveHomeRole(occ)));
+    // The home they endorse for. A guest or service provider there doesn't speak for the household, so their access
+    // never removes its endorsement.
+    const { occupancy } = await getEndorserHome(userId);
 
-    if (!occupancy) {
+    if (!occupancy || NON_RESIDENT_ROLES.has(resolveHomeRole(occupancy))) {
       return res.status(404).json({ error: 'No active home found' });
     }
 
-    const { error: delErr, count } = await supabaseAdmin
+    // The business's spelling ("Home services") finds the endorsement however it was stored ("home_services").
+    const { data: endorsements, error: readErr } = await supabaseAdmin
       .from('NeighborEndorsement')
-      .delete({ count: 'exact' })
+      .select('id, category')
       .eq('endorser_home_id', occupancy.home_id)
-      .eq('business_user_id', businessId)
-      .eq('category', category.toLowerCase());
+      .eq('business_user_id', businessId);
+
+    if (readErr) {
+      logger.error('Error reading endorsements to retract', { error: readErr.message });
+      return res.status(500).json({ error: 'Failed to retract endorsement' });
+    }
+
+    const key = businessCategoryKey(category);
+    const ids = (endorsements || []).filter((e) => businessCategoryKey(e.category) === key).map((e) => e.id);
+
+    if (ids.length === 0) {
+      return res.status(404).json({ error: 'Endorsement not found' });
+    }
+
+    const { error: delErr } = await supabaseAdmin
+      .from('NeighborEndorsement')
+      .delete()
+      .eq('endorser_home_id', occupancy.home_id)
+      .in('id', ids);
 
     if (delErr) {
       logger.error('Error deleting endorsement', { error: delErr.message });
       return res.status(500).json({ error: 'Failed to retract endorsement' });
-    }
-
-    if (count === 0) {
-      return res.status(404).json({ error: 'Endorsement not found' });
     }
 
     res.json({ message: 'Endorsement retracted' });
@@ -1241,32 +1608,29 @@ router.get('/:businessId/endorsements/mine', verifyToken, async (req, res) => {
     const { businessId } = req.params;
     const userId = req.user.id;
 
-    const { data: occupancy } = await supabaseAdmin
-      .from('HomeOccupancy')
-      .select('home_id')
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
+    const { occupancy } = await getEndorserHome(userId);
 
     if (!occupancy) {
       return res.json({ endorsed_categories: [] });
     }
 
-    const { data: endorsements, error } = await supabaseAdmin
-      .from('NeighborEndorsement')
-      .select('category')
-      .eq('endorser_home_id', occupancy.home_id)
-      .eq('business_user_id', businessId);
+    const [{ data: endorsements, error }, listed] = await Promise.all([
+      supabaseAdmin
+        .from('NeighborEndorsement')
+        .select('category')
+        .eq('endorser_home_id', occupancy.home_id)
+        .eq('business_user_id', businessId),
+      getListedCategories(businessId),
+    ]);
 
     if (error) {
       logger.error('Error fetching user endorsements', { error: error.message });
       return res.status(500).json({ error: 'Failed to fetch endorsements' });
     }
 
+    // In the business's own spelling, the one the apps list and compare.
     res.json({
-      endorsed_categories: (endorsements || []).map(e => e.category),
+      endorsed_categories: [...new Set((endorsements || []).map((e) => listedSpelling(e.category, listed)))],
     });
   } catch (err) {
     logger.error('my endorsements error', { error: err.message, stack: err.stack });
@@ -1276,3 +1640,5 @@ router.get('/:businessId/endorsements/mine', verifyToken, async (req, res) => {
 
 
 module.exports = router;
+// For the item search (routes/businessItemSearch.js): where a search is centred when no point is given.
+module.exports.helpers = { resolveViewerHomeId, resolveHomeLocation };

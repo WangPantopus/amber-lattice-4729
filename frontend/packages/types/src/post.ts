@@ -71,6 +71,18 @@ export interface PostCommentAttachment {
   created_at?: string;
 }
 
+export interface PostCommentBusinessAttachment {
+  type: 'business_page' | 'catalog_item' | 'booking_link' | 'plan' | 'message_quote';
+  id?: string | null;
+  plan_id?: string | null;
+  event_type_id?: string | null;
+  business_id?: string | null;
+  label: string;
+  sublabel?: string | null;
+  status: 'active' | 'ended' | 'sold_out';
+  href?: string | null;
+}
+
 export interface PostComment {
   id: string;
   post_id: string;
@@ -81,8 +93,20 @@ export interface PostComment {
   is_edited: boolean;
   is_deleted: boolean;
   created_at: string;
-  author?: PostCreator;
+  author?: PostCreator & {
+    kind?: 'person' | 'business' | 'pantopus';
+    name?: string;
+    username?: string | null;
+    avatar_url?: string | null;
+    verified?: boolean;
+    href?: string | null;
+  };
   attachments?: PostCommentAttachment[];
+  /** Wave B1: optional hydrated single business action chip. */
+  attachment?: PostCommentBusinessAttachment | null;
+  identity_context_type?: string | null;
+  reply_basis?: 'mention' | 'place_tag' | 'organic_match' | 'thread_followup' | null;
+  can_delete?: boolean;
   userHasLiked?: boolean;
   /** Written under a made-up name. */
   made_up_name?: boolean;

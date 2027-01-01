@@ -88,10 +88,9 @@ struct BookingFilters: Equatable {
 }
 
 extension BookingFilters {
-    /// Wire-ready `from`/`to` day bounds for the date-range facet. The upper
-    /// bound is EXCLUSIVE next-day midnight: the backend casts a bare day
-    /// string to midnight on both `gte`/`lte`, so an inclusive same-day upper
-    /// would match nothing. Shared by the E9 sheet's live count and the inbox
+    /// Wire-ready `from`/`to` bounds for the date-range facet: the first day's
+    /// start and the last day's last second, as instants, since a day's end
+    /// means the same to every server. Shared by the E9 sheet's live count and the inbox
     /// fetch so the CTA's "Show N bookings" matches what the list renders.
     func dateBounds(now: Date = Date()) -> (from: String?, to: String?) {
         guard let dateRange else { return (nil, nil) }
@@ -99,24 +98,26 @@ extension BookingFilters {
         calendar.timeZone = .current
         switch dateRange {
         case .today:
-            let nextDay = calendar.date(byAdding: .day, value: 1, to: now) ?? now
-            return (Self.isoDay(now), Self.isoDay(nextDay))
+            return Self.bounds(from: now, through: now, calendar: calendar)
         case .thisWeek:
             if let interval = calendar.dateInterval(of: .weekOfYear, for: now) {
-                return (Self.isoDay(interval.start), Self.isoDay(interval.end))
+                return Self.bounds(from: interval.start, through: interval.end.addingTimeInterval(-1), calendar: calendar)
             }
         case .thisMonth:
             if let interval = calendar.dateInterval(of: .month, for: now) {
-                return (Self.isoDay(interval.start), Self.isoDay(interval.end))
+                return Self.bounds(from: interval.start, through: interval.end.addingTimeInterval(-1), calendar: calendar)
             }
         case .custom:
-            let lower = min(customFrom, customTo)
-            let upper = max(customFrom, customTo)
-            // +1 day so the last selected day is included (upper is midnight).
-            let upperExclusive = calendar.date(byAdding: .day, value: 1, to: upper) ?? upper
-            return (Self.isoDay(lower), Self.isoDay(upperExclusive))
+            return Self.bounds(from: min(customFrom, customTo), through: max(customFrom, customTo), calendar: calendar)
         }
         return (nil, nil)
+    }
+
+    private static func bounds(from first: Date, through last: Date, calendar: Calendar) -> (from: String?, to: String?) {
+        let start = calendar.startOfDay(for: first)
+        let lastDay = calendar.startOfDay(for: last)
+        let end = calendar.date(byAdding: .day, value: 1, to: lastDay) ?? lastDay
+        return (start.formatted(.iso8601), end.addingTimeInterval(-1).formatted(.iso8601))
     }
 
     static func isoDay(_ date: Date) -> String {

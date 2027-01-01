@@ -46,8 +46,16 @@ sealed interface FindHomeOutboundEvent {
         val homeId: String,
     ) : FindHomeOutboundEvent
 
+    /** A home the person already lives in opens. */
+    data class OpenHome(
+        val homeId: String,
+    ) : FindHomeOutboundEvent
+
     /** Empty-state / "add missing address" CTA → the Add Home wizard. */
-    data object OpenAddHome : FindHomeOutboundEvent
+    data class OpenAddHome(
+        /** What was typed here, so the next page doesn't ask for it again; empty when nothing was. */
+        val typed: String,
+    ) : FindHomeOutboundEvent
 
     /**
      * Invite code resolved — hand the raw token to the shared
@@ -112,13 +120,17 @@ class FindHomeViewModel
         }
 
         fun updateQuery(value: String) {
+            val sameWords = value.trim() == trimmedQuery
             _query.value = value
+            // A space at the end asks nothing new.
+            if (sameWords) return
             searchJob?.cancel()
             if (trimmedQuery.length < MIN_QUERY_LENGTH) {
                 _state.value = FindHomeUiState.Idle(thresholdHint())
                 return
             }
-            _state.value = FindHomeUiState.Loading
+            // The homes for the letters before stay until the new ones come, so the list doesn't blink.
+            if (_state.value !is FindHomeUiState.Loaded) _state.value = FindHomeUiState.Loading
             searchJob =
                 viewModelScope.launch {
                     // 250 ms debounce so every keystroke doesn't hit the API.
@@ -177,11 +189,12 @@ class FindHomeViewModel
         // MARK: - Intents
 
         fun selectHome(home: DiscoveredHomeDto) {
-            pendingEvent.value = FindHomeOutboundEvent.OpenClaimOwnership(home.id)
+            pendingEvent.value =
+                if (home.isMember) FindHomeOutboundEvent.OpenHome(home.id) else FindHomeOutboundEvent.OpenClaimOwnership(home.id)
         }
 
         fun addMissingHome() {
-            pendingEvent.value = FindHomeOutboundEvent.OpenAddHome
+            pendingEvent.value = FindHomeOutboundEvent.OpenAddHome(trimmedQuery)
         }
 
         fun toggleInviteSection() {

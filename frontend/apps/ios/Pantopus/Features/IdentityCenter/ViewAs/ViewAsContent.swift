@@ -173,6 +173,8 @@ public struct ViewAsHead: Sendable, Hashable {
     public let avatarTone: ViewAsAvatarTone
     public let identity: ViewAsIdentityPill
     public let verified: Bool
+    /// The photo this viewer sees; shown on a big screen.
+    public var photo: URL?
 
     public init(
         name: String,
@@ -199,12 +201,14 @@ public struct ViewAsHead: Sendable, Hashable {
 public struct ViewAsRender: Sendable, Hashable, Identifiable {
     public let viewer: ViewerAudience
     public let banner: ViewAsBanner
-    public let head: ViewAsHead
+    public var head: ViewAsHead
     public let badges: [ViewAsBadge]
     public let fields: [ViewAsField]
     public let note: ViewAsContextNote
     /// Privacy-footer copy preceding the bold "Manage privacy" link.
     public let footerText: String
+    /// The posts this viewer sees; nil where that isn't known, and on phones.
+    public var posts: ViewAsPosts?
 
     public var id: String {
         viewer.id

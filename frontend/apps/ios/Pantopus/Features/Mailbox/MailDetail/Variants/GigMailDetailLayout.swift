@@ -359,6 +359,7 @@ private struct GigSenderCard: View {
                 onOpenProfile(userId)
             }
         }
+        .mailSenderHover(opens: onOpenProfile != nil && content.senderUserId != nil, cornerRadius: Radii.lg)
         .background(Theme.Color.appSurface)
         .overlay(
             RoundedRectangle(cornerRadius: Radii.lg)
@@ -389,9 +390,11 @@ private struct GigSplitDock: View {
                     identifier: "mailDetail_gig_resumePayment",
                     action: onAccept
                 )
-                Button("Cancel payment", action: onCancelPayment)
-                    .disabled(inFlight)
-                    .accessibilityIdentifier("mailDetail_gig_cancelPayment")
+                Button(action: onCancelPayment) {
+                    Text("Cancel payment").mailWordHighlight(vertical: 6)
+                }
+                .disabled(inFlight)
+                .accessibilityIdentifier("mailDetail_gig_cancelPayment")
             }
         } else {
             actionRow
@@ -447,6 +450,7 @@ private struct GigSplitDock: View {
             .background(Theme.Color.successSolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
             .opacity(inFlight ? 0.6 : 1)
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(inFlight)

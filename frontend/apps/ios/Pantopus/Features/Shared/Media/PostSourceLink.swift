@@ -1,4 +1,3 @@
-import SafariServices
 import SwiftUI
 
 /// "Read at The Columbian": where a post's story was published (`PostSource`), under its text on the Pulse card and
@@ -35,6 +34,7 @@ struct PostSourceLink: View {
                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(source.label)
@@ -53,17 +53,8 @@ extension View {
     /// The browser sheet a `PostSourceLink` opens: the story at its outlet.
     func postSourceBrowser(_ opened: Binding<PostSource?>) -> some View {
         sheet(item: opened) { source in
-            PostSourceBrowser(url: source.url).ignoresSafeArea()
+            // Page-sized on an iPad, so a web page isn't phone-sized there.
+            SafariPage(url: source.url).ignoresSafeArea().presentationSizingPageOnIPad()
         }
     }
-}
-
-private struct PostSourceBrowser: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context _: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
-    }
-
-    func updateUIViewController(_: SFSafariViewController, context _: Context) {}
 }

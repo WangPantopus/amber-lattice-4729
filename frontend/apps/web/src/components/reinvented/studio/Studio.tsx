@@ -10,11 +10,12 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { geo, moments, penNames, posts as postsApi, upload } from '@pantopus/api';
 import { post } from '@pantopus/api/client';
-import type { Audience, Background, Hours, Location, NewMoment, Preview } from '@pantopus/api/endpoints/moments';
-import type { FeedComposerDraft } from '@/lib/feedComposerEvents';
+import type { Audience, Background, Hours, Location, Moment, NewMoment, Preview } from '@pantopus/api/endpoints/moments';
+import { pulseListOf, type FeedComposerDraft, type FeedPostCreatedDetail } from '@/lib/feedComposerEvents';
+import { countRefused, countSent, type Making, type Refusal } from '@/lib/pulseCounts';
 import type { MomentChatDraft } from '@pantopus/types';
 import {
   ArrowRight,
@@ -50,6 +51,7 @@ import {
 import { readCaptureMetadata, type CaptureMetadata } from '@/components/feed/composer/mediaLocation';
 import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
 import { withFreshFix } from '@/lib/freshPostFix';
+import { searchFailedText } from '@/lib/searchText';
 import MomentCamera, { type CameraCapture } from '@/components/moments/MomentCamera';
 import { blankArt, edited, inks, type Artwork, type Stroke } from '@/components/moments/momentArtwork';
 import { offPicture, stageFrame } from './frame';
@@ -75,6 +77,7 @@ import StampLayer, { STAMP_TINT, StampIcon } from '../stamps/StampLayer';
 import { MAX_PLAY, PLAY_MAKERS, PlayEditLayer, PlayMaker, playWire, swatchBox, type PlayStart } from '../play/PlayEdit';
 import { suggestPlay } from './suggest';
 import { StudioPostThis, StudioWriteChip, useStudioWrite } from './StudioWriteWithAI';
+import { StudioTown, type StudioTownPick } from './StudioTown';
 import type { PlayItem, PlayKind } from '../play/playTypes';
 import { SoundPanel } from '../sound/SoundPanel';
 import { timedWords, uploadSound, type Recording } from '../sound/record';
@@ -110,7 +113,6 @@ import {
   CONTACT_CHOICES,
   eventTimeError,
   kindHint,
-  kindName,
   kindPill,
   purposeOf,
   EXPLORE_KINDS,
@@ -119,6 +121,7 @@ import {
   STUDIO_KINDS,
   type StudioKind,
 } from './postKinds';
+import { kindNameOf as kindName } from '../pulse/kindNames';
 import { offerHomePrompt } from '@/components/reinvented/HomePrompt';
 import './studio.css';
 
@@ -130,7 +133,8 @@ const pens = [0.006, 0.012, 0.024];
 const HOME_NOTE_KEY = 'pantopus.studio.homeAreaNoteSeen';
 // The step deck's note to its author, said once (CONTRACT 7g): "Readers can save your steps' words."
 const DECK_NOTE_KEY = 'pantopus.studio.deckNoteSeen';
-type Placement = 'exact' | 'area' | 'place' | 'none';
+// 'town' (founder 2026-12-26): a card of words only, for a town typed by someone who shares no location and has no connections.
+type Placement = 'exact' | 'area' | 'place' | 'none' | 'town';
 type PostAs = 'personal' | 'pen_name';
 /** What one of several pictures picked together keeps while another shows (PHASE-5 A5). */
 interface KeptPicture {
@@ -233,6 +237,11 @@ function placedPlay(it: ReturnType<typeof playWire>[number], frame: ReturnType<t
   return { ...it, ...at, scale: frame.scale(it.scale), ...(it.kind === 'swatch' ? { box: swatchBox(at.x, at.y) } : {}) };
 }
 
+/** What was posted: a Moment, or with "+ Ask / Kind" a post (`post`: which of the new Pulse's lists it is in). */
+export type StudioPosted = Pick<Moment, 'id' | 'state' | 'latitude' | 'longitude' | 'no_location'> & {
+  post?: Pick<FeedPostCreatedDetail, 'lists'>;
+};
+
 export default function Studio({
   account,
   draft = null,
@@ -243,7 +252,9 @@ export default function Studio({
   eyesOnFor = null,
   pinboardOf = null,
   onPost,
+  onAsBusiness,
   startWith = null,
+  making: begun = null,
 }: {
   account: string;
   draft?: MomentChatDraft | null;
@@ -251,14 +262,21 @@ export default function Studio({
    * Moment | Post (the new Pulse's "+"): the person chose Post, so what is being made here (its pictures, words, picked
    * place and who it is for) goes to the Pulse composer, where a post stays and takes up to 9 photos and videos.
    */
-  onPost?(draft: FeedComposerDraft): void;
+  onPost?(draft: FeedComposerDraft, several?: boolean): void;
+  /** Begun from the new Pulse's "+": what is posted here, and why a press of Post was refused, are counted. */
+  making?: Making | null;
+  /**
+   * The person chose a business of theirs: a Business Moment is pinned at its storefront and has none of the Studio's own
+   * parts, so what is being made here (its pictures and words) goes to the composer that makes one.
+   */
+  onAsBusiness?(businessId: string, words: MomentChatDraft, files: File[]): void;
   /**
    * Came here from that composer ("Moment · 24h"): the pictures and words it held, and who it was for. A place picked
    * there stays behind: a Moment is placed where it was taken, by the Studio's own place rules.
    */
   startWith?: FeedComposerDraft | null;
   onClose(): void;
-  onDone(msg: string): void;
+  onDone(msg: string, posted?: StudioPosted | null): void;
   /** The server said the switch is off for this person (CONTRACT §1): today's composer takes over with these words. */
   onSwitchedOff?(words: MomentChatDraft): void;
   /** Adding a frame to a Retake (CONTRACT 8e): its first picture shows as a ghost to line up with. */
@@ -303,6 +321,7 @@ export default function Studio({
     // wouldn't sign went out with their name and picture.
     [postAs, setPostAs] = useState<PostAs>(startWith?.penName ? 'pen_name' : 'personal'),
     [placement, setPlacement] = useState<Placement>('exact');
+  const [town, setTown] = useState<StudioTownPick | null>(null);
   const [fix, setFix] = useState<DeviceFix | null>(null),
     [meta, setMeta] = useState<CaptureMetadata | null>(null),
     [reading, setReading] = useState(false);
@@ -310,6 +329,7 @@ export default function Studio({
     [locError, setLocError] = useState('');
   const [venue, setVenue] = useState(''),
     [venueTerm, setVenueTerm] = useState(''),
+    [foundVenues, setFoundVenues] = useState<geo.GeoPlace[]>([]),
     [search, setSearch] = useState('');
   const [height, setHeight] = useState(false),
     [weather, setWeather] = useState(false),
@@ -426,6 +446,7 @@ export default function Studio({
   // refused it once anything in the request had changed (ten minutes after the camera's shot, a word, a stamp moved),
   // and the photo could never be added.
   const postUpId = useRef<string | null>(null);
+  const postUpLists = useRef<FeedPostCreatedDetail['lists']>(null);
   const drawer = drawerOpen || wide;
   // PHASE-6 K1: the canvas is fitted, whole, in the room above the bottom bar, so the bar never covers it (studio.css reads
   // the bar's height from the frame).
@@ -597,7 +618,7 @@ export default function Studio({
   const fromAlbum =
     file && capture?.file !== file && meta?.capturedAt && meta.latitude != null && meta.longitude != null ? meta : null;
   const point =
-    placement === 'none'
+    placement === 'none' || placement === 'town'
       ? null
       : fromAlbum
         ? { latitude: fromAlbum.latitude!, longitude: fromAlbum.longitude! }
@@ -622,6 +643,15 @@ export default function Studio({
     staleTime: 60000,
   });
   const p = preview.data;
+  // The verified storefronts this person may post for (none for most people).
+  const businessOptions = useQuery({
+    queryKey: ['moments', 'business-options', account],
+    queryFn: () => moments.businessOptions(),
+    enabled: !!onAsBusiness,
+    staleTime: 60000,
+    retry: false,
+  });
+  const businesses = onAsBusiness && businessOptions.data?.enabled ? businessOptions.data.businesses : [];
   // "The switch is off for you": back to today's composer with the words (the card's, or the caption).
   const handedBack = useRef(false);
   const handBack = () => {
@@ -695,7 +725,8 @@ export default function Studio({
     retry: false,
     staleTime: 60000,
   });
-  const area = placement === 'area' || !!(p?.sky && p.at_home),
+  const inTown = placement === 'town',
+    area = placement === 'area' || inTown || !!(p?.sky && p.at_home),
     noPlace = placement === 'none';
   const attested = !!p?.adult_confirmed || adult;
   const live = !underPenName && marked && !p?.at_home && !area && !noPlace;
@@ -756,6 +787,16 @@ export default function Studio({
     !retakeOf && !eyesOnFor && !pinboardOf && (underPenName ? mode === 'text' : (mode === 'media' && !!file && !isVideo && files.length === 1) || mode === 'text');
   const kindChoices = underPenName ? MADE_UP_NAME_KINDS : OWN_NAME_KINDS;
   const postKind = kindsOffered && kind && kindChoices.includes(kind) ? kind : null;
+  // Without a location and without connections a card of words had nowhere to go: it may name a town. Photos can't.
+  const townOffered = mode === 'text' && !postKind && !underPenName && !fix && p?.has_connections === false;
+  const townFits = mode === 'text' && !postKind && !underPenName;
+  useEffect(() => {
+    // A photo, a post or a location found after all: it goes where it was taken, or where the person is.
+    if (inTown && (!townFits || fix)) setPlacement('exact');
+  }, [inTown, townFits, fix]);
+  useEffect(() => {
+    if (begun && !begun.over) begun.kind = postKind ? 'post' : 'moment';
+  }, [begun, postKind]);
   // Playable items and dots go on a Moment, or on a Pulse post with its one photo (the new Pulse draws them over it,
   // #5009); a words-only post has no picture to carry them. A thing to name needs a photo and the author's Pantopus AI
   // on; a link isn't for a made-up name.
@@ -1120,18 +1161,21 @@ export default function Studio({
     setPicked(kind);
   }
   useEffect(() => {
-    const t = setTimeout(() => setSearch(venueTerm.trim()), 300);
+    const t = setTimeout(() => setSearch(venueTerm.trim()), venueTerm.trim() ? 300 : 0);
     return () => clearTimeout(t);
   }, [venueTerm]);
   const venues = useQuery({
-    queryKey: ['moments', 'venues', account, point?.latitude, point?.longitude, search],
+    queryKey: ['moments', 'venues', account, point?.latitude, point?.longitude, search.length >= 2 ? search : ''],
     enabled: placement === 'place' && !!point,
     queryFn: ({ signal }) =>
       search.length >= 2 ? geo.searchPlaces(search, point, signal) : geo.nearbyPlaces(point!.latitude, point!.longitude, signal),
     retry: false,
     staleTime: 30000,
+    // The last places stay until the next ones are here.
+    placeholderData: keepPreviousData,
   });
-  const pickedVenue = venues.data?.places.find((v) => v.place_id === venue);
+  // A place found by name is kept once picked: the box is emptied then, and the nearby list may not hold it.
+  const pickedVenue = [...(venues.data?.places ?? []), ...foundVenues].find((v) => v.place_id === venue);
   const shownPoint = area
     ? p?.area
     : placement === 'place' && pickedVenue
@@ -1144,6 +1188,13 @@ export default function Studio({
         point &&
         distance(point, { latitude: v.center.lat, longitude: v.center.lng }) <= (p?.pick_within_m || 0),
     ) || [];
+  const venueTyped = venueTerm.trim();
+  const venueLooking = venueTyped !== search || venues.isPending || venues.isPlaceholderData;
+  function pickFound(place: geo.GeoPlace) {
+    setFoundVenues((was) => [...was.filter((v) => v.place_id !== place.place_id), place]);
+    setVenue(place.place_id!);
+    setVenueTerm('');
+  }
   // At home with the Sky on, the Moment shows as the area: say why the first time only.
   useEffect(() => {
     if (!(p?.at_home && p.sky) || noPlace || mode === 'none') return;
@@ -1253,6 +1304,7 @@ export default function Studio({
     // Sound goes to the Moment once it exists (CONTRACT 7e); the Moment stands even if a sound doesn't make it.
     const sounds = mine ? pendingSound.current : null;
     if (mine) pendingSound.current = null;
+    if (mine) countSent(begun);
     let soundFailed = false;
     if (sounds && result[0]?.id) {
       if (mounted.current) setBusy('Adding sound…');
@@ -1316,7 +1368,15 @@ export default function Studio({
       setBoardPrompt('');
       setBusy('');
       setError(said + (step ? ` Review step ${step.index + 1}.` : ' Review the next item.'));
-    } else onDone(said);
+    } else {
+      const reversed = [...result].reverse();
+      const picked =
+        reversed.find((m) => m.state === 'checking' && !m.no_location) ??
+        reversed.find((m) => m.state === 'live' && !m.no_location) ??
+        result[result.length - 1] ??
+        null;
+      onDone(said, picked);
+    }
   }
   /**
    * The picture as it goes up, as the author composed it on the first screen (PHASE-5 A, CONTRACT 10c). A photo left as
@@ -1357,13 +1417,15 @@ export default function Studio({
     // The Studio's own upload, once kept in the outbox: taken out again if the server says the switch is off, so
     // today's composer never offers to resume a Moment it can't post.
     let made: Job | null = retry || null;
+    let sending = false;
     try {
       if (retry) {
         await deliver(retry, controller.signal);
         return;
       }
       if (!p || !attested) throw new Error('Confirm you are 18 or older to post.');
-      if (!noPlace && !point) throw new Error('Choose Use my location, or select No location.');
+      if (inTown && !town) throw new Error('Choose a town from the list.');
+      if (!noPlace && !inTown && !point) throw new Error('Choose Use my location, or select No location.');
       if (noPlace && p.has_connections === false) throw new Error('A Moment without a location needs a connection.');
       if (homeWarning && !homeAck) throw new Error('Confirm the pin at your home, or choose Show area.');
       if (underPenName && penCheck.data && !penCheck.data.allowed)
@@ -1397,7 +1459,7 @@ export default function Studio({
       if (deckOn && prepared.length > 1)
         throw new Error(`A step's video can be up to ${limits.data?.video.max_seconds || fallback.max_seconds} seconds. Choose a shorter one.`);
       let gps = fix;
-      if (!noPlace && !fromAlbum && gps && !recentFix(gps.timestamp)) {
+      if (!noPlace && !inTown && !fromAlbum && gps && !recentFix(gps.timestamp)) {
         setBusy('Updating your location…');
         const newFix = await deviceFix(0, controller.signal);
         controller.signal.throwIfAborted();
@@ -1413,6 +1475,8 @@ export default function Studio({
       }
       const loc: Location = noPlace
         ? { source: 'none' }
+        : inTown
+          ? { source: 'town', town_id: town!.id }
         : fromAlbum
           ? { source: 'capture', latitude: fromAlbum.latitude!, longitude: fromAlbum.longitude!, taken_at: fromAlbum.capturedAt! }
           : gpsLocation(gps!);
@@ -1439,7 +1503,7 @@ export default function Studio({
             client_request_id: crypto.randomUUID(),
             kind,
             hours,
-            audience: noPlace ? 'connections' : underPenName ? 'nearby' : audience,
+            audience: noPlace ? 'connections' : underPenName || inTown ? 'nearby' : audience,
             location: loc,
             ...(underPenName ? { post_as: 'pen_name' as const } : {}),
             ...(canGuess && guessSpot ? { guess: true as const } : {}),
@@ -1534,8 +1598,10 @@ export default function Studio({
             whispers: dots.filter((d) => d.kind === 'whisper' && d.audio).map((d) => ({ id: d.id, audio: d.audio! })),
           }
         : null;
+      sending = true;
       await deliver(job, controller.signal);
     } catch (e) {
+      if (!retry && !controller.signal.aborted) countRefused(begun, sending ? 'server' : 'details');
       // The server refused the request itself (a seal's date too close, a Retake at home, words too long, a file it
       // won't take): the same upload can never go through, so it leaves the outbox too and its reason shows over the
       // draft, which is kept. Left in Pending, the only ways on were Continue, refused again each time, and Discard.
@@ -1566,8 +1632,13 @@ export default function Studio({
     setBusy('Preparing…');
     setError('');
     let posted = false;
+    let postedTarget: StudioPosted | null = null;
+    let missing: Refusal = 'details';
     try {
-      if (!postUpId.current && eyesOnOffered && eyesOn && !eyesOnPlaced) throw new Error('Pick the place you’re asking about.');
+      if (!postUpId.current && eyesOnOffered && eyesOn && !eyesOnPlaced) {
+        missing = 'place';
+        throw new Error('Pick the place you’re asking about.');
+      }
       let photo: File | null = null;
       if (file) {
         if (art.text.trim()) await fontReady(art.font, art.text);
@@ -1606,7 +1677,7 @@ export default function Studio({
           ? {
               latitude: at.latitude,
               longitude: at.longitude,
-              ...(placeName ? { locationName: placeName } : {}),
+              ...(sentPlace ? { locationName: sentPlace } : {}),
               ...(placement === 'place' && venue.startsWith('osm:') ? { geocodePlaceId: venue } : {}),
               ...(fromAlbum
                 ? { mediaLocations: [{ latitude: fromAlbum.latitude!, longitude: fromAlbum.longitude!, capturedAt: fromAlbum.capturedAt }] }
@@ -1663,14 +1734,24 @@ export default function Studio({
       };
       // Up already, with only its photo to add: the post isn't asked for again, the photo goes to it.
       let id = postUpId.current;
+      let postedLat: number | null = typeof body.latitude === 'number' ? body.latitude : null;
+      let postedLng: number | null = typeof body.longitude === 'number' ? body.longitude : null;
       if (!id) {
         setBusy('Posting…');
+        missing = 'server';
         const res = await postsApi.createPost(await withFreshFix(body));
         // "Set your Home once" (2026-11-30): the app shell offers it after a post near where the person posted before.
         offerHomePrompt(res);
         const made = res.post?.id;
         if (typeof made !== 'string' || !made.trim()) throw new Error('Post could not be confirmed. Try again.');
         id = made;
+        countSent(begun);
+        postUpLists.current = pulseListOf(res.post as Parameters<typeof pulseListOf>[0]);
+        const created = res.post as (typeof res.post & { effective_latitude?: number | null; effective_longitude?: number | null }) | undefined;
+        if (typeof created?.effective_latitude === 'number') postedLat = created.effective_latitude;
+        else if (typeof res.post?.latitude === 'number') postedLat = res.post.latitude;
+        if (typeof created?.effective_longitude === 'number') postedLng = created.effective_longitude;
+        else if (typeof res.post?.longitude === 'number') postedLng = res.post.longitude;
       }
       if (photo) {
         setBusy('Adding the photo…');
@@ -1692,7 +1773,9 @@ export default function Studio({
       void client.invalidateQueries({ queryKey: ['posts', 'mine'], refetchType: 'none' });
       void client.invalidateQueries({ queryKey: ['feed'], refetchType: 'none' });
       void client.invalidateQueries({ queryKey: ['reinvented'] });
+      postedTarget = { id, state: 'live', latitude: postedLat, longitude: postedLng, no_location: Boolean(noPlace), post: { lists: postUpLists.current } };
     } catch (e) {
+      if (!controller.signal.aborted) countRefused(begun, missing);
       if (isSwitchedOff(e)) {
         postRequest.current = null;
         postUpId.current = null;
@@ -1703,26 +1786,35 @@ export default function Studio({
       submitting.current = false;
       handle.current = null;
     }
-    if (posted) onDone(`${kindName(postType)} posted to Pulse.`);
+    if (posted) onDone(`${kindName(postType)} posted to Pulse.`, postedTarget);
   }
+  // The place name that goes out with a "+ Ask / Kind" post (Pulse step 1, A9): what the author picked by name, else a
+  // name that can't point at a home. The screen (`placeName`) may say more than others are told: at home, with only the area
+  // shown, under a made-up name and on a plain street (someone who never set a Home may be standing in it) it is the town.
+  // Never an automatic name with a number in it, nor a stand-in for one.
+  // "Pin it at a place": the one picked by name, or the one the Studio suggests, which away from home the author agreed to. The
+  // choice can still stand after a new location fix at home, where the suggestion is only the venue beside it.
+  const pinnedPlace =
+    placement === 'place'
+      ? (venue && (p?.places.find((v) => v.key === venue)?.label || pickedVenue?.name)) || (p?.at_home ? null : p?.place?.label) || null
+      : null;
+  const sentPlace = (() => {
+    if (pinnedPlace) return pinnedPlace;
+    if (inTown) return town?.label ?? null;
+    const townHere = p?.area?.label || p?.area_label;
+    const name = (p?.at_home || area || underPenName || p?.places?.[0]?.key === 'street' ? townHere : p?.place_label)?.trim();
+    return name && !/\d/.test(name) && !/^(nearby|near you|this area|your (home|location)|selected location|finding place…?)$/i.test(name) ? name : null;
+  })();
   // "Write it with AI" (today's composer card, in the Studio; StudioWriteWithAI.tsx): the caption, a text card's words,
-  // or a post's words and details. The place it may name is never a street address: the venue picked, where it was
-  // taken, or at home only the town.
-  const writeName =
-    noPlace || !p
-      ? null
-      : placement === 'place' && venue
-        ? p.places.find((v) => v.key === venue)?.label || nearby.find((v) => v.place_id === venue)?.name || null
-        : p.at_home || area || underPenName
-          ? p.area?.label || p.area_label || null
-          : p.place_label || null;
+  // or a post's words and details. The place it may name is the one a post would name, as on the phones, so never a
+  // street address: the venue picked, where it was taken, or only the town. Nor any name with a number in it.
   const writeAI = useStudioWrite({
     on: suggestAiOn && mode !== 'none',
     key: mode === 'text' ? 'text' : file,
     photo: mode === 'media' && file && !isVideo ? file : null,
     // Who it goes to as it posts: no location (or a post with no place) is friends only; a made-up name is nearby.
     audience: postKind ? (postPlaced ? 'nearby' : 'connections') : noPlace ? 'connections' : underPenName ? 'nearby' : audience,
-    place: writeName && !/\d/.test(writeName) ? writeName : null,
+    place: noPlace || !sentPlace || /\d/.test(sentPlace) ? null : sentPlace,
     busy: !!busy,
     fields: {
       words,
@@ -1744,32 +1836,35 @@ export default function Studio({
   // than a card holds (the box's own limit is on typing only). A seal that can't be sent as chosen stops Post too: left
   // out without a word, the Moment went out unsealed, for everyone to see at once.
   const phoneDigits = phone.replace(/\D/g, '').length;
-  const blocker =
-    (postKind ? postPlaced : !noPlace) && !point
-      ? 'Choose Use my location, or select No location.'
+  const [needs, blocker]: [Refusal, string] =
+    inTown && !town
+      ? ['place', 'Choose a town from the list.']
+      : (postKind ? postPlaced : !noPlace) && !inTown && !point
+      ? ['place', townOffered ? 'Choose Use my location, or A town.' : 'Choose Use my location, or select No location.']
       : !postKind && noPlace && p?.has_connections === false
-        ? 'A Moment without a location needs a connection.'
+        ? ['place', 'A Moment without a location needs a connection.']
         : !postKind && homeWarning && !homeAck
-          ? 'Confirm the pin at your home, or choose Show area.'
+          ? ['place', 'Confirm the pin at your home, or choose Show area.']
           : !postKind && caption.trim().length > 100
-            ? 'A Moment’s caption is up to 100 characters.'
+            ? ['words', 'A Moment’s caption is up to 100 characters.']
             : !postKind && mode === 'text' && text.trim().length > 200
-              ? 'A Moment’s words are up to 200 characters.'
+              ? ['words', 'A Moment’s words are up to 200 characters.']
               : sealOffered && sealWhen === 'date' && !(sealAt && Date.parse(sealAt) >= Date.now() + 3_600_000)
-                ? 'Pick when it opens, at least an hour from now.'
+                ? ['details', 'Pick when it opens, at least an hour from now.']
                 : sealOffered && (sealWhen === 'place' || sealWhen === 'rain') && !sealPlaceOk
-                  ? 'This seal needs its exact place, on a photo or words.'
+                  ? ['details', 'This seal needs its exact place, on a photo or words.']
                   : postKind && !words.trim()
-                    ? `Write what the ${kindName(postKind).toLowerCase()} is about.`
+                    ? ['words', `Write what the ${kindName(postKind).toLowerCase()} is about.`]
                     : postKind === 'event'
-                      ? eventTimeError(eventStart, eventEnd) || ''
+                      ? ['details', eventTimeError(eventStart, eventEnd) || '']
                       : postKind === 'lost_found' && contact === 'phone' && (phoneDigits < 7 || phoneDigits > 15)
-                        ? 'Enter a valid phone number.'
-                        : '';
+                        ? ['details', 'Enter a valid phone number.']
+                        : ['details', ''];
   function tryPost() {
     const go = () => void (postKind ? submitPost(postKind) : submit());
     // Pantopus AI wrote parts of the words: "Post this?" first, once (StudioWriteWithAI.tsx).
     if (!blocker) return void (writeAI.asksFirst(go) || go());
+    countRefused(begun, needs);
     setError('');
     setAskedPost(true);
     setDrawerOpen(true);
@@ -1785,7 +1880,7 @@ export default function Studio({
    * The person chose Post: the pictures (as picked, before the Studio's edits, except the blurs drawn on them), the
    * words, a picked place, the audience.
    */
-  async function toPost(pictures: File[] = mode === 'media' ? files : []) {
+  async function toPost(pictures: File[] = mode === 'media' ? files : [], several = false) {
     // A blur hides a face, a plate or a number: a picture with boxes goes over with them drawn in, never as picked.
     const boxesOf = (f: File) => (f === file ? (canBlur ? blurs : []) : keptPictures.current.get(f)?.blurs ?? []);
     let handed = pictures;
@@ -1812,13 +1907,13 @@ export default function Studio({
       mediaFiles: handed,
       // Only a place the person picked travels: where the phone is stays with the composer's own place rules.
       location:
-        at && placeName
-          ? { ...at, locationName: placeName, source: 'search', ...(venue.startsWith('osm:') ? { geocodePlaceId: venue } : {}) }
+        at && pinnedPlace
+          ? { ...at, locationName: pinnedPlace, source: 'search', ...(venue.startsWith('osm:') ? { geocodePlaceId: venue } : {}) }
           : null,
       // Who it goes to as it stands here: with no location that is friends only, whatever was picked before.
       audience: noPlace ? 'connections' : audience,
       penName: underPenName,
-    });
+    }, several);
   }
   // Something would be lost by going back: a picture, words on it or a drawing, a caption, the words of a card.
   const unsaved = mode === 'media' ? !!file : mode === 'text' && (!!text.trim() || stamps.length > 0);
@@ -1972,7 +2067,7 @@ export default function Studio({
 
   const placeName =
     placement === 'place'
-      ? (venue && (p?.places.find((v) => v.key === venue)?.label || nearby.find((v) => v.place_id === venue)?.name)) ||
+      ? (venue && (p?.places.find((v) => v.key === venue)?.label || pickedVenue?.name)) ||
         p?.place?.label
       : area || underPenName
         ? p?.area?.label || p?.area_label
@@ -1981,6 +2076,10 @@ export default function Studio({
   // under it every time; the area reads "Area · <town>".
   const placeLine = noPlace
     ? 'No location · friends only'
+    : inTown
+      ? town
+        ? `Area · ${town.label}`
+        : 'Choose a town'
     : !point
       ? 'Choose your location'
       : homeWarning
@@ -2011,7 +2110,7 @@ export default function Studio({
         .replace(/\s?AM$/, ' am')
         .replace(/\s?PM$/, ' pm')
     : `Fades in ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
-  const who = underPenName ? 'pen' : noPlace || audience === 'connections' ? 'friends' : 'nearby';
+  const who = underPenName ? 'pen' : noPlace || (audience === 'connections' && !inTown) ? 'friends' : 'nearby';
   // The details in one line (PHASE-5 A4), e.g. "Fallen Leaf Lake Park · Fades in 24 hours · Everyone nearby".
   // Without a place the place line already says "friends only", so who sees it isn't said twice.
   const summary = [
@@ -2076,6 +2175,25 @@ export default function Studio({
                 Made-up name
               </Chip>
             )}
+            {!postKind &&
+              businesses.map((business) => (
+                <Chip
+                  key={business.id}
+                  on={false}
+                  disabled={!!busy}
+                  onClick={() =>
+                    onAsBusiness?.(
+                      business.id,
+                      mode === 'text'
+                        ? { kind: 'text', text, background: bg, hours, audience }
+                        : { kind: 'photo', caption: caption.trim() || null, hours, audience },
+                      mode === 'media' ? files : [],
+                    )
+                  }
+                >
+                  As {business.name}
+                </Chip>
+              ))}
           </div>
         </div>
         {postKind && (
@@ -2193,6 +2311,18 @@ export default function Studio({
                 No location
               </Chip>
             )}
+            {(townOffered || inTown) && (
+              <Chip
+                on={inTown}
+                onClick={() => {
+                  setPlacement('town');
+                  setVenue('');
+                  setHomeAck(false);
+                }}
+              >
+                A town
+              </Chip>
+            )}
           </div>
           {!noPlace && (
             <div className="st-where">
@@ -2223,7 +2353,8 @@ export default function Studio({
               )}
             </div>
           )}
-          {!noPlace && locError && <small role="status">{locError}</small>}
+          {!noPlace && !inTown && locError && <small role="status">{locError}</small>}
+          {inTown && <StudioTown town={town} onPick={setTown} />}
           {point && p && shownPoint && (
             <div className="st-map">
               <PlacePreview point={shownPoint} radius={area ? p.area?.radius_m : undefined} />
@@ -2232,7 +2363,9 @@ export default function Studio({
           {noPlace && (
             <p className="st-note">
               {p?.has_connections === false
-                ? 'Add a connection to share without a location.'
+                ? townOffered
+                  ? 'Add a connection to share without a location, or choose A town.'
+                  : 'Add a connection to share without a location.'
                 : 'Only your friends see it. It won’t appear on the map.'}
             </p>
           )}
@@ -2240,23 +2373,61 @@ export default function Studio({
             <>
               <label className="st-field">
                 Place nearby
-                <input value={venueTerm} onChange={(e) => setVenueTerm(e.target.value)} placeholder="Search places nearby" />
+                <input
+                  autoCorrect="off"
+                  value={venueTerm}
+                  onChange={(e) => setVenueTerm(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' || !venueTyped) return;
+                    e.preventDefault();
+                    if (!venueLooking && nearby.length) pickFound(nearby[0]);
+                  }}
+                  placeholder="Search places nearby"
+                />
               </label>
-              <select aria-label="Pin location" value={venue} onChange={(e) => setVenue(e.target.value)}>
-                <option value="">{p?.place?.label || 'Suggested place'}</option>
-                {p?.places
-                  .filter((v) => v.key.startsWith('v_'))
-                  .map((v) => (
-                    <option key={v.key} value={v.key}>
-                      {v.label}
+              {venueTyped &&
+                (venues.isError ? (
+                  <p className="st-note" role="alert">
+                    {searchFailedText(venues.error, 'Couldn’t search places.')}
+                    <button type="button" className="st-found-again" onClick={() => void venues.refetch()}>
+                      Try again
+                    </button>
+                  </p>
+                ) : venueTyped.length < 2 ? (
+                  <p className="st-note">Type two letters or more.</p>
+                ) : nearby.length ? (
+                  <ul className="st-found kept-results" aria-label="Places found" aria-busy={venueLooking}>
+                    {nearby.map((v) => (
+                      <li key={v.place_id}>
+                        <button type="button" onClick={() => pickFound(v)}>
+                          <strong>{v.name}</strong>
+                          {(v.category || v.address) && <small>{[v.category, v.address].filter(Boolean).join(' · ')}</small>}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="st-note" role="status">
+                    {venueLooking ? 'Searching…' : 'No place by that name close enough to pin. Try another name.'}
+                  </p>
+                ))}
+              {!venueTyped && (
+                <select aria-label="Pin location" value={venue} onChange={(e) => setVenue(e.target.value)}>
+                  <option value="">{p?.place?.label || 'Suggested place'}</option>
+                  {p?.places
+                    .filter((v) => v.key.startsWith('v_'))
+                    .map((v) => (
+                      <option key={v.key} value={v.key}>
+                        {v.label}
+                      </option>
+                    ))}
+                  {[...nearby, ...(pickedVenue && !nearby.some((v) => v.place_id === venue) ? [pickedVenue] : [])].map((v) => (
+                    <option key={v.place_id} value={v.place_id!}>
+                      {v.name}
                     </option>
                   ))}
-                {nearby.map((v) => (
-                  <option key={v.place_id} value={v.place_id!}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
+                </select>
+              )}
               {venues.data?.attribution && <small>{venues.data.attribution}</small>}
             </>
           )}
@@ -2803,7 +2974,7 @@ export default function Studio({
           {composing && canBlur && blurOn && !tool && (
             <div className="st-toolpanel" role="group" aria-label="Blur">
               <p className="st-hint">
-                Drag over faces of people who didn’t ask to be in it, licence plates, house numbers and mail labels. They’re blurred into the photo when you post.
+                Drag over faces of people who didn’t ask to be in it, license plates, house numbers and mail labels. They’re blurred into the photo when you post.
               </p>
               <div className="dt-row">
                 {/* The boxes of the photo on screen: with the After showing, its own (never the hidden Before's). */}
@@ -3287,7 +3458,7 @@ export default function Studio({
             <div className="st-many" role="group" aria-label="How to share them">
               <p>{manyPicked.length} selected. How would you like to share them?</p>
               <div>
-                <button type="button" className="st-many-post" onClick={() => void toPost(manyPicked)}>
+                <button type="button" className="st-many-post" onClick={() => void toPost(manyPicked, true)}>
                   <strong>1 Post (stays)</strong>
                   <small>All {manyPicked.length} in one post, with a title and room to write</small>
                 </button>
@@ -3335,7 +3506,7 @@ export default function Studio({
                       <span aria-current="true">
                         Moment <small>· 24h</small>
                       </span>
-                      <button type="button" onClick={() => void toPost([])}>
+                      <button type="button" onClick={() => void toPost(manyPicked ?? [], !!manyPicked)}>
                         Post <small>· stays</small>
                       </button>
                     </div>
@@ -3438,7 +3609,7 @@ export default function Studio({
                             {kindName(postKind)}
                             <button
                               type="button"
-                              aria-label={`Keep it a Moment, not a ${kindName(postKind).toLowerCase()}`}
+                              aria-label={`Keep it a Moment, not ${postKind === 'event' || postKind === 'local_update' ? 'an' : 'a'} ${kindName(postKind).toLowerCase()}`}
                               disabled={!!busy}
                               onClick={() => setKind(null)}
                             >
@@ -3485,7 +3656,7 @@ export default function Studio({
                                 setKindMenu(false);
                               }}
                             >
-                              <strong>{k.name}</strong>
+                              <strong>{kindName(k.kind)}</strong>
                               <span>{k.hint}</span>
                             </button>
                           ))}

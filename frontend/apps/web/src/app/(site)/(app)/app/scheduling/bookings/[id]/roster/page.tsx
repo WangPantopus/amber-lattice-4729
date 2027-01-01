@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, CalendarDays, CloudOff, RotateCw } from "lucide-react";
 import * as api from "@pantopus/api";
 import type {
@@ -27,8 +28,9 @@ import { decodeError } from "@/components/scheduling/decodeError";
 import RosterSeats from "@/components/scheduling/bookings-extras/RosterSeats";
 import NudgeSheet from "@/components/scheduling/bookings-extras/NudgeSheet";
 import { PillarBadge } from "@/components/scheduling/bookings-extras/ui";
-import { computeCapacity } from "@/components/scheduling/bookings-extras/roster";
+import { classPeople, computeCapacity } from "@/components/scheduling/bookings-extras/roster";
 import { fmtDateTime } from "@/components/scheduling/bookings-extras/format";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
 
 const SEARCH_PATH = "/app/scheduling/bookings/search";
 
@@ -50,10 +52,22 @@ export default function RosterPage() {
   );
   const backToBookings = `${SEARCH_PATH}${ownerQueryString(owner)}`;
   const pillar = pillarForOwner(owner.ownerType);
+  // The roster's controls are for who the server lets use them: adding, messaging and promoting for whoever runs a
+  // business's bookings, the capacity for whoever edits its catalog. Each goes only once the server has said this
+  // person can't; while that isn't known, the server decides.
+  const businessId = owner.ownerType === "business" ? owner.ownerId ?? null : null;
+  const accessRead = useQuery({ ...businessAccessQuery(businessId ?? ""), enabled: businessId !== null });
+  const access = accessRead.data;
+  const accessRefused = (accessRead.error as { statusCode?: number } | null)?.statusCode === 403;
+  const may = (permission: string) => businessId === null || (access === undefined
+    ? !accessRefused
+    : Boolean(access.hasAccess && (access.isOwner || access.permissions?.includes(permission))));
+  const runsBookings = may("bookings.manage");
 
   const [phase, setPhase] = useState<"loading" | "error" | "ready">("loading");
   const [detail, setDetail] = useState<Exclude<BookingDetail, { participant: unknown }> | null>(null);
   const [eventType, setEventType] = useState<EventType | null>(null);
+  const [attendees, setAttendees] = useState<BookingAttendee[]>([]);
   const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
   const [promotingId, setPromotingId] = useState<string | null>(null);
   const [nudgeOpen, setNudgeOpen] = useState(false);
@@ -72,18 +86,22 @@ export default function RosterPage() {
         setDetail(d);
         const etId = d.booking.event_type_id;
         if (etId) {
-          const [etDetail, wl] = await Promise.all([
+          const { start_at: start } = d.booking;
+          const [etDetail, wl, sameClass] = await Promise.all([
             api.scheduling.getEventType(etId, owner).catch(() => null),
             api.scheduling
               .getEventTypeWaitlist(etId, owner)
               .catch(() => ({ waitlist: [] as WaitlistEntry[] })),
+            api.scheduling.listBookings({ event_type_id: etId, from: start, to: start }, owner),
           ]);
           if (!alive) return;
           setEventType(etDetail?.eventType ?? null);
           setWaitlist(wl.waitlist ?? []);
+          setAttendees(classPeople(sameClass.bookings ?? []));
         } else {
           setEventType(null);
           setWaitlist([]);
+          setAttendees([]);
         }
         setPhase("ready");
       })
@@ -130,7 +148,6 @@ export default function RosterPage() {
   };
 
   const seatCap = eventType?.seat_cap ?? 1;
-  const attendees: BookingAttendee[] = detail?.attendees ?? [];
   const waiting = waitlist.filter((w) => w.status === "waiting");
   const capacity = computeCapacity(attendees, seatCap, waiting.length);
   const isGroup = seatCap > 1;
@@ -154,10 +171,7 @@ export default function RosterPage() {
         {detail && (
           <p className="mt-0.5 text-sm text-app-text-secondary">
             {title} ·{" "}
-            {fmtDateTime(
-              detail.booking.start_at,
-              detail.booking.invitee_timezone,
-            )}
+            {fmtDateTime(detail.booking.start_at)}
           </p>
         )}
       </header>
@@ -225,13 +239,13 @@ export default function RosterPage() {
           attendees={attendees}
           waitlist={waiting}
           promotingId={promotingId}
-          onPromote={promote}
-          onMessageAll={() => setNudgeOpen(true)}
-          onAdjustCapacity={adjustCapacity}
-          onAddAttendee={() => {
+          onPromote={runsBookings ? promote : undefined}
+          onMessageAll={runsBookings ? () => setNudgeOpen(true) : undefined}
+          onAdjustCapacity={may("catalog.edit") ? adjustCapacity : undefined}
+          onAddAttendee={runsBookings ? () => {
             // The manual booking wizard (E12) handles the full invite flow.
             router.push(`/app/scheduling/bookings/manual${ownerQueryString(owner)}`);
-          }}
+          } : undefined}
         />
       )}
 
@@ -242,7 +256,7 @@ export default function RosterPage() {
           booking={{
             id: detail.booking.id,
             title,
-            subtitle: `${title} · ${attendees.length} attendees`,
+            subtitle: `${title} · ${capacity.filled} ${capacity.filled === 1 ? "attendee" : "attendees"}`,
             inviteeName: detail.booking.invitee_name,
             attendees,
           }}

@@ -6,6 +6,7 @@
 import { cache } from 'react';
 import { API_BASE_URL } from '@pantopus/utils';
 import { ORGANIZATION_ID, WEBSITE_ID } from '@/lib/site/jsonLd';
+import { publicReadLimit } from '@/lib/publicReadLimit';
 
 /** The address search engines are given for every page (the site's other pages use it too). */
 export const SITE_URL = 'https://pantopus.com';
@@ -101,9 +102,14 @@ export type GuideCityPage = {
 export const dollars = (amount: number) => `$${Math.round(amount).toLocaleString('en-US')}`;
 
 async function get<T>(path: string, revalidate: number = DAY_S): Promise<T | null> {
+  const edgeSecret = process.env.EDGE_PROXY_SECRET;
+  const headers: Record<string, string> = edgeSecret
+    ? { Accept: 'application/json', 'x-pantopus-edge': edgeSecret }
+    : { Accept: 'application/json' };
   const res = await fetch(`${API}/api/public/county-guide${path}`, {
     next: { revalidate },
-    headers: { Accept: 'application/json' },
+    signal: publicReadLimit(),
+    headers,
   });
   if (res.status === 404) return null;
   // Anything else unanswered is thrown, so a page rebuilt while the backend is down keeps its last copy.
@@ -195,24 +201,34 @@ export function placeWebPageLd({
   name,
   description,
   placeName,
+  containedInPlace,
   built,
 }: {
   path: string;
   name: string;
   description: string;
   placeName: string;
+  containedInPlace?: string | null;
   built?: string | null;
 }) {
   const url = `${SITE_URL}${path}`;
   return {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
+    '@id': url,
     url,
     name,
     description,
     inLanguage: 'en-US',
     ...(built ? { dateModified: built } : {}),
-    about: { '@type': 'AdministrativeArea', name: placeName },
+    speakable: { '@type': 'SpeakableSpecification', cssSelector: ['h1', 'main > p'] },
+    about: {
+      '@type': 'AdministrativeArea',
+      name: placeName,
+      containedInPlace: containedInPlace
+        ? { '@type': 'State', name: containedInPlace, containedInPlace: { '@type': 'Country', name: 'United States' } }
+        : { '@type': 'Country', name: 'United States' },
+    },
     isPartOf: { '@id': WEBSITE_ID },
     publisher: { '@id': ORGANIZATION_ID },
   };

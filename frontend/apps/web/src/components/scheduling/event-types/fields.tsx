@@ -10,6 +10,7 @@
 import { type ReactNode, useId } from "react";
 import clsx from "clsx";
 import AddressAutocomplete from "@/components/AddressAutocomplete";
+import Link from "@/components/scheduling/OwnerLink";
 import { useMyHomeCenter } from "@/lib/myHomes";
 import {
   Briefcase,
@@ -505,11 +506,11 @@ export function LinkRow({
     disabled ? "cursor-not-allowed opacity-60" : "hover:opacity-80",
   );
   if (href && !disabled) {
-    // next/link is unnecessary here; a plain anchor keeps this primitive simple.
+    // Stays with whoever's service this is: a business's Reminders, not the person's own.
     return (
-      <a href={href} className={cls}>
+      <Link href={href} className={cls}>
         {inner}
-      </a>
+      </Link>
     );
   }
   return (

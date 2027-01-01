@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ModalBottomSheet
@@ -24,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,12 +41,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.deals.handover.CodeHere
+import app.pantopus.android.ui.screens.deals.items.inDollars
+import app.pantopus.android.ui.screens.deals.items.stands
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
+import app.pantopus.android.ui.screens.insights.OwnInsights
+import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
+import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -52,6 +64,7 @@ import app.pantopus.android.ui.theme.Spacing
 import com.stripe.android.paymentsheet.rememberPaymentSheet
 
 @Composable
+@Suppress("LongParameterList")
 fun ListingDetailScreen(
     onBack: () -> Unit = {},
     onOpenMessages: (app.pantopus.android.data.api.models.listings.ListingDto) -> Unit = {},
@@ -61,6 +74,8 @@ fun ListingDetailScreen(
     onEditListing: ((app.pantopus.android.data.api.models.listings.ListingDto) -> Unit)? = null,
     /** A sold listing's "Find similar": the host opens the marketplace. */
     onFindSimilar: (() -> Unit)? = null,
+    /** Where what an item's facts add leads to; null in a preview. */
+    items: ListingItemRoutes? = null,
     viewModel: ListingDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -73,6 +88,9 @@ fun ListingDetailScreen(
     var offerError by remember { mutableStateOf<String?>(null) }
     // The buyer's open offer ("Your offer $X"): shown with Withdraw, as on web.
     var myOfferSheetVisible by remember { mutableStateOf(false) }
+    var confirmVisible by rememberSaveable { mutableStateOf(false) }
+    var putBackVisible by rememberSaveable { mutableStateOf(false) }
+    var reportVisible by remember { mutableStateOf(false) }
     var toastText by remember { mutableStateOf<String?>(null) }
     var toastKind by remember { mutableStateOf(ToastKind.Success) }
 
@@ -108,9 +126,15 @@ fun ListingDetailScreen(
     }
 
     LaunchedEffect(Unit) { viewModel.load() }
+    SaidByTheOffer(items) {
+        toastKind = ToastKind.Success
+        toastText = it
+    }
     LaunchedEffect(toastText) {
         if (toastText != null) {
-            kotlinx.coroutines.delay(toastDurationMillis(toastText.orEmpty(), minimumMillis = 2_500))
+            // "Saved." has a button, so it stays long enough to reach it.
+            val shown = if (toastText == SavedDoor.SAVED) SavedDoor.TOAST_MILLIS else 2_500L
+            kotlinx.coroutines.delay(toastDurationMillis(toastText.orEmpty(), minimumMillis = shown))
             toastText = null
         }
     }
@@ -124,32 +148,36 @@ fun ListingDetailScreen(
     }
 
     // Owner-only overflow: "Edit listing" surfaces here so the dock can
-    // stay clean ("Message" + "View offers"). Buyers see no overflow.
+    // stay clean ("Message" + "View offers").
     val overflowItems =
-        if (onEditListing != null && viewModel.isOwnedByMe()) {
-            val listing = viewModel.listingSnapshot()
-            if (listing != null) {
-                listOf(
-                    ContentDetailOverflowItem(
-                        label = "Edit listing",
-                        testTag = "listingDetailEditListing",
-                        onClick = { onEditListing(listing) },
-                    ),
-                )
-            } else {
-                emptyList()
-            }
-        } else {
-            emptyList()
-        }
+        viewModel.listingSnapshot()?.let { listing ->
+            listOfNotNull(
+                insightsItem(listing.id)?.takeIf { viewModel.isOwnedByMe() },
+                ContentDetailOverflowItem(label = "Send in a chat", testTag = "listingDetail.sendInChat") {
+                    SendInChat.open("listing", listing.id)
+                }.takeIf { LaunchFeatures.marketplace },
+                onEditListing?.takeIf { viewModel.isOwnedByMe() }?.let { edit ->
+                    ContentDetailOverflowItem(label = "Edit listing", testTag = "listingDetailEditListing", onClick = { edit(listing) })
+                },
+                ContentDetailOverflowItem(label = "Report listing", testTag = "listingDetail.report") { reportVisible = true }
+                    .takeIf { !viewModel.isOwnedByMe() },
+            )
+        }.orEmpty()
+
+    val talks = listingTalkWay(viewModel, items, onSay = showCheckoutError)
 
     ContentDetailShell(
-        state = state,
+        state = state.suggestingTerms(talks?.list?.start),
+        onQuietAction = { onListingQuietAction(viewModel, onViewOffers, onSuggest = { talks?.onSuggest?.invoke() }) },
         onBack = onBack,
         onPrimaryAction = {
             onListingPrimaryAction(
                 viewModel = viewModel,
+                items = items,
                 continueCheckout = continueCheckout,
+                askHaveIt = { confirmVisible = true },
+                askPutBack = { putBackVisible = true },
+                onMessage = openMessages,
                 onFindSimilar = onFindSimilar,
                 onViewOffers = onViewOffers,
                 showMyOffer = { myOfferSheetVisible = true },
@@ -164,13 +192,17 @@ fun ListingDetailScreen(
         onMessageCounterparty = openMessages,
         overflowItems = overflowItems,
         onGlassAction = { icon ->
-            onListingGlassAction(icon, context, viewModel) { message ->
-                toastKind = ToastKind.Error
+            onListingGlassAction(icon, context, viewModel) { message, isError ->
+                toastKind = if (isError) ToastKind.Error else ToastKind.Success
                 toastText = message
             }
         },
         activeGlassActions = setOfNotNull(PantopusIcon.Bookmark.takeIf { saved }),
+        notice = { ListingItemNotice(viewModel, items, talks?.list?.talks?.firstOrNull()) },
+        scrollFooter = { ListingItemParts(viewModel, items) },
     )
+
+    if (state is ContentDetailUiState.Error) CodeAtTheDoor(viewModel.listingId, items)
 
     if (sheetVisible) {
         ModalBottomSheet(
@@ -202,6 +234,38 @@ fun ListingDetailScreen(
         }
     }
 
+    if (confirmVisible && state is ContentDetailUiState.Loaded) {
+        HaveIt(
+            viewModel,
+            onPaid = {
+                toastKind = ToastKind.Success
+                toastText = it
+            },
+            onError = showCheckoutError,
+            onClose = { confirmVisible = false },
+        )
+    }
+
+    PutBackQuestion(
+        viewModel,
+        isAsked = putBackVisible,
+        onDone = {
+            toastKind = ToastKind.Success
+            toastText = "It’s back on sale."
+        },
+        onError = showCheckoutError,
+        onClose = { putBackVisible = false },
+    )
+
+    ListingReportSheet(
+        listingId = viewModel.listingId.takeIf { reportVisible },
+        onSaid = {
+            toastKind = ToastKind.Success
+            toastText = it
+        },
+        onClose = { reportVisible = false },
+    )
+
     if (myOfferSheetVisible) {
         MyOfferSheet(
             viewModel = viewModel,
@@ -232,25 +296,144 @@ fun ListingDetailScreen(
                     Modifier
                         .padding(Spacing.s4)
                         .testTag("listing-detail-toast"),
+                action = SavedDoor.toastAction(text, "items"),
             )
         }
     }
+}
+
+/** "View insights" on the seller's own listing, while listings are on. */
+private fun insightsItem(listingId: String): ContentDetailOverflowItem? =
+    ContentDetailOverflowItem(label = "View insights", testTag = "listingDetailInsights") { OwnInsights.open("listing/$listingId") }
+        .takeIf { LaunchFeatures.marketplace }
+
+/** What the offer's form left to say once it closed. */
+@Composable
+private fun SaidByTheOffer(
+    items: ListingItemRoutes?,
+    onSay: (String) -> Unit,
+) {
+    val said = items?.said?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(said) {
+        if (said != null) {
+            onSay(said)
+            items.onSaid()
+        }
+    }
+}
+
+/**
+ * Where the listing has its hours, the dock leads to an offer with a day and an hour, or to the buyer's own: not to a payment,
+ * nor to the seller's list. False: it leads where it always did.
+ */
+private fun openedItemOffer(
+    viewModel: ListingDetailViewModel,
+    items: ListingItemRoutes?,
+): Boolean {
+    val listing = viewModel.listingSnapshot()
+    if (items == null || listing?.item == null) return false
+    val pays = viewModel.hasCheckoutAction() && !viewModel.mustLookAgain() && !viewModel.isKept()
+    if (viewModel.isOwnedByMe() || viewModel.isSold() || pays) return false
+    if (viewModel.newestOfferSnapshot()?.stands == true) items.onMyOffer(listing.id) else items.onOffer(listing.id)
+    return true
+}
+
+/** The listing couldn't be read: whoever stands at the door without a connection still gets to their code. */
+@Composable
+private fun CodeAtTheDoor(
+    listingId: String,
+    items: ListingItemRoutes?,
+) {
+    if (items == null) return
+    Box(modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(Spacing.s5), contentAlignment = Alignment.BottomCenter) {
+        CodeHere(listingId, { items.onMyOffer(listingId) })
+    }
+}
+
+/** "Do you have it?", while the server asks: a yes goes for exactly what the question said. */
+@Composable
+private fun HaveIt(
+    viewModel: ListingDetailViewModel,
+    onPaid: (String) -> Unit,
+    onError: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val confirm = viewModel.confirmSnapshot() ?: return
+    // The server's own question before the held card is charged.
+    CareQuestion(
+        AICareConfirmDto(confirm.title, confirm.body, confirm.yes, confirm.no.ifBlank { "Not yet" }),
+        onYes = {
+            onClose()
+            viewModel.confirmReceived(
+                confirm,
+                onPaid = { onPaid("Paid ${inDollars(confirm.totalCents)}. It’s yours.") },
+                onError = onError,
+            )
+        },
+        onNo = onClose,
+    )
+}
+
+/** Before the seller's own listing goes back on sale. */
+@Composable
+private fun PutBackQuestion(
+    viewModel: ListingDetailViewModel,
+    isAsked: Boolean,
+    onDone: () -> Unit,
+    onError: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    if (!isAsked) return
+    CareQuestion(
+        AICareConfirmDto(
+            "Put it back on sale?",
+            "Buyers can find it again and make offers. Offers that ended stay ended.",
+            "Put it back",
+            "Not now",
+        ),
+        onYes = {
+            onClose()
+            viewModel.putBackOnSale(onDone, onError)
+        },
+        onNo = onClose,
+    )
+}
+
+/** The dock's text button: the offers of something that is off sale, or a buyer's "Suggest terms first". */
+private fun onListingQuietAction(
+    viewModel: ListingDetailViewModel,
+    onViewOffers: ((app.pantopus.android.data.api.models.listings.ListingDto) -> Unit)?,
+    onSuggest: () -> Unit,
+) {
+    val own = viewModel.listingSnapshot()?.takeIf { viewModel.canPutBack() }
+    if (own != null) onViewOffers?.invoke(own) else onSuggest()
 }
 
 /**
  * The dock's primary button: checkout once an offer is accepted, "Find similar" on a sold listing, the seller's
  * offers, the buyer's open offer, or a new offer.
  */
+@Suppress("LongParameterList")
 private fun onListingPrimaryAction(
     viewModel: ListingDetailViewModel,
+    items: ListingItemRoutes?,
     continueCheckout: () -> Unit,
+    askHaveIt: () -> Unit,
+    askPutBack: () -> Unit,
+    onMessage: () -> Unit,
     onFindSimilar: (() -> Unit)?,
     onViewOffers: ((app.pantopus.android.data.api.models.listings.ListingDto) -> Unit)?,
     showMyOffer: () -> Unit,
     showOfferSheet: () -> Unit,
 ) {
+    if (viewModel.takesOnlyMessages()) return onMessage()
+    if (openedItemOffer(viewModel, items)) return
     val listing = viewModel.listingSnapshot()
-    if (viewModel.hasCheckoutAction()) {
+    if (viewModel.canPutBack()) {
+        askPutBack()
+    } else if (viewModel.hasCheckoutAction() && viewModel.confirmSnapshot() != null) {
+        askHaveIt()
+    } else if (viewModel.hasCheckoutAction()) {
         continueCheckout()
     } else if (viewModel.isSold()) {
         // A sold listing's "Find similar" browses the marketplace; a sold listing takes no offers.
@@ -318,11 +501,11 @@ private fun onListingGlassAction(
     icon: PantopusIcon,
     context: android.content.Context,
     viewModel: ListingDetailViewModel,
-    onError: (String) -> Unit,
+    onSaved: (words: String, isError: Boolean) -> Unit,
 ) {
     when (icon) {
         PantopusIcon.Share -> viewModel.listingSnapshot()?.let { shareListing(context, it) }
-        PantopusIcon.Bookmark -> viewModel.toggleSave(onError)
+        PantopusIcon.Bookmark -> viewModel.toggleSave(onSaved)
         else -> Unit
     }
 }

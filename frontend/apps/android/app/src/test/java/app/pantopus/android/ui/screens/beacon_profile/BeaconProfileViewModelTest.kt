@@ -184,7 +184,7 @@ class BeaconProfileViewModelTest {
             val content = (vm.state.value as BeaconProfileUiState.Loaded).content
             assertEquals(1, content.posts.size)
             assertTrue(content.posts.first().isLocked)
-            assertEquals(PublicProfilePost.Visibility.Silver, content.posts.first().visibility)
+            assertEquals(PublicProfilePost.Visibility.Bronze, content.posts.first().visibility)
         }
 
     @Test fun `unfollow keeps compacted follower count`() =
@@ -230,7 +230,7 @@ class BeaconProfileViewModelTest {
             vm.load()
 
             val content = (vm.state.value as BeaconProfileUiState.Loaded).content
-            assertEquals(PublicProfilePost.Visibility.Silver, content.posts.first().visibility)
+            assertEquals(PublicProfilePost.Visibility.Bronze, content.posts.first().visibility)
         }
 
     // MARK: - Media projection

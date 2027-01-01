@@ -46,6 +46,7 @@ struct ResourceEditorStubView: View {
                 push: viewModel.push
             )
         )
+        .ownBarOnly()
     }
 }
 

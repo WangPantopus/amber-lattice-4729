@@ -75,7 +75,7 @@ final class ReinventedFirstLook {
     func check() {
         guard stage == .waiting, let map, let pulse, !map.isLocatingStart else { return }
         if map.position.positionedByUser || pulse.reach != "around" || pulse.load == .needsPlace || map.atlas
-            || ReinventedSearchedPlace.shared.place != nil {
+            || map.searched.place != nil {
             stage = .done
             return
         }
@@ -103,15 +103,16 @@ final class ReinventedFirstLook {
         guard let found: ReinventedNearestResponse = try? await api.request(endpoint), asked == moves,
               !map.position.positionedByUser, !map.moving, !map.atlas,
               let shown = map.shownRegion, Self.same(shown, region), pulse?.reach == "around",
-              ReinventedSearchedPlace.shared.place == nil else { return }
+              map.searched.place == nil else { return }
         if let box = found.box {
             if let widened = found.time, widened != map.time {
                 map.pick(time: widened, persist: false)
             }
-            map.flyFit(box, into: ReinventedSearchedPlace.shared.lastOpen)
+            map.flyFit(box, into: map.searched.lastOpen)
             show(Note(text: Self.foundLine(time: found.time, miles: found.miles ?? 0), seconds: 4))
-        } else if map.filters == nil, map.time == "live" {
-            // With filters on, the filters' own empty words stay and say it.
+        } else if map.filters == nil, ["live", "all"].contains(map.time) {
+            // Nothing within 100 miles at all (All time, or Live that widened to All time): true to say. With filters on, or a
+            // narrower When, the filters' own empty words stay and say it.
             show(Note(text: "No posts here yet. Be the first.", seconds: 3))
         }
     }
@@ -162,7 +163,7 @@ final class ReinventedFirstLook {
 extension ReinventedMapModel {
     /// Flies the map so `box` fills `open` (the part above the sheet and under the top line, or beside the list window),
     /// with air around it; `open` unknown, the whole map.
-    func flyFit(_ box: ReinventedNearestResponse.Box, into open: ReinventedMapBox?) {
+    func flyFit(_ box: ReinventedNearestResponse.Box, into open: ReinventedMapBox?, seconds: Double = 0.6) {
         var span = MKCoordinateSpan(latitudeDelta: (box.north - box.south) * 1.3, longitudeDelta: (box.east - box.west) * 1.3)
         var centre = CLLocationCoordinate2D(latitude: (box.south + box.north) / 2, longitude: (box.west + box.east) / 2)
         if let region = shownRegion, let open, open.east - open.west < 360, open.north > open.south, open.east > open.west {
@@ -183,9 +184,7 @@ extension ReinventedMapModel {
             centre.longitude += (region.center.longitude - (open.west + open.east) / 2) * span.longitudeDelta
                 / region.span.longitudeDelta
         }
-        withAnimation(.easeInOut(duration: 0.6)) {
-            position = .region(MKCoordinateRegion(center: centre, span: span))
-        }
+        fly(MKCoordinateRegion(center: centre, span: span), seconds: seconds)
     }
 }
 
@@ -200,6 +199,7 @@ struct ReinventedFirstLookNote: ViewModifier {
     let top: CGFloat
     let leading: CGFloat
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
         content
@@ -215,6 +215,8 @@ struct ReinventedFirstLookNote: ViewModifier {
             .onChange(of: pulse.reach) { _, _ in look.moved() }
             .onChange(of: inAtlas) { _, _ in look.moved() }
             .onChange(of: map.focused) { _, lit in if lit != nil { look.moved() } }
+            // Back at the front: location may have been allowed in Settings meanwhile, and the map may now know where to go.
+            .onChange(of: phase) { _, now in if now == .active { Task { await map.centerIfNeeded() } } }
     }
 
     @ViewBuilder private var note: some View {

@@ -10,6 +10,7 @@ import Link from 'next/link';
 import type { CardJourney } from '@pantopus/api';
 import { cardPicture } from './cardArt';
 import { daysLine, journeyMapSvg, legMiles, stopDay, stopLabel } from './journeyMap';
+import JourneyStoryShare from './JourneyStoryShare';
 import styles from './JourneyPage.module.css';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -17,6 +18,7 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 export default function JourneyPage({ journey }: { journey: CardJourney }) {
   const newest = journey.stops.length - 1;
   const stops = journey.stops.map((stop, i) => ({ stop, i })).reverse();
+  const mapSvg = journeyMapSvg(journey);
   return (
     <main className={styles.page} data-testid="journeyPage">
       <div className={styles.column}>
@@ -35,7 +37,7 @@ export default function JourneyPage({ journey }: { journey: CardJourney }) {
             <div><b>{journey.states} <i>of {journey.states_of}</i></b><span>states</span></div>
           </div>
         </div>
-        <div className={styles.map} dangerouslySetInnerHTML={{ __html: journeyMapSvg(journey) }} />
+        <div className={styles.map} dangerouslySetInnerHTML={{ __html: mapSvg }} />
         <ol className={styles.stops} aria-label="Its towns, newest first" data-testid="journeyStops">
           {stops.map(({ stop, i }) => (
             <li key={i} className={`${styles.stop} ${i === newest ? styles.now : ''}`}>
@@ -47,7 +49,10 @@ export default function JourneyPage({ journey }: { journey: CardJourney }) {
         </ol>
         <p className={styles.fine}>{daysLine(journey.days)}</p>
         {journey.goal ? <p className={styles.goal} data-testid="journeyGoal">{journey.goal.line}</p> : null}
-        <Link href="/cards" className={styles.start} data-testid="journeyStart">Start a card of your own</Link>
+        <div className={styles.actions}>
+          <Link href="/cards" className={styles.start} data-testid="journeyStart">Start a card of your own</Link>
+          <JourneyStoryShare journey={journey} mapSvg={mapSvg} />
+        </div>
       </div>
     </main>
   );

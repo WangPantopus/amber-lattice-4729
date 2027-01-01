@@ -1,9 +1,6 @@
 // W15 — My Packages / credits (G11). Framework-free helpers for the buyer's
 // remaining-credit cards. Source is `GET /my-packages`, whose rows carry
-// remaining_sessions + nested BookingPackage metadata (name, sessions_count,
-// owner). The backend exposes no expiry or redemption history, so the
-// "expiring soon" banner and per-credit history from the design have no data to
-// render — we surface remaining credits honestly rather than fabricate dates.
+// `remaining` + nested BookingPackage metadata (name, sessions_count, owner).
 
 import type { MyPackageCredit, SchedulingOwnerType } from "@pantopus/types";
 
@@ -18,7 +15,7 @@ export interface CreditProgress {
 }
 
 export function creditProgress(credit: MyPackageCredit): CreditProgress {
-  const left = Math.max(0, Number(credit.remaining_sessions) || 0);
+  const left = Math.max(0, Number(credit.remaining ?? credit.remaining_sessions) || 0);
   const total = Math.max(
     left,
     Number(credit.BookingPackage?.sessions_count) || left || 0,
@@ -38,6 +35,19 @@ export function creditOwnerType(credit: MyPackageCredit): SchedulingOwnerType {
 /** "3 of 5 left" / "0 of N left". The 'All used' chip is rendered separately. */
 export function creditCountLabel(progress: CreditProgress): string {
   return `${progress.left} of ${progress.total} left`;
+}
+
+/**
+ * The customer's packages a session of which can pay for this service: those sold for it, and those good for any of the
+ * business's (which are known by its booking page). The server lists only what was paid for, and checks again.
+ */
+export function creditsFor(credits: MyPackageCredit[], pageSlug: string, eventTypeId: string): MyPackageCredit[] {
+  return sortCredits(credits).filter((credit) => {
+    if (credit.usable === false || creditProgress(credit).left <= 0) return false;
+    if (credit.expires_at && Date.parse(credit.expires_at) <= Date.now()) return false;
+    const only = credit.BookingPackage?.event_type_id;
+    return only ? only === eventTypeId : credit.page_slug?.toLowerCase() === pageSlug.toLowerCase();
+  });
 }
 
 /** Sort active credits ahead of spent ones; newest purchase first within each. */

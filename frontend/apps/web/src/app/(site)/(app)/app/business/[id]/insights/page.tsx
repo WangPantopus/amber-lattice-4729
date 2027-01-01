@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import * as api from '@pantopus/api';
-import type { BusinessInsights } from '@pantopus/types';
+import type { BusinessInsights } from '@pantopus/api';
 
 const PERIODS: Array<'7d' | '30d' | '90d'> = ['7d', '30d', '90d'];
 

@@ -35,12 +35,25 @@ enum CardPhotoFrame: String, CaseIterable, Identifiable {
     }
 }
 
+/// The postmark of a photo card not sent yet: the day and year it would be mailed.
+struct CardPhotoMailed: Equatable {
+    let day: String
+    let year: Int
+}
+
 /// What a photo card's front draws: its frame and line, where its photo comes from, and whether it is covered for this
 /// reader (a sender who isn't their connection: veiled until a tap).
 struct CardPhotoFrontSpec: Equatable {
     /// The photo card's design id as the server names it (`photo_card.design`), for a sealed one that carries no
     /// `front` yet: it is never shared.
     static let designId = "christmas-2026-photo"
+    /// The year-round photo card's (`photo_card_everyday.design`, G5.3).
+    static let everydayDesignId = "photo-card"
+
+    /// A photo card's design, the Christmas one or the year-round one.
+    static func isPhotoCard(design: String?) -> Bool {
+        design == designId || design == everydayDesignId
+    }
 
     let frame: CardPhotoFrame
     let caption: String
@@ -51,6 +64,10 @@ struct CardPhotoFrontSpec: Equatable {
     var covered = false
     /// The decorated style's id (`front.style`); nil for a frame only.
     var style: String?
+    /// What the card's read says to print under the photo, verbatim; nil prints "CHRISTMAS, {year}".
+    var strip: String?
+    /// The year-round photo card before it is sent: its postmark. Nil: the card's own year and mailed day.
+    var mailed: CardPhotoMailed?
 
     /// The decorated style, when this build knows it; nil draws the frame.
     var look: CardPhotoStyle? {
@@ -60,7 +77,7 @@ struct CardPhotoFrontSpec: Equatable {
 
 extension CardPhotoFrontSpec {
     /// A read's `front` with its photo (cards-next 4.2); nil for every other card and while sealed (both are null then).
-    init?(front: CardFront?, photo: CardPhoto?, covered: Bool = false, source: (CardPhoto) -> CardMediaSource) {
+    init?(front: CardFront?, photo: CardPhoto?, covered: Bool = false, strip: String? = nil, source: (CardPhoto) -> CardMediaSource) {
         guard let front, let photo else { return nil }
         self.init(
             frame: CardPhotoFrame(front.frame),
@@ -68,7 +85,8 @@ extension CardPhotoFrontSpec {
             source: source(photo),
             aspect: photo.aspect,
             covered: covered,
-            style: front.style
+            style: front.style,
+            strip: strip
         )
     }
 }
@@ -202,6 +220,13 @@ struct CardPhotoFrontFace: View, Equatable {
     var small = false
     /// A style's face in two parts round the studio's crop.
     var part = CardPhotoStylePart.whole
+    /// What the card's read says to print under the photo, verbatim; nil prints "CHRISTMAS, {year}" as before.
+    var strip: String?
+
+    /// The line under the photo.
+    private var yearLine: String {
+        strip ?? "CHRISTMAS, \(String(year))"
+    }
 
     var body: some View {
         if let style {
@@ -333,7 +358,7 @@ struct CardPhotoFrontFace: View, Equatable {
             }
             let yearFont = CardTableSerif.font(size: 2.2 * u)
             context.drawText(
-                Text("CHRISTMAS, \(String(year))")
+                Text(yearLine)
                     .font(Font(yearFont))
                     .tracking(2.2 * u * 0.5)
                     .foregroundColor(MailPaper.cardYearInk.opacity(0.7)),
@@ -365,7 +390,7 @@ struct CardPhotoFrontFace: View, Equatable {
     private func drawYear(in context: GraphicsContext, x: CGFloat, baseline: CGFloat, ink: Color, u: CGFloat) {
         let yearFont = CardTableSerif.font(size: 2.2 * u)
         context.drawText(
-            Text("CHRISTMAS, \(String(year))").font(Font(yearFont)).tracking(2.2 * u * 0.42).foregroundColor(ink),
+            Text(yearLine).font(Font(yearFont)).tracking(2.2 * u * 0.42).foregroundColor(ink),
             x: x,
             baseline: baseline + CardTableType.baseline(yearFont, lineHeight: 2.2 * u)
         )
@@ -384,7 +409,7 @@ struct CardPhotoFrontFace: View, Equatable {
         lhs.frame == rhs.frame && lhs.photo === rhs.photo && lhs.aspect == rhs.aspect && lhs.caption == rhs.caption
             && lhs.year == rhs.year && lhs.mailedOn == rhs.mailedOn && lhs.paperGrain === rhs.paperGrain
             && lhs.grainOpacity == rhs.grainOpacity && lhs.veil == rhs.veil && lhs.leavesPhotoPlace == rhs.leavesPhotoPlace
-            && lhs.style == rhs.style && lhs.small == rhs.small && lhs.part == rhs.part
+            && lhs.style == rhs.style && lhs.small == rhs.small && lhs.part == rhs.part && lhs.strip == rhs.strip
     }
 }
 
@@ -405,12 +430,13 @@ struct CardPhotoFrontPage: View {
             photo: photo ?? preview,
             aspect: spec.aspect,
             caption: spec.caption,
-            year: year,
-            mailedOn: mailedOn,
+            year: spec.mailed?.year ?? year,
+            mailedOn: mailedOn ?? spec.mailed?.day,
             paperGrain: CardTableSmallArt.shared.paperGrain,
             grainOpacity: 0.25,
             style: spec.look,
-            small: small
+            small: small,
+            strip: spec.strip
         )
         .equatable()
         .aspectRatio(CardTableShape.aspect, contentMode: .fit)

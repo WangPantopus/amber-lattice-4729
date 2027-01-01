@@ -142,6 +142,8 @@ internal fun ToStep(
     cardName: String = CHRISTMAS_CARD,
     /** "If they join from your card, you get one more free card." under the email address (polish P4). */
     joinReward: Boolean = false,
+    /** A card by link takes no stamp (`link_free`): said under "Send it by link". */
+    linkFree: Boolean = false,
 ) {
     if (form.byEmail) return EmailForm(form, viewModel, improved, cardName, joinReward)
     val query by viewModel.query.collectAsStateWithLifecycle()
@@ -170,7 +172,7 @@ internal fun ToStep(
                         CircularProgressIndicator(color = PantopusColors.cardTextQuiet, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                         Hint("Looking…")
                     }
-                is CardSearch.Failed -> Hint("Couldn’t search just now. ${found.message}", problem = true)
+                is CardSearch.Failed -> SearchTrouble(found.message, onRetry = viewModel::retrySearch)
                 is CardSearch.Found ->
                     if (found.people.isEmpty()) {
                         Hint("No one by that name. Check the spelling, or send it to their email.")
@@ -214,7 +216,7 @@ internal fun ToStep(
                 modifier = Modifier.padding(top = Spacing.s1).testTag("sendCardByLink"),
             )
             Text(
-                if (improved) GUEST_LINK_LINE else "Text it, or paste it anywhere. The first person to open it keeps the card.",
+                linkLine(improved, linkFree),
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 color = PantopusColors.cardTextQuiet,
@@ -482,6 +484,18 @@ internal fun Hint(
         color = if (problem) PantopusColors.cardTextProblem else PantopusColors.cardTextQuiet,
         modifier = Modifier.padding(horizontal = Spacing.s1),
     )
+}
+
+/** The name search didn't go through: why, and Try again. */
+@Composable
+internal fun SearchTrouble(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    Column {
+        Hint("Couldn’t search just now. $message", problem = true)
+        CardButton("Try again", onClick = onRetry, kind = CardButtonKind.Words, modifier = Modifier.testTag("cardSearchRetry"))
+    }
 }
 
 // ── Step 2: pick a card ──────────────────────────────────────
@@ -1092,18 +1106,20 @@ private fun MediaUnderTheNote(
     words: CardMediaWords,
     beforeAdd: () -> Unit,
 ) {
+    // On a card by link a photo needs no stamp, so its button doesn't ask for one; the greeting's still does.
+    val buyForPhoto = buyStamp.takeIf { words.photoBuysStamp }
     if (photos != null) {
         // A photo shared to Mail from another app's share sheet goes on the card here, as if picked
         // ([ShareInCardPhoto]). Where this card can't take one it waits, and the row says why.
         val context = LocalContext.current
-        if (buyStamp == null && photo == null) {
+        if (buyForPhoto == null && photo == null) {
             LaunchedEffect(Unit) {
                 ShareInCardPhoto.take(context)?.let { file ->
                     photos.onAdd(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file))
                 }
             }
         }
-        PhotoUnderTheNote(photo, fromName, photos, buyStamp, beforeAdd)
+        PhotoUnderTheNote(photo, fromName, photos, buyForPhoto, beforeAdd)
     }
     if (voices != null) {
         VoiceUnderTheNote(
@@ -1204,6 +1220,7 @@ internal fun SealStep(
             count = several ?: 1,
             media = several == null && cards.mediaSpendsBoughtStamp(form),
             mediaCards = several?.let { cards.mediaBoughtCards(form, it) } ?: 0,
+            free = cards.goesFree(form),
         )
         Spacer(Modifier.height(endRoom))
     }
@@ -1367,7 +1384,7 @@ private fun sealNote(to: CardRecipient): String =
     when (to) {
         is CardRecipient.Several -> listSealNote(to.entries)
         is CardRecipient.Person -> "You can take it back until the carrier picks it up at 7 a.m. their time."
-        else -> "You can take it back until they open it."
+        else -> "You can take it back until they save it to a mailbox."
     }
 
 /** One way it can arrive, as a radio choice on card stock. */
@@ -1592,9 +1609,9 @@ internal fun listSealNote(entries: List<CardRecipient>): String {
     val emails = entries.any { it is CardRecipient.Email }
     return when {
         people && emails ->
-            "You can take each card back until the carrier picks it up at 7 a.m. their time, or by email until they open it."
+            "You can take each card back until the carrier picks it up at 7 a.m. their time, or by email until they save it to a mailbox."
         people -> "You can take each card back until the carrier picks it up at 7 a.m. their time."
-        else -> "You can take each card back until they open it."
+        else -> "You can take each card back until they save it to a mailbox."
     }
 }
 

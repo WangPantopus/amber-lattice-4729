@@ -84,7 +84,14 @@ final class BookingLandingViewModel {
         }
     }
 
-    private func apply(_ view: PublicBookView) {
+    private func apply(_ answer: PublicBookView) {
+        // A service paid for when it is booked isn't offered while this app takes no money for bookings.
+        let view = PublicBookView(
+            page: answer.page,
+            status: answer.status,
+            eventTypes: answer.eventTypes.filter(\.isBookableHere),
+            packages: SchedulingFeatureFlags.paidEnabled ? answer.packages : nil
+        )
         switch view.status {
         case .paused:
             state = .paused(view)
@@ -102,6 +109,12 @@ final class BookingLandingViewModel {
         default:
             error.userMessage ?? "Something went wrong. Try again."
         }
+    }
+
+    /// The business's packages open the app's buy screen, which reads the price again.
+    func selectPackage(_ package: PublicPackageView, page: PublicPageView) {
+        guard let business = page.ownerId else { return }
+        push(.buyPackage(owner: .business(id: business), packageId: package.id, pageSlug: slug))
     }
 
     /// Hand off to C6 carrying the page slug + chosen event-type slug + the

@@ -23,20 +23,24 @@ const COLUMNS = ['LastUpdate', 'PARCEL', 'LOCATION', 'LOCATIONZIP', 'PARTIALLEGA
 
 // Colorado's improvement use codes as the file words them: 1212 single family residential (the county's own word says townhouse or
 // manufactured home where it is one), 1230 condominiums, 1235 manufactured housing, 4277 farm or ranch residence, 1215 duplexes and
-// triplexes, 1220 four to eight units, 1225 nine units and up. A parcel with no improvement is land when its land use says vacant.
+// triplexes, 1220 four to eight units, 1225 nine units and up. A parcel with no improvement is land when its land use says vacant. An exempt owner's improvements (92xx) are
+// what the county's own word says; 1277 is a residence that isn't part of its farm, and 4278 a farm's mobile home.
 function useOf(row, unit) {
   const code = String(row.IMPSTATECODE || '').trim();
   const local = String(row.IMPLOCALDESCR || '').trim().toUpperCase();
-  if (code === '1212') {
+  const exempt = /^92\d\d$/.test(code);
+  if (code === '1212' || (exempt && /^(SINGLE FAMILY RESIDENTIAL|TOWNHOUSE|MANUFACTURED HOME)$/.test(local))) {
     if (local === 'TOWNHOUSE') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
     if (local === 'MANUFACTURED HOME') return ['property', 'mobile_home'];
     return unit ? ['unit', 'condo'] : ['property', 'house'];
   }
-  if (code === '1230') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
-  if (code === '1235') return ['property', 'mobile_home'];
-  if (code === '4277') return ['property', null];
-  if (code === '1215' || code === '1220') return ['building', 'multi_unit'];
-  if (code === '1225') return ['building', 'apartment'];
+  if (code === '1230' || (exempt && local === 'CONDO UNIT')) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
+  if (code === '1235' || code === '4278') return ['property', 'mobile_home'];
+  if (code === '4277' || code === '1277') return ['property', null];
+  if (code === '1215' || code === '1220' || (exempt && /^(DU|TRI)PLEX$/.test(local))) return ['building', 'multi_unit'];
+  if (code === '1225' || (exempt && /^(MULTIPLE - RES|APARTMENTS)/.test(local))) return ['building', 'apartment'];
+  // Bedrooms under another improvement code (a garage with a flat): a home, of a kind the code doesn't say.
+  if (/^\d{4}$/.test(code) && positive(row.Beds)) return [unit ? 'unit' : 'property', null];
   if (!code && /\bVACANT\b/i.test(String(row.LANDCODEDESCR || ''))) return ['parcel', null];
   return ['other', null];
 }

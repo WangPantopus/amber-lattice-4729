@@ -51,17 +51,31 @@ final class PlaceRealRentViewModel {
         self.api = api
     }
 
+    /// Runs each time the page shows. What is being typed stays: an answer
+    /// fills the form only while there is nothing in it to lose.
     func load() async {
+        guard !holdsTypedRent else { return }
         do {
             let response: RentReportResponse = try await api.request(
                 RealRentEndpoints.get(homeId: homeId)
             )
+            guard !holdsTypedRent else { return }
             apply(response.report)
-        } catch let error as APIError {
-            state = .error(message: error.errorDescription ?? "Couldn't load your rent.")
         } catch {
-            state = .error(message: "Couldn't load your rent.")
+            // Left before the answer, or a re-read that failed: what shows stays.
+            if Task.isCancelled { return }
+            switch state {
+            case .none, .loaded: return
+            case .loading, .error:
+                state = .error(message: (error as? APIError)?.errorDescription ?? "Couldn't load your rent.")
+            }
         }
+    }
+
+    private var holdsTypedRent: Bool {
+        if isEditing { return true }
+        guard case .none = state else { return false }
+        return !rentInput.isEmpty || !bedroomsInput.isEmpty
     }
 
     /// True when the save landed and the block benchmark is worth
@@ -469,6 +483,7 @@ private struct RealRentUnavailableCard: View {
                     } label: {
                         Text("Try again")
                             .font(.system(size: 13, weight: .semibold))
+                            .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.Color.primaryInk)

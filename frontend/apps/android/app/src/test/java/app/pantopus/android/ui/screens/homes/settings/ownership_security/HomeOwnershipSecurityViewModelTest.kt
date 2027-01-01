@@ -132,7 +132,7 @@ class HomeOwnershipSecurityViewModelTest {
                 )
             val vm = makeVm()
             vm.load()
-            assertEquals("Claim Window Active", vm.banner.value?.title)
+            assertEquals("A co-owner can still confirm this home", vm.banner.value?.title)
             assertTrue(vm.claimWindowActive)
 
             vm.onSelectRadio("ownerClaim.review_required")
@@ -193,7 +193,7 @@ class HomeOwnershipSecurityViewModelTest {
     @Test fun status_banner_copy_per_security_state() {
         assertNull(HomeOwnershipSecurityViewModel.statusBanner(dto(state = "normal")))
         assertEquals(
-            "New owner claims require manual review.",
+            "If somebody says that they own it, a reviewer looks at it first.",
             HomeOwnershipSecurityViewModel.statusBanner(dto(state = "review_required"))?.subtitle,
         )
         assertEquals(

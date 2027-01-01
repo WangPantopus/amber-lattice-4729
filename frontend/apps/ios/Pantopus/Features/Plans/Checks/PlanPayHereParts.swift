@@ -14,7 +14,8 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    /// Pushes a Plans screen on the tab's stack from inside the plan page (the check, the guest list).
+    /// Opens one of the plan's own pages from inside the plan page (the check, the guest list): beside the plan where
+    /// the tab has room for both, else pushed on its stack.
     @Entry var planOpenRoute: (@MainActor (PlansRoute) -> Void)?
 }
 
@@ -68,9 +69,14 @@ struct PlanPayHereRow: View {
                 .accessibilityIdentifier("planPayAtBusiness")
             }
         }
-        .task(id: card) {
-            mine = try? await APIClient.shared.request(PlansEndpoints.myCheck(planId: card.id))
-        }
+        .task(id: card) { await read() }
+        // Paid beside the plan, which stays on screen and whose card doesn't change with it.
+        .refreshesOnStoreChange(affects: { PlansStoreReads.affects($0) }, perform: read)
+    }
+
+    private func read() async {
+        let fresh: PlanMyCheckResponse? = try? await APIClient.shared.request(PlansEndpoints.myCheck(planId: card.id))
+        if let fresh { mine = fresh }
     }
 }
 
@@ -93,7 +99,13 @@ struct PlanChecksEntryCard: View {
     let card: PlanCardDTO
 
     @Environment(\.planOpenRoute) private var openRoute
+    @Environment(PlansPagesBeside.self) private var pages: PlansPagesBeside?
     @State private var totals: PlanChecksTotalsDTO?
+
+    /// The guest list open beside the plan, if it is.
+    private var listBeside: PlansPagesBeside.Page.ID? {
+        pages?.stack.last { $0.route == .checks(planId: card.id) }?.id
+    }
 
     var body: some View {
         Button { openRoute?(.checks(planId: card.id)) } label: {
@@ -116,15 +128,21 @@ struct PlanChecksEntryCard: View {
                     }
                 }
             }
+            .pointerCardHover(cornerRadius: Radii.xl2)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the guest list with checks")
         .accessibilityIdentifier("planChecksEntry")
-        .task(id: card) {
-            let list: PlanChecksListDTO? = try? await APIClient.shared.request(PlansEndpoints.checks(planId: card.id))
-            totals = list?.totals
-        }
+        .task(id: card) { await read() }
+        // The guest list beside the plan opens with today's totals, then says when they change.
+        .onChange(of: listBeside) { _, opened in if opened != nil { Task { await read() } } }
+        .refreshesOnStoreChange(affects: { PlansStoreReads.affects($0) }, perform: read)
+    }
+
+    private func read() async {
+        let list: PlanChecksListDTO? = try? await APIClient.shared.request(PlansEndpoints.checks(planId: card.id))
+        if let list { totals = list.totals }
     }
 
     private func lines(_ totals: PlanChecksTotalsDTO) -> some View {

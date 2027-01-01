@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.admin.AdminClaimDetailResponse
 import app.pantopus.android.data.api.models.admin.ClaimReviewApprovalDto
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -178,7 +179,12 @@ fun ReviewClaimApprovalPanel(
                         color = PantopusColors.appTextSecondary,
                     )
                 }
-                Switch(checked = identityAttested, onCheckedChange = onIdentityAttested, enabled = enabled)
+                Switch(
+                    checked = identityAttested,
+                    onCheckedChange = onIdentityAttested,
+                    enabled = enabled,
+                    modifier = Modifier.switchName("I confirmed this person’s identity"),
+                )
             }
         }
         HorizontalDivider(modifier = Modifier.height(1.dp), color = PantopusColors.appBorder)

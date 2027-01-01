@@ -43,6 +43,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.ai.AiNotice
 import app.pantopus.android.data.api.models.moments.MomentDotDto
 import app.pantopus.android.data.api.models.moments.MomentPlayBoxDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -78,12 +79,18 @@ class MomentsStudioThingsViewModel
     @Inject
     constructor(
         repository: MomentFieldCardRepository,
+        private val aiNotice: AiNotice,
     ) : ViewModel() {
         private val _on = MutableStateFlow<Boolean?>(null)
         val on: StateFlow<Boolean?> = _on.asStateFlow()
 
         init {
             viewModelScope.launch { _on.value = (repository.pantopusAi() as? NetworkResult.Success)?.data }
+        }
+
+        /** A thing to name sends the photo to Pantopus AI when somebody taps it: who runs it is told first. */
+        fun beforeNaming(add: () -> Unit) {
+            viewModelScope.launch { if (aiNotice.allows()) add() }
         }
     }
 

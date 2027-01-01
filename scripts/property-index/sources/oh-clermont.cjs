@@ -42,6 +42,8 @@ function useOf(row) {
   if (c === '520' || c === '521' || c === '530' || c === '540') return ['building', 'multi_unit'];
   if (/^40[1-3]$/.test(c)) return ['building', 'apartment'];
   if ((c === '599' || /^1\d\d$/.test(c)) && home) return ['property', null];
+  // Bedrooms in a building with a value on a business's or an exempt parcel: a home, of a kind the code doesn't say. An exempt account (7xx) repeats a home that has its own.
+  if (positive(row.beds) && positive(row.aprbldg) && !c.startsWith('7')) return ['property', null];
   if (c === '599' || /^50\d$/.test(c) || /^1\d\d$/.test(c)) return ['parcel', null];
   return ['other', null];
 }

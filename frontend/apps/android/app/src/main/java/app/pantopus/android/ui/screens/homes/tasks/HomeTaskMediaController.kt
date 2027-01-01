@@ -125,7 +125,7 @@ class HomeTaskMediaController(
                     selected.erase()
                     pending = null
                     mutable.value = mutable.value.withProgress(pending = null, attempted = false, removedUploadId = null)
-                    accept(result, ticket, "Private attachment saved.")
+                    accept(result, ticket, "Saved.")
                 }
             } catch (error: HomeTaskMediaUploadFailure) {
                 if (owns(ticket) && pending === selected && error.retired) {
@@ -177,7 +177,7 @@ class HomeTaskMediaController(
             val result = access.list()
             if (owns(ticket) && state.value.removing == original) {
                 mutable.value = mutable.value.withProgress(removing = null)
-                accept(result, ticket, "Attachment removed. Its history remains.")
+                accept(result, ticket, "Removed.")
             }
         }
     }

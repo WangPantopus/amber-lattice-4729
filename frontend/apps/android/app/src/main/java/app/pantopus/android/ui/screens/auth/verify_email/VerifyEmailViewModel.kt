@@ -46,7 +46,7 @@ class VerifyEmailViewModel
             val didComplete: Boolean = false,
             val errorMessage: AuthError? = null,
             val resendCooldownUntilEpochMs: Long? = null,
-            /** "Already confirmed? Log in" found the email not confirmed yet. */
+            /** "Already confirmed? Sign in" found the email not confirmed yet. */
             val notConfirmedYet: Boolean = false,
         ) {
             /**
@@ -112,7 +112,7 @@ class VerifyEmailViewModel
         /**
          * While the screen shows, checks now and then, quietly, whether the
          * email was confirmed somewhere else (the link opened on a computer)
-         * and signs in the way "Already confirmed? Log in" does. Each check is
+         * and signs in the way "Already confirmed? Sign in" does. Each check is
          * that same sign-in: `/login` answers 403 until the email is confirmed,
          * and a 403 never counts against the person's sign-in limits. But every
          * sign-in also uses Supabase Auth's per-address allowance, which all of

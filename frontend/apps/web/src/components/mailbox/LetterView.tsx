@@ -8,6 +8,7 @@
 // ============================================================
 
 import { useLayoutEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { launchFeatures } from '@/lib/featureFlags';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { FileText, Paperclip, Sparkles } from 'lucide-react';
@@ -242,6 +243,17 @@ export default function LetterView({
                 <BookletViewer key={piece.id} booklet={booklet} title={title || 'Booklet'} sender={from} />
               </section>
             ) : <p role="status" className="mt-3 text-sm">This booklet has no readable pages.</p>
+          ) : null}
+          {/* Pantopus's own letter can say where to go next (the owner's week): the first is what it suggests. */}
+          {piece.letter_actions?.length ? (
+            <div className="mt-5 grid gap-2.5" data-testid="letter-actions">
+              {piece.letter_actions.map((action, i) => (
+                <Link key={action.href} href={action.href}
+                  className={`inline-flex min-h-[44px] items-center justify-center rounded-lg px-4 text-center text-sm font-semibold ${i === 0 && piece.letter_actions!.length > 1 ? 'bg-[#f3e8ff] text-[#6d28d9] hover:brightness-95' : 'border border-[#d6ccb4] bg-white text-[#1f2937] hover:bg-[#fffdf7]'}`}>
+                  {action.label}
+                </Link>
+              ))}
+            </div>
           ) : null}
           {enclosures.length ? (
             <section aria-label="Enclosed" className="mt-5">

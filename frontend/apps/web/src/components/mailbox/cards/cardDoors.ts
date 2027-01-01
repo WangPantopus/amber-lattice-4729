@@ -8,12 +8,13 @@
 // by, on this browser's clock, and the card a new account joined for.
 // ============================================================
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { HolidayCards } from '@pantopus/api';
+import type { CardSheetList, HolidayCards } from '@pantopus/api';
 import { launchFeatures } from '@/lib/featureFlags';
 import { getWaitingHolidayCard } from '@/lib/mailbox-api';
 import { useHolidayCards, useMailboxDrawers } from '@/lib/mailbox-queries';
+import { sheetHere } from '@/lib/publicShare';
 import { deliveryState, sentWaiting } from '../MailboxHero';
 
 /**
@@ -49,13 +50,20 @@ export function useOpenCards({ enabled = true, staleTime }: { enabled?: boolean;
   const on = launchFeatures.holidayCards && launchFeatures.mailbox;
   const { data } = useHolidayCards({ enabled: on && enabled, ...(staleTime ? { staleTime } : {}) });
   // Thank-you cards (Wave 5, only while `improved`): a card can be sent while the read carries `thank_you`, after
-  // Christmas cards close too.
-  return on && enabled && data && (data.open || (data.improved && data.thank_you)) ? data : null;
+  // Christmas cards close too; and while it carries the year-round photo card (`photo_card_everyday`, December 13).
+  return on && enabled && data && (data.open || (data.improved && (data.thank_you || data.photo_card_everyday))) ? data : null;
 }
 
-/** The way in's words: "Send a Christmas card", or the server's `thank_you.entry` once only thank-you cards are open. */
-export function cardEntry(cards: HolidayCards | null | undefined): string {
-  return cards && cards.improved && cards.thank_you?.only ? cards.thank_you.entry : 'Send a Christmas card';
+import { cardEntry } from './cardKind';
+
+export { cardEntry };
+
+/** Every occasion there is a card for (the sheet, /cards), each made on its own page: they don't close when the season's cards do. */
+export function useCardSheet({ enabled = true, staleTime }: { enabled?: boolean; staleTime?: number } = {}): CardSheetList | null {
+  const on = launchFeatures.holidayCards && launchFeatures.mailbox && launchFeatures.cardTable && enabled;
+  const { data } = useHolidayCards({ enabled: on, ...(staleTime ? { staleTime } : {}) });
+  const sheet = on ? data?.sheet : undefined;
+  return useMemo(() => (sheet ? sheetHere(sheet) : null), [sheet]);
 }
 
 // The app's chrome (the tab and the sidebar) asks less often than the Mail screen does.
@@ -67,10 +75,29 @@ export function useChristmasMail(): boolean {
   return Boolean(cards) && isChristmasMailSeason(cardToday());
 }
 
-/** The sidebar's "Send a Christmas card" (or the thank-you entry, Wave 5): its words while a card can be sent, else null. */
-export function useCardsOpenInChrome(): string | null {
+const HIDDEN_SEASON_KEY = 'pantopus-menu-card-hidden-season';
+
+/**
+ * The menu's "Send a Christmas card" row (or the thank-you entry, Wave 5): its words while a card can be sent, and what
+ * its ✕ does (navigation simplification). Null too once it was put away on this device, until the next season's cards
+ * ("christmas_2026" is the one the server says these are for). Mail keeps its own row.
+ */
+export function useMenuCardRow(): { label: string; hide: () => void } | null {
   const cards = useOpenCards({ staleTime: CHROME_STALE_MS });
-  return cards ? cardEntry(cards) : null;
+  // Undefined until this device was asked, so a row that was put away never shows for a moment.
+  const [hidden, setHidden] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    try { setHidden(window.localStorage.getItem(HIDDEN_SEASON_KEY)); } catch { setHidden(null); }
+  }, []);
+  const season = cards ? `${cards.holiday}_${cards.year}` : null;
+  if (!cards || hidden === undefined || hidden === season) return null;
+  return {
+    label: cardEntry(cards),
+    hide: () => {
+      setHidden(season);
+      try { window.localStorage.setItem(HIDDEN_SEASON_KEY, season!); } catch { /* it is back on the next page load */ }
+    },
+  };
 }
 
 /**

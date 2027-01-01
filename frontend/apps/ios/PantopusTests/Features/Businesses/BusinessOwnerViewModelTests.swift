@@ -109,9 +109,9 @@ final class BusinessOwnerViewModelTests: XCTestCase {
         // Tiles: views / followers / reviews with positive-only deltas.
         XCTAssertEqual(content.insights.map(\.label), ["Views", "Followers", "Reviews"])
         XCTAssertEqual(content.insights[0].value, "1.2k")
-        XCTAssertEqual(content.insights[0].delta, "18%")
-        XCTAssertNil(content.insights[1].delta, "Zero trend renders no pill")
-        XCTAssertNil(content.insights[2].delta, "Negative trend renders no pill")
+        XCTAssertEqual(content.insights[0].trend, BusinessTrendPill(direction: .up, text: "18%"))
+        XCTAssertNil(content.insights[1].trend, "Zero trend renders no pill")
+        XCTAssertNil(content.insights[2].trend, "Negative trend renders no pill")
         // Strength: 6/8 → 75%, two-remaining caption, checklist mapped.
         XCTAssertEqual(content.profileStrength.percent, 75)
         XCTAssertEqual(content.profileStrength.caption, "2 steps from a complete page")

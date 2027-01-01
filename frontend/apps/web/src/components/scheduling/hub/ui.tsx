@@ -5,7 +5,7 @@
 // Booking settings (A3), and Notification preferences (A4). Token classes only.
 
 import type { ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
 import { ChevronRight } from "lucide-react";
 import type { LucideIcon } from "lucide-react";

@@ -3,8 +3,9 @@
 //  PantopusWidgets
 //
 //  Phase 6c — home-screen timeline widget showing up to 3 nearby open
-//  tasks from the App Group snapshot the app writes after each gigs-feed
-//  fetch (`GigWidgetSnapshotContract`). Stale (>6h) or missing data
+//  tasks (as many of the snapshot's 10 as fit in the iPad's large and
+//  extra-large sizes) from the App Group snapshot the app writes after
+//  each gigs-feed fetch (`GigWidgetSnapshotContract`). Stale (>6h) or missing data
 //  renders the "Open Pantopus" placeholder. Rows deep-link into the gig
 //  detail via the `pantopus://gigs/:id` route the app's DeepLinkRouter
 //  already resolves. Category accents reuse the extension-local
@@ -12,6 +13,7 @@
 //
 
 import SwiftUI
+import UIKit
 import WidgetKit
 
 struct TasksNearMeWidget: Widget {
@@ -27,7 +29,7 @@ struct TasksNearMeWidget: Widget {
         .description("Open tasks posted near you, straight from the Gigs feed.")
         // Launch cut #4 (Open gigs): no families keeps the widget out of the
         // widget gallery for the first launch.
-        .supportedFamilies(LaunchFeatures.openGigs ? [.systemSmall, .systemMedium] : [])
+        .supportedFamilies(LaunchFeatures.openGigs ? PantopusWidgetSizes.home : [])
     }
 }
 
@@ -40,13 +42,13 @@ struct TasksNearMeEntry: TimelineEntry {
 }
 
 struct TasksNearMeProvider: TimelineProvider {
-    func placeholder(in _: Context) -> TasksNearMeEntry {
-        TasksNearMeEntry(date: Date(), snapshot: Self.sampleSnapshot)
+    func placeholder(in context: Context) -> TasksNearMeEntry {
+        TasksNearMeEntry(date: Date(), snapshot: Self.sample(for: context.family))
     }
 
     func getSnapshot(in context: Context, completion: @escaping (TasksNearMeEntry) -> Void) {
         if context.isPreview {
-            completion(TasksNearMeEntry(date: Date(), snapshot: Self.sampleSnapshot))
+            completion(TasksNearMeEntry(date: Date(), snapshot: Self.sample(for: context.family)))
         } else {
             completion(TasksNearMeEntry(date: Date(), snapshot: Self.loadFreshSnapshot()))
         }
@@ -79,6 +81,26 @@ struct TasksNearMeProvider: TimelineProvider {
             GigWidgetTask(id: "s3", title: "30 min dog walk", price: "$20", distance: "0.8mi", categoryKey: "petcare")
         ]
     )
+
+    /// The gallery's sample for a size: small and medium keep the three tasks above; the large and extra-large sizes
+    /// get a fuller made-up list, so their previews don't look half empty.
+    static func sample(for family: WidgetFamily) -> GigWidgetSnapshot {
+        family.isBig ? bigSampleSnapshot : sampleSnapshot
+    }
+
+    static let bigSampleSnapshot = GigWidgetSnapshot(
+        generatedAt: Date(),
+        totalNearby: 14,
+        tasks: sampleSnapshot.tasks + [
+            GigWidgetTask(id: "s4", title: "Help load a moving truck", price: "$90", distance: "1.1mi", categoryKey: "moving"),
+            GigWidgetTask(id: "s5", title: "Set up a home Wi-Fi printer", price: "$40", distance: "1.3mi", categoryKey: "tech"),
+            GigWidgetTask(id: "s6", title: "Pick up a pharmacy order", price: "$15", distance: "1.4mi", categoryKey: "delivery"),
+            GigWidgetTask(id: "s7", title: "Algebra help, two evenings", price: "$70", distance: "1.6mi", categoryKey: "tutoring"),
+            GigWidgetTask(id: "s8", title: "Fix a dripping kitchen faucet", price: "$55", distance: "1.9mi", categoryKey: "handyman"),
+            GigWidgetTask(id: "s9", title: "Babysit Saturday afternoon", price: "$80", distance: "2.2mi", categoryKey: "childcare"),
+            GigWidgetTask(id: "s10", title: "Wash windows, one story", price: "$75", distance: "2.4mi", categoryKey: "cleaning")
+        ]
+    )
 }
 
 // MARK: - Views
@@ -92,16 +114,20 @@ struct TasksNearMeView: View {
             switch family {
             case .systemSmall:
                 SmallTasksView(snapshot: snapshot, top: top)
+            case .systemLarge:
+                BigTasksView(snapshot: snapshot, columns: 1)
+            case .systemExtraLarge:
+                BigTasksView(snapshot: snapshot, columns: 2)
             default:
                 MediumTasksView(snapshot: snapshot)
             }
         } else {
-            PlaceholderTasksView()
+            PlaceholderTasksView(big: family.isBig)
         }
     }
 }
 
-/// "N tasks nearby" header shared by both families.
+/// "N tasks nearby" header, the same at every size.
 private struct TasksHeader: View {
     let count: Int
 
@@ -198,15 +224,99 @@ private struct TaskRow: View {
     }
 }
 
+/// systemLarge and systemExtraLarge (iPad) — header + as many of the snapshot's tasks as fit, in one column or two:
+/// rows with room for a long title and the distance under it, each deep-linking to its gig detail as the medium
+/// rows do.
+private struct BigTasksView: View {
+    let snapshot: GigWidgetSnapshot
+    let columns: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TasksHeader(count: snapshot.totalNearby)
+            WidgetFittingRows(
+                items: snapshot.tasks,
+                columns: columns,
+                gaps: 14...32,
+                divided: true,
+                height: { task, width in BigTaskRow.height(task, width: width) },
+                row: { task, gap, _ in TaskLink(task: task) { BigTaskRow(task: task, gap: gap) } }
+            )
+        }
+    }
+}
+
+/// A row that opens its gig, as the medium rows do.
+private struct TaskLink<Label: View>: View {
+    let task: GigWidgetTask
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        if let url = GigWidgetPalette.gigURL(task.id) {
+            Link(destination: url, label: label)
+        } else {
+            label()
+        }
+    }
+}
+
+private struct BigTaskRow: View {
+    let task: GigWidgetTask
+    let gap: CGFloat
+
+    /// The row without its gap: the title, on two lines when it is long, and the distance under it.
+    static func height(_ task: GigWidgetTask, width: CGFloat) -> CGFloat {
+        let price = (task.price as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 14, weight: .bold)]).width
+        // The dot and its spacing, the space before the price, the price.
+        let title = WidgetText.height([(task.title, .semibold)], size: 14, width: width - 17 - 24 - price, maxLines: 2)
+        guard let distance = task.distance else { return title }
+        return title + 2 + WidgetText.height([(distance, .medium)], size: 11.5, width: width)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 9) {
+            Circle()
+                .fill(GigActivityPalette.color(for: task.categoryKey))
+                .frame(width: 8, height: 8)
+                .padding(.top, 5)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(task.title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // A link centres its label's lines otherwise.
+                    .multilineTextAlignment(.leading)
+                if let distance = task.distance {
+                    Text(distance)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(WidgetInk.secondary)
+                }
+            }
+            Spacer(minLength: 6)
+            Text(task.price)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(WidgetInk.info)
+                .fixedSize()
+        }
+        .padding(.vertical, gap / 2)
+        // The whole row opens the task: the space before the price too, and under a title shorter than its neighbour's.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .contentShape(Rectangle())
+    }
+}
+
 /// No snapshot, empty snapshot, or one older than 6 hours.
 private struct PlaceholderTasksView: View {
+    let big: Bool
+
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: big ? 12 : 8) {
             Image(systemName: "briefcase")
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: big ? 34 : 20, weight: .semibold))
                 .foregroundStyle(GigWidgetPalette.brand)
             Text("Open Pantopus to see tasks near you")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: big ? 17 : 12, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }

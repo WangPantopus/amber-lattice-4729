@@ -24,9 +24,13 @@ public final class NetworkMonitor {
     /// `true` so first-launch UI doesn't flicker through an offline
     /// state before the monitor reports.
     public private(set) var isOnline: Bool = true
+    /// Counts moves from one network to another (Wi-Fi to cellular) that never read as offline. A connection opened on the
+    /// old one is dead from then on, though nothing says so until its next ping goes unanswered.
+    public private(set) var networkChanges = 0
     /// Low Data Mode (a constrained path): nothing is loaded ahead of need.
     public private(set) var isLowData: Bool = false
 
+    private var lastInterface: String?
     private let monitor: NWPathMonitor
     private let queue = DispatchQueue(label: "app.pantopus.NetworkMonitor")
 
@@ -35,9 +39,14 @@ public final class NetworkMonitor {
         monitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             let constrained = path.isConstrained
+            let interface = online ? path.availableInterfaces.first?.name : nil
             Task { @MainActor [weak self] in
-                self?.isOnline = online
-                self?.isLowData = constrained
+                guard let self else { return }
+                isOnline = online
+                isLowData = constrained
+                guard let interface else { return }
+                if let lastInterface, lastInterface != interface { networkChanges += 1 }
+                lastInterface = interface
             }
         }
         monitor.start(queue: queue)

@@ -6,9 +6,11 @@
 // tax, distribution and delinquency tables are never opened, and the parcel table's owner, taxpayer and lender columns are never asked for. The
 // extract holds up to three tax years; the build reads the latest. Each county's connector names its file and states its terms.
 
+const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { download, zipDates } = require('./tables.cjs');
+const { spawn, execFileSync } = require('node:child_process');
+const { download, zipDates, zipMembers } = require('./tables.cjs');
+const { sheetRows } = require('./xlsx.cjs');
 const { year, isoDate, zipCode, realUnit, streetParts, onRecord } = require('./addresses.cjs');
 const { positive, put, word } = require('./values.cjs');
 const { zipsByCounty } = require('./zcta.cjs');
@@ -62,6 +64,23 @@ async function* xmlTable(zip, member, tag, columns) {
   log(`${member}: ${rows} rows`);
 }
 
+/** A table's rows, holding only `columns`: an XML table's, or in a county that offers the same tables as spreadsheets (Ottawa), a sheet's. */
+async function* tableRows(zip, table, columns) {
+  if (zipMembers(zip).includes(`${table}.xml`)) {
+    yield* xmlTable(zip, `${table}.xml`, table.replace(/ /g, '_'), columns);
+    return;
+  }
+  const file = path.join(path.dirname(zip), `${table}.xlsx`);
+  execFileSync('unzip', ['-q', '-o', zip, `${table}.xlsx`, '-d', path.dirname(zip)]);
+  let rows = 0;
+  for await (const row of sheetRows(file, columns.map((column) => column.replace(/_/g, ' ')), { sharedStrings: true })) {
+    rows += 1;
+    yield Object.fromEntries(columns.map((column) => [column, String(row[column.replace(/_/g, ' ')] ?? '').trim()]));
+  }
+  fs.rmSync(file);
+  log(`${table}.xlsx: ${rows} rows`);
+}
+
 const inRange = (value, most) => {
   const count = positive(value);
   return count && count <= most ? count : null;
@@ -74,7 +93,7 @@ const inRange = (value, most) => {
 // 599 and farm codes are a home of no named type when the Auditor has a dwelling card for the parcel, and land otherwise.
 const singleFamily = (code) => /^51[0-5]$/.test(code);
 
-function useOf(code, dwelling, unit) {
+function useOf(code, dwelling, unit, worth) {
   const c = String(code || '').trim();
   if (singleFamily(c)) return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (/^55[0-5]$/.test(c)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
@@ -82,29 +101,33 @@ function useOf(code, dwelling, unit) {
   if (/^5[23][0-5]$/.test(c)) return ['building', 'multi_unit'];
   if (/^40[1-3]$/.test(c)) return ['building', 'apartment'];
   if (/^(5\d\d|1\d\d)$/.test(c)) return dwelling ? ['property', null] : ['parcel', null];
-  return ['other', null];
+  // Bedrooms in a building with a value on a business's or an exempt parcel: a home, of a kind the code doesn't say.
+  return worth && positive(dwelling?.Bed_Rooms) ? [unit ? 'unit' : 'property', null] : ['other', null];
 }
 
 // "510-SINGLE FAMILY DWELLING" and "1-CONVENTIONAL": the code goes.
 const words = (text) => word(String(text ?? '').replace(/^\s*[\w.]+-\s*/, ''));
 
-function fromParcel({ FIPS, COUNTY, strictParcelIdentity }, row, place, dwelling, value, sale) {
+function fromParcel({ FIPS, COUNTY, strictParcelIdentity, unitsOnCondosOnly, repeats }, row, place, dwelling, value, sale) {
   const parcel = word(row.Parcel_Number);
   const number = String(place?.Number ?? '').trim();
   if (!parcel || !/^\d/.test(number) || /^0+$/.test(number)) return null;
-  const unit = realUnit(place.Unit);
-  const address = streetParts({ number, pre: place.PreDirection, name: place.Street, suffix: place.StreetSuffix, post: place.PostDirection, unit });
+  // In some counties the unit's column holds a house's lot in its plat, or its number's half.
+  const unit = unitsOnCondosOnly && !/^55[0-5]$/.test(value?.code) ? '' : realUnit(place.Unit);
+  const numberSuffix = unitsOnCondosOnly && /^1\/2$/.test(place.Unit) ? '1/2' : '';
+  const address = streetParts({ number, numberSuffix, pre: place.PreDirection, name: place.Street, suffix: place.StreetSuffix, post: place.PostDirection, unit });
   if (!address) return null;
   // A numbered single-family situs need not be a condo. The county must explicitly classify a condo.
   const code = value?.code;
   if (strictParcelIdentity && /^55[0-5]$/.test(code) && !address.unit) return null;
-  let [kind, homeType] = useOf(code, dwelling, address.unit);
+  // Where the county's rule is strict, a home on a business's parcel isn't given the parcel's lot and value, as a farm's isn't below.
+  let [kind, homeType] = useOf(code, dwelling, address.unit, !strictParcelIdentity && !repeats?.test(code) && positive(value?.improvement));
   if (strictParcelIdentity && address.unit && singleFamily(code)) [kind, homeType] = ['property', 'house'];
   // A building on an agricultural parcel does not make the farm's entire acreage and value a home's lot and value.
   if (strictParcelIdentity && /^1\d\d$/.test(code)) [kind, homeType] = ['parcel', null];
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
-  put(facts, 'address_on_record', onRecord([number, place.PreDirection, place.Street, place.StreetSuffix, place.PostDirection].map(word).filter(Boolean).join(' '), unit));
+  put(facts, 'address_on_record', onRecord([number, numberSuffix, place.PreDirection, place.Street, place.StreetSuffix, place.PostDirection].map(word).filter(Boolean).join(' '), unit));
   put(facts, 'land_use', words(value?.use));
   put(facts, 'county_use_code', word(value?.code));
   put(facts, 'subdivision', word(row.Subdivision));
@@ -137,19 +160,19 @@ function fromParcel({ FIPS, COUNTY, strictParcelIdentity }, row, place, dwelling
   return { id: `pp:${kind}:${FIPS}:${parcel}`, kind, home_type: homeType, address: { ...address, city: String(word(place.City) || '').toUpperCase(), zip: zipCode(place.ZipCode) }, facts };
 }
 
-async function* build({ FIPS, COUNTY, FILE, SOURCE, PUBLISHER, strictParcelIdentity, retries }, { work }) {
-  const zip = path.join(work, SOURCE, path.basename(new URL(FILE).pathname));
+async function* build({ FIPS, COUNTY, FILE, SOURCE, FOLDER, PUBLISHER, strictParcelIdentity, unitsOnCondosOnly, repeats, retries }, { work }) {
+  const zip = path.join(work, SOURCE, FOLDER, path.basename(new URL(FILE).pathname));
   download(FILE, zip, {}, { retries });
-  const asOf = zipDates(zip).get('Parcel.xml');
+  const asOf = zipDates(zip).get('Parcel.xml') || zipDates(zip).get('Parcel.xlsx');
   if (!asOf) throw new Error('The extract no longer dates its parcel table');
   const parcels = [];
-  for await (const row of xmlTable(zip, 'Parcel.xml', 'Parcel', PARCEL_COLUMNS)) parcels.push(row);
+  for await (const row of tableRows(zip, 'Parcel', PARCEL_COLUMNS)) parcels.push(row);
   const taxYear = parcels.reduce((latest, row) => Math.max(latest, positive(row.Tax_Year) || 0), 0);
   if (!taxYear) throw new Error('The extract has no tax year');
   const ofYear = (row) => positive(row.Tax_Year) === taxYear;
   const places = new Map();
   const ambiguous = new Set();
-  for await (const row of xmlTable(zip, 'Parcel Location.xml', 'Parcel_Location', LOCATION_COLUMNS)) {
+  for await (const row of tableRows(zip, 'Parcel Location', LOCATION_COLUMNS)) {
     if (!ofYear(row)) continue;
     const previous = places.get(row.Parcel_Number);
     if (strictParcelIdentity && previous && LOCATION_COLUMNS.slice(3).some((key) => row[key] !== previous[key])) ambiguous.add(row.Parcel_Number);
@@ -157,7 +180,7 @@ async function* build({ FIPS, COUNTY, FILE, SOURCE, PUBLISHER, strictParcelIdent
   }
   // A parcel can hold several cards: the first is its main building.
   const dwellings = new Map();
-  for await (const row of xmlTable(zip, 'Parcel Dwelling.xml', 'Parcel_Dwelling', DWELLING_COLUMNS)) {
+  for await (const row of tableRows(zip, 'Parcel Dwelling', DWELLING_COLUMNS)) {
     if (!ofYear(row)) continue;
     const held = dwellings.get(row.Parcel_Number);
     if (strictParcelIdentity && held) ambiguous.add(row.Parcel_Number);
@@ -166,7 +189,7 @@ async function* build({ FIPS, COUNTY, FILE, SOURCE, PUBLISHER, strictParcelIdent
   // A parcel's value is split over several records (a starting value and adjustments, and a farm's or an abatement's share): the whole is their
   // sum. Its land use is the one on its largest record.
   const values = new Map();
-  for await (const row of xmlTable(zip, 'Parcel Value.xml', 'Parcel_Value', VALUE_COLUMNS)) {
+  for await (const row of tableRows(zip, 'Parcel Value', VALUE_COLUMNS)) {
     if (!ofYear(row)) continue;
     const [land, improvement] = [Number(row.Appraised_Land_100) || 0, Number(row.Appraised_Improvement_100) || 0];
     const held = values.get(row.Parcel_Number) || { land: 0, improvement: 0, largest: -1, code: '', use: '' };
@@ -179,7 +202,7 @@ async function* build({ FIPS, COUNTY, FILE, SOURCE, PUBLISHER, strictParcelIdent
   // Confirm the parcel-wide classification before presenting the whole parcel as a single-family home's record.
   const confirmedHouses = new Set();
   if (strictParcelIdentity) {
-    for await (const row of xmlTable(zip, 'Parcel Appraisal.xml', 'Parcel_Appraisal', ['Parcel_Number', 'Tax_Year', 'Land_Use_Code'])) {
+    for await (const row of tableRows(zip, 'Parcel Appraisal', ['Parcel_Number', 'Tax_Year', 'Land_Use_Code'])) {
       if (!ofYear(row) || !singleFamily(values.get(row.Parcel_Number)?.code)) continue;
       if (singleFamily(row.Land_Use_Code)) confirmedHouses.add(row.Parcel_Number);
       else ambiguous.add(row.Parcel_Number);
@@ -191,7 +214,7 @@ async function* build({ FIPS, COUNTY, FILE, SOURCE, PUBLISHER, strictParcelIdent
   // no word for what it is and is left out; a sale follows the rule below for the last sale.
   const saleLines = new Map();
   let first = null;
-  for await (const row of xmlTable(zip, 'Parcel Transfer.xml', 'Parcel_Transfer', TRANSFER_COLUMNS)) {
+  for await (const row of tableRows(zip, 'Parcel Transfer', TRANSFER_COLUMNS)) {
     const [date, price] = [isoDate(row.Date_Conveyed), positive(row.Consideration)];
     const sale = /^YES$/i.test(row.Valid_Sale) && !/^(1|Y|YES)$/i.test(row.Land_Only) && !((positive(row.Number_Of_Parcels) || 1) > 1) && Boolean(date) && isHomeSale(price);
     if (date && (!first || date < first)) first = date;
@@ -214,7 +237,7 @@ async function* build({ FIPS, COUNTY, FILE, SOURCE, PUBLISHER, strictParcelIdent
     if (ambiguous.has(row.Parcel_Number)) continue;
     const value = values.get(row.Parcel_Number);
     if (strictParcelIdentity && singleFamily(value?.code) && !confirmedHouses.has(row.Parcel_Number)) continue;
-    const record = fromParcel({ FIPS, COUNTY, strictParcelIdentity }, row, places.get(row.Parcel_Number), dwellings.get(row.Parcel_Number), value, sales.get(row.Parcel_Number));
+    const record = fromParcel({ FIPS, COUNTY, strictParcelIdentity, unitsOnCondosOnly, repeats }, row, places.get(row.Parcel_Number), dwellings.get(row.Parcel_Number), value, sales.get(row.Parcel_Number));
     if (!record) noAddress += 1;
     else if (!records.has(record.id)) {
       // Read since the county went live: held off its screens until its new_columns switch is on (held.cjs).
@@ -251,9 +274,12 @@ const DICTIONARY = {
   },
 };
 
-/** A county's connector: { fips, county, file, source, publisher }. */
-function issgCounty({ fips, county, file, source, publisher, strictParcelIdentity = false, retries }) {
-  const settings = { FIPS: fips, COUNTY: county, FILE: file, SOURCE: source, PUBLISHER: publisher, strictParcelIdentity, retries };
+/**
+ * A county's connector: { fips, county, file, source, publisher, folder: its own under the source's, where one source reads several counties,
+ * unitsOnCondosOnly: only a condominium's unit is one, repeats: the codes of accounts that repeat a home which has its own }.
+ */
+function issgCounty({ fips, county, file, source, folder = '', publisher, strictParcelIdentity = false, unitsOnCondosOnly = false, repeats = null, retries }) {
+  const settings = { FIPS: fips, COUNTY: county, FILE: file, SOURCE: source, FOLDER: folder, PUBLISHER: publisher, strictParcelIdentity, unitsOnCondosOnly, repeats, retries };
   return { build: (options) => build(settings, options), dictionary: DICTIONARY };
 }
 

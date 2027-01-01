@@ -18,7 +18,7 @@ import javax.inject.Inject
 
 const val HOME_RESIDENCY_HOME_ID_KEY = "residencyHomeId"
 
-enum class HomeResidencyNavigation { Home, Mail, Ownership, AddHome }
+enum class HomeResidencyNavigation { Home, Document, Mail, Ownership, AddHome }
 
 data class HomeResidencyProgressUiState(
     val loading: Boolean = true,
@@ -110,10 +110,14 @@ class HomeResidencyProgressViewModel
             val progress = _state.value.progress ?: return false
             return when (destination) {
                 HomeResidencyNavigation.Home -> progress.nextStep == "home" && progress.currentAccess == "shared"
+                HomeResidencyNavigation.Document -> progress.needsDocument
                 HomeResidencyNavigation.Mail -> {
                     val addressSubmitted = progress.nextStep == "address_verification" && !progress.needsResidencyRequest
                     progress.mailAvailable &&
-                        (addressSubmitted || progress.nextStep == "ownership_verification" || progress.verifiesOnProbation)
+                        (
+                            addressSubmitted || progress.nextStep == "ownership_verification" ||
+                                progress.verifiesOnProbation || progress.canProveAfterDecline
+                        )
                 }
                 HomeResidencyNavigation.Ownership -> progress.nextStep == "ownership_verification"
                 HomeResidencyNavigation.AddHome -> progress.nextStep == "resubmit" || progress.needsResidencyRequest

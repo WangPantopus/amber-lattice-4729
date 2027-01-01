@@ -6,6 +6,7 @@
 
 import { API_BASE_URL } from '@pantopus/utils';
 import { PROFILE_PARTS, PROFILE_PARTS_HEADER } from './endpoints/profileParts';
+import { noteMarks } from './endpoints/shownMarks';
 import {
   HttpError,
   buildFullPath,
@@ -300,8 +301,13 @@ const isDev = process.env.NODE_ENV !== 'production';
 // Home requests can contain private addresses, access records and postal codes,
 // including JSON strings retained for exact retries. Keep the entire exchange
 // out of development diagnostics; recursive field redaction cannot cover it.
-function isPrivateHomeRequest(url?: string): boolean {
-  try { return /^\/api\/homes(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
+function isPrivateRequest(url?: string): boolean {
+  // Regular and one-off bookings include private appointment details. The
+  // management link itself is private, even when there is no request body.
+  // Ideas: the request can carry where the person is (docs/product/autopilot-v2/11-finding-things-contract.md, section 5).
+  // Mail: what is written in it, and whom and where it is for.
+  // Deals, offers for discussion and take-home pay: a limit, a minimum and what an offer comes to are their owner's alone.
+  try { return /^\/api\/(?:(?:homes|ideas|mailbox|public\/book(?:ing)?|ai\/(?:deals|rules))|gigs\/[^/]+\/(?:talks|bid-preview))(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
   catch { return true; }
 }
 
@@ -320,6 +326,9 @@ function redactSensitive(value: any): any {
     'accessToken',
     'refreshToken',
     'authorization',
+    // A deal's own terms: a limit, a minimum and travel numbers are their owner's alone.
+    'terms',
+    'trip',
   ]);
 
   const result: Record<string, any> = {};
@@ -578,16 +587,36 @@ async function awaitStartupRecovery(): Promise<void> {
 // its scripts download (apps/web src/lib/early-reads.ts). This page's first
 // request for the same URL takes that response instead of asking again: once,
 // only a successful one, only while it is fresh and only for the session that
-// started it. The request and response steps run as for any request.
+// started it. The request and response steps run as for any request. What the
+// person changes ends the ones nobody took: they were read before the change.
 
 type EarlyReads = { marker: string; at: number; reads: Record<string, Promise<Response | null> | undefined> };
 const EARLY_READ_MAX_AGE_MS = 30_000;
 
+const earlyReads = () => (_isWeb && typeof window !== 'undefined'
+  ? (window as unknown as { __pantopusEarly?: EarlyReads }).__pantopusEarly : undefined);
+
+/**
+ * A read the page's server made for this document (apps/web components/first-content), whose reply's text is here or
+ * still to come: this page's first request for that address takes it as an early read. null leaves the request to the
+ * network.
+ */
+export function handOverRead(address: string, text: Promise<string | null>): void {
+  const early = earlyReads();
+  if (!early?.reads || early.reads[address]) return;
+  early.reads[address] = text
+    .then((body) => (body === null ? null : new Response(body, { headers: { 'Content-Type': 'application/json' } })))
+    .catch(() => null);
+}
+
 function takeEarlyRead(config: HttpRequestConfig): Promise<Response | null> | null {
-  if (!_isWeb || typeof window === 'undefined' || _authChangeSequence !== 0) return null;
-  if ((config.method || 'get').toLowerCase() !== 'get') return null;
-  const early = (window as unknown as { __pantopusEarly?: EarlyReads }).__pantopusEarly;
-  if (!early?.reads) return null;
+  const early = earlyReads();
+  if (!early?.reads || _authChangeSequence !== 0) return null;
+  if ((config.method || 'get').toLowerCase() !== 'get') {
+    // A page also posts by itself while it loads; a change follows a tap or a key.
+    if (typeof navigator === 'undefined' || navigator.userActivation?.hasBeenActive !== false) early.reads = {};
+    return null;
+  }
   const url = buildURL(buildFullPath(config.baseURL, config.url), config.params);
   const read = early.reads[url];
   if (!read) return null;
@@ -662,7 +691,7 @@ async function prepareRequest(config: SessionBoundRequest): Promise<SessionBound
     else if (/^\/api\/(reinvented|moments)(\/|\?|$)/.test(config.url || '')) setHeader(headers, 'X-Relic-Open', _relicOpen.token);
   }
 
-  if (isDev && !isPrivateHomeRequest(config.url)) {
+  if (isDev && !isPrivateRequest(config.url)) {
     console.info('[API request]', {
       method: config.method?.toUpperCase(),
       url: `${config.baseURL || ''}${config.url || ''}`,
@@ -817,7 +846,8 @@ export async function refreshAuthSession(options?: { trigger?: string }): Promis
 
 function handleResponse<T>(response: HttpResponse<T>): HttpResponse<T> {
   if (requestSessionChanged(response.config)) throw sessionChangedError();
-  if (isDev && !isPrivateHomeRequest(response.config.url)) {
+  noteMarks(response.config.url || '', response.data, currentRequestSession());
+  if (isDev && !isPrivateRequest(response.config.url)) {
     console.info('[API response]', {
       status: response.status,
       url: `${response.config.baseURL || ''}${response.config.url || ''}`,
@@ -825,6 +855,13 @@ function handleResponse<T>(response: HttpResponse<T>): HttpResponse<T> {
     });
   }
   return response;
+}
+
+/** `Retry-After` in seconds, when the server gave one as a number. */
+function retryAfterSeconds(response?: HttpResponse): number | undefined {
+  const value = Object.entries(response?.headers ?? {}).find(([name]) => name.toLowerCase() === 'retry-after')?.[1];
+  const seconds = Number(value);
+  return value != null && Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
 }
 
 type RequestFailure = { code?: string; message?: string; config?: SessionBoundRequest; response?: HttpResponse };
@@ -988,16 +1025,18 @@ async function handleRequestError(failure: unknown): Promise<HttpResponse> {
   const readableMachineError = machineError && !looksLikeMachineCode(machineError) && !isServerInternal
     ? machineError
     : '';
+  // The website is released before the server: an address the server doesn't have yet is new, not the person's mistake.
+  const serverBehind = status === 404 && machineError === 'Route not found';
   const errorMessage = isValidationError && validationErrors.length > 0
     ? validationErrors[0]
-    : (
+    : serverBehind ? 'This isn’t ready yet. Please try again in a little while.' : (
         userFacingMessage ||
         readableMachineError ||
         transportMessage ||
         'An error occurred'
       );
 
-  if (isDev && !isPrivateHomeRequest(error.config?.url)) {
+  if (isDev && !isPrivateRequest(error.config?.url)) {
     let responseSafe: unknown;
     try {
       responseSafe = redactSensitive(error.response?.data);
@@ -1027,6 +1066,7 @@ async function handleRequestError(failure: unknown): Promise<HttpResponse> {
     message: errorMessage,
     code: errorCode,
     statusCode: status,
+    retryAfter: retryAfterSeconds(error.response),
     data: error.response?.data,
     validationErrors,
     validationDetails,
@@ -1056,7 +1096,7 @@ async function request<T = any>(config: ApiRequestConfig): Promise<HttpResponse<
   const merged = withDefaults(config);
   let response: HttpResponse<T>;
   try {
-    response = await dispatchRequest(await prepareRequest(merged), earlyReadAdapter);
+    response = await dispatchRequest(await prepareRequest(merged), merged.adapter || earlyReadAdapter);
   } catch (error) {
     return handleRequestError(error);
   }

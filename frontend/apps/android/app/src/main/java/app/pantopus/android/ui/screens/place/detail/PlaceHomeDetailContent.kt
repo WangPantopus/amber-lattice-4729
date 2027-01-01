@@ -14,10 +14,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -47,6 +44,7 @@ import app.pantopus.android.ui.screens.place.valueAccess
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import java.util.Locale
 import kotlin.math.max
 
 /**
@@ -59,6 +57,8 @@ fun PlaceHomeDetailContent(
     intel: PlaceIntelligence,
     /** "Add or correct an install year": Ask Pantopus about this page, the existing correction path. */
     onCorrectYear: (() -> Unit)? = null,
+    /** The equity calculator's numbers, kept by the page while the phone is turned. */
+    mortgage: MortgageDraft = remember { MortgageDraft() },
 ) {
     val env = intel.section(PlaceSectionId.YOUR_HOME)
     val data = env?.yourHome
@@ -78,7 +78,7 @@ fun PlaceHomeDetailContent(
             // The estimate's own last line names where its figures came from.
             data.estimate?.let { EstimateCard(it) }
 
-            ValueSection(intel.valueAccess, data, asOf)
+            ValueSection(intel.valueAccess, data, asOf, mortgage)
         } else {
             PlaceDetailSectionLabel("Your home")
             PlaceDetailFallbackCard(env)
@@ -107,6 +107,7 @@ private fun ValueSection(
     access: PlaceValueAccess,
     data: PlaceYourHomeData,
     asOf: String?,
+    mortgage: MortgageDraft,
 ) {
     when (access) {
         PlaceValueAccess.SHOWN -> {
@@ -129,7 +130,7 @@ private fun ValueSection(
             // An assessment alone isn't a value to borrow against.
             if (card == null || data.estimatedValue != null) {
                 PlaceDetailSectionLabel("Equity")
-                EquityCalculator(data.estimatedValue)
+                EquityCalculator(data.estimatedValue, mortgage)
             }
         }
         PlaceValueAccess.PENDING -> {
@@ -242,7 +243,7 @@ private fun FactsCard(data: PlaceYourHomeData) {
 
 private fun bedBath(data: PlaceYourHomeData): String {
     val bd = data.bedrooms?.let { "${it}bd" }
-    val ba = data.bathrooms?.let { b -> if (b == b.toLong().toDouble()) "${b.toInt()}ba" else "%.1fba".format(b) }
+    val ba = data.bathrooms?.let { b -> if (b == b.toLong().toDouble()) "${b.toInt()}ba" else String.format(Locale.US, "%.1fba", b) }
     val parts = listOfNotNull(bd, ba)
     return if (parts.isEmpty()) "—" else parts.joinToString(" ")
 }
@@ -309,17 +310,17 @@ private fun AssessmentCard(assessed: Double) {
 }
 
 @Composable
-private fun EquityCalculator(estimatedValue: Double?) {
-    var stage by remember { mutableStateOf(0) } // 0 prompt, 1 form, 2 result
-    var loan by remember { mutableStateOf("") }
-    var rate by remember { mutableStateOf("") }
+private fun EquityCalculator(
+    estimatedValue: Double?,
+    mortgage: MortgageDraft,
+) {
     val equity =
-        estimatedValue?.let { v -> loan.filter { it.isDigit() || it == '.' }.toDoubleOrNull()?.let { max(v - it, 0.0) } }
+        estimatedValue?.let { v -> mortgage.loan.filter { it.isDigit() || it == '.' }.toDoubleOrNull()?.let { max(v - it, 0.0) } }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        when (stage) {
+        when (mortgage.stage) {
             0 ->
-                Box(modifier = Modifier.clickable { stage = 1 }) {
+                Box(modifier = Modifier.clickable { mortgage.stage = 1 }) {
                     PlaceDetailCard(padding = 16.dp) {
                         Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
                             PlaceIconTile(PantopusIcon.Zap, PlaceTileTone.SKY, 32.dp)
@@ -339,9 +340,9 @@ private fun EquityCalculator(estimatedValue: Double?) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Your mortgage", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
                         OutlinedTextField(
-                            value = loan,
+                            value = mortgage.loan,
                             onValueChange = {
-                                loan = it
+                                mortgage.loan = it
                             },
                             label = {
                                 Text("Loan balance")
@@ -354,9 +355,9 @@ private fun EquityCalculator(estimatedValue: Double?) {
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
-                            value = rate,
+                            value = mortgage.rate,
                             onValueChange = {
-                                rate = it
+                                mortgage.rate = it
                             },
                             label = {
                                 Text("Interest rate (%)")
@@ -368,7 +369,7 @@ private fun EquityCalculator(estimatedValue: Double?) {
                                 ),
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        PrimaryButton(title = "Calculate", isEnabled = equity != null, onClick = { stage = 2 })
+                        PrimaryButton(title = "Calculate", isEnabled = equity != null, onClick = { mortgage.stage = 2 })
                     }
                 }
             else ->
@@ -392,7 +393,7 @@ private fun EquityCalculator(estimatedValue: Double?) {
                             color = PantopusColors.primary600,
                             modifier =
                                 Modifier.clickable {
-                                    stage = 1
+                                    mortgage.stage = 1
                                 },
                         )
                     }

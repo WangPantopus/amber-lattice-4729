@@ -106,7 +106,7 @@ function stringifyData(data) {
  * into the data map (the Android dispatcher reads them from there). Pure —
  * exported for tests.
  */
-function buildMessage(token, { title, body, data } = {}) {
+function buildMessage(token, { title, body, data, ttlSeconds } = {}) {
   const payload = { ...(data || {}) };
   if (title !== null && title !== undefined) payload.title = title;
   if (body !== null && body !== undefined) payload.body = body;
@@ -114,7 +114,8 @@ function buildMessage(token, { title, body, data } = {}) {
     message: {
       token,
       data: stringifyData(payload),
-      android: { priority: 'high' },
+      // Google drops a push that hasn't arrived by then (a call that no longer rings).
+      android: { priority: 'high', ...(ttlSeconds ? { ttl: `${Math.round(ttlSeconds)}s` } : {}) },
     },
   };
 }

@@ -8,9 +8,8 @@ import app.pantopus.android.data.api.models.reinvented.ReinventedCircleDto
 import app.pantopus.android.data.api.models.reinvented.ReinventedMagazineResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
-import app.pantopus.android.data.api.net.safeApiCall
-import app.pantopus.android.data.api.services.RelationshipsApi
 import app.pantopus.android.data.pulse.ReinventedRepository
+import app.pantopus.android.data.relationships.RelationshipsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +54,8 @@ data class ReinventedCirclesUi(
     val busy: Boolean = false,
     val note: String? = null,
     val connections: List<ReinventedCirclePerson>? = null,
+    /** They couldn't be read: said with Try again, never as having none. */
+    val connectionsFailed: Boolean = false,
     val magazine: ReinventedMagazineResponse? = null,
     val magazineFailed: Boolean = false,
 ) {
@@ -67,7 +68,7 @@ class ReinventedCirclesViewModel
     @Inject
     constructor(
         private val repository: ReinventedRepository,
-        private val relationships: RelationshipsApi,
+        private val relationships: RelationshipsRepository,
     ) : ViewModel() {
         private val _ui = MutableStateFlow(ReinventedCirclesUi())
         val ui: StateFlow<ReinventedCirclesUi> = _ui.asStateFlow()
@@ -86,9 +87,14 @@ class ReinventedCirclesViewModel
         fun readConnections() {
             if (_ui.value.connections != null) return
             viewModelScope.launch {
-                val answer = safeApiCall { relationships.list(status = "accepted", limit = CONNECTIONS) }
+                _ui.update { it.copy(connectionsFailed = false) }
+                val answer = relationships.accepted()
+                if (answer !is NetworkResult.Success) {
+                    _ui.update { it.copy(connectionsFailed = true) }
+                    return@launch
+                }
                 val people =
-                    (answer as? NetworkResult.Success)?.data?.relationships.orEmpty().mapNotNull { row ->
+                    answer.data.relationships.mapNotNull { row ->
                         val other = row.otherUser ?: return@mapNotNull null
                         val name = other.name ?: other.username ?: return@mapNotNull null
                         ReinventedCirclePerson(
@@ -174,9 +180,5 @@ class ReinventedCirclesViewModel
                     read()
                 }
             }
-        }
-
-        private companion object {
-            const val CONNECTIONS = 200
         }
     }

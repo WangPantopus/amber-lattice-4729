@@ -4,7 +4,7 @@
 //
 //  A15.2 `.link-bubble` — in-memory cache of chat link previews. The
 //  server reads each page (`GET /api/link-preview`) and answers with its
-//  title, description and site name, so this device never contacts the
+//  title, description, site name and picture (its own copy), so this device never contacts the
 //  linked host and whoever controls a link can't learn recipients' IP
 //  addresses. Results, including links the server can't preview, are
 //  cached by URL, capped at ~50 entries; views observe per-URL state via
@@ -23,6 +23,8 @@ struct LinkPreviewMetadata: Equatable {
     let site: String
     let title: String?
     let description: String?
+    /// The page's picture, served by Pantopus.
+    var imageURL: URL?
 }
 
 @MainActor
@@ -92,7 +94,7 @@ final class LinkPreviewStore {
     /// cached then, so the link's next appearance asks again.
     private func load(_ url: URL) async -> Entry? {
         do {
-            let preview: LinkPreviewDTO = try await client.request(LinkPreviewEndpoints.preview(url: url.absoluteString))
+            let preview: LinkPreviewDTO = try await client.request(LinkPreviewEndpoints.preview(url: url.absoluteString, inChat: true))
             return Self.metadata(from: preview, url: url).map(Entry.loaded) ?? .unavailable
         } catch let APIError.clientError(status, _) where status == 400 || status == 422 {
             // An invalid or blocked link (400), or not a web page (422).
@@ -113,9 +115,8 @@ final class LinkPreviewStore {
         entries[key] = entry
     }
 
-    /// Text only — the server never offers the page's image. Returns nil
-    /// when neither a title nor a description resolved; the caller caches
-    /// that and renders no card.
+    /// Returns nil when neither a title nor a description resolved; the
+    /// caller caches that and renders no card.
     static func metadata(from preview: LinkPreviewDTO, url: URL) -> LinkPreviewMetadata? {
         let title = nonEmpty(preview.title)
         let description = nonEmpty(preview.description)
@@ -125,7 +126,9 @@ final class LinkPreviewStore {
             url: url,
             site: nonEmpty(preview.siteName) ?? host,
             title: title,
-            description: description
+            description: description,
+            // Only Pantopus's own copy: an address of any other host is never loaded.
+            imageURL: preview.imageUrl.flatMap { $0.hasPrefix("/api/link-preview/picture/") ? ChatMediaURL.resolve(raw: $0) : nil }
         )
     }
 

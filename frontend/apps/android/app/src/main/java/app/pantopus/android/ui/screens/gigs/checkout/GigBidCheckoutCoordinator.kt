@@ -2,11 +2,14 @@
 
 package app.pantopus.android.ui.screens.gigs.checkout
 
+import app.pantopus.android.data.api.models.deals.ExpectedBidDto
 import app.pantopus.android.data.api.models.gigs.GigBidAcceptResponse
 import app.pantopus.android.data.api.models.gigs.GigBidDto
 import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.gigs.GigsRepository
+import app.pantopus.android.data.moments.serverCode
+import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +44,9 @@ data class GigBidCheckoutState(
     val amountCents: Int? = null,
     val message: String? = null,
     val presentation: GigBidCheckoutPresentation? = null,
+    /** Whom they picked, as the poster reads the name. */
+    val helperName: String? = null,
+    val asked: Boolean = false,
 ) {
     val blocksNewBidActions: Boolean get() =
         phase !in
@@ -50,7 +56,19 @@ data class GigBidCheckoutState(
     val busy: Boolean get() = phase in listOf(GigBidCheckoutPhase.Preparing, GigBidCheckoutPhase.Confirming, GigBidCheckoutPhase.Canceling)
 }
 
+/** A pick whose card wasn't through when the app closed: whom, for how much, and that nothing is held yet. */
+internal fun leftHalfway(
+    helperName: String?,
+    amount: Double?,
+    word: String,
+): String {
+    val price = amount?.let { " for ${gigMoney(it)}" }.orEmpty()
+    val picked = helperName?.let { "You picked $it$price" } ?: "You picked this $word$price"
+    return "$picked, but the hold on your card isn’t through yet. Go on with the payment, or cancel it."
+}
+
 /** Server-held bid identity survives restart. This coordinator stores no secrets or pending IDs on disk. */
+@Suppress("LongParameterList")
 class GigBidCheckoutCoordinator(
     private val repository: GigsRepository,
     private val scope: CoroutineScope,
@@ -60,6 +78,10 @@ class GigBidCheckoutCoordinator(
     private val onAccepted: (String, String) -> Unit,
     private val onCanceled: () -> Unit = {},
     private val admission: GigBidCheckoutAdmission = GigBidCheckoutAdmission.shared,
+    /** What is being accepted: "bid", "offer" or "quote". */
+    val offerWord: () -> String = { "bid" },
+    /** The server refused before anything began (the bid moved, or waits for its helper): its own sentence. Null: the dialog says it. */
+    private val onRefused: ((String) -> Unit)? = null,
 ) {
     private val _state = MutableStateFlow(GigBidCheckoutState())
     val state = _state.asStateFlow()
@@ -72,9 +94,17 @@ class GigBidCheckoutCoordinator(
     private var generation = 0
     private var claimedPresentation: String? = null
 
+    /** The bid as it was on the screen when it was chosen; a retry of the same one asks for the same. */
+    private var expected: ExpectedBidDto? = null
+
     fun start(
         gigId: String,
         bidId: String,
+        expected: ExpectedBidDto? = null,
+        /** Whom they picked, for the words before the card. */
+        helperName: String? = null,
+        /** The screen has asked with the same words already. */
+        asked: Boolean = false,
     ) {
         if (_state.value.busy || _state.value.presentation != null) return
         if (gigId.isBlank() || bidId.isBlank()) return
@@ -84,7 +114,9 @@ class GigBidCheckoutCoordinator(
             return
         }
         val ticket = ++generation
-        _state.value = GigBidCheckoutState(gigId, bidId, GigBidCheckoutPhase.Preparing)
+        this.expected = expected
+        _state.value = GigBidCheckoutState(gigId, bidId, GigBidCheckoutPhase.Preparing, helperName = helperName ?: _state.value.helperName)
+        if (asked) _state.value = _state.value.copy(asked = true)
         scope.launch {
             if (!owns(ticket)) return@launch
             accept(ticket)
@@ -102,10 +134,12 @@ class GigBidCheckoutCoordinator(
         val ticket = ++generation
         scope.launch {
             if (!owns(ticket) || _state.value.phase != GigBidCheckoutPhase.Idle) return@launch
+            val bid = pending.single()
+            val name = bid.bidderIdentity()?.resolvedDisplayName()
             _state.value =
                 GigBidCheckoutState(
-                    gigId, pending.single().id, GigBidCheckoutPhase.RetryAccept,
-                    message = "Payment setup is pending. Resume or cancel this same bid.",
+                    gigId, bid.id, GigBidCheckoutPhase.RetryAccept,
+                    message = leftHalfway(name, bid.bidAmount ?: bid.amount, offerWord()), helperName = name,
                 )
         }
     }
@@ -120,7 +154,7 @@ class GigBidCheckoutCoordinator(
                 scope.launch { finalize(ticket) }
             }
             GigBidCheckoutPhase.RetryCancel -> cancel()
-            GigBidCheckoutPhase.RetryAccept -> start(value.gigId.orEmpty(), value.bidId)
+            GigBidCheckoutPhase.RetryAccept -> start(value.gigId.orEmpty(), value.bidId, expected)
             else -> Unit
         }
     }
@@ -253,15 +287,26 @@ class GigBidCheckoutCoordinator(
         return true
     }
 
+    @Suppress("CyclomaticComplexMethod") // One answer, read once: refused, unheard, ready or to be paid.
     private suspend fun accept(ticket: Int) {
         if (!owns(ticket)) return
         val value = _state.value
-        val result = repository.acceptBid(value.gigId.orEmpty(), value.bidId.orEmpty())
+        val result = repository.acceptBid(value.gigId.orEmpty(), value.bidId.orEmpty(), expected)
         if (!owns(ticket)) return
+        val refusal = (result as? NetworkResult.Failure)?.error?.takeIf { it.serverCode in NOTHING_BEGAN }
+        if (refusal != null) {
+            if (onRefused != null) {
+                dismiss()
+                onRefused.invoke(refusal.message)
+            } else {
+                _state.value = value.copy(phase = GigBidCheckoutPhase.Canceled, message = refusal.message)
+            }
+            return
+        }
         if (result !is NetworkResult.Success) {
             if (recoverFinalized(ticket, value)) return
             if (!owns(ticket)) return
-            retryPhase(GigBidCheckoutPhase.RetryAccept, "Payment progress is unconfirmed. Resume or cancel the same bid.")
+            retryPhase(GigBidCheckoutPhase.RetryAccept, "Payment progress is unconfirmed. Resume or cancel the same ${offerWord()}.")
             return
         }
         val receipt = result.data
@@ -272,7 +317,7 @@ class GigBidCheckoutCoordinator(
         val cents = receipt.amountCents
         val validAmount = cents != null && cents >= MINIMUM_AMOUNT_CENTS && receipt.currency?.lowercase() == "usd"
         if (!exactBid(receipt, "pending_payment") || !validAmount || receipt.isSetupIntent == true) {
-            retryPhase(GigBidCheckoutPhase.RetryAccept, "Could not confirm the exact agreed payment. Retry this bid.")
+            retryPhase(GigBidCheckoutPhase.RetryAccept, "Could not confirm the exact agreed payment. Retry this ${offerWord()}.")
             return
         }
         _state.value = _state.value.copy(amountCents = cents)
@@ -282,7 +327,7 @@ class GigBidCheckoutCoordinator(
         } else {
             val params = receipt.sheetParams()
             if (receipt.authorizationReady == true || params.clientSecret.isNullOrBlank() || params.paymentIntentId.isNullOrBlank()) {
-                retryPhase(GigBidCheckoutPhase.RetryAccept, "Payment progress is unconfirmed. Retry the same bid.")
+                retryPhase(GigBidCheckoutPhase.RetryAccept, "Payment progress is unconfirmed. Retry the same ${offerWord()}.")
                 return
             }
             _state.value =
@@ -319,7 +364,10 @@ class GigBidCheckoutCoordinator(
         if (result is NetworkResult.Success && exactBid(result.data, "accepted")) {
             accepted()
         } else {
-            retryPhase(GigBidCheckoutPhase.RetryFinalize, "Authorization may be complete. Retry confirmation of the same bid.")
+            retryPhase(
+                GigBidCheckoutPhase.RetryFinalize,
+                "Authorization may be complete. Retry confirmation of the same ${offerWord()}.",
+            )
         }
     }
 
@@ -330,7 +378,9 @@ class GigBidCheckoutCoordinator(
 
     private fun accepted() {
         val value = _state.value
-        _state.value = value.copy(phase = GigBidCheckoutPhase.Accepted, presentation = null, message = "Bid acceptance confirmed.")
+        val word = offerWord()
+        val done = if (word == "bid") "Bid acceptance confirmed." else "${word.replaceFirstChar { it.uppercase() }} accepted."
+        _state.value = value.copy(phase = GigBidCheckoutPhase.Accepted, presentation = null, message = done)
         onAccepted(value.gigId.orEmpty(), value.bidId.orEmpty())
     }
 
@@ -343,5 +393,8 @@ class GigBidCheckoutCoordinator(
 
     private companion object {
         const val MINIMUM_AMOUNT_CENTS = 50
+
+        /** Refusals that come before any payment is made: there is nothing to resume or cancel. */
+        val NOTHING_BEGAN = setOf("BID_CHANGED", "BID_OUTDATED", "COUNTER_WAITING", "BIDDER_NOT_ELIGIBLE")
     }
 }

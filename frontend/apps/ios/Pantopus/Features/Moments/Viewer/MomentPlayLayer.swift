@@ -24,7 +24,6 @@ final class MomentPlayStore {
         wipedBy = [:]
         swatchTried = [:]
         answersOf = nil
-        writingOn = nil
     }
 
     /// Per account (another account signed in on this phone starts with none of the last one's answers).
@@ -46,8 +45,6 @@ final class MomentPlayStore {
 
     /// The item whose author's answers list is open (a question box's answers, a board's notes).
     var answersOf: (moment: String, item: MomentPlayItem)?
-    /// The Moment whose item has its write sheet open (a question box's answer, a board's note): the viewer holds.
-    var writingOn: String?
 
     /// The Moment's items, each as last answered here.
     func items(_ moment: MomentDTO) -> [MomentPlayItem] {
@@ -107,7 +104,7 @@ extension MomentsViewerModel {
     var playItemsHold: Bool {
         guard PulseReinventedFlags.shared.isOn, let moment else { return false }
         let store = MomentPlayStore.shared
-        if store.answersOf?.moment == moment.id || store.writingOn == moment.id { return true }
+        if store.answersOf?.moment == moment.id { return true }
         let fogged = moment.layers.play.contains { $0.kind == .fog } && !store.wiped.contains(moment.id) && !isMine
         return fogged || store.waiting(moment)
     }
@@ -120,6 +117,8 @@ struct MomentPlayOverlay: View {
     /// The Moment viewer's name row and caption lie over the picture; false over a post's photo, which has neither.
     var bands = true
     private let store = MomentPlayStore.shared
+    @Environment(\.appSceneID) private var sceneID
+    @Environment(\.momentAnswersBeside) private var answersBeside
     /// Each card's own height as laid out (before its scale), to keep it inside what shows.
     @State private var heights: [String: CGFloat] = [:]
 
@@ -159,13 +158,16 @@ struct MomentPlayOverlay: View {
                 }
             }
         }
-        .sheet(isPresented: Binding(
-            get: { store.answersOf?.moment == moment.id },
-            set: { if !$0 { store.answersOf = nil } }
+        // Named by its Moment: another window may show another one. Where the answers have their column, no sheet.
+        .sheet(isPresented: AppScenes.shared.oneWindow(
+            store.answers(to: moment.id, beside: answersBeside),
+            "moments.play.answers.\(moment.id)",
+            in: sceneID
         )) {
             if let item = store.answersOf?.item {
                 MomentPlayAnswersList(momentId: moment.id, item: item) { store.answersOf = nil }
-                    .presentationDetents([.medium, .large])
+                    .frame(idealHeight: MomentsSheetHeight.list)
+                    .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
         }
     }
@@ -267,6 +269,7 @@ struct MomentPlayTakeBack: View {
                     .underline()
                     .frame(minHeight: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(sending)
@@ -297,85 +300,6 @@ struct MomentPlayNote: View {
             .font(.system(size: 12.5))
             .foregroundStyle(Color.white.opacity(0.75))
             .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// The author's list of a question box's answers or a board's notes, newest first; each can be removed.
-struct MomentPlayAnswersList: View {
-    let momentId: String
-    let item: MomentPlayItem
-    let onClose: () -> Void
-    @State private var rows: [MomentPlayAnswersPage.Row] = []
-    @State private var next: String?
-    @State private var loading = true
-    @State private var failed = false // the last read failed: said so with "Try again", never as "No answers yet."
-
-    var body: some View {
-        // No NavigationStack: shown as a sheet from inside the viewer, one was shown again about once a second (as
-        // the field guide was); a plain header with Done holds still.
-        VStack(spacing: 0) {
-            HStack(spacing: Spacing.s2) {
-                Text(item.prompt ?? item.question ?? "Answers")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(2)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                Button("Done", action: onClose)
-                    .font(.system(size: 17, weight: .semibold))
-                    .accessibilityIdentifier("moments.play.answers.done")
-            }
-            .padding(.horizontal, Spacing.s4)
-            .frame(minHeight: 52)
-            List {
-                if !loading, rows.isEmpty {
-                    Text(failed ? "Couldn't load the answers." : "No answers yet.").foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                ForEach(rows) { row in
-                    HStack(alignment: .top, spacing: Spacing.s2) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(row.text ?? row.note ?? "")
-                                .font(.system(size: 15))
-                                .foregroundStyle(Theme.Color.appText)
-                            Text(row.person?.name ?? "Someone")
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                        }
-                        Spacer(minLength: 0)
-                        // Also as a swipe; here so it can be found.
-                        Button("Remove", role: .destructive) { Task { await remove(row) } }
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .buttonStyle(.borderless)
-                            .accessibilityIdentifier("moments.play.answers.remove")
-                        MomentPlayReportButton(momentId: momentId, item: item, answerId: row.id) { Task { await load(reset: true) } }
-                    }
-                    .swipeActions { Button("Remove", role: .destructive) { Task { await remove(row) } } }
-                }
-                if next != nil || failed {
-                    Button(failed ? "Try again" : "Show more") { Task { await load(reset: next == nil) } }
-                }
-            }
-        }
-        .background(Theme.Color.appBg.ignoresSafeArea())
-        .task { await load(reset: true) }
-        .accessibilityIdentifier("moments.play.answers")
-    }
-
-    private func load(reset: Bool) async {
-        (loading, failed) = (true, false)
-        defer { loading = false }
-        guard let page = try? await StudioPlayAPI.send(
-            StudioPlayEndpoints.answers(postId: momentId, item: item.id, cursor: reset ? nil : next),
-            as: MomentPlayAnswersPage.self
-        ) else { return failed = true }
-        rows = reset ? page.answers : rows + page.answers
-        next = page.nextCursor
-    }
-
-    private func remove(_ row: MomentPlayAnswersPage.Row) async {
-        guard await (try? StudioPlayAPI.send(StudioPlayEndpoints.removeAnswer(postId: momentId, item: item.id, answer: row.id))) != nil
-        else { return }
-        rows.removeAll { $0.id == row.id }
     }
 }
 
@@ -428,6 +352,7 @@ struct MomentPlayWriteField: View {
                 .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                 .background(Capsule().fill(Color.white.opacity(0.14)))
                 .contentShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(placeholder)
@@ -438,35 +363,44 @@ struct MomentPlayWriteField: View {
 
 /// Writing on an item (a question box's answer, a board's note) in a sheet of its own over the viewer, above the keyboard.
 struct MomentPlayWriteSheet: View {
-    let title: String
-    let placeholder: String
-    let limit: Int
-    @Binding var text: String
-    let sendWords: String
-    let send: () async -> String?
+    let moment: MomentDTO
+    let item: MomentPlayItem
+    @Bindable var written: MomentWritten
     let onDone: () -> Void
     @State private var sending = false
     @State private var problem: String?
     @FocusState private var typing: Bool
 
+    private var isNote: Bool {
+        item.kind == .board
+    }
+
+    private var sendWords: String {
+        isNote ? "Save" : "Send"
+    }
+
     var body: some View {
+        let text = $written[item, on: moment].words
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            Text(title)
+            Text((isNote ? item.question : item.prompt) ?? "")
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             // One line, and the keyboard's own key sends: a first tap on Send while the keyboard is up only lowers it.
-            TextField("", text: $text, prompt: Text(placeholder).foregroundColor(Color.white.opacity(0.55)))
+            TextField("", text: text, prompt: Text(item.writeHint).foregroundColor(Color.white.opacity(0.55)))
                 .font(.system(size: 15))
                 .foregroundStyle(.white)
                 .tint(.white)
-                .submitLabel(sendWords == "Send" ? .send : .done)
+                .submitLabel(isNote ? .done : .send)
                 .onSubmit(submit)
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.12)))
                 .focused($typing)
-                .onChange(of: text) { _, typed in if typed.count > limit { text = String(typed.prefix(limit)) } }
+                .onChange(of: text.wrappedValue) { _, typed in
+                    let limit = isNote ? 60 : 200
+                    if typed.count > limit { text.wrappedValue = String(typed.prefix(limit)) }
+                }
                 .accessibilityIdentifier("moments.play.write.field")
             HStack {
                 if let problem { MomentPlayNote(words: problem) }
@@ -474,7 +408,8 @@ struct MomentPlayWriteSheet: View {
                 Button(sendWords, action: submit)
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(.white)
-                    .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(sending || isEmpty)
+                    .sendsOnCommandReturn(sendWords, enabled: !isEmpty, isSending: sending, perform: submit)
                     .accessibilityIdentifier("moments.play.write.send")
             }
             Spacer(minLength: 0)
@@ -483,16 +418,23 @@ struct MomentPlayWriteSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(white: 0.11).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
         .onAppear { typing = true }
+        // The words stay with the item, as after a swipe down. On a big screen a tap beside the sheet doesn't hide whether
+        // they went.
+        .keepsTypedWords(sending)
+        .mailClosesOnEscape(dropsWords: sending, perform: onDone)
+    }
+
+    private var isEmpty: Bool {
+        written[item, on: moment].words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func submit() {
-        guard !sending, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !sending, !isEmpty else { return }
         Task {
             sending = true
-            problem = await send()
+            problem = await written.send(item, on: moment)
             sending = false
             if problem == nil { onDone() }
         }

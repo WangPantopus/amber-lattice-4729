@@ -9,7 +9,10 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerLayoutType
+import androidx.compose.material3.TimePickerState
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -18,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import app.pantopus.android.ui.theme.Spacing
 import java.time.Instant
 import java.time.LocalDate
@@ -70,6 +74,7 @@ fun FutureDatePickerDialog(
     onSelect: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
     earliest: LocalDate? = null,
+    latest: LocalDate? = null,
     confirmLabel: String = "Next",
 ) {
     val initialMillis =
@@ -77,7 +82,7 @@ fun FutureDatePickerDialog(
             .atStartOfDay(ZoneOffset.UTC)
             .toInstant()
             .toEpochMilli()
-    val selectable = remember(earliest) { earliest?.let(::onOrAfterSelectableDates) ?: TodayOnwardSelectableDates }
+    val selectable = remember(earliest, latest) { (earliest?.let(::onOrAfterSelectableDates) ?: TodayOnwardSelectableDates).upTo(latest) }
     val state =
         rememberDatePickerState(
             initialSelectedDateMillis = initialMillis,
@@ -137,7 +142,31 @@ private fun TimePickerDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     ) {
-        Box(modifier = Modifier.padding(Spacing.s4)) { TimePicker(state = state) }
+        Box(modifier = Modifier.padding(Spacing.s4)) { Clock(state) }
+    }
+}
+
+/** This dialog is as narrow as a phone in every window, and the wide clock doesn't fit into it: upright where it can be, else typed. */
+@Composable
+private fun Clock(state: TimePickerState) {
+    val window = LocalConfiguration.current
+    val fits = window.screenHeightDp >= minOf(window.screenWidthDp, UPRIGHT_CLOCK_DP)
+    if (fits) TimePicker(state = state, layoutType = TimePickerLayoutType.Vertical) else TimeInput(state = state)
+}
+
+/** How high a window has to be for the upright clock with its buttons. */
+private const val UPRIGHT_CLOCK_DP = 560
+
+/** The same days, and none after [latest]. */
+private fun SelectableDates.upTo(latest: LocalDate?): SelectableDates {
+    if (latest == null) return this
+    val days = this
+    return object : SelectableDates {
+        override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+            days.isSelectableDate(utcTimeMillis) &&
+                !Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().isAfter(latest)
+
+        override fun isSelectableYear(year: Int): Boolean = days.isSelectableYear(year) && year <= latest.year
     }
 }
 

@@ -66,8 +66,23 @@ struct SideBySideView: View {
     /// Stub-TTS handler — taps on a column's play button read that side.
     let onListen: (TranslationListenColumn) -> Void
 
-    private let cellBodySize: CGFloat = 12.5
-    private let cellLeadSize: CGFloat = 13
+    /// The two columns' room together.
+    @State private var width: CGFloat = 0
+    /// From here each column is about 280 pt: wide enough for the reading page's text (`TranslationReadingView`).
+    private static let readingWidth: CGFloat = 560
+
+    /// A big screen's wide columns take the reading page's text size; narrow ones, and a phone's, the smaller one.
+    private var readsLarge: Bool {
+        WideLayout.isBigScreen && width >= Self.readingWidth
+    }
+
+    private var cellBodySize: CGFloat {
+        readsLarge ? 14.5 : 12.5
+    }
+
+    private var cellLeadSize: CGFloat {
+        readsLarge ? 15 : 13
+    }
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -86,6 +101,8 @@ struct SideBySideView: View {
                 .stroke(Theme.Color.appBorder, lineWidth: hairlineThickness)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityIdentifier("translation_sideBySide")
     }
 
@@ -142,7 +159,7 @@ struct SideBySideView: View {
 
     private func cell(_ text: Text) -> some View {
         text
-            .lineSpacing(2)
+            .lineSpacing(readsLarge ? 4 : 2)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .padding(.horizontal, Spacing.s3)
@@ -219,6 +236,7 @@ struct TranslationReadingView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .contentShape(Rectangle())
+                .mailWordHighlight(vertical: 4)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("translation_readingView_swap")
@@ -274,6 +292,8 @@ struct ListenButton: View {
                 .frame(width: buttonSize, height: buttonSize)
                 .background(accent ? Theme.Color.categoryTranslationBg : Theme.Color.appSurfaceSunken)
                 .clipShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
+                .mailTapReach(horizontal: 9, vertical: 9)
         }
         .buttonStyle(.plain)
         .frame(minWidth: 44, minHeight: 44)

@@ -26,7 +26,7 @@ extension PublicProfileView {
         let name = shown?.displayName ?? payload.header.displayName
         return VStack(spacing: Spacing.s0) {
             ProfileTopBar(
-                leading: onClose == nil ? .back : .close,
+                leading: opensMenu ? .menu : onClose == nil ? .back : .close,
                 title: "Your profile",
                 trailingIcon: .share,
                 onBack: onClose ?? onBack,
@@ -73,7 +73,7 @@ extension PublicProfileView {
                         localTabContent(payload, neighbor: neighbor, tab: selected)
                     }
 
-                    ownerExtras(owner)
+                    ownerExtras(owner, listsSaved: true)
                         .padding(.horizontal, Spacing.s5)
                         .padding(.top, 28)
                 }
@@ -144,8 +144,8 @@ extension PublicProfileView {
         .padding(.top, Spacing.s3)
     }
 
-    /// Your month, "Your account" and Log out.
-    func ownerExtras(_ owner: OwnerPageModel) -> some View {
+    /// Your month, "Your account" and Log out. `listsSaved`: this page has no Record tab, where Saved is otherwise.
+    func ownerExtras(_ owner: OwnerPageModel, listsSaved: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 28) {
             if let month = owner.monthLine {
                 ProfileMonthCard(
@@ -156,7 +156,7 @@ extension PublicProfileView {
                 )
             }
             ProfileAccountSection(
-                rows: accountRows(owner),
+                rows: accountRows(owner, listsSaved: listsSaved),
                 onRow: { action in
                     switch action {
                     case let .open(destination): open(destination)
@@ -168,7 +168,7 @@ extension PublicProfileView {
         }
     }
 
-    private func accountRows(_ owner: OwnerPageModel) -> [ProfileAccountRow] {
+    private func accountRows(_ owner: OwnerPageModel, listsSaved: Bool) -> [ProfileAccountRow] {
         var rows = [
             ProfileAccountRow(
                 id: "connections",
@@ -180,6 +180,10 @@ extension PublicProfileView {
             ProfileAccountRow(id: "supportTrains", icon: .handCoins, title: "Support trains", value: nil, action: .open(.supportTrains)),
             ProfileAccountRow(id: "savedPlaces", icon: .bookmark, title: "Saved places", value: nil, action: .open(.savedPlaces))
         ]
+        if listsSaved {
+            let saved = ProfileAccountRow(id: "saved", icon: .bookmark, title: "Saved", value: nil, action: .open(.saved(category: nil)))
+            rows.insert(saved, at: rows.count - 1)
+        }
         // Shown once there's an invite link to share.
         if owner.inviteShareMessage != nil {
             rows.append(ProfileAccountRow(
@@ -251,18 +255,14 @@ extension PublicProfileView {
         if let receipt = owner?.monthlyReceipt {
             ScrollView {
                 MonthlyReceiptCard(receipt: receipt, startExpanded: true) {
-                    let message = owner?.monthShareMessage
+                    waitingShare = owner?.monthShareMessage.map { .words($0) }
                     showMonth = false
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(600))
-                        shareText = message
-                    }
                 }
                 .padding(Spacing.s4)
             }
             .background(Theme.Color.appBg)
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .dismissesOnEscape()
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
     }
 
@@ -306,6 +306,15 @@ extension PublicProfileView {
 
     // MARK: - Preview as
 
+    /// Preview as's audiences: each distance while the profile with sources' `preview_as` action lists them (board 15).
+    var previewAudiences: [ProfileAudience] {
+        let views = viewModel.sourcesPage?.content?.page.actions.lazy.compactMap { action -> [String]? in
+            if case let .previewAs(views) = action { return views }
+            return nil
+        }.first
+        return ProfileAudience.offered(views)
+    }
+
     /// The chooser closed: open the preview it picked.
     func openPickedPreview() {
         guard let picked = pickedPreview else { return }
@@ -316,8 +325,10 @@ extension PublicProfileView {
     @ViewBuilder
     func previewCover(_ audience: ProfileAudience) -> some View {
         if case let .loaded(payload) = viewModel.state {
-            PublicProfileView(userId: payload.profile.id, onBack: { shownPreview = nil }, previewAudience: audience)
-                .readableColumn()
+            ProfilePreviewBeside(audiences: previewAudiences, first: audience) { shown in
+                PublicProfileView(userId: payload.profile.id, onBack: { shownPreview = nil }, previewAudience: shown)
+                    .readableColumn()
+            }
         }
     }
 
@@ -386,16 +397,14 @@ extension PublicProfileView {
             switch audience {
             case .anyone:
                 ProfileActionButton(title: "Join Pantopus to connect with \(payload.header.firstName)", icon: .userPlus)
-            case .neighbors:
-                ProfileActionRow {
-                    ProfileActionButton(title: "Connect", icon: .userPlus)
-                    ProfileActionButton(title: "Message", icon: .messageSquare, style: .secondary)
-                }
             case .connections:
                 ProfileActionRow {
                     ProfileActionButton(title: "Message", icon: .messageSquare)
                     ProfileActionButton(title: "Connected", icon: .check, style: .secondary, showsChevron: true)
                 }
+            default:
+                // Someone signed in you aren't connected to, at any distance.
+                ProfileActionButton(title: "Connect", icon: .userPlus)
             }
         }
         .allowsHitTesting(false)

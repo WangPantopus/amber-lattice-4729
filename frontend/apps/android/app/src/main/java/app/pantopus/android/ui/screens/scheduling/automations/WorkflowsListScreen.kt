@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.scheduling.WorkflowDto
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillStatus
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
@@ -312,6 +313,7 @@ private fun WorkflowRow(
                         uncheckedThumbColor = PantopusColors.appSurface,
                         uncheckedTrackColor = PantopusColors.appBorderStrong,
                     ),
+                modifier = Modifier.switchName(trigger.summary(workflow.offsetMinutes ?: 0)),
             )
         }
     }

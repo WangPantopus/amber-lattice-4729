@@ -202,7 +202,9 @@ export interface BusinessMembership {
 
 export interface BusinessReview {
   id: string;
-  gig_id: string;
+  /** Null for a review after a bill or a booking. */
+  gig_id: string | null;
+  paid_customer?: boolean;
   reviewer_id: string;
   reviewee_id: string;
   rating: number;

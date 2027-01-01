@@ -14,6 +14,8 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { isVerified, FAST_CHECK_COLUMNS } = require('./homePermissions');
+const { inHousehold } = require('./homeMailAccess');
+const { currentOccupancy, CURRENT_COLUMNS } = require('./homeAccessPolicy');
 
 /**
  * @param {string} userId - whose residency is being summarised
@@ -36,13 +38,13 @@ async function getPublicResidencySummary(userId, viewerId = null) {
         .select(`
           home_id,
           user_id,
-          is_active,
+          ${CURRENT_COLUMNS},
           verification_status,
           verification_source,
           verified_at,
           ${FAST_CHECK_COLUMNS},
           created_at,
-          home:home_id ( id, city, state )
+          home:home_id ( id, city, state, created_by_user_id )
         `)
         .eq('user_id', userId)
         .eq('is_active', true)
@@ -68,15 +70,17 @@ async function getPublicResidencySummary(userId, viewerId = null) {
 }
 
 /**
- * The summary from the rows getPublicResidencySummary reads: the person's active occupancies (oldest first, each
- * with its Home's id, city and state), their verified ownerships as a reply ({ data, error }), and `ownerHome(id)`,
- * the city and state of the Home they own when no occupancy answers. Also used with the same rows read on a direct
- * connection (routes/users.js GET /profile).
+ * The summary from the rows getPublicResidencySummary reads: the person's active occupancies (oldest first, each with
+ * its dates and its Home's id, city and state; one that is over or hasn't begun counts as none), their verified
+ * ownerships as a reply ({ data, error }), and `ownerHome(id)`, the city and state of the Home they own when no
+ * occupancy answers. Also used with the same rows read on a direct connection (routes/users.js GET /profile).
  */
 async function residencyFromRows(occRows, ownersRead, ownerHome) {
   const empty = { hasHome: false, city: null, state: null, verified: false };
   try {
-    const occ = (occRows || []).find((r) => r.home);
+    // A home they only asked to join says nothing about where they live; one they added themselves does.
+    const addedIt = (r) => Boolean(r.user_id) && String(r.home.created_by_user_id || '') === String(r.user_id);
+    const occ = (occRows || []).find((r) => r.home && currentOccupancy(r) && (inHousehold(r) || addedIt(r)));
     if (occ && occ.home) {
       const home = occ.home;
       const homeId = home.id;

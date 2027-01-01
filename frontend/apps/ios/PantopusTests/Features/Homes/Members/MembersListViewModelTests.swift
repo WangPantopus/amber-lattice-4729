@@ -65,6 +65,7 @@ final class MembersListViewModelTests: XCTestCase {
             timeZone: Self.utc,
             currentUserId: currentUserId,
             senderInvitations: senderInvitations ?? sender,
+            residencyRequests: { _, _ in [] },
             sessionIdentity: identity
         )
     }
@@ -334,10 +335,7 @@ final class MembersListViewModelTests: XCTestCase {
         let vm = makeVM()
         await vm.load()
         XCTAssertFalse(vm.canManageMembers)
-        XCTAssertEqual(
-            vm.tabs.map(\.id),
-            [MembersTab.members, MembersTab.guests, MembersTab.pending]
-        )
+        XCTAssertEqual(vm.tabs.map(\.id), [MembersTab.members, MembersTab.guests])
     }
 
     func testRequestsTabAppearsForOwnerAndRendersInviteDeclinePair() async {
@@ -475,7 +473,7 @@ final class MembersListViewModelTests: XCTestCase {
         // Every ROLE_RANK role below owner except the one they already hold; the server refuses promotion to owner.
         XCTAssertEqual(
             Set(target.assignableRoles),
-            [.manager, .member, .restrictedMember, .guest]
+            [.manager, .leaseResident, .member, .restrictedMember, .guest]
         )
         XCTAssertTrue(target.canRemove)
     }

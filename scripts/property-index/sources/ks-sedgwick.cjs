@@ -30,14 +30,15 @@ const inRange = (value, most) => {
 };
 
 // The Appraiser's land-use function says what the parcel is (its Land-Based Classification Standards words).
-function useOf(fn, unit) {
+function useOf(fn, unit, bedrooms) {
   const f = String(fn || '').trim().toLowerCase();
   if (f === 'single family residence (detached)') return ['property', 'house'];
   if (f === 'single family condo unit' || f.startsWith('townhouse unit')) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (f === 'manufactured home site') return ['property', 'mobile_home'];
   if (/^(duplex|triplex|fourplex|multiple dwelling parcel|dwelling converted to apartments)$/.test(f)) return ['building', 'multi_unit'];
   if (/apartment/.test(f)) return ['building', 'apartment'];
-  return ['other', null];
+  // Bedrooms in a building with a value, on a farm or ranch, at a church or over a shop: a home, of a kind the function doesn't say.
+  return bedrooms ? [unit ? 'unit' : 'property', null] : ['other', null];
 }
 
 // "1.5 Story Finished" -> 1.5; split levels and bi-levels carry no story count.
@@ -54,7 +55,7 @@ function fromRow(row) {
   const address = parse(street, unit);
   const parcel = word(row.PIN);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.FunctionDs, address.unit);
+  const [kind, homeType] = useOf(row.FunctionDs, address.unit, positive(row.ImprVal) && positive(row.BedRooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(street, unit));

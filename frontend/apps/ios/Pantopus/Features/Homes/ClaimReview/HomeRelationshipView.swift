@@ -32,6 +32,7 @@ struct HomeRelationshipView: View {
                         .disabled(model.busy || model.loading).accessibilityIdentifier("homeRelationship.reload")
                 }
             }
+            .tellsCardItsHeight()
             .navigationTitle("Household response")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -65,6 +66,16 @@ struct HomeRelationshipView: View {
                 }
             }
         }
+        .keepsTypedWords(holdsNote)
+        .mailClosesOnEscape(dropsWords: holdsNote) {
+            model.suspend()
+            dismiss()
+        }
+    }
+
+    /// A note typed and not sent. A decision on its way is saved on the device with its note.
+    private var holdsNote: Bool {
+        model.pending == nil && !model.note.isEmpty
     }
 
     private func currentClaim(_ claim: HomeRelationshipReview.Claim) -> some View {

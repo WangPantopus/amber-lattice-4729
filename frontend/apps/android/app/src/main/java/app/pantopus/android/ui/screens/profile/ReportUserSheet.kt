@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -58,12 +58,13 @@ fun ReportUserSheet(
     userId: String,
     handle: String?,
     displayName: String,
-    sheetState: SheetState,
     onDismiss: () -> Unit,
     onSubmitted: () -> Unit,
     viewModel: ReportUserSheetViewModel = hiltViewModel(),
     /** "Report this card": the card that is shared with Pantopus admins for review, and the plain words saying so. */
     card: ReportedCard? = null,
+    /** "Report this review" (Wave C): the one review being reported. */
+    reviewId: String? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val reason by viewModel.selectedReason.collectAsStateWithLifecycle()
@@ -75,9 +76,10 @@ fun ReportUserSheet(
         }
     }
 
+    val sheet = rememberWaitingSheet(busy = state is ReportSheetUiState.Submitting, onDismiss = onDismiss)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        onDismissRequest = sheet.onDismissRequest,
+        sheetState = sheet.state,
         containerColor = PantopusColors.appBg,
         modifier = Modifier.sheetKeyboardRules().testTag("reportUserSheet"),
     ) {
@@ -89,9 +91,10 @@ fun ReportUserSheet(
             details = details,
             onSelectReason = viewModel::selectReason,
             onDetailsChange = viewModel::updateDetails,
-            onSubmit = { viewModel.submit(userId, card?.mailId) },
+            onSubmit = { if (reviewId != null) viewModel.submitReview(reviewId) else viewModel.submit(userId, card?.mailId) },
             onCancel = onDismiss,
             card = card,
+            isReview = reviewId != null,
         )
     }
 }
@@ -112,6 +115,7 @@ fun ReportUserSheetBody(
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
     card: ReportedCard? = null,
+    isReview: Boolean = false,
 ) {
     val isSubmitting = state is ReportSheetUiState.Submitting
     val detailsRequired = selectedReason == ReportReason.Other
@@ -133,6 +137,7 @@ fun ReportUserSheetBody(
             text =
                 when {
                     card != null -> "Report this card"
+                    isReview -> "Report this review"
                     !handle.isNullOrEmpty() -> "Report @$handle"
                     else -> "Report $displayName"
                 },
@@ -147,7 +152,7 @@ fun ReportUserSheetBody(
 
         Text(
             text =
-                if (card != null) {
+                if (card != null || isReview) {
                     "What's wrong with it? Our moderators review every report."
                 } else {
                     "Tell us why you're reporting this account. Our moderators review " +

@@ -129,9 +129,15 @@ final class MomentPinsStore {
         player != nil
     }
 
-    /// While a pin is being dropped or one is open, the viewer holds still.
-    var holds: Bool {
-        dropping != nil || open != nil
+    /// The Moment the open card is on: the pin being dropped, or the one open.
+    var cardOn: String? {
+        dropping ?? open.flatMap { pin in pins.first { $0.value.contains { $0.id == pin } }?.key }
+    }
+
+    /// While a pin is being dropped on its Moment or one of its pins is open, the viewer holds still.
+    func holds(_ momentId: String?) -> Bool {
+        guard dropping != nil || open != nil else { return false }
+        return cardOn == momentId
     }
 
     func load(_ moment: MomentDTO) async {

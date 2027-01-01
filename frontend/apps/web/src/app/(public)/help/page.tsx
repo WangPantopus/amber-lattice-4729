@@ -32,13 +32,18 @@ const HOME = linkCards(
   [
     { href: '/start', label: 'Look up an address' },
     { href: '/news', label: 'Local news' },
+    { href: '/businesses', label: 'Local businesses' },
+    { href: '/crew-day', label: 'Crew Day on your street' },
+    { href: '/home-safety', label: 'Home safety check' },
     { href: '/property-records', label: 'Property records' },
     { href: '/tax-check', label: 'Property tax check' },
+    { href: '/verify-claim', label: 'Verify a residency claim' },
+    { href: '/verify-residency', label: 'Verify a residency letter' },
     { href: '/guides/how-to-prove-where-you-live', label: 'Prove where you live' },
     { href: '/guides/how-to-read-a-property-record', label: 'Read a property record' },
     { href: '/guides/how-to-check-your-homestead-exemption', label: 'Homestead exemption by state' },
     { href: '/guides/how-to-remove-your-address-from-data-brokers', label: 'Remove address from data brokers' },
-    { href: '/cards', label: 'Christmas cards' },
+    { href: '/cards', label: 'Cards to send' },
     { href: '/guides/how-to-send-a-christmas-card-online', label: 'Send a Christmas card online' },
     { href: '/guides', label: 'All guides' },
   ].filter((link) => !isLaunchCutPath(link.href)),
@@ -55,12 +60,12 @@ const QUESTIONS = [
   { q: 'How do I reset my Pantopus password?', a: 'On the sign-in page, choose “Forgot password?”, enter your email, and we’ll send a reset link.' },
   {
     q: 'How do I delete my Pantopus account?',
-    a: 'In the app, open the menu, tap Profile & Privacy, then Delete account at the bottom, and confirm with your password. On the web, sign in, open your profile settings and choose Delete Account, then confirm.',
+    a: 'In the app: Open the menu, tap Settings, then Delete account. (In older versions: Settings, Visibility preferences, then Delete account at the bottom.) Confirm with your password. On the web: sign in, open Settings and choose Delete Account at the bottom, then confirm.',
   },
   { q: 'How do I contact Pantopus support?', a: `Write to ${SUPPORT_EMAIL}.` },
   { q: 'Where do I get the Pantopus app?', a: 'Pantopus is free on the App Store for iPhone and on Google Play for Android.' },
   { q: 'How does Pantopus verify a home?', a: 'By a code on a postcard, a bill or lease, a landlord’s yes, or a phone number and being at home.' },
-  { q: 'Who can see my address?', a: 'Others see a first name and a street, at most. Addresses are never sold and never used for ads.' },
+  { q: 'Who can see my address?', a: 'Others see a first name, a last initial and a street, at most. Addresses are never sold and never used for ads.' },
 ];
 
 export default function HelpPage() {

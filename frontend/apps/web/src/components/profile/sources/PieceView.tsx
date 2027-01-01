@@ -10,6 +10,7 @@ import Picture from './Picture';
 import Screen from './Screen';
 import { extractApiError } from '@/lib/auth-utils';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 type PieceState = 'loading' | 'gone' | 'failed' | ProfilePieceRead;
 export type Piece = ProfilePieceRead['piece'];
@@ -180,7 +181,7 @@ function NameOff({ credit, onDone }: { credit: ProfileCredit; onDone: () => void
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const off = async () => {
-    if (!window.confirm('Take your name off this piece? It leaves the piece, your Work and the work circle at once.')) return;
+    if (!(await askFirst({ title: 'Take your name off this piece?', description: 'It leaves the piece, your Work and the work circle at once.', confirmLabel: 'Take it off', cancelLabel: 'Not now', variant: 'destructive' }))) return;
     setBusy(true); setNote(null);
     try {
       await api.profilePage.removeTie(credit.id);

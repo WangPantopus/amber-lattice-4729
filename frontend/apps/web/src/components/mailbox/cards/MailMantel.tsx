@@ -33,8 +33,8 @@ export function mantelCards(items: MailItemV2[], now = new Date()): MailItemV2[]
   const season = seasonNow(now);
   if (season === null) return [];
   return items
-    // Christmas cards alone: a thank-you card (Wave 5) never stands on the mantel.
-    .filter((item) => item.card && !item.card.sealed && item.opened_at && !item.removed && item.card.year === season && item.card.kind !== 'thank_you')
+    // Christmas cards alone: a thank-you card (Wave 5), the year-round photo card or any other card of a kind never stands on the mantel.
+    .filter((item) => item.card && !item.card.sealed && item.opened_at && !item.removed && item.card.year === season && !item.card.kind)
     .sort((a, b) => Date.parse(b.opened_at as string) - Date.parse(a.opened_at as string))
     .slice(0, MOST);
 }
@@ -80,7 +80,7 @@ export default function MailMantel({ items, onOpen }: { items: MailItemV2[]; onO
                   onClick={() => onOpen(item)}
                 >
                   {thumb ? (
-                    <CardThumbFace design={card.design} year={card.year} thumb={thumb} mailedOn={item.postmark?.date || item.created_at} className={styles.face} />
+                    <CardThumbFace design={card.design} year={card.year} thumb={thumb} mailedOn={item.postmark?.date || item.created_at} strip={card.strip ?? null} className={styles.face} />
                   ) : (
                     <PaperFront
                       design={card.design}

@@ -33,6 +33,8 @@ jest.mock('@pantopus/api', () => ({
   upload: { getGigMedia: jest.fn() }, payments: { getPaymentForGig: jest.fn() },
 }));
 jest.mock('@/contexts/BadgeContext', () => ({ useBadges: () => ({ socket: mockDetailSocket, connected: true }) }));
+// The deal agent's switches are off here: the pages as they were (docs/product/deal-agent).
+jest.mock('@/lib/takenCareOf', () => ({ ...jest.requireActual('@/lib/takenCareOf'), useGigScope: () => ({ on: false, known: true }), useDealAgent: () => ({ on: false, known: true }) }));
 jest.mock('@/hooks/useBusinessGigAccess', () => ({ useBusinessGigAccess: () => false }));
 jest.mock('@/hooks/usePaymentRedirectCleanup', () => ({ usePaymentRedirectCleanup: () => {} }));
 jest.mock('@/lib/signal-buffer', () => ({ pushSignal: jest.fn() }));
@@ -119,7 +121,7 @@ describe.each([['classic', ClassicPage], ['v2', V2Page]] as const)('%s actual pa
     expect(screen.queryByText("You're the worker")).not.toBeInTheDocument();
     expect(api.gigs.getGigStopRequest).not.toHaveBeenCalled();
     fireEvent.click(entry);
-    await screen.findByText('The task is open for bidding.');
+    await screen.findByText('The task is open for offers again.');
     expect(api.gigs.getGigStopRequest).toHaveBeenCalledWith(gigId, requestId);
     expect(api.gigs.submitGigStopRequest).not.toHaveBeenCalled();
     expect(localStorage.getItem(key)).toBeNull();
@@ -137,12 +139,12 @@ describe.each([['classic', ClassicPage], ['v2', V2Page]] as const)('%s actual pa
     expect(api.gigs.submitGigStopRequest).not.toHaveBeenCalled();
   });
 
-  test('owner Close Gig previews close for an open task before explicit submission', async () => {
+  test('owner Close this task previews close for an open task before explicit submission', async () => {
     jest.mocked(api.users.getMyProfile).mockResolvedValue({ id: owner } as never);
     jest.mocked(api.gigs.getGigStopPreview).mockResolvedValue({ ...preview, actorId: owner, action: 'close',
       terms: { ...preview.terms, workerId: null, gigStatus: 'open' } });
     render(<Page />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Close Gig' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close this task' }));
     await screen.findByRole('button', { name: 'Close task' });
     expect(api.gigs.getGigStopPreview).toHaveBeenCalledWith(gigId, 'close');
     expect(api.gigs.submitGigStopRequest).not.toHaveBeenCalled();
@@ -158,7 +160,7 @@ test('saved status 404 never POSTs until the user retries the unchanged command'
   const retry = await screen.findByRole('button', { name: 'Retry this request' });
   expect(api.gigs.submitGigStopRequest).not.toHaveBeenCalled();
   fireEvent.click(retry);
-  await screen.findByText('The task is open for bidding.');
+  await screen.findByText('The task is open for offers again.');
   expect(api.gigs.submitGigStopRequest).toHaveBeenCalledWith(gigId, { requestId, action: request.action,
     expectedActorId: worker, expectedSessionScope: 'a'.repeat(64), expectedTerms: request.terms,
     reason: null, rollbackMode: null });
@@ -491,5 +493,5 @@ test('shared status expiry clears a loaded task and ignores a held refresh', asy
 test('the public status page does not present old helper location as a current ETA', async () => {
   jest.mocked(api.gigs.getSharedGigStatus).mockResolvedValue({ ...sharedStatus(), helper_location_updated_at: '2000-01-01T00:00:00Z' }); render(<SharedStatusPage />);
   await screen.findByText('Synthetic shared task'); expect(screen.queryByText('Helper ETA: ~8 min')).not.toBeInTheDocument();
-  expect(screen.getByText('Waiting for a current location update')).toBeInTheDocument();
+  expect(screen.getByText('No current arrival estimate')).toBeInTheDocument();
 });

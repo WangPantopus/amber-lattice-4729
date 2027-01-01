@@ -386,6 +386,9 @@ public struct RowFooterAction: Sendable {
     /// Optional `accessibilityIdentifier` for the rendered button —
     /// Android-parity test tags (e.g. `myBids.counter_<id>.accept`).
     public let identifier: String?
+    /// The button opens what a tap on the row opens ("Review claim"): it does what the tap does, so on a big screen the
+    /// page opens beside the list too (`ListOfRowsView.opensBeside(_:)`).
+    public let opensRow: Bool
     public let handler: @Sendable () -> Void
 
     public init(
@@ -394,6 +397,7 @@ public struct RowFooterAction: Sendable {
         variant: CompactButtonVariant = .primary,
         flex: Int = 1,
         identifier: String? = nil,
+        opensRow: Bool = false,
         handler: @escaping @Sendable () -> Void
     ) {
         self.title = title
@@ -401,6 +405,7 @@ public struct RowFooterAction: Sendable {
         self.variant = variant
         self.flex = flex
         self.identifier = identifier
+        self.opensRow = opensRow
         self.handler = handler
     }
 }
@@ -410,9 +415,15 @@ public struct RowFooterAction: Sendable {
 /// Listing offers, Review claims.
 public struct RowFooter: Sendable {
     public let actions: [RowFooterAction]
+    /// A sentence under the buttons, in the error colour, its links opening through `openURL` (Notifications: why a
+    /// notice's Cancel job was refused). It can stand alone, once its button has gone.
+    public let message: AttributedString?
+    public let messageIdentifier: String?
 
-    public init(actions: [RowFooterAction]) {
+    public init(actions: [RowFooterAction], message: AttributedString? = nil, messageIdentifier: String? = nil) {
         self.actions = actions
+        self.message = message
+        self.messageIdentifier = messageIdentifier
     }
 }
 
@@ -547,22 +558,29 @@ public enum RowHighlight: Sendable, Hashable {
 public struct RowModel: Identifiable, Sendable {
     public let id: String
     public let title: String
+    /// The title is only an example, shown gray: a form's picture of the row, before a title is typed.
+    var titleIsExample = false
     /// Nil permits full recipient identities to wrap; other rows retain two lines.
     public let titleLineLimit: Int?
     public let subtitle: String?
     public let template: RowTemplate
     public let leading: RowLeading
     public let trailing: RowTrailing
-    /// Invoked when the row is tapped.
-    public let onTap: @Sendable () -> Void
+    /// Invoked when the row is tapped. Settable inside the module, so a list can open the row beside it instead
+    /// (`ListOfRowsView.opensBeside(_:)`).
+    public internal(set) var onTap: @Sendable () -> Void
     /// Invoked when the kebab menu is tapped (if any).
     public let onSecondary: (@Sendable () -> Void)?
+    /// The kebab opens what a tap on the row opens, as a footer button's `opensRow`.
+    public let secondaryOpensRow: Bool
 
     // MARK: T5 additions
 
     /// Multiline body rendered below the subtitle. Used by Notifications
     /// (2-line clipped) and My posts (2-line clipped).
     public let body: String?
+    /// The body is a sentence to be read to its end; other rows clip it after two lines.
+    var bodyIsWhole = false
 
     /// Optional small icon prefix for the subtitle line. Used by
     /// Connections (map-pin in front of locality).
@@ -651,6 +669,13 @@ public struct RowModel: Identifiable, Sendable {
     /// Moments ring and a tap on it plays them (Connections).
     public let momentsUserId: String?
 
+    /// The body with links in it, drawn in place of `body` and in full so each link can be reached (Notifications:
+    /// "Contact Pantopus support" in a refund Pantopus couldn't make). `body` still names the row to VoiceOver.
+    public let bodyText: AttributedString?
+
+    /// What became of a refund the person's bank sent back, whole, across the card under the row (Receipts).
+    public let refundNote: String?
+
     public init(
         id: String,
         title: String,
@@ -679,7 +704,10 @@ public struct RowModel: Identifiable, Sendable {
         archetypeOverline: String? = nil,
         destructiveAction: RowDestructiveAction? = nil,
         titleLineLimit: Int? = 2,
-        momentsUserId: String? = nil
+        momentsUserId: String? = nil,
+        bodyText: AttributedString? = nil,
+        secondaryOpensRow: Bool = false,
+        refundNote: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -709,6 +737,9 @@ public struct RowModel: Identifiable, Sendable {
         self.archetypeOverline = archetypeOverline
         self.destructiveAction = destructiveAction
         self.momentsUserId = momentsUserId
+        self.bodyText = bodyText
+        self.secondaryOpensRow = secondaryOpensRow
+        self.refundNote = refundNote
     }
 }
 
@@ -722,6 +753,8 @@ public struct RowModel: Identifiable, Sendable {
 public enum SectionStyle: Sendable {
     case flat
     case card
+    /// `.flat`'s free-standing cards inside the page's margins, with room between them.
+    case inset
 }
 
 /// Optional grouping for the list body.

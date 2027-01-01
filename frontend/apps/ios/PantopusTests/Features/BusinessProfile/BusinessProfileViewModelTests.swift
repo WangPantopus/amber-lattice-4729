@@ -47,7 +47,7 @@ final class BusinessProfileViewModelTests: XCTestCase {
         "average_rating": 4.7,
         "review_count": 12,
         "followers_count": 240,
-        "gigs_completed": 0,
+        "gigs_completed": 18,
         "created_at": "2023-04-10T00:00:00.000Z"
       },
       "profile": {
@@ -316,11 +316,11 @@ final class BusinessProfileViewModelTests: XCTestCase {
             return XCTFail("Expected .loaded; got \(vm.state)")
         }
         XCTAssertTrue(content.isNewlyClaimed)
-        XCTAssertEqual(content.stats.map(\.label), ["No reviews yet", "Jobs done", "On Pantopus"])
+        XCTAssertEqual(content.stats.map(\.label), ["No reviews yet", "On Pantopus"])
         XCTAssertEqual(content.stats[0].value, "—")
         XCTAssertEqual(content.stats[0].tint, .muted)
-        XCTAssertEqual(content.stats[2].value, "New")
-        XCTAssertEqual(content.stats[2].tint, .business)
+        XCTAssertEqual(content.stats[1].value, "New")
+        XCTAssertEqual(content.stats[1].tint, .business)
         XCTAssertNil(content.reviewSummary)
         // No public phone and no booking page: Contact stands alone.
         XCTAssertNil(content.dock.secondary)
@@ -388,19 +388,23 @@ final class BusinessProfileViewModelTests: XCTestCase {
         XCTAssertNil(status)
     }
 
-    // MARK: - Save action
+    // MARK: - Follow
 
-    func testSaveTransitionsToSavedAndEmitsToast() async {
+    func testFollowCountsThePersonInAndUnfollowTakesThemOut() async {
         SequencedURLProtocol.sequence = [
-            .status(200, body: Self.detailJSON),
-            .status(200, body: Self.publicJSON),
-            .status(200, body: Self.reviewsJSON),
-            .status(200, body: #"{"following":true}"#)
+            .status(200, body: #"{"following":false,"follower_count":3}"#),
+            .status(200, body: #"{"following":true}"#),
+            .status(200, body: #"{"following":false}"#)
         ]
-        let vm = BusinessProfileViewModel(businessId: "biz-1", client: makeAPI())
-        await vm.load()
-        await vm.save()
-        XCTAssertEqual(vm.saveState, .saved)
-        XCTAssertEqual(vm.toastMessage, "Saved")
+        let model = BusinessFollowModel(api: makeAPI())
+        await model.read(businessId: "biz-1")
+        XCTAssertFalse(model.isFollowing)
+        let followed = await model.toggle(businessId: "biz-1")
+        XCTAssertNil(followed)
+        XCTAssertTrue(model.isFollowing)
+        XCTAssertEqual(model.followers, 4)
+        _ = await model.toggle(businessId: "biz-1")
+        XCTAssertFalse(model.isFollowing)
+        XCTAssertEqual(model.followers, 3)
     }
 }

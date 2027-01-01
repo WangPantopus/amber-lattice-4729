@@ -8,9 +8,10 @@
  *    active team or holding one of its active seats, is refused as a payer. A failed check refuses too.
  *  - feeBasisFor: who brought the customer, which sets the rate (spec section 3A; founder decision W1). Pantopus
  *    brought them when the sale comes from a Pantopus lead (a task or Crew Day), or when the customer's record says
- *    Pantopus brought them and this is their first paid purchase; a customer Pantopus surfaced with no record yet
- *    (`discovered`) counts too. Everything else is the business's own. A failed read answers 'own', so nobody is
- *    charged a newcomer's rate on a guess (as isNewToBusiness).
+ *    Pantopus brought them and this is their first paid purchase (how a Crew Day arranged by hand counts: its households
+ *    are marked on that record, crewDayHouseholds); a customer Pantopus surfaced with no record yet (`discovered`) counts
+ *    too. Everything else is the business's own. A failed read answers 'own', so nobody is charged a newcomer's rate on a
+ *    guess (as isNewToBusiness).
  *  - payoutAccountReady: a business takes card payments only into its own Stripe payout account, once Stripe has
  *    enabled both its charges and its payouts (founder decision W4): money never lands in a business wallet nobody
  *    can open.
@@ -45,6 +46,14 @@ async function businessTimeZone(businessUserId) {
   } catch (_) {
     return 'UTC';
   }
+}
+
+/**
+ * Stripe's own errors carry a statusCode as ours do, but their words are for us (and a 401 would sign the person out).
+ * Only a card's refusal is written for the person paying.
+ */
+function isStripeFault(err) {
+  return /^Stripe/.test(err?.type || '') && err.type !== 'StripeCardError';
 }
 
 /**
@@ -149,6 +158,16 @@ async function payerShortName(userId) {
 }
 
 /**
+ * Who paid, as the business reads them: on a Crew Day's link (crewDayLinks) the house they gave comes first, "House 1412 ·
+ * Ana R.", so a crew can tell the street's payments apart. `name` is how they are named anywhere else.
+ */
+function withHouse(invoice, name) {
+  const house = invoice.crew_day_link_id ? invoice.customer_label : null;
+  if (!house) return name;
+  return invoice.recipient_user_id || invoice.guest_name ? `${house} · ${name}` : house;
+}
+
+/**
  * Every row of a read. The database's API answers at most its row cap at a time (1,000 here), whatever `limit` asks
  * for, so a read that may be longer is taken in ranges until the count it reports is reached. `page(from, to)` builds
  * the query for one range: ordered by a unique key, selected with `{ count: 'exact' }`. Throws on a read error, and
@@ -180,5 +199,5 @@ async function readByIds(ids, read, size = 100) {
 
 module.exports = {
   money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, readAllRows, readByIds,
+  personNames, withHouse, readAllRows, readByIds, isStripeFault,
 };

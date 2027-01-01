@@ -8,17 +8,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.perf.ReportContentShown
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.ui.components.EmailFallbackDialog
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.components.openMailto
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
 import app.pantopus.android.ui.theme.PantopusColors
@@ -64,9 +69,8 @@ fun NotificationsScreen(
         viewModel.load()
         Analytics.track(AnalyticsEvent.ScreenNotificationsViewed)
     }
-    LaunchedEffect(viewModel) {
-        viewModel.openGig.collect { gigId -> onOpenGig(gigId) }
-    }
+    LaunchedEffect(viewModel) { viewModel.openGig.collect { gigId -> onOpenGig(gigId) } }
+    QuoteJobDialogs(viewModel.quoteJobs)
 
     Box(modifier = Modifier.fillMaxSize().testTag(NOTIFICATIONS_TAG)) {
         ListOfRowsScreen(
@@ -118,6 +122,34 @@ fun NotificationsScreen(
                     Text("Cancel")
                 }
             },
+        )
+    }
+}
+
+/** A notice's Cancel job asks first; "Contact Pantopus support" opens the mail app, or the address to copy. */
+@Composable
+private fun QuoteJobDialogs(jobs: NotificationQuoteJobs) {
+    // "Contact Pantopus support" on a notice: the phone's mail app, or the address to copy when there is none.
+    val context = LocalContext.current
+    var noMailApp by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(jobs) {
+        jobs.openSupport.collect { url ->
+            if (!context.openMailto(url)) noMailApp = url.substringAfter("mailto:").substringBefore("?")
+        }
+    }
+    noMailApp?.let { address -> EmailFallbackDialog(address) { noMailApp = null } }
+    val cancelJob by jobs.ask.collectAsStateWithLifecycle()
+    cancelJob?.let { job ->
+        AlertDialog(
+            onDismissRequest = jobs::dismiss,
+            title = { Text("Cancel this job?") },
+            text = job.gives?.let { gives -> { Text(gives) } },
+            confirmButton = {
+                TextButton(onClick = jobs::confirm, modifier = Modifier.testTag("notifications.cancelJobConfirm")) {
+                    Text(job.words)
+                }
+            },
+            dismissButton = { TextButton(onClick = jobs::dismiss) { Text("Keep it") } },
         )
     }
 }

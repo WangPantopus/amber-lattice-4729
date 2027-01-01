@@ -456,7 +456,7 @@ open class HomeIssuesListViewModel
                 HomeIssueChipStatus.Open ->
                     actions +=
                         RowFooterAction(
-                            title = "Schedule",
+                            title = "Mark as scheduled",
                             icon = PantopusIcon.Calendar,
                             variant = CompactButtonVariant.Primary,
                             testTag = "homeIssues.row_$issueId.schedule",
@@ -565,7 +565,8 @@ open class HomeIssuesListViewModel
             fun project(issue: HomeIssueDto): HomeIssueRowProjection {
                 val status = chipStatus(issue)
                 val description = issue.description?.trim()
-                val severity = issue.severity?.trim()
+                // "Medium" is what a report has that nobody was asked about.
+                val severity = issue.severity?.trim()?.takeIf { !it.equals("medium", ignoreCase = true) }
                 val subtitle =
                     when {
                         !description.isNullOrEmpty() -> description

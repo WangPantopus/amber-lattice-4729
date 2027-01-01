@@ -88,6 +88,12 @@ function createApp() {
 }
 
 // ── Sample RPC rows ──────────────────────────────────────────
+// Keep the spatial projection separate from the current Task rows.
+function spatialResult(rows) {
+  seedTable('Gig', rows.map((gig) => ({ undo_expires_at: null, ...gig })));
+  return { data: rows, error: null };
+}
+
 const makeGigRow = (overrides = {}) => ({
   id: GIG_1,
   title: 'Test Gig',
@@ -140,7 +146,7 @@ describe('Gig Location Filtering', () => {
       setRpcMock((rpcName, params) => {
         if (rpcName === 'find_gigs_nearby_v2') {
           capturedParams = params;
-          return { data: [nearbyGig], error: null };
+          return spatialResult([nearbyGig]);
         }
         return { data: null, error: null };
       });
@@ -171,7 +177,7 @@ describe('Gig Location Filtering', () => {
       expect(res.body.gigs).toHaveLength(1);
       expect(res.body.gigs[0].id).toBe(GIG_1);
       expect(res.body.gigs[0].distance_meters).toBe(800);
-      expect(res.body.gigs[0].poster_display_name).toBe('Test User');
+      expect(res.body.gigs[0].poster_display_name).toBe('Test U.');
     });
 
     it('normalizes bracket-array status values before calling the nearby RPC', async () => {
@@ -180,7 +186,7 @@ describe('Gig Location Filtering', () => {
       setRpcMock((rpcName, params) => {
         if (rpcName === 'find_gigs_nearby_v2') {
           capturedParams = params;
-          return { data: [makeGigRow()], error: null };
+          return spatialResult([makeGigRow()]);
         }
         return { data: null, error: null };
       });
@@ -204,7 +210,7 @@ describe('Gig Location Filtering', () => {
       setRpcMock((rpcName, params) => {
         if (rpcName === 'find_gigs_nearby_v2') {
           capturedParams = params;
-          return { data: [makeGigRow()], error: null };
+          return spatialResult([makeGigRow()]);
         }
         return { data: null, error: null };
       });
@@ -251,7 +257,7 @@ describe('Gig Location Filtering', () => {
 
       setRpcMock((rpcName) => {
         if (rpcName === 'find_gigs_nearby_v2') {
-          return { data: [ownGig, otherGig], error: null };
+          return spatialResult([ownGig, otherGig]);
         }
         return { data: null, error: null };
       });
@@ -284,7 +290,7 @@ describe('Gig Location Filtering', () => {
       setRpcMock((rpcName, params) => {
         if (rpcName === 'find_gigs_nearby_v2') {
           capturedParams = params;
-          return { data: [localGig, remoteGig], error: null };
+          return spatialResult([localGig, remoteGig]);
         }
         return { data: null, error: null };
       });
@@ -313,7 +319,7 @@ describe('Gig Location Filtering', () => {
       setRpcMock((rpcName, params) => {
         if (rpcName === 'find_gigs_nearby_v2') {
           capturedParams = params;
-          return { data: [localGig], error: null };
+          return spatialResult([localGig]);
         }
         return { data: null, error: null };
       });
@@ -337,7 +343,7 @@ describe('Gig Location Filtering', () => {
       setRpcMock((rpcName, params) => {
         if (rpcName === 'find_gigs_nearby_v2') {
           capturedParams = params;
-          return { data: [makeGigRow()], error: null };
+          return spatialResult([makeGigRow()]);
         }
         return { data: null, error: null };
       });
@@ -543,7 +549,7 @@ describe('Gig Location Filtering', () => {
       setRpcMock((rpcName, params) => {
         if (rpcName === 'find_gigs_nearby_v2') {
           capturedParams = params;
-          return { data: [matchedGig], error: null };
+          return spatialResult([matchedGig]);
         }
         return { data: null, error: null };
       });
@@ -587,7 +593,7 @@ describe('Gig Location Filtering', () => {
       setRpcMock((rpcName, params) => {
         if (rpcName === 'find_gigs_in_bounds_v2') {
           capturedParams = params;
-          return { data: [boundedGig, remoteGig], error: null };
+          return spatialResult([boundedGig, remoteGig]);
         }
         return { data: null, error: null };
       });
@@ -614,7 +620,7 @@ describe('Gig Location Filtering', () => {
 
       expect(res.body.gigs).toHaveLength(2);
       // Verify enrichment
-      expect(res.body.gigs[0].poster_display_name).toBe('Test User');
+      expect(res.body.gigs[0].poster_display_name).toBe('Test U.');
     });
 
     it('normalizes bracket notation status values for in-bounds map fetches', async () => {
@@ -623,7 +629,7 @@ describe('Gig Location Filtering', () => {
       setRpcMock((rpcName, params) => {
         if (rpcName === 'find_gigs_in_bounds_v2') {
           capturedParams = params;
-          return { data: [makeGigRow()], error: null };
+          return spatialResult([makeGigRow()]);
         }
         return { data: null, error: null };
       });

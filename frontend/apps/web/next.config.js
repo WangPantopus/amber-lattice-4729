@@ -7,41 +7,6 @@ const defaultApiUrl =
     ? 'http://127.0.0.1:8000'
     : 'http://localhost:8000');
 
-// The root layout's scripts load on every page. The modules they share with a layout's
-// or a page's scripts (the API client, React Query...) go out once, in one chunk the root
-// layout loads, instead of also in those other chunks: webpack's default split (shared
-// groups of 20 KB or more, at most 25 requests per entry) left the smaller shared groups
-// copied into each, so a page loaded some modules twice. Every page loads the root layout,
-// so no page gets code it didn't load already. 'app/layout' and 'main-app' are Next's names
-// for the root layout's entry and the App Router's own; modules in the latter (React, Next)
-// keep Next's split.
-//
-// #3427 added this and #3428 took it out: on the throttled profile, the chunk's early request
-// delayed the stylesheets. Scripts now wait for the stylesheets (components/StylesheetsFirst.tsx);
-// if that ever goes, time this again.
-function shareRootLayoutModules(config) {
-  const splitChunks = config.optimization && config.optimization.splitChunks;
-  if (!splitChunks || !splitChunks.cacheGroups) return;
-  splitChunks.cacheGroups.rootLayoutShared = {
-    name: 'root-layout-shared',
-    chunks: 'all',
-    enforce: true,
-    // Above webpack's default groups (-10, -20), below Next's lib and framework groups (30, 40).
-    priority: 20,
-    test(module, { chunkGraph }) {
-      if (!module.type || !module.type.startsWith('javascript')) return false;
-      let inRootLayout = false;
-      let elsewhere = false;
-      for (const chunk of chunkGraph.getModuleChunksIterable(module)) {
-        if (chunk.name === 'main-app') return false;
-        if (chunk.name === 'app/layout') inRootLayout = true;
-        else elsewhere = true;
-      }
-      return inRootLayout && elsewhere;
-    },
-  };
-}
-
 // Grafana Faro (src/lib/faro.ts) reports from the two sites people use: production (pantopus-web's production
 // deployment, NEXT_PUBLIC_APP_ENV=production) and staging (the dev branch, NEXT_PUBLIC_APP_ENV=staging). Previews,
 // other branches and local builds send nothing. NEXT_PUBLIC_FARO_ENV=local turns it on for a local check only,
@@ -175,6 +140,9 @@ const createNextConfig = (phase) => ({
   distDir:
     process.env.NEXT_DIST_DIR ||
     (phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next'),
+  // Pages named page.dev.tsx exist only while developing: a production build doesn't compile them, so the made-up
+  // people, orders and prices they show (src/app/(site)/dev/day) are never in what is deployed.
+  ...(phase === PHASE_DEVELOPMENT_SERVER ? { pageExtensions: ['dev.tsx', 'tsx', 'ts', 'jsx', 'js'] } : {}),
   output: 'standalone',
   reactStrictMode: true,
   // Search engines and link-preview fetchers get a page's title, description, canonical and robots tags in <head>.
@@ -188,27 +156,28 @@ const createNextConfig = (phase) => ({
     /Googlebot|GoogleOther|[\w-]+-Google|Google-[\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight|ChatGPT-User|Claude-User|Perplexity-User|meta-external|bot\b|crawler|spider/i,
   experimental: {
     // Moments accepts a 50 MiB video plus its JPEG poster and two moderation frames.
-    middlewareClientMaxBodySize: '56mb',
+    proxyClientMaxBodySize: '56mb',
     // Instant Screens (contract §3): a page visited in this tab reopens from the router's
     // memory instead of asking the server for its route again, so going back is instant and
     // works offline. Signed-in pages are thin client wrappers (their data loads in the
     // browser, kept by TanStack Query for the same 30 minutes), so a kept route carries no
     // account data. Defaults: dynamic 0 s, static 300 s.
     staleTimes: { dynamic: 1800, static: 1800 },
+    // With agentRules below: `next dev` would otherwise write its own instructions into an AGENTS.md.
+    agentUpgrade: false,
   },
+  agentRules: false,
   typescript: {
     ignoreBuildErrors: false,
   },
   transpilePackages: ['@pantopus/api', '@pantopus/types', '@pantopus/utils', '@pantopus/ui-utils', '@pantopus/theme'],
-  webpack(config, { dev, isServer }) {
-    // Production browser bundles only (shareRootLayoutModules above).
-    if (!dev && !isServer) shareRootLayoutModules(config);
-    return config;
-  },
   images: {
-    // Next.js 16+: every `quality` passed to <Image /> must appear here (dev warning today).
+    // Every `quality` passed to <Image /> must appear here; Next swaps any other for the nearest one listed.
     // Repo uses 75 (avatars/thumbs) and 80 (larger media / posts / listings).
     qualities: [75, 80],
+    // How long the optimizer keeps a picture whose host names no longer time. Next's default is 4 hours, which
+    // would go on serving a private picture long after its signed link ran out.
+    minimumCacheTTL: 60,
     // Uploaded files live in Pantopus's own Supabase Storage or S3/CloudFront
     // (src/lib/media-hosts.js); /_next/image refuses every other host, so it
     // can't be used as a free image proxy. In development an <Image> whose host
@@ -226,6 +195,8 @@ const createNextConfig = (phase) => ({
           ]
         : []),
     ],
+    // The same: Next refuses local addresses, listed above or not, unless this is on.
+    dangerouslyAllowLocalIP: phase === PHASE_DEVELOPMENT_SERVER,
   },
   env: {
     NEXT_PUBLIC_API_URL: defaultApiUrl,
@@ -293,15 +264,69 @@ const createNextConfig = (phase) => ({
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
-      // A letter's claim page: its link carries the claim token.
+      // Saving a guest's receipt to an account: the email's link carries the claim token.
       {
-        source: '/open/:path*',
+        source: '/claim-receipt',
         headers: [
           { key: 'Cache-Control', value: 'private, no-store' },
           { key: 'Referrer-Policy', value: 'no-referrer' },
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
+      // A "What do you need?" request (Track A): private to the person who asked and the business doing it.
+      {
+        source: '/app/businesses/:id/crew-days/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      {
+        source: '/app/businesses/:id/dispatch/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      {
+        source: '/app/dispatch/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      // One home's Crew Day visit: the link is its key.
+      {
+        source: '/crew-day/visit/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      // An order's page (Wave D): a guest's receipt link is its key.
+      {
+        source: '/order/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      // Paying a business: a payment link's address is its key. No page is told more than the site it came from.
+      { source: '/pay/:path*', headers: [{ key: 'Referrer-Policy', value: 'strict-origin' }] },
+      // A letter's claim page: its link carries the claim token. A card's short link (/c/<code>) is the same page.
+      ...['/open/:path*', '/c/:path*'].map((source) => ({
+        source,
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      })),
       // Noindex header for signed-in, token and utility routes. A crawler sees it only
       // on a page it may fetch: a path robots.txt blocks can still be listed as a bare
       // address when linked publicly. /open/ (its header above), /cards/journey/,
@@ -318,6 +343,7 @@ const createNextConfig = (phase) => ({
         '/shared/:path*',
         '/session/:path*',
         '/unlisted',
+        '/crew-day/:path+', // the invitations; /crew-day itself is a public page
         '/plan-link/:path*',
         '/plan-invitation/:path*',
         '/plans/unsubscribe',
@@ -326,6 +352,7 @@ const createNextConfig = (phase) => ({
         '/cards/journey/:path*',
         '/start/record',
         '/identity-check/:path*',
+        '/payout-setup/:path*',
         '/verify-claim/:code',
         '/verify-residency/:code',
         '/book/o/:path*',
@@ -356,13 +383,15 @@ const createNextConfig = (phase) => ({
       // Old /app addresses also redirect here: their redirect() pages render inside the
       // app shell's Suspense, so Next redirects on the client, which crashed with
       // "Rendered more hooks than during the previous render" (Next's Router). The Mailbox's old
-      // addresses do the same in the middleware, after its launch cuts and sign-in redirect.
+      // addresses do the same in src/proxy.ts, after its launch cuts and sign-in redirect.
       { source: '/app/hub', destination: '/app/place', permanent: false },
       { source: '/app/control-center', destination: '/app/place', permanent: false },
       // One Today (founder, 2026-12-03): Place's Today page is Today's At home. A link that names one of your homes
       // (?home=) still opens Place's page, which sends your main home's on to Today and keeps another home's.
       { source: '/app/place/today', missing: [{ type: 'query', key: 'home' }], destination: '/app/today', permanent: false },
       { source: '/app/neighborhood', destination: '/app/nearby', permanent: false },
+      { source: '/app/settings', destination: '/app/profile/settings', permanent: false },
+      { source: '/app/settings/privacy', destination: '/app/profile/settings/privacy', permanent: false },
       { source: '/app/businesses/new', destination: '/app/business/new', permanent: false },
       { source: '/app/chat/new', destination: '/app/chat', permanent: false },
       { source: '/invite/lease/:token', destination: '/app/homes/invite?type=lease&code=:token', permanent: false },
@@ -370,18 +399,24 @@ const createNextConfig = (phase) => ({
   },
   async rewrites() {
     const backendUrl = defaultApiUrl;
-    return [
+    // Read when the site is built. A build already in the App Store opens on a link it doesn't know and does nothing, so
+    // the checkout pages join the iPhone's link file only once the app that handles them is out (src/app/api/ios-links).
+    const beforeFiles = process.env.IOS_CHECKOUT_LINKS === '1'
+      ? [{ source: '/.well-known/apple-app-site-association', destination: '/api/ios-links' }]
+      : [];
+    const afterFiles = [
       {
         source: '/api/:path*',
         destination: `${backendUrl}/api/:path*`,
       },
-      // Socket.IO must be same-origin as the page so httpOnly `pantopus_access` is sent
-      // (see SocketContext + backend/socket/chatSocketio.js cookie fallback for `__session__`).
+      // The live connection's way in when the direct one is closed (src/lib/liveConnection.ts): same-origin as the page,
+      // so httpOnly `pantopus_access` is sent (backend/socket/chatSocketio.js reads it for `__session__`).
       {
         source: '/socket.io/:path*',
         destination: `${backendUrl}/socket.io/:path*`,
       },
     ];
+    return { beforeFiles, afterFiles, fallback: [] };
   },
 });
 

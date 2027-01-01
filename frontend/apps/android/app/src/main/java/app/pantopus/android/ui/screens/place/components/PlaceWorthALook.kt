@@ -36,39 +36,35 @@ data class WorthItem(
 /**
  * "Worth a look" (TPR brief 6.5): at most three real items, most consequential first (what changed since the last
  * visit, systems beyond or near a typical range, tasks due or overdue that this viewer can read, what the county
- * record or the bill comparison flags), then the first-week card. Nothing shows when there is nothing: never "all good".
+ * record or the bill comparison flags). Nothing shows when there is nothing: never "all good".
  */
 @Composable
 fun PlaceWorthALook(
     items: List<WorthItem>,
     modifier: Modifier = Modifier,
     footer: (@Composable () -> Unit)? = null,
-    justMoved: (@Composable () -> Unit)? = null,
 ) {
-    if (items.isEmpty() && justMoved == null) return
+    if (items.isEmpty()) return
     Column(modifier = modifier.fillMaxWidth().testTag("place.worthALook")) {
-        if (items.isNotEmpty()) {
-            Text(
-                "Worth a look",
-                fontSize = 18.sp,
-                lineHeight = 23.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.2).sp,
-                color = PantopusColors.appText,
-                modifier = Modifier.padding(bottom = 8.dp, start = 2.dp).semantics { heading() },
-            )
-            Column(modifier = Modifier.fillMaxWidth().placeSurface()) {
-                items.forEachIndexed { index, item ->
-                    if (index > 0) PlaceHairline(Modifier.padding(start = 48.dp))
-                    WorthRow(item)
-                }
-                footer?.let {
-                    PlaceHairline()
-                    it()
-                }
+        Text(
+            "Worth a look",
+            fontSize = 18.sp,
+            lineHeight = 23.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.2).sp,
+            color = PantopusColors.appText,
+            modifier = Modifier.padding(bottom = 8.dp, start = 2.dp).semantics { heading() },
+        )
+        Column(modifier = Modifier.fillMaxWidth().placeSurface()) {
+            items.forEachIndexed { index, item ->
+                if (index > 0) PlaceHairline(Modifier.padding(start = 48.dp))
+                WorthRow(item)
+            }
+            footer?.let {
+                PlaceHairline()
+                it()
             }
         }
-        justMoved?.let { Column(modifier = Modifier.padding(top = if (items.isEmpty()) 0.dp else 12.dp)) { it() } }
     }
 }
 

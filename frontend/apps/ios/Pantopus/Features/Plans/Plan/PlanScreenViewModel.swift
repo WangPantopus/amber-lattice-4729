@@ -57,6 +57,11 @@ final class PlanScreenViewModel {
     var spot: PlanSpotState?
     /// A repeating plan's date skipped (Plans step 2): the date posted in its place, for the screen to open.
     var nextPlanId: String?
+    /// A café has a table for the plan that was canceled; the next date waits for the answer.
+    var tableQuestion: TableQuestionDTO?
+    @ObservationIgnored var nextAfterTable: String?
+    /// "Ask Alder Cup for a table", from the plan's own row: what the sheet was opened with stays, whatever the row says next.
+    var askingTable: PlanTableRowDTO.Ask?
     /// The plan became "in" while this screen was open: play the reveal.
     private(set) var revealToken = 0
     /// Other plans nearby, for J8.
@@ -211,7 +216,7 @@ final class PlanScreenViewModel {
         // Opened from a link or a push, the map may not have set a center yet:
         // the viewer's home, else a fix when location is already allowed.
         var center = PlansStoreReads.lastCenter
-        if center == nil, let home = try? await HomesStoreReads.myHomes(store: store).value.homes.lazy.compactMap(\.location).first {
+        if center == nil, let home = try? await HomesStoreReads.myHomes(store: store).value.livingAt {
             center = UserCoordinate(latitude: home.latitude, longitude: home.longitude, accuracyMeters: 50)
         }
         let location = DeviceLocationProvider.shared
@@ -311,32 +316,6 @@ final class PlanScreenViewModel {
 
     // MARK: - Hosting
 
-    /// `keepRepeating`: a repeating plan's date only ("Skip Thursday", "Cancel this date"); the date the server
-    /// posts in its place opens next. Without it a repeating plan stops repeating too.
-    func cancelPlan(note: String?, keepRepeating: Bool = false) async -> Bool {
-        var next: String?
-        let wasLast = card.map { $0.isRepeating && !$0.seriesGoesOn } ?? false
-        let done = await perform {
-            let reply: PlanCancelResponse = try await api.request(PlansEndpoints.cancel(
-                id: planId,
-                note: note,
-                keepRepeating: keepRepeating
-            ))
-            next = reply.nextPlanId
-            await load()
-        }
-        guard done else { return false }
-        if !keepRepeating {
-            notice = "Plan cancelled. Everyone has been told."
-        } else if next == nil {
-            notice = wasLast ? PlanRepeatCopy.lastDateToast : PlanRepeatCopy.notPostedToast
-        } else {
-            // The next date's screen opens at once and says it (PlanScreen.openNext).
-            nextPlanId = next
-        }
-        return true
-    }
-
     func remove(requestId: String) async -> Bool {
         await perform {
             _ = try await api.request(PlansEndpoints.remove(planId: planId, requestId: requestId), as: EmptyResponse.self)
@@ -378,6 +357,7 @@ final class PlanScreenViewModel {
         guard let hostId = card?.host.userId else { return false }
         return await perform {
             _ = try await api.request(BlocksEndpoints.block(userId: hostId), as: EmptyResponse.self)
+            ReinventedViewerPresenter.shared.authorChanged()
             store.markStale(topics: [ScreenTopic.profileMe, ScreenTopic.chats])
         }
     }

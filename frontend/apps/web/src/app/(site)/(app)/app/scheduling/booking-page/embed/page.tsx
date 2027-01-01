@@ -1,7 +1,7 @@
 // C9 — Embed widget config (web-only). Builds a copyable snippet pointing at the
 // bare iframe target /book/[slug]/embed, with a live preview.
 
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import { ChevronLeft } from "lucide-react";
 import EmbedSnippetBuilder from "@/components/scheduling/booking-page/EmbedSnippetBuilder";
 

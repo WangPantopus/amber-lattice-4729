@@ -32,7 +32,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
@@ -166,6 +169,8 @@ class StartSupportTrainViewModel
         }
 
         fun selectBeneficiary(recipient: MailRecipientDto) {
+            searchJob?.cancel()
+            _isSearching.value = false
             _selectedBeneficiary.value = recipient
             _form.value = _form.value.copy(beneficiaryQuery = displayName(recipient))
             _beneficiaryResults.value = emptyList()
@@ -324,6 +329,16 @@ class StartSupportTrainViewModel
                 startMinutes = current.startMinutes,
                 weekdays = current.weekdays,
             )
+        }
+
+        /**
+         * The dates as shown before the launch: today's is left out once its hours are over, as the server skips it.
+         * The request keeps the whole range, for the server knows the clock where the train is.
+         */
+        fun slotsToShow(now: Date = Date()): List<StartSupportTrainSlot> {
+            val slots = generatedSlots()
+            val (today, clock) = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(now).split(' ')
+            return slots.filterNot { it.dateKey == today && it.endTime <= clock }.ifEmpty { slots }
         }
 
         fun reasonRemainingChars(): Int = (StartSupportTrainFormState.REASON_CHAR_LIMIT - _form.value.reason.length).coerceAtLeast(0)

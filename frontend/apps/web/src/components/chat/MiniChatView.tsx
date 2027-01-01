@@ -1,12 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { useChatMessages } from '../../hooks/useChatMessages';
 import ChatMessageList from './ChatMessageList';
 import ChatInput from './ChatInput';
-import GigPickerModal from './GigPickerModal';
-import ListingPickerModal from './ListingPickerModal';
+import { useChatAttachments } from './attach/useChatAttachments';
 import type { ChatMessage } from './ChatMessageBubble';
 import { fetchMe } from '@/lib/me';
 import { readCachedChatAccountId, type ChatDraftCommit } from './chatStorage';
@@ -23,8 +21,6 @@ interface MiniChatViewProps {
 
 export default function MiniChatView({ roomId, otherUserId, name, avatar, onBack, onExpand, onClose }: MiniChatViewProps) {
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [showGigPicker, setShowGigPicker] = useState(false);
-  const [showListingPicker, setShowListingPicker] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -44,8 +40,6 @@ export default function MiniChatView({ roomId, otherUserId, name, avatar, onBack
     otherUserId,
     currentUserId,
   });
-
-  const targetRoomId = roomId || chat.resolvedRoomId;
 
   const isOwnMessage = useCallback(
     (msg: ChatMessage) => {
@@ -68,42 +62,7 @@ export default function MiniChatView({ roomId, otherUserId, name, avatar, onBack
     }
   }, [chat]);
 
-  const handleAttachAction = useCallback((action: 'gig' | 'listing') => {
-    if (action === 'gig') setShowGigPicker(true);
-    else if (action === 'listing') setShowListingPicker(true);
-  }, []);
-
-  const gigSendMutation = useMutation({
-    mutationFn: async (gig: { id: string; title: string; category: string | null; price: number | null; status: string }) => {
-      return chat.sendSharedMessage({
-        text: gig.title,
-        messageType: 'gig_offer',
-        metadata: { gigId: gig.id, title: gig.title, category: gig.category, price: gig.price, status: gig.status },
-      });
-    },
-  });
-
-  const handleGigSelected = useCallback((gig: { id: string; title: string; category: string | null; price: number | null; status: string }) => {
-    setShowGigPicker(false);
-    if (!targetRoomId) return;
-    gigSendMutation.mutate(gig);
-  }, [targetRoomId, gigSendMutation]);
-
-  const listingSendMutation = useMutation({
-    mutationFn: async (listing: { id: string; title: string; category: string | null; price: number | null; condition: string | null; status: string; imageUrl: string | null; isFree: boolean }) => {
-      return chat.sendSharedMessage({
-        text: listing.title,
-        messageType: 'listing_offer',
-        metadata: { listingId: listing.id, title: listing.title, category: listing.category, price: listing.price, condition: listing.condition, status: listing.status, imageUrl: listing.imageUrl, isFree: listing.isFree },
-      });
-    },
-  });
-
-  const handleListingSelected = useCallback((listing: { id: string; title: string; category: string | null; price: number | null; condition: string | null; status: string; imageUrl: string | null; isFree: boolean }) => {
-    setShowListingPicker(false);
-    if (!targetRoomId) return;
-    listingSendMutation.mutate(listing);
-  }, [targetRoomId, listingSendMutation]);
+  const attach = useChatAttachments({ chat, roomId: roomId || chat.resolvedRoomId, otherName: otherUserId ? name : undefined });
 
   return (
     <div className="flex flex-col flex-1 overflow-hidden">
@@ -183,7 +142,7 @@ export default function MiniChatView({ roomId, otherUserId, name, avatar, onBack
         typingPeerCount={chat.typingPeerCount}
         onTypingChange={chat.onTypingChange}
         placeholder="Type a message…"
-        onAttachAction={handleAttachAction}
+        attachments={attach.entries}
         compact
         replyingTo={chat.replyingTo}
         onCancelReply={chat.cancelReply}
@@ -193,18 +152,7 @@ export default function MiniChatView({ roomId, otherUserId, name, avatar, onBack
         lockedNote={chat.sendRefusal}
       />
 
-      {/* Share a Task / Share a Listing modals */}
-      <GigPickerModal
-        open={showGigPicker}
-        onClose={() => setShowGigPicker(false)}
-        onSelectGig={handleGigSelected}
-      />
-      <ListingPickerModal
-        open={showListingPicker}
-        onClose={() => setShowListingPicker(false)}
-        onSelectListing={handleListingSelected}
-        otherUserId={otherUserId ?? undefined}
-      />
+      {attach.dialogs}
     </div>
   );
 }

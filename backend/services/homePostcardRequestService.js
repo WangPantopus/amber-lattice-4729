@@ -96,6 +96,11 @@ async function available(input) {
   const status = await current(input, { includeAddress: false });
   return status.can_request || status.can_resume || status.can_verify;
 }
+/** Should a screen offer this person mail here? Not while a hold stops their cards (homeOwnership's reportedCardHold). */
+async function offered(input) {
+  if (!await available(input)) return false;
+  return !(await require('./addressValidation/addressReviewService').postcardReportOpen(input.homeId, input.actorId).catch(() => true));
+}
 async function cardInTheMail(args) {
   try {
     const { data } = await db.from('HomePostcardCode').select('id, vendor_job_id, mail_provider')
@@ -232,4 +237,4 @@ function sendError(res, error) {
   const safe = (Object.hasOwn(MESSAGES, error?.code) || error?.code === 'POSTCARD_REQUEST_UNAVAILABLE') && STATUS_CODES.includes(error.statusCode) ? error : failure();
   return res.status(safe.statusCode).json({ code: safe.code, error: safe.message });
 }
-module.exports = { submit, read, cancel, current, available, reconcileCards, send, sendError };
+module.exports = { submit, read, cancel, current, available, offered, reconcileCards, send, sendError };

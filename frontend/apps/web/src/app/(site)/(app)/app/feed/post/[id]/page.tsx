@@ -10,9 +10,11 @@ import type { User } from '@pantopus/types';
 import {
   MessageCircle, Star, CalendarDays, Search as SearchIcon, Megaphone, AlertTriangle,
   Pencil, Siren, Tag, Wrench, Newspaper, Trophy, Compass, User as UserIcon, ShieldAlert, Pin, PinOff, CalendarCheck,
+  Bookmark, Repeat2, Share2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { CommentThread, EditPostDialog } from '@/components/feed';
+import InsightsLink from '@/components/insights/InsightsLink';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { PostMediaPreview, resolvePostMediaSlots, useShownMedia } from '@/components/feed/PostMediaGrid';
@@ -24,6 +26,8 @@ import {
 import { PostReactionBar, reactedPostPatch, reactionFieldsOf, serverReactionPatch } from '@/components/feed/PostReactions';
 import { hasSignals, PostSignalBar } from '@/components/reinvented/signals/PostSignals';
 import { usePostPageCover, usePostPagePicture } from '@/components/reinvented/pulse/PostPageLayers';
+import { headsUpLine, kindOf } from '@/components/reinvented/pulse/kindNames';
+import { useReinventedOn } from '@/components/reinvented/pulse/useReinventedOn';
 import { getErrorMessage, chosenUsername } from '@pantopus/utils';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -33,7 +37,7 @@ import { MadeUpAuthorName, MadeUpAuthorPicture, MadeUpNameMarks, OnlyYouLine } f
 import { isMadeUp, isMadeUpByMe, penNameIdOf } from '@/components/penName/penName';
 import ErrorState from '@/components/ui/ErrorState';
 import PostMetadata from '@/components/feed/PostMetadata';
-import { canSharePost, sharePostLink } from '@/components/feed/sharePostLink';
+import { canSendPost, sharePost } from '@/components/feed/sharePostLink';
 import RepostChooser from '@/components/feed/RepostChooser';
 import QuotedPostCard from '@/components/feed/QuotedPostCard';
 import { mergePostPatch, readQuotedPost, useRepostToggle } from '@/components/feed/repost';
@@ -238,7 +242,15 @@ export default function PostDetailPage() {
     });
   }, [post, saveMutation]);
 
-  const handleAddComment = async ({ text, parentId, files = [], clientRequestId, postAs }: { text: string; parentId?: string; files?: File[]; clientRequestId: string; postAs?: 'pen_name' }) => {
+  const handleAddComment = async ({ text, parentId, files = [], clientRequestId, postAs, businessId, attachment }: {
+    text: string;
+    parentId?: string;
+    files?: File[];
+    clientRequestId: string;
+    postAs?: 'pen_name' | 'business';
+    businessId?: string;
+    attachment?: api.posts.BusinessReplyAttachmentInput | null;
+  }) => {
     if (!postId) return false;
     setCommentPosting(true);
     try {
@@ -247,6 +259,8 @@ export default function PostDetailPage() {
         parentCommentId: parentId,
         clientRequestId,
         ...(postAs ? { postAs } : {}),
+        ...(businessId ? { businessId } : {}),
+        ...(attachment ? { attachment } : {}),
       });
 
       let nextComment = res.comment;
@@ -337,6 +351,7 @@ export default function PostDetailPage() {
       await api.posts.solvePost(post.id);
       const now = new Date().toISOString();
       setPost((p: Post | null) => (p ? { ...p, state: 'solved', solved_at: now, resolved_at: now } : p));
+      patchPostInFeedCaches(queryClient, post.id, { state: 'solved', solved_at: now, resolved_at: now });
       showToast('Marked as solved');
     } catch {
       showToast('Failed to resolve');
@@ -356,20 +371,8 @@ export default function PostDetailPage() {
 
   const handleShare = () => {
     if (!post) return;
-    const share = async () => {
-      if (!await sharePostLink(post)) return;
-      const res = await api.posts.sharePost(post.id);
-      setPost((p: Post | null) => (p ? { ...p, share_count: res.shareCount } : p));
-      showToast('Post link shared');
-    };
-
-    share().catch((err: unknown) => {
-      // A post that isn't public is never counted as shared, but the link is already copied and opens for people who can see the post.
-      if ((err as { code?: string } | null)?.code === 'SHARE_NOT_ALLOWED') {
-        showToast('Post link shared. Only people who can see this post in Pantopus can open it.');
-        return;
-      }
-      showToast('Failed to share post');
+    sharePost(post, () => {
+      api.posts.sharePost(post.id).then((res) => setPost((p: Post | null) => (p ? { ...p, share_count: res.shareCount } : p))).catch(() => {});
     });
   };
 
@@ -384,6 +387,9 @@ export default function PostDetailPage() {
   // ─── Derived ───────────────────────────────────────────────
   const config = getPostTypeConfig(post?.post_type || 'general');
   const TypeIcon = getTypeIcon(post?.post_type || 'general');
+  // The new Pulse's one name for each kind while the switch is on for the reader; off, today's. (This page is signed in
+  // only: a signed-out visitor gets the public page, proxy.ts.)
+  const newNames = useReinventedOn(false);
   const isEvent = postReaction(post?.post_type) === 'going';
   const quoted = readQuotedPost(post?.quoted_post);
   const isOwn = post?.user_id === user?.id;
@@ -505,17 +511,20 @@ export default function PostDetailPage() {
             className={`flex items-center gap-2 px-5 py-3 ${POST_TYPE_THEMED_BAND}`}
             style={{ '--post-type-band': config.bgLight, '--post-type-band-dark': `${config.color}1A` } as CSSProperties}
           >
-            <span
-              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${POST_TYPE_THEMED_TEXT}`}
-              style={{
-                background: `${config.color}15`,
-                '--post-type-text': config.textColor,
-                '--post-type-text-dark': config.darkTextColor,
-              } as CSSProperties}
-            >
-              <TypeIcon className="w-3.5 h-3.5" />
-              {config.label}
-            </span>
+            {/* A Heads-up's band below says it, once. */}
+            {!(newNames && post.post_type === 'alert') && (
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${POST_TYPE_THEMED_TEXT}`}
+                style={{
+                  background: `${config.color}15`,
+                  '--post-type-text': config.textColor,
+                  '--post-type-text-dark': config.darkTextColor,
+                } as CSSProperties}
+              >
+                <TypeIcon className="w-3.5 h-3.5" />
+                {newNames ? kindOf(post) : config.label}
+              </span>
+            )}
             <span className="text-[10px] text-app-muted">{timeAgo(post.created_at)}</span>
             {post.is_edited && (
               <span className="text-[10px] text-app-muted italic">edited</span>
@@ -530,9 +539,9 @@ export default function PostDetailPage() {
           {/* Safety alert banner */}
           {post.post_type === 'alert' && (
             <div className="flex items-center gap-2 px-5 py-2.5 bg-red-50 border-b border-red-100">
-              <span className="text-xs">🚨</span>
+              <Siren className="h-3.5 w-3.5 shrink-0 text-red-700" aria-hidden="true" />
               <span className="text-xs font-bold text-red-700 uppercase tracking-wide">
-                Safety Alert{post.safety_alert_kind ? ` · ${post.safety_alert_kind}` : ''}
+                {newNames ? headsUpLine(post.safety_alert_kind) : `Safety Alert${post.safety_alert_kind ? ` · ${post.safety_alert_kind}` : ''}`}
               </span>
             </div>
           )}
@@ -613,7 +622,11 @@ export default function PostDetailPage() {
             </div>
 
             {/* Owner / non-owner actions */}
-            <div className="flex items-center gap-1 ml-auto">
+            <div className="flex flex-wrap items-center justify-end gap-1 ml-auto">
+              {madeUpByMe || isOwn ? (
+                <InsightsLink path={`${isPlanPost ? 'plan' : 'post'}/${post.id}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-app hover-bg-app rounded-lg transition" />
+              ) : null}
               {isOwn && post.post_type === 'ask_local' && post.state !== 'solved' && (
                 <button
                   onClick={handleResolve}
@@ -624,7 +637,7 @@ export default function PostDetailPage() {
               )}
               {isOwn && isPlanPost && (
                 <Link
-                  href={`/plans/${post.id}`}
+                  href={`/app/plans/${post.id}`}
                   className="px-3 py-1.5 text-xs font-medium text-app-muted hover-bg-app rounded-lg transition"
                 >
                   Open plan
@@ -828,12 +841,12 @@ export default function PostDetailPage() {
                 post.userHasSaved ? 'text-sky-600 bg-sky-50 hover:bg-sky-100' : 'text-app-muted hover-bg-app'
               }`}
             >
-              <span className="text-sm" aria-hidden="true">🔖</span>
+              <Bookmark className="h-4 w-4" aria-hidden="true" fill={post.userHasSaved ? 'currentColor' : 'none'} />
               <span className="sr-only sm:not-sr-only">{post.userHasSaved ? 'Saved' : 'Save'}</span>
             </button>
 
             {/* Repost opens the chooser: Repost or Undo repost, Repost with your words */}
-            {!isRemovedByModerator && (
+            {!isRemovedByModerator && (!madeUpByMe || post.userHasReposted) && (
               <div className="relative">
                 <button
                   ref={repostButtonRef}
@@ -849,7 +862,7 @@ export default function PostDetailPage() {
                     post.userHasReposted ? 'text-green-700 bg-green-50 hover:bg-green-100 dark:bg-green-900/30 dark:text-green-300' : 'text-app-muted hover-bg-app'
                   }`}
                 >
-                  <span className="text-sm" aria-hidden="true">🔁</span>
+                  <Repeat2 className="h-4 w-4" aria-hidden="true" />
                   <span className="sr-only sm:not-sr-only">{post.userHasReposted ? 'Reposted' : 'Repost'}</span>
                 </button>
                 {repostChooserOpen && (
@@ -869,12 +882,12 @@ export default function PostDetailPage() {
             <div className="flex-1" />
 
             {/* Share */}
-            {!isRemovedByModerator && canSharePost(post) && (
+            {!isRemovedByModerator && canSendPost(post) && (
               <button
                 onClick={handleShare}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-app-muted hover-bg-app transition"
               >
-                <span className="text-sm" aria-hidden="true">↗️</span>
+                <Share2 className="h-4 w-4" aria-hidden="true" />
                 <span><span className="sr-only sm:not-sr-only">Share · </span>{post.share_count || 0}</span>
               </button>
             )}

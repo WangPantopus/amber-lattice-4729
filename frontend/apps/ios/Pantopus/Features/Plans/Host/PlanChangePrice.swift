@@ -43,6 +43,7 @@ struct PlanChangePriceRow: View {
                         .padding(.vertical, Spacing.s2)
                         .frame(minHeight: 52)
                     }
+                    .pointerCardHover(cornerRadius: Radii.xl)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Price a spot: \(priceText ?? "Free")")
@@ -56,8 +57,8 @@ struct PlanChangePriceRow: View {
 
     private var sheet: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Price a spot", leading: .close) { editing = false }
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            PlanNavBar(title: "Price a spot", leading: .close, escapeCloses: !isChanged && !isSaving) { editing = false }
+            PlanFittedCardScroll { VStack(alignment: .leading, spacing: Spacing.s4) {
                 PlanPriceSwitch(isOn: $priceOn)
                     .accessibilityIdentifier("planChangePriceOn")
                 if priceOn {
@@ -70,23 +71,36 @@ struct PlanChangePriceRow: View {
                     .planButton(.primary)
                     .disabled(isSaving)
                     .accessibilityIdentifier("planChangePriceSave")
+                    .sendsOnCommandReturn("Save", isSending: isSaving, perform: save)
             }
             .padding(Spacing.s4)
+            }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
+        .keepsTypedWords(isChanged || isSaving)
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
+    }
+
+    /// The price as it is, as the sheet opens on it.
+    private var current: (isOn: Bool, dollars: String) {
+        let cents = card.price.map { $0.wasCents ?? $0.cents }
+        let dollars = cents.map { $0 % 100 == 0 ? "\($0 / 100)" : String(format: "%d.%02d", $0 / 100, $0 % 100) } ?? ""
+        return (card.price != nil || priceText != nil, dollars)
+    }
+
+    private var isChanged: Bool {
+        priceOn != current.isOn || dollars != current.dollars
     }
 
     private func open() {
-        priceOn = card.price != nil || priceText != nil
-        let cents = card.price.map { $0.wasCents ?? $0.cents }
-        dollars = cents.map { $0 % 100 == 0 ? "\($0 / 100)" : String(format: "%d.%02d", $0 / 100, $0 % 100) } ?? ""
+        (priceOn, dollars) = current
         error = nil
         editing = true
     }
 
     private func save() {
-        guard !isSaving else { return }
+        // Not once more while the saved sheet is on its way out.
+        guard !isSaving, editing else { return }
         var body = UpdatePlanBody()
         if priceOn {
             guard let cents = PlanDealDraft.cents(dollars) else { return error = "A spot can be $1 to $500." }

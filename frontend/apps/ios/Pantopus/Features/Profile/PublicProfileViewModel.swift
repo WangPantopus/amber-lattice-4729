@@ -390,6 +390,15 @@ public final class PublicProfileViewModel {
     /// the header leaves the relationship button out instead of guessing.
     /// Until either answers, it holds the button's place.
     public private(set) var relationshipReadFailed: Bool = false
+
+    /// Message shows on the profiles of people you're connected to or share a home with (founder, 2026-12-24), as the
+    /// server's `canMessageUser` has it. Until the relationship is read, the page's own view says.
+    var mayMessage: Bool {
+        let view = sourcesPage?.content?.page.view
+        if view == "household" { return true }
+        return relationshipLoaded ? connection == .connected : view == "connection"
+    }
+
     /// How many portfolio items the person has, read once so Work shows only
     /// when there's work to show. Nil until read, and after a failed read.
     public private(set) var portfolioCount: Int?
@@ -556,9 +565,13 @@ public final class PublicProfileViewModel {
         return store.wasMarked(topics: topics, kind: .otherPeople, since: postsReadAt)
     }
 
+    /// Counts the follows, connections and blocks changed here: a list this profile is open beside reads its rows again.
+    public private(set) var edgeChanges = 0
+
     /// A follow, connection or block changed this profile's counts and edges:
     /// the next opening reads it again, and so do your connection lists.
     private func profileChanged() {
+        edgeChanges += 1
         store.remove(profileEndpoint)
         if !UserSocialEndpoints.isUUID(routeIdentifier) {
             store.remove(UserSocialEndpoints.profileByUsername(UserSocialEndpoints.normalizeHandle(routeIdentifier)))
@@ -925,20 +938,24 @@ public final class PublicProfileViewModel {
         guard blockState != .inFlight else { return }
         blockState = .inFlight
         do {
-            _ = try await client.request(
+            let response = try await client.request(
                 BlocksEndpoints.block(userId: resolvedUserId),
-                as: EmptyResponse.self
+                as: BlockUserResponse.self
             )
             blockState = .succeeded
             // Blocked lists, the profile's block count and chats change.
             store.markStale(topics: [ScreenTopic.profileMe, ScreenTopic.chats, ScreenTopic.posts])
+            ReinventedViewerPresenter.shared.authorChanged()
             // RN flips `connectionState` to 'blocked' on the same success,
             // which is what drops the Connect / Follow row
             // (`src/app/user/[id].tsx:322`).
             connection = .blocked
             isBlockedByViewer = true
             profileChanged()
-            toastMessage = "User blocked"
+            NotificationCenter.default.post(name: .pantopusBlocksDidChange, object: nil)
+            // The way out of a task they still share waits on the task and among the notices.
+            let sharesTask = response.tasks?.isEmpty == false
+            toastMessage = sharesTask ? "Blocked. You still have a task together: see your notifications." : "User blocked"
         } catch let error as APIError {
             let message = friendlyMessage(for: error)
             blockState = .failed(message: message)
@@ -967,7 +984,9 @@ public final class PublicProfileViewModel {
             connection = .none
             toastMessage = "User unblocked"
             store.markStale(topics: [ScreenTopic.profileMe, ScreenTopic.chats, ScreenTopic.posts])
+            ReinventedViewerPresenter.shared.authorChanged()
             profileChanged()
+            NotificationCenter.default.post(name: .pantopusBlocksDidChange, object: nil)
             await fetch(force: true)
         } catch let error as APIError {
             let message = friendlyMessage(for: error)
@@ -999,7 +1018,7 @@ public final class PublicProfileViewModel {
         do {
             let profile: PublicProfile = if let previewAudience {
                 // Not through the store: a preview's answers never stand in for the real profile.
-                try await client.request(PublicProfileEndpoints.profile(id: resolvedUserId, previewAs: previewAudience.rawValue))
+                try await client.request(PublicProfileEndpoints.profile(id: resolvedUserId, previewAs: previewAudience.oldAudience))
             } else {
                 try await store.load(profileEndpoint, as: PublicProfile.self, kind: .otherPeople, force: force).value
             }
@@ -1260,7 +1279,7 @@ public final class PublicProfileViewModel {
         }
         do {
             let response = try await client.request(
-                PostsEndpoints.userPosts(userId: id, previewAs: audience.rawValue, includeReposts: true),
+                PostsEndpoints.userPosts(userId: id, previewAs: audience.oldAudience, includeReposts: true),
                 as: FeedResponse.self
             )
             postsLoadFailed = false
@@ -1342,7 +1361,7 @@ public final class PublicProfileViewModel {
         }
         do {
             let response = try await client.request(
-                PostsEndpoints.userPinnedPosts(userId: id, previewAs: previewAudience?.rawValue),
+                PostsEndpoints.userPinnedPosts(userId: id, previewAs: previewAudience?.oldAudience),
                 as: FeedResponse.self
             )
             pinnedPosts = Array(response.posts.prefix(ProfilePins.maxPins))
@@ -1534,7 +1553,7 @@ public final class PublicProfileViewModel {
         let ratingStat = NeighborStat(
             id: "rating",
             value: rating > 0 ? String(format: "%.1f", rating) : "—",
-            label: reviewCount > 0 ? "\(reviewCount) reviews" : "No reviews yet",
+            label: reviewCount > 0 ? "\(reviewCount) review\(reviewCount == 1 ? "" : "s")" : "No reviews yet",
             icon: .star,
             valueColor: reviewCount > 0 ? Theme.Color.appText : Theme.Color.appTextMuted,
             iconColor: reviewCount > 0 ? Theme.Color.warning : Theme.Color.appTextMuted

@@ -5,7 +5,8 @@
 //  Shared contract between the app and the "Today at your address" widget
 //  (`PantopusWidgets/TodayWidget.swift`). The widget never fetches: the app
 //  writes this snapshot of the Today tab's last load into the shared App
-//  Group, and the widget draws the living sky and one useful line from it.
+//  Group, and the widget draws the living sky and one useful line from it
+//  (and, in an iPad's large sizes, the day's readings and the next dates).
 //  Compiled into BOTH targets (see `project.yml`); keep it Foundation-only.
 //
 
@@ -45,6 +46,13 @@ public struct TodayWidgetSnapshot: Codable, Sendable, Equatable {
         /// trees lean too; nil in older snapshots.
         public let windMph: Double?
         public let windDirection: String?
+        /// The forecast from the hour the Today tab loaded in, and from that day, for the big sizes on an iPad; nil in older
+        /// snapshots.
+        public let hours: [Hour]?
+        public let days: [Day]?
+        /// Where it comes from and when it was read, as the Now card says it ("Apple WeatherKit · 1:21 AM"); nil in older
+        /// snapshots.
+        public let source: String?
 
         public init(
             tempF: Double,
@@ -53,7 +61,10 @@ public struct TodayWidgetSnapshot: Codable, Sendable, Equatable {
             highF: Double?,
             lowF: Double?,
             windMph: Double? = nil,
-            windDirection: String? = nil
+            windDirection: String? = nil,
+            hours: [Hour]? = nil,
+            days: [Day]? = nil,
+            source: String? = nil
         ) {
             self.tempF = tempF
             self.condition = condition
@@ -62,6 +73,52 @@ public struct TodayWidgetSnapshot: Codable, Sendable, Equatable {
             self.lowF = lowF
             self.windMph = windMph
             self.windDirection = windDirection
+            self.hours = hours.map { Array($0.prefix(TodayWidgetSnapshotContract.maxHours)) }
+            self.days = days.map { Array($0.prefix(TodayWidgetSnapshotContract.maxDays)) }
+            self.source = source
+        }
+    }
+
+    /// One hour of the forecast.
+    public struct Hour: Codable, Sendable, Equatable {
+        public let start: Date
+        public let tempF: Double
+        /// `WeatherConditionCode` raw value, and its word ("Partly cloudy").
+        public let condition: String
+        public let label: String
+        /// 0–100.
+        public let precipChance: Double
+        public let windMph: Double?
+
+        public init(start: Date, tempF: Double, condition: String, label: String, precipChance: Double, windMph: Double? = nil) {
+            self.start = start
+            self.tempF = tempF
+            self.condition = condition
+            self.label = label
+            self.precipChance = precipChance
+            self.windMph = windMph
+        }
+    }
+
+    /// One day of the forecast.
+    public struct Day: Codable, Sendable, Equatable {
+        /// YYYY-MM-DD, the home's local date.
+        public let date: String
+        /// `WeatherConditionCode` raw value, and its word ("Partly cloudy").
+        public let condition: String
+        public let label: String
+        public let highF: Double
+        public let lowF: Double
+        /// 0–100.
+        public let precipChance: Double
+
+        public init(date: String, condition: String, label: String, highF: Double, lowF: Double, precipChance: Double) {
+            self.date = date
+            self.condition = condition
+            self.label = label
+            self.highF = highF
+            self.lowF = lowF
+            self.precipChance = precipChance
         }
     }
 
@@ -100,12 +157,15 @@ public struct TodayWidgetSnapshot: Codable, Sendable, Equatable {
         public let date: String
         /// "home" for what the household set itself.
         public let scope: String
+        /// "unverified" for what the Today tab marks "unconfirmed, please double-check"; nil in older snapshots.
+        public let confidence: String?
 
-        public init(kind: String, title: String, date: String, scope: String) {
+        public init(kind: String, title: String, date: String, scope: String, confidence: String? = nil) {
             self.kind = kind
             self.title = title
             self.date = date
             self.scope = scope
+            self.confidence = confidence
         }
     }
 }
@@ -118,6 +178,9 @@ public enum TodayWidgetSnapshotContract {
     /// Older than this, the widget asks to open the app instead.
     public static let stalenessSeconds: TimeInterval = 6 * 60 * 60
     public static let maxDates = 20
+    /// As long as a snapshot is fresh, and the hours a widget shows after that.
+    public static let maxHours = 16
+    public static let maxDays = 7
 
     public static func encode(_ snapshot: TodayWidgetSnapshot) -> Data? {
         let encoder = JSONEncoder()

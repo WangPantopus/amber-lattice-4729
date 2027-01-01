@@ -37,7 +37,7 @@ public enum SchedulingRoute: Hashable, Sendable {
     case availabilityScheduleList // B4 Availability
     case weeklyHoursEditor(scheduleId: String) // B5 Weekly Hours
     case dateOverrides(scheduleId: String) // B6 Date Overrides
-    case bookingLimits(owner: SchedulingOwner, eventTypeId: String) // B7 Booking Limits
+    case bookingLimits(owner: SchedulingOwner, eventTypeId: String, fromWorkingHours: Bool = false) // B7 Booking Limits
     case blockOffTime // B9 Block Off Time
 
     // MARK: I4 — Booking Page & Sharing
@@ -120,7 +120,8 @@ public enum SchedulingRoute: Hashable, Sendable {
 
     case packagesList(owner: SchedulingOwner) // G8 Packages
     case packageEditor(owner: SchedulingOwner, packageId: String?) // G9 Package Editor
-    case buyPackage(owner: SchedulingOwner, packageId: String) // G10 Buy Package
+    /// G10 Buy Package. `pageSlug`: the business's booking page, where a customer reads what it costs.
+    case buyPackage(owner: SchedulingOwner, packageId: String, pageSlug: String?)
     case myPackages // G11 My Packages
     case invoicesList(owner: SchedulingOwner) // G12 Invoices
     case invoiceDetail(owner: SchedulingOwner, invoiceId: String) // G13 Invoice
@@ -144,4 +145,17 @@ public enum SchedulingRoute: Hashable, Sendable {
     // MARK: I18 — Cross-cutting & Polish
 
     case notificationPermissionPrompt(owner: SchedulingOwner) // H15 Notifications
+}
+
+extension SchedulingRoute {
+    /// A step on the way to a booking: once it is made there is nothing to go back to.
+    var isBookingStep: Bool {
+        switch self {
+        case .inviteeLanding, .inviteeSlotPicker, .inviteeNoAvailability, .inviteeIntakeForm, .inviteeReviewConfirm,
+             .inviteeSlotTaken:
+            true
+        default:
+            false
+        }
+    }
 }

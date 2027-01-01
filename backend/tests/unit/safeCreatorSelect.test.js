@@ -99,7 +99,7 @@ describe('P0.3 — feedService.normalizeFeedPostRow projects raw creator', () =>
   test('passes audience-safe identifiers through (handle, displayName, avatarUrl)', () => {
     const out = normalizeFeedPostRow(rawRowWithLegalName());
     expect(out.creator.handle).toBe('cooluser');
-    expect(out.creator.displayName).toBe('John Q. Public');
+    expect(out.creator.displayName).toBe('John P.');
     expect(out.creator.avatarUrl).toBe('https://example.test/avatar.jpg');
   });
 
@@ -158,7 +158,7 @@ describe('P0.3 — serializeUserAsLocalIdentity contract', () => {
     expect(out.email).toBeUndefined();
     expect(out.phone).toBeUndefined();
     expect(out.address).toBeUndefined();
-    expect(out.displayName).toBe('John Q. Public');
+    expect(out.displayName).toBe('John P.');
     expect(out.handle).toBe('cooluser');
     // P0.4: the legacy `username` / `name` / `first_name` /
     // `profile_picture_url` aliases are gone. Consumers read
@@ -174,16 +174,7 @@ describe('P0.3 — CI guard against re-introducing CREATOR_SELECT', () => {
   const guard = require('../../scripts/ci/check-creator-select');
 
   test('the current repo passes the guard', () => {
-    // Ignore the transient synthetic fixtures that tests/unit/privacy/
-    // privacyGates.test.js writes into the scanned roots to prove each gate
-    // fires (e.g. `__p07_creator_select_violation__.js`). Jest runs test
-    // files in parallel workers over one shared filesystem, so such a file
-    // can momentarily exist while this scan walks the tree; it is never real
-    // source, so a "the real repo is clean" assertion must exclude it to
-    // stay deterministic. A genuine violation still fails this test.
-    const SYNTHETIC_FIXTURE = /__\w*violation__\.[cm]?[jt]sx?$/;
-    const violations = guard.scan().filter((v) => !SYNTHETIC_FIXTURE.test(v.file));
-    expect(violations).toEqual([]);
+    expect(guard.scan()).toEqual([]);
   });
 
   test('rule registry includes the legacy identifier and the Prisma-style select', () => {

@@ -36,7 +36,10 @@ export async function getUserReviews(
 ): Promise<{
   reviews: Array<{
     id: string;
-    gig_id: string;
+    /** Null for a review after a bill or a booking (Wave C), as is `gig`. */
+    gig_id: string | null;
+    source?: string;
+    paid_customer?: boolean;
     reviewer_id: string;
     reviewee_id: string;
     rating: number;

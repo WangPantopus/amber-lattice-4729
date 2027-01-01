@@ -1,7 +1,7 @@
 import type { Payment, PaymentWalletSettlement } from '@pantopus/types';
 
 type ReleaseSummary = Pick<Payment, 'id' | 'amount_total' | 'currency' | 'refunded_amount'
-  | 'payee_release_status' | 'wallet_settlement'>;
+  | 'payee_release_status' | 'release_note' | 'wallet_settlement'>;
 const states = ['held', 'wallet_credited', 'no_earnings', 'external_transfer', 'unknown'];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -34,6 +34,7 @@ export function releaseMessage(payment: ReleaseSummary): string | null {
     case 'wallet_credited': return 'Earnings have been credited to the worker’s wallet. Contact support to request another refund.';
     case 'external_transfer': return 'Earnings have been sent to the worker. Contact support to request another refund.';
     case 'no_earnings': return 'No worker earnings remain after refunds.';
-    default: return 'Worker payment status needs verification. Contact support before requesting a refund.';
+    // The server knows why, for example while somebody looks at a late fee.
+    default: return payment.release_note || 'Worker payment status needs verification. Contact support before requesting a refund.';
   }
 }

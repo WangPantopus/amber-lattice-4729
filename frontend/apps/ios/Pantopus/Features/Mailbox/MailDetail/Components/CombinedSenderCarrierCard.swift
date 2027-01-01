@@ -154,6 +154,7 @@ public struct CombinedSenderCarrierCard: View {
                 onOpenSenderProfile(userId)
             }
         }
+        .mailSenderHover(opens: onOpenSenderProfile != nil && senderUserId != nil, cornerRadius: 0)
         .accessibilityIdentifier("combinedSenderCarrierCard_sender")
     }
 

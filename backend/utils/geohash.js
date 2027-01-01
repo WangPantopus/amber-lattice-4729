@@ -70,4 +70,21 @@ function decodeGeohashBbox(geohash) {
   return { minLat: latMin, maxLat: latMax, minLng: lngMin, maxLng: lngMax };
 }
 
-module.exports = { encodeGeohash, encodeGeohash6: encodeGeohash, decodeGeohashBbox };
+/**
+ * How many geohash cells of a precision a box touches, by arithmetic. Ask before listing them: at precision 5 the
+ * lower 48 states touch 750,000 and the world 33 million.
+ * @param {{ south: number, west: number, north: number, east: number }} box
+ * @param {number} precision
+ * @returns {number}
+ */
+function countGeohashes({ south, west, north, east }, precision) {
+  const bits = precision * 5;
+  const along = (from, to, least, count) => {
+    const size = (-2 * least) / count;
+    const at = (x) => Math.min(count - 1, Math.floor((x - least) / size));
+    return at(to) - at(from) + 1;
+  };
+  return along(south, north, -90, 2 ** Math.floor(bits / 2)) * along(west, east, -180, 2 ** Math.ceil(bits / 2));
+}
+
+module.exports = { encodeGeohash, encodeGeohash6: encodeGeohash, decodeGeohashBbox, countGeohashes };

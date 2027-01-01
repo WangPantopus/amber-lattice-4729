@@ -24,6 +24,8 @@ struct AroundYouMagazineView: View {
     let model: AroundYouMagazineModel
     /// The reader shows beside the magazine (two pages fit), where everywhere else it is pushed over it.
     var readerBeside = false
+    /// One good idea for this moment (`finding_things`), over the news or below its first stories.
+    var pick: AroundPick?
     let onRefresh: @MainActor () async -> Void
     /// The reader is pushed on Today's stack.
     @State private var readerPushed = false
@@ -32,6 +34,7 @@ struct AroundYouMagazineView: View {
     /// A calendar add that needs the person's answer: access is off.
     @State private var calendarDenied: MagazineCalendarEvent?
     @Environment(\.todayScreenSpace) private var screenSpace
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -62,17 +65,19 @@ struct AroundYouMagazineView: View {
             MagazineTopicsSheet(model: model)
         }
         .sheet(item: $openedLink) { link in
-            MagazineSafari(url: link.url).ignoresSafeArea()
+            // A web page: page-sized on an iPad, not a narrow form.
+            SafariPage(url: link.url).ignoresSafeArea().presentationSizingPageOnIPad()
         }
         .modifier(MagazineCalendarFlow(deniedEvent: $calendarDenied))
         // The open story's card is drawn selected beside the reader.
         .environment(\.selectedMagazineStoryId, readerBeside ? model.openedStoryId : nil)
         // Two pages from the width that holds them, whatever the half under this one asks for.
         .readableColumnWidens(from: TodayAroundYouColumns.minimumScreenWidth)
-        .navigationDestination(isPresented: $readerPushed) {
+        .navigationDestination(item: $readerPushed.asPage) { _ in
             StoryReaderScreen(magazine: model, showsBack: true) { readerPushed = false }
                 .id(model.readerScreen)
                 .toolbar(.hidden, for: .navigationBar)
+                .pushedPage(model.readerScreen)
         }
         .onChange(of: readerPushed) { previous, now in
             guard previous, !now else { return }
@@ -134,6 +139,8 @@ struct AroundYouMagazineView: View {
             MagazineAlertStrip(alert: alert) { open(alert) }
                 .padding(.horizontal, Spacing.s4)
         }
+        // Over the news, under an alert.
+        if let pick, pick.place == .over { AroundPickCard(pick: pick) }
         if model.isEmpty, model.magazine?.upcoming.isEmpty != false {
             MagazineEmptyCard(
                 title: model.mutedCount > 0 ? "No stories in this filter" : "Nothing new around \(town) yet",
@@ -158,6 +165,9 @@ struct AroundYouMagazineView: View {
             }
             .padding(.horizontal, Spacing.s4)
         }
+        // With no stories yet it goes under what is coming up: nothing moves down.
+        let hasStories = model.lead != nil || !model.stories.isEmpty
+        if let pick, pick.place == .below, hasStories { AroundPickCard(pick: pick) }
         if let upcoming = model.magazine?.upcoming, !upcoming.isEmpty {
             MagazineComingUp(
                 title: "Coming up around \(town)",
@@ -167,6 +177,7 @@ struct AroundYouMagazineView: View {
                 onOpen: open
             )
         }
+        if let pick, pick.place == .below, !hasStories { AroundPickCard(pick: pick) }
         if !model.acrossState.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 MagazineSectionHeading(title: "Across \(model.magazine?.stateLabel ?? "the state")")
@@ -344,7 +355,7 @@ struct AroundYouMagazineView: View {
     private func keepKeyboard() {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1300))
-            if !TextEditingState.shared.isEditing { model.giveKeyboardAgainIfLost() }
+            if !TextEditingState.shared.isEditing(in: sceneID) { model.giveKeyboardAgainIfLost() }
         }
     }
 }

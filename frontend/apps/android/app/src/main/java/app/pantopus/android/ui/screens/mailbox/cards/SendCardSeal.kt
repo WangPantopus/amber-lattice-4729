@@ -15,6 +15,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.table.CardOnTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableDialog
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableSendBack
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableSendingCalls
+import app.pantopus.android.ui.screens.mailbox.cards.table.LINK_WAITS
 import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.cards.table.SealAnswer
 import app.pantopus.android.ui.screens.mailbox.cards.table.copyLink
@@ -78,18 +79,22 @@ internal fun SealByHand(
             }
         }
     }
+    // A card by link: nobody has it until its link is sent, so that is the last screen's button.
+    val link = form.sent?.takeIf { it.byLink }?.link
+    val sendLink: ((() -> Unit) -> Unit)? =
+        remember(link, onTable.id) {
+            link?.let { { onSent -> shareLink(context, it, onTable.fromFirst, onTable.name, onSent) } }
+        }
     val answer =
         when {
-            form.step == SendCardStep.Sent -> goneWords(cards, form)
+            form.step == SendCardStep.Sent -> goneWords(cards, form, sendLink)
             refusals > 0 -> SealAnswer.Refused(form.sendError ?: form.sealError, refusals)
             else -> null
         }
     val again =
         onSendAgain?.takeIf { form.step == SendCardStep.Sent }?.let { listOf(CardTableSendBack(SEND_THIS_CARD_AGAIN, onClick = it)) }
     val goneActions =
-        goneActions(form, onTable.fromFirst, onTakeBack) { link, copy ->
-            if (copy) copyLink(context, link) else shareLink(context, link, onTable.fromFirst, onTable.name)
-        } + again.orEmpty()
+        goneActions(form, onTakeBack) { copyLink(context, it) } + again.orEmpty()
     val isSent = form.step == SendCardStep.Sent
     CardTableDialog(
         card = onTable,
@@ -125,18 +130,16 @@ private fun sendingCalls(
     )
 }
 
-/** Step 5's quiet buttons: by link, Copy link and Share ([onLink]); else Take it back while it can be. */
+/** Step 5's quiet buttons: by link, Copy link ([onCopy]; the main button sends it); else Take it back while it can be. */
 private fun goneActions(
     form: SendCardForm,
-    fromFirst: String,
     onTakeBack: () -> Unit,
-    onLink: (link: String, copy: Boolean) -> Unit,
+    onCopy: (link: String) -> Unit,
 ): List<CardTableSendBack> {
     val sent = form.sent ?: return emptyList()
     val link = sent.link
     return when {
-        sent.byLink && link != null && fromFirst.isNotEmpty() ->
-            listOf(CardTableSendBack("Copy link") { onLink(link, true) }, CardTableSendBack("Share") { onLink(link, false) })
+        sent.byLink && link != null -> listOf(CardTableSendBack("Copy link") { onCopy(link) })
         sent.canTakeBack && form.to !is CardRecipient.Several -> listOf(CardTableSendBack("Take it back", onClick = onTakeBack))
         else -> emptyList()
     }
@@ -177,10 +180,11 @@ private fun firstOf(to: CardRecipient): String? =
         }
     }
 
-/** Step 5's words: today's, with when it arrives. */
+/** Step 5's words: today's, with when it arrives; by link, that it waits for [sendLink]. */
 private fun goneWords(
     cards: HolidayCardsResponse,
     form: SendCardForm,
+    sendLink: ((() -> Unit) -> Unit)?,
 ): SealAnswer.Took {
     val results = form.listResults
     if (results != null) {
@@ -199,7 +203,10 @@ private fun goneWords(
     // With the card improvements the line itself starts "We emailed them.": it isn't said twice.
     val saysEmailed = cards.improved && lines.startsWith(EMAILED)
     return when (val to = form.to) {
-        CardRecipient.Link -> SealAnswer.Took("Your card is ready.", lines)
+        CardRecipient.Link -> {
+            val waits = listOfNotNull(LINK_WAITS, CAN_TRAVEL.takeIf { sent.travel != null }).joinToString("\n")
+            SealAnswer.Took("Your card is ready.", if (sendLink != null) waits else lines, sendLink)
+        }
         // Set for later, nothing is emailed yet: the line under it says when.
         is CardRecipient.Email ->
             SealAnswer.Took(

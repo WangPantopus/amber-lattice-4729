@@ -58,9 +58,27 @@ public struct ProfilePieceReadDTO: Decodable, Sendable, Hashable {
         public let how: String?
         /// The owner's card only: false where a page can't be proven theirs (an encyclopedia, a wiki).
         public let provable: Bool
+        /// The owner's card only, and only where the server can ask the link's site: signing in there proves the page.
+        public let signIn: SignIn?
+
+        /// The other way to prove a page: signing in to the site it is on.
+        public struct SignIn: Decodable, Sendable, Hashable {
+            public struct Terms: Decodable, Sendable, Hashable {
+                public let text: String
+                public let url: String
+            }
+
+            /// "GitHub"
+            public let name: String
+            /// "Sign in to GitHub"
+            public let text: String
+            public let note: String?
+            public let terms: Terms?
+        }
 
         enum CodingKeys: String, CodingKey {
             case id, url, site, kind, title, description, ink, how, provable
+            case signIn = "sign_in"
         }
 
         public init(from decoder: any Decoder) throws {
@@ -74,6 +92,7 @@ public struct ProfilePieceReadDTO: Decodable, Sendable, Hashable {
             ink = (try? c.decodeIfPresent(String.self, forKey: .ink)) ?? "said"
             how = try? c.decodeIfPresent(String.self, forKey: .how)
             provable = (try? c.decodeIfPresent(Bool.self, forKey: .provable)) ?? true
+            signIn = try? c.decodeIfPresent(SignIn.self, forKey: .signIn)
         }
     }
 
@@ -141,12 +160,16 @@ public struct ProfilePieceReadDTO: Decodable, Sendable, Hashable {
 public struct ProfileShareDTO: Decodable, Sendable, Hashable {
     public struct Part: Decodable, Sendable, Hashable {
         public let key: String
-        /// anyone | members | connections
+        /// anyone | members | connections, or a distance (nearby | town | city | region | country | world) for an app
+        /// that names `distances` (P5.1).
         public let setting: String
         public let hasContent: Bool
+        /// The settings it may take, closest first (board 15): sent only to an app that names `distances`. The city's
+        /// list stops at `world` (it never goes wider than people signed in).
+        public let choices: [String]?
 
         enum CodingKeys: String, CodingKey {
-            case key, setting
+            case key, setting, choices
             case hasContent = "has_content"
         }
 
@@ -155,6 +178,8 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
             key = try c.decode(String.self, forKey: .key)
             setting = (try? c.decode(String.self, forKey: .setting)) ?? "members"
             hasContent = (try? c.decode(Bool.self, forKey: .hasContent)) ?? true
+            let choices = try? c.decodeIfPresent([String].self, forKey: .choices)
+            self.choices = choices?.isEmpty == false ? choices : nil
         }
     }
 
@@ -170,6 +195,10 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
     /// Links for one purpose (v1.3): nil while the server's `PROFILE_LINKS` is off (no section is drawn).
     public let linksEnabled: Bool?
     public let links: [ProfileShareLinkDTO]
+    /// The Work pieces a link can be given (P6.2), in the page's order; empty, no chooser.
+    public let linkPieces: [ProfileLinkPieceDTO]
+    /// Said before a save that picks a piece kept narrower than anyone with the link.
+    public let linkPiecesNote: String?
     /// False only on a server where a private profile's links don't open (v1.4); always true from v1.6.
     public let linksOpen: Bool
     /// A plain note for the owner when their profile isn't open to visitors (v1.6); nil when it is.
@@ -184,6 +213,8 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
     public let cardsEnabled: Bool?
     /// "Let people shake hands with me" (P4.5); nil while the server sends none.
     public let handshakesEnabled: Bool?
+    /// "Let people ask about my record" (P5.3); nil while the server sends none.
+    public let askEnabled: Bool?
 
     public struct WorkPieces: Decodable, Sendable, Hashable {
         public let shown: Int
@@ -197,6 +228,8 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
         case cityLimit = "city_limit"
         case linksEnabled = "links_enabled"
         case links
+        case linkPieces = "link_pieces"
+        case linkPiecesNote = "link_pieces_note"
         case linksOpen = "links_open"
         case linksNote = "links_note"
         case workPieces = "work_pieces"
@@ -204,6 +237,7 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
         case knownForEnabled = "known_for_enabled"
         case cardsEnabled = "cards_enabled"
         case handshakesEnabled = "handshakes_enabled"
+        case askEnabled = "ask_enabled"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -218,6 +252,8 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
         visitor = try? c.decodeIfPresent(ProfilePageDTO.self, forKey: .visitor)
         linksEnabled = try? c.decodeIfPresent(Bool.self, forKey: .linksEnabled)
         links = ((try? c.decodeIfPresent([Lossy<ProfileShareLinkDTO>].self, forKey: .links)) ?? []).compactMap(\.value)
+        linkPieces = ((try? c.decodeIfPresent([Lossy<ProfileLinkPieceDTO>].self, forKey: .linkPieces)) ?? []).compactMap(\.value)
+        linkPiecesNote = try? c.decodeIfPresent(String.self, forKey: .linkPiecesNote)
         linksOpen = (try? c.decodeIfPresent(Bool.self, forKey: .linksOpen)) ?? true
         linksNote = try? c.decodeIfPresent(String.self, forKey: .linksNote)
         workPieces = try? c.decodeIfPresent(WorkPieces.self, forKey: .workPieces)
@@ -225,5 +261,6 @@ public struct ProfileShareDTO: Decodable, Sendable, Hashable {
         knownForEnabled = try? c.decodeIfPresent(Bool.self, forKey: .knownForEnabled)
         cardsEnabled = try? c.decodeIfPresent(Bool.self, forKey: .cardsEnabled)
         handshakesEnabled = try? c.decodeIfPresent(Bool.self, forKey: .handshakesEnabled)
+        askEnabled = try? c.decodeIfPresent(Bool.self, forKey: .askEnabled)
     }
 }

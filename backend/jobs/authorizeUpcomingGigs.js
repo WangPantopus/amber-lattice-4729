@@ -11,6 +11,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const { recover } = require('../services/legacyGigAuthorization');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { createNotification } = require('../services/notificationService');
+const { tellPoster } = require('../services/gigSides');
 const logger = require('../utils/logger');
 
 async function authorizeUpcomingGigs() {
@@ -52,15 +53,14 @@ async function authorizeUpcomingGigs() {
           // Off-session auth failed — notify the requester
           logger.warn('authorizeUpcomingGigs: auth failed (SCA required)', { gigId: gig.id });
 
-          createNotification({
-            userId: gig.user_id,
+          await tellPoster(gig, {
             type: 'payment_auth_failed',
             title: 'Payment authorization failed',
             body: `Your payment for "${gig.title || 'a gig'}" needs your attention. Please update your payment to keep your booking.`,
             icon: '⚠️',
             link: `/gigs/${gig.id}`,
             metadata: { gig_id: gig.id, payment_id: gig.payment_id },
-          });
+          }, { ringsAll: true });
         }
       } catch (gigErr) {
         // No saved card for an off-session hold (instant-accept tasks never collect one): only the owner can authorize.
@@ -70,8 +70,7 @@ async function authorizeUpcomingGigs() {
           const startsAt = Date.parse(gig.scheduled_start);
           const acceptedWithinDay = startsAt - Date.parse(gig.accepted_at) <= 24 * 60 * 60 * 1000;
           if (!acceptedWithinDay && startsAt > now.getTime()) {
-            await createNotification({
-              userId: gig.user_id,
+            await tellPoster(gig, {
               type: 'payment_action_required',
               title: 'You can authorize payment now',
               body: `Authorize payment for "${gig.title || 'your task'}" so work can start.`,
@@ -79,7 +78,7 @@ async function authorizeUpcomingGigs() {
               link: `/gigs/${gig.id}`,
               metadata: { gig_id: gig.id, payment_id: gig.payment_id, required_status: PAYMENT_STATES.AUTHORIZED },
               idempotencyKey: `payment-authorization-open:${gig.payment_id}`,
-            });
+            }, { ringsAll: true });
           }
           logger.info('authorizeUpcomingGigs: waiting for the owner to authorize', { gigId: gig.id });
           continue;
@@ -103,6 +102,8 @@ async function authorizeUpcomingGigs() {
       .eq('status', 'assigned')
       .in('payment_status', [PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.CANCELED])
       .not('payment_id', 'is', null)
+      // A Need now task starts as it is accepted: leave its owner a quarter of an hour to fix a refused card.
+      .lte('accepted_at', new Date(now.getTime() - 15 * 60 * 1000).toISOString())
       .lte('scheduled_start', twoHoursFromNow.toISOString());
 
     if (failedErr) {
@@ -118,24 +119,24 @@ async function authorizeUpcomingGigs() {
       try {
         const result = await recover({ gigId: gig.id, scheduler: true, mode: 'cancel', expectedPaymentId: gig.payment_id });
         if (!result.cancelled) continue;
+        require('../services/liveCards').followTask(gig.id, 'status-change');
 
         // Notify both parties
-        createNotification({
-          userId: gig.user_id,
+        await tellPoster(gig, {
           type: 'gig_auto_cancelled',
-          title: `"${gig.title || 'Your gig'}" was auto-cancelled`,
-          body: 'Your gig was cancelled because payment authorization could not be completed in time.',
+          title: `“${gig.title || 'Your task'}” was called off`,
+          body: 'The money for it couldn’t be held on your card in time. Nothing was charged.',
           icon: '🚫',
           link: `/gigs/${gig.id}`,
           metadata: { gig_id: gig.id, reason: 'payment_failed' },
-        });
+        }, { ringsAll: true });
 
         if (gig.accepted_by) {
           createNotification({
             userId: gig.accepted_by,
             type: 'gig_auto_cancelled',
-            title: `"${gig.title || 'A gig'}" was cancelled`,
-            body: 'This gig was cancelled due to a payment issue. We apologize for the inconvenience.',
+            title: `“${gig.title || 'A task'}” was called off`,
+            body: 'The money for it couldn’t be held on the poster’s card in time, so please don’t start. We’re sorry.',
             icon: '🚫',
             link: `/gigs/${gig.id}`,
             metadata: { gig_id: gig.id, reason: 'payment_failed' },

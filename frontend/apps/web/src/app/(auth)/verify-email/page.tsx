@@ -12,14 +12,14 @@ import WithSearchParams, { type SearchParamsProps } from '@/components/auth/With
 
 type VerifyState = 'verifying' | 'success' | 'error';
 
-/** How long a sign-up tab in this browser gets to sign in before this one offers Log in. */
+/** How long a sign-up tab in this browser gets to sign in before this one offers Sign in. */
 const SIGN_UP_TAB_WAIT_MS = 3000;
 
 function VerifyEmailPageContent({ searchParams }: SearchParamsProps) {
   const router = useRouter();
   const redirectTo = safeRedirectPath(readAuthRedirectQuery(searchParams), '/app/place');
   const loginHref = authPageHref('/login', redirectTo);
-  // Log in after a confirmation says so instead of "Welcome back".
+  // Sign in after a confirmation says so instead of "Welcome back".
   const confirmedLoginHref = authPageHref('/login', redirectTo, { confirmed: '1' });
   const requestRef = useRef<{ key: string; promise: ReturnType<typeof api.auth.verifyEmail> } | null>(null);
   const redirectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -28,6 +28,8 @@ function VerifyEmailPageContent({ searchParams }: SearchParamsProps) {
   const [state, setState] = useState<VerifyState>('verifying');
   const [message, setMessage] = useState('Verifying your email...');
   const [resending, setResending] = useState(false);
+  // A new link was asked for from here: what is shown is news, not the refusal.
+  const [resent, setResent] = useState(false);
   const [emailHint, setEmailHint] = useState('');
   // Offline, timed out or Pantopus busy: the link wasn't checked and still works, so offer the
   // same link again rather than a new one.
@@ -92,7 +94,7 @@ function VerifyEmailPageContent({ searchParams }: SearchParamsProps) {
           setMessage(res?.message || 'Email verified successfully. You can now sign in.');
           rememberSignInHandoff(email, 'email-confirmed');
           // The tab in this browser that signed up with this address signs itself in; this one then follows it
-          // into the app. Otherwise (another browser or device), Log in here.
+          // into the app. Otherwise (another browser or device), Sign in here.
           stopAnnouncingRef.current?.();
           stopAnnouncingRef.current = announceEmailConfirmed(email, () => {
             if (redirectTimeoutRef.current) clearTimeout(redirectTimeoutRef.current);
@@ -127,14 +129,15 @@ function VerifyEmailPageContent({ searchParams }: SearchParamsProps) {
 
   const resend = async () => {
     if (!emailHint) {
-      setMessage('Enter your email on the login page to resend verification.');
+      setMessage('Sign in with your email to get a new link.');
       setState('error');
       return;
     }
     setResending(true);
     try {
       const res = await api.auth.resendVerification(emailHint, redirectTo);
-      setMessage(res?.message || 'If that email needs verification, we will attempt to send a new link.');
+      setResent(true);
+      setMessage(res?.message || 'If this address still needs confirming, a new link is on its way.');
     } catch (err: unknown) {
       setMessage(extractApiError(err, 'Could not resend verification email.'));
     } finally {
@@ -154,11 +157,11 @@ function VerifyEmailPageContent({ searchParams }: SearchParamsProps) {
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
         <div className="bg-app-surface/90 backdrop-blur py-8 px-4 shadow-lg shadow-black/5 dark:shadow-black/30 rounded-2xl border border-app-border-subtle sm:px-10">
           <div
-            role={state === 'error' ? 'alert' : 'status'}
+            role={state === 'error' && !resent ? 'alert' : 'status'}
             className={`rounded-lg px-4 py-3 text-sm ${
               state === 'success'
                 ? 'bg-green-50 border border-green-200 text-green-700 dark:bg-green-950 dark:border-green-900 dark:text-green-200'
-                : state === 'error'
+                : state === 'error' && !resent
                   ? 'bg-red-50 border border-red-200 text-red-700 dark:bg-red-950 dark:border-red-900 dark:text-red-200'
                   : 'bg-blue-50 border border-blue-200 text-blue-700 dark:bg-blue-950 dark:border-blue-900 dark:text-blue-200'
             }`}
@@ -190,7 +193,7 @@ function VerifyEmailPageContent({ searchParams }: SearchParamsProps) {
                 disabled={resending}
                 className="w-full py-2 text-sm font-medium text-primary-700 dark:text-primary-300 hover:opacity-90 disabled:opacity-60"
               >
-                {resending ? 'Sending verification...' : 'Resend verification email'}
+                {resending ? 'Sending…' : resent ? 'Send it again' : 'Send a new link'}
               </button>
             ) : null}
           </div>

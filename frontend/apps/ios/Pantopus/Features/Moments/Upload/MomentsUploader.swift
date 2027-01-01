@@ -2,18 +2,10 @@
 //  MomentsUploader.swift
 //  Pantopus
 //
-//  Posting a Moment keeps going after the Post sheet closes (board P5). The
-//  Moment itself is made while the sheet is still up (so "20 today" or "no
-//  connection" shows where the person can act); then its file goes up here
-//  with retries on a weak connection, and your ring on the map shows the
-//  progress ("Posting · 65%") until the Moment is live. The file goes up
-//  through a background session (`MomentsBackgroundUpload`), so it finishes
-//  with the app in the background or closed by the system. Each one waits in
-//  its own outbox folder, so an upload that didn't finish (the app swiped
-//  away, no connection for hours) picks up at the next launch (the server
-//  takes the same file again as a no-op). The files go once it's done.
-//  Away from the app the Lock Screen says the same (the posting card,
-//  `MomentsUploader+PostingCard`).
+//  Posting a Moment keeps going after the Post sheet closes (board P5): the
+//  Moment is made while the sheet is up, then its file uploads in the background
+//  (`MomentsBackgroundUpload`) with retries and Lock Screen progress. Each waits
+//  in its own outbox folder so interrupted uploads resume at the next launch.
 //
 
 import CoreLocation
@@ -35,6 +27,7 @@ private struct MomentOutboxManifest: Codable {
     var series: String?
     var part: Int?
     var quiet: Bool?
+    var later: Bool?
 }
 
 @Observable
@@ -47,12 +40,12 @@ final class MomentsUploader {
     private(set) var finished = 0
     /// A sentence for the map after a Moment couldn't post or waits for review; the map clears it once shown.
     var notice: String?
-    /// "Your Moment is live. It shows for 24 hours.": the map shows it for a few seconds, then clears it.
     var liveNote: String?
     /// A plain sentence for the same pill, without its check mark ("This Moment has ended." after a link to one).
     var plainNote: String?
-    /// Where the Moment that just went live is pinned: the map goes there when it's showing somewhere else.
+    /// Where the Moment that just went live is pinned, and its id for spotlighting above clusters.
     var liveSpot: CLLocationCoordinate2D?
+    var liveMomentId: String?
 
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var media: [String: MomentPreparedMedia] = [:]
@@ -62,20 +55,6 @@ final class MomentsUploader {
     private let logger = Logger(label: "app.pantopus.ios.MomentsUploader")
 
     // MARK: - Posting
-
-    /// A new outbox folder for a Moment's files.
-    static func newFolder() throws -> (id: String, url: URL) {
-        let id = UUID().uuidString
-        let url = try outboxRoot().appendingPathComponent(id, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return (id, url)
-    }
-
-    /// A folder made for a Moment that won't be posted (Retake, the composer closed).
-    static func discardFolder(_ id: String) {
-        guard let folder = try? outboxRoot().appendingPathComponent(id, isDirectory: true) else { return }
-        try? FileManager.default.removeItem(at: folder)
-    }
 
     /// The map has read the rings again: the posting rings that went live make way for the real ones.
     func clearLive() {
@@ -242,6 +221,7 @@ final class MomentsUploader {
             }
             removeFiles(id)
             if state == .live, !quiet {
+                liveMomentId = momentId
                 if let posting = postings.first(where: { $0.id == id }), !posting.noLocation {
                     liveSpot = CLLocationCoordinate2D(latitude: posting.latitude, longitude: posting.longitude)
                 }
@@ -295,7 +275,7 @@ final class MomentsUploader {
     }
 
     /// The picture of what's in outbox folder `id`: the photo itself, or the video's poster.
-    private static func picture(_ id: String, media: MomentPreparedMedia) -> URL? {
+    static func picture(_ id: String, media: MomentPreparedMedia) -> URL? {
         guard let folder = try? outboxRoot().appendingPathComponent(id, isDirectory: true) else { return nil }
         return folder.appendingPathComponent(media.poster ?? media.file)
     }
@@ -314,10 +294,11 @@ final class MomentsUploader {
         MomentsBackgroundUpload.shared.start()
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         var waiting: [MomentOutboxManifest] = []
+        let unsent = MomentsUnsent.keptFolders()
         for folder in folders {
             guard let saved = manifest(folder.lastPathComponent) else {
-                // Never made on the server: nothing to finish.
-                try? FileManager.default.removeItem(at: folder)
+                // Never made on the server: nothing to finish, unless Post was pressed (`MomentsUnsent`).
+                if !unsent.contains(folder.lastPathComponent) { try? FileManager.default.removeItem(at: folder) }
                 continue
             }
             // Another account's waits for it.
@@ -340,12 +321,14 @@ final class MomentsUploader {
                 picture: Self.picture(id, media: saved.media),
                 series: saved.series,
                 part: saved.part ?? 0,
-                quiet: saved.quiet ?? false
+                quiet: saved.quiet ?? false,
+                later: saved.later ?? false
             ))
             pickedUp.insert(id)
             run(id)
         }
         cardsResumed()
+        MomentsUnsent.shared.load(account: account)
     }
 
     private func save(id: String, momentId: String, media: MomentPreparedMedia) {
@@ -363,7 +346,8 @@ final class MomentsUploader {
             noLocation: posting.noLocation,
             series: posting.series,
             part: posting.part,
-            quiet: posting.quiet
+            quiet: posting.quiet,
+            later: posting.later
         )
         guard let data = try? JSONEncoder().encode(manifest) else { return }
         try? data.write(
@@ -380,9 +364,7 @@ final class MomentsUploader {
 
     /// Sign-out: nothing of the last account's waits.
     func reset() {
-        for task in tasks.values {
-            task.cancel()
-        }
+        tasks.values.forEach { $0.cancel() }
         tasks = [:]
         media = [:]
         pickedUp = []
@@ -392,8 +374,9 @@ final class MomentsUploader {
         postings = []
         plainNote = nil
         liveNote = nil
-        liveSpot = nil
+        (liveSpot, liveMomentId) = (nil, nil)
         resumed = false
+        MomentsUnsent.shared.reset()
         if let root = try? Self.outboxRoot() { try? FileManager.default.removeItem(at: root) }
     }
 
@@ -433,7 +416,8 @@ extension MomentsUploader {
                 picture: Self.picture(part.folderId, media: part.media),
                 series: series,
                 part: index,
-                quiet: index < parts.count - 1
+                quiet: index < parts.count - 1,
+                later: part.moment.sky.shareAt != nil
             )
         }
         postings.insert(contentsOf: block, at: 0)
@@ -464,9 +448,25 @@ extension MomentsUploader {
 // MARK: - Live at once, and in with the app closed
 
 extension MomentsUploader {
+    /// A new outbox folder for a Moment's files.
+    static func newFolder() throws -> (id: String, url: URL) {
+        let id = UUID().uuidString
+        let url = try outboxRoot().appendingPathComponent(id, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return (id, url)
+    }
+
+    /// A folder made for a Moment that won't be posted (Retake, the composer closed).
+    static func discardFolder(_ id: String) {
+        MomentsUnsent.shared.forget(id)
+        guard let folder = try? outboxRoot().appendingPathComponent(id, isDirectory: true) else { return }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
     /// A text card is live the moment it's made: the map says so and reads its rings again.
     func wentLive(_ moment: MomentDTO) {
         if moment.state == .scheduled { return waits(nil, shareAt: moment.sky.shareAt) }
+        liveMomentId = moment.id
         // A Moment with no location has no spot to bring into view.
         if !moment.noLocation { liveSpot = CLLocationCoordinate2D(latitude: moment.latitude, longitude: moment.longitude) }
         announceLive(hours: moment.hours)

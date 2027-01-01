@@ -202,6 +202,9 @@ function extractDuration(text) {
 
 // ── Main Parser ──────────────────────────────────────────────────
 
+/** A word a title can't end on when it is cut: it waits for the next one. */
+const WAITING_WORD = /^(?:a|an|the|my|our|your|his|her|their|this|that|to|from|of|for|in|on|at|by|with|into|onto|and|or|but|is|are|i|we|it’s|it's)$/i;
+
 /**
  * Parse a free-text task description and extract structured fields.
  * Returns a partial task draft with per-field confidence scores.
@@ -281,7 +284,10 @@ function parseTaskText(text) {
 
   // Generate a basic title from first 8 words if no AI is available
   const words = trimmed.split(/\s+/);
-  fields._basicTitle = words.slice(0, 8).join(' ');
+  const kept = words.slice(0, 8);
+  // Cut in the middle, it doesn't end on a word that waits for the next one: "… from the garage", not "… from the garage to the".
+  if (words.length > kept.length) while (kept.length > 3 && WAITING_WORD.test(kept[kept.length - 1])) kept.pop();
+  fields._basicTitle = kept.join(' ').replace(/[,;:–-]+$/, '');
   if (fields._basicTitle.length > 60) {
     fields._basicTitle = fields._basicTitle.substring(0, 57) + '...';
   }

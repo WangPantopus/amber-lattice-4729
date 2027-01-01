@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.screens.moments.components.momentsRing
+import app.pantopus.android.ui.screens.profile.sources.ProfileView
 import app.pantopus.android.ui.screens.shared.feed.FeedAvatarTint
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -477,18 +478,34 @@ internal data class ProfileActionCallbacks(
     val onAccept: () -> Unit = {},
     val onDecline: () -> Unit = {},
     val onDisconnect: () -> Unit = {},
-    val onMessage: () -> Unit = {},
+    /** Message, and "Say hi" on an empty posts list: null hides them ([mayMessage]). */
+    val onMessage: (() -> Unit)? = null,
     val onEditProfile: () -> Unit = {},
     /** "Send a card" beside Message (TABCARD §2c): only while cards are open and a card can go to them; null hides it. */
     val onSendCard: (() -> Unit)? = null,
 )
 
 /**
- * The actions by relationship: none → Connect + Message; request sent → Requested (tap to withdraw) + Message;
- * request received → "<name> wants to connect" with Accept / Not now above Message; connected → Message +
- * Connected ▾ (Disconnect); blocked → nothing. Your own profile shows Edit profile and never Message or Connect.
- * While Christmas cards are open, "Send a card" follows Message ([ProfileActionCallbacks.onSendCard]); a third button
- * wraps to the next line, two across as the row always is.
+ * Whether Message shows on someone's profile: for people you're connected to or share a home with (founder,
+ * 2026-12-24), as the server's `canMessageUser` has it. Until the relationship is read, the page's own [view] says.
+ */
+internal fun mayMessage(
+    connection: ProfileConnection,
+    relationshipLoaded: Boolean,
+    view: ProfileView?,
+): Boolean =
+    when {
+        view == ProfileView.Household -> true
+        relationshipLoaded -> connection == ProfileConnection.Connected
+        else -> view == ProfileView.Connection
+    }
+
+/**
+ * The actions by relationship: none → Connect; request sent → Requested (tap to withdraw); request received →
+ * "<name> wants to connect" with Accept / Not now; connected → Message + Connected ▾ (Disconnect); blocked → nothing.
+ * Someone you share a home with gets Message beside the first three ([mayMessage]). Your own profile shows Edit profile
+ * and never Message or Connect. While Christmas cards are open, "Send a card" follows
+ * ([ProfileActionCallbacks.onSendCard]); a third button wraps to the next line, two across as the row always is.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -540,9 +557,11 @@ internal fun ProfileHeaderActions(
                     onAccept = callbacks.onAccept,
                     onNotNow = callbacks.onDecline,
                 )
-                ProfileActionRow(large) {
-                    MessageButton(primary = false, onClick = callbacks.onMessage)
-                    SendCardButton(callbacks.onSendCard)
+                if (callbacks.onMessage != null || callbacks.onSendCard != null) {
+                    ProfileActionRow(large) {
+                        MessageButton(primary = false, onClick = callbacks.onMessage)
+                        SendCardButton(callbacks.onSendCard)
+                    }
                 }
             }
         else -> ProfileActionRow(large) { RelationshipButtons(state, callbacks, firstName) }
@@ -598,8 +617,9 @@ private fun FlowRowScope.RelationshipButtons(
 @Composable
 private fun FlowRowScope.MessageButton(
     primary: Boolean,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
 ) {
+    if (onClick == null) return
     ProfileActionButton(
         title = "Message",
         icon = PantopusIcon.MessageSquare,

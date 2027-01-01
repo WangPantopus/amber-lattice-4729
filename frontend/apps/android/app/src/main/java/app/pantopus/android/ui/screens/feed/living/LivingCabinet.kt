@@ -63,6 +63,7 @@ import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.living.LivingCabinetDto
 import app.pantopus.android.data.living.LivingPosterDto
 import app.pantopus.android.data.living.LivingRepository
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.feed.reinvented.MomentPicture
 import app.pantopus.android.ui.screens.place.detail.shareFolder
 import app.pantopus.android.ui.theme.PantopusColors
@@ -220,7 +221,7 @@ internal fun LivingCabinet(viewModel: LivingCabinetViewModel = hiltViewModel()) 
                 checked = cabinet.shownTo == "people_you_know",
                 onCheckedChange = viewModel::show,
                 enabled = !state.saving,
-                modifier = Modifier.testTag("reinventedCabinet.shown"),
+                modifier = Modifier.switchName("Show my cabinet to people I know").testTag("reinventedCabinet.shown"),
             )
         }
     }

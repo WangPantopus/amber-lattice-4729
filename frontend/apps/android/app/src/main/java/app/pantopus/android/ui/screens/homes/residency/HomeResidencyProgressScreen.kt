@@ -104,6 +104,7 @@ fun HomeResidencyProgressScreen(
                         Text(progress.explanation, style = PantopusTextStyle.body, color = PantopusColors.appTextSecondary)
                         listOf(
                             HomeResidencyNavigation.Home to "Open Home",
+                            HomeResidencyNavigation.Document to "Send a bill or lease",
                             HomeResidencyNavigation.Mail to "Verify by mail",
                             HomeResidencyNavigation.Ownership to "Continue ownership verification",
                             HomeResidencyNavigation.AddHome to

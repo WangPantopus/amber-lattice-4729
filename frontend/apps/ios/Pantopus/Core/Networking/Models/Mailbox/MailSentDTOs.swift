@@ -69,6 +69,8 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
     public let byEmail: Bool
     /// By link (`card_table`): `by_email` is true too, for older apps.
     public let byLink: Bool
+    /// It took no digital stamp (a card by link), so none comes back with it.
+    public let noStamp: Bool
     public let arrival: HolidayCardArrival?
     public let status: Status
     public let arrivesAt: String?
@@ -150,6 +152,8 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
         public let front: CardFront?
         /// A thank-you card's own words and envelope (Wave 5); nil for a Christmas card.
         public let thankYou: CardThankYou?
+        /// What the read says to print under the picture, verbatim, whatever the card's kind; nil: as before.
+        public let strip: String?
         /// A photo card's own front for its row (`front_thumb`, the card round's switch on), never covered; nil otherwise.
         public let frontThumb: CardFrontThumb?
         /// Its public link's id while you made it public (`PUT /cards/:id/public`); nil while private.
@@ -171,6 +175,7 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
             mood = try? c.decodeIfPresent(String.self, forKey: .mood)
             front = try? c.decodeIfPresent(CardFront.self, forKey: .front)
             thankYou = CardThankYou.read(decoder)
+            strip = CardThankYou.strip(decoder)
             frontThumb = try? c.decodeIfPresent(CardFrontThumb.self, forKey: .frontThumb)
             publicId = try? c.decodeIfPresent(String.self, forKey: .publicId)
         }
@@ -212,6 +217,7 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
         case toHousehold = "to_household"
         case byEmail = "by_email"
         case byLink = "by_link"
+        case noStamp = "no_stamp"
         case arrivesAt = "arrives_at"
         case arrivesOn = "arrives_on"
         case emailSendAt = "email_send_at"
@@ -232,6 +238,7 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
         toHousehold = (try? c.decodeIfPresent(Bool.self, forKey: .toHousehold)) ?? false
         byEmail = (try? c.decodeIfPresent(Bool.self, forKey: .byEmail)) ?? false
         byLink = (try? c.decodeIfPresent(Bool.self, forKey: .byLink)) ?? false
+        noStamp = (try? c.decodeIfPresent(Bool.self, forKey: .noStamp)) ?? false
         arrival = (try? c.decodeIfPresent(String.self, forKey: .arrival)).flatMap(HolidayCardArrival.init(rawValue:))
         let status = (try? c.decodeIfPresent(String.self, forKey: .status)).flatMap(Status.init(rawValue:))
         self.status = status ?? .delivered

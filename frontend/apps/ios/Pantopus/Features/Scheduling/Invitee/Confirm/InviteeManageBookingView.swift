@@ -16,7 +16,8 @@ import SwiftUI
 struct InviteeManageBookingView: View {
     @State private var viewModel: InviteeManageBookingViewModel
     @State private var showAddToCalendar = false
-    @State private var shareItem: ICSShareItem?
+    /// The bill being paid.
+    @State private var bill: InvoiceSheetItem?
     @Environment(\.openURL) private var openURL
 
     init(viewModel: InviteeManageBookingViewModel) {
@@ -27,9 +28,10 @@ struct InviteeManageBookingView: View {
         @Bindable var viewModel = viewModel
         return content
             .background(Theme.Color.appBg)
-            .navigationTitle("Your booking")
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
+            .onMoneyChanged { await viewModel.load() }
+            .refreshesBookingsOnClose()
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("scheduling.inviteeManageBooking")
             .sheet(isPresented: $viewModel.showReschedule) {
@@ -38,10 +40,16 @@ struct InviteeManageBookingView: View {
                     onClose: { viewModel.showReschedule = false },
                     onRescheduled: { viewModel.didReschedule() }
                 )
+                // Page-sized on an iPad, so the month and the times sit side by side.
+                .presentationSizingPageOnIPad()
             }
             .sheet(isPresented: $viewModel.showCancelSheet) { cancelSheet }
-            .sheet(isPresented: $showAddToCalendar) { addToCalendarSheet }
-            .sheet(item: $shareItem) { item in ICSShareSheet(item: item) }
+            .invoiceSheet($bill)
+            .bookingCalendar(isPresented: $showAddToCalendar, event: viewModel.calendarEvent)
+            .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0).readableColumn() }
+            .notBesideList()
+            .navigationTitleUnlessBesideList("Your booking")
+            .tellsListBeside(booking: viewModel.response)
     }
 
     @ViewBuilder
@@ -60,64 +68,120 @@ struct InviteeManageBookingView: View {
 
     private var loadedScroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // Where the screen holds two phone-wide columns: the booking and its money on the left, what they can do
+            // on the right; elsewhere one column in this order.
+            WideColumns {
                 if let banner = viewModel.inlineBanner {
-                    ConfirmBanner(tone: .error, icon: .alertTriangle, title: "Something went wrong", message: banner)
+                    ConfirmBanner(tone: .error, icon: .alertTriangle, title: "Couldn't cancel", message: banner)
+                        .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
                 }
                 SchedulingStatusPill(status: viewModel.pillStatus)
+                    .schedulingSection(.leading, order: 1, spacing: Spacing.s3, isFirst: viewModel.inlineBanner == nil)
                 BookingSummaryCard(
                     summary: viewModel.summary,
-                    dimmed: viewModel.lifecycle != .confirmed,
+                    dimmed: viewModel.lifecycle == .cancelled || viewModel.lifecycle == .past,
                     struck: viewModel.lifecycle == .cancelled,
                     hostPrefix: false,
                     showPillar: true
                 )
-
-                switch viewModel.lifecycle {
-                case .confirmed:
-                    actionRegion
-                    CalendarClusterView(accent: viewModel.accent) { showAddToCalendar = true }
-                    policyCard(viewModel.windowClosed ? viewModel.windowClosedPolicySentence : viewModel.policySentence)
-                case .pending:
-                    pendingNote
-                    CalendarClusterView(accent: viewModel.accent) { showAddToCalendar = true }
-                    policyCard(viewModel.policySentence)
-                case .past:
-                    pastNote
-                    CalendarClusterView(accent: viewModel.accent) { showAddToCalendar = true }
-                    policyCard("Booked a follow-up? Manage it from the new confirmation email.")
-                case .cancelled:
-                    cancelledBanner
+                .schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                if let money = viewModel.response?.money {
+                    BookingMoneyCard(money: money, payNow: viewModel.payNow) { bill = InvoiceSheetItem(id: $0) }
+                        .schedulingSection(.leading, order: 3, spacing: Spacing.s3)
                 }
+                // Its link's 90 days are up: the customer who booked it still reads it here (booking links, decision 6).
+                if viewModel.response?.readOnly == true {
+                    note("This booking is closed.", icon: .lock)
+                        .accessibilityIdentifier("scheduling.inviteeManageBooking.readOnly")
+                        .schedulingSection(.leading, order: 4, spacing: Spacing.s3)
+                }
+                if let error = viewModel.payError {
+                    Text(error)
+                        .scaledFont(13, weight: .semibold)
+                        .foregroundStyle(Theme.Color.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("scheduling.inviteeManageBooking.payError")
+                        .schedulingSection(.leading, order: 5, spacing: Spacing.s3)
+                }
+                if let label = viewModel.messageLabel {
+                    // A Group, so each of its rows is a card of its own.
+                    Group { messageRow(label) }.schedulingSection(.trailing, order: 6, spacing: Spacing.s3)
+                }
+                Group { lifecycleSections }.schedulingSection(.trailing, order: 7, spacing: Spacing.s3)
             }
-            .padding(.horizontal, 14)
+            .wideColumnsMargins(14)
             .padding(.vertical, Spacing.s3)
+        }
+        .wideColumnsScreen()
+    }
+
+    /// What they can do with the booking at this stage (each its own card in `WideColumns`).
+    @ViewBuilder
+    private var lifecycleSections: some View {
+        switch viewModel.lifecycle {
+        case .confirmed:
+            actionRegion
+            policyCard(viewModel.windowClosed ? viewModel.windowClosedPolicySentence : viewModel.policySentence)
+        case .pending:
+            if let line = viewModel.pendingLine { note(line, icon: .hourglass) }
+            if viewModel.offersReschedule || viewModel.offersCancel { actionRegion }
+            policyCard(viewModel.policySentence)
+        case .past:
+            note("This has already happened.", icon: .check)
+            if viewModel.canBookAgain {
+                actionButton(icon: .rotateCcw, label: "Book again", identifier: "bookAgain") { viewModel.bookAgain() }
+            }
+            policyCard(nil)
+        case .cancelled:
+            cancelledBanner
+            QuoteJobCard(viewModel: viewModel)
         }
     }
 
     // MARK: - Action region
 
+    /// "Message Marlow & Co.": a business is written to in its chat, never through its booking page.
+    @ViewBuilder
+    private func messageRow(_ label: String) -> some View {
+        actionButton(icon: .messageCircle, label: label, identifier: "message") {
+            Task { await viewModel.messageBusiness() }
+        }
+        if let error = viewModel.chatError {
+            Text(error)
+                .scaledFont(12, weight: .semibold)
+                .foregroundStyle(Theme.Color.error)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var actionRegion: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             ConfirmOverline("Manage")
-            actionButton(
-                icon: .calendarClock,
-                label: "Reschedule",
-                sub: "Pick a new time that works for you.",
-                tone: .neutral,
-                disabled: viewModel.windowClosed
-            ) { viewModel.tapReschedule() }
-            actionButton(
-                icon: .xCircle,
-                label: "Cancel booking",
-                sub: "Cancelling frees the slot for someone else.",
-                tone: .destructive,
-                disabled: viewModel.windowClosed
-            ) { viewModel.tapCancel() }
+            if viewModel.offersReschedule {
+                actionButton(
+                    icon: .calendarClock,
+                    label: "Reschedule",
+                    sub: "Pick a new time that works for you.",
+                    disabled: viewModel.windowClosed,
+                    identifier: "reschedule"
+                ) { viewModel.tapReschedule() }
+            }
+            if viewModel.lifecycle == .confirmed {
+                actionButton(icon: .calendarPlus, label: "Add to calendar", identifier: "calendar") { showAddToCalendar = true }
+            }
+            if viewModel.offersCancel {
+                actionButton(
+                    icon: .xCircle,
+                    label: viewModel.isRequest ? "Cancel request" : "Cancel booking",
+                    tone: .destructive,
+                    disabled: viewModel.windowClosed,
+                    identifier: "cancel"
+                ) { Task { await viewModel.tapCancel() } }
+            }
             if viewModel.windowClosed {
                 HStack(alignment: .top, spacing: Spacing.s2) {
                     Icon(.lock, size: 13, color: Theme.Color.warning)
-                    Text("Too late to change online — contact your host to reschedule or cancel.")
+                    Text(viewModel.windowClosedNote)
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.warning)
                         .fixedSize(horizontal: false, vertical: true)
@@ -130,13 +194,13 @@ struct InviteeManageBookingView: View {
 
     private enum ActionTone { case neutral, destructive }
 
-    // swiftlint:disable:next function_parameter_count
     private func actionButton(
         icon: PantopusIcon,
         label: String,
-        sub: String,
-        tone: ActionTone,
-        disabled: Bool,
+        sub: String? = nil,
+        tone: ActionTone = .neutral,
+        disabled: Bool = false,
+        identifier: String,
         action: @escaping () -> Void
     ) -> some View {
         let isErr = tone == .destructive
@@ -155,46 +219,41 @@ struct InviteeManageBookingView: View {
                     Text(label)
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(labelColor)
-                    Text(sub)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    if let sub {
+                        Text(sub)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
                 }
+                .multilineTextAlignment(.leading)
                 Spacer(minLength: Spacing.s0)
                 if !disabled { Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted) }
             }
             .padding(Spacing.s3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Color.appSurface)
+            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(border, lineWidth: 1.5)
             )
             .opacity(disabled ? 0.75 : 1)
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(false) // keep tappable when window-closed → routes to policy-blocked
-        .accessibilityIdentifier("scheduling.inviteeManageBooking.\(isErr ? "cancel" : "reschedule")")
+        .accessibilityIdentifier("scheduling.inviteeManageBooking.\(identifier)")
     }
 
     // MARK: - Notes / banners
 
-    private var pendingNote: some View {
-        HStack(spacing: Spacing.s2) {
-            Icon(.hourglass, size: 14, color: Theme.Color.appTextSecondary)
-            Text("This request is awaiting the host's approval.")
-                .font(.system(size: 11.5))
+    private func note(_ text: String, icon: PantopusIcon) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(icon, size: 14, color: Theme.Color.appTextSecondary)
+                .accessibilityHidden(true)
+            Text(text)
+                .scaledFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            Spacer(minLength: Spacing.s0)
-        }
-        .padding(.horizontal, Spacing.s1)
-    }
-
-    private var pastNote: some View {
-        HStack(spacing: Spacing.s2) {
-            Icon(.check, size: 14, color: Theme.Color.appTextSecondary)
-            Text("This call has already happened.")
-                .font(.system(size: 11.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Spacing.s0)
         }
         .padding(.horizontal, Spacing.s1)
@@ -208,19 +267,47 @@ struct InviteeManageBookingView: View {
                     Text(viewModel.cancelledOnLabel ?? "This booking was cancelled")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Theme.Color.error)
-                    Text("The slot was released. Nothing further is owed.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.Color.error)
-                    Button { viewModel.bookAgain() } label: {
-                        HStack(spacing: Spacing.s1) {
-                            Icon(.rotateCcw, size: 13, strokeWidth: 2.3, color: viewModel.accent)
-                            Text("Book again")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(viewModel.accent)
-                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let refund = viewModel.declinedRefund {
+                        Text(refund)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonStyle(.plain)
-                    .padding(.top, Spacing.s1)
+                    if viewModel.canRetryRefund {
+                        Button { Task { await viewModel.retryRefund() } } label: {
+                            Text(viewModel.actionInFlight ? "Trying again…" : "Try again")
+                                .scaledFont(13, weight: .bold)
+                                .foregroundStyle(viewModel.accent)
+                                .frame(minHeight: 32)
+                                .hitArea(vertical: 6)
+                                .pointerHighlightsWords()
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(viewModel.actionInFlight)
+                        .accessibilityIdentifier("scheduling.inviteeManageBooking.retryRefund")
+                    }
+                    if let reason = viewModel.cancelReason {
+                        Text(reason)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("scheduling.inviteeManageBooking.cancelReason")
+                    }
+                    if viewModel.canBookAgain {
+                        Button { viewModel.bookAgain() } label: {
+                            HStack(spacing: Spacing.s1) {
+                                Icon(.rotateCcw, size: 13, strokeWidth: 2.3, color: viewModel.accent)
+                                Text("Book again")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(viewModel.accent)
+                            }
+                            .pointerHighlightsWords()
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, Spacing.s1)
+                    }
                 }
                 Spacer(minLength: Spacing.s0)
             }
@@ -237,24 +324,36 @@ struct InviteeManageBookingView: View {
         )
     }
 
-    private func policyCard(_ text: String) -> some View {
+    /// What the change rules are, where there are any, and the host to write to: a business has its own Message row.
+    @ViewBuilder
+    private func policyCard(_ text: String?) -> some View {
+        if text != nil || !viewModel.isBusiness { policyBox(text) }
+    }
+
+    private func policyBox(_ text: String?) -> some View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.info, size: 14, color: Theme.Color.appTextSecondary)
             VStack(alignment: .leading, spacing: Spacing.s2) {
-                Text(text)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Theme.Color.appTextStrong)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button { viewModel.contactHost(openURL) } label: {
-                    HStack(spacing: Spacing.s1) {
-                        Icon(.mail, size: 12, strokeWidth: 2.2, color: viewModel.accent)
-                        Text("Contact \(viewModel.hostContactName)")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(viewModel.accent)
-                    }
+                if let text {
+                    Text(text)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.Color.appTextStrong)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("scheduling.inviteeManageBooking.contactHost")
+                if !viewModel.isBusiness {
+                    Button { viewModel.contactHost(openURL) } label: {
+                        HStack(spacing: Spacing.s1) {
+                            Icon(.mail, size: 12, strokeWidth: 2.2, color: viewModel.accent)
+                            Text("Contact \(viewModel.hostContactName)")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundStyle(viewModel.accent)
+                        }
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("scheduling.inviteeManageBooking.contactHost")
+                }
             }
             Spacer(minLength: Spacing.s0)
         }
@@ -304,62 +403,51 @@ struct InviteeManageBookingView: View {
                         .foregroundStyle(Theme.Color.appTextStrong)
                         .frame(maxWidth: .infinity)
                         .frame(height: 38)
+                        .clickTakesAll()
+                        .pointerHighlight()
+                        .hitAreaOnBigScreens(vertical: 3)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.inviteeManageBooking.expiredContactHost")
             }
+            .centeredNoteWidth()
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s4)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s5)
     }
 
-    // MARK: - Add to calendar
-
-    private var addToCalendarSheet: some View {
-        AddToCalendarSheet(
-            viewModel: AddToCalendarViewModel(manageToken: viewModel.token, client: APIClient.shared),
-            eventRecap: viewModel.eventRecap,
-            onAppleCalendar: { showAddToCalendar = false },
-            onGoogle: { showAddToCalendar = false },
-            onOutlook: { showAddToCalendar = false },
-            onICSReady: { data in
-                showAddToCalendar = false
-                shareItem = ICSShareItem(data: data)
-            },
-            onDone: { showAddToCalendar = false }
-        )
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
-    }
+    // MARK: - Cancel
 
     private var cancelSheet: some View {
         CancelBookingSheet(
             eventRecap: viewModel.eventRecap,
-            policySentence: viewModel.policySentence,
+            refund: viewModel.cancelText,
+            policySentence: viewModel.isBusiness ? nil : viewModel.policySentence,
             isCancelling: viewModel.actionInFlight,
             onConfirm: { reason in Task { await viewModel.cancel(reason: reason) } },
             onKeep: { viewModel.showCancelSheet = false }
         )
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.fraction(0.65), .large], dragIndicator: .visible)
     }
 
     // MARK: - Loading / error
 
     private var loadingSkeleton: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            WideColumns {
                 Shimmer(width: 96, height: 24, cornerRadius: Radii.pill)
-                Shimmer(height: 150, cornerRadius: Radii.xl)
-                Shimmer(width: 70, height: 12)
-                Shimmer(height: 56, cornerRadius: Radii.lg)
-                Shimmer(height: 56, cornerRadius: Radii.lg)
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                Shimmer(height: 150, cornerRadius: Radii.xl).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                Shimmer(width: 70, height: 12).schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+                Shimmer(height: 56, cornerRadius: Radii.lg).schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                Shimmer(height: 56, cornerRadius: Radii.lg).schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
             }
-            .padding(.horizontal, 14)
+            .wideColumnsMargins(14)
             .padding(.vertical, Spacing.s3)
         }
+        .wideColumnsScreen()
         .accessibilityLabel("Loading your booking")
     }
 

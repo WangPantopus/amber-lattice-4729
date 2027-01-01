@@ -20,6 +20,7 @@ import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.core.routing.HomeTaskNotificationRoute
 import app.pantopus.android.data.auth.TokenStorage
 import app.pantopus.android.data.chats.ActiveChatThread
+import app.pantopus.android.data.notifications.DeliveredNotifications
 import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.runBlocking
@@ -51,7 +52,7 @@ class NotificationDispatcher
         @ApplicationContext private val appContext: Context,
         private val activeChatThread: ActiveChatThread,
         private val tokens: TokenStorage,
-    ) {
+    ) : DeliveredNotifications {
         /** Channels match the four top-level families the backend emits. */
         enum class Channel(
             val id: String,
@@ -83,6 +84,13 @@ class NotificationDispatcher
             PLANS(
                 id = "pantopus.plans",
                 nameRes = R.string.notif_channel_plans,
+                importance = NotificationManager.IMPORTANCE_HIGH,
+            ),
+
+            /** Pickup orders (Wave D): a new one for the counter, and where the buyer's own stands. */
+            ORDERS(
+                id = "pantopus.orders",
+                nameRes = R.string.notif_channel_orders,
                 importance = NotificationManager.IMPORTANCE_HIGH,
             ),
         }
@@ -159,6 +167,7 @@ class NotificationDispatcher
                 HomeTaskNotificationRoute.pushPath(data)
                     // A brief or nudge opens the assistant at its message, in the conversation it was added to.
                     ?: DeepLinkRouter.assistantNotificationPath(data["type"], data["notificationId"], data["link"], data["conversation_id"])
+                    ?: DeepLinkRouter.heldItemPath(data["type"], data["link"], data)
                     ?: DeepLinkRouter.notificationPath(data["type"], data["link"])
                     ?: data["deepLink"]
                     ?: briefingOrReceiptLink(data)
@@ -234,15 +243,18 @@ class NotificationDispatcher
             setOf("daily_briefing", "morning_briefing", "evening_briefing")
 
         /**
-         * Map a backend notification `type` to one of the four channels.
+         * Map a backend notification `type` to one of the app's channels.
          * The substring/prefix shapes catch the families enumerated in
          * `backend/services/pushService.js` (e.g. `bid_received`,
          * `gig_started`, `mail_delivered`, `chat_message`).
          */
+        @Suppress("CyclomaticComplexMethod")
         internal fun channelFor(type: String?): Channel {
             val key = type?.lowercase() ?: return Channel.SYSTEM
             return when {
                 key.startsWith("plan_") -> Channel.PLANS
+
+                key.startsWith("business_order_") || key.startsWith("order_") -> Channel.ORDERS
 
                 key == "chat" ||
                     key.startsWith("chat_") ||
@@ -269,7 +281,7 @@ class NotificationDispatcher
          * next person on the device never reads the last account's notifications.
          */
         @Synchronized
-        fun clearDelivered() {
+        override fun clearDelivered() {
             runCatching { NotificationManagerCompat.from(appContext).cancelAll() }
                 .onFailure { Timber.w(it, "Failed to clear delivered notifications") }
         }

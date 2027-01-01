@@ -12,6 +12,7 @@
 import { useEffect, useState } from 'react';
 import { mailbox, type CardFrontThumb } from '@pantopus/api';
 import PhotoCardFront from './PhotoCardFront';
+import { CardStripContext } from './cardKind';
 
 type ShownThumb = Extract<CardFrontThumb, { covered: false }>;
 type ThumbCard = { design?: string | null; caption?: string | null; year?: number | null; front_thumb?: CardFrontThumb | null };
@@ -65,11 +66,15 @@ function useThumbUrl(path: string | null): string | null {
  * The photo card's front, small: its photo in its frame with its caption, the face filling the width it is given (5:6).
  * Until the photo has come, the frame and caption with the photo's place empty.
  */
-export function CardThumbFace({ design, year, thumb, mailedOn = null, className = '' }: {
-  design: string; year: number | null | undefined; thumb: ShownThumb; mailedOn?: string | null; className?: string;
+export function CardThumbFace({ design, year, thumb, mailedOn = null, strip = null, className = '' }: {
+  design: string; year: number | null | undefined; thumb: ShownThumb; mailedOn?: string | null;
+  /** What the card's read says to print under the photo (`strip`); none: "CHRISTMAS, {year}" as before. */
+  strip?: string | null;
+  className?: string;
 }) {
   const src = useThumbUrl(thumb.url);
   return (
+    <CardStripContext.Provider value={strip}>
     <PhotoCardFront
       front={{
         design,
@@ -86,5 +91,6 @@ export function CardThumbFace({ design, year, thumb, mailedOn = null, className 
       mailedOn={mailedOn}
       className={className}
     />
+    </CardStripContext.Provider>
   );
 }

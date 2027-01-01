@@ -26,7 +26,7 @@ public struct KnownBusinessesView: View {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     content
                 }
-                .padding(.horizontal, Spacing.s4)
+                .wideColumnsMargins(Spacing.s4)
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, Spacing.s10)
             }
@@ -46,8 +46,7 @@ public struct KnownBusinessesView: View {
                 onConfirm: { await viewModel.confirmHide() },
                 onCancel: { viewModel.cancelHide() }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             .interactiveDismissDisabled(viewModel.isHiding)
         }
         .overlay(alignment: .bottom) {
@@ -64,9 +63,22 @@ public struct KnownBusinessesView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            VStack(spacing: Spacing.s3) {
-                Shimmer(height: 60, cornerRadius: Radii.md)
-                Shimmer(height: 220, cornerRadius: Radii.lg)
+            VStack(spacing: WideLayout.isBigScreen ? Spacing.s4 : Spacing.s3) {
+                // The note above the list: a line of it on a big screen.
+                Shimmer(height: WideLayout.isBigScreen ? 18 : 60, cornerRadius: Radii.md)
+                if WideLayout.isBigScreen {
+                    // The loaded page's cards and columns, so nothing moves when they arrive.
+                    WideColumns {
+                        ForEach(0..<4, id: \.self) { index in
+                            Shimmer(height: 84, cornerRadius: Radii.lg)
+                                .padding(.bottom, Spacing.s3)
+                                .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+                        }
+                    }
+                    .wideColumnsScreen()
+                } else {
+                    Shimmer(height: 220, cornerRadius: Radii.lg)
+                }
             }
         case .unavailable:
             EmptyState(
@@ -86,12 +98,15 @@ public struct KnownBusinessesView: View {
                 accent: Theme.Color.business
             )
         case let .loaded(businesses):
-            Text(viewModel.note ?? "These businesses keep a record of you because you paid, booked or joined "
-                + "something with them.")
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("knownBusinesses.note")
+            if WideLayout.isBigScreen {
+                // As wide as words read well, and on one page while the Duo is half folded, not across the crease.
+                note
+                    .frame(maxWidth: 680, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .besideFold()
+            } else {
+                note
+            }
             if businesses.isEmpty {
                 Text("No business keeps a record of you yet.")
                     .font(.system(size: 14))
@@ -103,21 +118,35 @@ public struct KnownBusinessesView: View {
         }
     }
 
+    private var note: some View {
+        Text(viewModel.note ?? "These businesses keep a record of you because you paid, booked or joined "
+            + "something with them.")
+            .font(.system(size: 15))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("knownBusinesses.note")
+    }
+
+    /// One card with a line between the businesses; on a big screen a card for each, two side by side where they fit.
+    /// The same rows either way, so folding the Duo keeps the place.
     private func list(_ businesses: [KnownBusinessDTO]) -> some View {
-        VStack(spacing: Spacing.s0) {
+        let cards = WideLayout.isBigScreen
+        return PadSectionStack {
             ForEach(Array(businesses.enumerated()), id: \.element.id) { index, business in
-                if index > 0 {
-                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
+                VStack(spacing: Spacing.s0) {
+                    if index > 0, !cards {
+                        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
+                    }
+                    row(business)
                 }
-                row(business)
+                .cardLook(cards, cornerRadius: Radii.lg)
+                .padding(.bottom, cards ? Spacing.s3 : Spacing.s0)
+                .padSectionColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
             }
         }
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
+        .cardLook(!cards, cornerRadius: Radii.lg)
+        // On an iPad window that holds two columns the cards take the window's whole width.
+        .padSectionScreen()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("knownBusinesses.list")
     }
@@ -155,6 +184,7 @@ public struct KnownBusinessesView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .accessibilityLabel("Hide me from \(business.businessName)")
                 .accessibilityIdentifier("knownBusinesses.hide.\(business.businessUserId)")
             }
@@ -260,12 +290,14 @@ struct HideFromBusinessSheet: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .disabled(isHiding)
                 .accessibilityIdentifier("hideBusiness.cancel")
             }
             .padding(Spacing.s5)
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Not now", enabled: !isHiding, perform: onCancel)
         .accessibilityIdentifier("hideBusiness.sheet")
     }
 

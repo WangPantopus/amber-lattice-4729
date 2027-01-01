@@ -198,6 +198,11 @@ export function revealReservationAddress(id: string, reservationId: string) {
   );
 }
 
+/** To Pantopus, never to its organizer. One open report for each person: the answer says when theirs is still open. */
+export function reportTrain(id: string, data: { reason: string; details?: string }) {
+  return post<{ message: string; already_reported: boolean }>(`${BASE}/${id}/report`, data);
+}
+
 export function markDelivered(id: string, reservationId: string) {
   return post<SupportTrainReservation>(`${BASE}/${id}/reservations/${reservationId}/deliver`);
 }

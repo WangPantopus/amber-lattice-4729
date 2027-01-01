@@ -21,9 +21,16 @@ import Logging
 final class DeepLinkRouter {
     /// A business owner view's section a link can name (`?tab=` on `/app/businesses/:id/dashboard`).
     enum BusinessOwnerSection: String, Equatable {
-        case payments, invoices, legal, money
+        case payments, invoices, legal, money, quotes
         /// "Your business file" (F1): the F2 expiry notice opens it.
         case file
+        /// A mail campaign's notice opens Mail & Offers, a new review's the reviews.
+        case mail, reviews
+        /// The web dashboard's other tabs (2026-12-20, NAV-6): each opens its Business Mode tab and sub-tab, or its
+        /// screen over the owner view outside Business Mode.
+        case bookings, inbox, catalog, locations, registers, customers, loyalty, insights, team, activity, profile, pages, settings
+        /// Its Crew Days: a street that asked for one.
+        case crewDays = "crew-days"
     }
 
     /// Full routing table from `docs/07-frontend-mobile-app.md §9`.
@@ -59,6 +66,8 @@ final class DeepLinkRouter {
         case homeDetail(id: String)
         case homeDashboard(id: String)
         case homeTask(homeId: String, taskId: String, openDueDateEdit: Bool = false)
+        /// `pantopus://homes/:id/tasks`: the household's tasks.
+        case homeTasks(homeId: String)
         case homeMemberRequests(id: String)
         /// `pantopus://homes/:id/members` — the Members list on its default tab
         /// (`challenge_window_opened`, `member_moved_out`, and
@@ -111,6 +120,9 @@ final class DeepLinkRouter {
         /// Public business profile reached from a share / push.
         /// `pantopus://businesses/:id`.
         case businessProfile(businessId: String)
+        /// `/app/discover?view=map&place=<id>&at=<lat>,<lng>` — a listing's card on the business map
+        /// (business-discovery-map CONTRACT §6), by the web's own address for it (`lib/doorway.ts`). Where it is may be missing.
+        case businessListing(id: String, lat: Double?, lng: Double?)
         /// C4 — `pantopus://b/:username/:slug` (and
         /// `pantopus://business/:username?pageSlug=…`): the public profile
         /// with one named custom page opened. RN redirects the short link to
@@ -172,9 +184,13 @@ final class DeepLinkRouter {
         /// (AI assistant phase 3 contract §5.7): a `memory_save` card's done
         /// link, the assistant's link button and the yearly review notice.
         case assistantMemory
+        /// `pantopus://settings/memory/learning` (What I can learn from) and `pantopus://settings/memory/:id`, one preference.
+        case memoryPage(MemoryPage)
         /// `pantopus://settings/rules` — Settings → What Pantopus does for you
         /// (phase 3 contract §18.5): a rule card's done link and the rule notices.
         case assistantRules
+        /// `pantopus://tax-appeal[?home=<id>]` — Tax appeal, also where the payment page for its packet comes back to.
+        case taxAppeal(homeId: String?)
         /// `pantopus://assistant` — the Pantopus AI thread (AI assistant
         /// phase 2 contract §8.2). `?nudge=<notificationId>` opens it at the
         /// brief or nudge that notification carried; `&conversation=<id>`,
@@ -204,6 +220,8 @@ final class DeepLinkRouter {
         /// (mail_delivered / mail_claimed / mail_escrow_*), opened in the
         /// existing mail item detail.
         case mailItem(mailId: String)
+        /// `/app/mailbox/:drawer/offers/:deliveryId`: one local offer, over the Mailbox (a coupon in Saved opens it).
+        case mailOffer(deliveryId: String)
         /// `/app/mailbox/sent/:id` — a card the person sent, on its page in
         /// Sent (the holiday_card_claimed / holiday_card_expired notices, and
         /// holiday_card_email_failed for one card whose email didn't go out).
@@ -211,6 +229,9 @@ final class DeepLinkRouter {
         /// `/app/mailbox/cards?design=` — sending a Christmas card, with the
         /// picture a public card page chose (on with Christmas cards).
         case mailCards(design: String?)
+        /// `/cards` — "Send a card", every occasion on one sheet; `/cards/:kind` — that card (`birthday`), from the
+        /// assistant's buttons. On with Christmas cards. The website's own `/cards` links stay in the browser.
+        case cards(slug: String?)
         /// `/mailbox` — the Mail tab (the Mail Day summary notification);
         /// also `/app/mailbox/sent` (holiday_card_email_failed for several
         /// cards), since Sent is a drawer of the Mailbox.
@@ -226,13 +247,57 @@ final class DeepLinkRouter {
         /// the owner view, then the thread acting as the business; never the
         /// person's own Messages.
         case businessConversation(businessId: String, roomId: String)
-        /// `/app/businesses/:id/dashboard?tab=payments|invoices|legal` — a business's payment, invoice or
-        /// verification notice. Opens the owner view, then that section, as the web opens that tab.
-        case businessOwnerSection(businessId: String, section: BusinessOwnerSection)
+        /// `/app/businesses/:id/dashboard?tab=payments|invoices|legal|mail|reviews` — a business's payment, invoice,
+        /// verification, mail campaign or review notice. Opens the owner view, then that section, as the web opens
+        /// that tab. `opens`, from the owner's letter: a new mailer of that kind over Mail & Offers (`view=new`), or one
+        /// catalog item's editor (`item=`).
+        case businessOwnerSection(businessId: String, section: BusinessOwnerSection, opens: String? = nil)
         /// `pantopus://identity/preview` — A18.5 "View as" identity preview.
         case viewAs
+        /// `/order/:id` (`pantopus://order/:id`, an order notice to its buyer) — a storefront order's pass (Wave D).
+        case order(id: String)
+        /// `/orders` — "My orders" (Wave D).
+        case myOrders
+        /// `/activity?tab=active|orders|bookings|receipts|rewards` (the web's address of "Orders, bookings & rewards"),
+        /// `/invoices` and `/rewards`: that screen on the segment named (nil: its own first choice). NAV-6, 2026-12-20.
+        case activityHub(segment: String?)
+        /// `pantopus://business/:id/orders/:orderId`, and `/app/businesses/:id/orders[/:orderId]` (an order notice to
+        /// the business's team) — its order queue, at that order (Wave D).
+        case businessOrders(businessId: String, orderId: String?)
         /// `pantopus://homes/:id/waiting-room` — A18.4 persistent waiting room.
         case waitingRoom(id: String)
+        /// `/homes/:id/owner-notice?claim=<claimId>` (a `home_owner_waiting` notice): someone confirmed they own the
+        /// home, for the other people there.
+        case homeOwnerNotice(id: String, claimId: String)
+        /// `/app/dispatch/:id` (`pantopus://dispatch/:id`): a "What do you need?" request, for the person who asked (its
+        /// quotes, status and buttons). Track A dispatch, addendum `ta-core` K/L.
+        case dispatch(id: String)
+        /// `/app/businesses/:businessId/dispatch/:id` (`pantopus://business/:businessId/dispatch/:id`): a quote request
+        /// or a job, for that business's team. Opens the owner view, then the request acting as the business.
+        case businessDispatch(businessId: String, dispatchId: String)
+        /// `/gigs/:id/bids` and `/gigs/:id/bids/:bidId` (`pantopus://gigs/:id/bids`): the poster's Compare bids, or one bid.
+        case gigBids(gigId: String, bidId: String?)
+        /// `/gigs/:id/talks/:talkId` (`pantopus://gigs/:id/talks/:talkId`): the terms of a task two people discuss. It opens for
+        /// them whatever its switch says.
+        case gigTalk(gigId: String, talkId: String)
+        /// `/deals/:id` (`pantopus://deals/:id`): what Pantopus does for the person about one task or search.
+        case deal(id: String)
+        /// A search of the home that this person joined.
+        case homeSearch(id: String)
+        /// What was completed with Pantopus in a week or a month (`pantopus://taken-care-of/recap`).
+        case dealRecap(DealRecapPeriod)
+        /// `pantopus://deals/new?role=helper` (web `/app/deals/find-work`): "Find work for me".
+        case findWork
+        /// `pantopus://deals/new?role=buyer` (web `/app/deals/find-item`): "Find it for me".
+        case findItem
+        /// `pantopus://deals/new?role=…&repeat=1` and `pantopus://deals/new?role=helper&plan=weekend`.
+        case dealStart(DealStart)
+        /// `/listings/:id/offers`, `…/offers/:offer`, `…/ask`, `…/ask/:key`, `…/talks/:id`: a part of an item's page.
+        case listingPart(id: String, part: ListingPart)
+        /// `/tables/:id` (`pantopus://tables/:id`): a table asked for at a café, for the person who asked.
+        case table(id: String)
+        /// `/business/:businessId/tables` and `…/tables/:id`: a café's table requests, for its team.
+        case businessTables(businessId: String, requestId: String?)
         case homeResidency(id: String)
         /// `pantopus://hub-today?deliveryId=&kind=morning|evening` — the Hub
         /// "Today" briefing opened from a Morning/Evening Briefing push. The
@@ -244,6 +309,11 @@ final class DeepLinkRouter {
         case hubToday(briefingDeliveryId: String?, kind: String?)
         /// `/app/today` opens the address Today tab, without a briefing detail.
         case todayTab
+        /// `pantopus://week` and `/app/today/week`: "Your week" over Today, or Today alone while it is off for the person.
+        case yourWeek
+        /// `pantopus://away` and `/app/at-home`: "Home while you're away", over Today.
+        /// `id`: one of two trips.
+        case homeAway(id: String?)
         /// `/app/today/around/:storyId` (a notification, a briefing row) and a public story's
         /// `https://pantopus.com/news/:state/:city/:slug` tapped inside the app: Today's Around you with the story in
         /// the Story Reader. `key` is the story's id, its post's id or its slug (`GET /api/around-you/stories/:key`).
@@ -262,11 +332,15 @@ final class DeepLinkRouter {
         case bookingDetail(bookingId: String, owner: SchedulingOwner)
         /// `/app/scheduling/my-bookings` — the existing customer My bookings list.
         case myBookings
+        /// `/app/scheduling/my-packages` — the session packages this person bought.
+        case myPackages
         /// Invoice notification links: `/app/invoice/:id` (`invoice_received`,
         /// `invoice_sent`) and the older `/app/invoices/:id`. They open the
         /// existing recipient invoice detail, whose endpoint only returns an
         /// invoice addressed to the signed-in user.
         case invoiceDetail(invoiceId: String)
+        /// `/saved?category=` — everything the person saved, on one category (`SavedView`), in the profile cover.
+        case saved(category: String?)
         /// `/app/audience/inbox/:membershipId` — a fan's persona DM to the
         /// creator (`persona_dm_received_creator`). Opens the Creator Inbox;
         /// the link names a membership, not a thread.
@@ -289,9 +363,50 @@ final class DeepLinkRouter {
         case planGuests(id: String)
         /// `/plans/:id/check` — the guest's check at the place (Plans for the holidays B5; the check's notices open it).
         case planCheck(id: String)
+        /// `/plans/:id/edit` — the host changes the plan, with what a suggestion filled in (contract 15, section 4).
+        case planChange(id: String, ask: PlanChangeAsk)
         /// `/plans/new` — the host composer (H1).
-        case planNew
+        /// `agreed`: the message a time two people agreed on stands in ("Make it a plan").
+        case planNew(agreed: String? = nil)
+        /// `/pay/:token`: a business's payment link. `stopsEmails` from its email's "Don't send me payment requests".
+        case payLink(token: String, coupon: LinkCoupon? = nil, stopsEmails: Bool = false)
+        /// `/pay/b/:username`: a business's counter (its QR).
+        case counterPay(username: String, coupon: LinkCoupon? = nil)
+        /// `/book/:slug`: a booking page, and `/book/:slug/:service`: one of its services' times.
+        case bookPage(slug: String)
+        /// `?slot=` is the time to start with, when it is still offered.
+        case bookService(
+            slug: String, eventTypeSlug: String, coupon: LinkCoupon? = nil,
+            time: BookingTime? = nil
+        )
+        /// `/book/o/:token`: a link made for one booking.
+        case bookOnce(token: String)
+        /// `/booking/:token`: one booking, for whoever made it.
+        case manageBooking(token: String)
+        /// `/claim-receipt?t=`: saves what was paid without an account to this one.
+        case claimReceipt(token: String)
+        /// `/crew-day/:code`: a street's Crew Day invitation. A guest's `/crew-day/visit/:token` stays the web's.
+        case crewDayInvitation(code: String, via: CrewDayVia? = nil)
+        /// `/app/crew-days/bookings/:id`: a household's own visit, from its notices.
+        case crewDayVisit(id: String)
+        /// `/app/crew-days`: Your Crew Days; `/app/crew-days/ask`: asking for a day, `?crew=` of one crew.
+        case crewDays
+        case crewDayAsk(businessId: String?)
+        /// `/app/businesses/:id/crew-days/d/:dayId?home=`: a crew's day, at that home.
+        case businessCrewDay(businessId: String, dayId: String, homeId: String?)
         case unknown(URL)
+    }
+
+    /// A calendar hint cannot also select a time. Only a waitlist opening fixes its length.
+    enum BookingTime: Hashable {
+        case slot(start: Date, minutes: Int?)
+        case day(String)
+    }
+
+    /// The clipped mail coupon a pay or booking link carries (`?coupon=&offer=`), as the web's own "Order" link does.
+    struct LinkCoupon: Hashable {
+        let redemptionId: String
+        let deliveryId: String
     }
 
     /// How a resolved destination should be handled relative to auth.
@@ -309,6 +424,8 @@ final class DeepLinkRouter {
 
     /// The most recent pending destination. Consumers read this and then call `consume()`.
     private(set) var pending: Destination?
+    /// `pending` was tapped in a chat, where Back from its screen returns (`ChatReturn`).
+    private(set) var pendingFromChat = false
     /// Prevent a queued auth-state replay from dispatching an active arrival twice.
     private(set) var activeContentArrival: Destination?
 
@@ -346,13 +463,29 @@ final class DeepLinkRouter {
     func handle(url: URL) {
         // Browser OAuth callbacks are owned by ASWebAuthenticationSession /
         // AuthManager — never park them as content destinations.
-        if AuthManager.isOAuthCallback(url) { return }
+        if AuthManager.isOAuthCallback(url) || ProfileLinkReturn.matches(url) || PosConnectReturn.matches(url) { return }
 
         let destination = resolve(url: url)
+        // `/b/:username?review=1` (a review reminder): the page opens the review once it has loaded.
+        if case let .businessProfile(business) = destination,
+           URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(URLQueryItem(name: "review", value: "1")) == true {
+            BusinessReviewAsk.want(business: business)
+        }
+        // `/b/:username?item=…` and `?bag=1&prefill=…`: the page opens that item, or the bag with those things in it.
+        if case let .businessProfile(business) = destination, let link = StorefrontLink(url) {
+            StorefrontOpening.want(link, business: business)
+        }
+        // `…/orders?status=refund_asks`: the shop's orders, at the refunds somebody asked for.
+        if case let .businessOrders(business, nil) = destination,
+           let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+           query.contains(URLQueryItem(name: "status", value: "refund_asks")) {
+            BusinessRefundAsksWanted.shared.businessId = business
+        }
         // URLs and enum-associated values can contain reset tokens, invite
         // secrets, addresses or account identifiers. Diagnostics receive only
         // a fixed category; the original destination stays in the routing flow.
         onDiagnostic(Self.routingKind(of: destination).rawValue)
+        pendingFromChat = false
         apply(destination: destination, persistencePath: Self.normalizedPath(for: url))
     }
 
@@ -363,6 +496,12 @@ final class DeepLinkRouter {
         let normalized = Self.normalizeIncoming(path)
         guard let url = URL(string: normalized) else { return }
         handle(url: url)
+    }
+
+    /// `handle(path:)` for a card or a link tapped in a chat.
+    func handleFromChat(path: String) {
+        handle(path: path)
+        pendingFromChat = pending != nil
     }
 
     /// A notification action may resume only for its server-selected recipient.
@@ -392,7 +531,10 @@ final class DeepLinkRouter {
     }
 
     func consume() -> Destination? {
-        defer { pending = nil }
+        defer {
+            pending = nil
+            pendingFromChat = false
+        }
         return pending
     }
 
@@ -479,8 +621,10 @@ final class DeepLinkRouter {
                 // still hydrating. Bind it to that stored account so a
                 // server-ended session keeps it for the same account's
                 // re-sign-in; a different account or an explicit sign-out
-                // still clears it (`PendingDeepLinkStore`).
-                PendingDeepLinkStore.stash(persistencePath, expectedUserID: Self.hydratingUserIDProvider())
+                // still clears it (`PendingDeepLinkStore`). An emailed
+                // invitation is nobody's yet: it may be for a new account.
+                let isInvitation = ParkedInvitation.link(in: persistencePath) != nil
+                PendingDeepLinkStore.stash(persistencePath, expectedUserID: isInvitation ? nil : Self.hydratingUserIDProvider())
                 parkedArrivals += 1
                 pending = nil
                 prefersLoginPresentation = true
@@ -566,17 +710,36 @@ final class DeepLinkRouter {
     /// The types a brief or nudge arrives as (phase 2 contract §3.2).
     nonisolated static let assistantNotificationTypes: Set<String> = ["assistant_brief", "assistant_nudge"]
 
-    /// A brief's or nudge's push or row opens the assistant at its message,
-    /// whatever its `link` says: `/assistant?nudge=<id>`, plus the
-    /// conversation its metadata names. Nil for every other type.
-    nonisolated static func assistantPath(type: String?, notificationId: String?, conversationId: String?) -> String? {
-        guard assistantNotificationTypes.contains(type?.lowercased() ?? ""),
-              let notificationId, UUID(uuidString: notificationId) != nil else { return nil }
+    /// A brief's or nudge's push or row opens the assistant at its message:
+    /// `/assistant?nudge=<id>`, plus the conversation its metadata names. A
+    /// brief with no action cards links to Today (`pantopus://today`, Today's
+    /// long brief, 2026-12-04) and opens the Today tab. Nil for every other type.
+    nonisolated static func assistantPath(
+        type: String?,
+        notificationId: String?,
+        conversationId: String?,
+        link: String? = nil
+    ) -> String? {
+        let type = type?.lowercased() ?? ""
+        guard assistantNotificationTypes.contains(type) else { return nil }
+        if type == "assistant_brief", let link, opensToday(link) { return "/today" }
+        guard let notificationId, UUID(uuidString: notificationId) != nil else { return nil }
         var path = "/assistant?nudge=\(notificationId.lowercased())"
         if let conversationId, UUID(uuidString: conversationId) != nil {
             path += "&conversation=\(conversationId.lowercased())"
         }
         return path
+    }
+
+    /// `pantopus://today`, `/today` or `/app/today`: the Today tab itself.
+    private nonisolated static func opensToday(_ link: String) -> Bool {
+        var path = link.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for prefix in ["pantopus://", "/app/", "/"] where path.hasPrefix(prefix) {
+            path = String(path.dropFirst(prefix.count))
+            break
+        }
+        if path.hasSuffix("/") { path.removeLast() }
+        return path == "today"
     }
 
     static func normalizeIncoming(_ path: String) -> String {
@@ -632,6 +795,8 @@ final class DeepLinkRouter {
 
         switch firstSegment {
         case "feed":
+            // `/app/feed/post/:id`: the web's own address of a post.
+            if segments.count == 3, segments[1] == "post" { return .post(id: segments[2]) }
             if let postId = idValue("post", in: comps), !postId.isEmpty { return .post(id: postId) }
             return queryValue("surface", in: comps) == "personas" ? .beacons : .feed
         case "home":
@@ -656,10 +821,11 @@ final class DeepLinkRouter {
         case "plans", "plan":
             // `/plans` (the tab), `/plans/new`, `/plans/:id`, `/plans/:id/requests`.
             guard let id = segments.dropFirst().first, !id.isEmpty else { return .plans }
-            if id == "new" { return .planNew }
+            if id == "new" { return .planNew(agreed: queryValue("agreed", in: comps)) }
             if segments.dropFirst(2).first == "requests" { return .planRequests(id: id) }
             if segments.dropFirst(2).first == "guests" { return .planGuests(id: id) }
             if segments.dropFirst(2).first == "check" { return .planCheck(id: id) }
+            if segments.dropFirst(2).first == "edit" { return .planChange(id: id, ask: PlanChangeAsk(comps)) }
             // `?open=`: the plan's one link for everyone (Plans for the holidays, contract 6.9), from the browser
             // page's "Open app" (`pantopus:///plans/<id>?open=`) or `https://…/plans/<id>?open=`: claimed for this
             // account. Signed out it waits through sign-in like any plan link.
@@ -669,8 +835,16 @@ final class DeepLinkRouter {
                 open: planToken("open", in: comps),
                 spot: planToken("spot", in: comps)
             )
+        case "cards" where LaunchFeatures.mailbox && LaunchFeatures.holidayCards && segments.count <= 2:
+            // Not the website's own links, tapped in a chat: one can carry its sender's words and invite
+            // (`?card=&ref=`), for its page alone.
+            if url.scheme == "http" || url.scheme == "https" { return .unknown(url) }
+            return .cards(slug: segments.dropFirst().first)
         case "notifications":
             return .notifications
+        case "saved":
+            // `/saved?category=tasks`: everything the person saved, on one kind of it (the web's own address).
+            return .saved(category: queryValue("category", in: comps))
         case "support-trains", "support_train":
             guard let id = segments.dropFirst().first else { return .unknown(url) }
             // `/support-trains/:id/manage` → A13.13 organizer surface.
@@ -688,9 +862,18 @@ final class DeepLinkRouter {
             if let id = segments.dropFirst().first { return .post(id: id) }
             return .unknown(url)
         case "gig", "gigs":
+            if LaunchFeatures.openGigs, segments.count >= 3, segments[2] == "bids" {
+                return .gigBids(gigId: segments[1], bidId: segments.count > 3 ? segments[3] : nil)
+            }
+            if LaunchFeatures.openGigs, segments.count > 3, segments[2] == "talks", UUID(uuidString: segments[3]) != nil {
+                return .gigTalk(gigId: segments[1], talkId: segments[3].lowercased())
+            }
             if let id = segments.dropFirst().first { return .gig(id: id) }
             return .unknown(url)
         case "listing", "listings":
+            if segments.count > 2, UUID(uuidString: segments[1]) != nil, let part = ListingPart(Array(segments.dropFirst(2))) {
+                return .listingPart(id: segments[1].lowercased(), part: part)
+            }
             if let id = segments.dropFirst().first { return .listing(id: id) }
             return .unknown(url)
         case "marketplace":
@@ -714,10 +897,44 @@ final class DeepLinkRouter {
             return .homeDetail(id: segments[2])
         case "businesses":
             return businessesDestination(url: url, segments: segments)
+        case "dispatch":
+            guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
+            return .dispatch(id: segments[1].lowercased())
+        case "deals":
+            guard segments.count == 2 else { return .unknown(url) }
+            if ["new", "find-work"].contains(segments[1]) {
+                if let start = DealStart(
+                    role: queryValue("role", in: comps),
+                    repeats: queryValue("repeat", in: comps) == "1",
+                    plan: queryValue("plan", in: comps)
+                ) { return .dealStart(start) }
+                // A seller's begins at the item: a form for one of those isn't a search for work.
+                if queryValue("role", in: comps) == "buyer" { return .findItem }
+                return ["helper", nil].contains(queryValue("role", in: comps)) ? .findWork : .unknown(url)
+            }
+            guard UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
+            return .deal(id: segments[1].lowercased())
+        case "taken-care-of":
+            guard segments == ["taken-care-of", "recap"] else { return .unknown(url) }
+            let period = queryValue("period", in: comps) == "week" ? "week" : "month"
+            return .dealRecap(DealRecapPeriod(period: period, day: queryValue("of", in: comps)))
+        case "home-searches":
+            guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
+            return .homeSearch(id: segments[1].lowercased())
+        case "tables":
+            guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
+            return .table(id: segments[1].lowercased())
+        case "order", "orders":
+            // A guest's receipt (`/order/<43-character token>`) is the web's page: only an order's id opens here.
+            guard let id = segments.dropFirst().first else { return segments == ["orders"] ? .myOrders : .unknown(url) }
+            guard segments.count == 2, UUID(uuidString: id) != nil else { return .unknown(url) }
+            return .order(id: id.lowercased())
         case "business":
             // Singular `business/:username` is the A10.6 public profile.
             // `?pageSlug=` is RN's redirect target for `/b/:username/:slug`.
             guard let id = segments.dropFirst().first else { return .unknown(url) }
+            if let orders = businessOrdersDestination(segments) { return orders }
+            if let request = businessDispatchDestination(segments) { return request }
             if let slug = idValue("pageSlug", in: comps), !slug.isEmpty {
                 return .businessPage(businessId: id, pageSlug: slug)
             }
@@ -756,11 +973,24 @@ final class DeepLinkRouter {
             // token-accept surface it uses for `.invite`.
             if let code = segments.dropFirst().first, !code.isEmpty { return .joinInvite(code: code) }
             return .unknown(url)
+        case "week" where segments.count == 1 && url.scheme != "http" && url.scheme != "https":
+            return .yourWeek
+        case "away" where segments.count == 1 && url.scheme != "http" && url.scheme != "https":
+            return .homeAway(id: idQuery)
+        case "at-home" where segments.count == 1 && rawSegments.first == "app":
+            return .homeAway(id: idQuery)
         case "today":
             if segments.count == 1 { return .todayTab }
+            if segments.count == 2, segments[1] == "week" { return .yourWeek }
             // `/app/today/around/:storyId`: the story in Around you's reader.
             if segments.count == 3, segments[1] == "around", !segments[2].isEmpty { return .todayStory(key: segments[2]) }
             return .unknown(url)
+        case "hub" where rawSegments.first == "app" || (url.scheme != "http" && url.scheme != "https"):
+            // The Hub left the apps. Its web addresses open what replaced it:
+            // `/app/hub` Your Place (as on the web), `/app/hub/today` the Today tab.
+            // `pantopus.com/hub` can be a person's own address (`ProfileWebLink`).
+            if segments.count == 1 { return .place(homeId: nil, slug: nil) }
+            return segments.count == 2 && segments[1] == "today" ? .todayTab : .unknown(url)
         case "news":
             // A public story, `/news/:state/:city/:slug` (`statewide` for a state's own stories): opened in the reader.
             guard segments.count == 4, !segments[3].isEmpty else { return .unknown(url) }
@@ -787,17 +1017,30 @@ final class DeepLinkRouter {
             // Host booking links; a Home- or Business-owned booking names its
             // owner with `?ot=home|business&oid=<id>`.
             if segments.count == 2, segments[1] == "my-bookings" { return .myBookings }
+            if segments.count == 2, segments[1] == "my-packages" { return .myPackages }
             if segments.count == 3, segments[1] == "bookings", UUID(uuidString: segments[2]) != nil,
                let owner = bookingOwner(type: queryValue("ot", in: comps), id: queryValue("oid", in: comps)) {
                 return .bookingDetail(bookingId: segments[2].lowercased(), owner: owner)
             }
             return .unknown(url)
+        case "claim-receipt":
+            guard segments.count == 1, let token = queryValue("t", in: comps), !token.isEmpty else { return .unknown(url) }
+            return .claimReceipt(token: token)
+        case "pay", "book", "booking":
+            return checkoutDestination(segments, comps: comps) ?? .unknown(url)
+        case "crew-day", "crew-days":
+            return crewDayDestination(segments, crew: idValue("crew", in: comps), via: .inLink(comps?.queryItems)) ?? .unknown(url)
         case "connections":
             return .connections(tab: tabQuery)
         case "beacons", "beacon-updates", "beacon_updates":
             return .beacons
         case "discover-hub", "discover_hub", "discoverhub":
             return .discoverHub
+        case "discover":
+            // Only a listing's card opens here; the page's other forms stay the web's.
+            guard segments.count == 1, let id = idValue("place", in: comps), !id.isEmpty else { return .unknown(url) }
+            let point = mapPoint(in: comps)
+            return .businessListing(id: id, lat: point?.lat, lng: point?.lng)
         case "place":
             return placeDestination(url: url, segments: segments, idQuery: idQuery, comps: comps)
         case "mailbox":
@@ -808,7 +1051,18 @@ final class DeepLinkRouter {
             if segments.count == 2, UUID(uuidString: segments[1]) != nil {
                 return .invoiceDetail(invoiceId: segments[1].lowercased())
             }
+            // The list (`/app/invoices`, the to-pay list among its tabs): "Orders, bookings & rewards", on Active, or on
+            // what its `view=` names (web's mapping, legacy-links W1a).
+            if segments == ["invoices"] {
+                return .activityHub(segment: Self.hubSegment(tab: "active", view: queryValue("view", in: comps)))
+            }
             return .unknown(url)
+        case "activity":
+            guard segments.count == 1 else { return .unknown(url) }
+            return .activityHub(segment: Self.hubSegment(tab: tabQuery, view: queryValue("view", in: comps)))
+        case "rewards":
+            guard segments.count == 1 else { return .unknown(url) }
+            return .activityHub(segment: "rewards")
         case "invite":
             // Business share links carry the token in the query; "seat" is
             // the invitation kind, not the token itself.
@@ -848,6 +1102,10 @@ final class DeepLinkRouter {
                     surface: queryValue("surface", in: comps)
                 )
             )
+        case "tax-appeal":
+            // The website's address by that name is its own free check: only the app's own link opens here.
+            guard url.scheme?.lowercased() == "pantopus" else { return .unknown(url) }
+            return .taxAppeal(homeId: queryValue("home", in: comps).flatMap { UUID(uuidString: $0) == nil ? nil : $0 })
         case "settings":
             // `pantopus://settings/payments` — A14.6,
             // `pantopus://settings/security` — Devices & sessions,
@@ -867,6 +1125,9 @@ final class DeepLinkRouter {
             }
             if segments.dropFirst().first == "memory", segments.count == 2 {
                 return .assistantMemory
+            }
+            if segments.dropFirst().first == "memory", segments.count == 3, let page = MemoryPage(link: segments[2]) {
+                return .memoryPage(page)
             }
             if segments.dropFirst().first == "rules", segments.count == 2 {
                 return .assistantRules
@@ -960,6 +1221,14 @@ final class DeepLinkRouter {
         components?.queryItems?.first { $0.name == name }?.value
     }
 
+    /// `?at=<lat>,<lng>`, when both are there and on the globe.
+    private func mapPoint(in components: URLComponents?) -> (lat: Double, lng: Double)? {
+        let parts = (queryValue("at", in: components) ?? "").split(separator: ",").map { Double($0) }
+        guard parts.count == 2, let lat = parts[0], (-90...90).contains(lat),
+              let lng = parts[1], (-180...180).contains(lng) else { return nil }
+        return (lat, lng)
+    }
+
     /// The owner a host booking link names: no `ot` is the personal pillar;
     /// `home` / `business` need a UUID `oid`. Anything else stays unrouted.
     private func bookingOwner(type: String?, id: String?) -> SchedulingOwner? {
@@ -975,6 +1244,7 @@ final class DeepLinkRouter {
     private func homeDestination(url: URL, segments: [String], tabQuery: String?) -> Destination {
         guard let id = segments.dropFirst().first else { return .unknown(url) }
         let trailing = Array(segments.dropFirst(2))
+        if trailing == ["tasks"], UUID(uuidString: id) != nil { return .homeTasks(homeId: id.lowercased()) }
         if trailing.first == "tasks" {
             guard trailing.count == 2, UUID(uuidString: id) != nil,
                   let taskId = trailing.last, UUID(uuidString: taskId) != nil else { return .unknown(url) }
@@ -1026,6 +1296,11 @@ final class DeepLinkRouter {
         if trailing.first == "waiting-room" || trailing.first == "waiting_room" {
             return .waitingRoom(id: id)
         }
+        if trailing == ["owner-notice"], UUID(uuidString: id) != nil,
+           let claim = queryValue("claim", in: URLComponents(url: url, resolvingAgainstBaseURL: false)),
+           UUID(uuidString: claim) != nil {
+            return .homeOwnerNotice(id: id.lowercased(), claimId: claim.lowercased())
+        }
         return .homeDetail(id: id)
     }
 
@@ -1041,6 +1316,10 @@ final class DeepLinkRouter {
             return .createBusiness
         }
         let trailing = Array(segments.dropFirst(2))
+        if let orders = businessOrdersDestination(segments) { return orders }
+        if let request = businessDispatchDestination(segments) { return request }
+        if let day = businessCrewDayDestination(url: url, segments: segments) { return day }
+        if trailing == ["crew-days"] { return .businessOwnerSection(businessId: id, section: .crewDays) }
         if trailing.first == "page-editor" || trailing.first == "page_editor" {
             return .editBusinessPage(businessId: id)
         }
@@ -1052,14 +1331,159 @@ final class DeepLinkRouter {
         if trailing == ["file"] {
             return .businessOwnerSection(businessId: id, section: .file)
         }
-        // The server's payment, invoice and verification notices name the dashboard tab they're about.
+        // The server's notices (a payment, an invoice, a campaign, a review) name the dashboard tab they're about.
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        // `?tab=orders` (`&order=<id>`): the order queue, at that order (NAV-6, 2026-12-20).
+        let tabValue = query?.first { $0.name == "tab" }?.value?.lowercased()
+        if trailing.isEmpty || trailing == ["dashboard"], tabValue == "orders" {
+            let order = query?.first { $0.name == "order" }?.value
+            return .businessOrders(businessId: id, orderId: order.flatMap { UUID(uuidString: $0) == nil ? nil : $0.lowercased() })
+        }
         if trailing.isEmpty || trailing == ["dashboard"],
-           let tab = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-           .queryItems?.first(where: { $0.name == "tab" })?.value,
+           let tab = query?.first(where: { $0.name == "tab" })?.value,
            let section = BusinessOwnerSection(rawValue: tab.lowercased()) {
-            return .businessOwnerSection(businessId: id, section: section)
+            return .businessOwnerSection(businessId: id, section: section, opens: businessOpens(section, query: query ?? []))
         }
         return .businessOwner(businessId: id)
+    }
+
+    /// What a business link opens over its section, or nil for the section alone.
+    private func businessOpens(_ section: BusinessOwnerSection, query: [URLQueryItem]) -> String? {
+        let value = { (name: String) in query.first { $0.name == name }?.value?.lowercased() }
+        switch section {
+        case .mail: return value("view") == "new" ? (value("format") == "customer_note" ? "customer_note" : "coupon") : nil
+        case .catalog: return value("item").flatMap { UUID(uuidString: $0) == nil ? nil : $0 }
+        default: return nil
+        }
+    }
+
+    /// The hub's segment for the old list's `view=` (web's W1a): upcoming → Active, receipts → Receipts, all and quotes →
+    /// the whole list as it was ("everything": Receipts on its "All" filter); without one, the `tab` named.
+    static func hubSegment(tab: String?, view: String?) -> String? {
+        switch view?.lowercased() {
+        case "upcoming": "active"
+        case "receipts": "receipts"
+        case "all", "quotes": "everything"
+        default: tab
+        }
+    }
+
+    /// `…/:businessId/orders` and `…/:businessId/orders/:orderId`.
+    private func businessOrdersDestination(_ segments: [String]) -> Destination? {
+        guard segments.count >= 3, segments[2] == "orders", UUID(uuidString: segments[1]) != nil else { return nil }
+        guard segments.count > 3 else { return .businessOrders(businessId: segments[1].lowercased(), orderId: nil) }
+        guard segments.count == 4, UUID(uuidString: segments[3]) != nil else { return nil }
+        return .businessOrders(businessId: segments[1].lowercased(), orderId: segments[3].lowercased())
+    }
+
+    /// `…/:businessId/dispatch/:dispatchId`: a quote request or a job, for the business's team (Track A dispatch); and its
+    /// table requests.
+    private func businessDispatchDestination(_ segments: [String]) -> Destination? {
+        if segments.count == 3 || segments.count == 4, segments[2] == "tables", UUID(uuidString: segments[1]) != nil {
+            // `…/tables` and `…/tables/:id`: the tables people asked a café for.
+            let request = segments.dropFirst(3).first
+            guard request == nil || request.flatMap(UUID.init(uuidString:)) != nil else { return nil }
+            return .businessTables(businessId: segments[1].lowercased(), requestId: request?.lowercased())
+        }
+        guard segments.count == 4, segments[2] == "dispatch",
+              UUID(uuidString: segments[1]) != nil, UUID(uuidString: segments[3]) != nil else { return nil }
+        return .businessDispatch(businessId: segments[1].lowercased(), dispatchId: segments[3].lowercased())
+    }
+
+    /// Crew Day's own addresses. A share code is eight characters with no look-alikes (`crewDay/rules.js`), so
+    /// `/crew-day/visit/<token>`, a guest's private page, never opens here.
+    private func crewDayDestination(_ segments: [String], crew: String?, via: CrewDayVia?) -> Destination? {
+        let rest = Array(segments.dropFirst())
+        if segments.first == "crew-day" {
+            guard rest.count == 1, rest[0].range(of: "^[a-hjkmnp-z2-9]{8}$", options: .regularExpression) != nil else { return nil }
+            return .crewDayInvitation(code: rest[0], via: via)
+        }
+        if rest.isEmpty { return .crewDays }
+        if rest == ["ask"] { return .crewDayAsk(businessId: crew.flatMap { UUID(uuidString: $0) == nil ? nil : $0.lowercased() }) }
+        guard rest.count == 2, rest[0] == "bookings", UUID(uuidString: rest[1]) != nil else { return nil }
+        return .crewDayVisit(id: rest[1].lowercased())
+    }
+
+    /// `…/:businessId/crew-days/d/:dayId?home=`: a crew's day, for its team.
+    private func businessCrewDayDestination(url: URL, segments: [String]) -> Destination? {
+        guard segments.count == 5, segments[2] == "crew-days", segments[3] == "d",
+              UUID(uuidString: segments[1]) != nil, UUID(uuidString: segments[4]) != nil else { return nil }
+        let home = idValue("home", in: URLComponents(url: url, resolvingAgainstBaseURL: false))
+        return .businessCrewDay(
+            businessId: segments[1].lowercased(),
+            dayId: segments[4].lowercased(),
+            homeId: home.flatMap { UUID(uuidString: $0) == nil ? nil : $0.lowercased() }
+        )
+    }
+
+    /// A waitlist notice offers one start and one length. Never substitute a legacy
+    /// slot or silently discard a provider, discount or conflicting time.
+    private func opening(_ items: [URLQueryItem]) -> BookingTime? {
+        let starts = items.filter { $0.name == "opening" }
+        let lengths = items.filter { $0.name == "minutes" }
+        let otherTerms = ["host", "slot", "coupon", "offer", "source", "start", "end", "duration", "payment_intent"]
+        guard !items.contains(where: { otherTerms.contains($0.name) }),
+              starts.count == 1, let start = starts.first?.value,
+              start.wholeMatch(of: #/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{3})?Z$/#) != nil,
+              let date = StorefrontTime.date(start),
+              lengths.count == 1, let raw = lengths.first?.value,
+              raw.wholeMatch(of: #/^[0-9]{1,4}$/#) != nil, let minutes = Int(raw), (5...1440).contains(minutes) else { return nil }
+        let format = ISO8601DateFormatter()
+        if start.contains(".") { format.formatOptions = [.withInternetDateTime, .withFractionalSeconds] }
+        guard format.string(from: date) == start else { return nil }
+        return .slot(start: date, minutes: minutes)
+    }
+
+    /// A Crew Day comparison can point at a calendar day. Keep it in the business's
+    /// calendar, without interpreting it as a time in the phone's time zone.
+    private func bookingTime(_ items: [URLQueryItem], allowDay: Bool) -> BookingTime? {
+        if let slot = items.first(where: { $0.name == "slot" }) {
+            return StorefrontTime.date(slot.value).map { .slot(start: $0, minutes: nil) }
+        }
+        let days = items.filter { $0.name == "preferredDay" }
+        guard allowDay, days.count == 1, let day = days.first?.value,
+              day.wholeMatch(of: #/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/#) != nil else { return nil }
+        return .day(day)
+    }
+
+    /// Paying a business and booking with one: the web's `/pay/*`, `/book/*` and `/booking/*` pages.
+    private func checkoutDestination(_ segments: [String], comps: URLComponents?) -> Destination? {
+        let rest = segments.dropFirst().filter { !$0.isEmpty }
+        // Back from the payer's bank: the page that started the payment finishes it, in the browser.
+        guard let first = rest.first, queryValue("payment_intent", in: comps) == nil else { return nil }
+        let second = rest.dropFirst().first
+        var coupon: LinkCoupon?
+        if let redemption = queryValue("coupon", in: comps).flatMap(UUID.init(uuidString:)),
+           let offer = queryValue("offer", in: comps).flatMap(UUID.init(uuidString:)) {
+            coupon = LinkCoupon(redemptionId: redemption.uuidString.lowercased(), deliveryId: offer.uuidString.lowercased())
+        }
+        switch segments.first {
+        case "pay":
+            if first == "b" { return second.map { .counterPay(username: $0, coupon: coupon) } }
+            return .payLink(token: first, coupon: coupon, stopsEmails: queryValue("stop_emails", in: comps) == "1")
+        case "book":
+            let items = comps?.queryItems ?? []
+            if items.contains(where: { $0.name == "opening" || $0.name == "minutes" }) {
+                guard rest.count == 2, first != "o", let second, second != "embed",
+                      let offer = opening(items) else { return nil }
+                return .bookService(slug: first, eventTypeSlug: second, time: offer)
+            }
+            if first == "o" { return second.map { .bookOnce(token: $0) } }
+            // `/book/:slug/embed` is the same page, drawn inside someone's own site.
+            guard let second, second != "embed" else { return .bookPage(slug: first) }
+            // `/book/:slug/packages/:id`: buying a package has no screen here yet, so it stays on the web.
+            if second == "packages", rest.count > 2 { return nil }
+            return .bookService(
+                slug: first,
+                eventTypeSlug: second,
+                coupon: coupon,
+                time: bookingTime(items, allowDay: rest.count == 2)
+            )
+        case "booking":
+            return .manageBooking(token: first)
+        default:
+            return nil
+        }
     }
 
     /// The group-detail slugs the Place stack understands (mirrors
@@ -1121,6 +1545,11 @@ final class DeepLinkRouter {
         case "cards" where LaunchFeatures.mailbox && LaunchFeatures.holidayCards && segments.count == 2:
             return .mailCards(design: idValue("design", in: URLComponents(url: url, resolvingAgainstBaseURL: false)))
         default:
+            // The web's drawers: an offer is the same one whichever it was opened from.
+            if segments.count == 4, ["personal", "home", "business", "earn"].contains(sub), segments[2] == "offers",
+               UUID(uuidString: segments[3]) != nil {
+                return .mailOffer(deliveryId: segments[3])
+            }
             guard segments.count == 2, UUID(uuidString: sub) != nil else { return .unknown(url) }
             return .mailItem(mailId: sub)
         }
@@ -1207,15 +1636,25 @@ extension DeepLinkRouter.Destination {
         // Launch cut #2 (Personas): "View as".
         case .viewAs:
             LaunchFeatures.personas
+        // A card that is held keeps its page, for its two people alone: they can still confirm it or cancel it.
+        case .listingPart(_, .handover(.some)):
+            true
         // Launch cut #3 (Marketplace).
-        case .listing:
+        case .listing, .listingPart, .findItem, .homeSearch:
             LaunchFeatures.marketplace
         // Launch cut #4 (Open gigs): `/gigs/new` is the public composer. A
         // task's own detail stays (the lifecycle of a task you are part of).
         case let .gig(id):
             id != "new" || LaunchFeatures.openGigs
+        case .gigBids, .gigTalk, .findWork:
+            LaunchFeatures.openGigs
+        case let .dealStart(start):
+            start.isAboutItems ? LaunchFeatures.marketplace : LaunchFeatures.openGigs
+        // One about a task needs the first, one about an item the second.
+        case .deal:
+            LaunchFeatures.openGigs || LaunchFeatures.marketplace
         // Launch cut #5 (Public scheduling).
-        case .bookingDetail, .myBookings:
+        case .bookingDetail, .myBookings, .myPackages, .bookPage, .bookService, .bookOnce, .manageBooking:
             LaunchFeatures.publicScheduling
         // Launch cuts #6 + #4 + #3: the Discover hub rails businesses, open
         // tasks and listings, so it needs all three switched on.
@@ -1240,7 +1679,7 @@ extension DeepLinkRouter.Destination {
     var opensMailbox: Bool {
         switch self {
         case .vacationHold, .mailDay, .stamps, .mailTask, .mailTranslation, .unboxing, .packageGig, .earn,
-             .mailbox, .mailItem, .mailSentCard, .mailCards:
+             .mailbox, .mailItem, .mailOffer, .mailSentCard, .mailCards:
             true
         default:
             false

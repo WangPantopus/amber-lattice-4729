@@ -26,17 +26,18 @@ extension MomentsComposerModel {
         guard await blurWhatWaits(), canPost, let draft else { return false }
         isPosting = true
         defer { (isPosting, isSending) = (false, false) }
+        let posted = await send(draft)
+        if posted { hasPosted = true }
+        if posted { countStudioSent(as: .moment) } else { countStudioRefusal() }
+        return posted
+    }
+
+    private func send(_ draft: Draft) async -> Bool {
         error = nil
         // Retake while Post only waits (for the fix, or for the file below) cancels it: no Moment is made.
         let preparing = preparation
-        // No location: nothing to locate (connections only, no pin).
-        var located: MomentLocationBody? = .noLocation
-        if !noLocationOn { located = await pinLocation() }
-        guard stillOn(preparing) else { return false }
-        guard let pinAt = located else {
-            error = "Turn on location to post a Moment."
-            return false
-        }
+        let (pinOk, pinAt) = await resolvePostPin(preparing: preparing)
+        guard pinOk, stillOn(preparing) else { return false }
         let trimmedCaption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
         let kind = draft.kind
         guard kind != .text else {
@@ -57,8 +58,9 @@ extension MomentsComposerModel {
         // A long video's parts share one id, named after the first part's folder: a second tap sends the same.
         let seriesId = ready.count > 1 ? ready[0].0.lowercased() : nil
         // The Live mark, decided once for every part: a tap that carries on follows what the server kept on the first.
-        let marks = made.first.map(MomentLiveFields.init(following:)) ?? liveFields(sending: pinAt)
-        for (index, part) in ready.enumerated() where index >= made.count {
+        let marks = made.first.map(MomentLiveFields.init(following:))
+            ?? (pinAt.map { liveFields(sending: $0) } ?? MomentLiveFields())
+        let requests = ready.enumerated().map { index, part in
             var body = createBody(
                 kind: kind,
                 location: pinAt,
@@ -73,10 +75,17 @@ extension MomentsComposerModel {
             body.deck = seriesId == nil ? takeDeckStep() : nil
             body.loop = seriesId == nil ? takeLoop() : nil
             // The Studio's items, dots and stamps go with the first part only (`forPart`).
-            body = body.forPart(index)
+            return createEndpoint(body.forPart(index), part: index)
+        }
+        // Written down before it goes: with no connection, a Moment is still there after the app was closed.
+        let parts = zip(requests, ready).map { MomentUnsent.Sending(endpoint: $0, folderId: $1.0, media: $1.1) }
+        MomentsUnsent.shared.keep(id: ready[0].0, parts: parts, losesSound: hasStudioSound)
+        for (index, request) in requests.enumerated() where index >= made.count {
             do {
-                let sent = try await MomentsAPI.send(createEndpoint(body, part: index), as: MomentEnvelope.self)
+                let sent = try await MomentsAPI.send(request, as: MomentEnvelope.self)
                 made.append(sent.moment)
+                // A long video's last part goes up last: the list goes to its top once, for that one.
+                if offersPost, index == ready.count - 1 { ReinventedOwnPost.shared.made(moment: sent.moment.id) }
                 ReinventedHomePrompt.shared.offer(if: sent.homePrompt)
             } catch let failure as MomentsFailure {
                 refused(failure)
@@ -86,6 +95,7 @@ extension MomentsComposerModel {
                 return false
             }
         }
+        MomentsUnsent.shared.forget(ready[0].0)
         saveChoices()
         preparation = nil
         MomentsUploader.shared.upload(parts: zip(made, ready).map { moment, part in
@@ -104,6 +114,23 @@ extension MomentsComposerModel {
         draft != nil && preparation == preparing
     }
 
+    /// Business Moments pin to the verified storefront on the server: where the staff member is goes along only with a
+    /// Live shot taken there, for the server to check. Personal Moments resolve a fresh fix or capture pin unless
+    /// `noLocationOn`.
+    private func resolvePostPin(preparing: Task<[MomentsPreparedPart]?, Never>?) async -> (Bool, MomentLocationBody?) {
+        if isBusinessMode {
+            let gps = showsLive ? await pinLocation() : nil
+            return (true, gps)
+        }
+        let located: MomentLocationBody? = noLocationOn ? .noLocation : await pinLocation()
+        guard stillOn(preparing) else { return (false, nil) }
+        guard let resolved = located else {
+            error = "Turn on location to post a Moment."
+            return (false, nil)
+        }
+        return (true, resolved)
+    }
+
     /// The request that makes the Moment goes out: from here to the end of this Post, Retake does nothing
     /// (`retake()`), so the files stay; a "Discard this Moment?" asked while Post waited closes.
     private func beginSending() {
@@ -111,13 +138,17 @@ extension MomentsComposerModel {
         marking.asksRetake = false
     }
 
-    private func postText(location: MomentLocationBody) async -> Bool {
+    private func postText(location: MomentLocationBody?) async -> Bool {
         let body = createBody(kind: .text, location: location, requestId: textRequestId.lowercased(), caption: "")
+        let request = createEndpoint(body, part: 0)
+        MomentsUnsent.shared.keep(id: textRequestId, parts: [MomentUnsent.Sending(endpoint: request)], losesSound: hasStudioSound)
         do {
-            let sent = try await MomentsAPI.send(createEndpoint(body, part: 0), as: MomentEnvelope.self)
+            let sent = try await MomentsAPI.send(request, as: MomentEnvelope.self)
             let created = sent.moment
+            MomentsUnsent.shared.forget(textRequestId)
             ReinventedHomePrompt.shared.offer(if: sent.homePrompt)
             saveChoices()
+            if offersPost { ReinventedOwnPost.shared.made(moment: created.id) }
             MomentsUploader.shared.wentLive(created)
             return true
         } catch let failure as MomentsFailure {
@@ -141,6 +172,12 @@ extension MomentsComposerModel {
         }
     }
 
+    /// What goes when a picture is discarded.
+    var retakeLoses: String {
+        if MomentsUnsent.shared.out != nil { return MomentsUnsent.discardLoses }
+        return marking.marks.isEmpty ? "How you resized it won't be saved." : "What you drew or wrote on it won't be saved."
+    }
+
     /// What the server said no to, where the person can act on it.
     private func refused(_ failure: MomentsFailure) {
         if failure == .placeNotNearby { venue = nil }
@@ -155,11 +192,34 @@ extension MomentsComposerModel {
     /// The create request for what's on the Post sheet.
     private func createBody(
         kind: MomentKind,
-        location: MomentLocationBody,
+        location: MomentLocationBody?,
         requestId: String,
         caption: String,
         marks: MomentLiveFields = MomentLiveFields()
     ) -> MomentCreateBody {
+        if isBusinessMode, let biz = selectedBusiness, let loc = selectedBusinessLocation {
+            let effectiveHours = allowedBusinessHours.contains(hours) ? hours : 24
+            var body = MomentCreateBody(
+                kind: kind,
+                hours: effectiveHours,
+                audience: .nearby,
+                showArea: false,
+                caption: kind == .text || caption.isEmpty ? nil : caption,
+                text: kind == .text ? text.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
+                background: kind == .text ? background : nil,
+                location: marks.takenHere == true ? location : nil,
+                clientRequestId: requestId,
+                // An old album photo or video says when it was taken, as a person's does.
+                takenAt: kind == .text ? nil : takenAt.map(MomentTime.string)
+            )
+            body.takenHere = marks.takenHere
+            body.showWeather = marks.showWeather
+            body.postAs = "business"
+            body.businessUserId = biz.id
+            body.businessLocationId = loc.id
+            body.action = selectedBusinessAction
+            return body
+        }
         var body = MomentCreateBody(
             kind: kind,
             hours: hours,
@@ -246,6 +306,7 @@ extension MomentsComposerModel {
         camera.stop(discarding: true)
         preparation?.cancel()
         discardPrepared()
+        MomentsUnsent.shared.forget(textRequestId)
         MomentsDraftFiles.drop(draft?.video)
         dropStudioFiles()
     }

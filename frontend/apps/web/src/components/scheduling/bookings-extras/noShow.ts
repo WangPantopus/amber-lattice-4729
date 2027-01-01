@@ -12,7 +12,8 @@ export function canMarkNoShow(
   booking: NoShowable,
   now: number = Date.now(),
 ): boolean {
-  if (booking.status !== "confirmed") return false;
+  // One that has ended is marked completed by itself soon after.
+  if (booking.status !== "confirmed" && booking.status !== "completed") return false;
   const end = new Date(booking.end_at).getTime();
   if (!Number.isFinite(end)) return false;
   return end <= now;

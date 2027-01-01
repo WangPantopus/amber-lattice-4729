@@ -2,6 +2,8 @@
 
 package app.pantopus.android.ui.screens.scheduling._shared
 
+import android.net.Uri
+
 /**
  * The canonical Calendarly route paths, nav-arg keys, and path builders —
  * **public** so every feature stream can `onNavigate(SchedulingRoutes.x)` and
@@ -40,6 +42,9 @@ object SchedulingRoutes {
      */
     const val ARG_OWNER_KIND = "ownerKind"
     const val ARG_OWNER_ID = "ownerId"
+
+    /** Set when a business's bookings open for the requests that wait ("1 booking request"): those come first then. */
+    const val ARG_WAITING = "waiting"
 
     /** Home context carried as an optional query arg (F8/F9-F14 home surfaces). */
     const val ARG_HOME_ID = "homeId"
@@ -138,7 +143,18 @@ object SchedulingRoutes {
     const val WEEKLY_HOURS_EDITOR = "scheduling/availability/{$ARG_SCHEDULE_ID}"
     const val DATE_OVERRIDES = "scheduling/availability/{$ARG_SCHEDULE_ID}/overrides"
     const val BOOKING_LIMITS = "scheduling/availability/limits"
+    const val BOOKING_LIMITS_ROUTE = "$BOOKING_LIMITS?$ARG_EVENT_TYPE_ID={$ARG_EVENT_TYPE_ID}&$OWNER_ARGS"
     const val BLOCK_OFF_TIME = "scheduling/availability/blocks"
+
+    /** One service's limits, saved for its owner; plain [BOOKING_LIMITS] is the person's first service. */
+    fun bookingLimits(
+        eventTypeId: String,
+        ownerKind: String?,
+        ownerId: String?,
+    ): String {
+        val owner = ownerQuery(ownerKind, ownerId)
+        return BOOKING_LIMITS + owner + (if (owner.isEmpty()) "?" else "&") + "$ARG_EVENT_TYPE_ID=$eventTypeId"
+    }
 
     fun weeklyHoursEditor(scheduleId: String) = "scheduling/availability/$scheduleId"
 
@@ -147,7 +163,7 @@ object SchedulingRoutes {
     // ── A4 Booking page & sharing ─────────────────────────────────────────────
     const val BOOKING_PAGE_MANAGE = "scheduling/booking-page?$OWNER_ARGS"
     const val PUBLIC_PAGE_PREVIEW = "scheduling/booking-page/preview?$OWNER_ARGS"
-    const val ONE_OFF_LINK_GENERATOR = "scheduling/booking-page/one-off"
+    const val ONE_OFF_LINK_GENERATOR = "scheduling/booking-page/one-off?$OWNER_ARGS"
 
     /** Booking-page manage scoped to the caller's owner; Personal when absent. */
     fun bookingPageManage(
@@ -162,10 +178,42 @@ object SchedulingRoutes {
     ) = "scheduling/booking-page/preview" + ownerQuery(ownerKind, ownerId)
 
     // ── A5 Invitee discovery (public) ─────────────────────────────────────────
-    const val PUBLIC_BOOKING = "book/{$ARG_SLUG}"
+    const val ARG_SERVICE = "service"
+    const val ARG_SLOT = "slot"
+    const val ARG_MINUTES = "minutes"
+    const val ARG_PREFERRED_DAY = "preferredDay"
+    const val PUBLIC_BOOKING =
+        "book/{$ARG_SLUG}?$ARG_SERVICE={$ARG_SERVICE}&$ARG_SLOT={$ARG_SLOT}&$ARG_MINUTES={$ARG_MINUTES}" +
+            "&$ARG_PREFERRED_DAY={$ARG_PREFERRED_DAY}"
     const val PUBLIC_BOOKING_ONEOFF = "book/o/{$ARG_ONEOFF_TOKEN}"
+    const val ARG_PUBLIC_HOST = "publicHost"
+    const val ARG_PUBLIC_EVENT = "publicEvent"
 
-    fun publicBooking(slug: String) = "book/$slug"
+    /**
+     * A booking page; with [service] (its slug) it opens straight on picking a time for that one (Wave C), with the time
+     * that starts at [slot] picked already while it is free (Wave 1).
+     */
+    fun publicBooking(
+        slug: String,
+        service: String? = null,
+        slot: String? = null,
+        minutes: Int? = null,
+        preferredDay: String? = null,
+    ) = if (service == null) {
+        "book/$slug"
+    } else {
+        // Encoded: a time's colons, or a "+" in its offset, would be read as something else in a route.
+        "book/$slug?$ARG_SERVICE=${Uri.encode(service)}" +
+            (slot?.let { "&$ARG_SLOT=${Uri.encode(it)}" } ?: "") +
+            (minutes?.let { "&$ARG_MINUTES=$it" } ?: "") +
+            (preferredDay?.takeIf { slot == null && minutes == null }?.let { "&$ARG_PREFERRED_DAY=${Uri.encode(it)}" } ?: "")
+    }
+
+    /** A booking's final bill: the invoice screen every bill is paid in. */
+    fun bookingBill(invoiceId: String) = "invoices/$invoiceId"
+
+    /** A business's payouts, which a payment link needs first. */
+    fun businessPayments(businessId: String) = "businesses/$businessId/payments"
 
     fun publicBookingOneOff(token: String) = "book/o/$token"
 
@@ -181,6 +229,13 @@ object SchedulingRoutes {
 
     // ── A8 Bookings inbox & core ──────────────────────────────────────────────
     const val BOOKINGS_INBOX = "scheduling/bookings"
+
+    /** [BOOKINGS_INBOX] as the nav graph declares it: an owner's bookings, or everyone's the person runs. */
+    const val BOOKINGS_INBOX_ROUTE = "$BOOKINGS_INBOX?$OWNER_ARGS"
+
+    /** One business's bookings, from its side menu. */
+    fun businessBookings(businessId: String) = BOOKINGS_INBOX + ownerQuery(OWNER_KIND_BUSINESS, businessId)
+
     const val BOOKING_DETAIL = "scheduling/bookings/{$ARG_BOOKING_ID}?$OWNER_ARGS"
 
     fun bookingDetail(
@@ -193,10 +248,26 @@ object SchedulingRoutes {
     const val BOOKING_SEARCH = "scheduling/bookings/search"
     const val GROUP_ROSTER = "scheduling/bookings/{$ARG_BOOKING_ID}/roster"
     const val MANUAL_BOOKING = "scheduling/bookings/manual?$OWNER_ARGS"
-    const val WAITLIST = "scheduling/waitlist"
+    const val WAITLIST = "scheduling/waitlist?$OWNER_ARGS&$ARG_EVENT_TYPE_ID={$ARG_EVENT_TYPE_ID}"
     const val POST_MEETING_FOLLOWUP = "scheduling/bookings/{$ARG_BOOKING_ID}/followup"
 
     fun groupRoster(bookingId: String) = "scheduling/bookings/$bookingId/roster"
+
+    /** A private link for one person, on this owner's page; Personal when absent. */
+    fun oneOffLink(
+        ownerKind: String?,
+        ownerId: String?,
+    ) = "scheduling/booking-page/one-off" + ownerQuery(ownerKind, ownerId)
+
+    /** Who waits for a seat in [eventTypeId], one of this owner's services; Personal when absent. */
+    fun waitlist(
+        ownerKind: String?,
+        ownerId: String?,
+        eventTypeId: String,
+    ): String {
+        val owner = ownerQuery(ownerKind, ownerId)
+        return "scheduling/waitlist" + owner + (if (owner.isEmpty()) "?" else "&") + "$ARG_EVENT_TYPE_ID=$eventTypeId"
+    }
 
     /** Manual/on-behalf booking scoped to the caller's owner (roster's booking owner); Personal when absent. */
     fun manualBooking(
@@ -257,17 +328,33 @@ object SchedulingRoutes {
     ) = "scheduling/visits/$visitId" + homeQuery(homeId)
 
     // ── A13 Business config & team ────────────────────────────────────────────
-    const val BUSINESS_SCHEDULING_SETTINGS = "scheduling/business"
-    const val TEAM_BOOKING_AVAILABILITY = "scheduling/business/team-availability"
-    const val COLLECTIVE_EVENT_SETUP = "scheduling/business/collective/{$ARG_EVENT_TYPE_ID}"
-    const val MEMBER_WORKING_HOURS = "scheduling/business/members/{$ARG_MEMBER_ID}/hours"
+    // Each carries the business it is for: the person running it is signed in as themself.
+    const val BUSINESS_SCHEDULING_SETTINGS = "scheduling/business?$OWNER_ARGS"
+    const val TEAM_BOOKING_AVAILABILITY = "scheduling/business/team-availability?$OWNER_ARGS"
+    const val COLLECTIVE_EVENT_SETUP = "scheduling/business/collective/{$ARG_EVENT_TYPE_ID}?$OWNER_ARGS"
+    const val MEMBER_WORKING_HOURS = "scheduling/business/members/{$ARG_MEMBER_ID}/hours?$OWNER_ARGS"
 
-    fun collectiveEventSetup(eventTypeId: String) = "scheduling/business/collective/$eventTypeId"
+    fun businessSettings(businessId: String) = "scheduling/business" + ownerQuery(OWNER_KIND_BUSINESS, businessId)
 
-    fun memberWorkingHours(memberId: String) = "scheduling/business/members/$memberId/hours"
+    fun teamAvailability(businessId: String?) =
+        "scheduling/business/team-availability" + ownerQuery(OWNER_KIND_BUSINESS.takeIf { !businessId.isNullOrBlank() }, businessId)
+
+    fun collectiveEventSetup(
+        eventTypeId: String,
+        businessId: String?,
+    ) = "scheduling/business/collective/$eventTypeId" + ownerQuery(OWNER_KIND_BUSINESS.takeIf { !businessId.isNullOrBlank() }, businessId)
+
+    fun memberWorkingHours(
+        memberId: String,
+        businessId: String?,
+    ) = "scheduling/business/members/$memberId/hours" + ownerQuery(OWNER_KIND_BUSINESS.takeIf { !businessId.isNullOrBlank() }, businessId)
 
     // ── A14 Payments & payouts ────────────────────────────────────────────────
     const val PAYMENTS_SETUP = "scheduling/payments"
+
+    /** A business's own payouts (Stripe Connect), where what customers pay for bookings goes. */
+    fun businessPayouts(businessId: String) = "businesses/$businessId/payments"
+
     const val PAYOUTS = "scheduling/payments/payouts"
     const val CANCELLATION_REFUND_POLICY = "scheduling/payments/policy?$OWNER_ARGS"
 
@@ -278,16 +365,23 @@ object SchedulingRoutes {
     ) = "scheduling/payments/policy" + ownerQuery(ownerKind, ownerId)
 
     // ── A15 Packages & invoices ───────────────────────────────────────────────
-    const val PACKAGES_LIST = "scheduling/packages"
+    const val PACKAGES_LIST = "scheduling/packages?$OWNER_ARGS"
+
+    fun packagesList(businessId: String) = "scheduling/packages" + ownerQuery(OWNER_KIND_BUSINESS, businessId)
+
     const val PACKAGE_EDITOR = "scheduling/packages/{$ARG_PACKAGE_ID}/edit"
-    const val BUY_PACKAGE = "scheduling/packages/{$ARG_PACKAGE_ID}/buy"
+    const val BUY_PACKAGE = "scheduling/packages/{$ARG_PACKAGE_ID}/buy?$ARG_SLUG={$ARG_SLUG}"
     const val MY_PACKAGES = "scheduling/my-packages"
     const val INVOICES_LIST = "scheduling/invoices"
     const val INVOICE_DETAIL = "scheduling/invoices/{$ARG_INVOICE_ID}"
 
     fun packageEditor(packageId: String) = "scheduling/packages/$packageId/edit"
 
-    fun buyPackage(packageId: String) = "scheduling/packages/$packageId/buy"
+    /** Buying a package; [pageSlug] is the booking page that sells it, where a customer reads what it is and costs. */
+    fun buyPackage(
+        packageId: String,
+        pageSlug: String? = null,
+    ) = "scheduling/packages/$packageId/buy" + if (pageSlug.isNullOrBlank()) "" else "?$ARG_SLUG=$pageSlug"
 
     fun invoiceDetail(invoiceId: String) = "scheduling/invoices/$invoiceId"
 

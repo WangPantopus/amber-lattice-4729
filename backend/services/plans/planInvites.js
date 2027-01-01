@@ -28,6 +28,8 @@ const logger = require('../../utils/logger');
 const { recordFunnelEvent } = require('../funnelEvents');
 const { getMuteAndHideFilters } = require('../feedService');
 const { localDisplayNames } = require('../../utils/identityProfiles');
+const { namesHold } = require('../../utils/typedWords');
+const { mayFind } = require('../../utils/shownNames');
 const { loadChatPeople } = require('../chatPeople');
 const rules = require('./planRules');
 const planService = require('./planService');
@@ -162,6 +164,7 @@ async function names(userIds) {
       display_name: planService.displayName(shown),
       avatar_url: planService.avatarUrl(shown),
       search_name: [user.local_display_name, user.name, user.first_name, user.last_name].filter(Boolean).join(' ').toLowerCase(),
+      found_by: { account: rows.get(id) || {}, profile: { display_name: user.local_display_name } },
     });
   }
   return out;
@@ -467,16 +470,14 @@ async function peopleToInvite(user, postId, q) {
   const invitedIds = new Set(rows.filter((r) => r.invitee_user_id && (r.channel !== 'email' || r.status === 'accepted'))
     .map((r) => String(r.invitee_user_id)));
   const requestByUser = new Map((requests.data || []).map((r) => [String(r.user_id), r.status]));
-  const query = typeof q === 'string' ? q.trim().toLowerCase().slice(0, 60) : '';
+  const query = typeof q === 'string' ? q.trim().slice(0, 60) : '';
   const out = [];
   for (const id of ids) {
     const entry = people.get(id);
     if (!entry) continue;
     // A business's team sees first names, so it searches first names: a last name must not be found by trying.
-    const matches = plan.business_user_id
-      ? actions().firstOf(entry.display_name).toLowerCase().includes(query)
-      : entry.search_name.includes(query) || entry.display_name.toLowerCase().includes(query);
-    if (query && !matches) continue;
+    const known = plan.business_user_id ? [actions().firstOf(entry.display_name)] : [entry.search_name, entry.display_name];
+    if (query && !(namesHold(known, query) && mayFind(id, query, entry.found_by))) continue;
     const requestStatus = requestByUser.get(id);
     let state = null;
     if (requestStatus === 'accepted') state = 'in';
@@ -501,12 +502,12 @@ async function peopleBeforePosting(user, q) {
   const reasons = await knownPeople(viewer.id);
   for (const id of viewer.blockedUserIds) reasons.delete(String(id));
   const people = await names([...reasons.keys()]);
-  const query = typeof q === 'string' ? q.trim().toLowerCase().slice(0, 60) : '';
+  const query = typeof q === 'string' ? q.trim().slice(0, 60) : '';
   const out = [];
   for (const [id, reason] of reasons) {
     const entry = people.get(id);
     if (!entry) continue;
-    if (query && !entry.search_name.includes(query) && !entry.display_name.toLowerCase().includes(query)) continue;
+    if (query && !(namesHold([entry.search_name, entry.display_name], query) && mayFind(id, query, entry.found_by))) continue;
     out.push({ ...person(entry), reason });
   }
   const reasonOrder = { both: 0, came_before: 1, connection: 2 };
@@ -538,7 +539,11 @@ function dateText(plan) {
 async function emailWords(plan, hostFirst) {
   const hideTime = plan.kind === 'playdate';
   const planDates = require('./planDates');
-  const picking = await planDates.invitesWhilePicking(plan);
+  const planGuests = require('./planGuests');
+  const [picking, guestsAnswer] = await Promise.all([
+    planDates.invitesWhilePicking(plan),
+    planGuests.takesAnswers(plan) ? planGuests.switchFor(plan.host_user_id) : false,
+  ]);
   const when = picking ? planDates.PICKING_TEXT : dateText(plan);
   const area = planNotify.areaPhrase(plan);
   // "Near Prune Hill, Camas", but "In Camas" when the area is the city.
@@ -548,6 +553,7 @@ async function emailWords(plan, hostFirst) {
     noun: planNotify.noun(plan),
     icon: planNotify.ICON_BY_KIND[plan.kind] || '📅',
     playdate: hideTime,
+    noAccount: guestsAnswer,
     // A playdate's title stays in the app, as on its share page.
     title: hideTime ? null : plan.post.title,
     when,

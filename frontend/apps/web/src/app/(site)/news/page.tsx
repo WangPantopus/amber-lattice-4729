@@ -9,15 +9,19 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import SiteFooter from '@/components/site/SiteFooter';
-import { jsonLd, siteFaqLd } from '@/lib/site/jsonLd';
+import { jsonLd, SITE_URL, siteFaqLd } from '@/lib/site/jsonLd';
 import {
-  NEWS_PATH, STATEWIDE, fetchNewsSitemap, hubLinkOf, hubTitle, newsHubLd, placeName, type NewsCrumb,
+  NEWS_PATH, STATEWIDE, fetchNewsSitemap, hubLinkOf, hubTitle, newsHubLd, newsStatePath, newsStoryWhereOf, placeName,
+  type NewsCrumb,
 } from '@/lib/site/news';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
+import NewsDate from './_components/NewsDate';
 import { NewsAppBand, NewsAppButtons, NewsBreadcrumb, NewsNav } from './_components/NewsChrome';
 import '@/components/hub/around-you/aroundYou.css';
 
-export const revalidate = 600;
+// Rendered per request from fetchNewsSitemap() (cached 10 minutes), matching /property-records/page.tsx so deploy-time
+// builds with no reachable backend never bake an empty /news snapshot.
+export const dynamic = 'force-dynamic';
 
 const TITLE = 'Local news briefs';
 const DESCRIPTION =
@@ -32,6 +36,16 @@ const IMAGE = {
 const base = publicPageMetadata({ path: NEWS_PATH, title: TITLE, description: DESCRIPTION });
 export const metadata: Metadata = {
   ...base,
+  alternates: {
+    ...base.alternates,
+    types: {
+      'application/rss+xml': [
+        { url: `${SITE_URL}/news/feed.xml`, title: 'Pantopus Local News' },
+        { url: `${SITE_URL}/guides/feed.xml`, title: 'Pantopus Guides' },
+      ],
+    },
+  },
+  robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } },
   openGraph: { ...base.openGraph, images: [IMAGE] },
   twitter: { ...base.twitter, images: [IMAGE.url] },
 };
@@ -81,11 +95,11 @@ type PlaceLink = { name: string; path: string };
 
 /** The places with a news page, by state (A to Z): the state's own page first, then its towns. */
 function placesByState(hubs: { path: string; place_label?: string | null }[]) {
-  const states = new Map<string, { name: string; statewide: PlaceLink | null; towns: PlaceLink[] }>();
+  const states = new Map<string, { code: string; name: string; statewide: PlaceLink | null; towns: PlaceLink[] }>();
   for (const hub of hubs) {
     const link = hubLinkOf(hub.path, hub.place_label);
     if (!link) continue;
-    const group = states.get(link.state.code) ?? { name: link.state.name, statewide: null, towns: [] };
+    const group = states.get(link.state.code) ?? { code: link.state.code, name: link.state.name, statewide: null, towns: [] };
     if (link.city === STATEWIDE) group.statewide = { name: `Across ${link.state.name}`, path: link.path };
     else if (!group.towns.some((town) => town.path === link.path)) {
       group.towns.push({ name: placeName(link.state, link.city, hub.place_label), path: link.path });
@@ -102,11 +116,17 @@ export default async function NewsPage() {
   const hubs = (sitemap?.hubs ?? []) as { path: string; place_label?: string | null }[];
   const states = placesByState(hubs);
   const listed = hubs.map((hub) => hubLinkOf(hub.path, hub.place_label)).filter((link) => link !== null);
+  const latestStories = (sitemap?.stories ?? [])
+    .filter((entry) => Boolean(entry?.path && entry.headline && newsStoryWhereOf(entry.path)))
+    .slice(0, 12);
   const ld = newsHubLd({
     path: NEWS_PATH,
     name: TITLE,
     description: DESCRIPTION,
-    items: listed.map((link) => ({ name: hubTitle(link.city, link.name), path: link.path })),
+    items: [
+      ...latestStories.map((story) => ({ name: story.headline!, path: story.path })),
+      ...listed.map((link) => ({ name: hubTitle(link.city, link.name), path: link.path })),
+    ],
     crumbs: CRUMBS,
     order: 'unordered',
   });
@@ -135,7 +155,43 @@ export default async function NewsPage() {
         </header>
 
         <div className="mx-auto max-w-4xl px-4 pb-16 sm:px-6">
-          <section className="pt-12" aria-labelledby="news-brief">
+          {latestStories.length ? (
+            <section className="pt-12" aria-labelledby="news-latest" data-testid="newsLatestStories">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 id="news-latest" className="aym-serif m-0 text-2xl font-bold text-app-text sm:text-3xl">Latest local briefs</h2>
+                <Link href="/news/feed.xml" className="text-xs font-semibold text-primary-600 underline-offset-2 hover:underline">
+                  RSS feed
+                </Link>
+              </div>
+              <ol className="m-0 mt-6 list-none divide-y divide-app overflow-hidden rounded-2xl border border-app bg-surface p-0 shadow-sm">
+                {latestStories.map((story) => (
+                  <li key={story.path}>
+                    <article className="px-4 py-4 transition hover:bg-surface-raised sm:px-5">
+                      <div className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-semibold">
+                        <span className="text-primary-600">{story.topic_label || 'Local news'}</span>
+                        {story.place_label ? (
+                          <>
+                            <span className="text-app-text-muted" aria-hidden="true">·</span>
+                            <span className="text-app-text-secondary">{story.place_label}</span>
+                          </>
+                        ) : null}
+                        <span className="text-app-text-muted" aria-hidden="true">·</span>
+                        <span className="text-app-text-muted"><NewsDate iso={story.published_at || story.updated_at} /></span>
+                      </div>
+                      <h3 className="aym-serif m-0 text-lg font-bold leading-snug text-app-text">
+                        <Link href={story.path} className="hover:underline">{story.headline}</Link>
+                      </h3>
+                      {story.dek ? (
+                        <p className="m-0 mt-1 line-clamp-2 text-sm leading-relaxed text-app-text-secondary">{story.dek}</p>
+                      ) : null}
+                    </article>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
+
+          <section id="how-briefs-work" className="pt-12" aria-labelledby="news-brief">
             <h2 id="news-brief" className="aym-serif m-0 text-2xl font-bold text-app-text sm:text-3xl">What a Pantopus Brief is</h2>
             <p className="m-0 mt-3 max-w-2xl text-base leading-relaxed text-app-text-secondary">
               One story from every source that covered it, read in a minute or two.
@@ -193,7 +249,11 @@ export default async function NewsPage() {
               <div className="mt-6 grid gap-4 sm:grid-cols-2">
                 {states.map((state) => (
                   <div key={state.name} className="rounded-2xl border border-app bg-surface p-5 shadow-sm">
-                    <h3 className="m-0 text-base font-bold text-app-text">{state.name}</h3>
+                    <h3 className="m-0 text-base font-bold text-app-text">
+                      <Link href={newsStatePath(state.code)} className="underline-offset-2 hover:text-primary-600 hover:underline">
+                        {state.name}
+                      </Link>
+                    </h3>
                     <ul className="m-0 mt-3 list-none space-y-2 p-0 text-sm">
                       {[...(state.statewide ? [state.statewide] : []), ...state.towns].map((place) => (
                         <li key={place.path}>

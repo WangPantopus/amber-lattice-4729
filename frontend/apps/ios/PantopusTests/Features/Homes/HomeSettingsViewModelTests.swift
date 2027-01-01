@@ -47,7 +47,7 @@ final class HomeSettingsViewModelTests: XCTestCase {
             rowsByGroup["access"],
             ["accessCodes", "privacy", "ownershipSecurity"]
         )
-        XCTAssertEqual(rowsByGroup["members"], ["people", "inviteLink"])
+        XCTAssertEqual(rowsByGroup["members"], ["people", "invite", "guestPasses"])
         XCTAssertEqual(rowsByGroup["notifications"], ["homeNotifications"])
         XCTAssertEqual(rowsByGroup["windDown"], ["leaveHome"])
     }

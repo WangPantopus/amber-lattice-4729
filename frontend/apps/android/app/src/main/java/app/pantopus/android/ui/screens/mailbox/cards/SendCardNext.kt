@@ -29,7 +29,7 @@ import app.pantopus.android.data.api.models.mailbox.HolidayCardArrivals
 import app.pantopus.android.data.api.models.mailbox.HolidayCardArrivalsFor
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
-import app.pantopus.android.data.api.models.mailbox.thankYouNow
+import app.pantopus.android.data.api.models.mailbox.onlyEntry
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
@@ -89,7 +89,7 @@ internal const val NO_ACCOUNT_NEEDED = "They don’t need Pantopus. They can ope
  * sent by email or link (mailStamps.rewardJoin). Only while the round and digital stamps are on and Christmas cards can
  * be sent: a thank-you card shows it on December 27, not once only thank-you cards are open. Same words on all apps.
  */
-internal fun HolidayCardsResponse.showsJoinReward(): Boolean = improved && postageEnabled && open && thankYouNow?.only != true
+internal fun HolidayCardsResponse.showsJoinReward(): Boolean = improved && postageEnabled && open && onlyEntry == null
 
 /** "If they join from your card, you get one more free card." (polish P4), as quiet as the lines around it. */
 @Composable

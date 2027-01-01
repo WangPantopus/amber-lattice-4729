@@ -120,6 +120,7 @@ struct YourAudienceOverflowSheet: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerRowHover(cornerRadius: Radii.md)
         .accessibilityIdentifier(id)
     }
 }

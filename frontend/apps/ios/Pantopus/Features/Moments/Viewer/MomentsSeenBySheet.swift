@@ -86,12 +86,21 @@ struct MomentsSeenBySheet: View {
         } message: {
             Text("It leaves the map for everyone.")
         }
+        // Beside the Moment the viewer's Escape closes it (`MomentsViewerKeys`).
+        .dismissesOnEscape(enabled: onClose == nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.seenBy")
     }
 
     private var count: Int {
         model.viewers?.count ?? model.moment?.viewerCount ?? 0
+    }
+
+    /// A business reads how many people watched, never who (the server sends no names).
+    private var emptyWords: String {
+        model.ring?.author.kind == .business
+            ? "Businesses see how many people watched, never who."
+            : "People who watch it show up here."
     }
 
     /// The text card drawn as a picture, for Save to Photos.
@@ -106,7 +115,7 @@ struct MomentsSeenBySheet: View {
         VStack(spacing: 0) {
             Divider().overlay(Theme.Color.appBorder)
             if viewers.isEmpty {
-                Text(model.viewers == nil ? "" : "People who watch it show up here.")
+                Text(model.viewers == nil ? "" : emptyWords)
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -118,7 +127,7 @@ struct MomentsSeenBySheet: View {
                     LazyVStack(spacing: 0) {
                         ForEach(viewers) { viewer in
                             if let theirs = MomentsViewerProfile(viewer.user) {
-                                Button { profile = theirs } label: { row(viewer).contentShape(Rectangle()) }
+                                Button { profile = theirs } label: { row(viewer).contentShape(Rectangle()).pointerTextRowHover() }
                                     .buttonStyle(.plain)
                                     .accessibilityHint("Opens their profile")
                             } else {
@@ -175,6 +184,7 @@ struct MomentsSeenBySheet: View {
             .foregroundStyle(color)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Color.appSurfaceSunken))
+            .pointerLift(cornerRadius: 12)
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)

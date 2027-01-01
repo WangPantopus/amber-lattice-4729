@@ -8,10 +8,10 @@
 // means deleting or breaking a handler fails this suite.
 //
 // Covers:
-//   1. POST /:businessId/catalog/:itemId/request — stores a real
-//      BusinessBooking (frozen item fields, req.body.note truncation,
-//      price_cents fallback, kind guard, 404 guard).
-//   2. GET /:businessId/bookings — permission gate (403 before query),
+//   1. POST /:businessId/catalog/:itemId/request — is the customer's
+//      message in their chat with the business (the note's words and
+//      truncation, said once a day, kind guard, 404 guard).
+//   2. GET /:businessId/bookings — the business's Booking rows: permission gate (403 before query),
 //      business scoping, status allowlist (invalid ignored).
 //   3. GET /my-businesses — stats / team / verification enrichment, plus
 //      graceful defaults when there are no seats / chats / bookings.
@@ -33,7 +33,7 @@ jest.mock('../utils/seatPermissions', () => ({
 
 const express = require('express');
 const request = require('supertest');
-const { resetTables, seedTable, getTable } = require('./__mocks__/supabaseAdmin');
+const { resetTables, seedTable, getTable, setRpcMock } = require('./__mocks__/supabaseAdmin');
 const { checkBusinessPermission } = require('../utils/businessPermissions');
 const { getAllSeatsForUser } = require('../utils/seatPermissions');
 const businessesRoutes = require('../routes/businesses');
@@ -61,16 +61,19 @@ beforeEach(() => {
 // ── POST /:businessId/catalog/:itemId/request ────────────────
 
 describe('Catalog booking request', () => {
+  const ROOM = '5b0c2f64-6f1e-4b62-9d0a-2f6f3f1c9a10';
   function seedServiceItem(extra = {}) {
     seedTable('BusinessCatalogItem', [
       { id: 'item-1', business_user_id: BIZ, name: 'Deep Clean', description: 'Full home', kind: 'service', price_cents: 12000, price_unit: 'flat', status: 'active', ...extra },
     ]);
-    seedTable('User', [{ id: BIZ, name: 'Sparkle Co' }]);
-    seedTable('BusinessProfile', [{ business_user_id: BIZ, avg_response_minutes: 30 }]);
-    seedTable('BusinessBooking', []);
+    seedTable('User', [{ id: BIZ, name: 'Sparkle Co', account_type: 'business' }]);
+    seedTable('BusinessProfile', [{ business_user_id: BIZ, avg_response_minutes: 30, is_published: true }]);
+    seedTable('ChatRoom', [{ id: ROOM, type: 'direct', is_active: true }]);
+    seedTable('ChatMessage', []);
+    setRpcMock(async () => ({ data: ROOM, error: null }));
   }
 
-  test('stores a pending BusinessBooking with frozen fields + body note', async () => {
+  test('is the customer\'s message to the business, with their note', async () => {
     seedServiceItem();
     const res = await request(buildApp())
       .post(`/api/businesses/${BIZ}/catalog/item-1/request`)
@@ -79,24 +82,22 @@ describe('Catalog booking request', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.booking_id).toBeTruthy();
+    expect(res.body.room_id).toBe(ROOM);
     expect(res.body.item_name).toBe('Deep Clean');
     expect(res.body.business_name).toBe('Sparkle Co');
     expect(res.body.avg_response_minutes).toBe(30);
 
-    const rows = getTable('BusinessBooking');
+    const rows = getTable('ChatMessage');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      business_user_id: BIZ,
-      requester_id: CUSTOMER,
-      catalog_item_id: 'item-1',
-      item_name: 'Deep Clean',
-      price_cents: 12000,
-      note: 'Tuesday please',
-      status: 'pending',
+      room_id: ROOM,
+      user_id: CUSTOMER,
+      type: 'text',
+      message: "Hi! I'd like a quote for Deep Clean.\n\nTuesday please",
     });
   });
 
-  test('truncates an over-long note to 1000 chars and tolerates missing price', async () => {
+  test('truncates an over-long note to 1000 chars', async () => {
     seedServiceItem({ price_cents: null });
     const res = await request(buildApp())
       .post(`/api/businesses/${BIZ}/catalog/item-1/request`)
@@ -104,39 +105,37 @@ describe('Catalog booking request', () => {
       .send({ note: 'x'.repeat(1500) });
 
     expect(res.status).toBe(201);
-    const row = getTable('BusinessBooking')[0];
-    expect(row.note).toHaveLength(1000);
-    expect(row.price_cents).toBeNull();
+    expect(getTable('ChatMessage')[0].message).toBe(`Hi! I'd like a quote for Deep Clean.\n\n${'x'.repeat(1000)}`);
   });
 
-  test('no note → stores null note', async () => {
+  test('no note → just what they ask for', async () => {
     seedServiceItem();
     await request(buildApp())
       .post(`/api/businesses/${BIZ}/catalog/item-1/request`)
       .set('x-test-user-id', CUSTOMER)
       .send({});
-    expect(getTable('BusinessBooking')[0].note).toBeNull();
+    expect(getTable('ChatMessage')[0].message).toBe("Hi! I'd like a quote for Deep Clean.");
   });
 
-  test('rejects non-service/class items with 400 and stores nothing', async () => {
+  test('rejects non-service/class items with 400 and says nothing', async () => {
     seedServiceItem({ kind: 'product' });
     const res = await request(buildApp())
       .post(`/api/businesses/${BIZ}/catalog/item-1/request`)
       .set('x-test-user-id', CUSTOMER)
       .send({});
     expect(res.status).toBe(400);
-    expect(getTable('BusinessBooking')).toHaveLength(0);
+    expect(getTable('ChatMessage') || []).toHaveLength(0);
   });
 
-  test('missing/inactive item → 404 and stores nothing', async () => {
+  test('missing/inactive item → 404 and says nothing', async () => {
     seedTable('BusinessCatalogItem', []);
-    seedTable('BusinessBooking', []);
+    seedTable('ChatMessage', []);
     const res = await request(buildApp())
       .post(`/api/businesses/${BIZ}/catalog/item-1/request`)
       .set('x-test-user-id', CUSTOMER)
       .send({});
     expect(res.status).toBe(404);
-    expect(getTable('BusinessBooking')).toHaveLength(0);
+    expect(getTable('ChatMessage') || []).toHaveLength(0);
   });
 });
 
@@ -144,10 +143,12 @@ describe('Catalog booking request', () => {
 
 describe('Bookings list', () => {
   function seedBookings() {
-    seedTable('BusinessBooking', [
-      { id: 'b1', business_user_id: BIZ, requester_id: CUSTOMER, item_name: 'A', status: 'pending', created_at: '2026-06-01T00:00:00Z' },
-      { id: 'b2', business_user_id: BIZ, requester_id: CUSTOMER, item_name: 'B', status: 'accepted', created_at: '2026-06-10T00:00:00Z' },
-      { id: 'b3', business_user_id: OTHER_BIZ, requester_id: CUSTOMER, item_name: 'C', status: 'pending', created_at: '2026-06-09T00:00:00Z' },
+    const booking = { owner_type: 'business', owner_id: BIZ, invitee_user_id: CUSTOMER, cohost_of_booking_id: null };
+    seedTable('Booking', [
+      { ...booking, id: 'b1', status: 'pending', created_at: '2026-06-01T00:00:00Z' },
+      { ...booking, id: 'b2', status: 'confirmed', created_at: '2026-06-10T00:00:00Z' },
+      { ...booking, id: 'b2-second-host', status: 'confirmed', cohost_of_booking_id: 'b2', created_at: '2026-06-10T00:00:00Z' },
+      { ...booking, id: 'b3', owner_id: OTHER_BIZ, status: 'pending', created_at: '2026-06-09T00:00:00Z' },
     ]);
   }
 
@@ -167,7 +168,8 @@ describe('Bookings list', () => {
       .get(`/api/businesses/${BIZ}/bookings`)
       .set('x-test-user-id', CUSTOMER);
     expect(res.status).toBe(200);
-    expect(res.body.bookings.map((b) => b.id).sort()).toEqual(['b1', 'b2']); // OTHER_BIZ excluded
+    expect(res.body.bookings.map((b) => b.id).sort()).toEqual(['b1', 'b2']); // OTHER_BIZ and a second host's row excluded
+    expect(res.body.bookings.find((b) => b.id === 'b2')).toMatchObject({ status: 'accepted', requester_id: CUSTOMER });
   });
 
   test('applies a valid status filter', async () => {
@@ -213,10 +215,12 @@ describe('My businesses enrichment', () => {
       { user_id: BIZ, is_active: true, unread_count: 0 }, // read — excluded
       { user_id: BIZ, is_active: false, unread_count: 5 }, // inactive — excluded
     ]);
-    seedTable('BusinessBooking', [
-      { id: 'k1', business_user_id: BIZ, created_at: recentISO() },
-      { id: 'k2', business_user_id: BIZ, created_at: recentISO() },
-      { id: 'k3', business_user_id: BIZ, created_at: oldISO() }, // outside 7d — excluded
+    const booking = { owner_type: 'business', owner_id: BIZ, status: 'confirmed', cohost_of_booking_id: null };
+    seedTable('Booking', [
+      { ...booking, id: 'k1', created_at: recentISO() },
+      { ...booking, id: 'k2', created_at: recentISO() },
+      { ...booking, id: 'k3', created_at: oldISO() }, // outside 7d — excluded
+      { ...booking, id: 'k4', created_at: recentISO(), status: 'cancelled' }, // called off — excluded
     ]);
 
     const res = await request(buildApp())
@@ -243,7 +247,7 @@ describe('My businesses enrichment', () => {
     seedTable('BusinessProfile', []);
     seedTable('BusinessSeat', []);
     seedTable('ChatParticipant', []);
-    seedTable('BusinessBooking', []);
+    seedTable('Booking', []);
 
     const res = await request(buildApp())
       .get('/api/businesses/my-businesses')

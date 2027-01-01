@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.sky.SkyWords
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -238,6 +239,7 @@ private fun SkySwitchRow(
                     uncheckedBorderColor = PantopusColors.momentSwitchTrack,
                     uncheckedThumbColor = Color.White,
                 ),
+            modifier = Modifier.switchName(title),
         )
     }
 }

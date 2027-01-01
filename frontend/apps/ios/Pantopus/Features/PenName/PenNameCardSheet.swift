@@ -76,7 +76,9 @@ final class PenNameCardViewModel {
     }
 
     func report(reason: String) async {
-        guard let postId = target.reportPostId else { return }
+        guard let postId = target.reportPostId, !busy else { return }
+        busy = true
+        defer { busy = false }
         do {
             _ = try await api.request(PostsEndpoints.report(id: postId, reason: reason), as: PostActionAckResponse.self)
             toast = ToastMessage(text: "Report submitted. Thanks for flagging.", kind: .success)
@@ -133,7 +135,14 @@ struct PenNameCardSheet: View {
                     .transition(.opacity)
             }
         }
-        .confirmationDialog("Report this post?", isPresented: $asksReportReason, titleVisibility: .visible) {
+        // A mute, a block or a report on its way keeps the card: only it says when that failed.
+        .interactiveDismissDisabled(viewModel.busy)
+        .accessibilityIdentifier("penNameCard")
+    }
+
+    /// Why it is reported, at Report.
+    private func reportDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog("Report this post?", isPresented: place.isPresented($asksReportReason), titleVisibility: .visible) {
             ForEach(pulseReportReasons, id: \.key) { reason in
                 Button(reason.label) { Task { await viewModel.report(reason: reason.key) } }
                     .accessibilityIdentifier("penNameCardReportReason_\(reason.key)")
@@ -142,7 +151,6 @@ struct PenNameCardSheet: View {
         } message: {
             Text("Reports are reviewed by the Pantopus team. The author isn't told who reported.")
         }
-        .accessibilityIdentifier("penNameCard")
     }
 
     @ViewBuilder
@@ -207,6 +215,7 @@ struct PenNameCardSheet: View {
                     ) {
                         asksReportReason = true
                     }
+                    .dialogsOpenHere { reportDialog($0, at: .itsButton) }
                 }
             }
             .disabled(viewModel.busy)
@@ -242,6 +251,7 @@ struct PenNameCardSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.md)
         .accessibilityIdentifier(identifier)
     }
 }
@@ -252,8 +262,7 @@ extension View {
     func penNameCardSheet(_ target: Binding<PenNameCardTarget?>, onDismiss: (() -> Void)? = nil) -> some View {
         sheet(item: target, onDismiss: onDismiss) { target in
             PenNameCardSheet(target: target)
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
         }
     }
 }

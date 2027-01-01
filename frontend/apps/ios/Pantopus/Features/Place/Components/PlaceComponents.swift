@@ -161,50 +161,13 @@ struct PlaceChip: View {
     }
 }
 
-// MARK: - Verified avatar (`Avatar`)
-
-/// Green-gradient initials disc with a verified-check badge.
-struct PlaceVerifiedAvatar: View {
-    var initials: String = "RC"
-    var size: CGFloat = 38
-
-    var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            Circle()
-                .fill(
-                    LinearGradient(
-                        colors: [Theme.Color.successSolid, Theme.Color.homeDark],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .frame(width: size, height: size)
-                .overlay(
-                    Text(initials)
-                        .font(.system(size: size * 0.34, weight: .bold))
-                        .kerning(0.2)
-                        .foregroundStyle(Theme.Color.appTextInverse)
-                )
-            Circle()
-                .fill(Theme.Color.homeSolid)
-                .frame(width: size * 0.42, height: size * 0.42)
-                .overlay(
-                    Icon(.check, size: size * 0.24, strokeWidth: 3.25, color: Theme.Color.appTextInverse)
-                )
-                .overlay(Circle().strokeBorder(Theme.Color.appSurface, lineWidth: 2))
-                .offset(x: 2, y: 2)
-        }
-        .accessibilityLabel("Verified resident")
-    }
-}
-
 // MARK: - Sky text button (`TextButton`)
 
 /// Verbs-first sky CTA — 14pt semibold, optional trailing arrow.
 struct PlaceTextButton: View {
     let title: String
     var arrow: Bool = true
-    /// A taller tap target around the line (44 pt where it stands on its own).
+    /// The room the line takes (44 pt where it stands on its own). Without it the tap area alone is 44 pt tall.
     var minHeight: CGFloat = 0
     var action: () -> Void = {}
 
@@ -220,8 +183,26 @@ struct PlaceTextButton: View {
             .foregroundStyle(Theme.Color.primaryInk)
             .frame(minHeight: minHeight)
             .contentShape(Rectangle())
+            .pointerHighlightsWords()
+            .hitArea(vertical: minHeight < 44 ? 14 : 0)
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - The iPad's pointer
+
+extension View {
+    /// A card, or the same card drawn as a bare row in a group, that answers the pointer only while it opens something.
+    @ViewBuilder
+    func placeCardHover(opens: Bool, isCard: Bool, cornerRadius: CGFloat = Radii.xl) -> some View {
+        if !opens {
+            self
+        } else if isCard {
+            pointerCardHover(cornerRadius: cornerRadius)
+        } else {
+            pointerTextRowHover()
+        }
     }
 }
 
@@ -245,6 +226,7 @@ struct PlaceBellButton: View {
                 }
                 .frame(width: Spacing.s12, height: Spacing.s12)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Notifications")
@@ -332,60 +314,6 @@ struct PlaceDensityDots: View {
     }
 }
 
-// MARK: - Sparkline (`Sparkline`)
-
-/// Qualitative trend line with gradient fill and end dot (home-green).
-struct PlaceSparkline: View {
-    /// Normalized points in the design's 126×30 coordinate space.
-    var points: [CGPoint] = PlaceSparkline.designPoints
-
-    static let designPoints: [CGPoint] = [
-        CGPoint(x: 0, y: 26), CGPoint(x: 14, y: 24), CGPoint(x: 28, y: 25),
-        CGPoint(x: 42, y: 20), CGPoint(x: 56, y: 21), CGPoint(x: 70, y: 15),
-        CGPoint(x: 84, y: 13), CGPoint(x: 98, y: 8), CGPoint(x: 112, y: 9),
-        CGPoint(x: 126, y: 4)
-    ]
-
-    var body: some View {
-        Canvas { context, size in
-            guard points.count > 1 else { return }
-            let scaleX = size.width / 126
-            let scaleY = size.height / 30
-            let scaled = points.map { CGPoint(x: $0.x * scaleX, y: $0.y * scaleY) }
-
-            var fill = Path()
-            fill.move(to: CGPoint(x: 0, y: size.height))
-            scaled.forEach { fill.addLine(to: $0) }
-            fill.addLine(to: CGPoint(x: size.width, y: size.height))
-            fill.closeSubpath()
-            context.fill(
-                fill,
-                with: .linearGradient(
-                    Gradient(colors: [Theme.Color.home.opacity(0.16), Theme.Color.home.opacity(0)]),
-                    startPoint: .zero,
-                    endPoint: CGPoint(x: 0, y: size.height)
-                )
-            )
-
-            var line = Path()
-            line.move(to: scaled[0])
-            scaled.dropFirst().forEach { line.addLine(to: $0) }
-            context.stroke(
-                line,
-                with: .color(Theme.Color.home),
-                style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
-            )
-
-            if let last = scaled.last {
-                let dot = Path(ellipseIn: CGRect(x: last.x - 2.6, y: last.y - 2.6, width: 5.2, height: 5.2))
-                context.fill(dot, with: .color(Theme.Color.home))
-            }
-        }
-        .frame(width: 118, height: 34)
-        .accessibilityHidden(true)
-    }
-}
-
 // MARK: - Previews
 
 #Preview("Place atoms") {
@@ -396,7 +324,6 @@ struct PlaceSparkline: View {
                 PlaceIconTile(icon: .wind, tone: .home)
                 PlaceIconTile(icon: .lock, tone: .muted)
                 PlaceIconTile(icon: .mapPin, tone: .sky)
-                PlaceVerifiedAvatar()
                 PlaceChevron()
             }
             HStack(spacing: Spacing.s2) {
@@ -408,10 +335,7 @@ struct PlaceSparkline: View {
             PlaceTextButton(title: "Be one of the first to verify on your block")
             PlaceSkeleton(widthFraction: 0.62, height: 15)
             PlaceSkeleton(widthFraction: 0.84, height: 12)
-            HStack(spacing: Spacing.s3) {
-                PlaceDensityDots(level: 2)
-                PlaceSparkline()
-            }
+            PlaceDensityDots(level: 2)
         }
         .padding(Spacing.s4)
     }

@@ -238,6 +238,7 @@ public final class EarnOffersViewModel {
 
         busyOfferIDs.insert(offerId)
         defer { busyOfferIDs.remove(offerId) }
+        revealedCode = nil
         do {
             let response = try await client.request(
                 EarnOffersEndpoints.revealOffer(offerId: offerId),

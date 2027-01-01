@@ -57,6 +57,7 @@ router.post('/:userId/block', verifyToken, async (req, res) => {
     // first, so a failure (503) records nothing and Block is still offered for a
     // retry, and again once the block is recorded, for a follow added in between.
     await removeFollowsBetween(blockerId, blockedId);
+    await require('../services/mailVacation').settleForBlock(blockerId, blockedId);
 
     const { error } = await supabaseAdmin
       .from('UserBlock')
@@ -75,6 +76,8 @@ router.post('/:userId/block', verifyToken, async (req, res) => {
     }
 
     invalidateBlockCache(blockerId, blockedId);
+    // A card held between the two is let go now; the follow-up job tries again what fails here.
+    await require('../services/marketplace/listingOfferService').letGoBetween(blockerId, blockedId).catch((err) => logger.error('block.held_card_not_let_go', { error: err.message }));
     invalidateFilterCache(blockerId);
     invalidateFilterCache(blockedId);
     marketplaceService.invalidateFilterCache(blockerId);
@@ -118,7 +121,10 @@ router.post('/:userId/block', verifyToken, async (req, res) => {
         has_reason: !!reason,
       },
     });
-    res.json({ success: true });
+    // A task the two still have together: whoever blocked is offered the way out of it. The block stands whatever happens here.
+    const tasks = await require('../services/blockedTasks').after(blockerId, blockedId)
+      .catch((err) => { logger.error('block.tasks_not_offered', { error: err.message }); return []; });
+    res.json({ success: true, ...(tasks.length ? { tasks } : {}) });
   } catch (err) {
     if (err.code === 'BLOCK_INCOMPLETE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Block user error', { error: err.message });

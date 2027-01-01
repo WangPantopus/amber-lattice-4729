@@ -3,7 +3,9 @@
 //  Pantopus
 //
 //  Marketplace tab — local listings grid. Mirrors the React Native
-//  Marketplace tab; hosts its own NavigationStack.
+//  Marketplace tab; hosts its own NavigationStack. It has no place in the
+//  bar: a link opens it over a tab, in a sheet or, on an iPad and the open
+//  Duo, in the whole window (`PresentedSurface`).
 //
 
 import SwiftUI
@@ -21,18 +23,31 @@ public enum MarketplaceRoute: Hashable {
     /// A post opened from a profile's Posts tab, and one of your own edited from its page.
     case post(postId: String)
     case editPost(postId: String)
+    /// "View insights" on something of your own (`opensInsights`).
+    case insights(InsightsPath)
 }
 
 /// NavigationStack wrapper for the Marketplace tab.
 public struct MarketplaceTabRoot: View {
     @Environment(AuthManager.self) private var auth
-    /// Leaving Pulse for another tab closes this sheet (`PulseTabRoot`).
+    /// Leaving Pulse for another tab closes this surface (`PulseTabRoot`).
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
-    @State private var path = RouteStack<MarketplaceRoute>()
+    /// The stack's routes; everything here reads and changes them through `path`.
+    @State private var stack = RouteStack<MarketplaceRoute>()
+    /// On the copy of this root that wires a screen open beside a list (`openBeside(from:)`): where that screen stands.
+    private var besidePlace: BesidePlace<MarketplaceRoute>?
+    /// The screens open beside a list now.
+    @State private var besidePlaces = BesidePlaces<MarketplaceRoute>()
+    /// The stack as this root's screens see it: a screen open beside a list is on it, as if it were pushed.
+    private var path: RouteStack<MarketplaceRoute> {
+        get { stack.seen(from: besidePlace, with: besidePlaces) }
+        nonmutating set { stack.take(newValue, from: besidePlace, with: besidePlaces) }
+    }
+
     @State private var router = DeepLinkRouter.shared
     @State private var systemSheet: SystemSheetRequest?
 
-    /// Closes the sheet this surface is presented in (from the Pulse tab).
+    /// Closes the sheet or cover this surface is presented in (from the Pulse tab).
     private let onClose: (@MainActor () -> Void)?
 
     public init(onClose: (@MainActor () -> Void)? = nil) {
@@ -59,26 +74,32 @@ public struct MarketplaceTabRoot: View {
                 onCompose: { path.append(.composeListing) },
                 onBack: onClose
             )
+            .readableColumn()
             .toolbar(.hidden, for: .navigationBar)
+            // The grid's Back; a page pushed over it keeps its own keys, and Esc leaves the search box first.
+            .closesOnEscape(enabled: onClose != nil && !TextEditingState.shared.isEditing(in: rootTabs?.sceneID)) { onClose?() }
             .swipesBackFromEdge()
             .navigationDestination(for: MarketplaceRoute.self) { route in
                 destination(for: route)
+                    .readableColumn()
+                    .environment(\.openBeside, openBeside(from: route))
+                    .environment(\.insightsStack, InsightsStack { path.append(.insights($0)) })
                     .modifier(OwnHeaderBar(drawsOwnHeader: !Self.usesSystemBar(route)))
             }
         }
-        .onChange(of: router.pending) { _, pending in
+        .onChange(of: router.pending(in: rootTabs?.sceneID)) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
         }
         .task {
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs?.sceneID))
         }
-        .sheet(item: $systemSheet) { request in request.makeView() }
+        .systemSheet($systemSheet)
     }
 
     private var navigationPathBinding: Binding<NavigationPath> {
         Binding(
-            get: { path.navigationPath },
-            set: { path.replaceNavigationPath($0) }
+            get: { stack.navigationPath },
+            set: { stack.replaceNavigationPath($0) }
         )
     }
 
@@ -94,9 +115,37 @@ public struct MarketplaceTabRoot: View {
         }
     }
 
+    /// The screens a list on this stack shows beside itself (a listing's offers: who made one), each wired as when it is
+    /// pushed, on a copy of this root whose `path` has it right after its list, as in the Place stack (`HubTabRoot`).
+    private func openBeside(from list: MarketplaceRoute?) -> OpenBeside {
+        OpenBeside { key in
+            // The lists name their items by the Place stack's routes.
+            guard case let .publicProfile(userId) = key.base as? HubRoute else { return nil }
+            let route = MarketplaceRoute.publicProfile(userId: userId)
+            return AnyView(
+                OpenedBesideScreen(route: route, from: list, among: besidePlaces) { place in
+                    wired(at: place).destination(for: place.route)
+                }
+                .id(route)
+            )
+        }
+    }
+
+    private func wired(at place: BesidePlace<MarketplaceRoute>) -> Self {
+        var root = self
+        root.besidePlace = place
+        return root
+    }
+
+    /// A pushed page's own Back takes that page, with what is open beside it. The Back of a screen open beside its list
+    /// closes only that screen.
     @MainActor
     private func pop() {
-        if !path.isEmpty { path.removeLast() }
+        if besidePlace != nil {
+            if !path.isEmpty { path.removeLast() }
+        } else if !stack.isEmpty {
+            stack.removeLast()
+        }
     }
 
     /// Pushed screens with no Back of their own: they keep the system bar,
@@ -106,8 +155,8 @@ public struct MarketplaceTabRoot: View {
         return false
     }
 
-    @ViewBuilder
-    private func destination(for route: MarketplaceRoute) -> some View {
+    // swiftlint:disable:next cyclomatic_complexity
+    @ViewBuilder private func destination(for route: MarketplaceRoute) -> some View {
         switch route {
         case let .listingDetail(listingId):
             ListingDetailView(
@@ -148,6 +197,7 @@ public struct MarketplaceTabRoot: View {
                     Task { @MainActor in path.removeAll { _ in true } }
                 }
             )
+            .pushedPage(listingId)
             // A listing link that replaces the open listing (a deep link while a detail is shown) must
             // build a new detail; without its own identity SwiftUI keeps the previous listing on screen.
             .id(listingId)
@@ -192,6 +242,7 @@ public struct MarketplaceTabRoot: View {
                     }
                 )
             )
+            .pushedPage(listingId)
         case let .publicProfile(userId):
             PublicProfileView(
                 userId: userId,
@@ -221,6 +272,8 @@ public struct MarketplaceTabRoot: View {
                 onOpenProfile: { path.append(.publicProfile(userId: $0)) },
                 onEdit: { path.append(.editPost(postId: $0)) }
             )
+        case let .insights(asked):
+            InsightsPage(asked: asked) { pop() }
         case let .editPost(postId):
             PulseComposeFlowView(editingPostId: postId, onCancel: { pop() }) { _ in pop() }
         case let .chatConversation(dest):
@@ -232,6 +285,7 @@ public struct MarketplaceTabRoot: View {
                     initialTopic: dest.initialTopic
                 ),
                 mode: dest.kind,
+                roomPersonUserId: dest.personUserId,
                 onUseAIDraft: { draft in
                     if draft.type == "listing" {
                         path.append(.composeListing)

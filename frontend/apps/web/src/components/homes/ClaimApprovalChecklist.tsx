@@ -85,11 +85,13 @@ function StepIcon({ tone }: { tone: Tone }) {
  * Why a claim in review isn't approved yet and what the claimant does about it: approval
  * needs a confirmed identity and a document a reviewer checked (the same tests approval uses).
  */
-export default function ClaimApprovalChecklist({ homeId, claimId, residency, approval, onUpload }: {
+export default function ClaimApprovalChecklist({ homeId, claimId, residency, approval, onIdentity, onUpload }: {
   homeId: string;
   claimId: string;
   residency: boolean;
   approval: ClaimApprovalProgress;
+  /** Where an owner's ID check starts instead (VERIFY2: the claim's page, which says what is sent where). */
+  onIdentity?: () => void;
   onUpload: () => void;
 }) {
   const [starting, setStarting] = useState(false);
@@ -99,6 +101,7 @@ export default function ClaimApprovalChecklist({ homeId, claimId, residency, app
 
   const startIdentity = async () => {
     if (starting) return;
+    if (onIdentity) { onIdentity(); return; }
     setStarting(true);
     try {
       const { verification_url: url } = await api.homeOwnership.startClaimIdentityCheck(homeId, claimId);

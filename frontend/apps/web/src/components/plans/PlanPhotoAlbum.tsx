@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { plans } from '@pantopus/api';
 import { secondaryClass } from './PlansWorkspace';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 export default function PlanPhotoAlbum({ id, summary }: { id: string; summary: plans.PhotoSummary }) {
   const client = useQueryClient();
@@ -30,7 +31,7 @@ export default function PlanPhotoAlbum({ id, summary }: { id: string; summary: p
   const grid = album.isError ? undefined : album.data;
   const photo = grid?.photos.find((item) => item.id === selected);
   return (
-    <section className="space-y-3 rounded-xl border border-app p-4">
+    <section id="plan-photos" className="space-y-3 rounded-xl border border-app p-4">
       <h3 className="font-semibold">Photos</h3>
       <p className="text-sm">{grid?.text ?? summary.text}</p>
       {album.isError && (
@@ -78,8 +79,16 @@ export default function PlanPhotoAlbum({ id, summary }: { id: string; summary: p
             <button
               className={secondaryClass}
               disabled={write.isPending}
-              onClick={() => {
-                if (window.confirm('Remove this photo from the plan?')) write.mutate(photo.id);
+              onClick={async () => {
+                if (
+                  await askFirst({
+                    title: 'Remove this photo from the plan?',
+                    confirmLabel: 'Remove photo',
+                    cancelLabel: 'Keep it',
+                    variant: 'destructive',
+                  })
+                )
+                  write.mutate(photo.id);
               }}
             >
               Remove photo

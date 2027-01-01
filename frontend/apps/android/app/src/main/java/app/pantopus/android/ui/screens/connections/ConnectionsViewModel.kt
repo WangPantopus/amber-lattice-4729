@@ -15,6 +15,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.identity.MadeUpUsername
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.connections.BlockedRelationshipDto
 import app.pantopus.android.data.api.models.connections.SentRequestDto
 import app.pantopus.android.data.api.models.relationships.PendingRequestDto
@@ -268,7 +269,15 @@ class ConnectionsViewModel
         fun accept(requestId: String) {
             val request = pending.firstOrNull { it.id == requestId } ?: return
             val user = request.requester ?: return
-            performAction(requestId, "Accepting…", "Couldn't accept request.", { repo.accept(requestId) }) {
+            // Connected people read each other's whole name: the row has it at once, not only at the next visit.
+            val readAgain: suspend () -> Unit = {
+                val fresh = (repo.accepted(force = true) as? NetworkResult.Success)?.data?.relationships.orEmpty()
+                if (fresh.any { it.id == requestId }) {
+                    accepted = fresh
+                    applyState()
+                }
+            }
+            performAction(requestId, "Accepting…", "Couldn't accept request.", { repo.accept(requestId) }, readAgain) {
                 val nowIso = isoString(Instant.now())
                 pending = pending.filterNot { it.id == requestId }
                 accepted = listOf(
@@ -343,6 +352,7 @@ class ConnectionsViewModel
             label: String,
             failureMessage: String,
             write: suspend () -> NetworkResult<*>,
+            afterwards: suspend () -> Unit = {},
             confirmed: () -> Unit,
         ) {
             if (id in actions) return
@@ -353,15 +363,20 @@ class ConnectionsViewModel
             actions[id] = label
             applyState()
             viewModelScope.launch {
+                var done = false
                 try {
                     when (val result = write()) {
-                        is NetworkResult.Success -> confirmed()
+                        is NetworkResult.Success -> {
+                            confirmed()
+                            done = true
+                        }
                         is NetworkResult.Failure -> _actionError.value = result.error.displayMessage(failureMessage)
                     }
                 } finally {
                     actions.remove(id)
                     applyState()
                 }
+                if (done) afterwards()
             }
         }
 
@@ -372,7 +387,7 @@ class ConnectionsViewModel
             loading = true
             _refreshing.value = force && loadedOnce
             if (!loadedOnce) {
-                val acceptedCopy = repo.listCopy("accepted").data
+                val acceptedCopy = repo.acceptedCopy().data
                 val pendingCopy = repo.pendingCopy().data
                 val sentCopy = connectionsRepo.sentCopy().data
                 val blockedCopy = connectionsRepo.blockedCopy().data
@@ -399,7 +414,7 @@ class ConnectionsViewModel
                     loading = false
                     _refreshing.value = false
                     val staleFailure =
-                        listOf(repo.listCopy("accepted"), repo.pendingCopy(), connectionsRepo.sentCopy(), connectionsRepo.blockedCopy())
+                        listOf(repo.acceptedCopy(), repo.pendingCopy(), connectionsRepo.sentCopy(), connectionsRepo.blockedCopy())
                             .firstOrNull { it.showsRefreshFailure(StoreKind.PEOPLE) }
                     _refreshNotice.value = staleFailure?.let { RefreshNotice(it.fetchedAt, ::refresh) }
                     if (!loadedOnce && !acceptedOk && !pendingOk && !sentOk && !blockedOk) {
@@ -447,7 +462,7 @@ class ConnectionsViewModel
             }
 
         private suspend fun fetchAccepted(force: Boolean): Boolean =
-            when (val result = repo.list(status = "accepted", force = force)) {
+            when (val result = repo.accepted(force = force)) {
                 is NetworkResult.Success -> {
                     accepted = result.data.relationships
                     true
@@ -493,7 +508,7 @@ class ConnectionsViewModel
                     else -> filteredAccepted().map { rowForAccepted(it, now, zone) }
                 }
             if (rows.isEmpty()) {
-                _state.value = emptyState(_selectedTab.value)
+                _state.value = if (_searchText.value.isBlank()) emptyState(_selectedTab.value) else noMatchState()
                 return
             }
             val section = RowSection(id = "connections", rows = rows)
@@ -533,6 +548,14 @@ class ConnectionsViewModel
                 placeholder = "Search by name or area",
                 text = text,
                 onChange = { updateSearch(it) },
+            )
+
+        /** The search left nobody on this tab. */
+        private fun noMatchState(): ListOfRowsUiState.Empty =
+            ListOfRowsUiState.Empty(
+                icon = PantopusIcon.Search,
+                headline = "No one by that name",
+                subcopy = "Check the spelling, or search by their town.",
             )
 
         private fun emptyState(tab: String): ListOfRowsUiState.Empty =
@@ -602,9 +625,8 @@ class ConnectionsViewModel
             items: List<T>,
             text: (T) -> String,
         ): List<T> {
-            val needle = _searchText.value.trim().lowercase(Locale.ROOT)
-            if (needle.isEmpty()) return items
-            return items.filter { text(it).contains(needle) }
+            val typed = TypedWords(_searchText.value)
+            return if (typed.isEmpty) items else items.filter { typed.foundIn(text(it)) }
         }
 
         // ─── Row mapping (pure projections) ────────────────────────
@@ -792,6 +814,7 @@ class ConnectionsViewModel
                 body = "New request $timeFragment",
                 subtitleIcon = if (locality != null) PantopusIcon.MapPin else null,
                 bodyIcon = PantopusIcon.UserPlus,
+                note = request.note?.takeIf { it.isNotEmpty() },
             )
         }
 

@@ -46,6 +46,8 @@ struct HomeRecordView: View {
             header: { header },
             body: { content }
         )
+        // On an iPad window that holds two columns of the record, the page takes the window's whole width.
+        .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .refreshFailureToast($viewModel.refreshFailureMessage)
         .task { await viewModel.load() }
@@ -74,6 +76,7 @@ struct HomeRecordView: View {
                         showsClaim: !record.drawnBlocks.contains { if case .promise = $0 { true } else { false } },
                         onOpen: open
                     )
+                    .modifier(HomeRecordActionsWidth())
                 }
             }
             .padding(.horizontal, Spacing.s4)
@@ -89,10 +92,8 @@ struct HomeRecordView: View {
         switch viewModel.state {
         case let .loaded(record):
             HomeRecordBlocksView(record: record, onOpen: open)
-                .padding(.horizontal, Spacing.s4)
         case .loading:
             HomeRecordSkeleton.body
-                .padding(.horizontal, Spacing.s4)
         case let .error(headline, message):
             ErrorState(headline: headline, message: message) { await viewModel.refresh() }
                 .padding(.top, Spacing.s10)
@@ -215,6 +216,7 @@ struct HomeRecordActionsRow: View {
                     .strokeBorder(Theme.Color.appBorderStrong, lineWidth: 1)
             }
         }
+        .pointerLift()
         .contentShape(Rectangle())
     }
 
@@ -231,6 +233,26 @@ struct HomeRecordActionsRow: View {
         if raw.hasPrefix("https://") { return URL(string: raw) }
         guard raw.hasPrefix("/"), !raw.hasPrefix("//") else { return nil }
         return URL(string: InviteLinks.publicPageURLString(path: raw))
+    }
+}
+
+/// The actions keep a button row's width at the leading side of a big screen, and end before the open Duo's fold, lying
+/// flat too, where the left column's cards do; phones keep them across the page.
+private struct HomeRecordActionsWidth: ViewModifier {
+    private static let widest: CGFloat = 480
+    @State private var hinge: PlaceHinge?
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: WideLayout.isBigScreen ? width : .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .readsPlaceHinge($hinge)
+    }
+
+    /// Up to a fold that runs down through the row's room; one that runs across the page doesn't narrow it.
+    private var width: CGFloat {
+        guard let hinge, hinge.minX > Spacing.s4 else { return Self.widest }
+        return min(Self.widest, hinge.minX - Spacing.s4)
     }
 }
 
@@ -262,7 +284,7 @@ enum HomeRecordSkeleton {
     }
 
     static var body: some View {
-        VStack(spacing: Spacing.s3) {
+        HomeRecordColumns {
             VStack(spacing: Spacing.s3) {
                 Shimmer(height: 42, cornerRadius: Radii.lg)
                 Shimmer(height: 230, cornerRadius: Radii.lg)
@@ -270,6 +292,7 @@ enum HomeRecordSkeleton {
             }
             .padding(Spacing.s3)
             .homeRecordCard()
+            .homeRecordColumnPart()
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 HStack(spacing: Spacing.s2) {
                     ForEach(0..<3, id: \.self) { _ in Shimmer(height: 66, cornerRadius: Radii.lg) }
@@ -279,12 +302,14 @@ enum HomeRecordSkeleton {
             }
             .padding(Spacing.s4)
             .homeRecordCard()
+            .homeRecordColumnPart()
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(0..<5, id: \.self) { _ in Shimmer(height: 18) }
             }
             .padding(Spacing.s4)
             .homeRecordCard()
             .padding(.top, Spacing.s3)
+            .homeRecordColumnPart()
         }
         .accessibilityHidden(true)
     }

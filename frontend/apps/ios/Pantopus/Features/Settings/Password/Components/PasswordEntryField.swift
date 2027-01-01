@@ -134,6 +134,7 @@ public struct PasswordEntryField: View {
                     .hitArea(horizontal: 6, vertical: 6)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel(isRevealed ? "Hide password" : "Show password")
             .accessibilityIdentifier(identifier.map { "\($0)_reveal" } ?? "passwordReveal")
         }

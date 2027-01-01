@@ -1,11 +1,23 @@
 import type { MetadataRoute } from 'next';
 import { API_BASE_URL } from '@pantopus/utils';
-import { isLaunchCutPath } from '@/lib/featureFlags';
-import { fetchPublicCardDesigns, openThankYou, publicShelvesOn } from '@/lib/publicShare';
+import { isLaunchCutPath, launchFeatures } from '@/lib/featureFlags';
+import { fetchPublicCardDesigns, openOccasions, openThankYou, publicShelvesOn } from '@/lib/publicShare';
+import { businessPath, fetchBusinessSitemap } from '@/lib/site/business';
+import { EXPLORE_PATH, fetchDirectoryPlaces, placePath } from '@/lib/site/directory';
 import { GUIDE_PAGES } from '@/lib/site/guidePages';
 import { GUIDES } from '@/lib/site/guides';
-import { fetchNewsSitemap, isNewsPagePath } from '@/lib/site/news';
+import {
+  fetchNewsSitemap,
+  isNewsPagePath,
+  newsHubOf,
+  newsStatePath,
+  newsStoryImagePath,
+  newsStoryWhereOf,
+} from '@/lib/site/news';
+import { fetchSearchPages } from '@/lib/site/publicListing';
 import { PILLAR_PAGES } from '@/lib/site/pillarPages';
+import { absoluteMediaUrl } from '@/lib/publicShare';
+import { publicReadLimit } from '@/lib/publicReadLimit';
 
 // The pages search engines may read, at the address every page's canonical link uses. robots.ts points to this file
 // in production only; staging and local builds tell search engines to stay out, whatever is listed here.
@@ -18,7 +30,7 @@ const SITE_URL = 'https://pantopus.com';
 
 // Public pages anyone can read, signed in or not (robots.ts keeps the private paths out).
 const PUBLIC_PAGES = [
-  '/', '/start', '/tax-check', '/cards', '/news', '/download', '/pricing', '/help', '/register', '/login',
+  '/', '/start', '/tax-check', '/cards', '/news', '/businesses', '/businesses/explore', '/list-your-business', '/crew-day', '/download', '/pricing', '/help', '/register', '/login',
   '/verify-claim', '/verify-residency',
   '/about', '/about/data-sources', '/contact', '/privacy', '/terms', '/child-safety', '/delete-account',
 ];
@@ -36,9 +48,14 @@ type GuideIndex = {
 
 async function countyPages(): Promise<string[]> {
   try {
+    const edgeSecret = process.env.EDGE_PROXY_SECRET;
+    const headers: Record<string, string> = edgeSecret
+      ? { Accept: 'application/json', 'x-pantopus-edge': edgeSecret }
+      : { Accept: 'application/json' };
     const res = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/public/county-guide`, {
       next: { revalidate: 3600 },
-      headers: { Accept: 'application/json' },
+      signal: publicReadLimit(),
+      headers,
     });
     if (!res.ok) return [];
     const index = (await res.json()) as GuideIndex;
@@ -54,7 +71,7 @@ async function countyPages(): Promise<string[]> {
   }
 }
 
-// Every Christmas card's page and, with the shelves on, each collection's page: from the one answer /cards itself
+// Every Christmas card's page, the page of all of them and, with the shelves on, each collection's: from the one answer /cards itself
 // reads (cached a minute), never a call per card. The backend answers 404 while Christmas cards are off.
 // A card's entry names its picture too, so the card can be found in a picture search.
 async function cardPages(): Promise<{ paths: string[]; pictures: Map<string, string> }> {
@@ -67,27 +84,131 @@ async function cardPages(): Promise<{ paths: string[]; pictures: Map<string, str
     ...thanks.collections.map((c) => `/cards/collection/${c.slug}`),
   ];
   const cards = [...data.designs, ...thanks.designs].filter((d) => d.slug);
+  // Another day's cards (New Year's) are made on one page, there while they can be sent.
+  const occasions = launchFeatures.cardTable ? openOccasions(data) : [];
   return {
-    paths: [...cards.map((d) => `/cards/${d.slug}`), ...collections],
-    pictures: new Map(cards.map((d) => [`/cards/${d.slug}`, `${SITE_URL}/holiday-cards/${d.id}.jpg`])),
+    paths: ['/cards/christmas', ...occasions.map((o) => `/cards/${o.slug}`), ...cards.map((d) => `/cards/${d.slug}`), ...collections],
+    pictures: new Map([
+      ...occasions.map((o): [string, string] => [`/cards/${o.slug}`, `${SITE_URL}/holiday-cards/${o.designs[0].id}.jpg`]),
+      ...cards.map((d): [string, string] => [`/cards/${d.slug}`, `${SITE_URL}/holiday-cards/${d.id}.jpg`]),
+    ]),
   };
 }
 
-// The local news pages (Around you, 2026-12-02): every story whose brief is ready and each place's page that may be
-// indexed, from the backend's one list (kept ten minutes), never a call per story. Their `updated_at` is the day the
-// page last changed (a new source, an update to the brief), so each entry carries it.
-async function newsPages(): Promise<{ paths: string[]; changed: Map<string, string> }> {
+// The local news pages (Around you): every story whose brief is ready, each indexable place hub, and each state news
+// hub, from the backend's one list (kept ten minutes), never a call per story. Only indexable hubs are submitted (never
+// a noindex hub), and a state only when one of its places has a hub: /news/<state> answers 404 for any other state.
+// Story entries carry their share card image URL too.
+async function newsPages(): Promise<{ paths: string[]; changed: Map<string, string>; pictures: Map<string, string> }> {
   const data = await fetchNewsSitemap();
-  if (!data) return { paths: [], changed: new Map() };
-  const entries = [...data.hubs, ...data.stories].filter((entry) => typeof entry?.path === 'string' && isNewsPagePath(entry.path));
-  return {
-    paths: entries.map((entry) => entry.path),
-    changed: new Map(entries.filter((entry) => Number.isFinite(Date.parse(entry.updated_at))).map((entry) => [entry.path, entry.updated_at])),
+  if (!data) return { paths: [], changed: new Map(), pictures: new Map() };
+
+  const indexableHubs = data.hubs.filter(
+    (entry) => typeof entry?.path === 'string' && isNewsPagePath(entry.path) && entry.indexable !== false,
+  );
+  const stories = data.stories.filter((entry) => typeof entry?.path === 'string' && isNewsPagePath(entry.path));
+
+  const changed = new Map<string, string>();
+  const pictures = new Map<string, string>();
+  const stateLatest = new Map<string, string>();
+
+  const bumpState = (stateCode: string, iso: string | undefined) => {
+    const ms = iso ? Date.parse(iso) : Number.NaN;
+    if (!Number.isFinite(ms)) {
+      if (!stateLatest.has(stateCode)) stateLatest.set(stateCode, '');
+      return;
+    }
+    const prev = stateLatest.get(stateCode);
+    if (!prev || ms > Date.parse(prev)) stateLatest.set(stateCode, iso as string);
   };
+
+  for (const hub of indexableHubs) {
+    if (Number.isFinite(Date.parse(hub.updated_at))) changed.set(hub.path, hub.updated_at);
+    const parsed = newsHubOf(hub.path);
+    if (parsed) bumpState(parsed.state.code, hub.updated_at);
+  }
+
+  for (const story of stories) {
+    if (Number.isFinite(Date.parse(story.updated_at))) changed.set(story.path, story.updated_at);
+    const where = newsStoryWhereOf(story.path);
+    if (where) {
+      pictures.set(story.path, `${SITE_URL}${newsStoryImagePath(where)}`);
+    }
+  }
+
+  const statePaths: string[] = [];
+  for (const [code, updated] of stateLatest.entries()) {
+    const path = newsStatePath(code);
+    statePaths.push(path);
+    if (updated) changed.set(path, updated);
+  }
+
+  return {
+    paths: [...statePaths, ...indexableHubs.map((entry) => entry.path), ...stories.map((entry) => entry.path)],
+    changed,
+    pictures,
+  };
+}
+
+// Published local business pages (/b/<username> and published sub-pages /b/<username>/<slug>), from one cached call.
+async function businessPages(): Promise<{ paths: string[]; changed: Map<string, string>; pictures: Map<string, string> }> {
+  const entries = await fetchBusinessSitemap();
+  if (!entries.length) return { paths: [], changed: new Map(), pictures: new Map() };
+  const paths: string[] = [];
+  const changed = new Map<string, string>();
+  const pictures = new Map<string, string>();
+  for (const entry of entries) {
+    if (!entry?.username) continue;
+    const basePath = businessPath(entry.username);
+    paths.push(basePath);
+    if (entry.updated_at && Number.isFinite(Date.parse(entry.updated_at))) {
+      changed.set(basePath, entry.updated_at);
+    }
+    pictures.set(basePath, `${SITE_URL}/api/og/business?u=${encodeURIComponent(entry.username)}`);
+    for (const sub of entry.pages ?? []) {
+      if (!sub?.slug) continue;
+      const subPath = businessPath(entry.username, sub.slug);
+      paths.push(subPath);
+      if (sub.updated_at && Number.isFinite(Date.parse(sub.updated_at))) {
+        changed.set(subPath, sub.updated_at);
+      }
+    }
+  }
+  return { paths, changed, pictures };
+}
+
+// The directory's place pages (/businesses/explore/portland-or, and one per kind of business there), only where enough
+// businesses fill them: from one cached answer, and none at all while the directory is switched off.
+async function directoryPages(): Promise<string[]> {
+  if (isLaunchCutPath(EXPLORE_PATH)) return [];
+  const { data } = await fetchDirectoryPlaces();
+  return (data?.places ?? []).flatMap((place) => [
+    placePath(place.slug),
+    ...place.categories.map((category) => placePath(place.slug, category.key)),
+  ]);
+}
+
+// The listings and open tasks the server lets a search engine hold (never one that names an address, a private match or a
+// sold one), from one cached answer; none while the Marketplace or Gigs is off.
+async function listedPages(): Promise<{ paths: string[]; pictures: Map<string, string> }> {
+  const { listings, gigs } = await fetchSearchPages();
+  const pictures = new Map<string, string>();
+  for (const { path, photo } of listings) {
+    const url = absoluteMediaUrl(photo);
+    if (url) pictures.set(path, url);
+  }
+  return { paths: [...listings, ...gigs].map((page) => page.path), pictures };
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [cards, counties, news] = await Promise.all([cardPages(), countyPages(), newsPages()]);
+  const [cards, counties, news, businesses, directory, listed] = await Promise.all([
+    cardPages(),
+    countyPages(),
+    newsPages(),
+    businessPages(),
+    directoryPages(),
+    listedPages(),
+  ]);
   const pages = [
     ...PUBLIC_PAGES,
     ...PILLAR_PAGES.map((page) => page.path),
@@ -95,14 +216,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...cards.paths,
     ...counties,
     ...news.paths,
+    ...businesses.paths,
+    ...directory,
+    ...listed.paths,
   ];
   // A page listed twice (a pillar page also named in PUBLIC_PAGES) is listed once; a switched-off feature's pages,
   // which redirect home, not at all.
   return [...new Set(pages)]
     .filter((path) => !isLaunchCutPath(path))
     .map((path) => {
-      const changed = GUIDE_CHECKED.get(path) ?? news.changed.get(path);
-      const picture = cards.pictures.get(path);
+      const changed = GUIDE_CHECKED.get(path) ?? news.changed.get(path) ?? businesses.changed.get(path);
+      const picture = cards.pictures.get(path) ?? news.pictures.get(path) ?? businesses.pictures.get(path) ?? listed.pictures.get(path);
       return { url: `${SITE_URL}${path}`, ...(changed ? { lastModified: changed } : {}), ...(picture ? { images: [picture] } : {}) };
     });
 }

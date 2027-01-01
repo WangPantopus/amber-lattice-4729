@@ -6,7 +6,8 @@
 //  often, on which days, when it ends, and a summary of the dates worked out
 //  on the phone ("First on Tue, Nov 17. Last on Thu, Feb 4. 24 walks.").
 //  Pushed from the Repeats row of the host's Details form and of the Change
-//  screen; "Done" goes back to it.
+//  screen; "Done" goes back to it. In two columns on a big screen: what to
+//  choose, and the summary with the dates on a month (`PlanRepeatCalendar`).
 //
 
 import SwiftUI
@@ -17,30 +18,42 @@ struct PlanRepeatsScreen: View {
     let start: Date
     let end: Date
     let noun: PlanRepeatCopy.Noun
+    /// The plan being changed, named while this stands beside the list; nil for a new one.
+    var plan: String?
     let onDone: () -> Void
 
     @State private var addsDay = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Repeats", leading: .back, onLeading: onDone)
+            PlanNavBar(title: "Repeats", plan: plan, leading: .back, onLeading: onDone)
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s5) {
-                        howOften
-                        switch draft.choice {
-                        case .weekly, .biweekly: PlanRepeatDaysField(draft: draft)
-                        case .monthly: PlanRepeatMonthField(draft: draft) { addsDay = true }
-                        case .none: EmptyView()
-                        }
-                        if draft.isOn {
-                            PlanRepeatEndsField(draft: draft) { picker in reveal(picker, with: proxy) }
-                            summary
-                            VStack(alignment: .leading, spacing: 10) {
-                                PlanScopeLine(text: PlanRepeatCopy.eachDateLine, icon: .arrowsRepeat)
-                                PlanScopeLine(text: PlanRepeatCopy.askedLine, icon: .users)
+                    PlanPageSections(column: PlanPageWidth.monthColumn) {
+                        howOften.planPageSection(.leading, order: 0)
+                        Group {
+                            switch draft.choice {
+                            case .weekly, .biweekly: PlanRepeatDaysField(draft: draft)
+                            case .monthly: PlanRepeatMonthField(draft: draft) { addsDay = true }
+                            case .none: EmptyView()
+                            }
+                            if draft.isOn {
+                                PlanRepeatEndsField(draft: draft) { picker in reveal(picker, with: proxy) }
                             }
                         }
+                        .planPageSection(.leading, order: 1, spacing: Spacing.s5)
+                        Group {
+                            if draft.isOn { summary }
+                            if PlanMonth.isDrawn(at: typeSize) { PlanRepeatCalendar(draft: draft) }
+                            if draft.isOn {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    PlanScopeLine(text: PlanRepeatCopy.eachDateLine, icon: .arrowsRepeat)
+                                    PlanScopeLine(text: PlanRepeatCopy.askedLine, icon: .users)
+                                }
+                            }
+                        }
+                        .planPageSection(.trailing, order: 2, spacing: Spacing.s5, staysInView: true)
                     }
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s1)
@@ -49,6 +62,8 @@ struct PlanRepeatsScreen: View {
             }
             Button("Done", action: onDone)
                 .planButton(.primary)
+                .padBottomActionWidth()
+                .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s3)
                 .background(Theme.Color.appSurface)
@@ -102,6 +117,7 @@ struct PlanRepeatsScreen: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -183,6 +199,7 @@ struct PlanRepeatDayButtons: View {
                         .background(Capsule().fill(on ? Theme.Color.primary600 : Color.clear))
                         .overlay(Capsule().strokeBorder(on ? Theme.Color.primary600 : Theme.Color.appTextSecondary, lineWidth: 1))
                         .contentShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(PlanRepeatRules.weekdayNames[weekday - 1])

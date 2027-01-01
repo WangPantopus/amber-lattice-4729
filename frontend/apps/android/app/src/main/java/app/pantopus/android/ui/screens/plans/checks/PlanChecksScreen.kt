@@ -41,6 +41,7 @@ import app.pantopus.android.data.api.models.plans.PlanChecksDto
 import app.pantopus.android.data.api.models.plans.PlanChecksRowDto
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.PrimaryButton
+import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.plans.components.PlanAvatar
 import app.pantopus.android.ui.screens.plans.components.PlanDivider
@@ -277,9 +278,10 @@ private fun RefundSheet(
 ) {
     var part by remember { mutableStateOf(false) }
     var dollars by remember { mutableStateOf("") }
+    val sheet = rememberWaitingSheet(busy = ui.busy, onDismiss = viewModel::closeRefund)
     ModalBottomSheet(
-        onDismissRequest = viewModel::closeRefund,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = sheet.onDismissRequest,
+        sheetState = sheet.state,
         containerColor = PantopusColors.appSurface,
         modifier = Modifier.sheetKeyboardRules().testTag("planCheckRefund"),
     ) {

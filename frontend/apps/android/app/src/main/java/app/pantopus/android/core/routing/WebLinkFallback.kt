@@ -36,11 +36,11 @@ object WebLinkFallback {
     @Volatile
     private var lastHandoff: Handoff? = null
 
-    /** True when [uri] is a link on those hosts that [DeepLinkRouter] has no destination for. */
+    /** True when [uri] is a link on those hosts that this build has no screen for ([DeepLinkRouter.opensOnWeb]). */
     fun isWebOnly(uri: Uri): Boolean =
         uri.scheme.equals("https", ignoreCase = true) &&
             uri.host?.lowercase() in HOSTS &&
-            DeepLinkRouter.resolve(uri) is DeepLinkRouter.Destination.Unknown
+            DeepLinkRouter.opensOnWeb(DeepLinkRouter.resolve(uri))
 
     /**
      * Shows [uri] in a Custom Tab of the person's browser.

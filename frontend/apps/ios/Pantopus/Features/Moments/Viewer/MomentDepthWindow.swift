@@ -278,6 +278,9 @@ struct MomentDepthWindow: View {
     let moment: MomentDTO
     let image: UIImage
     private let tilt = MomentDepthTilt.shared
+    @Environment(\.scenePhase) private var scenePhase
+    /// This photo asks for the motion sensor now.
+    @State private var tilting = false
     @State private var subject: UIImage?
 
     var body: some View {
@@ -303,9 +306,17 @@ struct MomentDepthWindow: View {
             // Low on the right, clear of where cards and dots open.
             .overlay(alignment: .bottomTrailing) { MomentDepthStandInPad().padding(.trailing, 12).padding(.bottom, 150) }
         #endif
-            .onAppear { tilt.begin() }
-            .onDisappear { tilt.end() }
+            .onAppear { tilts(true) }
+            .onDisappear { tilts(false) }
+            // Its own window put away while another stays up: the sensor rests.
+            .onChange(of: scenePhase == .background) { _, away in tilts(!away) }
             .task(id: moment.id) { subject = await MomentDepthSubjects.shared.lift(image, id: moment.id) }
+    }
+
+    private func tilts(_ on: Bool) {
+        guard on != tilting else { return }
+        tilting = on
+        if on { tilt.begin() } else { tilt.end() }
     }
 
     private func plane(_ picture: UIImage, by reach: CGFloat) -> some View {

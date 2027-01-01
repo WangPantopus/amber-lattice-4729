@@ -9,6 +9,17 @@
 
 import SwiftUI
 
+/// One node in the booking status timeline.
+struct BookingTimelineStep: Identifiable, Hashable {
+    var id: String {
+        label
+    }
+
+    let label: String
+    let time: String?
+    let done: Bool
+}
+
 extension BookingDetailView {
     // MARK: - Status banners
 
@@ -17,20 +28,18 @@ extension BookingDetailView {
         switch viewModel.status {
         case .cancelled, .declined:
             VStack(spacing: Spacing.s2) {
-                // Design frame 4: "Cancelled by host on Jun 11 · '<reason>'"
+                // Design frame 4: "Cancelled on Jun 11 · '<reason>'"
                 // (circle-slash, neutral sunken chip).
                 banner(viewModel.cancelledBannerText, icon: .circleSlash, tone: .neutral)
-                if booking.refundIssued == true {
+                if let words = viewModel.refundWords {
+                    refundWordsCard(words)
+                } else if booking.refundIssued == true {
                     refundLine
                 }
             }
         case .noShow:
             // Design frame 5: "Marked no-show · <name> didn't attend" (user-x).
             banner(noShowBannerText, icon: .userX, tone: .error)
-        case .completed, .past:
-            // Design frame 3: blue "Send a follow-up" promo (sparkles), not a
-            // success "complete" line.
-            followUpPromoBanner
         default:
             EmptyView()
         }
@@ -49,36 +58,22 @@ extension BookingDetailView {
         return "Marked no-show · the invitee didn't attend"
     }
 
-    /// Design frame 3 — blue `sparkles` promo above the past-booking dock.
-    var followUpPromoBanner: some View {
-        let first = (viewModel.booking?.inviteeName ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .split(separator: " ")
-            .first
-            .map(String.init)
-        let subject = first.flatMap { $0.isEmpty ? nil : $0 } ?? "them"
-        return HStack(alignment: .top, spacing: Spacing.s2) {
-            Icon(.sparkles, size: 16, color: Theme.Color.primaryInk)
-                .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Send a follow-up")
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                Text("Thank \(subject) and offer a time to book again.")
-                    .font(.system(size: 11))
+    /// What came of the money, as the server tells the business; Try again while it is still on its way back.
+    func refundWordsCard(_ words: String) -> some View {
+        detailCard(overline: "Refund", icon: .receipt) {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                Text(RefundSupport.linking(words, url: viewModel.refundSupportUrl))
+                    .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("scheduling.bookingDetail.refundWords")
+                if viewModel.canRetryRefund {
+                    GhostButton(title: "Try again", isEnabled: !viewModel.retryingRefund) { await viewModel.retryRefund() }
+                        .accessibilityIdentifier("scheduling.bookingDetail.retryRefund")
+                }
             }
-            Spacer(minLength: Spacing.s0)
         }
-        .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.primary50)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.primary200, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .opensSupportMail()
     }
 
     var refundLine: some View {
@@ -120,31 +115,72 @@ extension BookingDetailView {
                             .foregroundStyle(Theme.Color.appTextMuted)
                             .lineLimit(1)
                     }
+                    if let phone = booking.inviteePhone { phoneLink(phone) }
                 }
                 Spacer(minLength: Spacing.s0)
-                // Design `AttendeeRow`: trailing 36×36 outlined `message-circle`
-                // icon button in the brand blue. Routes to the (deferred) message
-                // handler.
-                Button { viewModel.message() } label: {
-                    Icon(.messageCircle, size: 17, color: Theme.Color.primaryInk)
-                        .frame(width: 36, height: 36)
-                        .background(Theme.Color.appSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Message")
-                .accessibilityIdentifier("scheduling.bookingDetail.message")
+                if cardOffersMessage { messageButton }
             }
         }
     }
 
+    /// On a big screen the bar's own Message is in view with this card, so the card doesn't offer it a second time.
+    private var cardOffersMessage: Bool {
+        guard viewModel.canMessage else { return false }
+        guard WideLayout.isBigScreen else { return true }
+        return switch viewModel.status {
+        case .confirmed, .active, .noShow: false
+        default: true
+        }
+    }
+
+    /// The number they booked with: a tap calls it. One that can't be dialled as it is written is only shown.
+    @ViewBuilder
+    private func phoneLink(_ phone: String) -> some View {
+        if let number = BookingPhone.dialled(phone), let url = URL(string: "tel:\(number)") {
+            Link(destination: url) {
+                Text(phone)
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .lineLimit(1)
+                    .hitArea(vertical: 6)
+                    .pointerHighlightsWords()
+            }
+            .accessibilityLabel("Call \(phone)")
+            .accessibilityIdentifier("scheduling.bookingDetail.phone")
+        } else {
+            Text(phone)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.Color.appTextMuted)
+                .lineLimit(1)
+        }
+    }
+
+    /// Design `AttendeeRow`: trailing 36×36 outlined `message-circle` icon button in the brand blue.
+    private var messageButton: some View {
+        Button(action: openChat) {
+            Icon(.messageCircle, size: 17, color: Theme.Color.primaryInk)
+                .frame(width: 36, height: 36)
+                .background(Theme.Color.appSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .hitArea(horizontal: 4, vertical: 4)
+                .pointerLift(cornerRadius: Radii.lg)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Message")
+        .accessibilityIdentifier("scheduling.bookingDetail.message")
+    }
+
     @ViewBuilder
     var locationCard: some View {
-        if let label = locationLabel {
+        if let place = viewModel.detail?.whereText {
+            detailCard(overline: "Location", icon: .mapPin) {
+                infoRow(icon: .mapPin, value: place, sub: nil)
+            }
+        } else if let label = locationLabel, viewModel.makesOwnPlace {
             detailCard(overline: "Location", icon: locationIcon) {
                 infoRow(icon: locationIcon, value: label.title, sub: label.detail)
             }
@@ -153,24 +189,28 @@ extension BookingDetailView {
 
     @ViewBuilder
     func assignedMemberCard(_ booking: BookingDTO) -> some View {
-        if viewModel.canReassign, booking.hostUserId != nil {
+        if viewModel.canReassign, booking.hostUserId != nil, let name = viewModel.assignedName {
             detailCard(overline: "Assigned member", icon: .userRound) {
                 HStack(spacing: Spacing.s3) {
                     ZStack {
                         Circle().fill(viewModel.owner.theme.accentBg).frame(width: 30, height: 30)
                         Icon(.userRound, size: 15, color: viewModel.accent)
                     }
-                    Text("Team member")
+                    Text(name)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
                     Spacer()
-                    Button { viewModel.presentReschedule() } label: {
-                        Text("Reassign")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(viewModel.accent)
+                    if viewModel.may(\.reassign) {
+                        Button { viewModel.presentReassign() } label: {
+                            Text("Reassign")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(viewModel.accent)
+                                .pointerHighlightsWords()
+                                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("scheduling.bookingDetail.reassign")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("scheduling.bookingDetail.reassign")
                 }
             }
         }
@@ -180,7 +220,7 @@ extension BookingDetailView {
     func intakeCard(_ booking: BookingDTO) -> some View {
         if booking.intakeAnswers?.dictValue?.isEmpty == false {
             detailCardPlain {
-                IntakeAnswersDisclosure(answers: booking.intakeAnswers)
+                IntakeAnswersDisclosure(answers: booking.intakeAnswers, startsOpen: WideLayout.isBigScreen)
             }
         }
     }
@@ -328,5 +368,26 @@ extension BookingDetailView {
         case "phone", "phone_call": .phone
         default: .calendar
         }
+    }
+}
+
+/// The number a booking's phone dials.
+enum BookingPhone {
+    /// Its digits, with a "+" only in front. What follows "ext" or "x" is an extension, which isn't dialled. Nil for
+    /// one that can't be dialled as it is written: letters in it, a "+" inside it, no digits.
+    static func dialled(_ phone: String) -> String? {
+        var head = phone.lowercased()
+        if let letter = head.firstIndex(where: \.isLetter) {
+            let rest = head[letter...]
+            let word = rest.prefix(while: \.isLetter)
+            guard ["x", "ext", "extension"].contains(String(word)),
+                  !rest.dropFirst(word.count).contains(where: \.isLetter) else { return nil }
+            head = String(head[..<letter])
+        }
+        if let mark = head.firstIndex(where: { "#,;".contains($0) }) { head = String(head[..<mark]) }
+        let kept = head.filter { $0.isASCII && ($0.isNumber || $0 == "+") }
+        let digits = kept.filter { $0 != "+" }
+        guard !digits.isEmpty, kept == digits || kept == "+" + digits else { return nil }
+        return kept
     }
 }

@@ -1,0 +1,243 @@
+package app.pantopus.android.ui.screens.crewday.crew
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
+import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayLateHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewDayReports
+import app.pantopus.android.data.crewday.CrewDayStep
+import app.pantopus.android.data.crewday.CrewTeamsRepository
+import app.pantopus.android.data.crewday.crewDayCode
+import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.loaded
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.runningFold
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** Someone on the business's team, to put on a route. */
+data class CrewDayTeammate(
+    val id: String,
+    val name: String,
+)
+
+/** One Crew Day for its crew: what needs an answer first, the route, the money, and what it can do about the day. */
+@HiltViewModel
+@Suppress("TooManyFunctions")
+class CrewDayBoardViewModel
+    @Inject
+    constructor(
+        private val repository: CrewDayCrewRepository,
+        private val teams: BusinessTeamRepository,
+        private val reports: CrewDayReports,
+        private val crews: CrewTeamsRepository,
+        kept: SavedStateHandle,
+    ) : CrewDayStepsViewModel<CrewDayDetailDto>() {
+        val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
+        val dayId: String = kept.get<String>(DAY_ID_KEY).orEmpty()
+
+        private val _team = MutableStateFlow<List<CrewDayTeammate>?>(null)
+
+        /** Null until asked for and read. */
+        val team: StateFlow<List<CrewDayTeammate>?> = _team.asStateFlow()
+
+        private var reach = CrewDayReachDto()
+
+        /** Homes whose stop is still on this phone. Once one arrives, the page is read again. */
+        val held: StateFlow<Set<String>> = reports.stops.map { it.keys }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+        init {
+            viewModelScope.launch {
+                held.runningFold(emptySet<String>() to false) { (before, _), now -> now to (before - now).isNotEmpty() }
+                    .collect { (_, arrived) -> if (arrived) refresh() }
+            }
+        }
+
+        override suspend fun read(): NetworkResult<CrewDayDetailDto> {
+            val asked = reports.beforeReading()
+            return repository.day(dayId).also {
+                when (it) {
+                    is NetworkResult.Success -> reports.keepDay(dayId, it.data.mornings(businessId), asked)
+                    is NetworkResult.Failure -> reports.dayRefused(dayId, it.error)
+                }
+            }
+        }
+
+        fun openDay(notTaxed: Boolean = false) =
+            act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId, notTaxed) }
+
+        fun confirm() = act(CONFIRM, { "Confirmed. We told every home." }) { repository.confirm(dayId) }
+
+        fun move(dates: CrewDayDatesBody) = act(MOVE, { "Sent. Each home answers for itself." }) { repository.move(dayId, dates) }
+
+        fun messageAll(text: String) = act(MESSAGE, { "Sent to ${homes(it.sent)}." }) { repository.messageAll(dayId, text.trim()) }
+
+        fun runningLate(
+            minutes: Int,
+            date: String,
+        ) = act("$LATE$minutes", { late ->
+            val missed = late.homes.outOfReach()
+            _outOfReach.value = missed.takeIf { it.isNotEmpty() }?.let { CrewDayOutOfReach(late.text, it) }
+            // With homes out of reach the page says it, and there it stays.
+            if (missed.isEmpty()) late.text ?: "${homes(late.moved)} told." else null
+        }) { repository.runningLate(dayId, minutes, date) }
+
+        private val _outOfReach = MutableStateFlow<CrewDayOutOfReach?>(null)
+
+        /** After "Running late" or "On our way": homes that need another day, until the next one of these. */
+        val outOfReach: StateFlow<CrewDayOutOfReach?> = _outOfReach.asStateFlow()
+
+        fun setWalkUps(
+            on: Boolean,
+            spareMinutes: Int,
+        ) = act(WALK_UPS, { null }) { repository.setWalkUps(dayId, on, spareMinutes) }
+
+        private val _past = MutableStateFlow<CrewDayPastCustomersDto?>(null)
+
+        /** Null until asked for and read. */
+        val past: StateFlow<CrewDayPastCustomersDto?> = _past.asStateFlow()
+
+        /** Read anew each time the sheet opens: a colleague may have invited some, or a home taken its yes back. */
+        fun loadPast() {
+            _past.value = null
+            clearProblem()
+            viewModelScope.launch {
+                when (val result = repository.pastCustomers(dayId)) {
+                    is NetworkResult.Success -> _past.value = result.data
+                    is NetworkResult.Failure -> say(NOT_YET.takeIf { result.error.code == MISSING } ?: result.error.crewDayMessage)
+                }
+            }
+        }
+
+        fun inviteChosen(homeIds: List<String>) =
+            act(PAST, { "${it.text?.trimEnd('.') ?: "${homes(it.invited)} invited"}." }) { repository.inviteChosen(dayId, homeIds) }
+
+        fun cancel(reason: String) = act(CANCEL, { null }) { repository.cancel(dayId, reason.trim()) }
+
+        fun setOrder(homeIds: List<String>) = act(ORDER, { null }) { repository.setOrder(dayId, homeIds) }
+
+        fun setTeam(userIds: List<String>) = act(TEAM, { "Saved." }) { repository.setTeam(dayId, userIds) }
+
+        /** [asked]: the sheet asked for the people; the page reads them quietly, only to say who works the route. */
+        fun loadTeam(asked: Boolean = true) {
+            if (_team.value != null) return
+            if (asked) clearProblem()
+            viewModelScope.launch {
+                when (val result = teams.members(businessId)) {
+                    is NetworkResult.Success ->
+                        _team.value =
+                            ofDaysTeam(
+                                result.data.members.mapNotNull { member ->
+                                    member.user?.let { user ->
+                                        CrewDayTeammate(user.id, user.name?.takeIf(String::isNotBlank) ?: user.username ?: "Team member")
+                                    }
+                                },
+                            )
+                    // Still unread, not empty: the sheet offers to try again, and nothing can be saved from it.
+                    is NetworkResult.Failure -> if (asked) say(result.error.crewDayMessage)
+                }
+            }
+        }
+
+        /** A day with a team picks from that team's people, and whoever is on the day already. */
+        private suspend fun ofDaysTeam(everybody: List<CrewDayTeammate>): List<CrewDayTeammate> {
+            val day = state.value.loaded ?: return everybody
+            val its = day.team ?: return everybody
+            val page = (crews.teams(businessId) as? NetworkResult.Success)?.data
+            val members = page?.teams?.firstOrNull { it.id == its.id }?.people ?: return everybody
+            val may = members.map { it.id }.toSet() + day.assignedUserIds.orEmpty()
+            return everybody.filter { it.id in may }
+        }
+
+        // ── The next stop ──
+
+        fun onTheWay(
+            homeId: String,
+            minutes: Int,
+        ) {
+            var said = CrewDayHomeViewModel.TOLD
+            stepSaying(ARRIVING, { said }) {
+                val refused = (repository.arriving(homeId, minutes) as? NetworkResult.Failure)?.error
+                val outside = refused?.offersAnotherDay == true
+                _outOfReach.value = if (outside) CrewDayOutOfReach(null, listOf(CrewDayLateHomeDto(homeId))) else null
+                // Asked whether that is fine: that is done, and nothing to try again.
+                if (refused?.crewDayCode == HOME_ASKED) said = refused.crewDayMessage
+                if (refused == null || refused.crewDayCode == HOME_ASKED) repository.day(dayId) else NetworkResult.Failure(refused)
+            }
+        }
+
+        fun startWork(homeId: String) = atHome(START, null) { repository.startWork(homeId) }
+
+        fun simple(
+            homeId: String,
+            key: String,
+        ) = atHome(key, SIMPLE_STEPS[key]) { repository.homeStep(homeId, key.replace('_', '-')) }
+
+        /** The report opens on this phone, whether or not there is signal by then. */
+        suspend fun beginReport(
+            home: CrewDayHomeDto,
+            day: CrewDayDetailDto,
+        ) = reports.begin(home, businessId, home.agreedWork(day.included, day.addOns))
+
+        /** A step at one home, then the day as it is after it. */
+        private fun atHome(
+            key: String,
+            notice: String?,
+            call: suspend () -> NetworkResult<CrewDayHomeDto>,
+        ) = step(key, notice) {
+            when (val result = call()) {
+                is NetworkResult.Success -> repository.day(dayId)
+                is NetworkResult.Failure -> result
+            }
+        }
+
+        private fun act(
+            key: String,
+            notice: (CrewDayReachDto) -> String?,
+            call: suspend () -> NetworkResult<CrewDayStep>,
+        ) = stepSaying(key, { notice(reach) }) {
+            when (val result = call()) {
+                is NetworkResult.Success -> {
+                    reach = result.data.reach
+                    NetworkResult.Success(result.data.day)
+                }
+                is NetworkResult.Failure -> result
+            }
+        }
+
+        companion object {
+            const val DAY_ID_KEY = "dayId"
+            const val OPEN = "open"
+            const val CONFIRM = "confirm"
+            const val MOVE = "move"
+            const val MESSAGE = "message"
+            const val LATE = "late"
+            const val PAST = "past"
+            const val WALK_UPS = "walk_ups"
+
+            // A server from before the homes' yes would write to every past customer, so nobody is offered there.
+            private const val MISSING = 404
+            private const val NOT_YET = "Choosing who hears isn't ready yet. Please try again in a little while."
+            const val CANCEL = "cancel"
+            const val ORDER = "order"
+            const val TEAM = "team"
+            const val ARRIVING = "on_the_way"
+            const val START = "start"
+        }
+    }
+
+internal fun homes(count: Int): String = "$count ${if (count == 1) "home" else "homes"}"

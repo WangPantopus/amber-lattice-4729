@@ -56,13 +56,14 @@ async function withJobLock(name, ttlSeconds, fn) {
 
 /** What the job kept from its last run, or null (also when it can't be read, or the column isn't there yet). */
 async function readState(name) {
-  try {
-    const { data, error } = await supabaseAdmin.from('job_locks').select('state').eq('job_name', name).maybeSingle();
-    if (error) return null;
-    return data?.state && typeof data.state === 'object' ? data.state : null;
-  } catch {
-    return null;
-  }
+  return readStateOrThrow(name).catch(() => null);
+}
+
+/** The same, for a job that writes the whole state back: one that couldn't be read is an error, not an empty one. */
+async function readStateOrThrow(name) {
+  const { data, error } = await supabaseAdmin.from('job_locks').select('state').eq('job_name', name).maybeSingle();
+  if (error) throw new Error(`the job's state couldn't be read: ${error.message}`);
+  return data?.state && typeof data.state === 'object' ? data.state : null;
 }
 
 /** Keeps `state` for the job's next run. Answers whether it was kept. */
@@ -80,4 +81,4 @@ async function writeState(name, state) {
   }
 }
 
-module.exports = { withJobLock, readState, writeState };
+module.exports = { withJobLock, readState, readStateOrThrow, writeState };

@@ -46,6 +46,7 @@ import app.pantopus.android.data.api.models.homes.RecordProvenanceDto
 import app.pantopus.android.ui.components.ChipPicker
 import app.pantopus.android.ui.components.ChipPickerOption
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.homes.property_details.HouseholdAction
 import app.pantopus.android.ui.screens.homes.property_details.HouseholdCountyPageLink
 import app.pantopus.android.ui.screens.homes.property_details.HouseholdQuestionRow
@@ -139,7 +140,11 @@ internal fun AddHomeDetailsSection(
                         color = PantopusColors.appTextSecondary,
                     )
                 }
-                Switch(checked = state.form.details.justMoved, onCheckedChange = vm::setJustMoved)
+                Switch(
+                    checked = state.form.details.justMoved,
+                    onCheckedChange = vm::setJustMoved,
+                    modifier = Modifier.switchName("Just moved here"),
+                )
             }
             // What the building's own floor-plan sheet says: this unit's plan with "Is this your layout?", or the building's plans.
             AddHomeFloorPlanCard(

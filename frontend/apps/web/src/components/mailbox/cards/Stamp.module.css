@@ -1,0 +1,6 @@
+/* A stamp, as wide as whoever draws it makes it. */
+.stamp { position: relative; display: block; flex: none; container-type: inline-size; }
+.stamp img { display: block; width: 100%; height: auto; }
+/* A few words on the pencil's foot, over the ones printed there, leaning as the stamp does. */
+.stamp i { position: absolute; left: 12.6%; top: 78.3%; width: 78.2%; height: 13.1%; display: grid; place-items: center; overflow: hidden; background: #2b3f63; transform: rotate(-2deg);
+  font: 700 calc(88cqw / var(--letters))/1 Georgia, 'Times New Roman', serif; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; color: #fdf3dc; }

@@ -103,7 +103,7 @@ struct FindATimeCard<Content: View>: View {
 /// Uppercase section overline (home green by default, matching the design).
 struct FindATimeOverline: View {
     let text: String
-    var color: Color = Theme.Color.homeDark
+    var color: Color = Theme.Color.home
 
     var body: some View {
         Text(text.uppercased())
@@ -137,6 +137,8 @@ struct FindATimeSegmented: View {
                         .background(isOn ? accent : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                         .contentShape(Rectangle())
+                        .pointerCardHover(cornerRadius: Radii.sm)
+                        .hitAreaOnBigScreens(vertical: max(0, (44 - height) / 2))
                 }
                 .buttonStyle(.plain)
             }
@@ -189,6 +191,7 @@ struct FindATimePrimaryButton: View {
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(isEnabled ? Theme.Color.homeSolid : Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isLoading)
@@ -230,6 +233,7 @@ struct FindATimeSecondaryButton: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(Theme.Color.appBorderStrong, lineWidth: 1)
             }
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(isLoading)

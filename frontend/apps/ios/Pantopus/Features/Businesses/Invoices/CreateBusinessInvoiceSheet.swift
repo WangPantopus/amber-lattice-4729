@@ -12,6 +12,8 @@
 //  Line items, an optional sales tax, "Accept tips", a native due date and a
 //  memo. The client never computes a total — the server derives subtotal /
 //  fee / total from the line items (`backend/routes/businessMoney.js:417`).
+//  On a wide sheet (page-sized on an iPad) the form keeps the left side; what
+//  the customer gets, the fees and Send are on the right.
 //
 //  Mirrors RN `InvoicesTab.tsx`'s create modal and Android
 //  `CreateInvoiceSheet` in `BusinessInvoicesScreen.kt`.
@@ -21,6 +23,7 @@ import SwiftUI
 
 @MainActor
 struct CreateBusinessInvoiceSheet: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var viewModel: BusinessSendViewModel
     /// The invoice or link went out; the host closes the sheet and says so.
     let onSent: @MainActor (String) -> Void
@@ -28,8 +31,10 @@ struct CreateBusinessInvoiceSheet: View {
     /// "Set up payouts first" opens the Payouts (Stripe Connect) screen.
     var onOpenPayouts: (@MainActor () -> Void)?
 
-    @State private var shareItem: MoneyShareItem?
     @State private var toast: ToastMessage?
+    /// What has nothing left to lose: the form as it opened (a booking's pay-link comes with its lines and who it is
+    /// for), then what was typed for a link that is made.
+    @State private var asOpened: [String]?
 
     var body: some View {
         NavigationStack {
@@ -42,20 +47,32 @@ struct CreateBusinessInvoiceSheet: View {
                         Text(error)
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.Color.error)
+                        Button("Try again") { Task { await viewModel.load() } }
+                            .accessibilityIdentifier("createInvoice.retryAccess")
                     }
                     if viewModel.tabs.contains(viewModel.tab) {
-                        if !viewModel.payoutsReady, viewModel.tab != .counterQR {
+                        // "Take payment" opens on the counter QR: without payouts it offers the way there too.
+                        if !viewModel.payoutsReady, viewModel.tab != .counterQR || viewModel.counterQR?.ready == false {
                             payoutsBanner
                         }
                         tabContent
-                    } else if viewModel.access != nil {
+                    } else if viewModel.checkedAccess {
                         // Without finance.manage (and no counter QR) there is nothing to send here.
                         Text("Your role on this team doesn't include sending invoices or pay-links.")
                             .font(.system(size: 14))
                             .foregroundStyle(Theme.Color.appTextSecondary)
                             .accessibilityIdentifier("createInvoice.notAllowed")
                     } else if viewModel.accessError == nil {
-                        Shimmer(height: 240, cornerRadius: Radii.lg)
+                        if WideLayout.isBigScreen {
+                            // In the form's columns.
+                            SendColumns {
+                                Shimmer(height: 240, cornerRadius: Radii.lg)
+                            } result: {
+                                Shimmer(height: 180, cornerRadius: Radii.lg)
+                            }
+                        } else {
+                            Shimmer(height: 240, cornerRadius: Radii.lg)
+                        }
                     }
                 }
                 .padding(Spacing.s4)
@@ -65,26 +82,62 @@ struct CreateBusinessInvoiceSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(viewModel.tab == .counterQR || viewModel.madePayLink != nil ? "Done" : "Cancel") {
-                        if viewModel.madePayLink != nil {
-                            onSent("Pay-link made.")
-                        } else {
-                            onDismiss()
-                        }
-                    }
-                    // A send in flight finishes before the sheet can close.
-                    .disabled(viewModel.isSending)
-                    .accessibilityIdentifier("createInvoice.cancel")
+                    Button(closeTitle, action: close)
+                        // A send in flight finishes before the sheet can close.
+                        .disabled(viewModel.isSending)
+                        .accessibilityIdentifier("createInvoice.cancel")
                 }
             }
             .overlay(alignment: .bottom) { toastOverlay }
         }
-        .interactiveDismissDisabled(viewModel.isSending)
+        .keepsTypedWords(viewModel.typed != asOpened, isBusy: viewModel.isSending)
+        // A long form: a page-sized sheet on an iPad, whoever opens it; phones keep their sheet.
+        .presentationSizingPageOnIPad()
         .accessibilityIdentifier("createInvoice.sheet")
-        .task { await viewModel.load() }
+        // Cancel drops what was typed without asking, so Esc is Cancel only while nothing was.
+        .closesOnEscape(
+            closeTitle,
+            enabled: !viewModel.isSending && viewModel.typed == asOpened,
+            perform: close
+        )
+        .sendsOnCommandReturn(
+            viewModel.tab == .payLink ? "Make pay-link" : "Send invoice",
+            enabled: viewModel.canSendTab,
+            isSending: viewModel.isSending
+        ) { Task { await send() } }
+        .onAppear { if asOpened == nil { asOpened = viewModel.typed } }
+        .onChange(of: viewModel.madePayLink == nil) { _, _ in asOpened = viewModel.typed }
+        .onChange(of: viewModel.currentAccount) { _, current in
+            if !current {
+                viewModel.invalidateAccess()
+                onDismiss()
+            }
+        }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await viewModel.load() }
+            if scenePhase == .background { viewModel.invalidateAccess() }
+        }
         .onChange(of: viewModel.recipientQuery) { _, _ in viewModel.searchRecipients() }
-        .sheet(item: $shareItem) { item in
-            SystemShareSheet(items: item.items)
+    }
+
+    private var closeTitle: String {
+        viewModel.tab == .counterQR || viewModel.madePayLink != nil ? "Done" : "Cancel"
+    }
+
+    private func close() {
+        if viewModel.madePayLink != nil {
+            onSent("Pay-link made.")
+        } else {
+            onDismiss()
+        }
+    }
+
+    /// What the open tab's own button does.
+    private func send() async {
+        if viewModel.tab == .payLink {
+            await viewModel.makePayLink()
+        } else if await viewModel.sendInvoice() {
+            onSent("Invoice sent.")
         }
     }
 
@@ -96,15 +149,10 @@ struct CreateBusinessInvoiceSheet: View {
             SendPayLinkTab(
                 viewModel: viewModel,
                 onDone: { onSent("Pay-link made.") },
-                onCopied: { toast = ToastMessage(text: "Link copied.", kind: .success) },
-                onShare: { shareItem = $0 }
+                onCopied: { toast = ToastMessage(text: "Link copied.", kind: .success) }
             )
         case .counterQR:
-            CounterQRPanel(
-                viewModel: viewModel,
-                onCopied: { toast = ToastMessage(text: "Link copied.", kind: .success) },
-                onShare: { shareItem = $0 }
-            )
+            CounterQRPanel(viewModel: viewModel) { toast = ToastMessage(text: "Link copied.", kind: .success) }
         }
     }
 
@@ -126,7 +174,8 @@ struct CreateBusinessInvoiceSheet: View {
             Text("Set up payouts first")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
-            Text("Money is paid only into your business's own payout account, so connect it before you send.")
+            Text("Money is paid only into your business's own payout account, so connect it before "
+                + (viewModel.tab == .counterQR ? "customers pay you here." : "you send."))
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -135,6 +184,7 @@ struct CreateBusinessInvoiceSheet: View {
                     Text("Set up payouts")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.business)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("createInvoice.setUpPayouts")
@@ -151,9 +201,16 @@ struct CreateBusinessInvoiceSheet: View {
     // MARK: - Named customer
 
     private var namedTab: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            recipientSection
+        SendColumns {
+            InvoiceRecipientPicker(
+                viewModel: viewModel,
+                noOne: "No one found. You can invoice your customers, people you’ve invoiced, booked or worked "
+                    + "for, people who messaged your business, and your connections."
+            )
             SendDraftFields(viewModel: viewModel)
+        } result: {
+            SendPreview(viewModel: viewModel)
+            SendDraftMoney(viewModel: viewModel)
             if let error = viewModel.sendError {
                 Text(error)
                     .font(.system(size: 13, weight: .semibold))
@@ -163,150 +220,10 @@ struct CreateBusinessInvoiceSheet: View {
             PrimaryButton(
                 title: "Send invoice",
                 isLoading: viewModel.isSending,
-                isEnabled: viewModel.payoutsReady
-            ) {
-                if await viewModel.sendInvoice() {
-                    onSent("Invoice sent.")
-                }
-            }
-            .accessibilityIdentifier("createInvoice.submit")
+                isEnabled: viewModel.canSendTab
+            ) { await send() }
+                .accessibilityIdentifier("createInvoice.submit")
         }
-    }
-
-    /// Picked from the people this crew already knows; their id is what's sent.
-    @ViewBuilder private var recipientSection: some View {
-        if let person = viewModel.recipient {
-            VStack(alignment: .leading, spacing: Spacing.s1) {
-                HStack(spacing: 2) {
-                    Text("Recipient")
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                    Text("*")
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.error)
-                        .accessibilityHidden(true)
-                }
-                HStack(spacing: Spacing.s2) {
-                    recipientInitials(person.name)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(person.name)
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
-                        if let handle = MadeUpUsername.handle(person.username) {
-                            Text(handle)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: Spacing.s0)
-                    Button { viewModel.clearRecipient() } label: {
-                        Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
-                            .frame(width: 32, height: 32)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Change recipient")
-                    .accessibilityIdentifier("createInvoice.recipient.change")
-                }
-                .padding(Spacing.s3)
-                .background(Theme.Color.appSurface)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
-            }
-            .accessibilityIdentifier("createInvoice.recipient.chosen")
-        } else {
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                PantopusTextField(
-                    "Recipient",
-                    text: $viewModel.recipientQuery,
-                    placeholder: "Search people you know",
-                    isRequired: true,
-                    identifier: "createInvoice.recipient"
-                )
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-
-                recipientOptionsList
-            }
-        }
-    }
-
-    private var recipientOptionsList: some View {
-        VStack(spacing: Spacing.s0) {
-            if let error = viewModel.recipientSearchError {
-                VStack(alignment: .leading, spacing: Spacing.s2) {
-                    Text(error).foregroundStyle(Theme.Color.error)
-                    Button("Try again") { viewModel.searchRecipients(immediately: true) }
-                        .accessibilityIdentifier("createInvoice.recipient.retry")
-                }
-                .font(.system(size: 13))
-                .padding(Spacing.s3)
-                .accessibilityIdentifier("createInvoice.recipient.error")
-            } else if viewModel.recipientOptions.isEmpty {
-                Text(
-                    viewModel.isSearchingRecipients
-                        ? "Searching…"
-                        : "No one found. You can invoice your customers, people you’ve invoiced, booked or worked "
-                        + "for, people who messaged your business, and your connections."
-                )
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.Color.appTextMuted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Spacing.s3)
-                .accessibilityIdentifier("createInvoice.recipient.empty")
-            } else {
-                ForEach(viewModel.recipientOptions) { person in
-                    Button { viewModel.selectRecipient(person) } label: {
-                        HStack(spacing: Spacing.s2) {
-                            recipientInitials(person.name)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(person.name)
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                    .foregroundStyle(Theme.Color.appText)
-                                    .lineLimit(1)
-                                Text([MadeUpUsername.handle(person.username), person.relationLabel]
-                                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(Theme.Color.appTextSecondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: Spacing.s0)
-                        }
-                        .padding(.horizontal, Spacing.s3)
-                        .padding(.vertical, Spacing.s2)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityIdentifier("createInvoice.recipient.option")
-                    if person.id != viewModel.recipientOptions.last?.id {
-                        Divider()
-                    }
-                }
-            }
-        }
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                .stroke(Theme.Color.appBorderSubtle, lineWidth: 1)
-        )
-    }
-
-    private func recipientInitials(_ name: String) -> some View {
-        ZStack {
-            Circle().fill(Theme.Color.business)
-            Text(String(name.prefix(1)).uppercased())
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Theme.Color.appTextInverse)
-        }
-        .frame(width: 32, height: 32)
-        .accessibilityHidden(true)
     }
 
     @ViewBuilder private var toastOverlay: some View {
@@ -315,6 +232,27 @@ struct CreateBusinessInvoiceSheet: View {
                 .padding(.bottom, Spacing.s8)
                 .transition(.opacity)
                 .dismissToast(after: toast, minimum: 2) { self.toast = nil }
+        }
+    }
+}
+
+// MARK: - What its keys go by
+
+extension BusinessSendViewModel {
+    /// Everything typed in its tabs: a form as it opened has nothing to lose.
+    var typed: [String] {
+        // Every line starts at a quantity of 1.
+        let lines = lineItems.flatMap { [$0.description, $0.amount, $0.quantity == "1" ? "" : $0.quantity] }
+        return ([taxText, memo, recipientQuery, customerLabel, recipientEmail] + lines).filter { !$0.isEmpty }
+    }
+
+    /// The open tab's own button can be used.
+    var canSendTab: Bool {
+        guard tabs.contains(tab), payoutsReady else { return false }
+        return switch tab {
+        case .named: true
+        case .payLink: madePayLink == nil && payLinkBlockedText == nil
+        case .counterQR: false
         }
     }
 }

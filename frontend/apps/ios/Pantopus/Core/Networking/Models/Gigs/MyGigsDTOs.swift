@@ -54,6 +54,13 @@ public struct MyGigDTO: Decodable, Sendable, Hashable, Identifiable {
     /// concept renamed to avoid colliding with the backend's
     /// offer-acceptance `engagement_mode` enum.
     public let taskFormat: String?
+    /// `price_style` as sent, so one this build doesn't know never fails the list.
+    public let priceStyle: String?
+
+    /// The poster named the price: people make offers on it, they don't bid.
+    public var hasPostersPrice: Bool {
+        priceStyle.flatMap(GigPriceStyle.init(rawValue:))?.hasPostersPrice == true
+    }
 
     public init(
         id: String,
@@ -80,7 +87,8 @@ public struct MyGigDTO: Decodable, Sendable, Hashable, Identifiable {
         taskArchetype: String? = nil,
         taskFormat: String? = nil,
         completionReview: String? = nil,
-        ownerConfirmedAt: String? = nil
+        ownerConfirmedAt: String? = nil,
+        priceStyle: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -107,6 +115,7 @@ public struct MyGigDTO: Decodable, Sendable, Hashable, Identifiable {
         self.sourceFlow = sourceFlow
         self.taskArchetype = taskArchetype
         self.taskFormat = taskFormat
+        self.priceStyle = priceStyle
     }
 
     enum CodingKeys: String, CodingKey {
@@ -130,6 +139,7 @@ public struct MyGigDTO: Decodable, Sendable, Hashable, Identifiable {
         case sourceFlow = "source_flow"
         case taskArchetype = "task_archetype"
         case taskFormat = "task_format"
+        case priceStyle = "price_style"
     }
 }
 

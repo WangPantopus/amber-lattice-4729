@@ -33,8 +33,11 @@ export default function CardLinkScene({
   postmarks = null,
   improved = false,
   cream = false,
+  kindName = null,
   children,
 }: {
+  /** What the read calls the card ("photo card"); absent: by its envelope, as before. */
+  kindName?: string | null;
   /** A thank-you card (Wave 5): the cream linen envelope. */
   cream?: boolean;
   /** The card improvements of November 28 (the read's `improved`): the guest page's tighter layout. */
@@ -61,7 +64,7 @@ export default function CardLinkScene({
       </div>
       <div className={styles.column}>
         {envelope && front ? (
-          <div className={`${styles.lying} ${postmarks?.length ? styles.lyingTravel : ''}`} role="img" aria-label={`${cream ? 'A thank-you card' : 'A Christmas card'}: ${front.caption}`} data-testid="cardLinkFront">
+          <div className={`${styles.lying} ${postmarks?.length ? styles.lyingTravel : ''}`} role="img" aria-label={`A ${kindName ?? (cream ? 'thank-you card' : 'Christmas card')}: ${front.caption}`} data-testid="cardLinkFront">
             {postmarks?.length ? (
               <div className={styles.addressed} aria-hidden="true" data-testid="cardLinkPostmarks">
                 {/* eslint-disable @next/next/no-img-element */}

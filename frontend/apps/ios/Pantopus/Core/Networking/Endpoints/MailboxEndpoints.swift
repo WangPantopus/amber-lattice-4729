@@ -67,6 +67,11 @@ public enum MailboxEndpoints {
         Endpoint(method: .post, path: "/api/mailbox/\(mailId)/restore")
     }
 
+    /// `GET /api/mailbox/deleted` — what was shredded in the last 30 days and can still be brought back.
+    public static func shredded() -> Endpoint {
+        Endpoint(method: .get, path: "/api/mailbox/deleted")
+    }
+
     /// `GET /api/mailbox/earnings/summary` — route
     /// `backend/routes/mailbox.js:2899`. `{ pendingEarnings, totalEarned,
     /// currency }`. Backs the Earn dashboard's balance hero.

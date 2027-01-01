@@ -21,25 +21,32 @@ extension SettingsIndexViewModel {
             GroupedListRow(
                 id: Self.pantopusAIRow,
                 label: "Pantopus AI",
-                subtext: "Names things in photos with a source, and suggests. Safety checks stay on.",
+                subtext: "Answers, drafts and names things in photos. Runs on Claude, made by Anthropic. Safety checks stay on.",
                 control: .toggle(isOn: on),
                 accessibilityIdentifier: "settings.pantopusAI"
             )
         ] + strandsChoiceRows // 8c: "Tell people when their post led me somewhere" (ReinventedStrandsMine.swift)
     }
 
-    /// The choice, read only while the switch is on (nil otherwise, or when it can't be read: no row).
+    /// The choice, read only while the switch is on (nil otherwise, or when it can't be read: no row). On only once the
+    /// person agreed to the notice before the first use too (`AINotice`).
     static func readPantopusAI() async -> Bool? {
         guard PulseReinventedFlags.shared.isOn else { return nil }
         async let strands = ReinventedStrandsChoice.shared.read() // 8c: the strands row's choice, read beside it
-        return await (MomentsStudioAI.shared.read(force: true), strands).0
+        async let agreed = AINotice.shared.isAgreed()
+        guard let on = await (MomentsStudioAI.shared.read(force: true), strands).0 else { return nil }
+        return await agreed && on
     }
 
     /// The row's switch flipped: saved, or put back when the server says no. True when the rows should be drawn again.
     func togglePantopusAI(_ rowId: String, isOn: Bool) async -> Bool {
         if await toggleStrandsChoice(rowId, isOn: isOn) { return true } // 8c: the strands row
         guard rowId == Self.pantopusAIRow else { return false }
-        pantopusAI = await MomentsStudioAI.shared.set(isOn) ?? pantopusAI
+        // On asks first, where nobody has agreed yet ("Not now" leaves it off); off takes the answer back.
+        if isOn, await !AINotice.shared.allows() { return true }
+        guard let saved = await MomentsStudioAI.shared.set(isOn) else { return true }
+        if !saved { await AINotice.shared.takeBack() }
+        pantopusAI = saved
         return true
     }
 }

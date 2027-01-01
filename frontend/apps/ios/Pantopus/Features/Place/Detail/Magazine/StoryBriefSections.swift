@@ -19,6 +19,13 @@ struct StoryReaderStyle {
     let bodySize: CGFloat
     /// The reader is wide enough for four key facts in a row.
     let wide: Bool
+    /// The sources stand in a column beside the story, not under the brief.
+    var sourcesBeside = false
+
+    /// Where the sources are, seen from the brief.
+    var sourcesPlace: String {
+        sourcesBeside ? "beside this" : "below"
+    }
 
     var ink: ReaderInk {
         paper.ink
@@ -128,6 +135,7 @@ struct StoryTimeline: View {
                 }
                 .frame(minHeight: 32)
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Living timeline, \(entries.count) updates")
@@ -333,6 +341,7 @@ struct StoryActionCard: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(added ? ink.emerald : Color.clear, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.lg, when: !added)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(added ? "Added to your calendar" : "Add \(action.title) to your calendar")
@@ -348,6 +357,7 @@ struct StoryActionCard: View {
                     .frame(minHeight: 44)
                     .background(ink.surface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(ink.border, lineWidth: 1))
+                    .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the official page.")
@@ -373,7 +383,7 @@ struct StoryActionCard: View {
     }
 }
 
-/// The brief is being written: a shimmer where it will be, and the sources are ready below.
+/// The brief is being written: a shimmer where it will be, and the sources are ready below, or beside it.
 struct StoryPendingBrief: View {
     let sourceCount: Int
     let style: StoryReaderStyle
@@ -396,7 +406,7 @@ struct StoryPendingBrief: View {
             Shimmer(height: 14, cornerRadius: Radii.xs).padding(.trailing, Spacing.s6)
             Shimmer(height: 14, cornerRadius: Radii.xs).padding(.trailing, Spacing.s16)
             Shimmer(height: 14, cornerRadius: Radii.xs).padding(.trailing, Spacing.s10)
-            Text("Source links below are already ready to open.")
+            Text("Source links \(style.sourcesPlace) are already ready to open.")
                 .scaledFont(11, relativeTo: .caption2)
                 .foregroundStyle(ink.textSecondary)
         }
@@ -409,22 +419,22 @@ struct StoryPendingBrief: View {
             withAnimation(.easeInOut(duration: 0.9).repeatForever()) { pulsing = true }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Compiling the Pantopus Brief. The sources below are ready to open.")
+        .accessibilityLabel("Compiling the Pantopus Brief. The sources \(style.sourcesPlace) are ready to open.")
         .accessibilityIdentifier("storyBriefPending")
     }
 }
 
-/// The brief isn't ready (it failed, or is taking too long): the original reporting is below.
+/// The brief isn't ready (it failed, or is taking too long): the original reporting is below, or beside it.
 struct StorySourcesOnlyNote: View {
     let style: StoryReaderStyle
-    var message = "This brief isn't ready. The original reporting is below."
+    var message: String?
     let canRetry: Bool
     let onRetry: @MainActor () -> Void
 
     var body: some View {
         let ink = style.ink
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text(message)
+            Text(message ?? "This brief isn't ready. The original reporting is \(style.sourcesPlace).")
                 .scaledFont(13, weight: .semibold, relativeTo: .footnote)
                 .foregroundStyle(ink.textStrong)
                 .fixedSize(horizontal: false, vertical: true)

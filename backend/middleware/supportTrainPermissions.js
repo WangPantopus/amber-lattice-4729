@@ -43,6 +43,10 @@ function loadSupportTrain(req, res, next) {
       if (!data) {
         return res.status(404).json({ error: 'NOT_FOUND', message: 'Support Train not found.' });
       }
+      // Taken down by Pantopus after a report: its people still read it, sign off and delete it, and nothing else about it changes.
+      if (data.taken_down_at && !['GET', 'DELETE'].includes(req.method) && !req.path.endsWith('/cancel')) {
+        return res.status(409).json({ error: 'TAKEN_DOWN', message: 'Pantopus took this Support Train down after a report, so it can’t be changed.' });
+      }
       req.supportTrain = data;
       req.activity = data.Activity;
       next();

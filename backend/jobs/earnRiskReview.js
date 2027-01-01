@@ -31,7 +31,7 @@ async function earnRiskReview() {
   const { data: expiredSuspensions } = await supabaseAdmin
     .from('EarnSuspension')
     .select('id, user_id')
-    .eq('status', 'active')
+    .eq('resolved', false)
     .lt('expires_at', now);
 
   let lifted = 0;
@@ -39,7 +39,7 @@ async function earnRiskReview() {
     try {
       await supabaseAdmin
         .from('EarnSuspension')
-        .update({ status: 'expired' })
+        .update({ resolved: true, resolved_at: now })
         .eq('id', suspension.id);
 
       // Clear user's suspension flag
@@ -85,7 +85,7 @@ async function earnRiskReview() {
     if (!userRisks[session.user_id] || session.risk_score > userRisks[session.user_id].maxScore) {
       userRisks[session.user_id] = {
         maxScore: session.risk_score,
-        flags: session.risk_flags || [],
+        flags: Array.isArray(session.risk_flags) ? session.risk_flags : [],
       };
     }
   }
@@ -113,7 +113,7 @@ async function earnRiskReview() {
           .from('EarnSuspension')
           .select('*', { count: 'exact', head: true })
           .eq('user_id', userId)
-          .eq('status', 'active');
+          .eq('resolved', false);
 
         if (existingSuspension === 0) {
           // Create suspension
@@ -124,7 +124,6 @@ async function earnRiskReview() {
             reason: `Risk score ${maxScore} exceeded threshold. Flags: ${flags.join(', ')}`,
             risk_score: maxScore,
             expires_at: expiresAt,
-            status: 'active',
           });
 
           await supabaseAdmin

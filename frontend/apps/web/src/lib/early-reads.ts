@@ -45,7 +45,8 @@ const FIRST_CONTENT_READS = FIRST_CONTENT_ENABLED ? FIRST_CONTENT_ROUTES : {};
  * session being recovered in place (lib/session-refresh.ts) is refreshed
  * first; a failed recovery starts none. A tab document whose access cookie
  * came with it (nothing to recover) at its plain address was rendered with
- * its first content, so the reads that content covers are not asked again.
+ * its first content, so the reads that content covers are not asked again: one
+ * the server had no answer to yet joins these when it comes (FirstContentBoundary).
  *
  * At low fetch priority: the page's scripts load as async scripts (low
  * priority) and content waits for them, so on a slow link these reads must

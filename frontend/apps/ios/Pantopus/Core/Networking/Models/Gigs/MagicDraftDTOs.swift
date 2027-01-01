@@ -373,6 +373,8 @@ public struct MagicPostBody: Encodable, Sendable {
     public let sourceFlow: String
     /// "instant_accept" | "curated_offers" | "quotes"
     public let engagementMode: String?
+    /// The saved card a Need now price is held on once someone accepts.
+    public let holdPaymentMethodId: String?
     /// "in_person" | "drop_off" | "remote" | "hybrid"
     public let taskFormat: String?
     public let aiConfidence: Double?
@@ -385,6 +387,7 @@ public struct MagicPostBody: Encodable, Sendable {
         beneficiaryUserId: String? = nil,
         sourceFlow: String,
         engagementMode: String?,
+        holdPaymentMethodId: String? = nil,
         taskFormat: String? = nil,
         aiConfidence: Double? = nil,
         aiDraftJson: MagicDraftDTO? = nil
@@ -395,6 +398,7 @@ public struct MagicPostBody: Encodable, Sendable {
         self.beneficiaryUserId = beneficiaryUserId
         self.sourceFlow = sourceFlow
         self.engagementMode = engagementMode
+        self.holdPaymentMethodId = holdPaymentMethodId
         self.taskFormat = taskFormat
         self.aiConfidence = aiConfidence
         self.aiDraftJson = aiDraftJson
@@ -405,6 +409,7 @@ public struct MagicPostBody: Encodable, Sendable {
         case beneficiaryUserId = "beneficiary_user_id"
         case sourceFlow = "source_flow"
         case engagementMode = "engagement_mode"
+        case holdPaymentMethodId = "hold_payment_method_id"
         case taskFormat = "task_format"
         case aiConfidence = "ai_confidence"
         case aiDraftJson = "ai_draft_json"
@@ -420,6 +425,7 @@ public struct MagicPostBody: Encodable, Sendable {
         try container.encode(beneficiaryUserId, forKey: .beneficiaryUserId)
         try container.encode(sourceFlow, forKey: .sourceFlow)
         try container.encodeIfPresent(engagementMode, forKey: .engagementMode)
+        try container.encodeIfPresent(holdPaymentMethodId, forKey: .holdPaymentMethodId)
         try container.encodeIfPresent(taskFormat, forKey: .taskFormat)
         try container.encodeIfPresent(aiConfidence, forKey: .aiConfidence)
         try container.encodeIfPresent(aiDraftJson, forKey: .aiDraftJson)
@@ -468,6 +474,8 @@ public struct MagicPostDraft: Encodable, Sendable {
     public let scopeDescription: String?
     public let depositRequired: Bool?
     public let depositAmount: Double?
+    /// What the job must include; left out while `gig_scope` is off.
+    public let requirements: [GigRequirementChoice]?
 
     public init(
         title: String,
@@ -505,8 +513,10 @@ public struct MagicPostDraft: Encodable, Sendable {
         requiresInsurance: Bool? = nil,
         scopeDescription: String? = nil,
         depositRequired: Bool? = nil,
-        depositAmount: Double? = nil
+        depositAmount: Double? = nil,
+        requirements: [GigRequirementChoice]? = nil
     ) {
+        self.requirements = requirements
         self.title = title
         self.description = description
         self.category = category
@@ -546,7 +556,7 @@ public struct MagicPostDraft: Encodable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case title, description, category, tags, items, attachments
+        case title, description, category, tags, items, attachments, requirements
         case payType = "pay_type"
         case budgetFixed = "budget_fixed"
         case hourlyRate = "hourly_rate"
@@ -598,11 +608,13 @@ public struct MagicPostResponse: Decodable, Sendable {
 public struct MagicPostGigDTO: Decodable, Sendable, Hashable {
     public let id: String
     public let title: String?
+    public let undoExpiresAt: String?
     public let undoWindowMs: Int?
     public let canUndo: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id, title
+        case undoExpiresAt = "undo_expires_at"
         case undoWindowMs = "undo_window_ms"
         case canUndo = "can_undo"
     }

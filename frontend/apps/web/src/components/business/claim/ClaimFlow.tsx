@@ -3,25 +3,19 @@
 import { useEffect, useRef, useState } from 'react';
 import * as api from '@pantopus/api';
 import { useMe } from '@/lib/me';
-import { enrichPreview, refusalOf, type EnrichPreview, type FindResult } from './claimApi';
+import { createBusinessDraft } from '../createDraft';
+import { enrichPreview, findCandidate, isFromWebsite, refusalOf, type EnrichPreview, type FindResult } from './claimApi';
 import FindStep from './FindStep';
 import IsThisYouStep from './IsThisYouStep';
 import ProveStep, { StepHeading, type ProveOutcome } from './ProveStep';
 import ConfirmStep from './ConfirmStep';
 
 // Find your business and prove it (K1–K6), behind the `business_claim` switch. In create mode it opens the create
-// wizard; "My business isn't listed — enter manually" hands over to today's wizard. In claim mode it proves an
+// wizard; one that isn't listed starts from its own website, and "Enter it yourself instead" hands over to today's wizard. In claim mode it proves an
 // existing business from that business's dashboard.
 
 type Step = 'find' | 'match' | 'prove' | 'confirm';
 const STEP_NUMBER: Record<Step, number> = { find: 1, match: 1, prove: 2, confirm: 3 };
-
-/** A username from the business's name: lowercase letters and digits, 3–30 long. */
-function usernameFrom(name: string, attempt: number): string {
-  const base = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '').slice(0, 26) || 'business';
-  const padded = base.length < 3 ? `${base}biz` : base;
-  return attempt === 0 ? padded : `${padded.slice(0, 26)}${attempt + 1}`;
-}
 
 function entityTypeFor(candidate: FindResult): string {
   if (candidate.kind === 'nonprofit') return 'nonprofit_501c3';
@@ -29,8 +23,10 @@ function entityTypeFor(candidate: FindResult): string {
   return 'for_profit';
 }
 
-export default function ClaimFlow({ mode, businessId: givenBusinessId = null, businessName = null, initialQuery = '', onManual, onExit, onDone }: {
+export default function ClaimFlow({ mode, businessId: givenBusinessId = null, businessName = null, initialQuery = '', initialCandidateId = null, onManual, onExit, onDone }: {
   mode: 'create' | 'claim';
+  /** Opened from a listing's "Claim it" on the business map (`cat:<pantopus_id>`): the flow starts at "Is this you?" with it. */
+  initialCandidateId?: string | null;
   /** Claim mode: the business's own name, to ask before proving a record under another name. */
   businessName?: string | null;
   businessId?: string | null;
@@ -56,6 +52,25 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
   const draftFor = useRef<string | null>(null);
 
   useEffect(() => { if (initialQuery && !query) setQuery(initialQuery); }, [initialQuery]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The business map's "Claim it": that one candidate, asked by id. Until it answers the first step waits; with no answer
+  // (gone, or the server doesn't know the id) it is Find, with the name typed in when the link carried one.
+  const [opening, setOpening] = useState(!!initialCandidateId);
+  useEffect(() => {
+    if (!initialCandidateId) return undefined;
+    const controller = new AbortController();
+    findCandidate(initialCandidateId, controller.signal)
+      .then((answer) => {
+        const found = (answer.results || []).find((r) => r.candidate_id === initialCandidateId) ?? answer.results?.[0];
+        if (found) {
+          setCandidate(found);
+          setStep('match');
+        }
+      })
+      .catch(() => {})
+      .finally(() => { if (!controller.signal.aborted) setOpening(false); });
+    return () => controller.abort();
+  }, [initialCandidateId]);
 
   const pick = (result: FindResult) => {
     setCandidate(result);
@@ -96,7 +111,8 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
       setBusinessId(id);
       setProof(null);
       setDocumentSent(false);
-      setStep('prove');
+      // A website alone proves nothing, and the one way left, a document, can wait: on to the page it filled in.
+      setStep(isFromWebsite(candidate) ? 'confirm' : 'prove');
     } catch (e) {
       setRefusal(refusalOf(e));
     } finally {
@@ -105,35 +121,17 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
   };
 
   const createDraft = async (c: FindResult): Promise<string> => {
-    const email = (me as { email?: string } | undefined)?.email;
-    if (!email) throw new Error('Your account has no email to start a business with. Add one in Settings.');
-    const website = c.website_domain ? `https://${c.website_domain}` : undefined;
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      try {
-        const created = await api.businesses.createBusinessFull({
-          username: usernameFrom(c.name, attempt),
-          name: c.name.slice(0, 100),
-          // The person's own sign-in email: the server gives the business an internal account address for it.
-          email,
-          business_type: entityTypeFor(c),
-          categories: c.category ? [c.category.slice(0, 50)] : [],
-          ...(website ? { website } : {}),
-          ...(c.phone_display && !c.phone_masked ? { public_phone: c.phone_display } : {}),
-        });
-        const id = created.business?.id;
-        if (!id) throw new Error('The business was not created. Please try again.');
-        // A sign-in email is never put on the page unasked; the owner adds a public email on the next screens.
-        await api.businesses.updateBusiness(id, { public_email: '' }).catch(() => {});
-        draftName.current = c.name;
-        draftFor.current = c.candidate_id;
-        return id;
-      } catch (e) {
-        const r = refusalOf(e);
-        if (r.code === 'USERNAME_TAKEN' || r.code === 'USERNAME_RESERVED') continue;
-        throw e;
-      }
-    }
-    throw new Error('We couldn\'t find a free page name for this business. Enter it manually instead.');
+    const { id } = await createBusinessDraft({
+      name: c.name,
+      email: (me as { email?: string } | undefined)?.email,
+      businessType: entityTypeFor(c),
+      categories: c.category ? [c.category] : [],
+      website: c.website_domain ? `https://${c.website_domain}` : undefined,
+      publicPhone: c.phone_display && !c.phone_masked ? c.phone_display : undefined,
+    });
+    draftName.current = c.name;
+    draftFor.current = c.candidate_id;
+    return id;
   };
 
   const back = () => {
@@ -141,9 +139,10 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
     if (step === 'find') onExit();
     else if (step === 'match') setStep('find');
     else if (step === 'prove') setStep('match');
-    else if (step === 'confirm' && !proof) setStep('prove');
+    else if (step === 'confirm' && !proof) setStep(candidate && isFromWebsite(candidate) ? 'match' : 'prove');
   };
 
+  // Not said while looking for the business: one that isn't listed goes on to a longer form with its own count.
   const n = STEP_NUMBER[step];
 
   return (
@@ -153,13 +152,14 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
           {step === 'confirm' && proof ? <span /> : (
             <button data-testid="business-onboarding-back" onClick={back} className="text-sm text-app-text-secondary hover:text-app-text-strong">← Back</button>
           )}
-          <div className="text-xs text-app-text-secondary" data-testid="business-onboarding-step">Step {n} of 3</div>
+          <div className="text-xs text-app-text-secondary" data-testid="business-onboarding-step">{step === 'find' ? null : `Step ${n} of 3`}</div>
         </div>
         <div className="h-2 bg-app-surface-sunken rounded-full overflow-hidden mb-6">
           <div className="h-2 bg-violet-600 transition-all" style={{ width: `${(n / 3) * 100}%` }} />
         </div>
         <div className="bg-app-surface rounded-xl border border-app-border p-5 sm:p-6">
-          {step === 'find' && (
+          {step === 'find' && opening && <div className="h-40" aria-busy="true" data-testid="claim-opening" />}
+          {step === 'find' && !opening && (
             <>
               <StepHeading title="Find your business">
                 {mode === 'claim'
@@ -217,6 +217,7 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
 }
 
 function foundIn(c: FindResult): string {
+  if (isFromWebsite(c)) return 'We read this on your website. You can change any of it later.';
   if (c.source === 'public_record') return `We found this in ${c.source_label}${/s$/i.test(c.source_label) ? "'" : "'s"} records.`;
   if (c.source === 'map_place') return 'We found this on the map.';
   return 'We found this in a business listing.';

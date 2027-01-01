@@ -13,11 +13,16 @@
  * Memory is information, like the person's own message: it never changes what a tool returns
  * or what a card does. Nobody else sees it, and background work never reads it, except the
  * "Plans you'd like" alerts (kind plan_alert), which the person set up for that.
+ *
+ * Preferences (kind preference) come from the person's own choices, saved by a tap of their own
+ * (services/deals/learn). They stand in this list and are forgotten from it; no chat turn and no
+ * model ever gets one, and only that person's own searches read them.
  */
 
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { homeNameFor, onlyHousehold } = require('../../utils/homeMailAccess');
 const { loadViewer } = require('../plans/planViewer');
 const { card, action, line } = require('./actionCards');
 const { DEFAULT_TIMEZONE } = require('./llm');
@@ -30,6 +35,8 @@ const FACT_MIN = 3;
 const FACT_MAX = 280;
 const TOPICS = ['you', 'household', 'home', 'plans', 'nearby', 'other'];
 const KINDS = ['fact', 'plan_alert'];
+const PREFERENCE = 'preference';
+const learned = () => require('../deals/learn/prefs');
 const TURN_ITEMS = 8;
 const TURN_CHARS = 1500;
 const REVIEW_AFTER_YEARS = 1;
@@ -119,13 +126,17 @@ async function countItems(userId) {
   return count || 0;
 }
 
-/** The homes the items name: their labels (the home's name, else its city). */
-async function homeLabels(ids) {
+/** The homes the items name: their labels (the home's name, for its household; else its city). */
+async function homeLabels(userId, ids) {
   const wanted = [...new Set(ids.filter(isUuid))];
   if (!wanted.length) return new Map();
-  const { data, error } = await supabaseAdmin.from('Home').select('id, name, city').in('id', wanted);
-  if (error) throw new Error(`Home read failed: ${error.message}`);
-  return new Map((data || []).map((home) => [home.id, clip(home.name, 60) || clip(home.city, 60) || 'Your home']));
+  const [{ data, error }, mine] = await Promise.all([
+    supabaseAdmin.from('Home').select('id, name, city, created_by_user_id').in('id', wanted),
+    onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('home_id, verification_status, verification_source').eq('user_id', userId)).in('home_id', wanted),
+  ]);
+  if (error || mine.error) throw new Error(`Home read failed: ${(error || mine.error).message}`);
+  const seat = new Map((mine.data || []).map((row) => [row.home_id, row]));
+  return new Map((data || []).map((home) => [home.id, clip(homeNameFor(userId, home, seat.get(home.id)), 60) || clip(home.city, 60) || 'Your home']));
 }
 
 /** Where each item came from: its chat turn's conversation, while that still exists. */
@@ -144,15 +155,20 @@ function reviewDueAt(rows) {
   return DateTime.fromMillis(oldest, { zone: 'utc' }).plus({ years: REVIEW_AFTER_YEARS }).toISO({ suppressMilliseconds: false });
 }
 
-function itemView(row, { labels, visible, from }) {
+/** A plan alert as the apps know it: `since` is the server's own note (alertsStartFrom). */
+const alertView = ({ since: _since, ...alert }) => alert;
+
+/** `opens`: what this app can show. One that doesn't know preferences gets them as facts, which it can show and forget. */
+function itemView(row, { labels, visible, from, opens = [] }) {
   const home = row.home_id ? { id: row.home_id, label: labels.get(row.home_id) || 'A home' } : null;
   return {
     id: row.id,
     fact: row.fact,
     topic: row.topic,
-    kind: row.kind,
+    kind: row.kind === PREFERENCE && !opens.includes(PREFERENCE) ? 'fact' : row.kind,
     sensitive: row.sensitive,
-    ...(row.kind === 'plan_alert' ? { alert: row.structured } : {}),
+    ...(row.kind === PREFERENCE && opens.includes(PREFERENCE) ? { preference: learned().listView(row) } : {}),
+    ...(row.kind === 'plan_alert' ? { alert: alertView(row.structured || {}) } : {}),
     home,
     in_use: !row.home_id || visible.has(row.home_id),
     from: (row.source_request_id && from.get(row.source_request_id)) || null,
@@ -161,20 +177,20 @@ function itemView(row, { labels, visible, from }) {
   };
 }
 
-async function viewsOf(userId, rows) {
+async function viewsOf(userId, rows, opens = []) {
   const [labels, mine, from] = await Promise.all([
-    homeLabels(rows.map((row) => row.home_id)),
+    homeLabels(userId, rows.map((row) => row.home_id)),
     homesOf(userId),
     sources(rows.map((row) => row.source_request_id)),
   ]);
   const visible = new Set(mine.homes.map((home) => home.id));
-  return rows.map((row) => itemView(row, { labels, visible, from }));
+  return rows.map((row) => itemView(row, { labels, visible, from, opens }));
 }
 
 /** GET /api/ai/memory (§5.4): every item, newest first, with the review date. */
-async function listMemory(userId) {
+async function listMemory(userId, { opens = [] } = {}) {
   const rows = await readItems(userId);
-  return { items: await viewsOf(userId, rows), count: rows.length, limit: LIMIT, review_due_at: reviewDueAt(rows) };
+  return { items: await viewsOf(userId, rows, opens), count: rows.length, limit: LIMIT, review_due_at: reviewDueAt(rows) };
 }
 
 async function ownItem(userId, id) {
@@ -251,6 +267,7 @@ async function saveFromCard(userId, cardId, attempt = 0) {
 /** PATCH /api/ai/memory/:id: new words for a fact (checked as a new one), which also counts as reviewing it. */
 async function editFact(userId, id, value) {
   const row = await ownItem(userId, id);
+  if (row.kind === PREFERENCE) throw new MemoryError(400, 'MEMORY_NOT_EDITABLE', 'Change this one in the newest Pantopus. You can forget it here.');
   if (row.kind !== 'fact') throw new MemoryError(400, 'MEMORY_NOT_EDITABLE', "A plan alert can't be edited. Delete it and ask Pantopus again.");
   const checked = checkFact(value);
   if (checked.error) throw new MemoryError(400, 'MEMORY_FACT_INVALID', checked.reason);
@@ -263,18 +280,22 @@ async function editFact(userId, id, value) {
   return (await viewsOf(userId, [data]))[0];
 }
 
-/** DELETE /api/ai/memory/:id: forgetting deletes the row. */
+/** DELETE /api/ai/memory/:id: forgetting deletes the row. A preference is first taken out of every search that uses it: what that touched is the answer. */
 async function forget(userId, id) {
   const row = await ownItem(userId, id);
+  if (row.kind === PREFERENCE) return learned().forget(userId, row.id);
   const { error } = await supabaseAdmin.from('AgentMemoryItem').delete().eq('id', row.id).eq('user_id', userId);
   if (error) throw new Error(`Memory delete failed: ${error.message}`);
+  return { touched: [] };
 }
 
 /** DELETE /api/ai/memory: Forget everything. */
 async function forgetAll(userId) {
+  const before = await countItems(userId);
+  const { touched } = await learned().forgetAll(userId);
   const { data, error } = await supabaseAdmin.from('AgentMemoryItem').delete().eq('user_id', userId).select('id');
   if (error) throw new Error(`Memory delete failed: ${error.message}`);
-  return { deleted: (data || []).length };
+  return { deleted: Math.max(before, (data || []).length), touched };
 }
 
 /** POST /api/ai/memory/reviewed: "Looks right" marks every item reviewed. */
@@ -316,7 +337,7 @@ async function homeFor(userId, homeId) {
   const { homes } = await homesOf(userId);
   const home = homes.find((candidate) => candidate.id === homeId);
   if (!home) return { error: 'That home is not one of theirs. Use a home id from the context or get_user_context, or null.' };
-  const labels = await homeLabels([home.id]);
+  const labels = await homeLabels(userId, [home.id]);
   return { home: { id: home.id, label: labels.get(home.id) } };
 }
 
@@ -383,7 +404,7 @@ async function draftPlanAlert(args, ctx) {
   const { rows, duplicate } = await alreadySaved(ctx.userId, fact);
   if (duplicate) return { message: 'They already have this plan alert. Say so; no card.' };
   if (rows.length >= LIMIT) return { error: `${SAVED_ELSEWHERE} Say so, and link memory_settings.` };
-  const labels = await homeLabels([home.id]);
+  const labels = await homeLabels(ctx.userId, [home.id]);
   const draft = memoryCard({
     fact,
     topic: 'plans',
@@ -398,7 +419,7 @@ async function draftPlanAlert(args, ctx) {
 
 /** Items the person can still use: no home, or a home they still see. */
 async function usableItems(userId) {
-  const rows = await readItems(userId);
+  const rows = (await readItems(userId)).filter((row) => row.kind !== PREFERENCE);
   if (!rows.some((row) => row.home_id)) return rows;
   const mine = await homesOf(userId);
   const visible = new Set(mine.homes.map((home) => home.id));
@@ -529,6 +550,19 @@ async function turnContext(userId, { screen = null, message = '', recall = false
   return [CONTEXT_HEADING, ...lines, privateLine].filter(Boolean).join('\n');
 }
 
+// ─── After a pause (pauses.js) ─────────────────────────────────────────────
+
+/** Resuming: the person's plan alerts are about plans posted from now on, not the ones posted while they had paused. */
+async function alertsStartFrom(userId, now = new Date()) {
+  const { data, error } = await supabaseAdmin.from('AgentMemoryItem').select('id, structured').eq('user_id', userId).eq('kind', 'plan_alert').limit(LIMIT + 20);
+  if (error) throw new Error(`Plan alerts read failed: ${error.message}`);
+  await Promise.all((data || []).map(async (row) => {
+    const { error: writeError } = await supabaseAdmin.from('AgentMemoryItem')
+      .update({ structured: { ...(row.structured || {}), since: now.toISOString() } }).eq('id', row.id).eq('user_id', userId);
+    if (writeError) throw new Error(`Plan alert update failed: ${writeError.message}`);
+  }));
+}
+
 // ─── The yearly review (§5.5) ──────────────────────────────────────────────
 
 const REVIEW_TYPE = 'assistant_memory_review';
@@ -593,6 +627,7 @@ module.exports = {
   forgetAll,
   markReviewed,
   runMemoryReview,
+  alertsStartFrom,
   checkFact,
   isSensitiveText,
   wordsOf,

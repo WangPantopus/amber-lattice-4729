@@ -111,11 +111,18 @@ struct MomentReplyCreatedDTO: Decodable {
 
 struct MomentReplyBody: Encodable {
     let text: String
+    let actingAsBusinessId: String?
     /// One id for this send, so a reply the network tried twice is kept once.
     let clientRequestId = UUID().uuidString.lowercased()
 
+    init(text: String, actingAsBusinessId: String? = nil) {
+        self.text = text
+        self.actingAsBusinessId = actingAsBusinessId
+    }
+
     private enum CodingKeys: String, CodingKey {
         case text
+        case actingAsBusinessId = "acting_as_business_id"
         case clientRequestId = "client_request_id"
     }
 }

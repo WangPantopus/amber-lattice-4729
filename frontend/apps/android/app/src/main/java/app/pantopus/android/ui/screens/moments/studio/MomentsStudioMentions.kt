@@ -32,6 +32,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.relationships.RelationshipUserDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.relationships.RelationshipsRepository
@@ -133,7 +134,7 @@ class MomentsStudioMentionsViewModel
             if (reading || !_people.value.isNullOrEmpty()) return
             reading = true
             viewModelScope.launch {
-                val read = relationships.list(status = "accepted", limit = 100, force = true)
+                val read = relationships.accepted(force = true)
                 val people =
                     (read as? NetworkResult.Success)
                         ?.data
@@ -167,7 +168,8 @@ internal fun StudioMentionRow(
     val query = mentionQuery(caption).takeIf { !madeUp } ?: return
     LaunchedEffect(Unit) { people.read() }
     val all by people.people.collectAsStateWithLifecycle()
-    val offered = all.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }.take(OFFERED)
+    val typed = TypedWords(query)
+    val offered = all.orEmpty().filter { typed.foundIn(it.name) }.take(OFFERED)
     if (offered.isEmpty()) return
     LazyRow(
         modifier = modifier.fillMaxWidth().keepsKeyboard().semantics { contentDescription = "Mention someone" },

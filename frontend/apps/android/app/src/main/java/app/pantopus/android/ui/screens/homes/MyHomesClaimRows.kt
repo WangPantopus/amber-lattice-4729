@@ -2,6 +2,7 @@ package app.pantopus.android.ui.screens.homes
 
 import app.pantopus.android.data.api.models.homes.MyHome
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
+import app.pantopus.android.data.api.models.homes.RefusedClaimDto
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.ui.components.StatusChipVariant
 import app.pantopus.android.ui.screens.shared.list_of_rows.CompactButtonVariant
@@ -14,6 +15,7 @@ import app.pantopus.android.ui.screens.shared.list_of_rows.RowSection
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowTemplate
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowTrailing
 import app.pantopus.android.ui.screens.status.waiting_room.WaitingRoomApproval
+import app.pantopus.android.ui.screens.status.waiting_room.WaitingRoomOwner
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 
@@ -30,14 +32,24 @@ internal const val CLAIM_INFO_REQUEST_LABEL = "Pantopus asked for more"
 
 /** What the claim waits on, as web My Homes says it. */
 internal val OwnershipClaimDto.waitingLabel: String
-    get() =
-        when {
+    get() {
+        // The owner's check by ID and the county record (VERIFY2) says it when there is one.
+        val ownerCheck = owner?.let(WaitingRoomOwner::summary)
+        return when {
             openInfoRequest != null -> CLAIM_INFO_REQUEST_LABEL
+            ownerCheck != null -> ownerCheck
             approval != null -> WaitingRoomApproval.summary(approval)
             hasEvidence == false -> "Document needed"
             hasEvidence == true -> "Under review"
             else -> "Check document status"
         }
+    }
+
+/** The line over a Home whose claim is in review (Place and Today). */
+internal val OwnershipClaimDto.reviewSentence: String
+    get() =
+        owner?.takeIf { openInfoRequest == null }?.let(WaitingRoomOwner::waitingSentence)
+            ?: "Your claim is in review. $waitingLabel."
 
 /** Claims in review for a Home the list doesn't show already. A private setup is not a verification receipt (web). */
 internal fun claimsInReview(
@@ -59,8 +71,13 @@ internal class MyHomesClaims {
     var error: String? = null
         private set
 
+    /** The claims Pantopus turned down ("Not approved"). */
+    var refused: List<RefusedClaimDto> = emptyList()
+        private set
+
     fun showStored(repo: HomesRepository) {
         if (claims.isEmpty()) claims = repo.myClaimsCopy()?.claims.orEmpty()
+        if (refused.isEmpty()) refused = repo.myClaimsCopy()?.refused.orEmpty()
     }
 
     suspend fun read(
@@ -68,7 +85,10 @@ internal class MyHomesClaims {
         force: Boolean,
     ) {
         val stored = repo.myClaimsStored(force).data
-        if (stored != null) claims = stored.claims
+        if (stored != null) {
+            claims = stored.claims
+            refused = stored.refused.orEmpty()
+        }
         error = if (stored == null) "Your claims could not be checked. Retry." else null
     }
 
@@ -78,6 +98,7 @@ internal class MyHomesClaims {
 
     fun clear() {
         claims = emptyList()
+        refused = emptyList()
         error = null
     }
 }

@@ -50,7 +50,8 @@ export default function RosterSeats({
   attendees: BookingAttendee[];
   waitlist: WaitlistEntry[];
   promotingId: string | null;
-  onPromote: (entry: WaitlistEntry) => void;
+  /** Absent for someone who can't promote: the waitlist is then only read. */
+  onPromote?: (entry: WaitlistEntry) => void;
   onMessageAll?: () => void;
   onAdjustCapacity?: (next: number) => void;
   onAddAttendee?: () => void;
@@ -141,7 +142,7 @@ export default function RosterSeats({
                       </p>
                     </div>
                   </div>
-                  <button
+                  {onPromote && <button
                     type="button"
                     onClick={() => onPromote(w)}
                     disabled={!canPromoteRow || busy}
@@ -154,8 +155,8 @@ export default function RosterSeats({
                   >
                     <ArrowUp className="h-3.5 w-3.5" aria-hidden />
                     {busy ? "Promoting…" : "Promote to seat"}
-                  </button>
-                  {!canPromoteRow && (
+                  </button>}
+                  {onPromote && !canPromoteRow && (
                     <p className="mt-1.5 text-center text-[10px] text-app-text-muted">
                       Open a seat to promote
                     </p>

@@ -17,6 +17,8 @@ import SwiftUI
 @MainActor
 public struct BeaconProfileView: View {
     @State private var viewModel: BeaconProfileViewModel
+    /// The list this page is open beside, on a big screen: it reads its rows again when the follow changes here.
+    @Environment(\.besideList) private var besideList
     private let onBack: @MainActor @Sendable () -> Void
     private let onEditPersona: @MainActor @Sendable (String) -> Void
     private let onComposeBroadcast: @MainActor @Sendable (String) -> Void
@@ -62,7 +64,10 @@ public struct BeaconProfileView: View {
             ),
             onDismiss: {
                 viewModel.clearHandshakeTier()
-                Task { await viewModel.refresh() }
+                Task {
+                    await viewModel.refresh()
+                    besideList?.itemChanged()
+                }
             },
             content: {
                 PrivacyHandshakeWizardView(
@@ -76,10 +81,11 @@ public struct BeaconProfileView: View {
                         }
                     }
                 )
+                .sheetLeavesScreenColumn()
             }
         )
         .accessibilityIdentifier("beaconProfile")
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarHiddenUnlessBesideList()
         .task { await viewModel.load() }
     }
 
@@ -116,90 +122,26 @@ public struct BeaconProfileView: View {
                     }
                 }
             },
+            // The banner and card move between the panel and the page: the same broadcast stays in view.
+            scrollPlace: WideLayout.mayBeBigScreen ? viewModel.scrollPlace : nil,
             header: {
-                VStack(spacing: Spacing.s0) {
-                    PublicProfileBanner(kind: .persona)
-                    BeaconIdentityBlock(
-                        identity: .personal,
-                        name: payload.displayName,
-                        handle: payload.handle,
-                        tierLabel: payload.header.tierLabel,
-                        isVerifiedNeighbor: false,
-                        locality: nil,
-                        bio: payload.bio,
-                        isVerified: payload.header.isVerified,
-                        avatarURL: payload.header.avatarURL,
-                        stats: payload.stats
-                    ) {
-                        identityActions(for: payload)
-                    }
-                }
-                .accessibilityIdentifier("beaconProfilePersonaHeader")
+                BeaconProfileHeader(payload: payload, onOpenLink: onOpenLink) { identityActions(for: payload) }
             },
             body: {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    if payload.isOwner {
-                        BeaconOwnerAnalyticsStrip(followerStat: payload.stats.first?.value ?? "—") {
-                            onOpenInsights()
-                        }
-                        .padding(.horizontal, Spacing.s4)
-
-                        if payload.broadcastEnabled {
-                            BeaconComposeCTA(audienceLabel: payload.audienceLabel) {
-                                onComposeBroadcast(payload.personaId)
-                            }
-                            .padding(.horizontal, Spacing.s4)
-                        }
-                    }
-
-                    BeaconProfileTabStrip(
-                        tabs: tabs(for: payload),
-                        selected: viewModel.selectedTab
-                    ) { viewModel.selectedTab = $0 }
-                        .padding(.horizontal, Spacing.s4)
-
-                    tabContent(payload)
-                }
-                .padding(.top, Spacing.s4)
-            }
-        )
-    }
-
-    @ViewBuilder
-    private func tabContent(_ payload: BeaconProfileContent) -> some View {
-        switch viewModel.selectedTab {
-        case .broadcasts:
-            if payload.posts.isEmpty && payload.isOwner {
-                BeaconOwnerEmptyBroadcasts(
-                    broadcastEnabled: payload.broadcastEnabled
-                ) { onComposeBroadcast(payload.personaId) }
-                    .padding(.horizontal, Spacing.s4)
-            } else {
-                PublicProfilePostsFeed(
-                    kind: .persona,
-                    posts: payload.posts,
+                BeaconProfileBody(
+                    payload: payload,
+                    followsAlready: viewModel.followStatus != .none,
+                    selectedTab: $viewModel.selectedTab,
+                    onOpenInsights: onOpenInsights,
+                    onCompose: { onComposeBroadcast(payload.personaId) },
                     onUnlock: { post in viewModel.unlockBroadcast(tierRank: post.targetTierRank) },
-                    onEmptyCTA: { if !payload.isOwner { viewModel.follow() } }
+                    onFollow: { viewModel.follow() },
+                    onOpenLink: onOpenLink
                 )
             }
-        case .about:
-            BeaconAboutSection(payload: payload, onOpenLink: onOpenLink)
-                .padding(.horizontal, Spacing.s4)
-        case .tiers:
-            BeaconTiersSection(tiers: payload.tiers, isOwner: payload.isOwner)
-                .padding(.horizontal, Spacing.s4)
-        }
-    }
-
-    private func tabs(for payload: BeaconProfileContent) -> [BeaconProfileTabStrip.Tab] {
-        var tabs: [BeaconProfileTabStrip.Tab] = [
-            .init(tab: .broadcasts, label: "Broadcasts", count: payload.posts.isEmpty ? nil : payload.posts.count),
-            .init(tab: .about, label: "About", count: nil)
-        ]
-        if !payload.tiers.isEmpty {
-            tabs.append(.init(tab: .tiers, label: "Tiers", count: payload.tiers.count))
-        }
-        return tabs
+        )
+        // On a wide screen: who this is and what the page is about on the left, the broadcasts beside it.
+        .headerBeside()
     }
 
     // MARK: - Header actions
@@ -224,9 +166,13 @@ public struct BeaconProfileView: View {
                 }
             case .pending:
                 BeaconHeaderPrimaryButton(title: "Requested", icon: .check, isProminent: false) {}
+                    .hoverEffectDisabled()
             case .active:
                 BeaconHeaderPrimaryButton(title: "Following", icon: .check, isProminent: false) {
-                    Task { await viewModel.unfollow() }
+                    Task {
+                        await viewModel.unfollow()
+                        besideList?.itemChanged()
+                    }
                 }
             }
         }
@@ -266,6 +212,39 @@ private struct BeaconProfileLoadingLayout: View {
     let onBack: @MainActor () -> Void
 
     var body: some View {
+        Group {
+            if WideLayout.isBigScreen {
+                // The loaded page's own frame: the panel beside the broadcasts where both fit, else one page.
+                ContentDetailShell(title: nil, onBack: onBack, header: { header }, body: { broadcasts })
+                    .headerBeside()
+            } else {
+                phonePage
+            }
+        }
+        .accessibilityIdentifier("beaconProfileLoading")
+    }
+
+    private var header: some View {
+        VStack(spacing: Spacing.s0) {
+            Shimmer(height: 120, cornerRadius: 0)
+            // Over the banner's foot, as the identity card.
+            Shimmer(height: 190, cornerRadius: Radii.xl)
+                .padding(.horizontal, Spacing.s4)
+                .offset(y: -40)
+                .padding(.bottom, -40)
+        }
+    }
+
+    private var broadcasts: some View {
+        VStack(spacing: Spacing.s3) {
+            ForEach(0..<3, id: \.self) { _ in
+                Shimmer(height: 140, cornerRadius: Radii.xl)
+            }
+        }
+        .padding(.horizontal, Spacing.s4)
+    }
+
+    private var phonePage: some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: nil, onBack: onBack, action: nil)
             VStack(spacing: Spacing.s4) {
@@ -281,7 +260,6 @@ private struct BeaconProfileLoadingLayout: View {
             Spacer()
         }
         .background(Theme.Color.appBg)
-        .accessibilityIdentifier("beaconProfileLoading")
     }
 }
 

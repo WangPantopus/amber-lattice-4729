@@ -99,7 +99,7 @@ Revocation is checked on every request (`verifyToken` → `AuthSession.revoked_a
 
 ### 1.5 Web session recovery (Next middleware)
 
-The Next.js middleware (`frontend/apps/web/src/middleware.ts`) can only see the 1-hour `pantopus_access` cookie and the 30-day `pantopus_session=1` flag — the 7-day `pantopus_refresh` cookie is path-scoped to `/api/users/refresh` and invisible to it. Historically "flag present, access missing" cleared **all** cookies before any refresh attempt, so web persistence was weaker than the 7-day cookie implied. Since 2026-08 that state is treated as *maybe signed in*: `/app/*` (and `/`) are redirected to the same-origin route **`/session/refresh?redirectTo=…`** which calls `POST /api/users/refresh` through `refreshAuthSession()` (the single-flight mutex in `frontend/packages/api/src/client.ts`, so a page-level 401 retry and the middleware hand-off can never race into `TOKEN_REUSE`). Success ⇒ full navigation back to `redirectTo`; a definitive 401 ⇒ `POST /api/users/logout` (which clears the path-scoped refresh cookie too) then `/login?redirectTo=…` (or the public twin, e.g. `/gigs/:id`); a transient failure keeps the cookies and offers Retry. A sessionStorage guard stops a redirect loop if a "successful" refresh does not produce an access cookie. Auth pages (`/login`, …) simply render with the stale cookies (a fresh login overwrites them). Web still has no device binding: browsers appear as `AuthSession` rows and can be revoked, but the refresh cookie remains a bearer secret protected by httpOnly + SameSite + CSRF (device cookies are a Phase-4 item).
+The Next.js middleware (`frontend/apps/web/src/proxy.ts`, which Next.js 16 calls the proxy) can only see the 1-hour `pantopus_access` cookie and the 30-day `pantopus_session=1` flag — the 7-day `pantopus_refresh` cookie is path-scoped to `/api/users/refresh` and invisible to it. Historically "flag present, access missing" cleared **all** cookies before any refresh attempt, so web persistence was weaker than the 7-day cookie implied. Since 2026-08 that state is treated as *maybe signed in*: `/app/*` (and `/`) are redirected to the same-origin route **`/session/refresh?redirectTo=…`** which calls `POST /api/users/refresh` through `refreshAuthSession()` (the single-flight mutex in `frontend/packages/api/src/client.ts`, so a page-level 401 retry and the middleware hand-off can never race into `TOKEN_REUSE`). Success ⇒ full navigation back to `redirectTo`; a definitive 401 ⇒ `POST /api/users/logout` (which clears the path-scoped refresh cookie too) then `/login?redirectTo=…` (or the public twin, e.g. `/gigs/:id`); a transient failure keeps the cookies and offers Retry. A sessionStorage guard stops a redirect loop if a "successful" refresh does not produce an access cookie. Auth pages (`/login`, …) simply render with the stale cookies (a fresh login overwrites them). Web still has no device binding: browsers appear as `AuthSession` rows and can be revoked, but the refresh cookie remains a bearer secret protected by httpOnly + SameSite + CSRF (device cookies are a Phase-4 item).
 
 ### Cookie Configuration
 
@@ -420,6 +420,43 @@ req.businessUserId      // The business account's user ID
 1. HomePermissionOverride (explicit grant/deny per user)
 2. HomeRolePermission (defaults for role_base)
 ```
+
+#### What each role holds (`20261229400000_household_roles.sql`, a release after the server that limits them)
+
+| Role | Holds |
+|------|-------|
+| owner | everything |
+| admin | everything except deciding about owners (`ownership.manage`, `ownership.transfer`, `dispute.manage`, `verification.manage`) |
+| manager | what a member has, and repairs, bills and changing the calendar |
+| lease_resident | who lives there, the calendar, packages, Wi-Fi, tasks |
+| member | who lives there, documents, the calendar (reading), tasks |
+| restricted_member, guest | the home's overview |
+| service_provider | the overview, repairs and tasks they work on |
+
+**Invited as "Tenant / Roommate"** (the website's choice until December 26, 2026): stored as a member, with the documents
+closed (a refusal of `docs.view` without a `created_by`) until somebody who may manage members says which it is.
+`GET /api/homes/:id/occupants` marks them for those people with `role_question: 'tenant_or_roommate'`; the answer is a role
+given on Members, `member` again or `lease_resident`, and it takes the refusal away (`mutate_home_member`).
+
+**Emergency information** is a right of its own, `emergency.view`. The server works it out from the role
+(`seesEmergencyInfo` in `utils/homeAccessPolicy.js`): owners, admins, managers, members and tenants have it, and whoever has
+`sensitive.view`; never a child, a guest or a helper, nor somebody `sensitive.view` was refused to. It isn't in the
+database's permission enum, so compare a permission list with the database's through `permissionsKey`. Never give
+`sensitive.view` for it: that also opens the tasks, documents and calendar entries marked "sensitive".
+
+**A claim that steps back** for somebody who proved the address keeps only the overview and tasks of these roles
+(`claimKeeps`, and `home_effective_access` in SQL).
+
+**Living together** (profiles, posts for connections, writing to somebody, group chats, support trains) is narrower than
+having a role in a home: a guest or service provider doesn't live there, nor an owner with their tenant or with anybody at
+a home that is rented out (`homesLivedInTogether` in `utils/visibilityPolicy.js`, `group_chat_people` in SQL).
+
+**Reading the calendar isn't running it.** A home's bookings, with the visitor's email, phone and answers, and who is
+free when need `calendar.edit` (`canManageOwner` in `services/scheduling/schedulingShared.js`).
+
+**Inviting.** On the website "Roommate" gives `member` and "Tenant" gives `lease_resident`. Only an owner invites an
+admin. An invitation keeps the rights its role had when it was sent: a migration that changes a role's rows must also end
+the open invitations for that role, as this one does, or they can be neither accepted nor sent again.
 
 ### 6.4 Home Authority (`middleware/requireAuthority.js`)
 

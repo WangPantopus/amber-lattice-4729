@@ -4,6 +4,7 @@ const db = require('../../config/supabaseAdmin');
 const legacy = require('../feedService');
 const { homeAreaContext, myAreas, openAreas, areaDto, AREA_SELECT } = require('./areas');
 const { postScopeAccess, canReadPost } = require('./readAccess');
+const blockService = require('../blockService');
 const { displayedPoint } = require('./distanceText');
 const { postCards } = require('./cards');
 const seen = require('./seen');
@@ -48,6 +49,9 @@ async function scan(context, { view, topic, lower, before, readAt, take = Infini
   const found = [];
   let count = 0;
   let position = before;
+  // The reader's block list once for the whole scan, not one check per author of every chunk.
+  const blocked = blockService.recentBlockedUserIds(context.userId);
+  blocked.catch(() => {});
   for (;;) {
     let query = context.scope.query(legacy.onlyShownPosts(db.rpc('pulse_feed_area_candidates', {
       p_area_id: context.area.id,
@@ -72,7 +76,7 @@ async function scan(context, { view, topic, lower, before, readAt, take = Infini
     }))).map(row => row.id) : []);
     eligible = eligible.filter(post => post.area_id || legacyIds.has(post.id));
     if (view === 'following') eligible = eligible.filter(post => follows.matches(context.follows, post, context.area.id));
-    const permissions = await Promise.all(eligible.map(post => canReadPost(post, context.userId, context.scope)));
+    const permissions = await Promise.all(eligible.map(post => canReadPost(post, context.userId, context.scope, blocked)));
     let readable = eligible.filter((_, i) => permissions[i]);
     if (keep && readable.length) readable = await keep(readable);
     if (countOnly) count += readable.length;

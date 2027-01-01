@@ -194,8 +194,8 @@ export default function GigPaymentSetup({
               <>
                 <p className="font-medium">{amountFormatted} will be held on your card.</p>
                 <p className="mt-1 text-blue-600">
-                  This is an authorization hold, not a charge. You&apos;ll only be charged when
-                  you confirm the work is complete.
+                  This is a hold, not a charge. You&apos;re charged when you confirm the work. If you don&apos;t
+                  answer or report a problem within three days after it&apos;s marked done, it counts as confirmed.
                 </p>
               </>
             )}

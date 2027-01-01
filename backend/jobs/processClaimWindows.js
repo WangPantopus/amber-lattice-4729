@@ -19,8 +19,8 @@ const sameIds = (rows, cursor) => rows.some((row, index) => ![row?.id, row?.home
 // would otherwise put months-old requests on probation, surprising both sides about a request nobody is watching.
 // Older ones stay pending, as before the flag; the household can still answer and the person can verify by mail.
 // Going forward every new request reaches 7 days inside that window.
-// A request with an open address-watch case stays held until it's proven, so it's skipped before the watch (about
-// ten reads) runs again; the SQL holds it too. The case is about the person, or about the home when the reasons are
+// A request with an address-watch case in force (open, or kept by a reviewer) stays held until it's proven, so it's
+// skipped before the watch (about ten reads) runs again; the SQL holds it too. The case is about the person, or about the home when the reasons are
 // the address's (watchResidencyRequest opens them the same way for every request), and either holds it.
 // The home_residency_probation flag ships off; the founder turns it on after testing. The SQL rereads the row, and
 // it's read here first too (the same audience: everyone, or the listed accounts) so that while probation is off the
@@ -101,9 +101,8 @@ async function admitOnProbation(claim) {
   }
   try {
     const notifications = require('../services/notificationService');
-    const [people, home] = await Promise.all([require('../services/chatPeople').loadChatPeople([claim.user_id]),
+    const [name, home] = await Promise.all([require('../services/chatPeople').nameFor(reviewers, claim.user_id, 'Someone', { because: 'askingForAHome' }),
       supabaseAdmin.from('Home').select('name, address').eq('id', claim.home_id).maybeSingle()]);
-    const name = people.get(String(claim.user_id))?.displayName || 'Someone';
     const homeName = home?.data?.name || home?.data?.address || 'your home';
     // How long the request has waited, from when it was saved (it can be up to 30 days).
     const days = Math.floor((Date.now() - Date.parse(result.request_saved_at)) / 86400000);

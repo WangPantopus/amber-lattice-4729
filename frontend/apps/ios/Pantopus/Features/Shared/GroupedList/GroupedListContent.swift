@@ -199,6 +199,8 @@ public protocol GroupedListDataSource: AnyObject, Observable {
     /// A14.5 — dims every group card to 0.5 opacity (paused state) while
     /// leaving the banner at full strength.
     var contentDimmed: Bool { get }
+    /// The screen has one group, always: on a big screen it loads in that group's width, not in two columns.
+    var loadsOneGroup: Bool { get }
 
     /// Triggered on first appear + retry-after-error.
     func load() async
@@ -253,6 +255,10 @@ public extension GroupedListDataSource {
     }
 
     var contentDimmed: Bool {
+        false
+    }
+
+    var loadsOneGroup: Bool {
         false
     }
 

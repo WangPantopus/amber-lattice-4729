@@ -121,58 +121,11 @@ public enum ComposeMode: String, CaseIterable, Sendable, Codable, Hashable {
 
 /// A12.8 — step-1 engagement tiles (One-time / Recurring / Open-ended).
 /// SCHEDULE-ish display selector — it mirrors into `scheduleType`; the
-/// backend `engagement_mode` is modeled separately (`GigEngagementMode`).
+/// backend `engagement_mode` comes from the price step (`GigPriceStyle`).
 public enum GigComposeEngagementMode: String, CaseIterable, Sendable, Codable, Hashable {
     case oneTime
     case recurring
     case openEnded
-}
-
-/// Backend `engagement_mode` for `POST /api/gigs/magic-post`
-/// (`backend/routes/magicTask.js:397`). Defaults via
-/// `GigComposeViewModel.inferEngagementMode(...)`; user-overridable on
-/// the Budget & mode step.
-public enum GigEngagementMode: String, CaseIterable, Sendable, Codable, Hashable {
-    case instantAccept = "instant_accept"
-    case curatedOffers = "curated_offers"
-    case quotes
-
-    public var label: String {
-        switch self {
-        case .instantAccept: "Instant accept"
-        case .curatedOffers: "Curated offers"
-        case .quotes: "Quotes"
-        }
-    }
-
-    public var subcopy: String {
-        switch self {
-        case .instantAccept: "First helper takes it"
-        case .curatedOffers: "Pick from ranked offers"
-        case .quotes: "Pros send estimates"
-        }
-    }
-}
-
-/// Budget-type radio in step 3.
-public enum GigComposeBudgetType: String, CaseIterable, Sendable, Codable, Hashable {
-    case fixed
-    case hourly
-    case offers
-
-    /// User-facing label rendered in the radio row.
-    public var label: String {
-        switch self {
-        case .fixed: "Fixed price"
-        case .hourly: "Hourly"
-        case .offers: "Open to bids"
-        }
-    }
-
-    /// Wire value forwarded as `pay_type` to `POST /api/gigs`.
-    public var wireValue: String {
-        rawValue
-    }
 }
 
 /// Schedule-type radio in step 4.
@@ -236,8 +189,7 @@ public enum GigComposeLocationMode: String, CaseIterable, Sendable, Codable, Has
 }
 
 /// E.1 — cancellation-policy tier surfaced by the composer's policy picker
-/// sheet. The mid tier is labelled **Moderate** in the design but maps to
-/// the backend's `standard` value (`backend/routes/gigs.js:438`).
+/// sheet, in the website's words. What each really costs is `services/gigStopService.js`.
 public enum GigCancellationPolicy: String, CaseIterable, Sendable, Codable, Hashable {
     case flexible
     case moderate
@@ -247,7 +199,7 @@ public enum GigCancellationPolicy: String, CaseIterable, Sendable, Codable, Hash
     public var label: String {
         switch self {
         case .flexible: "Flexible"
-        case .moderate: "Moderate"
+        case .moderate: "Standard"
         case .strict: "Strict"
         }
     }
@@ -255,9 +207,9 @@ public enum GigCancellationPolicy: String, CaseIterable, Sendable, Codable, Hash
     /// Refund-rule subcopy rendered under the title.
     public var detail: String {
         switch self {
-        case .flexible: "Full refund up to 24 hours before the start time."
-        case .moderate: "50% refund up to 48 hours before. No refund after."
-        case .strict: "No refund within 7 days of the start time."
+        case .flexible: "Free cancellation anytime before work starts."
+        case .moderate: "Free within 1 hour of acceptance. 5% fee after."
+        case .strict: "Free within 10 minutes of acceptance. 10% fee after."
         }
     }
 
@@ -319,7 +271,7 @@ public struct GigComposePlaceAddress: Codable, Sendable, Equatable {
 }
 
 /// The four pre-success steps of the A12.8 wizard, in order:
-/// Describe (magic default / manual picker) → Fill gaps → Budget & mode
+/// Describe (magic default / manual picker) → Fill gaps → Price
 /// → Review & post, plus the terminal success step.
 public enum GigComposeStep: Int, CaseIterable, Sendable {
     case describe = 0
@@ -327,6 +279,9 @@ public enum GigComposeStep: Int, CaseIterable, Sendable {
     case budget
     case review
     case success
+    /// "What must the job include?", between the details and the price (`gig_scope`). Last here, so a draft kept by an
+    /// older build opens on the step it was on.
+    case includes
 
     /// Total number of "step N of M" steps shown in the readout. Excludes
     /// the success terminal.
@@ -339,7 +294,7 @@ public enum GigComposeStep: Int, CaseIterable, Sendable {
         case .fillGaps: 2
         case .budget: 3
         case .review: 4
-        case .success: nil
+        case .success, .includes: nil
         }
     }
 }
@@ -425,7 +380,7 @@ public struct GigDeliveryDetails: Codable, Sendable, Hashable, Equatable {
 /// (`requires_license`, `license_type`, `requires_insurance`,
 /// `scope_description`, `deposit_required`, `deposit_amount`;
 /// `backend/routes/gigs.js:499-505`). `depositAmount` is held as text
-/// like the budget fields and parsed at send time.
+/// like the price and parsed at send time.
 public struct GigProServiceDetails: Codable, Sendable, Hashable, Equatable {
     public var requiresLicense: Bool?
     public var licenseType: String?
@@ -482,9 +437,10 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
     public var title: String
     public var description: String
     public var photoIds: [String]
-    public var budgetType: GigComposeBudgetType?
-    public var budgetMin: String
-    public var budgetMax: String
+    /// How many more photos aren't up yet: they go with the app when the phone closes it, and the form then says so.
+    public var photosWaiting: Int?
+    /// The price step: how long, who names the price, the price and the card.
+    public var pricing: GigPriceChoice
     public var scheduleType: GigComposeScheduleType?
     /// ISO-8601 date string for the one-time `scheduleType` selection.
     /// Stored as a string so the form survives JSON round-trips.
@@ -506,12 +462,6 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
     public var tags: [String]
     /// A12.8 — step-1 engagement tile (One-time / Recurring / Open-ended).
     public var engagementTile: GigComposeEngagementMode
-    /// A12.8 — explicit backend `engagement_mode` override picked on the
-    /// Budget & mode step. nil ⇒ inferred from archetype + schedule.
-    public var engagementOverride: GigEngagementMode?
-    /// A12.8 — optional effort estimate ("~2 hours"), wire
-    /// `estimated_hours`. Stored as text like the budget fields.
-    public var estimatedHours: String
     /// A12.8 — backend task archetype ("home_service", "care_task", …)
     /// parsed from the magic draft; drives which module field group the
     /// Fill-gaps step renders.
@@ -535,6 +485,16 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
     public var beneficiaryUserId: String?
     /// Display name backing the identity chip ("ACME PLUMBING").
     public var beneficiaryName: String?
+    /// What the job must include, and the kind of work it was chosen for; nil until that step was seen.
+    public var requirements: [GigRequirementChoice]?
+    public var requirementsCategory: GigComposeCategory?
+    /// When the helper has to be done, for a task with a start.
+    public var windowEndISO: String?
+    /// "Let Pantopus handle it": the poster's private instructions. They stay with the draft on this phone and start
+    /// nothing before the task is posted.
+    public var instructions: PosterTerms?
+    /// What Pantopus may do with them, as it was read on the sheet. Kept where they are.
+    public var instructionsRead: DealReadPermission?
 
     public init(
         step: Int = GigComposeStep.describe.rawValue,
@@ -545,9 +505,7 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
         title: String = "",
         description: String = "",
         photoIds: [String] = [],
-        budgetType: GigComposeBudgetType? = nil,
-        budgetMin: String = "",
-        budgetMax: String = "",
+        pricing: GigPriceChoice = GigPriceChoice(),
         scheduleType: GigComposeScheduleType? = nil,
         scheduledStartISO: String? = nil,
         locationMode: GigComposeLocationMode? = nil,
@@ -558,8 +516,6 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
         isUrgent: Bool = false,
         tags: [String] = [],
         engagementTile: GigComposeEngagementMode = .oneTime,
-        engagementOverride: GigEngagementMode? = nil,
-        estimatedHours: String = "",
         taskArchetype: String? = nil,
         items: [GigTaskItemDraft] = [],
         careDetails: GigCareDetails? = nil,
@@ -580,9 +536,7 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
         self.title = title
         self.description = description
         self.photoIds = photoIds
-        self.budgetType = budgetType
-        self.budgetMin = budgetMin
-        self.budgetMax = budgetMax
+        self.pricing = pricing
         self.scheduleType = scheduleType
         self.scheduledStartISO = scheduledStartISO
         self.locationMode = locationMode
@@ -593,8 +547,6 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
         self.isUrgent = isUrgent
         self.tags = tags
         self.engagementTile = engagementTile
-        self.engagementOverride = engagementOverride
-        self.estimatedHours = estimatedHours
         self.taskArchetype = taskArchetype
         self.items = items
         self.careDetails = careDetails
@@ -618,9 +570,7 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
             || !title.isEmpty
             || !description.isEmpty
             || !photoIds.isEmpty
-            || budgetType != nil
-            || !budgetMin.isEmpty
-            || !budgetMax.isEmpty
+            || pricing != GigPriceChoice()
             || scheduleType != nil
             || scheduledStartISO != nil
             || locationMode != nil
@@ -630,9 +580,10 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
             || cancellationPolicy != nil
             || isUrgent
             || !tags.isEmpty
-            || !estimatedHours.isEmpty
             || !items.isEmpty
             || deliveryDetails?.hasAnyData == true
             || proServiceDetails?.hasAnyData == true
+            || requirements != nil
+            || instructions != nil
     }
 }

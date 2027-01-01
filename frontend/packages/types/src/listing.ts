@@ -124,6 +124,10 @@ export interface Listing {
   is_wanted?: boolean;
   budget_max?: number | null;
 
+  // Food & Baked Goods, as its seller gave them. best_by_date is YYYY-MM-DD
+  ingredients?: string[] | null;
+  best_by_date?: string | null;
+
   // Source linking
   source_type?: string | null;
   source_id?: string | null;
@@ -168,6 +172,8 @@ export type ListingUserSummary = {
 export interface ListingDetail extends Listing {
   creator?: ListingUserSummary;
   userHasSaved?: boolean;
+  /** To its seller alone: since when Pantopus has it off sale after a report. */
+  taken_down_at?: string | null;
 }
 
 /** Listing list item as returned by GET /api/listings */

@@ -27,6 +27,10 @@ const { encodeGeohash } = require('../../backend/utils/geohash');
 const placesIndex = require('../../backend/services/plans/placesIndexFormat');
 
 const GEOFABRIK_INDEX = 'https://download.geofabrik.de/index-v1-nogeom.json';
+// A month's build asks Geofabrik for over an hour, so one dropped or refused connection shouldn't end it: this waits up
+// to ten minutes for any failure (curl's plain --retry doesn't try a refused connection again). A machine Geofabrik
+// refuses altogether is places-index.yml's to change.
+const CURL = ['-fsSL', '--retry', '10', '--retry-delay', '60', '--retry-all-errors'];
 
 function parseArgs(argv) {
   const opts = { pbf: [] };
@@ -48,11 +52,14 @@ function run(cmd, args) {
   execFileSync(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'] });
 }
 
+/** What curl prints for these arguments. */
+function curl(...args) {
+  return execFileSync('curl', [...CURL, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
+}
+
 /** Geofabrik's us/* extracts (the 50 states, DC, Puerto Rico, the US Virgin Islands), or the ones asked for. */
 async function geofabrikRegions(wanted) {
-  const response = await fetch(GEOFABRIK_INDEX);
-  if (!response.ok) throw new Error(`Geofabrik's index answered ${response.status}`);
-  const all = (await response.json()).features.map((f) => f.properties).filter((p) => p.id.startsWith('us/'));
+  const all = JSON.parse(curl(GEOFABRIK_INDEX)).features.map((f) => f.properties).filter((p) => p.id.startsWith('us/'));
   const chosen = wanted ? all.filter((p) => wanted.includes(p.id)) : all;
   const missing = (wanted || []).filter((id) => !chosen.some((p) => p.id === id));
   if (missing.length) throw new Error(`Not in Geofabrik's index: ${missing.join(', ')}`);
@@ -70,8 +77,10 @@ function md5Of(file) {
 async function download(region, file) {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      run('curl', ['-fsSL', '--retry', '5', '--retry-delay', '20', '-o', file, region.url]);
-      const expected = execFileSync('curl', ['-fsSL', '--retry', '5', `${region.url}.md5`], { encoding: 'utf8' }).split(/\s+/)[0];
+      // region.url is "…-latest", which leads to the day's dated file. The md5 is read beside that file: after the daily
+      // change Geofabrik's caches give the one of "…-latest" from the day before for up to ten minutes.
+      const dated = curl('-o', file, '-w', '%{url_effective}', region.url);
+      const expected = curl(`${dated}.md5`).split(/\s+/)[0];
       const actual = await md5Of(file);
       if (actual !== expected) throw new Error(`md5 ${actual}, Geofabrik says ${expected}`);
       return;
@@ -142,11 +151,17 @@ function filterExpressions() {
     ? `${types}/${key}` : `${types}/${key}=${values.join(',')}`)));
 }
 
+/** The month an element was last edited ("2025-03"), or null for an extract that doesn't say. */
+function editedMonth(timestamp) {
+  const at = new Date(/^\d+$/.test(String(timestamp)) ? Number(timestamp) * 1000 : timestamp);
+  return timestamp && !Number.isNaN(at.getTime()) ? at.toISOString().slice(0, 7) : null;
+}
+
 /** Adds one extract's selected elements to each set's `areas` (geohash → elements); its `seen` keeps each once. */
 async function readExtract(pbf, work) {
   const filtered = path.join(work, 'filtered.osm.pbf');
   run('osmium', ['tags-filter', pbf, ...filterExpressions(), '-o', filtered, '--overwrite', '--no-progress']);
-  const exporter = spawn('osmium', ['export', filtered, '-f', 'geojsonseq', '-a', 'type,id',
+  const exporter = spawn('osmium', ['export', filtered, '-f', 'geojsonseq', '-a', 'type,id,timestamp',
     '-x', 'print_record_separator=false', '-o', '-', '--no-progress'], { stdio: ['ignore', 'pipe', 'inherit'] });
   const exited = new Promise((resolve, reject) => {
     exporter.on('error', reject);
@@ -157,6 +172,8 @@ async function readExtract(pbf, work) {
     if (!line.trim()) continue;
     const feature = JSON.parse(line);
     const props = feature.properties || {};
+    const edited = editedMonth(props['@timestamp']);
+    if (edited) props['@edited'] = edited;
     const type = OSM_TYPES[props['@type']];
     if (!type) continue;
     const key = `${type}${props['@id']}`;
@@ -184,8 +201,10 @@ function writeIndex(set, out, built, sources, timestamps) {
   const fd = fs.openSync(path.join(out, dataName), 'w');
   const regions = {};
   let offset = 0;
+  let dated = 0;
   for (const area of [...set.areas.keys()].sort()) {
     const elements = set.areas.get(area).sort((a, b) => (a[0] === b[0] ? a[1] - b[1] : a[0] < b[0] ? -1 : 1));
+    dated += elements.filter(([, , , , tags]) => tags['@edited']).length;
     const bytes = zlib.gzipSync(JSON.stringify(elements), { level: 9 });
     fs.writeSync(fd, bytes);
     regions[area] = [offset, bytes.length, elements.length];
@@ -206,7 +225,7 @@ function writeIndex(set, out, built, sources, timestamps) {
     regions,
   };
   fs.writeFileSync(path.join(out, set.manifest), JSON.stringify(manifest));
-  log(`wrote ${dataName}: ${set.seen.size} elements in ${set.areas.size} areas, ${(offset / 1e6).toFixed(1)} MB`);
+  log(`wrote ${dataName}: ${set.seen.size} elements in ${set.areas.size} areas, ${(offset / 1e6).toFixed(1)} MB; ${dated} say when they were last edited`);
 }
 
 async function main() {

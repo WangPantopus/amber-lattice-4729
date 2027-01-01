@@ -82,12 +82,14 @@ async function makeSummary(mail, userId) {
 
 /**
  * The piece's note for a reader who is opening it: the kept one, or one made now (waiting up to waitMs), or null.
- * The caller has already checked this reader may read the piece. Never throws.
+ * The caller has already checked this reader may read the piece; `may` answers whether a new note may be made for them
+ * (their Pantopus AI setting). Never throws.
  */
-async function ensureSummary(mail, userId, { waitMs = OPEN_WAIT_MS } = {}) {
+async function ensureSummary(mail, userId, { waitMs = OPEN_WAIT_MS, may } = {}) {
   const kept = summaryOf(mail);
   if (kept) return kept;
   if (!eligible(mail)) return null;
+  if (may && !(await may())) return null;
   let job = inFlight.get(mail.id);
   if (!job) {
     if (!withinLimit(userId)) return null;

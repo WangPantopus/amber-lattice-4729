@@ -7,12 +7,27 @@
   --serif: ui-serif, 'New York', Georgia, 'Times New Roman', serif;
   font: 0.9375rem/1.35 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
 }
+/* The page a card is chosen on (PaperPage): the same names, in ink on cream paper. `--gold` is its wax red. The same on a device set
+   to dark, as every public page here is. */
+.paper { color-scheme: light; --cream: #14161a; --cream-soft: #3f4654; --cream-faint: #5d6270; --glass: #fdfaf2; --glass-line: #e5dac4; --gold: #8b1d1d; }
+.page.paper .ghost:hover { background: #f5efe3; }
+.paper .made li img { box-shadow: 0 2px 6px rgba(70, 50, 20, 0.3); }
 .layers { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 .table { position: absolute; inset: -14px; background-size: cover; background-position: 50% 50%; background-blend-mode: multiply; }
 .light { position: absolute; inset: -40px; background-size: 100% 100%; mix-blend-mode: soft-light; opacity: 0.88; }
 .vignette { position: absolute; inset: 0; background: radial-gradient(120% 88% at 46% 40%, rgba(0, 0, 0, 0) 44%, rgba(6, 3, 4, 0.46) 100%); }
 .grain { position: absolute; inset: 0; background-size: 128px 128px; opacity: 0.36; mix-blend-mode: overlay; }
-.page a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.page a:focus-visible, .page button:focus-visible, .page input:focus-visible, .page textarea:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* The top of a card's page: the way back to the sheet, and its stamp in the corner, as on an envelope. */
+.page .back { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 2.75rem; padding-right: 0.75rem; color: var(--cream); font-size: 0.9375rem; font-weight: 600; text-decoration: none; }
+.page .back:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.back svg { width: 1.25rem; height: 1.25rem; margin-left: -0.3125rem; }
+/* Inside the phone apps, which mark the page as it opens: their own bar has the way back, and nothing leads out to the website, the store or its prices. */
+:global(html[data-app]) .page :is([data-web-only], .appLink) { display: none; }
+:global(html[data-app]) .cardTop { justify-content: flex-end; }
+.cardTop { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; width: 100%; }
+.cardTop img { display: block; width: 3rem; height: auto; rotate: 4deg; }
 
 /* One card. */
 .one {
@@ -28,6 +43,8 @@
 .side { display: contents; }
 .verseBeside { display: none; }
 @media (max-width: 599px) { .lying { --card: calc(100vw - 2rem); } }
+/* An upright iPad: one column still, with room for the card, which grows with the height past a phone's column and was cut at its edges. */
+@media (min-width: 600px) { .one { max-width: 49rem; } }
 @media (min-width: 900px) and (min-height: 560px) {
   .one { flex-direction: row; justify-content: center; max-width: none; gap: clamp(2rem, 4vw, 4rem); min-height: 100dvh; }
   .lying { --card: min(720px, calc((100dvh - 3rem) / 1.66), calc(100vw - 30rem)); }
@@ -51,18 +68,181 @@
 .sharedFrom { margin: 0.5rem 0 0; font-size: 1.25rem; color: var(--cream-soft); }
 .actions { width: 100%; max-width: 26.25rem; display: flex; flex-direction: column; align-items: center; gap: 0.75rem; }
 .page .primary {
-  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 3rem; padding: 0.5rem 1rem; box-sizing: border-box; border-radius: 0.75rem; background: var(--cream); color: var(--ink);
-  font-weight: 600; font-size: 1rem; line-height: 1.2; text-decoration: none; transition: filter 0.15s ease;
+  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 3rem; padding: 0.5rem 1rem; box-sizing: border-box; border: 0; border-radius: 0.75rem; background: var(--cream); color: var(--ink);
+  font-family: inherit; font-weight: 600; font-size: 1rem; line-height: 1.2; text-decoration: none; cursor: pointer; transition: filter 0.15s ease;
 }
 .page .primary:hover { filter: brightness(1.08); }
+.page .secondary {
+  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 3rem; padding: 0.5rem 1rem; box-sizing: border-box; border: 1px solid var(--glass-line); border-radius: 0.75rem; background: var(--glass); color: var(--cream);
+  font-family: inherit; font-weight: 600; font-size: 0.9375rem; line-height: 1.2; text-decoration: none; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease;
+}
+.page .secondary:hover { background: rgba(246, 236, 217, 0.14); border-color: rgba(246, 236, 217, 0.36); }
+.lyingButton {
+  display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; text-align: inherit;
+}
+.tapHint {
+  margin: 0.75rem 0 0; text-align: center; font-size: 0.8125rem; line-height: 1.3; color: var(--cream-soft);
+}
+.compose {
+  width: 100%; box-sizing: border-box; padding: 0.875rem 1rem; border: 1px solid var(--glass-line); border-radius: 0.875rem; background: var(--glass);
+  display: flex; flex-direction: column; gap: 0.625rem; text-align: left;
+}
+.composeField { display: flex; flex-direction: column; gap: 0.25rem; }
+.composeLabel { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.02em; color: var(--cream-soft); }
+.composeInput, .composeArea {
+  width: 100%; box-sizing: border-box; padding: 0.625rem 0.75rem; border: 1px solid rgba(246, 236, 217, 0.22); border-radius: 0.5rem;
+  background: rgba(12, 9, 8, 0.42); color: var(--cream); font-family: inherit; font-size: 1rem; line-height: 1.4;
+}
+.composeArea { resize: vertical; min-height: 4.75rem; }
+.composeInput::placeholder, .composeArea::placeholder { color: rgba(246, 236, 217, 0.46); }
+.sampleRow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem 1.25rem; margin-top: 1rem; }
+.allHead .sampleRow { justify-content: center; }
+.sampleBtn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 2.875rem; padding: 0.5rem 1.125rem; border: 0; border-radius: 0.75rem;
+  background: var(--cream); color: var(--ink); font-family: inherit; font-weight: 600; font-size: 0.9375rem; line-height: 1.2; cursor: pointer; transition: filter 0.15s ease;
+}
+.sampleBtn:hover { filter: brightness(1.08); }
 .small { margin: 0; text-align: center; font-size: 0.875rem; line-height: 1.4; color: var(--cream-soft); }
 .page .link { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--cream); font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; }
+.appLink { text-align: center; font-size: 0.875rem; font-weight: 500; color: var(--cream-soft); }
 .foot { margin: 0; text-align: center; font-size: 0.75rem; line-height: 1.4; color: var(--cream-faint); }
 .foot a { color: var(--cream); font-weight: 600; text-decoration: underline; }
 .foot p { margin: 0; }
 .footLinks { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.125rem 1rem; margin-top: 0.375rem; }
 .footLinks a { display: inline-flex; align-items: center; min-height: 1.75rem; font-weight: 400; color: var(--cream-soft); }
 
+/* Making the card right here, with no account (GuestCardMaker): the card lies on its envelope until it's written on, then
+   turns over, straightens and comes up to the top, so the phone's keyboard doesn't cover it. Its button stays in sight. */
+.lying .card, .lying .envelope { transition: transform 0.5s ease, opacity 0.35s ease; }
+/* Its place changes at once, so the page can come to it; only the card itself moves. */
+.lying { scroll-margin-top: 0.75rem; }
+.lying.writing { margin-top: 0.25rem; }
+.lying.writing .card { transform: none; }
+.lying.writing .envelope { opacity: 0; pointer-events: none; }
+.maker { width: 100%; max-width: 26.25rem; display: flex; flex-direction: column; gap: 0.875rem; }
+.makerRow { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.count { font-size: 0.8125rem; color: var(--cream-soft); }
+.count[data-full] { color: #ffb4a8; font-weight: 600; }
+.page .ghost {
+  display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0.25rem 0.875rem; box-sizing: border-box; border: 1px solid var(--glass-line); border-radius: 999px; background: var(--glass);
+  color: var(--cream); font-family: inherit; font-weight: 600; font-size: 0.875rem; line-height: 1.2; cursor: pointer; transition: background 0.15s ease;
+}
+.page .ghost:hover { background: rgba(246, 236, 217, 0.14); }
+.openers { display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.875rem; color: var(--cream-soft); }
+.openers > div { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.names { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.names [aria-invalid] { border-color: #ffb4a8; }
+.makerBar {
+  position: sticky; bottom: 0; z-index: 2; width: 100%; max-width: 26.25rem; box-sizing: border-box;
+  padding: 0.75rem 0 max(0.75rem, env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 0.5rem;
+}
+/* In the table's own dark, so it reads as the table's edge on a brown or a red one too. */
+.makerBar::before { --dark: rgba(16, 12, 15, 0.92); content: ''; position: absolute; inset: 0 -1.25rem -0.875rem; z-index: -1; background: linear-gradient(to top, transparent, var(--dark) 0.875rem, var(--dark) 60%, transparent); pointer-events: none; }
+@supports (color: color-mix(in srgb, red, blue)) { .makerBar::before { --dark: color-mix(in srgb, var(--edge, #0c0e18) 72%, rgba(8, 6, 10, 0.86)); } }
+.problem { margin: 0; padding: 0.5rem 0.75rem; border-radius: 0.5rem; background: #fdf3e3; color: #8b1d1d; font-size: 0.9375rem; font-weight: 600; line-height: 1.35; text-align: center; }
+.page button.link { border: 0; padding: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; }
+.made { width: 100%; box-sizing: border-box; padding: 0.875rem 1rem; border: 1px solid var(--glass-line); border-radius: 0.875rem; background: var(--glass); text-align: left; }
+.page .made h2 { margin: 0 0 0.5rem; font: 400 1.125rem/1.3 var(--serif); }
+.made ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.625rem; }
+.made li { display: flex; align-items: center; gap: 0.5rem; }
+.made li img { width: 2.25rem; border-radius: 2px; transform: rotate(-2deg); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4); }
+.madeWords { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 0.8125rem; line-height: 1.35; color: var(--cream-soft); }
+.madeWords b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9375rem; font-weight: 600; color: var(--cream); }
+.madeSlot { max-width: 26.25rem; }
+.madePage { position: relative; width: 100%; max-width: 30rem; margin: 0 auto; box-sizing: border-box; padding: max(1rem, env(safe-area-inset-top, 0px)) 1rem max(2rem, env(safe-area-inset-bottom, 0px)); }
+.madeSlot:not(:empty) { margin: 0 0 1.25rem; }
+.allHead .late, .shelvesHead .late { color: #fbf1dc; font-family: var(--serif); font-style: italic; font-size: 1.0625rem; }
+.made > p { display: flex; justify-content: space-between; gap: 1rem; margin: 0.5rem 0 0; }
+.made > p button { min-height: 2.75rem; padding: 0; border: 0; background: none; color: var(--cream-soft); font: inherit; font-size: 0.8125rem; text-decoration: underline; cursor: pointer; }
+@media (min-width: 900px) and (min-height: 560px) {
+  .makerBar { position: static; padding: 0; }
+  .makerBar::before { content: none; }
+}
+@media (prefers-reduced-motion: reduce) { .lying .card, .lying .envelope { transition: none; } }
+/* A card for another day stays sealed until it begins, unless its maker says not to. */
+.sealBox { border: 1px solid var(--glass-line); border-radius: 0.75rem; background: var(--glass); }
+.sealRow { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 0.875rem; cursor: pointer; }
+/* The day its sender chooses. */
+/* An iPhone draws nothing at all in a date box that's still empty. */
+.dayBox { position: relative; display: inline-flex; }
+.dayBox::after { content: 'Pick a day'; display: none; position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: var(--cream-soft); pointer-events: none; }
+@supports (-webkit-touch-callout: none) { .dayBox[data-empty]::after { display: block; } }
+.dayRow { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 0.875rem; padding: 0.625rem 0 0.75rem; border-top: 1px solid var(--glass-line); font-size: 0.9375rem; font-weight: 600; }
+.page .dayRow input { width: auto; min-width: 10.5rem; min-height: 2.75rem; color-scheme: dark; font-family: inherit; }
+.dayRow [aria-invalid] { border-color: #ffb4a8; }
+/* "We've moved": the new address, on the slip it will lie on beside the card. */
+.addressSlip { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.75rem 0.875rem; border-radius: 0.25rem; background: #fbf5e8; color: #2b2622; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4); }
+.addressSlip > span { font: 600 0.6875rem/1.2 var(--serif); letter-spacing: 0.1em; text-transform: uppercase; color: #8b1d1d; }
+.page .addressSlip textarea { width: 100%; box-sizing: border-box; padding: 0; border: 0; background: none; resize: none; color: #2b2622; font: 400 1.125rem/1.35 var(--serif); }
+.page .addressSlip textarea:focus-visible { outline: none; }
+.addressSlip:focus-within { box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4), 0 0 0 2px var(--gold); }
+.addressSlip textarea::placeholder { color: rgba(43, 38, 34, 0.42); }
+.addressSlip small { font-size: 0.8125rem; line-height: 1.4; color: #6a5f52; }
+.sealRow > span { display: flex; flex-direction: column; gap: 0.125rem; font-size: 0.8125rem; line-height: 1.4; color: var(--cream-soft); }
+.sealRow b { font-size: 0.9375rem; font-weight: 600; color: var(--cream); }
+.sealRow input {
+  appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 3.1875rem; height: 1.9375rem; margin: 0; border-radius: 999px; background: rgba(246, 236, 217, 0.24); cursor: pointer; transition: background 0.18s ease;
+}
+.sealRow input::after { content: ''; position: absolute; left: 0.125rem; top: 0.125rem; width: 1.6875rem; height: 1.6875rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); transition: transform 0.18s ease; }
+.sealRow input:checked { background: var(--gold); }
+.sealRow input:checked::after { transform: translateX(1.25rem); }
+
+/* Another day's cards, made on one page (OccasionCards): what they are, the pictures to choose from, then the card. The
+   card is smaller than on a page of its own until it's written on, so all of it is on a phone's first screen. */
+.occasionHead { width: 100%; max-width: 26.25rem; text-align: center; }
+.occasionHead h1 { margin: 0; font: 400 1.875rem/1.15 var(--serif); color: #fbf1dc; text-wrap: balance; }
+.occasionHead > p { margin: 0.5rem 0 0; font-size: 1rem; line-height: 1.4; color: var(--cream-soft); text-wrap: balance; }
+.occasion .caption { font-size: 1.5rem; }
+/* What a card for any occasion is for: typed here, written under its picture. */
+.saidField { margin-top: 1rem; text-align: left; }
+.picker { display: flex; justify-content: center; gap: clamp(0.3125rem, 1.7vw, 0.625rem); margin: 1rem 0 0; padding: 0; border: 0; min-width: 0; }
+.picker label { position: relative; flex: 0 1 3.875rem; min-width: 0; cursor: pointer; }
+.picker input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.picker img { display: block; width: 100%; height: auto; border-radius: 0.25rem; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); opacity: 0.72; transition: opacity 0.15s ease, transform 0.15s ease; }
+.picker input:checked + img { opacity: 1; box-shadow: 0 0 0 2px var(--edge, #1c2233), 0 0 0 4px var(--gold); }
+.picker input:focus-visible + img { box-shadow: 0 0 0 2px var(--edge, #1c2233), 0 0 0 4px #fff; }
+.picker label:hover img { opacity: 1; }
+.picker label img[alt='Your picture'] { aspect-ratio: 360 / 384; object-fit: cover; }
+/* Their own picture: the way to add one, in a picture's place. */
+.page .pickOwn { flex: 0 1 3.875rem; min-width: 0; aspect-ratio: 360 / 384; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; box-sizing: border-box;
+  border: 1.5px dashed rgba(246, 236, 217, 0.62); border-radius: 0.25rem; background: var(--glass); color: var(--cream); font-family: inherit; font-size: 0.6875rem; font-weight: 600; line-height: 1.1; cursor: pointer; transition: background 0.15s ease; }
+.page .pickOwn:hover { background: rgba(246, 236, 217, 0.16); }
+.pickOwn svg { width: 1.125rem; height: 1.125rem; }
+.page .pickOwn[data-picked] { border-color: transparent; box-shadow: 0 0 0 2px var(--edge, #1c2233), 0 0 0 4px var(--gold); }
+/* The empty frame on the table (OccasionCards FrameWaits): 1cqw is 1% of the card's width. */
+.frameWaits { position: absolute; inset: 5cqw; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2cqw; box-sizing: border-box; border: 0.5cqw dashed #a99877; color: #5b4a36; font: 600 5.4cqw/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; }
+.frameWaits svg { width: 13cqw; height: 13cqw; stroke-width: 1.5; }
+.ownLinks { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 1.25rem; margin: 0.5rem 0 0; }
+@media (max-width: 599px) {
+  .occasion { gap: 0.875rem; padding-top: max(0.5rem, env(safe-area-inset-top, 0px)); }
+  .occasion .occasionHead { margin-top: -0.5rem; }
+  .occasion .lying:not(.writing) { --card: min(60vw, 35dvh, 20rem); margin-top: calc(var(--card) * 0.46 - 0.375rem); }
+}
+@media (min-width: 600px) and (max-width: 899px) { .occasion .lying:not(.writing) { --card: max(calc((100dvh - 26rem) / 1.66), 14rem); } }
+@media (min-width: 900px) and (min-height: 560px) {
+  .occasion { display: grid; grid-template: 'card head' auto 'card side' auto / auto 26.25rem; align-content: center; justify-content: center; column-gap: clamp(2rem, 5vw, 5rem); row-gap: 1.25rem; }
+  .occasion .occasionHead { grid-area: head; align-self: end; }
+  .occasion .lying { grid-area: card; align-self: center; --card: min(560px, calc((100dvh - 3rem) / 1.66), calc(100vw - 34rem)); }
+  .occasion .side { grid-area: side; align-self: start; width: 26.25rem; }
+  .occasion .cardTop { position: absolute; top: 1rem; left: 1.5rem; right: 1.75rem; width: auto; }
+  .occasion .cardTop img { width: 4rem; }
+}
+/* An occasion between its seasons: its card to look at, when it's back, and what can be sent today. */
+.away { gap: 1rem; padding-top: max(0.5rem, env(safe-area-inset-top, 0px)); }
+.away .occasionHead { margin-top: -0.25rem; max-width: 30rem; }
+.awayPicture { display: block; width: min(64vw, 42dvh, 22rem); height: auto; border-radius: 3px; transform: rotate(-2deg); box-shadow: 0 2px 4px rgba(0, 0, 0, 0.42), 0 14px 26px -8px rgba(0, 0, 0, 0.65); }
+.awayActions { display: flex; flex-direction: column; gap: 0.625rem; width: 100%; max-width: 26.25rem; margin-top: 0.75rem; }
+@media (min-width: 900px) and (min-height: 560px) {
+  .away { flex-direction: column; min-height: 100dvh; max-width: 40rem; gap: 1.25rem; }
+  .awayActions { flex-direction: row; max-width: 30rem; }
+  .away .awayActions { margin-left: auto; margin-right: auto; }
+}
+.questions { position: relative; width: 100%; max-width: 44rem; margin: 0 auto; box-sizing: border-box; padding: 1rem max(1.25rem, env(safe-area-inset-right, 0px)) max(2rem, env(safe-area-inset-bottom, 0px)) max(1.25rem, env(safe-area-inset-left, 0px)); }
+.questions h2 { margin: 0 0 1rem; font: 400 1.5rem/1.2 var(--serif); color: #fbf1dc; text-align: center; }
+.questions dl { display: grid; gap: 1rem 2rem; margin: 0 0 2rem; }
+@media (min-width: 700px) { .questions dl { grid-template-columns: 1fr 1fr; } }
+.questions dt { font-weight: 600; font-size: 1rem; line-height: 1.35; }
+.questions dd { margin: 0.25rem 0 0; font-size: 0.9375rem; line-height: 1.5; color: var(--cream-soft); text-wrap: pretty; }
 /* All of them. */
 .all {
   position: relative; width: 100%; max-width: 70rem; margin: 0 auto; box-sizing: border-box;
@@ -161,7 +341,6 @@
 .shelfHead a { color: var(--cream); font-weight: 600; font-size: 0.875rem; text-decoration: underline; text-underline-offset: 0.2em; padding: 0.375rem 0; white-space: nowrap; }
 /* A collection's own page. */
 .collection { max-width: 70rem; }
-.collection .back { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--cream); font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; }
 .collection h1 { margin: 0.5rem 0 0; font: 400 2.25rem/1.15 var(--serif); }
 .collection > p { margin: 0.5rem 0 0; max-width: 34rem; font-size: 1rem; line-height: 1.4; color: var(--cream-soft); }
 .part { margin-top: 2rem; }

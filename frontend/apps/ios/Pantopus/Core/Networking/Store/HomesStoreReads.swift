@@ -27,12 +27,29 @@ enum HomesStoreReads {
             showsBeforeRecheck: gate
         )
         // Today or Place first on the bar, the next time the app opens (`RootTabOrder`).
-        if store === ScreenStore.shared { RootTabOrder.note(snapshot.value) }
+        if store === ScreenStore.shared {
+            RootTabOrder.note(snapshot.value)
+            HouseholdHomes.note(snapshot.value)
+        }
         return snapshot
     }
 
     static func peekMyHomes() -> ScreenSnapshot<MyHomesResponse>? {
         ScreenStore.shared.peek(HomesEndpoints.myHomes(), as: MyHomesResponse.self)
+    }
+
+    /// The default shared Home, when the list of homes is already here: a search for people to write to also looks among
+    /// who lives there.
+    static var knownHomeId: String? {
+        peekMyHomes()?.value.defaultSharedHome?.id
+    }
+
+    /// The Home "What do you need?" is about: the default one while the person is a verified resident of it; nil leaves
+    /// it to the server, which takes their first verified Home.
+    static var requestHomeId: String? {
+        guard let home = peekMyHomes()?.value.defaultSharedHome,
+              home.occupancy?.verificationStatus == "verified" else { return nil }
+        return home.id
     }
 
     /// `GET /api/homes/my-ownership-claims`: the person's own claims, one copy
@@ -74,6 +91,14 @@ enum HomesStoreReads {
     static func savedPlacesChanged(store: ScreenStore = .shared, notify: Bool = true) {
         store.markStale(topics: [ScreenTopic.savedPlaces])
         if notify { NotificationCenter.default.post(name: .savedPlacesDidChange, object: nil) }
+    }
+}
+
+extension MyHomesResponse {
+    /// Where the person lives: their default Home, else the first with a place on the map. The list is newest first, so
+    /// its first Home may be one they rent out.
+    var livingAt: HomeLocation? {
+        homes.first { $0.id == defaultHomeId }?.location ?? homes.lazy.compactMap(\.location).first
     }
 }
 

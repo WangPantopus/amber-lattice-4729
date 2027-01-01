@@ -46,6 +46,7 @@ struct ScanMoreCard: View {
                     )
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

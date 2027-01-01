@@ -81,15 +81,17 @@ private struct DayCopyPopover: View {
                             }
                             .padding(.horizontal, Spacing.s3)
                             .padding(.vertical, 7)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            // The days stand right under each other, so on a big screen each is as tall as its tap.
+                            .frame(maxWidth: .infinity, minHeight: WideLayout.isBigScreen ? 44 : nil, alignment: .leading)
                             .contentShape(Rectangle())
+                            .pointerRowHover()
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(Weekday.longName(weekday)), \(isChecked ? "checked" : "unchecked")")
                     }
                 }
             }
-            .frame(maxHeight: 168)
+            .frame(maxHeight: WideLayout.isBigScreen ? 264 : 168)
 
             // Confirm button
             Divider()
@@ -104,6 +106,8 @@ private struct DayCopyPopover: View {
                     .frame(height: 34)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: 5)
             }
             .buttonStyle(.plain)
             .disabled(checkedDays.isEmpty)
@@ -129,6 +133,15 @@ private struct DayCopyPopover: View {
 struct WeekdayHoursRow: View {
     let day: DayHours
     var disabled: Bool = false
+    /// What a day that is off says: a business is "Closed".
+    var offLabel = "Unavailable"
+    /// A business may close after midnight, so an end before the start is the next morning.
+    var allowsPastMidnight = false
+    /// How many blocks a day can have.
+    var maxRanges = Int.max
+    /// Opens each range's picker from its own button, in place of `onEditRange`: a popover pointing at the button on
+    /// iPad, the sheet it always was on phones (`pickerPopover`).
+    var rangePicker: WeekdayRangePicker?
     let onToggle: (Bool) -> Void
     let onAddRange: () -> Void
     let onCopy: ([Int]) -> Void
@@ -165,7 +178,7 @@ struct WeekdayHoursRow: View {
                 if day.isEnabled {
                     copyIconButton
                 } else {
-                    Text("Unavailable")
+                    Text(offLabel)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.Color.appTextMuted)
                 }
@@ -175,19 +188,20 @@ struct WeekdayHoursRow: View {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     ForEach(day.ranges) { range in
                         AvailabilityTimeRangeButton(
-                            label: range.display,
-                            isValid: range.isValid,
+                            label: allowsPastMidnight && range.isAllDay ? "Open 24 hours" : range.display,
+                            isValid: isValid(range),
                             disabled: disabled,
-                            onTap: { onEditRange(range) },
+                            onTap: { openPicker(for: range) },
                             onRemove: day.ranges.count > 1 ? { onRemoveRange(range.id) } : nil
                         )
-                        if !range.isValid {
-                            Text("End must be after start")
+                        .modifier(WeekdayRangePickerPopover(range: range, picker: rangePicker))
+                        if !isValid(range) {
+                            Text(allowsPastMidnight ? "Opening and closing times must be different" : "End must be after start")
                                 .pantopusTextStyle(.caption)
                                 .foregroundStyle(Theme.Color.error)
                         }
                     }
-                    if !disabled {
+                    if !disabled, day.ranges.count < maxRanges {
                         addBlockButton
                     }
                 }
@@ -196,6 +210,18 @@ struct WeekdayHoursRow: View {
         }
         .padding(.vertical, Spacing.s1)
         .opacity(disabled ? 0.7 : 1)
+    }
+
+    private func isValid(_ range: TimeRange) -> Bool {
+        allowsPastMidnight ? range.start != range.end : range.isValid
+    }
+
+    private func openPicker(for range: TimeRange) {
+        if let rangePicker {
+            rangePicker.openRange.wrappedValue = range.id
+        } else {
+            onEditRange(range)
+        }
     }
 
     /// Icon button that opens the per-day checkbox copy popover (JSX `copy` glyph).
@@ -213,6 +239,8 @@ struct WeekdayHoursRow: View {
             Icon(.copy, size: 15, color: Theme.Color.appTextMuted)
                 .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(horizontal: 7, vertical: 7)
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -224,6 +252,7 @@ struct WeekdayHoursRow: View {
                 onCopy: { targets in onCopy(targets) },
                 onDismiss: { showCopyPopover = false }
             )
+            .dismissesOnEscape()
             .presentationCompactAdaptation(.popover)
         }
     }
@@ -236,6 +265,11 @@ struct WeekdayHoursRow: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
             }
+            .pointerHighlightsWords()
+            // On a big screen a tap counts further below the words than above, where the day's last times stand.
+            .padding(.bottom, WideLayout.isBigScreen ? 13 : 0)
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
+            .padding(.bottom, WideLayout.isBigScreen ? -13 : 0)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add a time block to \(Weekday.longName(day.weekday))")
@@ -263,6 +297,8 @@ struct QuickDefaultButton: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(Theme.Color.primary200, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
+            .hitAreaOnBigScreens(vertical: 1)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Use 9 to 5, Monday to Friday")
@@ -300,8 +336,48 @@ struct NoHoursWarningCard: View {
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .stroke(Theme.Color.warningLight, lineWidth: 1)
         )
-        .padding(.horizontal, Spacing.s3)
         .accessibilityIdentifier("scheduling.weeklyHours.noHoursWarning")
+    }
+}
+
+/// The hours were made in New York time and moved to the zone of this person's home. Said once.
+struct ZoneMovedCard: View {
+    let city: String
+    let onOK: () -> Void
+
+    /// "Pacific Time", or "Los Angeles time" where the phone has no name for the zone.
+    private var zone: String {
+        city.hasSuffix("Time") ? city : "\(city) time"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text(
+                "Your hours are in \(zone) now, where your home is. They were in New York time. "
+                    + "Bookings you already have keep their times."
+            )
+            .pantopusTextStyle(.small)
+            .foregroundStyle(Theme.Color.appText)
+            Button(action: onOK) {
+                Text("OK")
+                    .pantopusTextStyle(.small)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.Color.primary700)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            }
+            .accessibilityIdentifier("scheduling.weeklyHours.zoneMovedOK")
+        }
+        .padding(.horizontal, Spacing.s3)
+        .padding(.top, Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.primary50)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(Theme.Color.primary200, lineWidth: 1)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("scheduling.weeklyHours.zoneMoved")
     }
 }
 
@@ -332,7 +408,6 @@ struct CompositionGapCard: View {
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .stroke(Theme.Color.primary200, lineWidth: 1)
         )
-        .padding(.horizontal, Spacing.s3)
         .accessibilityIdentifier("scheduling.weeklyHours.compositionGap")
     }
 }
@@ -368,77 +443,6 @@ struct WeeklyHoursEmptyHero: View {
     }
 }
 
-/// A time-range editor sheet with two wheel pickers (start / end). Presented
-/// when a `AvailabilityTimeRangeButton` is tapped, mirroring the design's
-/// "tap a labeled button to open a picker" idiom.
-struct TimeRangePickerSheet: View {
-    let title: String
-    @State private var start: Date
-    @State private var end: Date
-    let onCommit: (TimeOfDay, TimeOfDay) -> Void
-    private let validationMessage: ((TimeOfDay, TimeOfDay) -> String?)?
-    @Environment(\.dismiss) private var dismiss
-
-    init(
-        range: TimeRange,
-        validationMessage: ((TimeOfDay, TimeOfDay) -> String?)? = nil,
-        onCommit: @escaping (TimeOfDay, TimeOfDay) -> Void
-    ) {
-        title = "Edit time range"
-        _start = State(initialValue: range.start.referenceDate())
-        _end = State(initialValue: range.end.referenceDate())
-        self.onCommit = onCommit
-        self.validationMessage = validationMessage
-    }
-
-    var body: some View {
-        VStack(spacing: Spacing.s4) {
-            Text(title)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-                .padding(.top, Spacing.s4)
-            VStack(spacing: Spacing.s2) {
-                VStack(spacing: Spacing.s1) {
-                    AvailabilityFieldLabel(text: "Starts")
-                    DatePicker("Start time", selection: $start, displayedComponents: .hourAndMinute)
-                        .labelsHidden()
-                        .datePickerStyle(.wheel)
-                        .frame(height: 150)
-                        .clipped()
-                }
-                VStack(spacing: Spacing.s1) {
-                    AvailabilityFieldLabel(text: "Ends")
-                    DatePicker("End time", selection: $end, displayedComponents: .hourAndMinute)
-                        .labelsHidden()
-                        .datePickerStyle(.wheel)
-                        .frame(height: 150)
-                        .clipped()
-                }
-            }
-            if let error {
-                Text(error)
-                    .pantopusTextStyle(.small)
-                    .foregroundStyle(Theme.Color.error)
-            }
-            PrimaryButton(title: "Done") {
-                onCommit(TimeOfDay(from: start), TimeOfDay(from: end))
-                await MainActor.run { dismiss() }
-            }
-            .disabled(error != nil)
-            .padding(.horizontal, Spacing.s4)
-            Spacer(minLength: 0)
-        }
-        .background(Theme.Color.appBg)
-        .presentationDetents([.height(error == nil ? 500 : 540)])
-        .presentationDragIndicator(.visible)
-        .accessibilityIdentifier("scheduling.weeklyHours.timeRangeSheet")
-    }
-
-    private var error: String? {
-        validationMessage?(TimeOfDay(from: start), TimeOfDay(from: end))
-    }
-}
-
 /// A chevron link-out row inside the editor (date overrides / booking limits /
 /// block off time).
 struct SchedulingLinkRow: View {
@@ -468,6 +472,8 @@ struct SchedulingLinkRow: View {
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
             }
             .contentShape(Rectangle())
+            .marginRowPointer()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 5)
         }
         .buttonStyle(.plain)
     }

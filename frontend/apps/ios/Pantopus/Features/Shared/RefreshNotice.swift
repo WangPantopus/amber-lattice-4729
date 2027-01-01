@@ -25,6 +25,7 @@ struct RefreshNotice: View {
             Button("Retry", action: onRetry)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Theme.Color.primaryInk)
+                .pointerHighlightsWords()
                 .accessibilityIdentifier("refreshNoticeRetry")
         }
         .padding(.horizontal, Spacing.s4)

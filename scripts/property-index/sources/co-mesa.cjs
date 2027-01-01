@@ -20,7 +20,7 @@ const COLUMNS = ['ACCOUNTNO', 'PARCELNUM', 'LOCATION', 'SITUS_CITY', 'SITUS_ZIP'
 
 // The Assessor's building use codes: 1212 a one-family home (a townhouse where the property type says so), 4277 and 1277 a farm or ranch
 // residence, 1235 a manufactured home, 1230 a condominium unit, 1215 a duplex or triplex, 1220 and 1225 apartments of 4-8 and 9 or more units.
-function useOf(code, propertyType, unit) {
+function useOf(code, propertyType, unit, bedrooms) {
   const c = String(code || '').trim();
   if (c === '1212' || c === '4277' || c === '1277') {
     if (unit) return ['unit', 'condo'];
@@ -30,6 +30,8 @@ function useOf(code, propertyType, unit) {
   if (c === '1230') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c === '1215') return ['building', 'multi_unit'];
   if (c === '1220' || c === '1225') return ['building', 'apartment'];
+  // Bedrooms under another building use, or none: a home, of a kind it doesn't say.
+  if (bedrooms) return [unit ? 'unit' : 'property', null];
   if (!c && /^(residential|agricultural)$/i.test(String(propertyType || '').trim())) return ['parcel', null];
   return ['other', null];
 }
@@ -54,7 +56,7 @@ function fromRow(row) {
   const address = Number(row.STRNUMBER) > 0 ? streetParts({ number: String(row.STRNUMBER), pre: word(row.STRDIR) || '', name: word(row.STRNAME) || '', suffix: word(row.STRMODE) || '', unit }) : null;
   const parcel = word(row.ACCOUNTNO);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.BLDGUSE, row.PROPTYPE, address.unit);
+  const [kind, homeType] = useOf(row.BLDGUSE, row.PROPTYPE, address.unit, positive(row.BDRMS1ST));
   const facts = { parcel_number: word(row.PARCELNUM) || parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(row.LOCATION, unit));

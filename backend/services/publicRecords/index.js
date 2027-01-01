@@ -18,7 +18,7 @@ const db = require('./db');
 const state = require('./state');
 const { nameFolded, normalizePhone, isPoBox } = require('./normalize');
 
-const CANDIDATE_COLUMNS = `id, source, kind, name, address, address_hash, city, state, zipcode, phone_e164, website_domain, status,
+const CANDIDATE_COLUMNS = `id, source, source_id, kind, name, address, address_hash, city, state, zipcode, phone_e164, website_domain, status,
   valid_from::text AS valid_from, valid_until::text AS valid_until, is_individual, is_home_like, identifiers,
   facts->'licence'->>'since' AS licence_since, facts->'licence'->>'type' AS licence_type,
   facts->'licence'->'specialties'->>0 AS licence_specialty, facts->'health'->>'credential' AS health_credential,
@@ -135,7 +135,7 @@ function categoryOf(row) {
     case 'childcare_licence':
       return sentenceCase(row.trade_facility) || 'Child care';
     case 'liquor_licence':
-      return row.trade_kind === 'cannabis' ? 'Cannabis licence' : 'Liquor licence';
+      return row.trade_kind === 'cannabis' ? 'Cannabis license' : 'Liquor license';
     case 'nonprofit':
       return 'Nonprofit';
     case 'carrier':
@@ -318,7 +318,14 @@ async function searchRecords({ q, state: st, city, phone, licence, ubi, ein, npi
       seen.add(row.id);
       const candidate = toCandidate(row, days);
       if (serverFields) {
-        candidate._server = { phone_e164: row.phone_e164, address: row.address, zipcode: row.zipcode, address_hash: row.address_hash };
+        candidate._server = {
+          phone_e164: row.phone_e164,
+          address: row.address,
+          zipcode: row.zipcode,
+          address_hash: row.address_hash,
+          source_id: row.source_id,
+          identifiers: row.identifiers || {},
+        };
       }
       out.push(candidate);
       if (out.length >= max) break;
@@ -326,7 +333,52 @@ async function searchRecords({ q, state: st, city, phone, licence, ubi, ein, npi
     return out;
   } catch (error) {
     unavailable('searchRecords', error);
-    return [];
+    // The caller (businessClaim/sources.call) says the records couldn't be read: an outage is never "no match".
+    throw error;
+  }
+}
+
+// Policy dates in WA L&I are local calendar days. Reject impossible dates as
+// well as timestamps: normalizing February 30 into March would extend a policy.
+function policyDay(day) {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const date = new Date(day);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
+}
+
+/**
+ * Internal insurance check for a paid Washington visit. The public trust
+ * lines also use related records and catalog copies. Only the business's own
+ * linked policy counts here. Trade, identity and service checks stay separate.
+ */
+async function insuranceForDay(businessUserId, serviceDate) {
+  const today = dayOf(new Date(), 'WA');
+  if (typeof businessUserId !== 'string' || !/^[0-9a-f-]{36}$/i.test(businessUserId)
+      || !policyDay(serviceDate) || serviceDate < today || !db.available()) return false;
+  const source = 'wa_lni_contractor';
+  try {
+    // Unchanged rows retain their original fetched_at. A successful nightly
+    // load checks those rows too, while a partial import cannot refresh them.
+    const confirmedAt = await state.lastConfirmedAt(source);
+    const age = Date.now() - Date.parse(confirmedAt);
+    if (!(age >= 0 && age < config.STOPPED_AFTER_DAYS * 86400000)) return false;
+    const rows = await db.read('insurance_for_day', `
+      SELECT facts->'insurance'->>'status' AS status,
+             facts->'insurance'->>'effective' AS effective,
+             facts->'insurance'->>'expires' AS expires,
+             facts->'insurance'->>'cancelled' AS cancelled
+        FROM public."PublicBusinessRecord"
+       WHERE business_user_id = $1 AND source = $2 AND kind = 'contractor_licence'
+         AND linked_at IS NOT NULL AND link_method IS NOT NULL AND gone_at IS NULL
+         AND fetched_at <= $3::timestamptz AND NOT (facts->'insurance' ? 'impaired')`, [businessUserId, source, confirmedAt]);
+    // The WA loader counts the expiry day itself, but not the cancellation day.
+    return rows.some(({ status, effective, expires, cancelled }) =>
+      status === 'current' && policyDay(effective) && effective <= today
+      && policyDay(expires) && expires >= serviceDate
+      && (cancelled === null || (policyDay(cancelled) && cancelled > serviceDate)));
+  } catch (error) {
+    unavailable('insuranceForDay', error);
+    return false;
   }
 }
 
@@ -432,11 +484,14 @@ const endsSoon = (iso, today) => Boolean(iso) && iso >= today && iso <= addDays(
 const ended = (iso, today) => Boolean(iso) && iso < today;
 
 const LICENCE_WORDS = {
-  wa_lni_contractor: 'Washington contractor licence',
-  or_ccb: 'Oregon contractor licence',
+  wa_lni_contractor: 'Washington contractor license',
+  or_ccb: 'Oregon contractor license',
   wa_doh_health: 'Washington health credential',
-  wa_del_childcare: 'Washington childcare licence',
-  wa_lcb_liquor: 'Washington liquor licence',
+  wa_del_childcare: 'Washington childcare license',
+  wa_lcb_liquor: 'Washington liquor license',
+  or_olcc_liquor: 'Oregon liquor license',
+  co_liquor: 'Colorado liquor license',
+  tx_mixed_bev: 'Texas mixed beverage permit',
 };
 
 const GOOD_STATUS = /^(active|open|current|licensed|issued|unconditional exemption|in good standing|good standing)$/i;
@@ -464,7 +519,7 @@ function recordLines(row, today, checked) {
       const taxonomy = (facts.health?.taxonomies || []).find((t) => t.primary) || (facts.health?.taxonomies || [])[0];
       add('health_credential', `Registered health provider · NPI ${number}${taxonomy?.label ? ` · ${taxonomy.label}` : ''}`, 'good');
     } else {
-      const words = LICENCE_WORDS[row.source] || `${label} licence`;
+      const words = LICENCE_WORDS[row.source] || `${label} license`;
       const since = yearOf(facts.licence?.since || row.valid_from);
       const kind = row.kind === 'contractor_licence' ? 'licence' : row.kind;
       if (BAD_STATUS.test(status || '') || ended(until, today)) {
@@ -514,6 +569,13 @@ function recordLines(row, today, checked) {
     const where = reg.jurisdiction || row.state;
     const text = `${where ? `${where} ` : ''}${reg.entity_type ? `${reg.entity_type} ` : ''}registration · ${titleCase(standing || 'Active')}${formed ? ` since ${formed}` : ''}`;
     add('registration', text, BAD_STATUS.test(standing || '') ? 'bad' : 'good');
+  }
+
+  if (facts.inspection?.last_date) {
+    const insp = facts.inspection;
+    const summary = insp.result || (insp.score ? `Score ${insp.score}` : 'Inspected');
+    const warn = /fail|unsatisfactory|closed/i.test(String(insp.result || ''));
+    add('inspection', `Food safety inspection · ${summary} (${longDate(insp.last_date)})`, warn ? 'warn' : 'good');
   }
   return lines;
 }
@@ -595,6 +657,7 @@ module.exports = {
   principalNamesMatch,
   trustLinesFor,
   trustLinesForRecord,
+  insuranceForDay,
   nonprofitByEin,
   sourceLabel,
   phoneHint,

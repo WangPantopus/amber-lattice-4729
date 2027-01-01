@@ -321,16 +321,42 @@ struct FeedContextBar: View {
             )
             // The guidance pointer "Your area" (on the Pulse tab's feed: `GuidanceCardID.pointerVisit`).
             .guidanceAnchor(.tipPulseArea, cornerRadius: Radii.lg)
+            .pointerCardHover(cornerRadius: Radii.lg)
             .hitArea(vertical: 3)
         }
         .buttonStyle(.plain)
+        // On a big screen the places open under the bar, and the feed stays in view around them.
+        .background {
+            if WideLayout.mayBeBigScreen {
+                Color.clear.popover(isPresented: switcherOpen(underBar: true), arrowEdge: .top) {
+                    FeedLocationSwitcherSheet(viewModel: viewModel)
+                        .frame(idealWidth: 380, idealHeight: viewModel.sheetHeight) // a list has no height of its own
+                }
+            }
+        }
         .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s2)
         .accessibilityIdentifier("pulseContextBar")
         .accessibilityLabel("Viewing \(viewModel.locationLabel ?? viewModel.fallbackLabel ?? "no area yet"). Change area")
-        .sheet(isPresented: $viewModel.isSheetPresented) {
+        .sheet(isPresented: switcherOpen(underBar: false)) {
             FeedLocationSwitcherSheet(viewModel: viewModel)
         }
+    }
+
+    /// A popover on a big screen, the sheet on phones and the closed Duo: folding or opening it moves the open list over.
+    private func switcherOpen(underBar: Bool) -> Binding<Bool> {
+        Binding(
+            get: { viewModel.isSheetPresented && WideLayout.isBigScreen == underBar },
+            set: { shown in if !shown, WideLayout.isBigScreen == underBar { viewModel.isSheetPresented = false } }
+        )
+    }
+}
+
+private extension FeedContextBarViewModel {
+    /// Its bar, a title per section and its rows, 480 at most; then it scrolls.
+    var sheetHeight: CGFloat {
+        guard case let .loaded(options) = sheetState else { return 400 }
+        return min(480, 170 + CGFloat(Set(options.map(\.kind)).count) * 52 + CGFloat(options.count) * 60 + (sheetNotice == nil ? 0 : 60))
     }
 }
 
@@ -414,6 +440,7 @@ struct FeedLocationSwitcherSheet: View {
                 }
             }
         }
+        .closesOnEscape("Done") { viewModel.isSheetPresented = false }
     }
 
     private var useMyLocationRow: some View {
@@ -431,6 +458,7 @@ struct FeedLocationSwitcherSheet: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isLocating)
@@ -459,6 +487,7 @@ struct FeedLocationSwitcherSheet: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("pulseLocationOption_\(option.id)")
@@ -467,7 +496,5 @@ struct FeedLocationSwitcherSheet: View {
 
 extension FeedLocationOption.Kind {
     /// Section order rendered by the switcher.
-    static var allSections: [FeedLocationOption.Kind] {
-        [.home, .savedPlace, .recent]
-    }
+    static let allSections: [FeedLocationOption.Kind] = [.home, .savedPlace, .recent]
 }

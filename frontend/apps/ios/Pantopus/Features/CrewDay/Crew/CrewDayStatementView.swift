@@ -1,0 +1,184 @@
+//
+//  CrewDayStatementView.swift
+//  Pantopus
+//
+//  "Statement": every dollar of one day, by home. The amounts come from the payments themselves; nothing is added up here.
+//
+
+import SwiftUI
+
+struct CrewDayStatementView: View {
+    private struct File: Equatable {
+        let url: URL
+    }
+
+    let businessId: String
+    let dayId: String
+    let onBack: @MainActor () -> Void
+    let open: CrewDayOpen
+    @State private var phase = CrewDayPhase<CrewDayStatementDTO>.loading
+    @State private var isExporting = false
+    @State private var file: File?
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(spacing: Spacing.s0) {
+            ContentDetailTopBar(title: "Statement", onBack: onBack, action: nil, scalesType: true)
+            if let statement = phase.value {
+                CrewDayColumns(onRefresh: load) { sections(statement) }
+            } else {
+                CrewDayPhaseNote(phase: phase, gone: "This statement isn't available") { await load() }
+            }
+        }
+        .readsAgain(every: .seconds(60)) { await load() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("crewDay.statement")
+    }
+
+    private func load() async {
+        do {
+            let answer: CrewDayStatementAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.statement(day: dayId))
+            phase = .loaded(answer.statement)
+        } catch is CancellationError {
+            return
+        } catch {
+            phase = .after(error, showing: phase)
+        }
+    }
+
+    // MARK: The sections
+
+    @ViewBuilder
+    private func sections(_ statement: CrewDayStatementDTO) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            CrewDayHeading(text: statement.title)
+            CrewDayWhen(text: statement.visitText)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .crewDaySection(.leading, 0)
+        if statement.homes.isEmpty {
+            CrewDayStateCard(tone: "neutral", title: "No homes to show for this day", words: "Once a home reserves, its amounts are here.")
+                .crewDaySection(.leading, 1)
+        } else {
+            sum(statement).crewDaySection(.leading, 1)
+            if let delayed = statement.delayed { waiting(delayed, statement).crewDaySection(.leading, 2) }
+            CrewDayPanel(title: "Every dollar", identifier: "crewDay.statement.lines") {
+                CrewDayRows(rows: statement.lines.map {
+                    .init(label: $0.label, value: CrewDayMoney.text($0.amountCents), isStrong: $0.key == "net")
+                })
+                if let tax = statement.tax { CrewDayWords(text: tax.text, isQuiet: true) }
+                if let open = statement.open { CrewDayWords(text: open.text, isQuiet: true) }
+            }
+            .crewDaySection(.leading, 3)
+            CrewDayPanel(title: "By home", identifier: "crewDay.statement.homes") {
+                ForEach(statement.homes) { home in
+                    if home.id != statement.homes.first?.id { Divider().overlay(Theme.Color.appBorder) }
+                    one(home)
+                }
+            }
+            .crewDaySection(.trailing, 4)
+            more.crewDaySection(.trailing, 5)
+        }
+    }
+
+    private func sum(_ statement: CrewDayStatementDTO) -> some View {
+        CrewDayPanel(identifier: "crewDay.statement.sum") {
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                CrewDayWords(text: statement.state.title, isQuiet: true)
+                Text(CrewDayMoney.text(statement.state.amountCents))
+                    .scaledFont(32, weight: .bold)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appText)
+                    .wholePrice()
+                CrewDayWords(text: statement.state.text)
+                if let note = statement.payoutNote, !note.isEmpty { CrewDayWords(text: note) }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func waiting(_ delayed: CrewDayStatementDTO.Delayed, _ statement: CrewDayStatementDTO) -> some View {
+        CrewDayStateCard(tone: "warn", title: delayed.text, words: nil) {
+            ForEach(statement.homes.filter { delayed.homes.contains($0.id) }) { home in
+                CrewDayIconButton(title: "Open \(home.label)", icon: .home) { openHome(home) }
+            }
+        }
+    }
+
+    private func one(_ home: CrewDayStatementDTO.Home) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            CrewDayBeside {
+                CrewDayQuietButton(title: home.label, fills: false) { openHome(home) }
+                    .accessibilityHint("Opens this home")
+                if let state = home.state {
+                    CrewDayWords(text: state, isQuiet: true).frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            if let rows = Self.rows(home) { CrewDayRows(rows: rows) }
+            CrewDayWords(text: "Payout: \(home.payout.text)", isQuiet: true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("crewDay.statement.home")
+    }
+
+    /// Nil where there is no price yet.
+    private static func rows(_ home: CrewDayStatementDTO.Home) -> [CrewDayRows.Row]? {
+        guard let net = home.netCents, let paid = home.paidCents else { return nil }
+        var rows: [CrewDayRows.Row] = [.init(label: home.counted ? "They paid" : "They pay", value: CrewDayMoney.text(paid))]
+        if home.refundedCents != 0 { rows.append(.init(label: "Went back", value: CrewDayMoney.text(-home.refundedCents))) }
+        if let fee = home.feeCents, fee != 0 { rows.append(.init(label: "Pantopus fee", value: CrewDayMoney.text(-fee))) }
+        if let card = home.cardFeeCents, card != 0 { rows.append(.init(label: "Card fee", value: CrewDayMoney.text(-card))) }
+        let waits = ["paused", "disputed"].contains(home.payout.key)
+        rows.append(.init(
+            label: waits ? "Waits" : home.final ? "You get" : "You'd get",
+            value: CrewDayMoney.text(net),
+            isStrong: true,
+            under: home.basisText
+        ))
+        return rows
+    }
+
+    private func openHome(_ home: CrewDayStatementDTO.Home) {
+        open(.crewDay(.crewHome(homeId: home.id)))
+    }
+
+    private var more: some View {
+        VStack(spacing: Spacing.s2) {
+            CrewDayProblemNote(text: problem)
+            CrewDayIconButton(title: "Share as a spreadsheet", icon: .download, isBusy: isExporting) { Task { await export() } }
+                .disabled(isExporting)
+                .accessibilityIdentifier("crewDay.statement.csv")
+                .systemShareSheet(
+                    isPresented: Binding(get: { file != nil }, set: { if !$0 { file = nil } }),
+                    onCompleted: { [file] in if let file { Self.discard(file.url) } },
+                    items: { [file?.url].compactMap { $0 } }
+                )
+            CrewDayIconButton(title: "What's left after your costs", icon: .barChart3) {
+                open(.crewDay(.results(businessId: businessId, dayId: dayId)))
+            }
+            .accessibilityIdentifier("crewDay.statement.results")
+        }
+    }
+
+    /// The file is this phone's own while it is shared, and goes after.
+    private func export() async {
+        guard !isExporting else { return }
+        isExporting = true
+        problem = nil
+        defer { isExporting = false }
+        do {
+            let data = try await APIClient.shared.requestData(CrewDayCrewEndpoints.statementFile(day: dayId))
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("statements-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent("crew-day-statement.csv")
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            file = File(url: url)
+        } catch {
+            problem = MoneyErrorBody.message(for: error, fallback: "Couldn't download the statement.")
+        }
+    }
+
+    private static func discard(_ url: URL) {
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+}

@@ -1,33 +1,33 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Pantopus homepage — real people, real places, right now.
+// Pantopus homepage: "Real people. Real places. Zero ads." (docs/product/homepage-redesign, December 2026)
 //
-// One fixed night sky behind the whole page (HomeStage: stars, a real 3D Earth and a drawn town with one lit window),
-// and one camera that scroll moves between five scales: the page opens on the Earth, dives to one lit window, then
-// pulls back out level by level, and each part of the app appears at its own scale. Level 1, one home: Verified,
-// Place, Today, Mail. Level 2, the street: Pulse, Support Train. Level 3, the town: Plans, Moments. Level 4, the
-// world; then the numbers, Pantopus AI as the hub, and a closing with dawn coming round the Earth.
+// One fixed stage behind the whole page (stage/HomeStage: the Retina Earth over the Milky Way, and the lit home,
+// street and town at night) and nine sections on frosted glass over it. Scroll moves the stage with the sections:
+// the Earth behind the hero and the proof strip, one home for Home & Day and Mail & Cards, the street for
+// Businesses, the town for Plans & Support Train, orbit again for Pulse, Atlas & AI, and dawn at the close.
 //
-// Built from the design session's sample, approved by the founder on 2026-11-18 ("Yes, build it"). Every word is
-// server-rendered; the sky and three.js start on the client after first paint. The page shows everything inside
-// Place, Today, Mail, Pulse, Moments, Plans and Support Train as on (the founder's decision, 2026-11-18).
+// Every heading, sentence and number is server-rendered from one read (getHomePageData), so no two places on the
+// page can say different numbers and no fee is typed here. First paint is the words and the Earth's still picture;
+// three.js, the sandboxes' art and the film load later, and Mapbox only when someone asks for the 3D map.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { IBM_Plex_Mono } from 'next/font/google';
 import localFont from 'next/font/local';
 import { IOS_APP_STORE_APP_ID } from '@pantopus/utils';
-import { PantopusMark } from '@/components/brand/PantopusMark';
+import { getHomePageData } from '@/lib/site/homePageData';
 import { jsonLd, siteLd } from '@/lib/site/jsonLd';
-import HomeStage from './_components/HomeStage';
+import HomeStage from './_components/stage/HomeStage';
+import HomeNav from './_components/HomeNav';
 import HomeHero from './_components/HomeHero';
-import LevelOne, { Dive } from './_components/HomeLevelOne';
-import { LevelThree, LevelTwo } from './_components/HomeLevelsTwoThree';
-import HomeWorld from './_components/HomeWorld';
+import ProofStrip from './_components/ProofStrip';
+import HomeDaySection from './_components/sections/HomeDaySection';
+import MailCardsSection from './_components/sections/MailCardsSection';
+import BusinessesSection from './_components/sections/BusinessesSection';
+import PlansTrainSection from './_components/sections/PlansTrainSection';
+import PulseAiSection from './_components/sections/PulseAiSection';
 import CloseSection from './_components/CloseSection';
 import HomeFooter from './_components/HomeFooter';
-import { HOME_MENU } from './_components/pillarLinks';
-import { IconSprite } from './_components/HomeIcons';
 import styles from './_components/home.module.css';
 
 // Newsreader with every weight, optical size and both styles. The page loads a cut of Google's Latin file holding
@@ -39,13 +39,12 @@ import styles from './_components/home.module.css';
 // Not preloaded: first paint waits for the stylesheets, and on a slow connection these 152 KB, requested alongside
 // them, usually reach the wire first (about a second's delay at 1.5 Mbit/s). A first visit paints the heading in its
 // size-matched fallback and swaps when the font lands; a return visit has the font from the cache before first paint.
-const serif = localFont({
+// next/font names the family after this constant, and the stylesheets ask for 'Newsreader' (letter case doesn't matter).
+const newsreader = localFont({
   src: [
     { path: './_components/fonts/newsreader-core.woff2', weight: '200 800', style: 'normal' },
     { path: './_components/fonts/newsreader-italic-core.woff2', weight: '200 800', style: 'italic' },
   ],
-  // next/font/local would otherwise name the family after this constant ("serif").
-  declarations: [{ prop: 'font-family', value: 'Newsreader' }],
   variable: '--home-serif',
   display: 'swap',
   adjustFontFallback: false,
@@ -56,11 +55,10 @@ const serif = localFont({
 // differently and the hero moved when the font landed. A Courier New face with Plex Mono's advance stands in.
 const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--home-mono', display: 'swap', adjustFontFallback: false });
 
-// The words people type first; "Real life, connected" stays the first line of the description and on the page.
-const TITLE = 'Pantopus: the social network that starts at a real home';
-const SHARE_TITLE = 'Real people. Real places. Right now.';
+const TITLE = 'Pantopus: your home, your plans, your cards, and honest local businesses';
+const SHARE_TITLE = 'Real people. Real places. Zero ads.';
 const DESCRIPTION =
-  "Real life, connected. A social network that starts at a real home: free property records for any U.S. address, your household's day, mail, plans and stories.";
+  'Real life, without the noise. Free public records for any U.S. address, effortless plans with no app needed to RSVP, keepsake cards, and 30.9M local business listings.';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://pantopus.com'),
@@ -79,7 +77,7 @@ export const metadata: Metadata = {
     siteName: 'Pantopus',
     title: SHARE_TITLE,
     description: DESCRIPTION,
-    images: [{ url: '/api/og/home', width: 1200, height: 630, alt: 'The Earth at night with its city lights, under the words “Real people. Real places. Right now.”' }],
+    images: [{ url: '/api/og/home', width: 1200, height: 630, alt: 'The Earth at night with its city lights, under the words “Real people. Real places. Zero ads.”' }],
   },
   twitter: { card: 'summary_large_image', title: SHARE_TITLE, description: DESCRIPTION, images: ['/api/og/home'] },
   // Safari on an iPhone offers the app in its own banner above the page.
@@ -89,51 +87,26 @@ export const metadata: Metadata = {
 // Re-rendered hourly, as before.
 export const revalidate = 3600;
 
-export default function HomePage() {
+export default async function HomePage() {
+  const data = await getHomePageData();
   return (
-    <div className={`${styles.page} ${serif.variable} ${mono.variable}`}>
-      <IconSprite />
+    <div className={`${styles.page} ${newsreader.variable} ${mono.variable}`}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(siteLd(DESCRIPTION)) }} />
       <HomeStage />
 
-      <nav className={styles.nav} data-nav="" aria-label="Main">
-        <div className={styles.navWrap}>
-          <a className={styles.brand} href="#top" aria-label="Pantopus">
-            <PantopusMark size={26} variant="reverse" />
-            Pantopus
-          </a>
-          <div className={styles.navLinks}>
-            {HOME_MENU.map(({ href, label, page }) =>
-              page ? (
-                <Link key={href} href={href}>
-                  {label}
-                </Link>
-              ) : (
-                <a key={href} href={href}>
-                  {label}
-                </a>
-              ),
-            )}
-          </div>
-          <Link className={styles.signIn} href="/login">
-            Sign in
-          </Link>
-          <Link className={styles.navBtn} href="/start">
-            See your place
-          </Link>
-        </div>
-      </nav>
+      <HomeNav />
 
       <main id="top" className={styles.main}>
-        <HomeHero />
-        <Dive />
-        <LevelOne />
-        <LevelTwo />
-        <LevelThree />
-        <HomeWorld />
+        <HomeHero data={data} />
+        <ProofStrip stats={data.stats} />
+        <HomeDaySection data={data} />
+        <MailCardsSection data={data} />
+        <BusinessesSection data={data} />
+        <PlansTrainSection />
+        <PulseAiSection />
         <CloseSection />
       </main>
-      <HomeFooter />
+      <HomeFooter variant="home" />
     </div>
   );
 }

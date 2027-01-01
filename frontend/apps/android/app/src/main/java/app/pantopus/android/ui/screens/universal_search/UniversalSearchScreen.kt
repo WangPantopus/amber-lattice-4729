@@ -29,8 +29,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,11 +58,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.mailbox.CardSheetKind
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.businessmap.ItemRow
+import app.pantopus.android.ui.screens.gigs.GigRow
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardGoing
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardSearchAnswerRow
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardSheetViewModel
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.cardAnswer
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -68,6 +77,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 
 /**
  * S2 — Universal search. Search field + six tab chips (All / Tasks /
@@ -86,12 +96,32 @@ fun UniversalSearchScreen(
     onBrowseNearbyBusinesses: () -> Unit = {},
     onBack: () -> Unit = {},
     initialTab: UniversalSearchTab = UniversalSearchTab.All,
+    initialWords: String = "",
+    /** A card to send ("birthday card"), or with no kind all of them; null where cards aren't offered. */
+    onOpenCard: ((CardSheetKind?, CardGoing) -> Unit)? = null,
+    /** Screens of Pantopus the words ask for ("my receipts"), and asking Pantopus AI; null where neither is offered. */
+    goTo: GoToRoutes? = null,
+    /** "Invite someone to Pantopus", where a person looked for isn't here. */
+    onInvite: (() -> Unit)? = null,
     viewModel: UniversalSearchViewModel = hiltViewModel(),
+    cards: CardSheetViewModel = hiltViewModel(),
+    goToFinder: GoToViewModel = hiltViewModel(),
 ) {
-    LaunchedEffect(Unit) { viewModel.selectTab(initialTab) }
+    LaunchedEffect(Unit) { viewModel.open(initialTab, initialWords) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
+    val offersItems by viewModel.offersItems.collectAsStateWithLifecycle()
+    val sheet by cards.search.collectAsStateWithLifecycle()
+    // The card these words ask for, matched on this phone; "gift card" and "birthday cake" ask for none.
+    val card = remember(query, sheet) { cardAnswer(query, sheet) }?.takeIf { onOpenCard != null && activeTab == UniversalSearchTab.All }
+    val goToHere = goTo?.takeIf { activeTab == UniversalSearchTab.All }
+    // This is where people are found: "find people" asks for no other screen here.
+    val asked = rememberGoTo(query, goToHere, goToFinder)
+    val found = asked.copy(places = asked.places.filter { it.key != "find_people" })
+    val hasAnswer = card != null || found.places.isNotEmpty()
+    // Once the words are known to ask for no screen of ours.
+    val asks = goToHere != null && !hasAnswer && found.answered == query.trim()
 
     UniversalSearchContent(
         state = state,
@@ -104,6 +134,30 @@ fun UniversalSearchScreen(
         onOpen = onOpen,
         onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
         onBack = onBack,
+        offersItems = offersItems,
+        onMoreItems = viewModel::moreItems,
+        onMoreTasks = viewModel::moreTasks,
+        hasAnswer = hasAnswer,
+        answers = {
+            if (card != null && onOpenCard != null) {
+                CardSearchAnswerRow(
+                    card,
+                    onOpen = onOpenCard,
+                    onAll = { onOpenCard(null, CardGoing()) },
+                    modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3),
+                )
+            }
+            if (goToHere != null) {
+                GoToRows(found.places, goToHere.onOpen, Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3))
+            }
+        },
+        onAsk =
+            {
+                goToFinder.handWords(query)
+                goToHere?.onAsk?.invoke()
+                Unit
+            }.takeIf { asks },
+        onInvite = onInvite,
     )
 }
 
@@ -120,7 +174,18 @@ internal fun UniversalSearchContent(
     onOpen: (UniversalSearchDestination) -> Unit,
     onBrowseNearbyBusinesses: () -> Unit,
     onBack: () -> Unit,
+    /** The last search found things to buy or book: their tab is drawn. */
+    offersItems: Boolean = false,
+    onMoreItems: () -> Unit = {},
+    onMoreTasks: () -> Unit = {},
+    /** The words ask for a card to send or a screen of ours: [answers], over whatever else they find. */
+    hasAnswer: Boolean = false,
+    answers: @Composable () -> Unit = {},
+    /** The last row, asking Pantopus AI the same words; null while there is none. */
+    onAsk: (() -> Unit)? = null,
+    onInvite: (() -> Unit)? = null,
 ) {
+    val invites = onInvite.takeIf { activeTab == UniversalSearchTab.People }
     Column(
         modifier =
             Modifier
@@ -133,9 +198,11 @@ internal fun UniversalSearchContent(
             onQueryChange = onQueryChange,
             onClear = onClear,
             onBack = onBack,
+            isSearching = (state as? UniversalSearchUiState.Loaded)?.searching == true,
         )
         HorizontalDivider(color = PantopusColors.appBorderSubtle, thickness = 1.dp)
-        TabStrip(activeTab = activeTab, onSelectTab = onSelectTab)
+        TabStrip(activeTab = activeTab, offersItems = offersItems, onSelectTab = onSelectTab)
+        answers()
         // While typing, the first tap on the results only puts the keyboard away.
         Box(modifier = Modifier.fillMaxSize().firstTapClosesKeyboard()) {
             when (state) {
@@ -144,16 +211,23 @@ internal fun UniversalSearchContent(
                         tag = "universalSearchIdle",
                         headline = "Search Pantopus",
                         // Launch cut: names only the kinds the first launch searches.
-                        subcopy = "Find ${joinedSearchNouns(launchSearchableNouns())} nearby.",
+                        subcopy =
+                            "Find ${joinedSearchNouns(launchSearchableNouns())} nearby, or go somewhere in Pantopus: " +
+                                "try “my receipts” or “garbage day”.",
                         showBrowseNearby = activeTab == UniversalSearchTab.Businesses,
                         onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
+                        onInvite = invites,
                     )
                 UniversalSearchUiState.Loading -> ShimmerSection()
                 is UniversalSearchUiState.Empty ->
                     PromptSection(
                         tag = "universalSearchEmpty",
                         headline =
-                            if (state.beaconsUnavailable) "Beacon search is off" else "No results found",
+                            when {
+                                state.beaconsUnavailable -> "Beacon search is off"
+                                hasAnswer -> "Nothing else found"
+                                else -> "No results found"
+                            },
                         subcopy =
                             if (state.beaconsUnavailable) {
                                 "Beacon discovery isn't enabled on this server yet. Try another tab."
@@ -162,6 +236,9 @@ internal fun UniversalSearchContent(
                             },
                         showBrowseNearby = activeTab == UniversalSearchTab.Businesses,
                         onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
+                        askWords = query.trim(),
+                        onAsk = onAsk,
+                        onInvite = invites ?: onInvite.takeIf { activeTab == UniversalSearchTab.All && !hasAnswer },
                     )
                 is UniversalSearchUiState.Error ->
                     ErrorState(
@@ -171,14 +248,22 @@ internal fun UniversalSearchContent(
                         onRetry = onRetry,
                     )
                 is UniversalSearchUiState.Loaded ->
-                    ResultsSection(
-                        state = state,
-                        showSectionHeaders = activeTab == UniversalSearchTab.All,
-                        showBrowseNearby = activeTab == UniversalSearchTab.Businesses,
-                        onRetry = onRetry,
-                        onOpen = onOpen,
-                        onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
-                    )
+                    when (activeTab) {
+                        UniversalSearchTab.Items -> ItemsList(state.items, onOpen = onOpen, onMore = onMoreItems)
+                        UniversalSearchTab.Tasks -> TasksList(state.tasks, onOpen = onOpen, onMore = onMoreTasks)
+                        else ->
+                            ResultsSection(
+                                state = state,
+                                showSectionHeaders = activeTab == UniversalSearchTab.All,
+                                showBrowseNearby = activeTab == UniversalSearchTab.Businesses,
+                                onRetry = onRetry,
+                                onOpen = onOpen,
+                                onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
+                                onSeeAllItems = { onSelectTab(UniversalSearchTab.Items) },
+                                askWords = query.trim(),
+                                onAsk = onAsk,
+                            )
+                    }
             }
         }
     }
@@ -192,6 +277,8 @@ private fun Header(
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
     onBack: () -> Unit,
+    /** Rows are showing and more, or their replacement, is on its way. */
+    isSearching: Boolean,
 ) {
     val focusRequester = remember { FocusRequester() }
     // Saved, so coming back from a result doesn't bring the keyboard back by itself.
@@ -238,6 +325,7 @@ private fun Header(
                 onQueryChange = onQueryChange,
                 onClear = onClear,
                 focusRequester = focusRequester,
+                isSearching = isSearching,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -261,6 +349,7 @@ private fun SearchField(
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
     focusRequester: FocusRequester,
+    isSearching: Boolean,
     modifier: Modifier = Modifier,
 ) {
     // The whole rounded box counts as the text box: its clear button keeps the keyboard up.
@@ -287,7 +376,7 @@ private fun SearchField(
                 textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
                 singleLine = true,
                 cursorBrush = SolidColor(PantopusColors.primary600),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 // The keyboard's Search key puts the keyboard away: the results are already showing.
                 keyboardActions = KeyboardActions(onSearch = { defaultKeyboardAction(ImeAction.Done) }),
                 modifier =
@@ -308,6 +397,13 @@ private fun SearchField(
                     }
                     inner()
                 },
+            )
+        }
+        if (isSearching) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp).semantics { contentDescription = "Searching" },
+                color = PantopusColors.primary600,
+                strokeWidth = 2.dp,
             )
         }
         if (query.isNotEmpty()) {
@@ -336,6 +432,7 @@ private fun SearchField(
 @Composable
 private fun TabStrip(
     activeTab: UniversalSearchTab,
+    offersItems: Boolean,
     onSelectTab: (UniversalSearchTab) -> Unit,
 ) {
     Row(
@@ -349,7 +446,8 @@ private fun TabStrip(
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         // Launch cut: no tab for a kind hidden for the first launch.
-        UniversalSearchTab.entries.filter { it.isLaunchAvailable }.forEach { tab ->
+        val tabs = UniversalSearchTab.entries.filter { it.isLaunchAvailable }
+        tabs.filter { it != UniversalSearchTab.Items || offersItems || it == activeTab }.forEach { tab ->
             val isActive = tab == activeTab
             Box(
                 modifier =
@@ -389,6 +487,9 @@ private fun PromptSection(
     subcopy: String,
     showBrowseNearby: Boolean,
     onBrowseNearbyBusinesses: () -> Unit,
+    askWords: String = "",
+    onAsk: (() -> Unit)? = null,
+    onInvite: (() -> Unit)? = null,
 ) {
     Column(modifier = Modifier.fillMaxSize().testTag(tag)) {
         if (showBrowseNearby) {
@@ -397,7 +498,15 @@ private fun PromptSection(
                 modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s3),
             )
         }
-        EmptyState(icon = PantopusIcon.Search, headline = headline, subcopy = subcopy)
+        // Over the note, which takes the rest of the page.
+        if (onAsk != null) SearchAsksPantopusRow(askWords, onAsk, Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s3))
+        EmptyState(
+            icon = PantopusIcon.Search,
+            headline = headline,
+            subcopy = subcopy,
+            ctaTitle = onInvite?.let { "Invite someone to Pantopus" },
+            onCta = onInvite,
+        )
     }
 }
 
@@ -437,6 +546,9 @@ private fun ResultsSection(
     onRetry: () -> Unit,
     onOpen: (UniversalSearchDestination) -> Unit,
     onBrowseNearbyBusinesses: () -> Unit,
+    onSeeAllItems: () -> Unit,
+    askWords: String,
+    onAsk: (() -> Unit)?,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("universalSearchResults"),
@@ -456,6 +568,9 @@ private fun ResultsSection(
                 )
             }
         }
+        if (state.items.rows.isNotEmpty()) {
+            item("itemsNearby") { ItemsNearbyStrip(state.items, onOpen = onOpen, onSeeAll = onSeeAllItems) }
+        }
         items(items = state.failedSources, key = { kind -> "notice-${kind.key}" }) { kind ->
             PartialFailureNotice(kind = kind, onRetry = onRetry)
         }
@@ -467,7 +582,82 @@ private fun ResultsSection(
                 ResultsCard(section = section, onOpen = onOpen)
             }
         }
+        if (onAsk != null) item("ask") { SearchAsksPantopusRow(askWords, onAsk, Modifier.padding(top = Spacing.s4)) }
     }
+}
+
+/** The Items tab: every one that fits, the next page read as the end comes near. */
+@Composable
+private fun ItemsList(
+    items: UniversalSearchItems,
+    onOpen: (UniversalSearchDestination) -> Unit,
+    onMore: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(PantopusColors.appSurface).testTag("universalSearchItemsList"),
+        contentPadding = PaddingValues(bottom = Spacing.s10),
+    ) {
+        items(items.rows, key = { it.id }) { hit ->
+            ItemRow(hit, tag = "universalSearchItem_${hit.id}") { onOpen(hit.destination()) }
+            HorizontalDivider(color = PantopusColors.appBorderSubtle, thickness = 1.dp, modifier = Modifier.padding(start = 80.dp))
+        }
+        if (items.hasMore) {
+            item("more") { NextPage(items.page, items.missed, items.loadingMore, words = "Couldn't load more items.", onMore = onMore) }
+        }
+    }
+}
+
+/** The Tasks tab: the Tasks feed's own cards, the next page read as the end comes near. */
+@Composable
+private fun TasksList(
+    tasks: UniversalSearchTasks,
+    onOpen: (UniversalSearchDestination) -> Unit,
+    onMore: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("universalSearchTasksList"),
+        contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3, bottom = Spacing.s10),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        items(tasks.rows, key = { it.id }) { gig -> GigRow(content = gig, onTap = { onOpen(UniversalSearchDestination.Task(gig.id)) }) }
+        if (tasks.hasMore) {
+            item("more") {
+                NextPage(tasks.nextOffset, tasks.missed, tasks.loadingMore, words = "Couldn't load more tasks.", onMore = onMore)
+            }
+        }
+    }
+}
+
+/** The end of a list that goes on: the next page is read as this comes into view. */
+@Composable
+private fun NextPage(
+    page: Int,
+    missed: Int,
+    loadingMore: Boolean,
+    words: String,
+    onMore: () -> Unit,
+) {
+    if (missed > MAX_MORE_RETRIES && !loadingMore) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4, vertical = Spacing.s2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(text = words, color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+            TextButton(onClick = onMore, modifier = Modifier.testTag("universalSearchItemsMoreRetry")) {
+                Text("Try again", color = PantopusColors.primary600, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        return
+    }
+    if (missed <= MAX_MORE_RETRIES) {
+        // A page that couldn't be read is retried briefly, then hands off to a tap so offline scrolling doesn't spin.
+        LaunchedEffect(page, missed) {
+            if (missed > 0) delay(MORE_RETRY_MS)
+            onMore()
+        }
+    }
+    Shimmer(width = 320.dp, height = 56.dp, modifier = Modifier.fillMaxWidth().padding(Spacing.s4))
 }
 
 @Composable
@@ -720,3 +910,6 @@ private fun joinedSearchNouns(nouns: List<String>): String =
         2 -> "${nouns[0]} and ${nouns[1]}"
         else -> nouns.dropLast(1).joinToString(", ") + ", and " + nouns.last()
     }
+
+private const val MORE_RETRY_MS = 3_000L
+private const val MAX_MORE_RETRIES = 2

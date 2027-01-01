@@ -51,6 +51,7 @@ struct PlanPeopleLine: View {
             Button { DeepLinkRouter.shared.handle(path: "/business/\(business.userId)") } label: {
                 PlanBusinessShape(url: business.avatarUrl, size: 30)
                     .overlay(RoundedRectangle(cornerRadius: 30 * 0.28 + 1, style: .continuous).stroke(Theme.Color.appSurface, lineWidth: 2))
+                    .pointerLift(cornerRadius: 30 * 0.28 + 1)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("planPersonPhoto_\(person.userId)")
@@ -65,7 +66,7 @@ struct PlanPeopleLine: View {
             .overlay(Circle().stroke(Theme.Color.appSurface, lineWidth: 2))
         // A guest without an account has no profile to open.
         if let onOpenPerson, !person.isGuest {
-            Button { onOpenPerson(person.userId) } label: { avatar }
+            Button { onOpenPerson(person.userId) } label: { avatar.pointerLift(cornerRadius: Radii.pill) }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("planPersonPhoto_\(person.userId)")
         } else {

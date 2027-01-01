@@ -17,6 +17,7 @@
 import { get, post, put, del } from "../client";
 import type {
   SchedulingOwnerRef,
+  QuoteVisitCancelIntent,
   BookingPage,
   BookingPageInput,
   SlugCheckResult,
@@ -35,6 +36,8 @@ import type {
   NotificationPreferences,
   Booking,
   BookingDetail,
+  BookingManageView,
+  BookingMoney,
   BookingsSummary,
   BookingCreateInput,
   BookingSlot,
@@ -94,12 +97,17 @@ function ownerParams(owner?: SchedulingOwnerRef): Record<string, string> {
   return {};
 }
 
+/** This device's time zone: where a person's first schedule and booking page start when the server doesn't know theirs. */
+function deviceZone(): Record<string, string> {
+  try { return { tz: Intl.DateTimeFormat().resolvedOptions().timeZone }; } catch { return {}; }
+}
+
 // ─── Booking page ───────────────────────────────────────────
 
 export function getBookingPage(owner?: SchedulingOwnerRef) {
   return get<{ page: BookingPage }>(
     `${ownerBase(owner)}/booking-page`,
-    ownerParams(owner),
+    { ...ownerParams(owner), ...deviceZone() },
   );
 }
 
@@ -236,7 +244,12 @@ export function updateQuestions(
 // route base so the home alias (F8) works. No owner params are sent.
 
 export function getAvailability(owner?: SchedulingOwnerRef) {
-  return get<AvailabilityBundle>(`${ownerBase(owner)}/availability`);
+  return get<AvailabilityBundle>(`${ownerBase(owner)}/availability`, deviceZone());
+}
+
+/** They have read that their hours moved to their home's time zone. */
+export function markScheduleZoneSeen(scheduleId: string, owner?: SchedulingOwnerRef) {
+  return post<{ ok: boolean }>(`${ownerBase(owner)}/availability/${scheduleId}/zone-seen`, {});
 }
 
 export function createSchedule(
@@ -290,12 +303,18 @@ export function updateOverrides(
   );
 }
 
+/** The person's own blocked time that hasn't ended, or that repeats. */
+export function listBlocks(owner?: SchedulingOwnerRef) {
+  return get<{ blocks: AvailabilityBlock[] }>(`${ownerBase(owner)}/availability/blocks`);
+}
+
 export function createBlock(
   data: {
     title?: string;
     start_at: string;
     end_at: string;
     recurrence_rule?: string;
+    timezone?: string;
   },
   owner?: SchedulingOwnerRef,
 ) {
@@ -453,6 +472,8 @@ export interface BookingListParams {
   from?: string;
   to?: string;
   q?: string;
+  /** For a report: every booking of the window (never the newest 200), with only when, what and how it ended. */
+  report?: "1";
 }
 
 export function listBookings(
@@ -490,6 +511,20 @@ export function getBookingAvailableSlots(
   );
 }
 
+/**
+ * Booking someone again by hand: the account the booking would keep as the form stands now, for "Linked to Priya's
+ * Pantopus account · Unlink". Both null: it would keep none.
+ */
+export function rebookAccount(
+  data: { from_booking_id: string; invitee_name?: string; invitee_email?: string; invitee_phone?: string },
+  owner?: SchedulingOwnerRef,
+) {
+  return post<{ account: { name: string } | null; text: string | null }>(
+    `${ownerBase(owner)}/bookings/rebook-account`,
+    { ...ownerParams(owner), ...data },
+  );
+}
+
 export function createBooking(
   data: BookingCreateInput,
   owner?: SchedulingOwnerRef,
@@ -503,11 +538,12 @@ export function createBooking(
   );
 }
 
-export function approveBooking(id: string, owner?: SchedulingOwnerRef) {
+export function approveBooking(id: string, owner?: SchedulingOwnerRef, reviewed?: ReviewedBooking) {
   return post<{ booking: Booking }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/approve`,
     {
       ...ownerParams(owner),
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
@@ -516,12 +552,14 @@ export function declineBooking(
   id: string,
   reason?: string,
   owner?: SchedulingOwnerRef,
+  reviewed?: ReviewedBooking,
 ) {
   return post<{ booking: Booking }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/decline`,
     {
       ...ownerParams(owner),
       reason,
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
@@ -530,19 +568,28 @@ export function cancelBooking(
   id: string,
   reason?: string,
   owner?: SchedulingOwnerRef,
+  /** A quote's visit: unschedule it (the job stays on) or cancel the job. Ignored on any other booking. */
+  intent?: QuoteVisitCancelIntent,
+  reviewed?: ReviewedBooking,
 ) {
-  return post<{ booking: Booking }>(
+  // cancellation_payment: where what was paid to book it is now (sent back, still being sent, or in need of a look).
+  return post<{ booking: Booking & { cancellation_payment?: BookingManageView["cancellation_payment"] }; quote_card?: unknown }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/cancel`,
     {
       ...ownerParams(owner),
       reason,
+      ...(intent ? { intent } : {}),
+      ...(reviewed ? { reviewed } : {}),
     },
   );
 }
 
+/** The time and the person the booking showed when its change was decided: another one by now answers 409 BOOKING_CHANGED. */
+export type ReviewedBooking = { start_at: string; host_user_id?: string | null };
+
 export function rescheduleBooking(
   id: string,
-  data: { start_at: string; host_user_id?: string; reason?: string },
+  data: { start_at: string; host_user_id?: string; reason?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
@@ -560,9 +607,29 @@ export function noShowBooking(id: string, owner?: SchedulingOwnerRef) {
   );
 }
 
+/** The visit is done (it happens by itself after the end time). */
+export function completeBooking(id: string, owner?: SchedulingOwnerRef) {
+  return post<{ booking: Booking }>(
+    `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/complete`,
+    { ...ownerParams(owner) },
+  );
+}
+
+/** Bills the customer for what is left, as an ordinary invoice. Reuse the id for a retry. */
+export function collectBookingBalance(
+  id: string,
+  clientRequestId: string,
+  owner?: SchedulingOwnerRef,
+) {
+  return post<{ invoice_id: string; money: BookingMoney | null }>(
+    `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/collect-balance`,
+    { ...ownerParams(owner), client_request_id: clientRequestId },
+  );
+}
+
 export function reassignBooking(
   id: string,
-  data: { host_user_id: string; reason?: string },
+  data: { host_user_id: string; reason?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
@@ -586,6 +653,7 @@ export function rsvpBooking(
 export function createRecurringBookings(
   data: {
     event_type_id: string;
+    client_request_id?: string;
     sessions: string[];
     invitee_name?: string;
     invitee_email?: string;
@@ -593,7 +661,11 @@ export function createRecurringBookings(
   },
   owner?: SchedulingOwnerRef,
 ) {
-  return post<{ bookings: Booking[] }>(
+  return post<{
+    recurrenceGroupId: string;
+    created: Booking[];
+    failed: { start: string; error: string; message: string }[];
+  }>(
     `${ownerBase(owner)}/bookings/recurring`,
     {
       ...ownerParams(owner),
@@ -618,7 +690,7 @@ export function nudgeBooking(
 
 export function proposeReschedule(
   id: string,
-  data: { start_at: string; host_user_id?: string },
+  data: { start_at: string; host_user_id?: string; reviewed?: ReviewedBooking },
   owner?: SchedulingOwnerRef,
 ) {
   return post<{ booking: Booking }>(
@@ -727,10 +799,26 @@ export function deletePackage(id: string, owner?: SchedulingOwnerRef) {
  * `clientRequestId`, kept across retries of one purchase, makes a retry answer
  * with the credit the first attempt granted instead of granting another pack.
  */
-export function buyPackage(id: string, owner?: SchedulingOwnerRef, clientRequestId?: string) {
+export function buyPackage(
+  id: string,
+  owner?: SchedulingOwnerRef,
+  clientRequestId?: string,
+  /** The price on the screen: another one now answers 409 PRICE_CHANGED and charges nothing. */
+  expectedPriceCents?: number,
+) {
   return post<BuyPackageResult>(
     `${ownerBase(owner)}/packages/${encodeURIComponent(id)}/buy`,
-    clientRequestId ? { client_request_id: clientRequestId } : {},
+    {
+      ...(clientRequestId ? { client_request_id: clientRequestId } : {}),
+      ...(expectedPriceCents == null ? {} : { expected_price_cents: expectedPriceCents }),
+    },
+  );
+}
+
+/** The payment sheet closed: the sessions are theirs once the server sees the payment; 409 PAYMENT_NOT_COMPLETE until then. */
+export function confirmPackage(creditId: string, owner?: SchedulingOwnerRef) {
+  return post<{ credit: MyPackageCredit; paid: true }>(
+    `${ownerBase(owner)}/packages/credits/${encodeURIComponent(creditId)}/confirm`,
   );
 }
 
@@ -740,8 +828,52 @@ export function getMyPackages(owner?: SchedulingOwnerRef) {
 
 // ─── My bookings (customer) ─────────────────────────────────
 
+/** Takes, or doesn't, the new time that was on the screen. 409 NEW_TIME_CHANGED (it was changed or withdrawn) | TIME_TAKEN. */
+export function answerNewTime(id: string, startAt: string, accept: boolean) {
+  return post(`${BASE}/my-bookings/${encodeURIComponent(id)}/new-time`, { start_at: startAt, accept });
+}
+
 export function getMyBookings(owner?: SchedulingOwnerRef) {
   return get<{ bookings: Booking[] }>(`${ownerBase(owner)}/my-bookings`);
+}
+
+/** Only active requests attached to this signed-in customer. No host or guest lookup. */
+export interface MyWaitlistEntry {
+  id: string;
+  service_name: string | null;
+  business_name: string | null;
+  desired_from: string | null;
+  desired_to: string | null;
+  created_at: string;
+}
+
+export function getMyWaitlist() {
+  return get<{ waitlist: MyWaitlistEntry[] }>(`${BASE}/my-waitlist`);
+}
+
+export function leaveMyWaitlist(id: string) {
+  return post<{ waitlist: { id: string; status: "cancelled" } }>(
+    `${BASE}/my-waitlist/${encodeURIComponent(id)}/leave`,
+    {},
+  );
+}
+
+/** The signed-in customer's own booking: its manage page, on any device. Asked when a row is opened, not for a list. */
+export function openMyBooking(id: string) {
+  return post<{ manageToken: string }>(`${BASE}/my-bookings/${encodeURIComponent(id)}/manage`);
+}
+
+/** A private shortcut to a public host choice. No customer or booking ID is needed by the picker. */
+export function sameProviderFor(id: string) {
+  return get<{ option: {
+    booking_id: string;
+    updated_at: string;
+    page_slug: string;
+    event_type_id: string;
+    service_slug: string;
+    host_id: string;
+    host_name: string;
+  } | null }>(`${BASE}/my-bookings/${encodeURIComponent(id)}/same-provider`);
 }
 
 // ─── Home: find-a-time, who's-free ──────────────────────────
@@ -898,4 +1030,22 @@ export function getTeamAvailability(
     ...ownerParams(owner),
     ...params,
   });
+}
+
+/** Personal schedule inside one business. The server resolves the signed-in worker. */
+export function getMyDay(params: { date: string; tz: string; visit_id?: string }, businessId: string) {
+  type Interval = { start_at: string; end_at: string };
+  return get<{
+    date: string;
+    timezone: string;
+    brief?: {
+      date: string;
+      timezone: string;
+      confirmed_visits: number;
+      next: Interval | null;
+      busy: Interval[];
+    };
+    visits: (Interval & { id: string; service_name: string; where_text?: string })[];
+    busy: Interval[];
+  }>(`${BASE}/my-day`, { ...params, owner_type: "business", owner_id: businessId });
 }

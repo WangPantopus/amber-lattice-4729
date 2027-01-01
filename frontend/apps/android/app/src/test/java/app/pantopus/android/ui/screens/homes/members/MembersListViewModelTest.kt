@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.models.homes.HouseholdAccessRequestDto
 import app.pantopus.android.data.api.models.homes.HouseholdAccessRequesterDto
 import app.pantopus.android.data.api.models.homes.HouseholdAccessRequestsResponse
 import app.pantopus.android.data.api.models.homes.InvitationDto
+import app.pantopus.android.data.api.models.homes.MovedOutReportsDto
 import app.pantopus.android.data.api.models.homes.OccupantDto
 import app.pantopus.android.data.api.models.homes.OccupantsResponse
 import app.pantopus.android.data.api.models.homes.PendingInviteDto
@@ -27,6 +28,7 @@ import app.pantopus.android.data.store.Stored
 import app.pantopus.android.ui.screens.homes.HomeCopyGate
 import app.pantopus.android.ui.screens.homes.HomeCopyGateFactory
 import app.pantopus.android.ui.screens.homes.claim_review.HomeClaimSessionScope
+import app.pantopus.android.ui.screens.homes.residencyqueue.HomeResidencyQueueFactory
 import app.pantopus.android.ui.screens.shared.list_of_rows.FabTint
 import app.pantopus.android.ui.screens.shared.list_of_rows.FabVariant
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
@@ -75,6 +77,7 @@ class MembersListViewModelTest {
     private val adminRepo: HomeAdminRepository = mockk()
     private val auth: AuthRepository = mockk(relaxed = true)
     private val sender: HomeInvitationSenderFactory = mockk()
+    private val residency: HomeResidencyQueueFactory = mockk()
     private val gates: HomeCopyGateFactory = mockk(relaxed = true)
     private val readSession: HomeClaimSessionScope = mockk()
     private var senderRows: List<PendingInviteDto> = emptyList()
@@ -90,6 +93,8 @@ class MembersListViewModelTest {
         stubRequests()
         stubAuditLog()
         coEvery { sender.list("home_1") } coAnswers { senderRows }
+        coEvery { residency.waiting(any()) } returns emptyList()
+        coEvery { adminRepo.movedOutReports(any()) } returns NetworkResult.Success(MovedOutReportsDto())
         // The screens' store hands back what the endpoints answered (Instant Screens).
         coEvery { adminRepo.myAccessStored(any(), any()) } coAnswers { adminRepo.myAccess(firstArg()).stored() }
         coEvery { repo.listOccupantsStored(any(), any()) } coAnswers { repo.listOccupants(firstArg()).stored() }
@@ -170,6 +175,7 @@ class MembersListViewModelTest {
             adminRepo = adminRepo,
             auth = auth,
             sender = sender,
+            residency = residency,
             gates = gates,
             savedStateHandle = SavedStateHandle(mapOf(MEMBERS_LIST_HOME_ID_KEY to "home_1")),
         )
@@ -478,7 +484,7 @@ class MembersListViewModelTest {
             vm.load()
             assertEquals(false, vm.canManageMembers)
             assertEquals(
-                listOf(MembersTab.MEMBERS, MembersTab.GUESTS, MembersTab.PENDING),
+                listOf(MembersTab.MEMBERS, MembersTab.GUESTS),
                 vm.tabs.value.map { it.id },
             )
         }
@@ -569,6 +575,7 @@ class MembersListViewModelTest {
             assertEquals(
                 setOf(
                     HomeAssignableRole.Manager,
+                    HomeAssignableRole.LeaseResident,
                     HomeAssignableRole.Member,
                     HomeAssignableRole.RestrictedMember,
                     HomeAssignableRole.Guest,
@@ -865,8 +872,7 @@ class MembersListViewModelTest {
             vm.selectTab(MembersTab.PENDING)
             assertTrue(vm.state.value is ListOfRowsUiState.Error)
             assertEquals(false, vm.canManageMembers)
-            assertNull(vm.tabs.value.single { it.id == MembersTab.PENDING }.count)
-            assertTrue(vm.tabs.value.none { it.id == MembersTab.REQUESTS || it.id == MembersTab.AUDIT })
+            assertEquals(listOf(MembersTab.MEMBERS, MembersTab.GUESTS), vm.tabs.value.map { it.id })
             vm.cancelInvite("inv_1")
             assertNull(vm.pendingEvent.value)
         }

@@ -7,14 +7,15 @@
 //  is `data/analytics/PostHogAnalytics.kt`. Both send the SAME event names
 //  (the closed `AnalyticsEvent` taxonomy) to the SAME vendor.
 //
-//  Gating: a no-op until `start` finds a non-empty `PostHogAPIKey` in
+//  Gating: it runs only for a person who turned "Share how I use Pantopus" on
+//  (`UsageSharing`), and only in a build with a non-empty `PostHogAPIKey` in
 //  Info.plist (resolved from the xcconfig / .env `POSTHOG_API_KEY`). Dev and
-//  CI builds leave the key blank, so nothing is sent there; beta / prod flip
-//  it on with no code change — exactly how `SentryDSN` gates crash reporting.
+//  CI builds leave the key blank, so nothing is sent there.
 //
 //  Privacy: autocapture is OFF (manual events only), no IDFA / advertising
 //  identifier is collected (so `NSPrivacyTracking` stays false and no ATT
-//  prompt is required), and event properties are PII-scrubbed before send.
+//  prompt is required), event properties are PII-scrubbed before send, and the
+//  vendor is told not to work out a place from the internet address.
 //
 
 import Foundation
@@ -28,21 +29,28 @@ final class PostHogAnalytics {
     private let logger = Logger(label: "app.pantopus.ios.Analytics")
     private(set) var isStarted = false
 
+    /// This build has the vendor's key.
+    static var isConfigured: Bool {
+        !apiKey.isEmpty
+    }
+
+    private static var apiKey: String {
+        (Bundle.main.object(forInfoDictionaryKey: "PostHogAPIKey") as? String) ?? ""
+    }
+
     private init() {}
 
-    /// Call once from `AppDelegate.didFinishLaunching` (via `Analytics.start`).
-    /// Safe to call again — no-ops after the first successful start.
-    func start(environment: AppEnvironment) {
+    /// Starts for the person who shares how they use Pantopus. `userId` is the
+    /// app's own id (pseudonymous, never email / name). Safe to call again.
+    func start(as userId: String) {
         guard !isStarted else { return }
-
-        let apiKey = (Bundle.main.object(forInfoDictionaryKey: "PostHogAPIKey") as? String) ?? ""
-        guard !apiKey.isEmpty else {
+        guard Self.isConfigured else {
             logger.info("PostHog API key not set — product analytics disabled")
             return
         }
 
         let host = Self.host
-        let config = PostHogConfig(apiKey: apiKey, host: host)
+        let config = PostHogConfig(apiKey: Self.apiKey, host: host)
         // Manual, explicit events ONLY. The taxonomy lives in `AnalyticsEvent`;
         // nothing reaches the wire that isn't declared there.
         config.captureScreenViews = false
@@ -50,10 +58,16 @@ final class PostHogAnalytics {
         // Keep anonymous sessions from minting person profiles — we only create
         // a person when `identify` is called with the app user id (no PII).
         config.personProfiles = .identifiedOnly
+        // The app reads none of its feature flags.
+        config.preloadFeatureFlags = false
+        config.sendFeatureFlagEvent = false
 
         PostHogSDK.shared.setup(config)
+        // "Never where you are": no place looked up from the internet address.
+        PostHogSDK.shared.register(["$geoip_disable": true, "$ip": "0.0.0.0"])
+        PostHogSDK.shared.identify(userId)
         isStarted = true
-        logger.info("PostHog started", metadata: ["env": .string(environment.target.rawValue), "host": .string(host)])
+        logger.info("PostHog started", metadata: ["host": .string(host)])
     }
 
     func capture(_ name: String, properties: [String: String]) {
@@ -61,18 +75,13 @@ final class PostHogAnalytics {
         PostHogSDK.shared.capture(name, properties: Self.scrubPII(properties))
     }
 
-    /// Associate subsequent events with the app user id (pseudonymous — never
-    /// email / name). Mirrors `Observability.identify` so crash + analytics
-    /// share the same id.
-    func identify(userId: String) {
-        guard isStarted else { return }
-        PostHogSDK.shared.identify(userId)
-    }
-
-    /// Drop the user association (sign-out). Starts a fresh anonymous id.
-    func reset() {
+    /// Sharing was turned off, or the session ended: the person is forgotten
+    /// here and nothing more is sent.
+    func stop() {
         guard isStarted else { return }
         PostHogSDK.shared.reset()
+        PostHogSDK.shared.close()
+        isStarted = false
     }
 
     private static var host: String {

@@ -32,6 +32,10 @@ public final class ProfilePostCardsModel {
     public var quoteDraft: PulseComposeQuote?
     /// Bumped by every tap, so a read that started before one can't undo it.
     public private(set) var actionRevision = 0
+    /// The post whose author is about to be muted, once confirmed.
+    var mutingPostId: String?
+    /// Hide and mute, in a list that offers them (the new Pulse); nil leaves both out.
+    @ObservationIgnored var takeOut: ProfilePostTakeOut?
     /// Action feedback ("Saved."), shown by the profile's toast.
     @ObservationIgnored var onToast: (@MainActor (String) -> Void)?
     /// Whose profile this is: their own posts wear their profile color, as
@@ -47,7 +51,7 @@ public final class ProfilePostCardsModel {
     @ObservationIgnored private var pending: [String: Set<PulsePendingAction>] = [:]
     @ObservationIgnored private var preparingShares: Set<String> = []
     @ObservationIgnored private let viewerId: String?
-    @ObservationIgnored private let client: APIClient
+    @ObservationIgnored let client: APIClient
     @ObservationIgnored private let store: ScreenStore
     @ObservationIgnored private let logger = Logger(label: "app.pantopus.ios.ProfilePostCards")
 
@@ -59,6 +63,7 @@ public final class ProfilePostCardsModel {
         var isSaved: Bool?
         var isReposted: Bool?
         var shareCount: Int?
+        var commentCount: Int?
     }
 
     init(viewerId: String?, client: APIClient, store: ScreenStore) {
@@ -91,6 +96,23 @@ public final class ProfilePostCardsModel {
                 overrides[id] = nil
             }
         }
+        rebuild()
+    }
+
+    /// A post changed on its own page: its card takes the new values where it is, as in today's Pulse
+    /// (`PulseFeedViewModel.apply`). A read that started before the change can't put the old ones back.
+    func apply(_ change: PulsePostChange) {
+        guard post(change.postId) != nil else { return }
+        var value = overrides[change.postId, default: Override()]
+        value.hasReacted = change.isGoing ?? value.hasReacted
+        value.likeCount = change.goingCount ?? value.likeCount
+        value.reactions = change.reactions ?? value.reactions
+        value.isSaved = change.isSaved ?? value.isSaved
+        value.isReposted = change.isReposted ?? value.isReposted
+        value.shareCount = change.shareCount ?? value.shareCount
+        value.commentCount = change.commentCount ?? value.commentCount
+        overrides[change.postId] = value
+        actionRevision += 1
         rebuild()
     }
 
@@ -335,6 +357,7 @@ public final class ProfilePostCardsModel {
                 live.isSaved = value.isSaved ?? live.isSaved
                 live.isReposted = value.isReposted ?? live.isReposted
                 live.shareCount = value.shareCount ?? live.shareCount
+                live.commentCount = value.commentCount ?? live.commentCount
             }
             live.pending = pending[post.id] ?? []
             var card = PulseFeedViewModel.card(for: post, viewerId: viewerId, surface: nil, live: live)

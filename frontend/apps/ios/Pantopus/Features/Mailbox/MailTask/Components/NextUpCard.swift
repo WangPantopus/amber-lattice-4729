@@ -23,6 +23,7 @@ struct NextUpCard: View {
                 .padding(.leading, Spacing.s1)
             Button(action: onOpen) {
                 card
+                    .pointerCardHover(cornerRadius: Radii.xl)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailTask_nextUp")

@@ -11,6 +11,13 @@ extension PulsePostDetailViewModel {
         )
     }
 
+    /// Whether it could go in a chat: a post for its author's connections has no link to share, but they may open it.
+    /// The server says who can before anything is sent.
+    var canSendInChat: Bool {
+        guard case let .loaded(content) = state else { return canSharePost }
+        return canSharePost || (!content.post.isRemovedByModerator && ["connections", "followers"].contains(content.post.audience ?? ""))
+    }
+
     func authorizeShare() async -> Bool {
         guard canSharePost, !isPreparingShare, pendingConversationActions.isEmpty,
               case let .signedIn(user) = AuthManager.shared.state else { return false }

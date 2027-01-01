@@ -44,7 +44,8 @@ BEGIN
  PERFORM pg_temp.mt_assert((SELECT count(*)=2 FROM public."HomeRolePermission" WHERE role_base='member'
   AND permission IN ('tasks.view','tasks.edit') AND allowed),'Missing deliberate member defaults');
  PERFORM pg_temp.mt_assert(NOT public.home_has_permission(h,'tasks.view',a),'An address or unissued invitation granted Tasks');
- -- Browser member+tenant and native bare-member both resolve the real policy.
+ -- Browser member+tenant and native bare-member both resolve the real policy. Whoever was invited as "Tenant / Roommate"
+ -- keeps the documents closed until somebody at home says which it is (20261229400000_household_roles).
  FOR n IN 2..3 LOOP
   u:=pg_temp.mt_id(n);
   r:=pg_temp.mt_ok(public.write_home_invitation(h,o,'create',jsonb_build_object('user_id',u,'relationship','member')
@@ -54,9 +55,12 @@ BEGIN
   r:=pg_temp.mt_ok(public.act_on_home_invitation(i,NULL,u,'accept'));
   PERFORM pg_temp.mt_assert(r->'occupancy'->>'role_base'='member' AND r->'occupancy'->>'age_band' IS NULL
     AND r->'occupancy'->>'verification_status'='verified','Admission changed role, age or membership status');
-  PERFORM pg_temp.mt_assert(public.home_get_user_permissions(h,u)=ARRAY['home.view','tasks.edit','tasks.view']::text[],
+  PERFORM pg_temp.mt_assert(public.home_get_user_permissions(h,u)=array_remove(
+      ARRAY['calendar.view','docs.view','home.view','members.view','tasks.edit','tasks.view']::text[],CASE WHEN n=2 THEN 'docs.view' END),
     'Ordinary admission granted permissions outside the intended defaults');
-  PERFORM pg_temp.mt_assert(NOT EXISTS(SELECT FROM public."HomePermissionOverride" WHERE home_id=h AND user_id=u),
+  PERFORM pg_temp.mt_assert(NOT EXISTS(SELECT FROM public."HomePermissionOverride" WHERE home_id=h AND user_id=u
+      AND (n=3 OR allowed OR permission<>'docs.view' OR created_by IS NOT NULL))
+    AND public.home_tenants_or_roommates(h)=ARRAY[pg_temp.mt_id(2)],
     'Ordinary admission invented custom grants');
   PERFORM pg_temp.mt_assert(NOT EXISTS(SELECT FROM public."HomeResidencyClaim" WHERE home_id=h AND user_id=u)
     AND NOT EXISTS(SELECT FROM public."HomeOwnershipClaim" WHERE home_id=h AND claimant_user_id=u)
@@ -71,7 +75,7 @@ BEGIN
  PERFORM pg_temp.mt_code(public.create_home_task_with_receipt(h,a,request_id,'{"title":"Different original"}'),'HOME_TASK_CREATE_CONFLICT');
  r:=pg_temp.mt_ok(public.get_home_records(h,b,'task',t));
  PERFORM pg_temp.mt_assert(r->'records'->0->'capabilities'->>'can_edit'='false'
-   AND r->'records'->0->'capabilities'->>'can_complete'='false','Member can edit another unassigned Task');
+   AND r->'records'->0->'capabilities'->>'can_complete'='true','A Task for nobody is for whoever does it, but only its writer edits it');
  PERFORM pg_temp.mt_code(public.mutate_home_record(h,b,'task','update',t,'{"title":"Other author edit"}'),'HOME_RECORD_WRITE_DENIED');
  PERFORM pg_temp.mt_assert(pg_temp.mt_state(h)=before_rows,'Denied edit mutated Task or history');
  PERFORM pg_temp.mt_ok(public.mutate_home_record(h,a,'task','update',t,jsonb_build_object('description','Edited by creator','assigned_to',b)));

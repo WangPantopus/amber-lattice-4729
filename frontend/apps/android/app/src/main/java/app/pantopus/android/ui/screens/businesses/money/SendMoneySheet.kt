@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -84,6 +85,7 @@ fun SendMoneySheet(
     val hubState by viewModel.hub.collectAsStateWithLifecycle()
     val tab by viewModel.tab.collectAsStateWithLifecycle()
     val madeLink by viewModel.madeLink.collectAsStateWithLifecycle()
+    val bookingId by viewModel.bookingId.collectAsStateWithLifecycle()
 
     Column(
         modifier =
@@ -108,7 +110,7 @@ fun SendMoneySheet(
                     TextButton(onClick = viewModel::retryHub) { Text("Try again") }
                 }
             is SendHubState.Ready -> {
-                val tabs = visibleTabs(hub.hub)
+                val tabs = visibleTabs(hub.hub, forBooking = bookingId != null)
                 if (tabs.size > 1) {
                     MoneySegmented(
                         options = tabs.map { it.label },
@@ -120,7 +122,10 @@ fun SendMoneySheet(
                 val shown = tab.takeIf { it in tabs } ?: SendTab.Named
                 val made = madeLink
                 when {
-                    shown == SendTab.Counter -> CounterQrPanel(viewModel, hub.hub, onCopied)
+                    shown == SendTab.Counter ->
+                        CounterQrPanel(viewModel, hub.hub, onCopied) {
+                            PayoutsFirst(canOpenPayouts = canOpenPayouts, onOpenPayouts = onOpenPayouts)
+                        }
                     !hub.hub.canManage ->
                         Notice(
                             icon = PantopusIcon.Lock,
@@ -130,7 +135,12 @@ fun SendMoneySheet(
                     !hub.hub.payoutsReady ->
                         PayoutsFirst(canOpenPayouts = canOpenPayouts, onOpenPayouts = onOpenPayouts)
                     shown == SendTab.PayLink && made != null ->
-                        MadeLinkPanel(link = made, onCopied = onCopied, onAnother = viewModel::startAnotherLink, onDone = onDismiss)
+                        MadeLinkPanel(
+                            link = made,
+                            onCopied = onCopied,
+                            onAnother = viewModel::startAnotherLink.takeIf { bookingId == null },
+                            onDone = onDismiss,
+                        )
                     else -> BillForm(viewModel = viewModel, hub = hub.hub, tab = shown, onDismiss = onDismiss)
                 }
             }
@@ -139,8 +149,15 @@ fun SendMoneySheet(
     }
 }
 
-private fun visibleTabs(hub: BusinessMoneyHubDto): List<SendTab> =
-    if (hub.switches.payLinks) SendTab.entries.toList() else listOf(SendTab.Named)
+private fun visibleTabs(
+    hub: BusinessMoneyHubDto,
+    forBooking: Boolean,
+): List<SendTab> =
+    when {
+        !hub.switches.payLinks -> listOf(SendTab.Named)
+        forBooking -> listOf(SendTab.PayLink)
+        else -> SendTab.entries.toList()
+    }
 
 @Composable
 private fun Notice(
@@ -305,6 +322,9 @@ private fun BillForm(
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
 
+        val quote by viewModel.quote.collectAsStateWithLifecycle()
+        SenderFeeLines(quote = quote)
+
         sendError?.let { error ->
             Text(
                 text = error,
@@ -413,7 +433,7 @@ private val DUE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MM
 
 /** The due date, picked with the system date picker (today onward); never typed. */
 @Composable
-private fun DueDateRow(
+internal fun DueDateRow(
     date: LocalDate?,
     onPick: (LocalDate?) -> Unit,
 ) {
@@ -479,7 +499,7 @@ private fun DueDateRow(
 private fun MadeLinkPanel(
     link: MadePayLink,
     onCopied: () -> Unit,
-    onAnother: () -> Unit,
+    onAnother: (() -> Unit)?,
     onDone: () -> Unit,
 ) {
     var showQr by remember { mutableStateOf(false) }
@@ -513,7 +533,7 @@ private fun MadeLinkPanel(
             QrPlate(url = link.url, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
         PrimaryButton(title = "Done", onClick = onDone, modifier = Modifier.fillMaxWidth().testTag("sendMoney.madeLink.done"))
-        GhostButton(title = "Make another", onClick = onAnother, modifier = Modifier.fillMaxWidth())
+        onAnother?.let { GhostButton(title = "Make another", onClick = it, modifier = Modifier.fillMaxWidth()) }
     }
 }
 
@@ -542,6 +562,7 @@ private fun CounterQrPanel(
     viewModel: SendMoneyViewModel,
     hub: BusinessMoneyHubDto,
     onCopied: () -> Unit,
+    payoutsFirst: @Composable () -> Unit,
 ) {
     val counter by viewModel.counter.collectAsStateWithLifecycle()
     val error by viewModel.counterError.collectAsStateWithLifecycle()
@@ -554,7 +575,8 @@ private fun CounterQrPanel(
             fontSize = 13.sp,
         )
         when {
-            current != null -> CounterQrBody(current, hub, saving, onCopied, onTips = viewModel::setCounterTips)
+            current != null ->
+                CounterQrBody(current, hub, saving, onCopied, onTips = viewModel::setCounterTips, payoutsFirst = payoutsFirst)
             error != null -> Unit
             else ->
                 Shimmer(width = 232.dp, height = 232.dp, cornerRadius = Radii.lg, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -573,14 +595,16 @@ private fun CounterQrBody(
     saving: Boolean,
     onCopied: () -> Unit,
     onTips: (Boolean) -> Unit,
+    payoutsFirst: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-        if (!counter.ready) {
-            counter.notReadyText?.let {
-                Notice(icon = PantopusIcon.Info, title = "Not ready yet", body = it)
-            }
+        when {
+            counter.ready -> Unit
+            // Home's "Take payment" opens here: without payouts the same card as the other ways to be paid (lead ruling L44).
+            !hub.payoutsReady -> payoutsFirst()
+            else -> counter.notReadyText?.let { Notice(icon = PantopusIcon.Info, title = "Not ready yet", body = it) }
         }
         val url = counter.url
         if (url != null) {
@@ -625,7 +649,7 @@ private fun CounterQrBody(
  * `CreateBusinessInvoiceSheet.recipientSection` and the web `InvoicesTab`.
  */
 @Composable
-private fun RecipientPicker(
+internal fun RecipientPicker(
     recipient: InvoiceRecipientDto?,
     query: String,
     options: List<InvoiceRecipientDto>,
@@ -635,6 +659,10 @@ private fun RecipientPicker(
     onQueryChange: (String) -> Unit,
     onSelect: (InvoiceRecipientDto) -> Unit,
     onClear: () -> Unit,
+    /** Said when nobody matches; a quote's picker says it for quotes. */
+    noOne: String =
+        "No one found. You can invoice your customers, people you’ve invoiced, booked or worked for, " +
+            "people who messaged your business, and your connections.",
 ) {
     if (recipient != null) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
@@ -710,13 +738,7 @@ private fun RecipientPicker(
                 TextButton(onClick = onRetry) { Text("Try again") }
             } else if (options.isEmpty()) {
                 Text(
-                    text =
-                        if (isSearching) {
-                            "Searching…"
-                        } else {
-                            "No one found. You can invoice your customers, people you’ve invoiced, booked or worked for, " +
-                                "people who messaged your business, and your connections."
-                        },
+                    text = if (isSearching) "Searching…" else noOne,
                     color = PantopusColors.appTextMuted,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(Spacing.s3).testTag("createInvoice.recipient.empty"),
@@ -788,3 +810,80 @@ private fun relationLabel(relation: String): String =
         "connection" -> "Your connection"
         else -> ""
     }
+
+// ─── What the money comes to (money loop, Dec 3) ─────────────────────
+
+/** The server's tag suffix for each quote line: `createInvoice.fee.<suffix>`, as on the iPhone. */
+private fun feeLineTag(key: String): String =
+    when (key) {
+        "customer_pays" -> "customerPays"
+        "pantopus_fee" -> "pantopusKeeps"
+        "card_fee" -> "cardFee"
+        "you_get" -> "youGet"
+        else -> key
+    }
+
+/**
+ * What the customer pays, what Pantopus keeps and why, the card fee and what reaches the business, then when it is
+ * paid out: the server's lines in its order. Nothing shows until a line of the bill is complete. A newer quote on its
+ * way dims the last one; a failed one says so in a line.
+ */
+@Composable
+internal fun SenderFeeLines(
+    quote: SendQuoteUi,
+    tagPrefix: String = "createInvoice",
+) {
+    val shown = quote.quote
+    if (shown == null) {
+        if (quote.error != null) {
+            Text(
+                text = quote.error,
+                color = PantopusColors.appTextSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.testTag("$tagPrefix.feesError"),
+            )
+        }
+        return
+    }
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.md))
+                .background(PantopusColors.appSurfaceSunken)
+                .padding(Spacing.s3)
+                .alpha(if (quote.loading) 0.55f else 1f)
+                .testTag("$tagPrefix.fees"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        shown.lines.forEach { line ->
+            val total = line.key == "you_get"
+            Row(
+                modifier = Modifier.fillMaxWidth().testTag("$tagPrefix.fee.${feeLineTag(line.key)}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = line.label,
+                    color = if (total) PantopusColors.appText else PantopusColors.appTextSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = if (total) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = line.text,
+                    color = PantopusColors.appText,
+                    fontSize = 14.sp,
+                    fontWeight = if (total) FontWeight.Bold else FontWeight.Medium,
+                )
+            }
+        }
+        shown.payoutText?.takeIf { it.isNotBlank() }?.let { payout ->
+            Text(
+                text = payout,
+                color = PantopusColors.appTextSecondary,
+                fontSize = 12.5.sp,
+                modifier = Modifier.testTag("$tagPrefix.fee.payout"),
+            )
+        }
+    }
+}

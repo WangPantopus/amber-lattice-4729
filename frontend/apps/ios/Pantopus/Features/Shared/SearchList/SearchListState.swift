@@ -73,6 +73,11 @@ public final class RecentQueriesStore: @unchecked Sendable {
         defaults.set(current, forKey: key)
     }
 
+    /// Takes one query out.
+    public func remove(_ query: String) {
+        defaults.set(load().filter { $0 != query }, forKey: key)
+    }
+
     /// Wipe the persisted queries — wired to "Clear recent searches" CTAs.
     public func clear() {
         defaults.removeObject(forKey: key)

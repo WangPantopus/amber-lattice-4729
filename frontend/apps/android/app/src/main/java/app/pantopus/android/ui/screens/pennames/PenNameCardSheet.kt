@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +30,7 @@ import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
 import app.pantopus.android.ui.components.DestructiveButton
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
@@ -135,9 +135,10 @@ fun PenNameCardSheet(
 ) {
     LaunchedEffect(penNameId) { viewModel.load(penNameId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val sheet = rememberWaitingSheet(busy = (state as? PenNameCardUi.Loaded)?.isWorking == true, onDismiss = onDismiss)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = sheet.onDismissRequest,
+        sheetState = sheet.state,
         containerColor = PantopusColors.appSurface,
     ) {
         Column(

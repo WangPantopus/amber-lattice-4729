@@ -4,14 +4,12 @@
  *  - densityReader.bucketForCount / getDensityBucket
  *      k-anon flooring: small N collapses to 'forming'/'none', and the raw
  *      verified-neighbor count is never surfaced.
- *  - billBenchmarkReader.relativeToPeers / getBillBenchmark
- *      peer-relative comparison + the household display floor.
  *
  * Uses the shared in-memory supabaseAdmin mock (wired via jest moduleNameMapper),
  * seeded per-test.
  */
 
-const { resetTables, seedTable, setRpcMock } = require('./__mocks__/supabaseAdmin');
+const { resetTables, seedTable } = require('./__mocks__/supabaseAdmin');
 
 const {
   getDensityBucket,
@@ -20,17 +18,6 @@ const {
   K_ANON_MIN,
   FEW_MAX,
 } = require('../services/place/densityReader');
-
-const {
-  getBillBenchmark,
-  relativeToPeers,
-  BENCHMARK_DISPLAY_MIN,
-} = require('../services/place/billBenchmarkReader');
-
-function seedPeerMonths(rows) {
-  setRpcMock(async name => name === 'read_bill_peer_months'
-    ? { data: rows, error: null } : { data: null, error: { message: 'Unconfigured RPC' } });
-}
 
 const VALID_BUCKETS = ['none', 'forming', 'few', 'growing'];
 
@@ -157,84 +144,5 @@ describe('densityReader.getDensityBucket', () => {
     expect((await getDensityBucket('')).bucket).toBe('none');
     expect((await getDensityBucket(null)).bucket).toBe('none');
     expect((await getDensityBucket(undefined)).bucket).toBe('none');
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────
-// relativeToPeers — peer-relative comparison (pure)
-// ─────────────────────────────────────────────────────────────────────────
-describe('billBenchmarkReader.relativeToPeers', () => {
-  it('reports "above" with a signed percent when the resident pays more', () => {
-    expect(relativeToPeers(14200, 12500)).toEqual({ delta_pct: 14, relation: 'above' });
-  });
-
-  it('reports "below" when the resident pays less', () => {
-    expect(relativeToPeers(10000, 12500)).toEqual({ delta_pct: -20, relation: 'below' });
-  });
-
-  it('reports "typical" inside the ±5% dead-band', () => {
-    expect(relativeToPeers(12500, 12500)).toEqual({ delta_pct: 0, relation: 'typical' });
-    expect(relativeToPeers(12800, 12500).relation).toBe('typical'); // +2%
-  });
-
-  it('returns null for missing / non-positive inputs', () => {
-    expect(relativeToPeers(null, 12500)).toBeNull();
-    expect(relativeToPeers(12500, 0)).toBeNull();
-    expect(relativeToPeers(0, 12500)).toBeNull();
-    expect(relativeToPeers(NaN, 12500)).toBeNull();
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────
-// getBillBenchmark — reads current SQL peer months, gated by the household display floor
-// ─────────────────────────────────────────────────────────────────────────
-describe('billBenchmarkReader.getBillBenchmark', () => {
-  it('returns the most recent displayable month with a peer comparison', async () => {
-    seedPeerMonths([
-      { bill_type: 'electric', currency: 'USD', month: '2026-03', avg_amount: 125.0, median_amount: 120.0, household_count: 18 },
-      { bill_type: 'electric', currency: 'USD', month: '2026-01', avg_amount: 130.0, median_amount: 128.0, household_count: 22 },
-    ]);
-
-    const result = await getBillBenchmark('c20fbf', 'electric', { userAmountCents: 14200 });
-
-    expect(result.status).toBe('ok');
-    expect(result.period).toEqual({ month: 3, year: 2026 }); // most recent
-    expect(result.avg_amount_cents).toBe(12500);
-    expect(result.median_amount_cents).toBe(12000);
-    expect(result.household_count).toBe(18);
-    expect(result.comparison).toEqual({ delta_pct: 14, relation: 'above' });
-  });
-
-  it('omits the comparison when no resident amount is provided', async () => {
-    seedPeerMonths([
-      { bill_type: 'electric', currency: 'USD', month: '2026-03', avg_amount: 125.0, median_amount: 120.0, household_count: 18 },
-    ]);
-    const result = await getBillBenchmark('c20fbf', 'electric');
-    expect(result.status).toBe('ok');
-    expect(result.comparison).toBeNull();
-  });
-
-  it('returns insufficient_data (no amounts) below the display floor', async () => {
-    seedPeerMonths([
-      { bill_type: 'electric', currency: 'USD', month: '2026-03', avg_amount: null, median_amount: null, household_count: 6 },
-    ]);
-
-    const result = await getBillBenchmark('c20fbf', 'electric', { userAmountCents: 14200 });
-
-    expect(result.status).toBe('insufficient_data');
-    expect(result.needed).toBe(BENCHMARK_DISPLAY_MIN - 6); // 4 more households
-    expect(result).not.toHaveProperty('avg_amount_cents');
-    expect(result).not.toHaveProperty('comparison');
-  });
-
-  it('returns unavailable when there is no row for the geohash+type', async () => {
-    seedPeerMonths([]);
-    const result = await getBillBenchmark('c20fbf', 'electric');
-    expect(result.status).toBe('unavailable');
-  });
-
-  it('returns unavailable for missing geohash or bill type', async () => {
-    expect((await getBillBenchmark('', 'electric')).status).toBe('unavailable');
-    expect((await getBillBenchmark('c20fbf', '')).status).toBe('unavailable');
   });
 });

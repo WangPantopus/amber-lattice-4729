@@ -713,35 +713,6 @@ public enum HomesEndpoints {
             path: "/api/homes/\(homeId)/guest-passes/\(passId)"
         )
     }
-
-    // MARK: - Postcard verification (A12.5–A12.7)
-
-    /// `POST /api/homes/:id/request-postcard` — route
-    /// `backend/routes/homeOwnership.js:2452`. Mails a verification code
-    /// to the home address; takes no request body. Rate-limited; returns
-    /// 200 on reuse, 202 when delivery is uncertain, and 429 at the address cap.
-    public static func requestPostcard(homeId: String) -> Endpoint {
-        Endpoint(method: .post, path: "/api/homes/\(homeId)/request-postcard")
-    }
-
-    /// `GET /api/homes/:id/postcard` — route `backend/routes/homeOwnership.js:2553`.
-    /// Read the caller's pending postcard without requesting more mail.
-    public static func postcardStatus(homeId: String) -> Endpoint {
-        Endpoint(method: .get, path: "/api/homes/\(homeId)/postcard")
-    }
-
-    /// `POST /api/homes/:id/verify-postcard` — route
-    /// `backend/routes/homeOwnership.js:2548`. Verifies the mailed code.
-    public static func verifyPostcard(
-        homeId: String,
-        request: VerifyPostcardRequest
-    ) -> Endpoint {
-        Endpoint(
-            method: .post,
-            path: "/api/homes/\(homeId)/verify-postcard",
-            body: request
-        )
-    }
 }
 
 // MARK: - Address calendar (Wedge Phase 2, D6) — backend/routes/addressCalendar.js

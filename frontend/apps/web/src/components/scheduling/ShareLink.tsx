@@ -24,74 +24,15 @@ import { copyToClipboard } from "@pantopus/utils";
 import { toast } from "@/components/ui/toast-store";
 import { pillarTokens, type Pillar } from "./pillarTokens";
 
-// Decorative QR canvas — same idiom as ScopedShareModal, visual affordance only.
-function drawQR(canvas: HTMLCanvasElement, url: string) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const size = 144;
-  canvas.width = size;
-  canvas.height = size;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = "#111827";
-  const cellSize = 6;
-  const gridSize = Math.floor(size / cellSize);
-  let hash = 0;
-  for (let i = 0; i < url.length; i++)
-    hash = ((hash << 5) - hash + url.charCodeAt(i)) | 0;
-  const drawFinder = (x: number, y: number) => {
-    const s = cellSize;
-    ctx.fillStyle = "#111827";
-    ctx.fillRect(x, y, 7 * s, 7 * s);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(x + s, y + s, 5 * s, 5 * s);
-    ctx.fillStyle = "#111827";
-    ctx.fillRect(x + 2 * s, y + 2 * s, 3 * s, 3 * s);
-  };
-  drawFinder(0, 0);
-  drawFinder((gridSize - 7) * cellSize, 0);
-  drawFinder(0, (gridSize - 7) * cellSize);
-  for (let row = 8; row < gridSize - 8; row++) {
-    for (let col = 8; col < gridSize - 8; col++) {
-      if (((hash * (row + 1) * (col + 1)) >>> 0) % 3 === 0) {
-        ctx.fillRect(col * cellSize, row * cellSize, cellSize, cellSize);
-      }
-    }
-  }
-}
-
-function drawQRLarge(canvas: HTMLCanvasElement, url: string) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const size = 256;
-  canvas.width = size;
-  canvas.height = size;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = "#111827";
-  const cellSize = Math.floor(size / 25);
-  const gridSize = 25;
-  let hash = 0;
-  for (let i = 0; i < url.length; i++)
-    hash = ((hash << 5) - hash + url.charCodeAt(i)) | 0;
-  const drawFinder = (x: number, y: number) => {
-    const s = cellSize;
-    ctx.fillStyle = "#111827";
-    ctx.fillRect(x, y, 7 * s, 7 * s);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(x + s, y + s, 5 * s, 5 * s);
-    ctx.fillStyle = "#111827";
-    ctx.fillRect(x + 2 * s, y + 2 * s, 3 * s, 3 * s);
-  };
-  drawFinder(0, 0);
-  drawFinder((gridSize - 7) * cellSize, 0);
-  drawFinder(0, (gridSize - 7) * cellSize);
-  for (let row = 8; row < gridSize - 8; row++) {
-    for (let col = 8; col < gridSize - 8; col++) {
-      if (((hash * (row + 1) * (col + 1)) >>> 0) % 3 === 0) {
-        ctx.fillRect(col * cellSize, row * cellSize, cellSize, cellSize);
-      }
-    }
+/** A QR code of the link, `width` pixels of it; its size on the page is the canvas's own classes. */
+async function drawQR(canvas: HTMLCanvasElement, url: string, width: number) {
+  try {
+    const { toCanvas } = await import("qrcode");
+    await toCanvas(canvas, url, { width, margin: 2, errorCorrectionLevel: "M" });
+    canvas.style.width = "";
+    canvas.style.height = "";
+  } catch {
+    /* The code that draws it didn't load: the link is still there to copy. */
   }
 }
 
@@ -125,7 +66,7 @@ export default function ShareLink({
   const tk = pillarTokens(pillar);
 
   useEffect(() => {
-    if (showQr && thumbCanvasRef.current) drawQR(thumbCanvasRef.current, url);
+    if (showQr && thumbCanvasRef.current) void drawQR(thumbCanvasRef.current, url, 160);
   }, [showQr, url]);
 
   const handleCopy = async () => {
@@ -218,7 +159,7 @@ export default function ShareLink({
       </div>
 
       <p className="text-xs text-app-text-secondary">
-        Anyone with this link can book you.
+        Anyone with this link can book a time.
       </p>
 
       {/* 4-tile share targets row */}
@@ -337,7 +278,7 @@ function QrFullscreen({
   const tk = pillarTokens(pillar);
 
   useEffect(() => {
-    if (largeCanvasRef.current) drawQRLarge(largeCanvasRef.current, url);
+    if (largeCanvasRef.current) void drawQR(largeCanvasRef.current, url, 736);
   }, [url]);
 
   const handleSave = () => {
@@ -402,14 +343,13 @@ function QrFullscreen({
           Point a camera here to open the booking page.
         </p>
 
-        {/* Save to Photos / Download */}
         <button
           type="button"
           onClick={handleSave}
           className="mt-6 inline-flex items-center gap-2 rounded-xl border border-app-border bg-app-surface px-4 py-2.5 text-sm font-bold text-app-text-secondary shadow-sm hover:bg-app-hover"
         >
           <Download className="h-4 w-4" aria-hidden />
-          Save to Photos
+          Save image
         </button>
 
         {/* Close X button top-left */}

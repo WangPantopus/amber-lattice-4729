@@ -49,11 +49,18 @@ public final class ExploreMapViewModel {
     public private(set) var isCheckingHomes = false
     public private(set) var isCheckingPosts = false
     public private(set) var postsFailureMessage: String?
+    /// The last read of the area, the posts or the Homes failed, and none has begun since.
+    private(set) var lastReadFailed = false
+    /// The last read found no area to look at: none was chosen, and there is no location.
+    private(set) var hasNoArea = false
     private let api: APIClient
     private let store: ScreenStore
     private let sessionScope: HomeClaimSessionScope
     private var contentCacheGeneration: Int
     private let location: any LocationProviding
+    /// The map stays open under other pages (Discover's, beside its cards): every read asks for the saved area again, so
+    /// one picked meanwhile in Pulse shows on the way back.
+    private let followsSavedArea: Bool
     /// Non-nil for the sample/preview path; nil for the live path.
     private let scenario: ExploreScenario?
     private var allEntities: [ExploreEntity]
@@ -73,6 +80,7 @@ public final class ExploreMapViewModel {
     init(
         api: APIClient,
         location: any LocationProviding = DeviceLocationProvider.shared,
+        followsSavedArea: Bool = false,
         identity: (() -> String?)? = nil
     ) {
         self.api = api
@@ -80,6 +88,7 @@ public final class ExploreMapViewModel {
         sessionScope = HomeClaimSessionScope(api: api, identity: identity)
         contentCacheGeneration = store.generation
         self.location = location
+        self.followsSavedArea = followsSavedArea
         scenario = nil
         allEntities = []
         filters = ExploreFilterCriteria()
@@ -93,6 +102,7 @@ public final class ExploreMapViewModel {
         sessionScope = HomeClaimSessionScope(api: .shared)
         contentCacheGeneration = store.generation
         location = DeviceLocationProvider.shared
+        followsSavedArea = false
         self.scenario = scenario
         allEntities = ExploreMapSampleData.entities(for: scenario)
         filters = ExploreMapSampleData.filters(for: scenario)
@@ -210,9 +220,22 @@ public final class ExploreMapViewModel {
         sheetStop = stop
     }
 
+    /// A cluster's pins where zooming in to them, at this cluster radius, leaves them one dot: posts with an approximate
+    /// place share one point for the whole block. Empty where they come apart.
+    func pinsStayingTogether(in cluster: ExploreCluster, radiusDegrees: Double) -> [ExploreEntity] {
+        guard case let .loaded(loaded) = state else { return [] }
+        let ids = Set(cluster.entityIds)
+        let pins = loaded.entities.filter { ids.contains($0.id) }
+        return Self.cluster(entities: pins, radiusDegrees: Self.clusterRadius(radiusDegrees)).count == 1 ? pins : []
+    }
+
+    private static func clusterRadius(_ asked: Double) -> Double {
+        max(0.0005, min(asked, 0.05))
+    }
+
     /// Reduce the cluster radius (camera zoom-in) and rebuild markers.
     public func setClusterRadius(_ radiusDegrees: Double) {
-        let clamped = max(0.0005, min(radiusDegrees, 0.05))
+        let clamped = Self.clusterRadius(radiusDegrees)
         guard abs(clamped - clusterRadiusDegrees) > 1e-6 else { return }
         clusterRadiusDegrees = clamped
         if case let .loaded(loaded) = state {
@@ -234,13 +257,16 @@ public final class ExploreMapViewModel {
         isCheckingPosts = true
         let center: UserCoordinate
         do {
-            guard let resolved = try await resolveCenter() else {
+            let resolved = try await resolveCenter()
+            try requireCurrentRead(generation, cache: cache)
+            guard let resolved else {
+                hasNoArea = true
                 throw APIError.invalidResponse
             }
-            try requireCurrentRead(generation, cache: cache)
             center = resolved
         } catch {
             guard isCurrentRead(generation, cache: cache) else { return }
+            lastReadFailed = true
             isCheckingHomes = false
             isCheckingPosts = false
             homeCheckMessage = "Couldn't check Home access. Try again."
@@ -249,11 +275,17 @@ public final class ExploreMapViewModel {
             }
             return
         }
+        if let viewingCenter, viewingCenter != center, !allEntities.isEmpty {
+            // Another area: the last one's posts aren't its own.
+            allEntities = []
+            rebuild(selectedId: nil)
+        }
         viewingCenter = center
         let task = Task { @MainActor in
             async let posts: Void = fetchLayer(.posts, center: center, generation: generation, cache: cache)
             async let homes: Void = fetchLayer(.homes, center: center, generation: generation, cache: cache)
-            _ = await (posts, homes)
+            async let items: Void = fetchItems(center: center, generation: generation, cache: cache)
+            _ = await (posts, homes, items)
         }
         fetchTask = task
         await task.value
@@ -297,6 +329,7 @@ public final class ExploreMapViewModel {
             rebuild(selectedId: keptSelection())
         } catch {
             guard isCurrentRead(generation, cache: cache), !(error is CancellationError) else { return }
+            lastReadFailed = true
             if layer == .homes {
                 allEntities.removeAll { $0.kind == .home }
                 homeCheckMessage = "Couldn't check Home access. Try again."
@@ -308,6 +341,41 @@ public final class ExploreMapViewModel {
             }
             rebuild(selectedId: keptSelection())
         }
+    }
+
+    /// What is for sale here and whose seller lets others see about where it is. Its point is the server's moved one. One's own
+    /// isn't among them: its seller gets the spot itself, and a mark on their own home would look as if everybody saw it there.
+    private func fetchItems(center: UserCoordinate, generation: Int, cache: Int) async {
+        guard ExploreKind.item.isAvailableAtLaunch else { return }
+        let route = ListingsEndpoints.inBounds(
+            south: center.latitude - 0.012,
+            west: center.longitude - 0.016,
+            north: center.latitude + 0.012,
+            east: center.longitude + 0.016
+        )
+        let endpoint = Endpoint(
+            method: route.method,
+            path: route.path,
+            query: route.query,
+            headers: ["Cache-Control": "no-store"],
+            cachePolicy: .reloadIgnoringLocalAndRemoteCacheData
+        ) { [weak self] in
+            guard let self else { throw CancellationError() }
+            try requireCurrentRead(generation, cache: cache)
+        }
+        do {
+            let result: ListingsInBoundsResponse = try await api.request(endpoint)
+            try requireCurrentRead(generation, cache: cache)
+            let me: String? = if case let .signedIn(user) = AuthManager.shared.state { user.id } else { nil }
+            let others = result.listings.filter { $0.userId == nil || $0.userId != me }
+            allEntities.removeAll { $0.kind == .item }
+            allEntities += Self.project(gigs: [], listings: others, anchor: center)
+        } catch {
+            // Posts and homes say for themselves that they couldn't be read; without this one the map is still right.
+            guard isCurrentRead(generation, cache: cache), !(error is CancellationError) else { return }
+            lastReadFailed = true
+        }
+        rebuild(selectedId: keptSelection())
     }
 
     private func isCurrentRead(_ generation: Int, cache: Int) -> Bool {
@@ -334,6 +402,8 @@ public final class ExploreMapViewModel {
             hasConfiguredFocus = false
         }
         contentCacheGeneration = store.generation
+        lastReadFailed = false
+        hasNoArea = false
         isCheckingHomes = false
         isCheckingPosts = false
         homeCheckMessage = "Home access needs to be checked."
@@ -355,7 +425,13 @@ public final class ExploreMapViewModel {
         userCoordinate = location.cachedCoordinate()
         if let explicitCenter { return explicitCenter }
         // Retain the chosen viewport within this visit, including while offline.
-        if let viewingCenter { return viewingCenter }
+        if let viewingCenter {
+            guard followsSavedArea else { return viewingCenter }
+            // No answer, or no saved area: the one on the map stays.
+            let saved: SetViewingLocationResponse? = try? await api.request(ViewingLocationEndpoints.resolve())
+            guard let area = saved?.viewingLocation else { return viewingCenter }
+            return UserCoordinate(latitude: area.latitude, longitude: area.longitude, accuracyMeters: 0)
+        }
         let payload: SetViewingLocationResponse = try await api.request(ViewingLocationEndpoints.resolve())
         if let selected = payload.viewingLocation {
             return UserCoordinate(latitude: selected.latitude, longitude: selected.longitude, accuracyMeters: 0)
@@ -449,14 +525,15 @@ public final class ExploreMapViewModel {
                 latitude: coord.latitude,
                 longitude: coord.longitude,
                 title: listing.title ?? "Listing",
-                metaLead: priceLabel(listing.price) ?? "Free",
+                metaLead: listing.isLookedFor ? WantedWords.wanted : priceLabel(listing.price) ?? "Free",
                 distanceLabel: distanceLabel(miles),
                 distanceMiles: miles,
                 badge: nil,
                 city: listing.locationName ?? listing.approxLocation?.label,
                 sourceId: listing.id,
                 verified: false,
-                openNow: true
+                openNow: true,
+                isArea: listing.isNearPoint
             ))
         }
         out.append(contentsOf: projectMarkers(markers, anchor: anchor))

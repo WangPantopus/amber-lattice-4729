@@ -81,6 +81,7 @@ struct CardPhotoViewer: View {
             .ignoresSafeArea()
         }
         .environment(\.colorScheme, .dark)
+        .closesOnEscape("Close the photo", perform: close)
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape, close)
         .accessibilityIdentifier("cardPhotoViewer")
@@ -100,6 +101,7 @@ struct CardPhotoViewer: View {
             CardLiveMark(size: 12)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Play the Live Photo")
@@ -149,6 +151,7 @@ struct CardPhotoViewer: View {
                     .padding(.horizontal, 24)
                     .frame(minHeight: 44)
                     .background { CardTableGlass(shape: Capsule()) }
+                    .pointerLift(cornerRadius: Radii.pill)
                     .accessibilityIdentifier("cardPhotoRetry")
             }
             .padding(Spacing.s5)
@@ -227,8 +230,9 @@ private struct GrownFromPrint: ViewModifier {
 // MARK: - Pinch, double-tap, move around, pull down
 
 /// The photo in a scroll view, which gives the pinch, the double-tap and the moving around their real feel. At its
-/// resting size a pull down on it reports how far, and past a short pull says it was pulled away.
-private struct CardPhotoZoom: UIViewRepresentable {
+/// resting size a pull down on it reports how far, and past a short pull says it was pulled away. The picture at the top
+/// of a profile opens in it too (`ProfileCoverScreen`).
+struct CardPhotoZoom: UIViewRepresentable {
     let image: UIImage
     /// A Live Photo's moving part, drawn over the still (so it's enlarged and moved with it) while `moving`.
     var player: AVPlayer?

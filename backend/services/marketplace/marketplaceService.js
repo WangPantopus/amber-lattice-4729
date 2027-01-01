@@ -15,8 +15,10 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { GeoCache } = require('../../utils/geoCache');
 const { ilikeContains } = require('../../utils/escapeIlike');
+const { typedWords, holdingWords } = require('../../utils/typedWords');
 const { isUuid, isIsoTime, finiteNumber, invalidPosition } = require('../../utils/pagingValues');
 const s3 = require('../s3Service');
+const { smallOnes } = require('./listingPhotos');
 const {
   applyLocationPrivacyBatch,
   applyLocationPrivacyWithSearchPoints,
@@ -25,6 +27,7 @@ const {
 } = require('./locationPrivacy');
 const { LISTING_CATEGORIES } = require('../../constants/marketplace');
 const { hydrateListingCreatorIdentities } = require('../../utils/listingCreatorIdentity');
+const { budgetOf } = require('../../utils/wantedBudget');
 const {
   SAFE_CREATOR_SELECT,
   serializeUserAsLocalIdentity,
@@ -112,7 +115,7 @@ function normalizeListingRow(row, savedIds = new Set()) {
     status: row.status,
     media_urls: mediaUrls,
     media_types: row.media_types || [],
-    media_thumbnails: normalizeMediaUrls(row.media_thumbnails),
+    media_thumbnails: normalizeMediaUrls(smallOnes(row.media_urls, row.media_thumbnails)),
     first_image: firstImage,
     latitude: row.latitude || null,
     longitude: row.longitude || null,
@@ -132,7 +135,7 @@ function normalizeListingRow(row, savedIds = new Set()) {
     quality_score: row.quality_score || 0,
     context_tags: row.context_tags || [],
     is_wanted: row.is_wanted || false,
-    budget_max: row.budget_max || null,
+    budget_max: (row.is_wanted ? budgetOf(row) : row.budget_max) || null,
     expires_at: row.expires_at || null,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -478,9 +481,13 @@ async function browseListings({
   }
 
   // 6. Limit (fetch extra to determine hasMore). Located rows are tested on
-  //    shown points after the query, so read up to the candidate limit.
+  //    shown points after the query, so read up to the candidate limit. So is
+  //    whatever this viewer's mutes, blocks and hides leave out: counted after
+  //    it, a page isn't the last one because some of its items were left out.
+  const filters = userId ? await getMuteAndBlockFilters(userId) : null;
   const fetchLimit = parsedLimit + 1;
-  const queryLimit = remoteOnly ? fetchLimit : AREA_SEARCH_CANDIDATE_LIMIT;
+  const leavesOut = filters && (filters.hiddenListingIds.size || filters.mutedUserIds.size || filters.blockedUserIds.size);
+  const queryLimit = remoteOnly && !leavesOut ? fetchLimit : AREA_SEARCH_CANDIDATE_LIMIT;
   query = query.limit(queryLimit);
 
   // Execute query
@@ -539,6 +546,9 @@ async function browseListings({
       fuzzyMatch = true;
     }
   }
+
+  listings = applyListingExclusions(listings, filters);
+  if (remoteOnly) listings = listings.slice(0, fetchLimit);
 
   // 6a. Keep the located listings whose point, as this viewer is shown it, is
   //     in the box, and order "nearest" by the distance to that point, so neither
@@ -632,14 +642,10 @@ async function browseListings({
       }
     }
 
-    if (remoteFinal.length > 0) {
-      listings = listings.concat(remoteFinal);
-    }
+    listings = listings.concat(applyListingExclusions(remoteFinal, filters));
   }
 
-  // 7. Apply mute/block exclusions
-  const filters = userId ? await getMuteAndBlockFilters(userId) : null;
-  listings = applyListingExclusions(listings, filters);
+  // 7. Name the sellers
   await hydrateListingCreatorIdentities(listings);
 
   // 8. Get saved status
@@ -990,12 +996,11 @@ async function autocompleteListings({ query: searchQuery, lat, lng, limit = 5 })
   const parsedLimit = Math.min(Number(limit) || 5, 10);
 
   // Title matches
-  let titleQuery = supabaseAdmin
+  let titleQuery = holdingWords(supabaseAdmin
     .from('Listing')
     .select('title, id, latitude, longitude, location_precision')
     .eq('status', 'active')
-    .is('archived_at', null)
-    .ilike('title', `%${cleanQuery}%`)
+    .is('archived_at', null), typedWords(cleanQuery), ['title'])
     .or('expires_at.is.null,expires_at.gt.' + new Date().toISOString());
 
   // If location provided, prefer nearby results: listings whose point, as a
@@ -1145,6 +1150,7 @@ async function findNearestListingPoint({ latitude, longitude, viewerUserId }) {
 // ---------------------------------------------------------------------------
 
 module.exports = {
+  resolveStoredMediaUrl,
   AREA_SEARCH_CANDIDATE_LIMIT,
   browseListings,
   discoverListings,

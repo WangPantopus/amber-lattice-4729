@@ -16,7 +16,7 @@
 import { useState, useEffect, useRef } from 'react';
 import * as api from '@pantopus/api';
 import type { EndorsementInfo } from '@pantopus/api';
-import { CATEGORY_MAP } from '@/components/discover/constants';
+import { categoryLabel } from '@/components/discover/constants';
 
 interface EndorsementBadgeProps {
   /** Business to show endorsements for */
@@ -124,7 +124,7 @@ export default function EndorsementBadge({
             {byCategory.map(({ category, count: catCount }) => (
               <div key={category} className="flex items-center justify-between px-3 py-1.5">
                 <span className="text-sm text-app-text-strong">
-                  {CATEGORY_MAP[category] || category}
+                  {categoryLabel(category)}
                 </span>
                 <span className="text-xs font-semibold text-teal-600 bg-teal-50 px-1.5 py-0.5 rounded-full">
                   {catCount}

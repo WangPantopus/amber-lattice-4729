@@ -43,6 +43,10 @@ const { shownReaction, reactionSummary, shownSignal, signalSummary } = require('
 const { areaMetadata } = require('../../utils/areaCells');
 const media = require('./momentMedia');
 const momentWeather = require('./momentWeather');
+const businessMoments = require('./businessMoments');
+const placeRefs = require('../placeRefs');
+const { getBusinessIdsWithPermissions } = require('../../utils/businessPermissions');
+const { GeoCache } = require('../../utils/geoCache');
 const momentStamps = require('./momentStamps');
 const momentGuess = require('./momentGuess');
 const playItems = require('../pulse/play');
@@ -103,7 +107,9 @@ const FLYING_SPEED_MPS = 60;
 const LIVE_FOR_MS = 15 * 60 * 1000;
 const MAX_RINGS = 300;
 const MAX_MAP_ROWS = 2000;
-// A box wider than this (the whole state and beyond) shows no rings; the map asks again closer in.
+const WIDE_MAP_ROWS = 400;
+// A box wider than this (the whole state and beyond) shows no rings on legacy Moments reads; Pulse, reinvented reads a
+// bounded wide sample (`allowWide`) so live Moments never hit an empty cliff when zoomed out.
 const MAX_MAP_SPAN_DEGREES = 5;
 const REPORTS_TO_HOLD = 2;
 // How far back a viewer's reports hide Moments from them: the longest a Moment lasts, and a day more.
@@ -115,6 +121,8 @@ const MOMENT_SELECT = [
   'archived_at', 'archive_reason', 'post_metadata', 'view_count', 'origin',
   // A Moment under a made-up name (services/penName): stored under the system account, with the made-up name's id.
   'identity_context_type', 'identity_context_id',
+  // Wave B2: Business Moments and canonical venue linkage.
+  'post_as', 'business_author_id', 'place_ref',
 ].join(', ');
 
 function fail(status, code, message) {
@@ -262,12 +270,45 @@ function isOwn(row, viewerId) {
   return Boolean(row) && (row.user_id === viewerId || row[OWN] === String(viewerId));
 }
 
-/** Marks the made-up-name Moments among `rows` that `viewerId` wrote. One read, and none without such a row. */
-async function markOwn(rows, viewerId) {
-  const pending = (rows || []).filter((row) => penName.isPenNameRow(row) && row[OWN] === undefined);
-  if (!pending.length || !viewerId) return rows;
-  const mine = await penName.owner.mine(viewerId, 'post', pending.map((row) => row.id));
-  for (const row of pending) row[OWN] = mine.has(String(row.id)) ? String(viewerId) : null;
+// Most people are on no business's team, and every map or list with a Business Moment in it asked again. "On none" is
+// kept a short while; someone on a team is always asked about, so leaving one is never answered from here.
+const NO_TEAM_TTL_MS = 30 * 1000;
+const onNoTeam = new GeoCache(5000);
+
+/** The businesses `viewerId` may post Moments for. `fresh`: asked again whatever is kept (before a change or a delete). */
+async function managedBusinessIds(viewerId, { fresh = false } = {}) {
+  const key = String(viewerId);
+  if (!fresh && onNoTeam.get(key)) return [];
+  try {
+    const ids = await getBusinessIdsWithPermissions(viewerId, ['moments.post']);
+    if (ids.length) onNoTeam.delete(key);
+    else onNoTeam.set(key, true, NO_TEAM_TTL_MS);
+    return ids;
+  } catch {
+    return [];
+  }
+}
+
+/** Marks the made-up-name and Business Moments among `rows` that `viewerId` owns or manages. */
+async function markOwn(rows, viewerId, { fresh = false } = {}) {
+  if (!viewerId || !Array.isArray(rows) || !rows.length) return rows;
+  const pendingPen = rows.filter((row) => penName.isPenNameRow(row) && row[OWN] === undefined);
+  const pendingBiz = rows.filter((row) => businessMoments.isBusinessMomentRow(row) && row[OWN] === undefined);
+  if (!pendingPen.length && !pendingBiz.length) return rows;
+
+  const [minePen, managedBizIds] = await Promise.all([
+    pendingPen.length ? penName.owner.mine(viewerId, 'post', pendingPen.map((row) => row.id)) : new Set(),
+    pendingBiz.length ? managedBusinessIds(viewerId, { fresh }) : [],
+  ]);
+
+  for (const row of pendingPen) row[OWN] = minePen.has(String(row.id)) ? String(viewerId) : null;
+  if (pendingBiz.length) {
+    const managedSet = new Set((managedBizIds || []).map(String));
+    for (const row of pendingBiz) {
+      const bizId = businessMoments.businessAuthorIdOf(row);
+      row[OWN] = bizId && managedSet.has(bizId) ? String(viewerId) : null;
+    }
+  }
   return rows;
 }
 
@@ -384,12 +425,13 @@ async function loadAuthors(userIds) {
   if (!ids.length) return new Map();
   const [people, accounts, residentSets] = await Promise.all([
     loadChatPeople(ids),
-    readInBatches(ids, (batch) => supabaseAdmin.from('User').select('id, account_type').in('id', batch), 'authors'),
+    readInBatches(ids, (batch) => supabaseAdmin.from('User').select('id, account_type, username').in('id', batch), 'authors'),
     Promise.all(chunks(ids).map((batch) => verifiedResidentUserIds(batch))),
   ]);
   const residents = new Set(residentSets.flatMap((set) => [...set]));
   const kinds = new Map(accounts.map((u) => [String(u.id),
     u.account_type === 'curator' ? 'pantopus' : u.account_type === 'business' ? 'business' : 'person']));
+  const usernames = new Map(accounts.map((u) => [String(u.id), u.username || null]));
   const businessIds = ids.filter((id) => kinds.get(id) === 'business');
   // A business's check is Pantopus's verification (a reviewed document or a registry check), never the owner's own
   // word (self_attested); if that can't be read, it shows none.
@@ -402,6 +444,7 @@ async function loadAuthors(userIds) {
     const person = people.get(id);
     const kind = kinds.get(id) || 'person';
     const name = person?.displayName || (kind === 'pantopus' ? 'Pantopus' : 'Pantopus member');
+    const businessUsername = kind === 'business' ? (usernames.get(id) || person?.username || null) : null;
     authors.set(id, {
       id,
       name,
@@ -410,6 +453,7 @@ async function loadAuthors(userIds) {
       initials: initialsOf(name),
       verified: kind === 'person' ? residents.has(id) : kind === 'business' && verifiedBusinesses.has(id),
       kind,
+      ...(businessUsername ? { username: businessUsername } : {}),
     });
   }
   return authors;
@@ -580,6 +624,10 @@ function briefOf(row, seen) {
   return { id: row.id, kind: meta(row).kind, created_at: shownAt(row), expires_at: answeredEnd(row), seen };
 }
 
+/** For a business shown with its Moment: the mark for the place it was posted for; null for nobody signed in or no place. */
+const shownMark = (business, viewerId) => require('../businessCommerce/saleOrigin')
+  .markFor({ businessId: business?.id, channel: 'business_moment', userId: viewerId, locationId: business?.location_id });
+
 /**
  * A Moment as CONTRACT "Moment" for `viewerId`. `links` holds signed links by storage key; `own` adds the author's
  * counts (`reactionCounts` from reactionCountsFor).
@@ -587,7 +635,7 @@ function briefOf(row, seen) {
 function serializeMoment(row, { author, viewerId, seen = false, myReaction = null, links = new Map(), reactionCounts = null,
   heights = false, reinvented = false, mySignal = null, signalCounts = null, guess = null, keptEnded = false,
   keptPosts = false, keptFaded = false, keepOffer = false, plan = null, play = null, decks = new Map(), replyCounts = new Map(), mentioned = null, retakes = null,
-  unsealed = false, pinboards = null }) {
+  unsealed = false, pinboards = null, businessHydration = null }) {
   const m = meta(row);
   const high = heights ? shownHeight(row) : null;
   const own = isOwn(row, viewerId);
@@ -647,6 +695,12 @@ function serializeMoment(row, { author, viewerId, seen = false, myReaction = nul
     my_reaction: own ? null : myReaction,
     viewer_count: own ? Number(row.view_count) || 0 : null,
     reaction_counts: own ? reactionCounts || [] : null,
+    // Wave B2: Business Moment storefront metadata & hydrated Action Chip (available regardless of reinvented flag).
+    ...(businessHydration ? {
+      // With it the server's word that it showed them this business here (saleOrigin): it goes back with an order.
+      business: { ...businessHydration.business, origin_mark: shownMark(businessHydration.business, viewerId) },
+      action: businessHydration.action,
+    } : {}),
     // Pulse, reinvented (only for a reader with the switch on): the stamps its author placed, with the values the
     // server kept when it was posted (momentStamps.js).
     // `edited_at`: when its author last changed it (PATCH /:id); `editable_until`: the author's own, while they still may.
@@ -780,6 +834,12 @@ async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts =
     media.signedLinks(undefined, linkKeys(linked)),
     reactionCountsFor(ownIds),
     heightsOn(viewerId),
+    rows.some((r) => businessMoments.isBusinessMomentRow(r))
+      ? businessMoments.hydrateBusinessMoments(rows).catch((err) => {
+        logger.warn('moments.business_hydrate_failed', { error: err.message });
+        return new Map();
+      })
+      : Promise.resolve(new Map()),
   ]);
   todayRead.catch(() => {});
   const newRead = reinvented
@@ -803,7 +863,7 @@ async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts =
     ])
     : Promise.resolve([new Map(), new Map(), new Set(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map()]);
   newRead.catch(() => {});
-  const [authors, marks, links, counts, heights] = await todayRead;
+  const [authors, marks, links, counts, heights, businessHydrations] = await todayRead;
   const [signals, guesses, offers, plans, plays, decks, replyCounts, mentioned, retakes, pinboards] = await newRead;
   return rows.map((row) => serializeMoment(row, {
     author: authors.get(String(authorKey(row))),
@@ -829,6 +889,7 @@ async function serializeMoments(rows, viewerId, { keptEnded = false, keptPosts =
     retakes,
     unsealed,
     pinboards,
+    businessHydration: businessHydrations.get(row.id) || null,
   }));
 }
 
@@ -838,7 +899,9 @@ const KEEP_OFFER_MS = 2 * HOUR_MS;
 /** Whether "Keep this?" may be asked about the author's own Moment now, before looking for replies. */
 function keepOfferable(row, now = Date.now()) {
   const m = meta(row);
-  return momentState(row, now) === 'live' && !penName.isPenNameRow(row) && !m.kept_post_at && !m.keep_answered_at
+  // A Business Moment never stays as a post: it ends within the day, and businesses don't post to Pulse.
+  return momentState(row, now) === 'live' && !penName.isPenNameRow(row) && !businessMoments.isBusinessMomentRow(row)
+    && !m.kept_post_at && !m.keep_answered_at
     && Date.parse(row.story_expires_at) - now <= KEEP_OFFER_MS;
 }
 
@@ -1015,9 +1078,12 @@ function sharedViewerReads(viewerId) {
 /**
  * The live Moments shown in the box that `viewerId` may see (blocks, mutes, audience) and hasn't reported, newest
  * first, each with the point everyone sees: [{ row, point }]. The map and the tab's dot both read this.
+ * When `allowWide` is true (Pulse, reinvented), boxes wider than MAX_MAP_SPAN_DEGREES read a bounded wide sample
+ * instead of returning empty, always including the viewer's own live Moments in view.
  */
-async function shownInBox(viewerId, { south, west, north, east }, shared = null) {
-  if (north - south > MAX_MAP_SPAN_DEGREES || east - west > MAX_MAP_SPAN_DEGREES) return [];
+async function shownInBox(viewerId, { south, west, north, east }, shared = null, { allowWide = false } = {}) {
+  const wide = north - south > MAX_MAP_SPAN_DEGREES || east - west > MAX_MAP_SPAN_DEGREES;
+  if (wide && !allowWide) return [];
   // An area pin's displayed point can be up to MAX_DISPLAY_OFFSET_DEGREES from its stored point: read the stored points
   // in a box that wide, on whole cells (so the rows read never depend on where an edge falls between stored points),
   // and keep the Moments whose displayed point is in view.
@@ -1026,7 +1092,8 @@ async function shownInBox(viewerId, { south, west, north, east }, shared = null)
     north: north + MAX_DISPLAY_OFFSET_DEGREES, east: east + MAX_DISPLAY_OFFSET_DEGREES,
   });
   const nowIso = new Date().toISOString();
-  const { data, error } = await supabaseAdmin.from('Post').select(MOMENT_SELECT)
+  const rowLimit = wide ? WIDE_MAP_ROWS : MAX_MAP_ROWS;
+  const baseQuery = () => supabaseAdmin.from('Post').select(MOMENT_SELECT)
     .eq('is_story', true)
     .gt('story_expires_at', nowIso)
     .is('archived_at', null)
@@ -1034,10 +1101,20 @@ async function shownInBox(viewerId, { south, west, north, east }, shared = null)
     .eq('post_metadata->moment->>state', 'live')
     .gte('latitude', read.south).lte('latitude', read.north)
     .gte('longitude', read.west).lte('longitude', read.east)
-    .order('created_at', { ascending: false })
-    .limit(MAX_MAP_ROWS);
+    .order('created_at', { ascending: false });
+  const { data, error } = await baseQuery().limit(rowLimit);
   if (error) throw new Error(`Failed to load Moments: ${error.message}`);
-  const rows = (data || []).filter((row) => momentState(row) === 'live');
+  let rawRows = data || [];
+  // If a dense or wide view hit the cap, still include the viewer's own live Moments in view so a newly posted Moment
+  // never vanishes behind global volume.
+  if (viewerId && rawRows.length >= rowLimit) {
+    const { data: ownData, error: ownError } = await baseQuery().eq('user_id', viewerId).limit(20);
+    if (!ownError && ownData?.length) {
+      const seenIds = new Set(rawRows.map((r) => r.id));
+      rawRows = [...ownData.filter((r) => !seenIds.has(r.id)), ...rawRows];
+    }
+  }
+  const rows = rawRows.filter((row) => momentState(row) === 'live');
   const [ctx, reported] = await Promise.all([
     viewerContext(viewerId, rows.map((r) => r.user_id), shared, rows),
     rows.length ? (shared ? shared.reported : reportedIds(viewerId)) : new Set(),
@@ -1091,9 +1168,12 @@ async function shownUnplaced(viewerId, shared = null) {
  * Live Moments in view as rings (CONTRACT GET /api/moments/map), newest first. `keep(row)`: only those Moments (the new
  * Pulse's `shared` filter), before they are grouped, so a ring holds and counts only what the filter keeps.
  */
-async function mapRings(viewerId, box, { keep = null } = {}) {
-  const shown = await shownInBox(viewerId, box);
-  return ringsOf(viewerId, keep ? shown.filter((entry) => keep(entry.row)) : shown);
+async function mapRings(viewerId, box, { keep = null, allowWide = false } = {}) {
+  const shown = await shownInBox(viewerId, box, null, { allowWide });
+  const wide = box.north - box.south > MAX_MAP_SPAN_DEGREES || box.east - box.west > MAX_MAP_SPAN_DEGREES;
+  return ringsOf(viewerId, keep ? shown.filter((entry) => keep(entry.row)) : shown, {
+    balanceBox: allowWide && wide ? box : null,
+  });
 }
 
 /**
@@ -1140,21 +1220,67 @@ function previewOf(newest, thumbs) {
 }
 
 /**
+ * Picks up to `max` entries across a wide box so one dense metro doesn't crowd out the rest of the map: priority
+ * entries (the viewer's own rings) are always kept first, then remaining entries round-robin newest per cell across a
+ * 10x10 grid over `box`.
+ */
+function pickRingsInBox(ranked, viewerId, balanceBox) {
+  if (ranked.length <= MAX_RINGS) return ranked;
+  const own = [];
+  const rest = [];
+  for (const entry of ranked) {
+    if (isOwn(entry.newest.row, viewerId)) own.push(entry);
+    else rest.push(entry);
+  }
+  // Newest first again, as every caller is answered (the viewer's own were only put first to be kept).
+  if (!balanceBox || own.length >= MAX_RINGS) {
+    return [...own, ...rest].slice(0, MAX_RINGS).sort((a, b) => b.newestMs - a.newestMs);
+  }
+  const latSpan = Math.max(balanceBox.north - balanceBox.south, 1e-6);
+  const lngSpan = Math.max(balanceBox.east - balanceBox.west, 1e-6);
+  const cells = new Map();
+  for (const entry of rest) {
+    const p = entry.newest.point;
+    const gx = p.longitude == null ? 0 : Math.min(9, Math.max(0, Math.floor(((p.longitude - balanceBox.west) / lngSpan) * 10)));
+    const gy = p.latitude == null ? 0 : Math.min(9, Math.max(0, Math.floor(((p.latitude - balanceBox.south) / latSpan) * 10)));
+    const cellKey = `${gx},${gy}`;
+    if (!cells.has(cellKey)) cells.set(cellKey, []);
+    cells.get(cellKey).push(entry);
+  }
+  const picked = [...own];
+  const queues = [...cells.values()];
+  for (let depth = 0; picked.length < MAX_RINGS; depth += 1) {
+    let added = false;
+    for (const q of queues) {
+      if (depth < q.length) {
+        picked.push(q[depth]);
+        added = true;
+        if (picked.length >= MAX_RINGS) break;
+      }
+    }
+    if (!added) break;
+  }
+  return picked.sort((a, b) => b.newestMs - a.newestMs);
+}
+
+/**
  * The rings of `shown` ([{ row, point }]) for `viewerId`. `keyOf` says which Moments share a ring (the map's: one per
  * person per spot); `previews: false` leaves the pin pictures out (rings that are never drawn as pins).
  */
-async function ringsOf(viewerId, shown, { keyOf = ringKey, previews = true } = {}) {
+async function ringsOf(viewerId, shown, { keyOf = ringKey, previews = true, balanceBox = null } = {}) {
   const groups = new Map();
   for (const { row, point } of shown) {
     const key = keyOf(row, point);
     if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push({ row, point });
+    groups.get(key).push({ row, point, ms: Date.parse(shownAt(row)) || 0 });
   }
-  // The newest MAX_RINGS rings; only theirs are named and marked.
-  const kept = [...groups.entries()].map(([key, members]) => {
-    members.sort((a, b) => Date.parse(shownAt(a.row)) - Date.parse(shownAt(b.row)));
-    return { key, members, newest: members[members.length - 1] };
-  }).sort((a, b) => Date.parse(shownAt(b.newest.row)) - Date.parse(shownAt(a.newest.row))).slice(0, MAX_RINGS);
+  // The newest MAX_RINGS rings (always keeping the viewer's own, and spatially balanced on wide views).
+  const ranked = [...groups.entries()].map(([key, members]) => {
+    members.sort((a, b) => a.ms - b.ms);
+    const newest = members[members.length - 1];
+    return { key, members, newest, newestMs: newest.ms };
+  }).sort((a, b) => b.newestMs - a.newestMs);
+  const kept = pickRingsInBox(ranked, viewerId, balanceBox);
   const [authors, marks, thumbs, heights] = await Promise.all([
     authorsFor(kept.map(({ newest }) => newest.row)),
     viewerMarks(viewerId, kept.flatMap(({ members }) => members.map(({ row }) => row.id))),
@@ -1254,6 +1380,65 @@ async function shownOfPeople(viewerId, userIds) {
     .map((row) => ({ row, point: displayedPoint(row) }));
 }
 
+/**
+ * The live Moments these businesses posted as themselves (Business Moments, Wave B) that `viewerId` may see, for the
+ * business map's markers and a business's card (business-discovery-map CONTRACT §5 and §11). The
+ * rules are shownOfPeople's (blocks, mutes in Moments or everywhere, audience, reports): a business the viewer muted
+ * has none. Answers Map(businessId -> { count, moments }), `moments` newest first and at most `max`, each as
+ * { id, kind, thumbnail_url, caption, text, background, created_at, expires_at, action } with the action chip hydrated
+ * as the viewer reads it (businessMoments.hydrateBusinessMoments). A business with none isn't in the map. Null when
+ * signed out or while Moments or Business Moments are off for the viewer (their app couldn't open one). Never says who
+ * on the team posted it: that column isn't read.
+ */
+async function liveBusinessMoments(viewerId, businessIds, { max = 1 } = {}) {
+  if (!viewerId) return null;
+  const [momentsOn, businessOn] = await Promise.all([flagOnFor('moments', viewerId), flagOnFor('business_moments', viewerId)]);
+  if (!momentsOn || !businessOn) return null;
+  const out = new Map();
+  const ids = [...new Set((businessIds || []).filter(Boolean).map(String))];
+  if (!ids.length) return out;
+  const byBusiness = new Map();
+  for (const { row } of await shownOfPeople(viewerId, ids)) {
+    if (row.post_as !== 'business' || !isPublished(row)) continue;
+    const businessId = businessMoments.businessAuthorIdOf(row);
+    if (!businessId || !ids.includes(businessId)) continue;
+    if (!byBusiness.has(businessId)) byBusiness.set(businessId, []);
+    byBusiness.get(businessId).push(row);
+  }
+  if (!byBusiness.size) return out;
+  const newestFirst = (a, b) => (Date.parse(shownAt(b)) || 0) - (Date.parse(shownAt(a)) || 0);
+  const kept = [...byBusiness.values()].flatMap((rows) => rows.sort(newestFirst).slice(0, max));
+  const [chips, thumbs] = await Promise.all([
+    businessMoments.hydrateBusinessMoments(kept).catch((err) => {
+      logger.warn('moments.business_live_hydrate_failed', { error: err.message });
+      return new Map();
+    }),
+    media.signedLinks(undefined, kept.map((row) => meta(row).media?.thumb_key).filter(Boolean)).catch(() => new Map()),
+  ]);
+  for (const [businessId, rows] of byBusiness) {
+    out.set(businessId, {
+      // The parts of one video series are one Moment.
+      count: new Set(rows.map((row) => meta(row).series?.id || row.id)).size,
+      moments: rows.slice(0, max).map((row) => {
+        const m = meta(row);
+        const text = m.kind === 'text';
+        return {
+          id: row.id,
+          kind: m.kind,
+          thumbnail_url: text ? null : (m.media?.thumb_key && thumbs.get(m.media.thumb_key)) || null,
+          caption: text ? null : row.content || null,
+          text: text ? row.content || null : null,
+          background: text ? m.background || 'teal' : null,
+          created_at: shownAt(row),
+          expires_at: answeredEnd(row),
+          action: chips.get(row.id)?.action || null,
+        };
+      }),
+    });
+  }
+  return out;
+}
+
 /** When a Moment went live: its end time less its hours (a photo's or video's time starts when its upload finishes). */
 function wentLiveAt(row) {
   return Date.parse(row.story_expires_at) - storedHours(row) * HOUR_MS;
@@ -1280,18 +1465,19 @@ async function unseenPeople(viewerId, box, since = null, { includeUnplaced = fal
   return new Set(fresh.filter((row) => !watched.has(row.id)).map((row) => String(authorKey(row)))).size;
 }
 
-/** The caller's own Moments that haven't ended, any state, newest first. */
-async function ownMoments(userId) {
+/** The caller's own Moments (or a managed business's Moments) that haven't ended, any state, newest first. */
+async function ownMoments(userId, { businessUserId = null } = {}) {
+  const targetUserId = businessUserId || userId;
   const { data, error } = await supabaseAdmin.from('Post').select(MOMENT_SELECT)
     .eq('is_story', true)
-    .eq('user_id', userId)
+    .eq('user_id', targetUserId)
     .gt('story_expires_at', new Date().toISOString())
     .is('archived_at', null)
     .order('created_at', { ascending: false })
     .limit(100);
   if (error) throw new Error(`Failed to load your Moments: ${error.message}`);
-  // And the ones written under a made-up name: only their writer's own list holds them.
-  const underPenName = await ownUnderPenName(userId);
+  // And the ones written under a made-up name: only their writer's own personal list holds them.
+  const underPenName = businessUserId ? [] : await ownUnderPenName(userId);
   const rows = [...(data || []), ...underPenName].filter((row) => momentState(row) !== 'ended')
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   return serializeMoments(rows, userId);
@@ -1319,7 +1505,7 @@ async function ownUnderPenName(userId) {
 async function ownMoment(id, viewerId) {
   const row = await loadMoment(id);
   if (!row) return null;
-  await markOwn([row], viewerId);
+  await markOwn([row], viewerId, { fresh: true });
   return isOwn(row, viewerId) ? row : null;
 }
 
@@ -1369,42 +1555,57 @@ async function viewersOf(row, writerId = row.user_id, { signals = false } = {}) 
 // ─── Writing ────────────────────────────────────────────────────────────────
 
 /** The Post row a new Moment is stored as. */
-function newMomentRow({ userId, accountType, kind, hours, audience, showArea, atHome, caption, text, background,
-  location, labels, labelKind = null, createdAt, takenAt = null, venueId = null, altitude = null, series = null,
-  area = null, shareAt = null, takenHere: sentTakenHere = false, weather = null, pen = null }) {
+function newMomentRow({ userId, actorUserId = null, accountType, kind, hours, audience, showArea, atHome, caption, text, background,
+  location, labels, labelKind = null, createdAt, takenAt = null, venueId = null, placeRef = null, altitude = null, series = null,
+  area = null, shareAt = null, takenHere: sentTakenHere = false, weather = null, pen = null, business = null }) {
   if (!validHours(hours)) throw fail(400, 'MOMENT_INVALID', 'A Moment lasts from 1 hour to 60 days.');
   const now = createdAt ? new Date(createdAt) : new Date();
   // A Moment shared later counts its hours from its time.
   const starts = shareAt ? new Date(shareAt) : now;
   const live = kind === 'text';
   // A floating Moment (the Sky) keeps its area's point and nothing finer.
-  if (area) {
+  if (area && !business) {
     location = { ...location, latitude: area.latitude, longitude: area.longitude };
     showArea = true;
   }
   // The Live mark, decided again on what is stored; its weather only with it.
-  const marked = Boolean(sentTakenHere) && markKept({ kind, source: location.source, atHome, showArea, takenAt });
+  // Business Moments decide `taken_here` via storefront proximity (<=150m from BusinessLocation), never home check.
+  const marked = business
+    ? Boolean(sentTakenHere && (kind === 'photo' || kind === 'video') && !takenAt)
+    : Boolean(sentTakenHere) && markKept({ kind, source: location.source, atHome, showArea, takenAt });
+  const resolvedPlaceRef = business
+    ? placeRefs.namedPlaceRef(business.placeRef || placeRef)
+    : (!atHome && !showArea && !area ? placeRefs.namedPlaceRef(placeRef || venueId) : null);
   return {
-    user_id: userId,
-    author_user_id: userId,
+    user_id: business ? business.id : userId,
+    author_user_id: business ? (actorUserId || userId) : userId,
     // Under a made-up name (`pen`): stored under the system account with the name's id; the writer is recorded
     // behind services/penName before the row is saved (insertMoment).
     ...(pen ? penName.write.identityFields(pen, 'post') : {}),
+    ...(business ? {
+      business_id: business.id,
+      business_author_id: business.id,
+      identity_context_type: 'business',
+      identity_context_id: business.id,
+    } : {}),
     content: kind === 'text' ? text : (caption || ''),
     media_urls: [],
     media_types: [],
     post_type: 'general',
     post_format: 'standard',
     visibility: 'private',
-    location_precision: location.source === 'none' ? 'none' : showArea ? 'approx_area' : 'exact_place',
+    location_precision: business ? 'exact_place' : (location.source === 'none' ? 'none' : showArea ? 'approx_area' : 'exact_place'),
     latitude: location.latitude ?? null,
     longitude: location.longitude ?? null,
     effective_latitude: location.latitude ?? null,
     effective_longitude: location.longitude ?? null,
-    location_name: location.source === 'none' ? null : showArea || atHome ? labels.area_label : labels.place_label,
+    location_name: business
+      ? (labels.place_label || business.name || null)
+      : (location.source === 'none' ? null : showArea || atHome ? labels.area_label : labels.place_label),
     location_address: null,
-    post_as: 'personal',
-    audience,
+    place_ref: resolvedPlaceRef,
+    post_as: business ? 'business' : 'personal',
+    audience: business ? 'nearby' : audience,
     distribution_targets: [],
     is_story: true,
     created_at: now.toISOString(),
@@ -1414,25 +1615,32 @@ function newMomentRow({ userId, accountType, kind, hours, audience, showArea, at
     state: 'open',
     origin: accountType === 'curator' ? 'curator' : accountType === 'system' ? 'system' : 'user',
     moderation_state: 'live',
-    gps_timestamp: location.source === 'gps' ? location.fix_at : null,
+    gps_timestamp: !business && location.source === 'gps' ? location.fix_at : null,
     post_metadata: {
-      ...(area ? { area: areaMetadata(area) } : {}),
+      ...(area && !business ? { area: areaMetadata(area) } : {}),
       moment: {
         v: 1,
         kind,
         hours,
         background: kind === 'text' ? background : null,
-        show_area: Boolean(showArea),
-        at_home: Boolean(atHome),
+        show_area: business ? false : Boolean(showArea),
+        at_home: business ? false : Boolean(atHome),
         // What the place label names ('place' | 'street' | 'town' | 'none'), for the push's "At", "On" or "In".
         ...(labelKind ? { label_kind: labelKind } : {}),
         ...(takenAt && kind !== 'text' ? { taken_at: takenAt } : {}),
-        ...(venueId ? { venue_id: venueId } : {}),
+        ...(venueId && !business ? { venue_id: venueId } : {}),
         ...(series && kind === 'video' ? { series: { id: series.id, index: series.index, count: series.count } } : {}),
-        ...(altitude ? { altitude_ft: altitude.altitude_ft, ...(altitude.flying ? { flying: true } : {}) } : {}),
+        ...(altitude && !business ? { altitude_ft: altitude.altitude_ft, ...(altitude.flying ? { flying: true } : {}) } : {}),
         ...(shareAt ? { share_at: new Date(shareAt).toISOString() } : {}),
         ...(marked ? { taken_here: true, ...(weather ? { weather } : {}) } : {}),
-        location_source: location.source,
+        ...(business ? {
+          business: {
+            location_id: business.locationId,
+            place_ref: resolvedPlaceRef,
+            action: business.action || null,
+          },
+        } : {}),
+        location_source: business ? (marked ? 'gps' : 'storefront') : location.source,
         state: live ? 'live' : 'uploading',
         media: null,
         check: null,
@@ -1498,7 +1706,7 @@ async function checkPostingRules(user, { kind, location, series = null }) {
     }
   } else if (location.source === 'capture') {
     if (kind === 'text') throw fail(400, 'MOMENT_INVALID', 'A text card pins where you are.');
-  } else if (!(await connectionIds(user.id)).length) {
+  } else if (location.source !== 'town' && !(await connectionIds(user.id)).length) {
     // No location: only connections see it, so it needs one.
     throw fail(422, 'NO_CONNECTIONS', 'A Moment with no location goes only to your connections. Add a connection first.');
   }
@@ -1541,7 +1749,12 @@ async function insertMoment(row, id = null, penWriter = null) {
       const result = await write(rowId);
       return { ...result, saved: !result.error };
     });
-  if (error) throw new Error(`Failed to save the Moment: ${error.message}`);
+  if (error) {
+    if (error.message?.includes('BUSINESS_MOMENT_DAILY_CAP')) {
+      throw fail(429, 'BUSINESS_MOMENT_DAILY_CAP', 'This storefront has reached its limit of 2 Moments per 24 hours.');
+    }
+    throw new Error(`Failed to save the Moment: ${error.message}`);
+  }
   if (data) return { row: data, created: true };
   // The retry key's row already exists: the earlier attempt went through.
   const existing = id ? await loadMoment(id) : null;
@@ -1784,7 +1997,7 @@ async function deleteMoment(row) {
 }
 
 module.exports = {
-  KINDS, HOURS, MAX_HOURS, LONG_MAX_HOURS, validHours, storedHours, answeredEnd, BACKGROUNDS, AUDIENCES, DAILY_LIMIT, MAX_PARTS, HOUR_MS, MOMENT_SELECT,
+  KINDS, HOURS, MAX_HOURS, LONG_MAX_HOURS, validHours, storedHours, answeredEnd, BACKGROUNDS, AUDIENCES, DAILY_LIMIT, MAX_PARTS, PARTS_WINDOW_MS, HOUR_MS, MOMENT_SELECT,
   fail, meta, hasEnded, momentState, isScheduled, isPublished, sealedFor, shownAt, displayedPoint, viewerContext, canSee, loadAuthors, loadMoment,
   serializeMoments, reportedIds, openMoment, openMomentSignedOut, openMoments, mapRings, unplacedRings, peopleRings, MAX_PEOPLE, connectionIds, unseenPeople, wentLiveAt, ownMoments, viewersOf,
   EDIT_WINDOW_MS, editableUntil,
@@ -1793,6 +2006,8 @@ module.exports = {
   authorKey, isOwn, markOwn, authorsFor, ownMoment, listedFor,
   // Pulse, reinvented's list (services/pulse/list.js).
   shownInBox, shownOfPeople, MAX_MAP_SPAN_DEGREES,
+  // The business map's markers and a business's card (business-discovery-map CONTRACT).
+  liveBusinessMoments,
   // "Keep this?" (services/pulse/keep.js, list.js).
   shownKept, keepOfferable, repliedMoments,
   // The cabinet's highest point (services/pulse/cabinet.js): only a height the Moment shows.

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Megaphone } from 'lucide-react';
 import { STATUS_OPTIONS } from './listing-detail.types';
+import InsightsLink from '@/components/insights/InsightsLink';
 import type { ListingDetail } from '@pantopus/types';
 
 interface ListingActionsProps {
@@ -21,8 +22,14 @@ interface ListingActionsProps {
   onReport: () => void;
   onMakeOffer?: () => void;
   activeOfferCount?: number;
+  /** The seller's offers in one list, where the server has it. */
+  offersHref?: string;
+  /** Whether the server takes an offer from this person now. Not said: by the listing's status, as before. */
+  canOffer?: boolean;
   listingIsFree?: boolean;
   hasExistingOffer?: boolean;
+  /** false: the server's words for how it stands are on the page already. */
+  saysStatus?: boolean;
 }
 
 export default function ListingActions({
@@ -40,8 +47,11 @@ export default function ListingActions({
   onReport,
   onMakeOffer,
   activeOfferCount,
+  offersHref,
+  canOffer,
   listingIsFree,
   hasExistingOffer,
+  saysStatus = true,
 }: ListingActionsProps) {
   const router = useRouter();
   const [showStatusMenu, setShowStatusMenu] = useState(false);
@@ -67,7 +77,7 @@ export default function ListingActions({
         </button>
 
         {/* Make Offer / View Offer (non-owner, active/reserved listing) */}
-        {!isOwner && onMakeOffer && (listing.status === 'active' || listing.status === 'reserved') && (
+        {!isOwner && onMakeOffer && (canOffer === undefined ? listing.status === 'active' || listing.status === 'reserved' : canOffer || hasExistingOffer) && (
           <button onClick={onMakeOffer} className="flex items-center gap-1.5 px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
             {hasExistingOffer ? 'View Offer' : listingIsFree ? "I'm Interested" : 'Make Offer'}
@@ -77,7 +87,7 @@ export default function ListingActions({
         {/* View Offers badge (owner): the seller's offers page (accept, decline, counter). */}
         {isOwner && activeOfferCount != null && activeOfferCount > 0 && (
           <button
-            onClick={() => router.push(`/app/listing-offers?${new URLSearchParams({ listingId, title: listing.title || 'Listing' })}`)}
+            onClick={() => router.push(offersHref ?? `/app/listing-offers?${new URLSearchParams({ listingId, title: listing.title || 'Listing' })}`)}
             className="flex items-center gap-1.5 px-4 py-2 bg-green-700 text-white rounded-lg text-sm font-medium hover:bg-green-800">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
             View Offers ({activeOfferCount})
@@ -98,6 +108,11 @@ export default function ListingActions({
           Share
         </button>
 
+        {/* Owner: what happened to it */}
+        {isOwner && (
+          <InsightsLink path={`listing/${listingId}`} className="flex items-center gap-1.5 px-4 py-2 border border-app-border text-app-text-strong rounded-lg text-sm font-medium hover:bg-app-hover" />
+        )}
+
         {/* Owner: Edit */}
         {isOwner && (
           <button onClick={() => router.push(`/app/marketplace/${listingId}/edit`)} className="flex items-center gap-1.5 px-4 py-2 border border-app-border text-app-text-strong rounded-lg text-sm font-medium hover:bg-app-hover">
@@ -110,7 +125,7 @@ export default function ListingActions({
         {isOwner && (
           <div className="relative">
             <button onClick={() => setShowStatusMenu(!showStatusMenu)} className="flex items-center gap-1.5 px-4 py-2 border border-app-border text-app-text-strong rounded-lg text-sm font-medium hover:bg-app-hover">
-              Status: {(listing.status || 'active').replace(/_/g, ' ')}
+              {saysStatus ? `Status: ${(listing.status || 'active').replace(/_/g, ' ')}` : 'Change status'}
               <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
             </button>
             {showStatusMenu && (
@@ -126,14 +141,14 @@ export default function ListingActions({
         )}
 
         {/* Owner: Share to Neighborhood */}
-        {isOwner && (
+        {isOwner && listing.status === 'active' && (
           <button onClick={onShareToFeed} className="flex items-center gap-1.5 px-4 py-2 border border-green-200 text-green-700 rounded-lg text-sm font-medium hover:bg-green-50">
             <Megaphone className="w-4 h-4" /> Share nearby
           </button>
         )}
 
         {/* Owner: Refresh listing */}
-        {isOwner && canRefresh && (
+        {isOwner && canRefresh && listing.status === 'active' && (
           <button onClick={onRefresh} disabled={refreshing} className="flex items-center gap-1.5 px-4 py-2 border border-blue-200 text-blue-700 rounded-lg text-sm font-medium hover:bg-blue-50 disabled:opacity-50">
             <svg className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
             {refreshing ? 'Refreshing...' : 'Refresh Listing'}

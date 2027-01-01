@@ -2,8 +2,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
+import { FindWorkLink } from '@/components/deals/FindWorkCard';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { GIG_BROWSE_CATEGORIES } from '@pantopus/ui-utils';
@@ -13,13 +14,15 @@ import EmptyState from '@/components/ui/EmptyState';
 import { ProBadge } from '@/components/ProBadge';
 import ErrorState from '@/components/ui/ErrorState';
 import { ShimmerLine, ShimmerBlock } from '@/components/ui/Shimmer';
-import { TaskRow, FilterChipBar, BrowseFeed, CategoryRail, SupportTrainRow } from '@/components/gig-browse';
+import { TaskRow, FilterChipBar, BrowseFeed, CategoryRail, SaveTaskSearch, SupportTrainRow } from '@/components/gig-browse';
 import MapTaskDrawer from '@/components/gig-browse/MapTaskDrawer';
+import { clinicalDirectoryMessage } from '@/lib/clinicalDirectory';
 import SmartSearch from '@/components/gig-browse/SmartSearch';
 import NewTasksBanner from '@/components/gig-browse/NewTasksBanner';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { useRadiusSuggestion } from '@/hooks/useRadiusSuggestion';
 import type { FilterState } from '@/components/gig-browse';
+import type { SearchPlace } from '@/components/saved/SaveSearchDialog';
 import type { GigListItem, GigCluster, BrowseResponse } from '@pantopus/types';
 import type { GigMapPin } from './GigsMap';
 
@@ -128,31 +131,54 @@ export default function GigsBrowsePage() {
     if (!token) router.push('/login');
   }, [router]);
 
-  // ── User location (for browse sections API) ──
-  const [userLat, setUserLat] = useState<number | null>(null);
-  const [userLng, setUserLng] = useState<number | null>(null);
+  // ── Where the tasks are measured from: the browser's place, else the area the person chose in Pantopus ──
+  const [place, setPlace] = useState<SearchPlace | null>(null);
+  const userLat = place?.latitude ?? null;
+  const userLng = place?.longitude ?? null;
   const [radiusMiles, setRadiusMiles] = useState(100);
 
-  useEffect(() => {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setUserLat(pos.coords.latitude);
-        setUserLng(pos.coords.longitude);
-      },
-      () => {
-        // Geolocation denied/unavailable — browse feed will not render,
-        // fall back to flat list automatically
-      },
-      { timeout: 5000, maximumAge: 300000 }
-    );
+  // Answers whether they have one. With neither, the browse feed won't render and the flat list shows.
+  const findChosenArea = useCallback(async () => {
+    try {
+      const area = (await api.location.resolveLocation())?.viewingLocation;
+      if (area?.latitude == null || area.longitude == null) return false;
+      setPlace({
+        latitude: area.latitude,
+        longitude: area.longitude,
+        label: [area.city, area.state].filter(Boolean).join(', ') || area.label || null,
+      });
+      return true;
+    } catch {
+      return false;
+    }
   }, []);
 
+  useEffect(() => {
+    if (!navigator.geolocation) {
+      void findChosenArea();
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => setPlace({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, label: null }),
+      () => void findChosenArea(),
+      { timeout: 5000, maximumAge: 300000 }
+    );
+  }, [findChosenArea]);
+
   // ── Filter & Sort State (server-side) ──
-  const [filters, setFilters] = useState<FilterState>({});
+  // A saved search opens here as it was saved (services/saved/savedList.js builds the address).
+  const searchParams = useSearchParams();
+  const [filters, setFilters] = useState<FilterState>(() => {
+    const asked = (key: string) => (Number(searchParams.get(key)) > 0 ? Number(searchParams.get(key)) : undefined);
+    const kind = searchParams.get('category');
+    // The filter keeps meters; a saved search is in miles.
+    const within = asked('within');
+    const from: FilterState = { minPrice: asked('min_price'), maxPrice: asked('max_price'), max_distance: within && Math.round(within * METERS_PER_MILE), categories: kind ? [kind] : undefined };
+    return Object.fromEntries(Object.entries(from).filter(([, value]) => value !== undefined)) as FilterState;
+  });
   const [sortOption, setSortOption] = useState<string>('newest');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') ?? '');
+  const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
 
   // ── Force flat list mode (set when browse feed errors or user clicks "See all") ──
   const [forceFlatList, setForceFlatList] = useState(false);
@@ -196,16 +222,19 @@ export default function GigsBrowsePage() {
   const activeMapGigId = mapHoveredGigId ?? mapSelectedGigId;
 
   // ── View mode ──
-  const [viewMode, setViewMode] = useState<'list' | 'map'>('map');
+  // A search opened from Saved shows in the list, where its words and filters are; the map has neither.
+  const [opensSearch] = useState(() => ['search', 'category', 'min_price', 'max_price', 'within'].some((key) => searchParams.get(key)));
+  const [viewMode, setViewMode] = useState<'list' | 'map'>(opensSearch ? 'list' : 'map');
   const isMapView = viewMode === 'map';
   const isListView = viewMode === 'list';
 
   useEffect(() => {
+    if (opensSearch) return;
     try {
       const saved = localStorage.getItem('pantopus_gigs_view_mode');
       if (saved === 'list' || saved === 'map') setViewMode(saved);
     } catch {}
-  }, []);
+  }, [opensSearch]);
 
   const handleSetViewMode = useCallback((mode: 'list' | 'map') => {
     setViewMode(mode);
@@ -215,6 +244,16 @@ export default function GigsBrowsePage() {
   }, []);
 
   // ── Determine feed mode ──
+  // Guard both values while the old search is still waiting for the debounce.
+  const directory = clinicalDirectoryMessage(searchQuery) ?? clinicalDirectoryMessage(debouncedSearch);
+  const directoryNotice = directory && (
+    <div id="task-feed" role="status" className="mx-auto max-w-xl rounded-xl border border-app-border bg-app-surface p-5 text-sm">
+      <p>{directory}</p>
+      <button type="button" onClick={() => setSearchQuery('')} className="mt-3 font-semibold text-primary-600">
+        Clear search
+      </button>
+    </div>
+  );
   const filtersActive = hasActiveFilters(filters, debouncedSearch);
   const showSectionFeed = !filtersActive && !forceFlatList && userLat != null && userLng != null;
 
@@ -283,8 +322,12 @@ export default function GigsBrowsePage() {
   }, [searchQuery]);
 
   // ── Fetch gigs (server-side filter + sort) — only when in flat list mode ──
+  // Answers whether it was still the newest read: a slower one for earlier words never replaces it.
+  const newestFetch = useRef(0);
   const fetchGigs = useCallback(
-    async (pageNum = 1, append = false) => {
+    async (pageNum = 1, append = false): Promise<boolean> => {
+      const mine = ++newestFetch.current;
+      if (directory) return false;
       try {
         setFetchError(null);
         setAppendFailed(false);
@@ -301,6 +344,7 @@ export default function GigsBrowsePage() {
         );
 
         const result = await api.gigs.getGigs(apiParams);
+        if (mine !== newestFetch.current) return false;
         const resultData = result as Record<string, any>;
         const raw = (resultData?.gigs ?? resultData?.data ?? []) as GigListItem[];
         const items = Array.isArray(raw) ? raw : [];
@@ -314,22 +358,26 @@ export default function GigsBrowsePage() {
         setHasMore(items.length >= PAGE_SIZE);
         setPage(pageNum);
       } catch (err) {
+        if (mine !== newestFetch.current) return false;
         console.warn('Failed to fetch gigs:', err);
+        if (!append) setGigs([]);
         // A failed page 1 replaces the list with the error; a failed "load more" keeps the list and shows the banner.
         setFetchError(append ? "Couldn't load more tasks." : 'Failed to load tasks. Please try again.');
         setAppendFailed(append);
       }
+      return true;
     },
-    [filters, debouncedSearch, sortOption, userLat, userLng, radiusMiles]
+    [filters, debouncedSearch, directory, sortOption, userLat, userLng, radiusMiles]
   );
 
   // Fetch flat list when NOT in section mode
   useEffect(() => {
-    if (showSectionFeed) return;
+    if (directory || showSectionFeed) return;
     setLoading(true);
     resetNewGigCount();
-    fetchGigs(1, false).finally(() => setLoading(false));
-  }, [fetchGigs, showSectionFeed, resetNewGigCount]);
+    void fetchGigs(1, false).then((newest) => { if (newest) setLoading(false); });
+    return () => { newestFetch.current += 1; };
+  }, [fetchGigs, directory, showSectionFeed, resetNewGigCount]);
 
   // Load more
   const onLoadMore = useCallback(async () => {
@@ -343,8 +391,7 @@ export default function GigsBrowsePage() {
   const onRefresh = useCallback(async () => {
     setLoading(true);
     resetNewGigCount();
-    await fetchGigs(1, false);
-    setLoading(false);
+    if (await fetchGigs(1, false)) setLoading(false);
   }, [fetchGigs, resetNewGigCount]);
 
   // Banner tap → refresh feed (both flat list and section modes)
@@ -421,6 +468,7 @@ export default function GigsBrowsePage() {
     {
       enabled:
         isListView &&
+        !directory &&
         feedKind === 'tasks' &&
         !filtersActive &&
         !loading &&
@@ -510,11 +558,12 @@ export default function GigsBrowsePage() {
           </button>
           <span className="text-app-text-muted">·</span>
           <button
-            onClick={() => router.push('/app/gigs/saved')}
+            onClick={() => router.push('/app/saved?category=tasks')}
             className="font-semibold text-primary-600 transition hover:text-primary-700 dark:text-primary-300 dark:hover:text-primary-200"
           >
             Saved tasks
           </button>
+          <FindWorkLink />
         </div>
       </div>
     </div>
@@ -522,12 +571,13 @@ export default function GigsBrowsePage() {
 
   // ── Map view ──
   if (isMapView) {
+    if (directory) return <>{headerBar}{directoryNotice}</>;
     return (
       <div className="relative min-h-screen bg-app">
         {headerBar}
         <div className="relative h-[calc(100vh-120px)] w-full overflow-hidden">
           <GigsMap
-            searchQuery={searchQuery}
+            searchQuery={debouncedSearch}
             selectedCategory={filterStateToCategory(filters)}
             priceFilter={filterStateToPriceFilter(filters)}
             sortOption={sortOption as SortKey}
@@ -619,19 +669,30 @@ export default function GigsBrowsePage() {
 
                 {/* ── Filter Chip Bar (hidden in Support Trains mode) ── */}
                 {feedKind === 'tasks' && (
-                  <div className="mb-4">
-                    <FilterChipBar
-                      activeFilters={filters}
-                      onFilterChange={handleFilterChange}
-                      activeSort={sortOption}
-                      onSortChange={setSortOption}
-                      categories={[...GIG_BROWSE_CATEGORIES]}
-                    />
+                  <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <FilterChipBar
+                        activeFilters={filters}
+                        onFilterChange={handleFilterChange}
+                        activeSort={sortOption}
+                        onSortChange={setSortOption}
+                        categories={[...GIG_BROWSE_CATEGORIES]}
+                      />
+                    </div>
+                    {!directory && searchQuery === debouncedSearch && (
+                      <SaveTaskSearch
+                        words={debouncedSearch}
+                        filters={filters}
+                        place={place}
+                        radiusMiles={radiusMiles}
+                        findPlace={findChosenArea}
+                      />
+                    )}
                   </div>
                 )}
 
                 {/* ── New Tasks Banner ── */}
-                {newGigCount > 0 && (
+                {!directory && newGigCount > 0 && (
                   <div className="mb-4 flex justify-center">
                     <NewTasksBanner
                       count={newGigCount}
@@ -641,7 +702,7 @@ export default function GigsBrowsePage() {
                   </div>
                 )}
 
-                {feedKind === 'tasks' && radiusSuggestion.suggestion && (
+                {feedKind === 'tasks' && !directory && radiusSuggestion.suggestion && (
                   <div className="mb-4 flex items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-100">
                     {radiusSuggestion.suggestion.direction === 'expand' ? (
                       <Maximize2 className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-300" />
@@ -725,7 +786,7 @@ export default function GigsBrowsePage() {
                       </>
                     )}
                   </div>
-                ) : showSectionFeed ? (
+                ) : directory ? directoryNotice : showSectionFeed ? (
                   <BrowseFeed
                     lat={userLat}
                     lng={userLng}

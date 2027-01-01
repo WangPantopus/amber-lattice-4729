@@ -45,6 +45,7 @@ public struct IdentitySwitcherSheet: View {
     private let cards: [IdentitySwitcherCard]
     private let onSelect: @MainActor (IdentitySwitcherCard) -> Void
     private let onClose: @MainActor () -> Void
+    @Environment(\.sheetIsFittedCard) private var sheetIsFittedCard
 
     public init(
         cards: [IdentitySwitcherCard],
@@ -58,7 +59,10 @@ public struct IdentitySwitcherSheet: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            handle
+            // A card in the middle of an iPad window isn't dragged down, so it shows no handle.
+            if !sheetIsFittedCard {
+                handle
+            }
             Text("Identity switcher")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
@@ -77,7 +81,7 @@ public struct IdentitySwitcherSheet: View {
                         Button {
                             onSelect(card)
                         } label: {
-                            cardBody(card)
+                            cardBody(card).pointerCardHover(cornerRadius: 14)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("identitySwitcherCard_\(card.kind.rawValue)")

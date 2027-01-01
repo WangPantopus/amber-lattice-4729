@@ -8,7 +8,7 @@ struct GigAssignedAuthorizationView: View {
         NavigationStack {
             Form {
                 Section {
-                    if model.isCurrent { Text("Task amount: \(PaymentRefundRequestDTO.money(model.amount)) USD.") }
+                    if model.isCurrent, model.purpose == .first { Text("Task amount: \(PaymentRefundRequestDTO.money(model.amount)) USD.") }
                     Text(model.message).accessibilityIdentifier("gigAuthorization.status")
                     if let error = model.error { Text(error).foregroundStyle(Theme.Color.error) }
                 }
@@ -16,27 +16,31 @@ struct GigAssignedAuthorizationView: View {
                     Section {
                         Button(model.busy ? "Checking…" : "Check payment status") { Task { await model.checkStatus() } }
                             .disabled(model.busy).accessibilityIdentifier("gigAuthorization.checkStatus")
-                        if model.mayContinue {
-                            Button("Continue authorization") { Task { await model.continueAuthorization() } }
+                        if model.mayContinue || model.mayRenew {
+                            Button(model.continueLabel) { Task { await model.continueAuthorization() } }
                                 .accessibilityIdentifier("gigAuthorization.continue")
                         }
                     }
                 }
             }
-            .navigationTitle("Payment authorization")
+            .tellsCardItsHeight()
+            .navigationTitle(model.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") {
-                        model.retire()
-                        dismiss()
-                    }
-                    .disabled(model.busy)
+                    Button("Close", action: close)
+                        .disabled(model.busy)
                 }
             }
             .interactiveDismissDisabled(model.busy)
             .task { await model.checkStatus() }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         }
+        .closesOnEscape(enabled: !model.busy, perform: close)
+    }
+
+    private func close() {
+        model.retire()
+        dismiss()
     }
 }

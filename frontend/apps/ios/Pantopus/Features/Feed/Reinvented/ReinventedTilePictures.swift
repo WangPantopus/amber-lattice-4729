@@ -11,6 +11,19 @@ import ImageIO
 import SwiftUI
 import UIKit
 
+/// A picture's address without the signature the server adds to each link (`token`). The same stored file comes with a
+/// new token in every answer; kept by the whole link, every tile and pin picture was fetched again, and flashed, after
+/// each map move and list read. Any other part of the link stays in the key.
+enum ReinventedPictureKey {
+    static func of(_ url: URL) -> URL {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false), let items = parts.queryItems,
+              items.contains(where: { $0.name == "token" }) else { return url }
+        let kept = items.filter { $0.name != "token" }
+        parts.queryItems = kept.isEmpty ? nil : kept
+        return parts.url ?? url
+    }
+}
+
 /// Decoded tile thumbnails kept in memory only: bounded by count and byte cost, cleared on memory warning and sign-out.
 @MainActor
 final class ReinventedTilePictures {
@@ -54,26 +67,31 @@ final class ReinventedTilePictures {
     }
 
     func held(_ url: URL) -> UIImage? {
-        cache.object(forKey: url as NSURL)
+        cache.object(forKey: ReinventedPictureKey.of(url) as NSURL)
     }
 
+    /// The picture behind a link, kept by its stored file (`ReinventedPictureKey`). A link that failed is not asked
+    /// again for a while; the same picture's next link (a new signature) is asked at once.
     func picture(_ url: URL) async -> UIImage? {
-        if let image = held(url) { return image }
+        let key = ReinventedPictureKey.of(url)
+        if let image = cache.object(forKey: key as NSURL) { return image }
         if let failed = failedAt[url], Date().timeIntervalSince(failed) < Self.retryAfter { return nil }
-        if let running = loading[url] { return await running.value }
+        if let running = loading[key] { return await running.value }
         let maxPixels = Self.maxPixelSize
         let task = Task.detached(priority: .utility) { [session] () -> UIImage? in
             guard let (data, response) = try? await session.data(from: url),
                   (response as? HTTPURLResponse)?.statusCode ?? 200 < 400 else { return nil }
             return Self.downsample(data: data, maxPixelSize: maxPixels)
         }
-        loading[url] = task
+        loading[key] = task
         let image = await task.value
-        loading[url] = nil
+        loading[key] = nil
         if let image {
-            cache.setObject(image, forKey: url as NSURL, cost: Self.pixelCost(of: image))
+            cache.setObject(image, forKey: key as NSURL, cost: Self.pixelCost(of: image))
             failedAt[url] = nil
         } else {
+            // One entry per failed link: kept few (they only matter for `retryAfter`).
+            if failedAt.count > 200 { failedAt = [:] }
             failedAt[url] = Date()
         }
         return image
@@ -87,7 +105,7 @@ final class ReinventedTilePictures {
         failedAt = [:]
     }
 
-    private nonisolated static func downsample(data: Data, maxPixelSize: Int) -> UIImage? {
+    nonisolated static func downsample(data: Data, maxPixelSize: Int) -> UIImage? {
         let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
             return UIImage(data: data)?.preparingForDisplay()
@@ -118,7 +136,8 @@ struct ReinventedTileImage: View {
 
     private var shown: UIImage? {
         guard let url else { return nil }
-        if let loaded, loaded.url == url { return loaded.image }
+        // The same picture under a new link (a new signature) is still this tile's picture.
+        if let loaded, ReinventedPictureKey.of(loaded.url) == ReinventedPictureKey.of(url) { return loaded.image }
         return ReinventedTilePictures.shared.held(url)
     }
 

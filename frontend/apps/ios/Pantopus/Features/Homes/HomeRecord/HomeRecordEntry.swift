@@ -42,6 +42,7 @@ struct HomeRecordEntryButton: View {
                     .strokeBorder(Theme.Color.primary200, lineWidth: 1)
             )
             .shadow(color: .black.opacity(0.04), radius: 3, x: 0, y: 1)
+            .pointerCardHover(cornerRadius: Radii.xl)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -146,6 +147,7 @@ private struct HomeRecordCover: ViewModifier {
                     }
                 )
                 .readableColumn()
+                .closesOnEscape("Back") { lookup = nil }
             }
         )
     }

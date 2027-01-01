@@ -193,7 +193,16 @@ class ResourceEditorViewModel
                     hoursStart = hours?.let { seedTime(it.start) } ?: LocalTime.of(9, 0),
                     hoursEnd = hours?.let { seedTime(it.end) } ?: LocalTime.of(17, 0),
                 )
+            shown = _form.value
         }
+
+        /**
+         * The form as it was filled, where the stored rule says less or more than the form can show: no maximum, an hour
+         * and a half, no hours. Left as it was, it isn't sent, and stays what it is.
+         */
+        private var shown: ResourceEditorForm? = null
+
+        private fun hoursOf(form: ResourceEditorForm) = Triple(form.hoursDays, form.hoursStart, form.hoursEnd)
 
         // ── Editing ───────────────────────────────────────────────────────────
         fun setName(value: String) = _form.update { it.copy(name = value) }
@@ -281,10 +290,12 @@ class ResourceEditorViewModel
                                     name = f.name.trim(),
                                     resourceType = f.kind.wire,
                                     whoCanBook = f.whoCanBook.wire,
-                                    maxDurationMin = f.maxDurationHours * MINUTES_PER_HOUR,
+                                    maxDurationMin =
+                                        (f.maxDurationHours * MINUTES_PER_HOUR)
+                                            .takeIf { f.maxDurationHours != shown?.maxDurationHours },
                                     bufferMin = f.bufferMin,
                                     requiresApproval = f.requiresApproval,
-                                    availableHours = availableHours().toJson(),
+                                    availableHours = availableHours().toJson().takeIf { shown?.let(::hoursOf) != hoursOf(f) },
                                 ),
                             )
                         } else {

@@ -5,6 +5,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { ReactNode } from 'react';
+import Link from 'next/link';
+import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from '@/lib/site/jsonLd';
 import type { IconName } from '../../_components/HomeIcons';
 import type { PillarKey } from '../_lib/pillars';
 import type { Question } from '../_lib/seo';
@@ -15,6 +17,7 @@ import {
   Close,
   Deeper,
   FeatureGroups,
+  JsonLd,
   Kicker,
   liveLinks,
   MorePillars,
@@ -57,6 +60,8 @@ export interface PillarContent {
   more?: string;
   /** The hero's action: the address box, or the app (with a link to the lookup). */
   action: 'lookup' | 'app';
+  /** Where to start on the web, over the app buttons; the first one stands out. Each asks for an account and then opens its page. */
+  start?: { href: string; label: string }[];
   /** The funnel route a lookup started here records. */
   route: string;
   glance: Glance[];
@@ -74,7 +79,7 @@ export interface PillarContent {
   close: { title: ReactNode; text?: string };
 }
 
-export default function PillarPage({ c }: { c: PillarContent }) {
+export default function PillarPage({ c, heroExtra }: { c: PillarContent; heroExtra?: ReactNode }) {
   const deeper = c.deeper && liveLinks(c.deeper.links).length ? c.deeper : null;
   const toc = [
     { id: 'what-you-can-do', label: 'What you can do' },
@@ -101,10 +106,20 @@ export default function PillarPage({ c }: { c: PillarContent }) {
               <h1 className={styles.h1}>{c.title}</h1>
               <p className={styles.lede}>{c.lede}</p>
               {c.more ? <p className={styles.more}>{c.more}</p> : null}
+              {c.start ? (
+                <div className={styles.heroActions}>
+                  {c.start.map((one, i) => (
+                    <Link key={one.href} className={i === 0 ? styles.btnStart : styles.btnQuiet} href={`/register?redirectTo=${encodeURIComponent(one.href)}`}>
+                      {one.label}
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
               {c.action === 'lookup' ? <PillarLookup route={c.route} /> : <AppButtons />}
             </div>
             <div className={styles.heroVisual}>{c.clip ? <PillarClip {...c.clip} eager /> : c.visual}</div>
           </div>
+          {heroExtra}
           <AtAGlance items={c.glance} />
           <OnThisPage items={toc} />
         </div>
@@ -141,6 +156,20 @@ export default function PillarPage({ c }: { c: PillarContent }) {
       </Section>
 
       <Close title={c.close.title} text={c.close.text} route={c.route} />
+      <JsonLd
+        data={{
+          '@context': 'https://schema.org',
+          '@type': 'WebPage',
+          '@id': `${SITE_URL}${c.path}#webpage`,
+          url: `${SITE_URL}${c.path}`,
+          name: `${c.name} — Pantopus`,
+          description: c.lede,
+          inLanguage: 'en-US',
+          isPartOf: { '@id': WEBSITE_ID },
+          publisher: { '@id': ORGANIZATION_ID },
+          speakable: { '@type': 'SpeakableSpecification', cssSelector: ['h1', 'header p'] },
+        }}
+      />
     </>
   );
 }

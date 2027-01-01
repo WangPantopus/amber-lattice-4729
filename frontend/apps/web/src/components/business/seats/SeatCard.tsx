@@ -4,12 +4,21 @@ import { useState } from 'react';
 import { Shield, Clock, MoreVertical, Mail } from 'lucide-react';
 import type { SeatListItem } from '@pantopus/types';
 
-const ROLE_LABELS: Record<string, string> = {
+export const ROLE_LABELS: Record<string, string> = {
   owner: 'Owner',
   admin: 'Admin',
   editor: 'Editor',
   staff: 'Staff',
   viewer: 'Viewer',
+};
+
+/** One line under each role, where one is picked and where an invitation names it. */
+export const ROLE_LINES: Record<string, string> = {
+  owner: 'Owns the business: everything, closing it included.',
+  admin: 'Runs everything, money and the team included.',
+  editor: 'Edits the page and the catalog, takes orders, answers customers. Doesn’t see money.',
+  staff: 'Takes orders and answers customers. Doesn’t see money.',
+  viewer: 'Sees the page, the catalog and the reviews. Changes nothing and doesn’t see money.',
 };
 
 const ROLE_COLORS: Record<string, string> = {
@@ -60,7 +69,7 @@ export default function SeatCard({ seat, canManage, onEdit, onRemove }: SeatCard
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-app truncate">
-              {seat.display_name || 'Unnamed seat'}
+              {seat.display_name || 'No name yet'}
             </span>
             {seat.is_you && (
               <span className="inline-flex items-center rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-600 border border-violet-200">
@@ -68,7 +77,10 @@ export default function SeatCard({ seat, canManage, onEdit, onRemove }: SeatCard
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2 mt-0.5">
+          <div className="flex items-center gap-2 mt-0.5 min-w-0">
+            {canManage && seat.invite_email && (
+              <span className="text-xs text-app-secondary truncate">{seat.invite_email}</span>
+            )}
             {seat.title && (
               <span className="text-xs text-app-secondary truncate">{seat.title}</span>
             )}
@@ -97,7 +109,7 @@ export default function SeatCard({ seat, canManage, onEdit, onRemove }: SeatCard
           >
             <button
               type="button"
-              aria-label={`Actions for ${seat.display_name || 'this seat'}`}
+              aria-label={`Actions for ${seat.display_name || 'this person'}`}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((open) => !open)}

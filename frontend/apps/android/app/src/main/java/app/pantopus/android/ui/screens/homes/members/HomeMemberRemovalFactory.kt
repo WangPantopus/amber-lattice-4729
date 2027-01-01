@@ -5,6 +5,8 @@ import app.pantopus.android.data.homes.APIHomeMemberRemovalTransport
 import app.pantopus.android.data.homes.HomeCreationScope
 import app.pantopus.android.data.homes.HomeMemberRemovalCodec
 import app.pantopus.android.data.homes.PersistentPendingHomeMemberRemovalStore
+import app.pantopus.android.data.store.ScreenStore
+import app.pantopus.android.data.store.StoreTopics
 import app.pantopus.android.ui.screens.homes.claim_review.HomeClaimSessionScope
 import app.pantopus.android.ui.screens.homes.claim_review.HomeClaimSessionScopeFactory
 import com.squareup.moshi.Moshi
@@ -19,11 +21,22 @@ class HomeMemberRemovalFactory
         private val store: PersistentPendingHomeMemberRemovalStore,
         private val retrofit: Retrofit,
         private val sessions: HomeClaimSessionScopeFactory,
+        private val screens: ScreenStore,
         moshi: Moshi,
     ) {
         val codec = HomeMemberRemovalCodec(moshi)
         private val api = retrofit.create(HomeMemberRemovalApi::class.java)
-        private val transport = APIHomeMemberRemovalTransport(api, codec)
+        private val transport = APIHomeMemberRemovalTransport(api, codec, ::removalFinished)
+
+        /**
+         * The household changed: the Home's stored screens read again. For the person who left, so do their list of
+         * homes, which decides what Place opens on, and Today.
+         */
+        private fun removalFinished(homeId: String) {
+            screens.markStale("home:$homeId")
+            screens.markStale(StoreTopics.HOMES)
+            screens.markStale(StoreTopics.TODAY)
+        }
 
         fun session(scope: CoroutineScope): HomeClaimSessionScope = sessions.create(scope)
 

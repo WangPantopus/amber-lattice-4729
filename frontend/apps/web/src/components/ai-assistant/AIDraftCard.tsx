@@ -38,6 +38,7 @@ import type {
   LetterChatDraft,
   ChristmasCardChatDraft,
   AIActionCardDraft,
+  IdeaAnswer,
 } from '@pantopus/types';
 import { launchFeatures } from '@/lib/featureFlags';
 import { queryKeys } from '@/lib/query-keys';
@@ -45,14 +46,22 @@ import { useMe } from '@/lib/me';
 import { AI_LETTER_DRAFT_KEY, AI_MOMENT_DRAFT_KEY, LETTER_KIND_NAMES, handOffDraft, letterIntentOf } from '@/lib/aiDraftHandoff';
 import { startAssistantCard } from '@/components/mailbox/cards/cardDraft';
 import { cardPicture } from '@/components/mailbox/cards/cardArt';
+import IdeaCard from '@/components/findingThings/IdeaCard';
+import type { deals } from '@pantopus/api';
 import { AIActionCard } from './AIActionCard';
+import DealStartCard from './DealStartCard';
 
 interface AIDraftCardProps {
   draft: AIChatDraft;
+  /** Puts what was asked back in the box. */
+  onChangeAsk?: (words?: string) => void;
 }
 
-export function AIDraftCard({ draft }: AIDraftCardProps) {
+export function AIDraftCard({ draft, onChangeAsk }: AIDraftCardProps) {
   switch (draft.type) {
+    case 'idea':
+    case 'order':
+      return <IdeaCard answer={draft.draft as IdeaAnswer} onChangeAsk={onChangeAsk} />;
     // Launch cuts #4 (open task posts) and #3 (listings): their drafts are not shown.
     case 'gig':
       return launchFeatures.openGigs ? <GigDraftCard draft={draft.draft as GigDraft} /> : null;
@@ -76,10 +85,15 @@ export function AIDraftCard({ draft }: AIDraftCardProps) {
       return launchFeatures.mailbox && launchFeatures.holidayCards ? <ChristmasCardDraftCard draft={draft.draft as ChristmasCardChatDraft} /> : null;
     // One tap does it: host or change a plan, add a home task, change notification settings (phase 1, section 4).
     case 'action':
-      return <AIActionCard card={draft.draft as AIActionCardDraft} state={draft.state} />;
+      return <ActionOrDeal card={draft.draft as AIActionCardDraft & { deal?: deals.DealCard }} state={draft.state} />;
     default:
       return null;
   }
+}
+
+/** A search, a comparison or a sale has its whole permission on it; every other action card is as it was. */
+function ActionOrDeal({ card, state }: { card: AIActionCardDraft & { deal?: deals.DealCard }; state: AIChatDraft['state'] }) {
+  return card.card === 'deal_start' && card.deal ? <DealStartCard card={card} deal={card.deal} state={state} /> : <AIActionCard card={card} state={state} />;
 }
 
 // ─── Gig Draft Card ──────────────────────────────────────────

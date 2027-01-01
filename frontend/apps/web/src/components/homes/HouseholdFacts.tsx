@@ -169,7 +169,9 @@ export function FloorPlanNote({ part, answer, onAnswer }: {
   );
 }
 
-function FactField({ fact, draft, onDraft, onUndo, busy }: {
+function FactField({ fact, draft, onDraft, onUndo, busy, wrong }: {
+  /** What the server says is wrong with what was typed here. */
+  wrong?: string;
   fact: HouseholdFact;
   draft: string | undefined;
   onDraft: (value: string) => void;
@@ -209,15 +211,20 @@ function FactField({ fact, draft, onDraft, onUndo, busy }: {
           inputMode={fact.input === 'text' ? 'text' : fact.input === 'decimal' ? 'decimal' : 'numeric'}
           maxLength={fact.input === 'text' ? 80 : 12}
           placeholder={fact.unit || undefined}
+          aria-invalid={!!wrong || undefined}
+          aria-describedby={wrong ? `${inputId}-wrong` : undefined}
+          ref={(box) => { if (wrong) box?.scrollIntoView({ block: 'center' }); }}
           className="w-full rounded-lg border border-app-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-black/20"
         />
       ) : null}
+      {wrong ? <p id={`${inputId}-wrong`} role="alert" className="mt-1 text-xs font-medium text-red-600">{wrong}</p> : null}
       {fact.note ? <p className="mt-1 text-xs text-app-text-muted">{fact.note}</p> : null}
     </div>
   );
 }
 
-function FactEditor({ group, busy, onClose, onSave, checkGroup }: {
+function FactEditor({ group, busy, wrong, onClose, onSave, checkGroup }: {
+  wrong?: { key: string; words: string } | null;
   group: HouseholdGroup;
   busy: boolean;
   onClose: () => void;
@@ -237,7 +244,7 @@ function FactEditor({ group, busy, onClose, onSave, checkGroup }: {
       submitLabel="Save" onSubmit={() => void save()} submitDisabled={!changes.length} submitting={busy}>
       <div className="space-y-5">
         {group.facts.map((fact) => (
-          <FactField key={fact.key} fact={fact} draft={drafts[fact.key]} busy={busy}
+          <FactField key={fact.key} fact={fact} draft={drafts[fact.key]} busy={busy} wrong={wrong?.key === fact.key ? wrong.words : undefined}
             onDraft={(value) => setDrafts((current) => ({ ...current, [fact.key]: value }))}
             onUndo={() => void onSave([{ key: fact.key, action: 'undo' }]).then((saved) => { if (saved) onClose(); })} />
         ))}
@@ -400,6 +407,7 @@ export function useHouseholdFacts({ homeId, household, sections, onChanged }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<HouseholdGroup | null>(null);
+  const [wrong, setWrong] = useState<{ key: string; words: string } | null>(null);
   const [reporting, setReporting] = useState<CountyRecordSection | null>(null);
   const [reading, setReading] = useState(false);
   const [found, setFound] = useState<DocumentFactsAnswer | null>(null);
@@ -409,12 +417,16 @@ export function useHouseholdFacts({ homeId, household, sections, onChanged }: {
 
   const save = async (changes: HouseholdFactChange[]) => {
     setBusy(true);
+    setWrong(null);
     try {
       await api.homes.updateHome(homeId, { household_facts: changes });
       await onChanged();
       return true;
-    } catch {
-      toast.error("Couldn't save that. Check it and try again.");
+    } catch (error: unknown) {
+      const refused = error as { data?: { fact?: unknown; error?: unknown } } | null;
+      // The box it is about says so itself; anything else is said once for the whole form.
+      if (typeof refused?.data?.fact === 'string' && typeof refused.data.error === 'string') setWrong({ key: refused.data.fact, words: refused.data.error });
+      else toast.error("Couldn't save that. Check it and try again.");
       return false;
     } finally {
       setBusy(false);
@@ -555,7 +567,7 @@ export function useHouseholdFacts({ homeId, household, sections, onChanged }: {
 
   const dialogs = (
     <>
-      {editing ? <FactEditor key={editing.id} group={editing} busy={busy} onClose={() => setEditing(null)} onSave={save} checkGroup={check && editing.id === check.group ? check.group : undefined} /> : null}
+      {editing ? <FactEditor key={editing.id} group={editing} busy={busy} wrong={wrong} onClose={() => { setEditing(null); setWrong(null); }} onSave={save} checkGroup={check && editing.id === check.group ? check.group : undefined} /> : null}
       {reporting ? <ReportProblem section={reporting} homeId={homeId} onClose={() => setReporting(null)} onReported={() => void onChanged()} /> : null}
       {found ? <DocumentFactsDialog answer={found} busy={busy} onClose={() => setFound(null)} onSave={(facts) => void saveDocument(facts)} /> : null}
     </>

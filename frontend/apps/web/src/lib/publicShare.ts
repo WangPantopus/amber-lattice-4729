@@ -1,8 +1,14 @@
 import type { plans } from '@pantopus/api';
+import type { PublicPackage } from '@pantopus/types';
 import { cache } from 'react';
 import type { Metadata } from 'next';
-import type { CardJourneyGoal } from '@pantopus/api';
+import type { CardEnvelope, CardJourneyGoal, CardSheetList, HolidayCards, SheetKind } from '@pantopus/api';
 import { ANDROID_PLAY_STORE_URL, API_BASE_URL, APP_NAME, IOS_APP_STORE_APP_ID, IOS_APP_STORE_URL, chosenUsername } from '@pantopus/utils';
+import { occasionWords } from '@/components/mailbox/cards/cardOccasions';
+import { launchFeatures } from '@/lib/featureFlags';
+import { publicReadLimit } from '@/lib/publicReadLimit';
+
+export type { CardSheetList, SheetKind, SheetLater } from '@pantopus/api';
 
 const API_BASE = API_BASE_URL.replace(/\/+$/, '');
 
@@ -17,6 +23,9 @@ export function normalizePublicProfileIdentifier(value: string): string {
   return String(value || '').trim().replace(/^@+/, '');
 }
 
+/** The read didn't go through (a fault, or too many at once): the link itself may be fine. */
+export const readFailed = (status: number): boolean => status >= 500 || status === 429;
+
 export async function fetchPublicJson<T>(
   path: string,
   options: { noStore?: boolean } = {},
@@ -24,11 +33,13 @@ export async function fetchPublicJson<T>(
   try {
     const response = await fetch(`${API_BASE}${path}`, options.noStore ? {
       cache: 'no-store',
+      signal: publicReadLimit(),
       headers: {
         Accept: 'application/json',
       },
     } : {
       next: { revalidate: 60 },
+      signal: publicReadLimit(),
       headers: {
         Accept: 'application/json',
       },
@@ -64,10 +75,14 @@ export type PublicCardDesigns = {
     kind?: 'thank_you' }[];
   /** With digital stamps on: the free cards an account starts with. Absent: sending is free, one card a day. */
   free_cards?: number;
+  /** With them on: a card by link takes no stamp, a member's as well (December 23, 2026). */
+  link_free?: boolean;
   /** True while the card round of November 28 is on (CARD_IMPROVEMENTS); absent while it's off. */
   improved?: boolean;
   /** While the round is on with digital stamps: how many cards with a photo or voice greeting are free. Absent: none. */
   media_free_limit?: number;
+  /** A card can be made and shared by link without an account (server switch CARD_GUEST_SEND). Absent: it can't. */
+  guest_send?: boolean;
   /** The shelves and a page per collection (server key card_shelves). Absent: today's pages. */
   shelves?: boolean;
   /** The order "One from each collection" draws the collections in (SPEC E2); absent: the collections' order. */
@@ -83,6 +98,24 @@ export type PublicCardDesigns = {
       mood?: 'reverence' | 'santa' | 'nostalgia' | null }[];
   };
   /**
+   * The year-round photo card (December 13; only while the server's CARD_EVERYDAY switch is on): the sender's own photo
+   * in a plain frame, any day of the year; `open` by Pacific time. It has no public page of its own (no slug), so
+   * nothing here builds one or lists one for search.
+   */
+  photo_card_everyday?: { design: string; entry: string; name: string; plural: string; caption: string; envelope: 'cream';
+    opens_on: string; closes_on: string | null; open: boolean };
+  /** Whether a Christmas card can be sent now, by Pacific time. Absent (an older server): it can. */
+  open?: boolean;
+  /**
+   * Cards for other days than Christmas (server switch CARD_OCCASIONS), each made on its own page, /cards/<slug>: its
+   * pictures with the lines they carry, what a card prints (`strip`), the days it can be sent (`open` by Pacific time; none
+   * for a card for any day) and the day and hour its cards stay sealed until. `pick_days`: how many days ahead its sender
+   * may choose that day. `address`: it can carry its sender's new address. Absent: none.
+   */
+  occasions?: PublicOccasion[];
+  /** "What's it for?": every occasion there is, for the page every card starts from (services/cardSheet). Absent on an older server. */
+  sheet?: CardSheetList;
+  /**
    * The pictures and collections taken out of Pantopus (founder, 2026-11-30), never among the fields above: their old
    * pages go to /cards, except a card already sent with one whose sender made it public (`?card=`), which still shows.
    */
@@ -93,6 +126,46 @@ export type PublicCardDesigns = {
       mood?: 'reverence' | 'santa' | 'nostalgia' | null }[];
   };
 };
+
+export type PublicOccasion = {
+  kind: string; slug: string; name: string; plural: string; entry: string; envelope: CardEnvelope | null; year: number; strip: string;
+  opens_on: string | null; closes_on: string | null; sealed_day: string | null; sealed_hour?: number; pick_days?: number; address?: boolean; open: boolean;
+  /** Its sender may say what it's for, in this many letters at most: written under the picture in place of its line. */
+  own_words?: number;
+  designs: { id: string; number: number | null; caption: string; paper: string; table: string;
+    mood?: 'reverence' | 'santa' | 'nostalgia' | null; credit?: string | null;
+    /** The day this one stays sealed until, where it has one of its own (a Korean New Year's envelope). */
+    sealed_day?: string }[];
+  /** Its front can also be the sender's own picture: the design it is then, and how one is framed. Absent while it can't. */
+  photo?: { design: string; paper: string; table: string; mood: 'reverence' | 'santa' | 'nostalgia' | null }
+    & Pick<NonNullable<HolidayCards['photo_card']>, 'frames' | 'default_frame' | 'caption_limit' | 'shapes' | 'styles'>;
+};
+
+/** The days cards can be made for now, of those this build has words for (cardOccasions); and one by its page's name. */
+export const openOccasions = (data: Pick<PublicCardDesigns, 'occasions'> | null): PublicOccasion[] =>
+  (data?.occasions ?? []).filter((occasion) => occasion.open && occasion.designs.length > 0 && Boolean(occasionWords(occasion.kind)));
+export const occasionBySlug = (data: Pick<PublicCardDesigns, 'occasions'> | null, slug: string): PublicOccasion | null =>
+  (data?.occasions ?? []).find((occasion) => occasion.slug === slug && Boolean(occasionWords(occasion.kind))) ?? null;
+
+/** The sheet as this build can draw it: the occasions it has a page for, any other known to the search alone. */
+export function sheetHere(sheet: CardSheetList): CardSheetList {
+  const here = (row: SheetKind) => row.kind === 'christmas' || Boolean(occasionWords(row.kind));
+  return { ...sheet, kinds: sheet.kinds.filter(here),
+    later: [...sheet.later, ...sheet.kinds.filter((row) => !here(row)).map(({ kind, name, words = '', not, quiet }) => ({ kind, name, says: quiet ? undefined : name, words, not, quiet }))] };
+}
+/**
+ * The sheet (/cards), from the public list. From an answer without one (an older server) it's made from the occasions there
+ * are. Null while Christmas cards are all there is.
+ */
+export function sheetOf(data: PublicCardDesigns | null): CardSheetList | null {
+  const open = launchFeatures.cardTable ? openOccasions(data) : [];
+  if (!data || !open.length) return null;
+  if (data.sheet) return sheetHere(data.sheet);
+  const rows = open.map((one): SheetKind => ({ kind: one.kind, slug: one.slug, name: occasionWords(one.kind)!.label, stamp: occasionWords(one.kind)!.art.stamp, open: true,
+    group: one.sealed_day ? 'year' : 'any', ...(one.sealed_day ? { days: [one.sealed_day], lead: 21 } : {}) }));
+  const christmas: SheetKind = { kind: 'christmas', slug: 'christmas', name: 'Christmas', stamp: 'stamp-christmas.webp', group: 'year', open: data.open !== false, days: [`${data.year}-12-25`], lead: 45 };
+  return { groups: [{ id: 'any', name: 'Any day' }, { id: 'year', name: 'Days of the year' }], kinds: [...rows, christmas], later: [], people: [], filler: '' };
+}
 
 /** A picture taken out of Pantopus (the public list's `retired`), by its old page's name; null for any other. */
 export function retiredDesign(data: Pick<PublicCardDesigns, 'retired'> | null, slug: string) {
@@ -144,16 +217,6 @@ export function shareRefFrom(value: string | string[] | undefined): string | nul
   const ref = Array.isArray(value) ? value[0] : value;
   return ref && /^[A-Za-z0-9]{4,32}$/.test(ref) ? ref : null;
 }
-
-export const fetchPublicGig = cache(async (id: string): Promise<PublicFetchResult<any>> => {
-  const result = await fetchPublicJson<{ gig: any }>(`/api/gigs/${encodeURIComponent(id)}`);
-  return { data: result.data?.gig ?? null, status: result.status };
-});
-
-export const fetchPublicListing = cache(async (id: string): Promise<PublicFetchResult<any>> => {
-  const result = await fetchPublicJson<{ listing: any }>(`/api/listings/${encodeURIComponent(id)}`);
-  return { data: result.data?.listing ?? null, status: result.status };
-});
 
 /** A card its sender made public (`?card=` on its page): its words and the sender's first name; null otherwise. */
 export type PublicSharedCard = { design: string; slug: string | null; caption: string | null; note: string; from: string | null };
@@ -207,17 +270,40 @@ export const fetchPublicSupportTrain = cache(async (id: string): Promise<PublicF
 });
 
 // ── Calendarly public booking reads (mirror fetchPublicSupportTrain) ──
-// The page/manage/poll SHELL is fetched server-side here (cache() +
-// revalidate:60 via fetchPublicJson) for SEO + generateMetadata. Slots are
-// fetched CLIENT-SIDE with no-store (see SlotPicker) so availability is fresh.
+// Read the current business offer and intake details on each review. React's
+// cache() still shares each read between metadata and the page in one render.
+// Slot availability is checked separately by the client.
 
 export const fetchPublicBooking = cache(
   async (slug: string, tz?: string): Promise<PublicFetchResult<any>> => {
     const qs = tz ? `?tz=${encodeURIComponent(tz)}` : '';
     const result = await fetchPublicJson<any>(
-      `/api/public/book/${encodeURIComponent(slug)}${qs}`
+      `/api/public/book/${encodeURIComponent(slug)}${qs}`,
+      { noStore: true }
     );
     return { data: result.data ?? null, status: result.status };
+  }
+);
+
+/** A session package on sale at a booking page, at today's price. */
+export const fetchPublicPackage = cache(
+  async (slug: string, packageId: string): Promise<PublicFetchResult<PublicPackage>> => {
+    const result = await fetchPublicJson<{ package: PublicPackage }>(
+      `/api/public/book/${encodeURIComponent(slug)}/packages/${encodeURIComponent(packageId)}`
+    );
+    return { data: result.data?.package ?? null, status: result.status };
+  }
+);
+
+/** One service with the questions its business asks and who can do it: the page's list carries neither. No times, so it costs little. */
+export const fetchPublicEventType = cache(
+  async (slug: string, eventType: string): Promise<PublicFetchResult<any>> => {
+    const result = await fetchPublicJson<any>(
+      `/api/public/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventType)}/slots?from=2000-01-01&to=2000-01-01`,
+      { noStore: true }
+    );
+    const service = result.data?.eventType;
+    return { data: service ? { ...service, hosts: result.data.hosts ?? [] } : null, status: result.status };
   }
 );
 
@@ -225,7 +311,9 @@ export const fetchPublicOneOff = cache(
   async (token: string, tz?: string): Promise<PublicFetchResult<any>> => {
     const qs = tz ? `?tz=${encodeURIComponent(tz)}` : '';
     const result = await fetchPublicJson<any>(
-      `/api/public/book/o/${encodeURIComponent(token)}${qs}`
+      `/api/public/book/o/${encodeURIComponent(token)}${qs}`,
+      // It works once.
+      { noStore: true },
     );
     return { data: result.data ?? null, status: result.status };
   }
@@ -292,6 +380,8 @@ export type PublicPlan = {
   place?: { name: string; address: string | null } | null;
   /** A business's plan: null is Free. */
   price?: PublicPlanPrice | null;
+  /** A business's priced plan that lets people in right away: whether it can be paid for without an account. */
+  guest_checkout?: { available: boolean };
   /** A repeating plan: how often ("Every Tue and Thu") and its last date (YYYY-MM-DD). */
   repeat?: { text: string; short: string; last_on: string } | null;
   /** A private plan. Without a live invitation in the link this is the only key, and there is no card to show. */
@@ -336,9 +426,8 @@ export type PublicPlanAnswer = {
 };
 
 export type PublicPlanForGuest = {
-  place: { name: string; address: string | null; latitude: number | null; longitude: number | null; link?: string | null };
+  place: { name: string; address: string | null; link?: string | null };
   guest_note: string | null;
-  going: string[];
   /** The bring list (H2), while the host has it on. */
   bring: PublicPlanBring | null;
   changed: 'time' | 'place' | 'both' | null;
@@ -346,6 +435,20 @@ export type PublicPlanForGuest = {
   chip_in?: PublicPlanChipIn | null;
   /** The gift exchange (the extras): whom this guest drew is in their own page only. */
   gift?: PublicPlanGift | null;
+  /** The plan changed and this guest hasn't answered since (`plan_messages`). Every word is the server's. */
+  still_coming?: PublicPlanStillComing | null;
+};
+
+export type PublicPlanStillComing = {
+  title: string;
+  line: string;
+  place: { name: string; address: string | null } | null;
+  group_line: string | null;
+  /** "Mill Café is holding a table.", for the plan's own place and time only. */
+  table_line?: string | null;
+  yes: string;
+  no: string;
+  after_no: string | null;
 };
 
 export type PublicPlanGift = plans.Gift;
@@ -490,25 +593,6 @@ export function pickPreviewImage(...collections: unknown[]): string | null {
   return null;
 }
 
-const MAX_SHARE_PREVIEW_IMAGES = 10;
-
-/** Distinct absolute image URLs from the same sources as {@link pickPreviewImage}, capped for OG + gallery. */
-export function collectPreviewImages(...collections: unknown[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const collection of collections) {
-    if (!Array.isArray(collection)) continue;
-    for (const item of collection) {
-      const resolved = absoluteMediaUrl(item);
-      if (!resolved || seen.has(resolved)) continue;
-      seen.add(resolved);
-      out.push(resolved);
-      if (out.length >= MAX_SHARE_PREVIEW_IMAGES) return out;
-    }
-  }
-  return out;
-}
-
 export function summarizeText(value: unknown, max = 160, fallback = ''): string {
   const text = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
   if (!text) return fallback;
@@ -532,6 +616,11 @@ export function buildShareMetadata(opts: {
    * new to Pantopus (an invitation) sends them through its own app buttons, which carry the link.
    */
   smartBanner?: boolean;
+  /**
+   * The page's own address when `path` carries what the preview needs to be read again (a plan's way in): phones share
+   * the canonical address, and one person's invitation is theirs alone.
+   */
+  canonicalPath?: string;
 }): Metadata {
   const url = `${CANONICAL_SITE_URL}${opts.path}`;
   const imageList =
@@ -551,7 +640,7 @@ export function buildShareMetadata(opts: {
     title: `${opts.title} | ${APP_NAME}`,
     description: opts.description,
     alternates: {
-      canonical: opts.path,
+      canonical: opts.canonicalPath ?? opts.path,
     },
     openGraph: {
       title: opts.title,
@@ -621,6 +710,9 @@ export function storePlatform(userAgent: string): 'ios' | 'android' | null {
   if (/android/.test(ua)) return 'android';
   return null;
 }
+
+/** Whether a phone app shows this page inside itself (a card's page: `CardPageView` on the iPhone, `CardPageScreen` on Android). */
+export const inPhoneApp = (userAgent: string | null | undefined): boolean => /\bPantopusApp\b/.test(userAgent ?? '');
 
 /** A page's own path (`/join/abc`, `/plans/x?invite=…`): the only links a store button carries. */
 function carriedPath(path: string | null | undefined): string | null {

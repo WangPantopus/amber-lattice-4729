@@ -84,6 +84,8 @@ async function ensureRoom(plan, { io = null } = {}) {
 }
 
 async function addMember(roomId, userId, { role = 'member', io = null } = {}) {
+  // A guest who paid without an account is not in the chat.
+  if (!userId) return;
   const { error } = await supabaseAdmin
     .from('ChatParticipant')
     .upsert(
@@ -96,7 +98,7 @@ async function addMember(roomId, userId, { role = 'member', io = null } = {}) {
 
 /** Leaves no row behind: a person who's out can't open the room again. */
 async function removeMember(roomId, userId, { io = null } = {}) {
-  if (!roomId) return;
+  if (!roomId || !userId) return;
   const { error } = await supabaseAdmin
     .from('ChatParticipant')
     .delete()

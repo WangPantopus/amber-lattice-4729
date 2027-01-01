@@ -1,0 +1,126 @@
+'use strict';
+
+/**
+ * Who may act for the poster of a task, and which side of it somebody is on: one answer for every route of a task
+ * (routes/gigs.js, routes/gigsV2.js, routes/upload.js). A business has no login of its own, so its poster is whoever
+ * manages or posts its tasks. The other side always reads the business, never the person who pressed for it.
+ */
+
+const supabaseAdmin = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
+const { hasPermission, getTeamMembersWithPermissions } = require('../utils/businessPermissions');
+
+// Direct reads and new offers follow the same boundary as discovery.
+// PostgreSQL compares the full timestamp against its own clock.
+function onlyReleasedGigs(query) {
+  return query.neq('status', 'draft').or('undo_expires_at.is.null,undo_expires_at.lte.now');
+}
+
+function releasedGigs(columns) {
+  return onlyReleasedGigs(supabaseAdmin.from('Gig').select(columns));
+}
+
+function releasedGig(id, columns) {
+  return releasedGigs(columns).eq('id', id).maybeSingle();
+}
+
+/**
+ * Check whether actor can operate as gig owner.
+ * Supports direct owner access and business team delegation.
+ */
+async function getGigOwnerAccess(ownerUserId, actorUserId, permission = 'gigs.manage') {
+  if (String(ownerUserId) === String(actorUserId)) {
+    return { allowed: true, viaBusiness: false, ownerUserId };
+  }
+
+  const { data: owner } = await supabaseAdmin
+    .from('User')
+    .select('id, account_type')
+    .eq('id', ownerUserId)
+    .maybeSingle();
+
+  if (!owner || owner.account_type !== 'business') {
+    return { allowed: false, viaBusiness: false, ownerUserId };
+  }
+
+  let allowed = await hasPermission(ownerUserId, actorUserId, permission);
+  // For gig ownership actions, allow posting teams to act when manage isn't explicitly granted.
+  if (!allowed && permission === 'gigs.manage') {
+    allowed = await hasPermission(ownerUserId, actorUserId, 'gigs.post');
+  }
+
+  return { allowed, viaBusiness: allowed, ownerUserId };
+}
+
+/** `shownAs`: whose name the other side reads. */
+async function sideOf(gig, userId) {
+  const isWorker = Boolean(gig.accepted_by) && String(gig.accepted_by) === String(userId);
+  const isPoster = !isWorker && Boolean(userId) && (await getGigOwnerAccess(gig.user_id, userId, 'gigs.manage')).allowed;
+  return { isPoster, isWorker, shownAs: isPoster ? gig.user_id : userId };
+}
+
+/**
+ * Resolve which user IDs should receive gig-owner notifications.
+ * For business-owned gigs, include active team members who can manage/post gigs.
+ */
+async function getGigOwnerNotificationRecipients(ownerUserId, excludeUserId = null) {
+  const recipients = new Set([String(ownerUserId)]);
+
+  const { data: owner } = await supabaseAdmin
+    .from('User')
+    .select('id, account_type')
+    .eq('id', ownerUserId)
+    .maybeSingle();
+
+  if (owner?.account_type === 'business') {
+    const memberIds = await getTeamMembersWithPermissions(
+      ownerUserId,
+      ['gigs.manage', 'gigs.post'],
+      excludeUserId
+    );
+    for (const uid of memberIds) recipients.add(uid);
+  }
+
+  if (excludeUserId) recipients.delete(String(excludeUserId));
+  return Array.from(recipients);
+}
+
+const AT_ONCE = 10;
+/** Of a business's team, whose phones ring for what comes often: whoever posted the task, and whoever manages its tasks. */
+async function ringsFor(gig) {
+  const [{ data: row, error }, managers] = await Promise.all([
+    supabaseAdmin.from('Gig').select('created_by').eq('id', gig.id).maybeSingle(),
+    getTeamMembersWithPermissions(gig.user_id, ['gigs.manage']),
+  ]);
+  if (error) logger.warn('Who posted a task was not read', { gigId: gig.id, error: error.message });
+  return new Set([row?.created_by, gig.user_id, ...managers].filter(Boolean).map(String));
+}
+
+/**
+ * One notice for a task's poster. For a business everybody who may post or manage its tasks finds it, because nobody signs in
+ * as the business. In a big team that is many people for each offer: offers, questions and the like ring only for whoever
+ * posted the task and whoever manages its tasks. `ringsAll`: what keeps the work from going on. Never fails its caller.
+ * @param {object} gig     the task: id, user_id
+ * @param {object} notice  as createNotification takes it, without userId
+ */
+async function tellPoster(gig, notice, { actorId = null, ringsAll = false } = {}) {
+  // Lazy: that file is loaded everywhere, and sends some of these itself.
+  const { createNotification } = require('./notificationService');
+  try {
+    const people = await getGigOwnerNotificationRecipients(gig.user_id, actorId);
+    const loud = ringsAll || people.length < 2 ? null : await ringsFor(gig);
+    const stored = [];
+    for (let i = 0; i < people.length; i += AT_ONCE) {
+      stored.push(...await Promise.all(people.slice(i, i + AT_ONCE).map((userId) => createNotification({ ...notice, userId,
+        ...(loud && !loud.has(String(userId)) ? { sendPush: false } : {}),
+        // The poster's own key stays what it was; everybody else has one of their own.
+        ...(notice.idempotencyKey && String(userId) !== String(gig.user_id) ? { idempotencyKey: `${notice.idempotencyKey}:${userId}` } : {}) }))));
+    }
+    return stored.filter(Boolean);
+  } catch (err) {
+    logger.warn('A notice for a task\'s poster was not sent', { gigId: gig.id, type: notice.type, error: err.message });
+    return [];
+  }
+}
+
+module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs };

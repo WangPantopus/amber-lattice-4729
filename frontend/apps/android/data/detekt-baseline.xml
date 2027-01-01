@@ -1,0 +1,34 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues></ManuallySuppressedIssues>
+  <CurrentIssues>
+    <ID>ComplexCondition:UploadRepository.kt$bytes.size &gt;= 12 &amp;&amp; bytes[4] == 0x66.toByte() &amp;&amp; bytes[5] == 0x74.toByte() &amp;&amp; bytes[6] == 0x79.toByte() &amp;&amp; bytes[7] == 0x70.toByte()</ID>
+    <ID>ComplexCondition:UploadRepository.kt$bytes.size &gt;= 3 &amp;&amp; bytes[0] == 0xFF.toByte() &amp;&amp; bytes[1] == 0xD8.toByte() &amp;&amp; bytes[2] == 0xFF.toByte()</ID>
+    <ID>ComplexCondition:UploadRepository.kt$bytes.size &gt;= 8 &amp;&amp; bytes[0] == 0x89.toByte() &amp;&amp; bytes[1] == 0x50.toByte() &amp;&amp; bytes[2] == 0x4E.toByte() &amp;&amp; bytes[3] == 0x47.toByte()</ID>
+    <ID>CyclomaticComplexMethod:AIChatRepository.kt$AIChatRepository$fun streamChat( message: String, conversationId: String?, images: List&lt;String&gt; = emptyList(), context: AIScreenContext? = null, ): Flow&lt;AIChatStreamEvent&gt;</ID>
+    <ID>CyclomaticComplexMethod:PlaceJsonAdapters.kt$PlaceSectionEnvelopeAdapterFactory.EnvelopeAdapter$override fun toJson( writer: JsonWriter, value: PlaceSectionEnvelope?, )</ID>
+    <ID>CyclomaticComplexMethod:PlaceJsonAdapters.kt$PlaceSectionEnvelopeAdapterFactory.EnvelopeAdapter$private fun decodePayload( id: String, data: Any?, ): PlaceSectionData?</ID>
+    <ID>LargeClass:DeepLinkRouterTest.kt$DeepLinkRouterTest</ID>
+    <ID>LongParameterList:ListingsRepository.kt$ListingsRepository$( latitude: Double, longitude: Double, radiusMiles: Double? = null, layer: String? = null, isFree: Boolean? = null, search: String? = null, sort: String = "newest", limit: Int = 30, offset: Int = 0, )</ID>
+    <ID>LongParameterList:ListingsRepository.kt$ListingsRepository$( south: Double, west: Double, north: Double, east: Double, layer: String? = null, isFree: Boolean? = null, search: String? = null, sort: String = "newest", cursor: String? = null, limit: Int = 30, )</ID>
+    <ID>LongParameterList:PostsApi.kt$PostsApi$( @Query("surface") surface: String = "place", @Query("latitude") latitude: Double? = null, @Query("longitude") longitude: Double? = null, @Query("radiusMiles") radiusMiles: Double? = null, @Query("postType") postType: String? = null, @Query("limit") limit: Int = 20, @Query("cursorCreatedAt") cursorCreatedAt: String? = null, @Query("cursorId") cursorId: String? = null, )</ID>
+    <ID>MagicNumber:AuthInterceptor.kt$AuthInterceptor$401</ID>
+    <ID>MagicNumber:DeepLinkRouter.kt$DeepLinkRouter$3</ID>
+    <ID>MagicNumber:Observability.kt$Observability$0.1</ID>
+    <ID>MagicNumber:PrivacyHandshakeRepository.kt$PrivacyHandshakeRepository$400</ID>
+    <ID>MagicNumber:PrivacyHandshakeRepository.kt$PrivacyHandshakeRepository$409</ID>
+    <ID>MagicNumber:SocketManager.kt$SocketManager$2_000</ID>
+    <ID>MagicNumber:UploadRepository.kt$12</ID>
+    <ID>MagicNumber:UploadRepository.kt$3</ID>
+    <ID>MagicNumber:UploadRepository.kt$4</ID>
+    <ID>MagicNumber:UploadRepository.kt$5</ID>
+    <ID>MagicNumber:UploadRepository.kt$6</ID>
+    <ID>MagicNumber:UploadRepository.kt$7</ID>
+    <ID>MagicNumber:UploadRepository.kt$8</ID>
+    <ID>PackageNaming:MailComposeRepository.kt$package app.pantopus.android.data.mail_compose</ID>
+    <ID>PackageNaming:TokenAcceptRepository.kt$package app.pantopus.android.data.token_accept</ID>
+    <ID>SwallowedException:AuthRepository.kt$AuthRepository$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:AuthRepository.kt$AuthRepository$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:PrivacyHandshakeRepository.kt$PrivacyHandshakeRepository$t: Throwable</ID>
+  </CurrentIssues>
+</SmellBaseline>

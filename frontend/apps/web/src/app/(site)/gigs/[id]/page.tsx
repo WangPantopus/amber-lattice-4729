@@ -9,16 +9,26 @@ import {
 } from '@pantopus/utils';
 import {
   buildShareMetadata,
-  collectPreviewImages,
-  displayNameForUser,
-  fetchPublicGig,
-  formatLocationLine,
   formatMoney,
   getStoreDownloadCta,
   summarizeText,
 } from '@/lib/publicShare';
+import { jsonLd } from '@/lib/site/jsonLd';
+import { fetchTask, goneMetadata, placeOf, robotsFor, taskLd, type PublicTask } from '@/lib/site/publicListing';
+import { shareImage } from '@/lib/site/pageMetadata';
+import GonePage from '@/components/public-share/GonePage';
 import OpenInAppButton from '@/components/public-share/OpenInAppButton';
 import PublicShareMedia from '@/components/public-share/PublicShareMedia';
+
+/** "$85", "$25 an hour", or a budget people make offers on. */
+function payLine(task: PublicTask): string | null {
+  const money = formatMoney(task.price);
+  if (!money) return null;
+  return task.pay_type === 'hourly' ? `${money} an hour` : money;
+}
+
+/** The day it has to be done by, as it is in the app's own time zone. */
+const dayOf = (at: string) => new Date(at).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/Los_Angeles' });
 
 export async function generateMetadata({
   params,
@@ -26,33 +36,19 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const result = await fetchPublicGig(id);
-  const gig = result.data;
+  const { data: gig, gone } = await fetchTask(id);
 
-  if (!gig) {
-    return {
-      title: 'Task Not Found | Pantopus',
-      description: 'This Pantopus task could not be found.',
-    };
-  }
+  if (gone) return goneMetadata('This task is over', 'This task on Pantopus is done or was taken down.');
+  if (!gig) return goneMetadata('Task Not Found', 'This Pantopus task could not be found.');
 
-  const previewImages = collectPreviewImages(
-    gig.media_urls,
-    gig.photos,
-    gig.attachments
-  );
-  const budget = formatMoney(gig.price);
-  const budgetMax = formatMoney(gig.budget_max);
-  const budgetLine =
-    budget && budgetMax && budget !== budgetMax
-      ? `Budget ${budget} – ${budgetMax}. `
-      : budget || budgetMax
-        ? `Budget ${budget || budgetMax}. `
-        : '';
+  const place = placeOf(gig);
+  const pay = payLine(gig);
+  const budgetLine = pay ? `Budget ${pay}. ` : '';
   const descriptionSource = `${budgetLine}${gig.description || ''}`.trim();
 
-  return buildShareMetadata({
-    title: gig.title || 'Task',
+  return {
+    ...buildShareMetadata({
+    title: place ? `${gig.title} in ${place}` : gig.title,
     description: summarizeText(
       descriptionSource,
       160,
@@ -60,8 +56,10 @@ export async function generateMetadata({
     ),
     path: buildGigPath(id),
     appArgument: buildGigAppUrl(id),
-    images: previewImages.length > 0 ? previewImages : null,
-  });
+    images: gig.photos.length > 0 ? gig.photos : [shareImage('/gigs').url],
+    }),
+    robots: robotsFor(gig.indexable),
+  };
 }
 
 export default async function PublicGigPage({
@@ -70,31 +68,32 @@ export default async function PublicGigPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const result = await fetchPublicGig(id);
-  const gig = result.data;
-
-  if (!gig) {
-    notFound();
-  }
+  const { data: gig, gone } = await fetchTask(id);
 
   const userAgent = (await headers()).get('user-agent') || '';
   const storeCta = getStoreDownloadCta(userAgent);
   const fallbackUrl = storeCta?.href ?? null;
 
-  const creatorName = displayNameForUser(gig.creator, 'Pantopus member');
-  const previewImages = collectPreviewImages(
-    gig.media_urls,
-    gig.photos,
-    gig.attachments
-  );
-  const budget = formatMoney(gig.price);
-  const budgetMax = formatMoney(gig.budget_max);
-  // The public author has no city or state; the task's own place name is its location.
-  const location = formatLocationLine(gig.location_name);
-  const category = gig.category || gig.task_archetype || null;
+  if (gone) {
+    return (
+      <GonePage
+        title={gone.reason === 'done' ? 'This task is done' : 'This task isn’t open any more'}
+        text={gone.reason === 'done' ? 'Somebody took it and finished it.' : 'It was taken down, or its time ran out.'}
+        about={{ href: '/gigs', label: 'What Gigs is' }}
+        app={{ appUrl: buildGigAppUrl(id), linkHref: buildGigShareUrl(id), fallbackUrl }}
+      />
+    );
+  }
+  if (!gig) {
+    notFound();
+  }
+
+  const location = placeOf(gig);
+  const { category } = gig;
 
   return (
     <main className="min-h-screen bg-app text-app">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(taskLd(gig, buildGigPath(id))) }} />
       <div className="mx-auto flex min-h-screen w-full max-w-5xl flex-col px-4 py-10 sm:px-6 lg:px-8">
         <div className="mb-8 flex items-center justify-between gap-4">
           <Link href="/" className="text-sm font-semibold text-app hover:opacity-80">
@@ -102,10 +101,10 @@ export default async function PublicGigPage({
           </Link>
           <div className="flex items-center gap-3">
             <Link
-              href={buildGigShareUrl(id)}
+              href="/gigs"
               className="text-sm text-app-text-secondary hover:text-app"
             >
-              Canonical URL
+              About Gigs
             </Link>
             <OpenInAppButton
               appUrl={buildGigAppUrl(id)}
@@ -121,7 +120,7 @@ export default async function PublicGigPage({
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1.15fr)_360px]">
           <section className="overflow-hidden rounded-3xl border border-app bg-surface shadow-sm">
             <PublicShareMedia
-              images={previewImages}
+              images={gig.photos}
               heroAlt={gig.title || 'Pantopus task'}
             />
 
@@ -156,12 +155,16 @@ export default async function PublicGigPage({
           <aside className="space-y-4">
             <div className="rounded-3xl border border-app bg-surface p-6 shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-app-text-secondary">
-                Posted By
+                Where
               </p>
-              <p className="mt-2 text-xl font-semibold text-app">{creatorName}</p>
-              {location ? (
-                <p className="mt-2 text-sm text-app-text-secondary">{location}</p>
-              ) : null}
+              <p className="mt-2 text-xl font-semibold text-app">{location || 'On Pantopus'}</p>
+              <p className="mt-2 text-sm text-app-text-secondary">
+                Only whoever takes the task sees its address.{' '}
+                <Link href={`/login?redirectTo=${encodeURIComponent(`/app/gigs/${id}`)}`} className="font-semibold text-primary-700 hover:underline">
+                  Sign in
+                </Link>{' '}
+                to see who posted it.
+              </p>
             </div>
 
             <div className="rounded-3xl border border-app bg-surface p-6 shadow-sm">
@@ -169,13 +172,11 @@ export default async function PublicGigPage({
                 Budget
               </p>
               <p className="mt-2 text-2xl font-semibold text-app">
-                {budget && budgetMax && budget !== budgetMax
-                  ? `${budget} - ${budgetMax}`
-                  : budget || budgetMax || 'Budget on request'}
+                {payLine(gig) || 'Budget on request'}
               </p>
               {gig.deadline ? (
                 <p className="mt-3 text-sm text-app-text-secondary">
-                  Deadline: {new Date(gig.deadline).toLocaleString()}
+                  Done by {dayOf(gig.deadline)}
                 </p>
               ) : null}
             </div>

@@ -186,6 +186,38 @@ async function syncHeldMailSafe(userId) {
 }
 
 /**
+ * Before a block between two people is recorded. The block withdraws the personal mail between them that wasn't
+ * delivered yet (withdraw_pending_personal_mail). A letter whose usual round has passed counts as delivered, wherever its
+ * reader's mailbox keeps it: it is put away, so its reader never meets it and its sender's Sent stays as it is. Never
+ * throws: a block goes through whatever happens here.
+ */
+async function settleForBlock(firstUserId, secondUserId, now = new Date()) {
+  try {
+    const pair = [firstUserId, secondUserId];
+    const { data, error } = await supabaseAdmin.from('Mail')
+      .select('id, sender_user_id, recipient_user_id, created_at, delivered_at, escrow_status, mail_extracted')
+      .in('sender_user_id', pair).in('recipient_user_id', pair).is('sender_entity_id', null).eq('type', 'letter')
+      .gt('delivered_at', now.toISOString()).is('deleted_at', null).order('id').limit(1000);
+    if (error) throw new Error(error.message);
+    // eslint-disable-next-line global-require
+    const { usualDelivery } = require('./holidayCards');
+    const readers = new Set();
+    for (const piece of data || []) {
+      const usual = usualDelivery(piece);
+      // Not yet delivered, so the block's to withdraw; or a letter to themselves, which is no mail between the two.
+      if (Date.parse(usual) > now.getTime() || piece.sender_user_id === piece.recipient_user_id) continue;
+      const { error: writeError } = await supabaseAdmin.from('Mail')
+        .update({ delivered_at: usual, lifecycle: 'shredded' }).eq('id', piece.id);
+      if (writeError) throw new Error(writeError.message);
+      readers.add(piece.recipient_user_id);
+    }
+    for (const reader of readers) void syncHeldMailSafe(reader);
+  } catch (error) {
+    logger.error('Mail between two people not settled before a block', { error: error.message });
+  }
+}
+
+/**
  * The mailbox's vacation line: the hold in effect or the next one, with how many pieces it holds now, or null.
  * { status: 'scheduled' | 'active', start_date, end_date, held_count, release_at }.
  */
@@ -202,4 +234,4 @@ async function vacationLine(userId, now = new Date()) {
     held_count: count || 0, release_at: w.release.toISOString(), hold_id: w.hold.id };
 }
 
-module.exports = { holdWindows, heldUntil, syncHeldMail, syncHeldMailSafe, vacationLine, BUNDLE_LABEL };
+module.exports = { holdWindows, heldUntil, syncHeldMail, syncHeldMailSafe, settleForBlock, vacationLine, BUNDLE_LABEL };

@@ -37,11 +37,21 @@ data class GigAssignedAuthorizationState(
     val progress: GigAssignedAuthorizationDto? = null,
     val presentation: GigAuthorizationPresentation? = null,
     val message: String? = null,
+    /** "renew" a hold that ends soon, or hold the amount "again" once it is gone; null for a first hold. */
+    val again: String? = null,
+    /** The work is marked done: with the hold, the three days to answer begin again. */
+    val done: Boolean = false,
+    /** A renewal of this screen is open: the hold from before stands beside it until the new one is through. */
+    val renewing: Boolean = false,
 ) {
+    private val free: Boolean get() = !invalidated && !busy && presentation == null
+
     val mayContinue: Boolean get() =
-        !invalidated && !busy && presentation == null &&
-            progress?.canRetry == true && progress.authorizationReady == false &&
+        free && progress?.canRetry == true && progress.authorizationReady == false &&
             progress.cancellationPending == false && progress.authorizationAvailableAt == null
+
+    /** The hold stands and ends soon, or its renewal isn't through yet. */
+    val mayRenew: Boolean get() = free && again == "renew" && (progress?.canRenew == true || (renewing && progress != null))
 }
 
 /** Read-only recovery and explicit continuation of one exact server-owned authorization. */
@@ -63,6 +73,9 @@ class GigAssignedAuthorizationCoordinator(
     private var generation = 0
     private var claimedPresentation: String? = null
     private var claimingPresentation: String? = null
+
+    /** The renewal this screen has started, asked about by its id until it is through. */
+    private var renewal: String? = null
 
     init {
         scope.launch { identityChanges.collect { checkCurrentIdentity() } }
@@ -97,7 +110,9 @@ class GigAssignedAuthorizationCoordinator(
         val ticket = ++generation
         target = null
         serverScope = null
-        _state.value = GigAssignedAuthorizationState(visible = true, busy = true)
+        renewal = null
+        _state.value =
+            GigAssignedAuthorizationState(visible = true, busy = true, again = payment.holdAgain, done = gig.status == "completed")
         scope.launch {
             if (!owns(ticket)) return@launch
             if (!validTarget(gig, payment, initialIdentity.await()?.userId)) {
@@ -115,6 +130,7 @@ class GigAssignedAuthorizationCoordinator(
         releasePresentation()
         target = null
         serverScope = null
+        renewal = null
         _state.value = GigAssignedAuthorizationState(invalidated = _state.value.invalidated)
     }
 
@@ -122,27 +138,65 @@ class GigAssignedAuthorizationCoordinator(
 
     private fun readStatus(expected: GigAuthorizationPresentation? = null) =
         operation { current, ticket ->
-            val result = repository.assignedAuthorizationStatus(current.gigId)
-            if (!owns(ticket)) return@operation
+            val result = repository.assignedAuthorizationStatus(current.gigId, renewal)
+            if (!owns(ticket) || said(result)) return@operation
             check(result is NetworkResult.Success) { "Payment status is not confirmed. Check again before continuing." }
+            if (expected != null && renewal != null && result.data.authorizationAttemptId != expected.attemptId) {
+                // Called off, confirmed or renewed elsewhere meanwhile: the new hold gave way.
+                endRenewal()
+                applyReceipt(current, result.data, launchSdk = false)
+                _state.value = _state.value.copy(message = notRenewed(result.data.holdUntil))
+                return@operation
+            }
             if (expected != null) checkSameOperation(result.data, expected)
             applyReceipt(current, result.data, launchSdk = false)
+            if (result.data.authorizationReady == true) endRenewal()
         }
+
+    /** The server's own sentence about a hold that is held again: that the task has moved on, or that nothing can be held yet. */
+    private fun said(result: NetworkResult<GigAssignedAuthorizationDto>): Boolean {
+        val refusal = (result as? NetworkResult.Failure)?.error?.takeIf { it.code == CONFLICT } ?: return false
+        if (_state.value.again == null) return false
+        endRenewal()
+        _state.value = _state.value.copy(progress = null, message = refusal.message)
+        return true
+    }
+
+    private fun endRenewal() {
+        renewal = null
+        _state.value = _state.value.copy(renewing = false)
+    }
+
+    private fun notRenewed(until: String?): String =
+        "The hold wasn’t renewed." + until?.let { " The one you have now stays, until $it." }.orEmpty()
 
     /** A visible user action; the opening session proof and displayed money terms precede provider mutation. */
     fun continueAuthorization() {
-        if (!_state.value.mayContinue) return
+        val renew = _state.value.mayRenew
+        if (!_state.value.mayContinue && !renew) return
         val frozenScope = serverScope ?: return
         operation { current, ticket ->
             val actor = checkNotNull(initialIdentity.await())
             val body =
-                GigAssignedAuthorizationBody(actor.userId, frozenScope, current.paymentId, current.payer, current.payee, current.amount)
+                GigAssignedAuthorizationBody(
+                    actor.userId,
+                    frozenScope,
+                    current.paymentId,
+                    current.payer,
+                    current.payee,
+                    current.amount,
+                    renew = renew.takeIf { it },
+                )
             if (!owns(ticket)) return@operation
             val result = repository.continueAssignedAuthorization(current.gigId, body)
-            if (!owns(ticket)) return@operation
+            if (!owns(ticket) || said(result)) return@operation
             check(
                 result is NetworkResult.Success,
             ) { "The authorization result is not confirmed. Check status to recover this same payment." }
+            if (renew) {
+                renewal = result.data.authorizationAttemptId.takeIf { result.data.recoveryState == "action_required" }
+                _state.value = _state.value.copy(renewing = renewal != null)
+            }
             applyReceipt(current, result.data, launchSdk = true)
         }
     }
@@ -154,7 +208,7 @@ class GigAssignedAuthorizationCoordinator(
         val ticket = generation
         claimingPresentation = token
         try {
-            val result = repository.assignedAuthorizationStatus(current.gigId)
+            val result = repository.assignedAuthorizationStatus(current.gigId, renewal)
             if (!owns(ticket) || _state.value.presentation?.token != token) return false
             check(result is NetworkResult.Success)
             val actor = checkNotNull(initialIdentity.await())
@@ -208,6 +262,11 @@ class GigAssignedAuthorizationCoordinator(
         scope.launch {
             if (!owns(ticket) || _state.value.presentation?.token != token) return@launch
             releasePresentation()
+            if (renewal != null && outcome != CheckoutOutcome.Paid) {
+                // Nothing has changed: the hold from before stands, and the same renewal can go on.
+                _state.value = _state.value.copy(presentation = null, message = notRenewed(_state.value.progress?.holdUntil))
+                return@launch
+            }
             _state.value = _state.value.copy(presentation = null, progress = null)
             when (outcome) {
                 CheckoutOutcome.Paid -> readStatus(presentation)
@@ -316,6 +375,8 @@ class GigAssignedAuthorizationCoordinator(
         }
 
     companion object {
+        private const val CONFLICT = 409
+
         fun validTarget(
             gig: GigDto,
             payment: GigPaymentDto,

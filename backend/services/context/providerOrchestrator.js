@@ -8,7 +8,7 @@
 
 const logger = require('../../utils/logger');
 const { resolveLocation, locationFromCoordinates } = require('./locationResolver');
-const { fetchWeather } = require('./weatherProvider');
+const { fetchWeather, savedWeather } = require('./weatherProvider');
 const { fetchAQI } = require('./aqiProvider');
 const { fetchAlerts } = require('./alertsProvider');
 const { collectInternalContext } = require('./internalContextCollector');
@@ -18,6 +18,7 @@ const { composeBriefing, composeTemplate } = require('./briefingComposer');
 const { getRecentBriefings } = require('./briefingHistoryService');
 const { getLocalUpdateContext } = require('./localUpdateProvider');
 const addressCalendarService = require('../addressCalendarService');
+const homeAsks = require('../homeAsks');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const syncChangedService = require('../syncChangedService');
 const {
@@ -258,6 +259,10 @@ function withinProviderBudget(promise, ms, provider) {
  *   past it counts as a failed provider in this payload (meta.partial_failures),
  *   and its request keeps running to fill the provider cache for the next read.
  *   Omitted: each waits for its provider's own timeout.
+ * @param {Promise<object|null>} [options.locationRead]  The caller's own resolveLocation(userId), when it started one
+ *   already (GET /api/hub/today), so the place isn't read twice.
+ * @param {object} [options.weatherOut]  Set to `{}` to get the forecast this read fetched as `weatherOut.weather`
+ *   (hourly and daily included); left unset when the answer came from the memo.
  * @param {boolean} [options.householdContext=true]  false for a caller that shows only the providers' blocks (Place
  *   reads weather, air quality, alerts, location, fetched_at and meta): the person's household records and the
  *   address calendar, which only feed the signals and summary, aren't read, nor is the Home anchor rechecked for
@@ -292,7 +297,7 @@ async function getHubToday(userId, options = {}) {
 
   // 1. Resolve location — an explicit anchor wins outright. It comes before
   // the memo, which is keyed by the place it resolves to.
-  const location = atLocation || await resolveLocation(userId);
+  const location = atLocation || (options.locationRead && await options.locationRead) || await resolveLocation(userId);
 
   if (location.source === 'none') {
     return {
@@ -329,7 +334,12 @@ async function getHubToday(userId, options = {}) {
   const fetchMs = Date.now() - fetchStartMs;
 
   // Unwrap results with fallback defaults
-  const weather = weatherResult.status === 'fulfilled' ? weatherResult.value : null;
+  // A forecast past its time: the one saved in the last few hours answers, as it does when the provider fails.
+  const weather = weatherResult.status === 'fulfilled' ? weatherResult.value
+    : providerMs > 0 ? await savedWeather(latitude, longitude) : null;
+  // The whole forecast for a caller that wants it beside this payload (Today's long brief reads the hours ahead), so it
+  // isn't read from the provider cache twice. A memoized answer fetched nothing, and leaves it unset.
+  if (options.weatherOut && typeof options.weatherOut === 'object') options.weatherOut.weather = weather;
   const aqi = aqiResult.status === 'fulfilled' ? aqiResult.value : null;
   const alerts = alertsResult.status === 'fulfilled' ? alertsResult.value : null;
   let internal = internalResult.status === 'fulfilled' ? internalResult.value : {
@@ -399,16 +409,18 @@ async function getHubToday(userId, options = {}) {
   // 3. Seasonal context (deterministic, no async)
   const seasonal = getSeasonalContext({ latitude, longitude, state: location.state });
 
-  // 4. Rank signals
+  // 4. Rank signals. Somebody at home may have said they would do this person's bins; not known: they are named.
+  const ownCalendar = await homeAsks.withoutTaken(addressCalendar, userId).catch(() => addressCalendar);
   const rankedOutput = rankSignals({
     weather,
     aqi,
     alerts,
     seasonal: buildSeasonalInput(seasonal),
     internal,
-    addressCalendar,
+    addressCalendar: ownCalendar,
     timeOfDay: getTimeOfDay(location.timezone),
     isWeekend: isWeekend(location.timezone),
+    timeZone: location.timezone,
   });
 
   // 5. Build summary via template (fast path for Hub)
@@ -563,8 +575,9 @@ async function getHubToday(userId, options = {}) {
     || internal.calendar_events?.length || (location.homeId && addressCalendar));
   const signalled = syncChangedService.isLive() && !isLaunchFeatureEnabled('mailbox') && !internal.active_gigs?.length;
   // A payload with a provider that didn't answer isn't kept: the apps' Retry (and the next read) asks again
-  // instead of getting the same failure back for the memo's lifetime.
-  if (!isLaunchFeatureEnabled('household_extras') && partialFailures.length === 0 && (!household || signalled)) {
+  // instead of getting the same failure back for the memo's lifetime. Nor is one with an earlier forecast in its place.
+  const complete = partialFailures.length === 0 && weatherResult.status === 'fulfilled';
+  if (!isLaunchFeatureEnabled('household_extras') && complete && (!household || signalled)) {
     _hubTodayCache.set(memoKey, { result, expiresAt: Date.now() + HUB_TODAY_CACHE_TTL_MS, generations, household });
   }
   if (_hubTodayCache.size > HUB_TODAY_CACHE_MAX) {
@@ -638,9 +651,10 @@ async function composeMorningBriefing(userId, location) {
     alerts,
     seasonal: buildSeasonalInput(seasonal),
     internal,
-    addressCalendar,
+    addressCalendar: await homeAsks.withoutTaken(addressCalendar, userId).catch(() => addressCalendar),
     timeOfDay: 'morning',
     isWeekend: weekend,
+    timeZone: location.timezone,
     recentBriefings: briefingHistory,
   };
 
@@ -757,6 +771,11 @@ async function composeEveningBriefing(userId, location) {
   // A confirmed pickup can change while public providers are pending too.
   if (buildTomorrowPickupSignal(addressCalendar, location.timezone, briefingHistory)) {
     addressCalendar = await fetchAddressCalendar(location, userId);
+    // Somebody at home said they would do this person's bins. Not known: the reminder goes out.
+    addressCalendar = await homeAsks.withoutTaken(addressCalendar, userId).catch((err) => {
+      logger.warn('orchestrator: home requests unavailable', { userId, error: err.message });
+      return addressCalendar;
+    });
   }
 
   const selectedSignal = selectEveningSignal({

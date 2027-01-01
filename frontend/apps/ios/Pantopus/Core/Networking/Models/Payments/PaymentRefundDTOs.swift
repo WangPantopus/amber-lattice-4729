@@ -79,6 +79,12 @@ struct PaymentRefundRequestDTO: Decodable, Identifiable {
         return "\(amount) refund did not complete."
     }
 
+    /// `returned`: their bank has sent a refund of this payment back since, so it isn't known to be with them.
+    func message(returned: Bool) -> String {
+        guard returned, operation == "refund", status == "succeeded" else { return message }
+        return "\(Self.money(amountCents)) refund."
+    }
+
     static func money(_ cents: Int) -> String {
         String(format: "$%.2f", Double(cents) / 100)
     }
@@ -103,9 +109,12 @@ struct RefundPaymentSummary: Decodable {
     let capturedAt: String?
     let payeeReleaseStatus: String?
     let walletSettlement: PaymentWalletSettlementDTO?
+    /// Why nothing can be given back now, from the server.
+    let releaseNote: String?
 
     enum CodingKeys: String, CodingKey {
         case id, currency
+        case releaseNote = "release_note"
         case paymentStatus = "payment_status", amountTotal = "amount_total"
         case refundedAmount = "refunded_amount", capturedAt = "captured_at"
         case payeeReleaseStatus = "payee_release_status", walletSettlement = "wallet_settlement"
@@ -149,7 +158,8 @@ struct RefundPaymentSummary: Decodable {
         case "wallet_credited": "Earnings have been credited to the worker’s wallet. Contact support to request another refund."
         case "external_transfer": "Earnings have been sent to the worker. Contact support to request another refund."
         case "no_earnings": "No worker earnings remain after refunds."
-        default: "Worker payment status needs verification. Check status before requesting a refund."
+        default: releaseNote.flatMap { $0.isEmpty ? nil : $0 }
+            ?? "Worker payment status needs verification. Check status before requesting a refund."
         }
     }
 }
@@ -157,6 +167,13 @@ struct RefundPaymentSummary: Decodable {
 struct PaymentRefundHistoryDTO: Decodable {
     let requests: [PaymentRefundRequestDTO]
     let payment: RefundPaymentSummary
+    /// What became of a refund that the payer's bank sent back.
+    let refundNote: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case requests, payment
+        case refundNote = "refund_note"
+    }
 }
 
 struct PaymentRefundResultDTO: Decodable {

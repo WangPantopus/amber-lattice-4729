@@ -14,8 +14,12 @@ import app.pantopus.android.data.ai.AIChatStreamEvent
 import app.pantopus.android.data.ai.AIConversationSession
 import app.pantopus.android.data.ai.AIPdfCheck
 import app.pantopus.android.data.ai.AIScreenContext
+import app.pantopus.android.data.ai.AiNotice
 import app.pantopus.android.data.api.models.ai.AICardStateDto
+import app.pantopus.android.data.api.models.chats.ChatAskKindDto
+import app.pantopus.android.data.api.models.chats.ChatBlock
 import app.pantopus.android.data.api.models.chats.ChatChangesResponse
+import app.pantopus.android.data.api.models.chats.ChatItemCardDto
 import app.pantopus.android.data.api.models.chats.ChatMessageDto
 import app.pantopus.android.data.api.models.chats.ChatMessageReadReceipt
 import app.pantopus.android.data.api.models.chats.ChatMessageSender
@@ -29,16 +33,21 @@ import app.pantopus.android.data.api.models.chats.FindOrCreateTopicBody
 import app.pantopus.android.data.api.models.chats.SendChatMessageBody
 import app.pantopus.android.data.api.models.chats.resolvedText
 import app.pantopus.android.data.api.models.chats.resolvedType
+import app.pantopus.android.data.api.models.money.MoneyCardDto
 import app.pantopus.android.data.api.models.place.SetPickupDayRequest
 import app.pantopus.android.data.api.models.profile.UserReportRequest
+import app.pantopus.android.data.api.models.settings.BlockedTaskDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.api.net.readableForbiddenMessage
 import app.pantopus.android.data.api.services.GeoApi
 import app.pantopus.android.data.blocks.BlocksRepository
+import app.pantopus.android.data.businesses.BusinessQuotesRepository
+import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.chats.ActiveChatThread
 import app.pantopus.android.data.chats.ChatComposerDraft
+import app.pantopus.android.data.chats.ChatConversationPreferences
 import app.pantopus.android.data.chats.ChatOutbox
 import app.pantopus.android.data.chats.ChatOutboxAttachment
 import app.pantopus.android.data.chats.ChatOutboxEntry
@@ -46,16 +55,21 @@ import app.pantopus.android.data.chats.ChatOutboxTopic
 import app.pantopus.android.data.chats.ChatRepository
 import app.pantopus.android.data.chats.ChatSendTarget
 import app.pantopus.android.data.gigs.GigsRepository
+import app.pantopus.android.data.ideas.AskWords
+import app.pantopus.android.data.ideas.HandedWords
 import app.pantopus.android.data.links.LinkPreview
 import app.pantopus.android.data.links.LinkPreviewRepository
-import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.location.LocationProvider
+import app.pantopus.android.data.money.MoneyRepository
 import app.pantopus.android.data.place.PlaceRepository
 import app.pantopus.android.data.profile.UserReportsRepository
 import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.upload.UploadFile
 import app.pantopus.android.data.upload.UploadRepository
 import app.pantopus.android.sharein.ShareInRequest
+import app.pantopus.android.ui.screens.calls.ChatCallLine
+import app.pantopus.android.ui.screens.shared.media.PostMediaItem
+import app.pantopus.android.ui.screens.shared.media.PostMediaKind
 import app.pantopus.android.ui.theme.PantopusIcon
 import com.squareup.moshi.Moshi
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -88,6 +102,15 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlin.random.Random
 
+/** The server's code for a chat whose other person this one blocked. */
+private const val YOU_BLOCKED_THEM = "YOU_BLOCKED_THEM"
+
+/** The details' Mute row: how it stands, and whether the server is being asked. */
+data class ChatMuteState(
+    val muted: Boolean = false,
+    val changing: Boolean = false,
+)
+
 @HiltViewModel
 class ChatConversationViewModel
     @Inject
@@ -97,7 +120,6 @@ class ChatConversationViewModel
         private val uploadRepo: UploadRepository,
         private val aiRepo: AIChatRepository,
         private val gigsRepo: GigsRepository,
-        private val listingsRepo: ListingsRepository,
         private val geoApi: GeoApi,
         private val locationProvider: LocationProvider,
         private val blocksRepo: BlocksRepository,
@@ -110,6 +132,16 @@ class ChatConversationViewModel
         private val aiCards: AIActionCardStore,
         private val aiCardStates: AICardStateReporter,
         private val outbox: ChatOutbox? = null,
+        /** Money cards (money loop, Dec 3): live states, and decline, cancel and refund. */
+        private val money: MoneyRepository? = null,
+        /** Quote cards (Wave C): live states. */
+        quotes: BusinessQuotesRepository? = null,
+        /** Words an idea hands to the box (`finding_things`). */
+        private val askWords: AskWords? = null,
+        /** The notice before the first use of Pantopus AI (none in tests). */
+        private val aiNotice: AiNotice? = null,
+        /** Which chats are muted, as the list knows them (none in tests). */
+        private val chatPreferences: ChatConversationPreferences? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<ChatConversationUiState>(ChatConversationUiState.Loading)
         val state: StateFlow<ChatConversationUiState> = _state.asStateFlow()
@@ -145,18 +177,6 @@ class ChatConversationViewModel
         private val _queuedAttachments = MutableStateFlow<List<ChatQueuedAttachment>>(emptyList())
         val queuedAttachments: StateFlow<List<ChatQueuedAttachment>> = _queuedAttachments.asStateFlow()
 
-        private val _shareableGigs = MutableStateFlow<List<ChatShareGigOption>>(emptyList())
-        val shareableGigs: StateFlow<List<ChatShareGigOption>> = _shareableGigs.asStateFlow()
-
-        private val _shareableListings = MutableStateFlow<List<ChatShareListingOption>>(emptyList())
-        val shareableListings: StateFlow<List<ChatShareListingOption>> = _shareableListings.asStateFlow()
-
-        private val _isLoadingShareOptions = MutableStateFlow(false)
-        val isLoadingShareOptions: StateFlow<Boolean> = _isLoadingShareOptions.asStateFlow()
-
-        private val _shareOptionsError = MutableStateFlow<String?>(null)
-        val shareOptionsError: StateFlow<String?> = _shareOptionsError.asStateFlow()
-
         private val _isSharingLocation = MutableStateFlow(false)
         val isSharingLocation: StateFlow<Boolean> = _isSharingLocation.asStateFlow()
 
@@ -182,6 +202,37 @@ class ChatConversationViewModel
         private val _composerClosedNote = MutableStateFlow<String?>(null)
         val composerClosedNote: StateFlow<String?> = _composerClosedNote.asStateFlow()
 
+        /**
+         * In a business's one-to-one chat with a customer, read as the business: who "Send invoice" picks (money loop,
+         * Dec 3). Null in every other chat, and until the room has been read.
+         */
+        private val _invoiceCustomer = MutableStateFlow<ChatInvoiceCustomer?>(null)
+        val invoiceCustomer: StateFlow<ChatInvoiceCustomer?> = _invoiceCustomer.asStateFlow()
+
+        /** The group chat this room is, for its header and its page; null in any other conversation. */
+        private val _group = MutableStateFlow<ChatRoomDetail?>(null)
+        val group: StateFlow<ChatRoomDetail?> = _group.asStateFlow()
+
+        /** When the open group's last message arrived as its own event. */
+        private var groupHeardAt = Long.MIN_VALUE / 2
+
+        /** The newest card read for each money message's invoice (a fetch, an action or a return to the chat). */
+        private val moneyCards = mutableMapOf<String, MoneyCardDto>()
+
+        /** Invoices whose card a socket message made this chat read; each is asked for once. */
+        private val moneyCardsAsked = mutableSetOf<String>()
+
+        /** The quotes drawn in this chat (Wave C). */
+        private val quoteCards =
+            ChatQuoteCards(quotes, viewModelScope) { card ->
+                rebuild()
+                // Its final bill, a card of its own in this chat, moved on with it.
+                card.balanceInvoiceId?.takeIf { it in moneyCards }?.let { readMoneyCards(listOf(it)) }
+            }
+
+        /** Invoices with a decline, cancel or refund going through. */
+        private val moneyBusy = mutableSetOf<String>()
+
         private val _isSelectionMode = MutableStateFlow(false)
         val isSelectionMode: StateFlow<Boolean> = _isSelectionMode.asStateFlow()
 
@@ -190,6 +241,16 @@ class ChatConversationViewModel
 
         private val _isBlocking = MutableStateFlow(false)
         val isBlocking: StateFlow<Boolean> = _isBlocking.asStateFlow()
+
+        /** This person blocked the other one: the details offer no second block. */
+        private val _hasBlockedThem = MutableStateFlow(false)
+        val hasBlockedThem: StateFlow<Boolean> = _hasBlockedThem.asStateFlow()
+
+        private val _mute = MutableStateFlow(ChatMuteState())
+        val mute: StateFlow<ChatMuteState> = _mute.asStateFlow()
+
+        private val _isHidingChat = MutableStateFlow(false)
+        val isHidingChat: StateFlow<Boolean> = _isHidingChat.asStateFlow()
 
         private val _isReporting = MutableStateFlow(false)
         val isReporting: StateFlow<Boolean> = _isReporting.asStateFlow()
@@ -230,6 +291,10 @@ class ChatConversationViewModel
         private val _aiContext = MutableStateFlow<AIScreenContext?>(null)
         val aiContext: StateFlow<AIScreenContext?> = _aiContext.asStateFlow()
 
+        /** What an idea asks them to say, over the empty box until they send something. */
+        private val _aiAsks = MutableStateFlow<HandedWords?>(null)
+        val aiAsks: StateFlow<HandedWords?> = _aiAsks.asStateFlow()
+
         // That screen's starter prompts, offered until the person sends something.
         private val _aiStarters = MutableStateFlow<List<String>>(emptyList())
         val aiStarters: StateFlow<List<String>> = _aiStarters.asStateFlow()
@@ -262,10 +327,12 @@ class ChatConversationViewModel
 
         val emptyChips: List<ChatPromptChip> =
             listOfNotNull(
-                ChatPromptChip("intro", "Introduce yourself", PantopusIcon.Hand),
+                ChatPromptChip("intro", "Introduce yourself", PantopusIcon.Hand, opening = "Hi, I'm "),
                 // Launch cuts #4 (Open Gigs) / #3 (Marketplace): no gig or listing openers.
-                ChatPromptChip("gig", "Ask about the gig", PantopusIcon.Briefcase).takeIf { LaunchFeatures.openGigs },
-                ChatPromptChip("listing", "Share a listing", PantopusIcon.Tag).takeIf { LaunchFeatures.marketplace },
+                ChatPromptChip("gig", "Ask about the gig", PantopusIcon.Briefcase, opening = "Hi, I have a question about the gig: ")
+                    .takeIf { LaunchFeatures.openGigs },
+                ChatPromptChip("listing", "Share a listing", PantopusIcon.Tag, opening = "Hi, I'm selling something you might like: ")
+                    .takeIf { LaunchFeatures.marketplace },
             )
 
         private var mode: ChatThreadMode = ChatThreadMode.Ai
@@ -814,7 +881,7 @@ class ChatConversationViewModel
                             aiCardStates.reportDone(currentUserId, card.id, itemId, action.id, outcome.link)
                             ChatAICardRun.Done(action.id, outcome.link, outcome.note)
                         }
-                        is AIActionRunner.Outcome.Failed -> ChatAICardRun.Failed(action.id, outcome.message)
+                        is AIActionRunner.Outcome.Failed -> ChatAICardRun.Failed(action.id, outcome.message, outcome.isOver)
                         AIActionRunner.Outcome.NotAllowed ->
                             ChatAICardRun.Failed(action.id, "This card can't be used in this version of Pantopus.")
                         AIActionRunner.Outcome.SessionChanged ->
@@ -1008,7 +1075,7 @@ class ChatConversationViewModel
         }
 
         fun tapPrompt(chip: ChatPromptChip) {
-            _composerText.value = chip.label
+            _composerText.value = chip.opening ?: chip.label
         }
 
         fun queueSamplePhotoAttachment() {
@@ -1039,6 +1106,7 @@ class ChatConversationViewModel
             mimeType: String,
             bytes: ByteArray,
             sourceUri: String? = null,
+            poster: ByteArray? = null,
         ) {
             // The assistant reads a PDF of up to 10 MB (`POST /api/upload/ai-media`); a bigger one is turned away here.
             if (mode is ChatThreadMode.Ai && mimeType == PDF_MIME && bytes.size > AIPdfCheck.MAX_BYTES) {
@@ -1053,6 +1121,7 @@ class ChatConversationViewModel
                     mimeType = mimeType,
                     bytes = bytes,
                     sourceUri = sourceUri,
+                    poster = poster,
                 ),
             )
         }
@@ -1080,6 +1149,60 @@ class ChatConversationViewModel
             }
         }
 
+        private var offeredDraft: String? = null
+
+        /**
+         * Words another screen suggests ("Ask for a quote"): in the box, unsent, unless the person already has something
+         * there. Untouched, they are nobody's draft and aren't kept as one.
+         */
+        fun offerDraft(words: String) {
+            viewModelScope.launch {
+                draftLoadJob?.join()
+                val started = _composerText.value.isNotBlank() || _queuedAttachments.value.isNotEmpty() || _editingMessageId.value != null
+                if (started) return@launch
+                offeredDraft = words
+                _composerText.value = words
+            }
+        }
+
+        private var attachmentJob: Job? = null
+        private var sendWhenReady = false
+        private var picksUnderWay = 0
+        private val _isPreparingFiles = MutableStateFlow(false)
+
+        /** Picked files are being made ready, which takes a moment for a video. */
+        val isPreparingFiles: StateFlow<Boolean> = _isPreparingFiles.asStateFlow()
+
+        /**
+         * Adds the files of one pick once [read] (off the main thread) has them ready: together, in their order, after
+         * those of the pick before. Send waits for them.
+         */
+        internal fun addPickedFiles(read: () -> Pair<List<PickedChatFile>, String?>) {
+            val previous = attachmentJob
+            picksUnderWay += 1
+            _isPreparingFiles.value = true
+            attachmentJob =
+                viewModelScope.launch {
+                    previous?.join()
+                    val (files, problem) = withContext(Dispatchers.IO) { read() }
+                    files.forEach { picked ->
+                        val file = picked.file
+                        val isPhoto = file.mimeType.startsWith("image/")
+                        queueAttachment(
+                            kind = if (isPhoto) ChatQueuedAttachmentKind.Image else ChatQueuedAttachmentKind.Document,
+                            filename = file.filename,
+                            mimeType = file.mimeType,
+                            bytes = file.bytes,
+                            sourceUri = picked.source.toString(),
+                            poster = file.poster,
+                        )
+                    }
+                    problem?.let(::refuseAttachment)
+                    picksUnderWay -= 1
+                    _isPreparingFiles.value = picksUnderWay > 0
+                }
+        }
+
         /** A picked file the assistant can't take: the reason, in the server's words, and nothing queued. */
         fun refuseAttachment(reason: String) {
             _actionFailure.value = reason
@@ -1091,57 +1214,19 @@ class ChatConversationViewModel
             composerChanged()
         }
 
-        fun loadShareableGigs() {
-            viewModelScope.launch {
-                _isLoadingShareOptions.value = true
-                _shareOptionsError.value = null
-                when (val result = gigsRepo.myGigs()) {
-                    is NetworkResult.Success ->
-                        _shareableGigs.value =
-                            result.data.gigs.map {
-                                ChatShareGigOption(
-                                    id = it.id,
-                                    title = it.title,
-                                    category = it.category,
-                                    price = it.price,
-                                    status = it.status,
-                                )
-                            }
-                    is NetworkResult.Failure -> {
-                        _shareOptionsError.value = result.error.message
-                        _shareableGigs.value = emptyList()
-                    }
-                }
-                _isLoadingShareOptions.value = false
+        /** Where the person is, with a readable place name; null when it can't be read. */
+        suspend fun currentPlace(): Map<String, Any>? {
+            val coordinate = locationProvider.requestCurrent() ?: return null
+            var address = String.format(Locale.US, "%.2f, %.2f", coordinate.latitude, coordinate.longitude)
+            try {
+                val locality = geoApi.reverse(coordinate.latitude, coordinate.longitude).normalized.localityLabel
+                if (locality.isNotEmpty()) address = locality
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // keep coordinate fallback
             }
-        }
-
-        fun loadShareableListings() {
-            viewModelScope.launch {
-                _isLoadingShareOptions.value = true
-                _shareOptionsError.value = null
-                when (val result = listingsRepo.myListings(limit = 100)) {
-                    is NetworkResult.Success ->
-                        _shareableListings.value =
-                            result.data.listings.mapNotNull { listing ->
-                                val title = listing.title?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                                ChatShareListingOption(
-                                    id = listing.id,
-                                    title = title,
-                                    category = listing.category,
-                                    price = listing.price,
-                                    isFree = listing.isFree == true,
-                                    condition = listing.condition,
-                                    imageUrl = listing.firstImage ?: listing.mediaUrls?.firstOrNull(),
-                                )
-                            }
-                    is NetworkResult.Failure -> {
-                        _shareOptionsError.value = result.error.message
-                        _shareableListings.value = emptyList()
-                    }
-                }
-                _isLoadingShareOptions.value = false
-            }
+            return mapOf("latitude" to coordinate.latitude, "longitude" to coordinate.longitude, "address" to address)
         }
 
         fun sendCurrentLocation() {
@@ -1149,71 +1234,43 @@ class ChatConversationViewModel
             viewModelScope.launch {
                 _isSharingLocation.value = true
                 try {
-                    val coordinate = locationProvider.requestCurrent() ?: return@launch
-                    var address =
-                        String.format(
-                            Locale.US,
-                            "%.2f, %.2f",
-                            coordinate.latitude,
-                            coordinate.longitude,
-                        )
-                    try {
-                        val response = geoApi.reverse(coordinate.latitude, coordinate.longitude)
-                        val locality = response.normalized.localityLabel
-                        if (locality.isNotEmpty()) address = locality
-                    } catch (_: Exception) {
-                        // keep coordinate fallback
-                    }
-                    sendRichMessage(
-                        messageText = address,
-                        messageType = "location",
-                        metadata =
-                            mapOf(
-                                "latitude" to coordinate.latitude,
-                                "longitude" to coordinate.longitude,
-                                "address" to address,
-                            ),
-                    )
+                    val place = currentPlace() ?: return@launch
+                    sendRichMessage(messageText = place["address"].toString(), messageType = "location", metadata = place)
                 } finally {
                     _isSharingLocation.value = false
                 }
             }
         }
 
-        fun sendGigOffer(gig: ChatShareGigOption) {
-            val metadata =
-                buildMap<String, Any> {
-                    put("gigId", gig.id)
-                    put("title", gig.title)
-                    gig.category?.let { put("category", it) }
-                    gig.price?.let { put("price", it) }
-                    gig.status?.let { put("status", it) }
-                }
-            sendRichMessage(
-                messageText = gig.title,
-                messageType = "gig_offer",
-                metadata = metadata,
-                topicForPerson = Triple("task", gig.id, gig.title),
-            )
-        }
+        /** The room things are sent into, made now for a new conversation; null when it can't be. */
+        suspend fun itemRoomId(): String? = ensureRoomId()
 
-        fun sendListingOffer(listing: ChatShareListingOption) {
-            val metadata =
-                buildMap<String, Any> {
-                    put("listingId", listing.id)
-                    put("title", listing.title)
-                    put("isFree", listing.isFree)
-                    listing.category?.let { put("category", it) }
-                    listing.price?.let { put("price", it) }
-                    listing.condition?.let { put("condition", it) }
-                    listing.imageUrl?.let { put("imageUrl", it) }
-                }
+        /** Something from Pantopus: an ordinary message that says what it is about. The server checks it and writes its words. */
+        fun sendItem(card: ChatItemCardDto) =
             sendRichMessage(
-                messageText = listing.title,
-                messageType = "listing_offer",
-                metadata = metadata,
-                topicForPerson = Triple("listing", listing.id, listing.title),
+                messageText = card.label,
+                messageType = "text",
+                metadata = mapOf("item" to mapOf("kind" to card.kind, "id" to card.id)),
+                // Tasks and listings are filed under their own topic in a person's conversation, as they always were.
+                topicForPerson = Triple(card.kind, card.id, card.title).takeIf { card.kind in ITEM_TOPICS },
             )
+
+        fun sendAsk(
+            ask: ChatAskKindDto,
+            fields: Map<String, Any>,
+        ) = sendRichMessage(messageText = ask.label, messageType = "text", metadata = mapOf("ask" to fields + ("type" to ask.type)))
+
+        /** A chat's photo or video as a file, to save or share; null when it can't be read now. */
+        suspend fun readMedia(
+            item: PostMediaItem,
+            directory: File,
+        ): File? {
+            val fileId = item.url.substringAfter("/api/chat/files/", "").substringBefore('?').takeIf { it.isNotBlank() } ?: return null
+            val folder = File(directory, UUID.randomUUID().toString()).apply { mkdirs() }
+            val target = File(folder, if (item.kind == PostMediaKind.Video) "video.mp4" else "photo.jpg")
+            if (repo.downloadFile(fileId, target) is NetworkResult.Success) return target
+            folder.deleteRecursively()
+            return null
         }
 
         private fun sendRichMessage(
@@ -1345,6 +1402,14 @@ class ChatConversationViewModel
                     if (_composerText.value.isBlank()) setComposerText(words)
                     true
                 }
+                // Words an idea's "Ask Pantopus" handed over in memory.
+                "handed" -> {
+                    val handed = askWords?.take()
+                    val words = handed?.text
+                    if (words != null && _composerText.value.isBlank()) setComposerText(words)
+                    _aiAsks.value = handed?.takeIf { it.question != null }
+                    true
+                }
                 else -> false
             }
         }
@@ -1363,6 +1428,18 @@ class ChatConversationViewModel
         }
 
         fun send() {
+            _aiAsks.value = null
+            // Files still being made ready belong to this message.
+            attachmentJob?.takeIf { it.isActive }?.let { preparing ->
+                if (sendWhenReady) return
+                sendWhenReady = true
+                viewModelScope.launch {
+                    preparing.join()
+                    sendWhenReady = false
+                    send()
+                }
+                return
+            }
             if (outbox != null && mode !is ChatThreadMode.Ai && _editingMessageId.value == null) {
                 enqueueComposer()
             } else {
@@ -1602,7 +1679,7 @@ class ChatConversationViewModel
                             asBusinessUserId = target.asBusinessUserId,
                         ),
                 )
-            val files = attachments.map { UploadFile(it.filename, it.mimeType, requireNotNull(it.bytes)) }
+            val files = attachments.map { UploadFile(it.filename, it.mimeType, requireNotNull(it.bytes), poster = it.poster) }
             val attachmentIds = attachments.mapTo(mutableSetOf()) { it.id }
             draftSaveJob?.cancel()
             val savedDraft = composerDraft(target, _selectedTopicId.value, attachments)
@@ -1846,14 +1923,14 @@ class ChatConversationViewModel
          * pre-bid message allowance (`backend/routes/chats.js:1574`).
          */
 
-        /** A 403 refusal of the send itself (`chats.js` "Unable to message this user" / "Not a participant"). */
+        /** A 403 refusal of the send itself (`chats.js` "You can't message this person" / "Not a participant"). */
         private fun isSendRefused(error: NetworkError): Boolean =
             error is NetworkError.Forbidden || (error is NetworkError.ClientError && error.code == 403)
 
         /**
          * 403: the server refuses this pairing (blocked, not a participant,
          * or the account can't message). Retrying cannot succeed: show the
-         * server's reason ("Unable to message this user") and mark the row
+         * server's reason ("You can't message this person") and mark the row
          * "Not sent" without a Retry.
          */
         private fun markRefused(
@@ -1939,7 +2016,7 @@ class ChatConversationViewModel
             aiStreamJob =
                 viewModelScope.launch {
                     try {
-                        streamAiMessage(text, sentAgain)
+                        if (!saidNotNow(text, sentAgain)) streamAiMessage(text, sentAgain)
                     } finally {
                         _isAiStreaming.value = false
                     }
@@ -2097,11 +2174,31 @@ class ChatConversationViewModel
             return last.id.takeIf { questionBefore(it) != null }
         }
 
+        /** An idea's "Change my ask" or "Ask Pantopus": [words], or the question its card answers, wait in the box, not sent. What is being written stays. */
+        fun changeAsk(
+            cardId: String,
+            words: String?,
+        ) {
+            if (_composerText.value.isNotBlank()) return
+            val reply = aiDraftsByMessageId.entries.firstOrNull { (_, cards) -> cards.any { it.id == cardId } }?.key
+            (words ?: reply?.let(::questionBefore))?.let(::setComposerText)
+        }
+
         /** What the person asked just before a reply: their words, when they wrote any. */
         private fun questionBefore(messageId: String): String? {
             val index = messages.indexOfFirst { it.id == messageId }
             if (index <= 0) return null
             return messages.subList(0, index).lastOrNull { it.resolvedType != "ai_reply" }?.resolvedText?.trim()?.ifEmpty { null }
+        }
+
+        /** Nothing is uploaded or sent before the person knows who runs Pantopus AI; "Not now" leaves the words in the box. */
+        private suspend fun saidNotNow(
+            text: String,
+            sentAgain: Boolean,
+        ): Boolean {
+            if (aiNotice?.allows() != false) return false
+            if (!sentAgain && _composerText.value.isBlank()) _composerText.value = text
+            return true
         }
 
         /** [sentAgain]: the question goes again after the identity check; it shows no second bubble and carries no files. */
@@ -2114,7 +2211,7 @@ class ChatConversationViewModel
             // What the upload sends, taken before it starts: where each photo is on the phone, and each PDF's name and size.
             val queued = if (sentAgain) emptyList() else _queuedAttachments.value.filter { it.bytes != null }
             val photos = queued.filter { it.mimeType.startsWith("image/") }.mapNotNull { it.sourceUri }
-            val files = queued.filter { it.mimeType == PDF_MIME }.map { ChatSentFile(it.filename, it.bytes?.size?.let(::fileSizeLabel)) }
+            val files = queued.filter { it.mimeType == PDF_MIME }.map { ChatSentFile(it.filename, it.bytes?.size?.let(::chatFileSize)) }
             val imageUrls = uploadAIMessageFiles(text, queued) ?: return
             val userMessage =
                 localMessage(
@@ -2277,8 +2374,11 @@ class ChatConversationViewModel
          */
         fun canDiscardMessage(messageId: String): Boolean {
             val id = messageId.removePrefix("client_")
-            return id in outboxClientIds && id in failedClientIds
+            return id in outboxClientIds && (id in failedClientIds || outbox?.canTakeBack(id) == true)
         }
+
+        /** How much of each waiting message's files has left, by client id. */
+        val uploadProgress: StateFlow<Map<String, Float>> = outbox?.uploadProgress ?: MutableStateFlow(emptyMap())
 
         fun discardMessage(messageId: String) {
             if (canDiscardMessage(messageId)) outbox?.discard(messageId.removePrefix("client_"))
@@ -2311,6 +2411,13 @@ class ChatConversationViewModel
             _actionFailure.value = null
         }
 
+        /** Online, a video starts at once and arrives as it plays. Offline, a copy kept on the phone may still open. */
+        private fun streamUrlOf(attachment: ChatBubbleBody.Attachment): String? {
+            val isVideo = attachment.mimeType?.startsWith("video/") == true && attachment.liveVideoFileId == null
+            if (!isVideo || socket.connectionState.value != SocketManager.ConnectionState.Connected) return null
+            return ChatMediaUrl.resolve(attachment.fileUrl)
+        }
+
         /**
          * Download [attachment] into [directory] and hand it to the screen to
          * open in another app (a PDF viewer, video player, …).
@@ -2329,6 +2436,11 @@ class ChatConversationViewModel
                 return
             }
             if (openAttachmentJob?.isActive == true) return
+            val stream = streamUrlOf(attachment)
+            if (stream != null) {
+                _openFile.value = ChatOpenFile(File(""), attachment.mimeType ?: "video/mp4", streamUrl = stream)
+                return
+            }
             openAttachmentJob =
                 viewModelScope.launch {
                     val name = File(attachment.filename).name.takeUnless { it.isBlank() || it == "." || it == ".." }
@@ -2373,7 +2485,8 @@ class ChatConversationViewModel
          */
         fun blockUser(
             onFailed: () -> Unit = {},
-            onBlocked: () -> Unit = {},
+            /** With the task the two still have together, if there is one: its way out is offered at once. */
+            onBlocked: (BlockedTaskDto?) -> Unit = {},
         ) {
             val target = mode as? ChatThreadMode.Person ?: return
             if (_isBlocking.value) return
@@ -2381,7 +2494,7 @@ class ChatConversationViewModel
                 _isBlocking.value = true
                 try {
                     when (val result = blocksRepo.block(target.otherUserId)) {
-                        is NetworkResult.Success -> onBlocked()
+                        is NetworkResult.Success -> onBlocked(result.data.tasks?.firstOrNull())
                         is NetworkResult.Failure -> {
                             Timber.w("block user failed: ${result.error.message}")
                             onFailed()
@@ -2389,6 +2502,51 @@ class ChatConversationViewModel
                     }
                 } finally {
                     _isBlocking.value = false
+                }
+            }
+        }
+
+        /** "Hide this chat": out of the list until a new message arrives. The list says so, with Undo. */
+        fun hideChat(
+            onFailed: () -> Unit = {},
+            onHidden: () -> Unit = {},
+        ) {
+            val target = mode as? ChatThreadMode.Person ?: return
+            if (_isHidingChat.value) return
+            viewModelScope.launch {
+                _isHidingChat.value = true
+                try {
+                    if (repo.setConversationHidden(target.otherUserId, hidden = true) is NetworkResult.Success) onHidden() else onFailed()
+                } finally {
+                    _isHidingChat.value = false
+                }
+            }
+        }
+
+        /** Whether this chat is muted, read when the details open. */
+        fun readMute() {
+            val target = mode as? ChatThreadMode.Person ?: return
+            val key = ChatConversationPreferences.personKey(target.otherUserId)
+            _mute.value = _mute.value.copy(muted = key in chatPreferences?.mutedKeys().orEmpty())
+        }
+
+        /** Mute or unmute from the details, on every device; nothing changes when the server can't be asked. */
+        fun toggleMute(onFailed: () -> Unit) {
+            val target = mode as? ChatThreadMode.Person ?: return
+            if (_mute.value.changing) return
+            val wasMuted = _mute.value.muted
+            _mute.value = _mute.value.copy(changing = true)
+            viewModelScope.launch {
+                when (val result = repo.setConversationNotifications(target.otherUserId, enabled = wasMuted)) {
+                    is NetworkResult.Success -> {
+                        val muted = !result.data.notificationsEnabled
+                        chatPreferences?.syncMuted(mapOf(ChatConversationPreferences.personKey(target.otherUserId) to muted))
+                        _mute.value = ChatMuteState(muted = muted)
+                    }
+                    is NetworkResult.Failure -> {
+                        _mute.value = ChatMuteState(muted = wasMuted)
+                        onFailed()
+                    }
                 }
             }
         }
@@ -2450,7 +2608,7 @@ class ChatConversationViewModel
         fun resolveLinkPreview(url: String) {
             if (_linkPreviews.value.containsKey(url) || !linkPreviewsInFlight.add(url)) return
             viewModelScope.launch {
-                linkPreviewRepo.preview(url).onSuccess { preview ->
+                linkPreviewRepo.preview(url, inChat = true).onSuccess { preview ->
                     _linkPreviews.value = _linkPreviews.value + (url to preview)
                 }
                 linkPreviewsInFlight.remove(url)
@@ -2529,7 +2687,7 @@ class ChatConversationViewModel
                 clearTransientPresence()
                 emitTypingStop()
                 activeChatThread.clear()
-                markReadJob?.cancel()
+                sendUnsentReadMark()
                 stopFallbackPolling()
                 resetRoomSubscriptions()
             }
@@ -2561,23 +2719,46 @@ class ChatConversationViewModel
             val throughIds =
                 visibleReadThroughByRoom.mapValues { it.value.id }
                     .filter { (room, id) -> room in activeRoomIds && acknowledgedReadByRoom[room] != id }
-            if (mode is ChatThreadMode.Person) {
-                if (throughIds.isEmpty()) return
-            } else if (throughId == lastReadMessageId || messages.none { it.id == throughId } || throughId.startsWith("client_")) {
-                return
-            }
+            val nothingNew =
+                if (mode is ChatThreadMode.Person) {
+                    throughIds.isEmpty()
+                } else {
+                    throughId == lastReadMessageId || messages.none { it.id == throughId } || throughId.startsWith("client_")
+                }
+            if (nothingNew) return
             val context = historyContext()
+            val mark = ReadMark(context, throughId, throughIds)
+            // The same mark is already on its way: starting its wait again would only put it off.
+            if (mark == pendingReadMark && markReadJob?.isActive == true) return
             markReadJob?.cancel()
+            pendingReadMark = mark
             markReadJob =
                 viewModelScope.launch {
                     delay(600)
                     if (!isForeground || context != historyContext()) return@launch
                     val result = submitVisibleRead(context, throughId, throughIds)
+                    if (pendingReadMark == mark) pendingReadMark = null
                     if (result is NetworkResult.Success && context == historyContext()) {
                         lastReadMessageId = throughId
                         acknowledgedReadByRoom.putAll(throughIds)
                     }
                 }
+        }
+
+        private data class ReadMark(
+            val context: HistoryReadContext,
+            val throughId: String,
+            val throughIds: Map<String, String>,
+        )
+
+        private var pendingReadMark: ReadMark? = null
+
+        /** Leaving within a moment of reading used to call the mark off, and the chat stayed unread on every device. */
+        private fun sendUnsentReadMark() {
+            markReadJob?.cancel()
+            val mark = pendingReadMark ?: return
+            pendingReadMark = null
+            repo.afterLeaving { submitVisibleRead(mark.context, mark.throughId, mark.throughIds) }
         }
 
         private suspend fun submitVisibleRead(
@@ -2612,7 +2793,7 @@ class ChatConversationViewModel
             emitTypingStop()
             // Leaving the screen — chat pushes for these rooms notify again.
             activeChatThread.clear()
-            markReadJob?.cancel()
+            sendUnsentReadMark()
             connectionJob?.cancel()
             messageJob?.cancel()
             updateJob?.cancel()
@@ -2675,8 +2856,9 @@ class ChatConversationViewModel
             val attachments = _queuedAttachments.value.filter { it.bytes != null }
             val draft = composerDraft(target, topic, attachments)
             if (draft == submittingDraft) return
-            val files = attachments.map { UploadFile(it.filename, it.mimeType, requireNotNull(it.bytes)) }
-            outbox?.saveDraft(draft, files) { message ->
+            val files = attachments.map { UploadFile(it.filename, it.mimeType, requireNotNull(it.bytes), poster = it.poster) }
+            val untouched = draft.text == offeredDraft && attachments.isEmpty()
+            outbox?.saveDraft(if (untouched) draft.copy(text = "") else draft, files) { message ->
                 if (sendTarget() == target && !draftSaveFailed) {
                     draftSaveFailed = true
                     _actionFailure.value = message
@@ -2837,7 +3019,57 @@ class ChatConversationViewModel
             context: HistoryReadContext,
             page: ChatMessagesResponse?,
         ) {
-            if (!refreshRoomAvailability(context) && page != null) _composerClosedNote.value = page.sendRefusal?.error
+            if (!refreshRoomAvailability(context) && page != null) {
+                _composerClosedNote.value = page.sendRefusal?.error
+                _hasBlockedThem.value = page.sendRefusal?.code == YOU_BLOCKED_THEM
+            }
+        }
+
+        /** The one other person in a business's open one-to-one room, read as that business; else null. */
+        private fun invoiceCustomerOf(
+            target: ChatThreadMode.Room,
+            room: ChatRoomDetail,
+        ): ChatInvoiceCustomer? {
+            val business = target.asBusinessUserId ?: return null
+            if (room.isActive == false || room.type in setOf("group", "plan", "support_train")) return null
+            val person =
+                room.participants
+                    .orEmpty()
+                    .filter { !it.userId.isNullOrBlank() && it.userId != business && it.isActive != false && it.leftAt.isNullOrEmpty() }
+                    .singleOrNull() ?: return null
+            val name = person.user?.displayName?.takeIf { it.isNotBlank() } ?: _counterparty.value.displayName
+            return ChatInvoiceCustomer(userId = person.userId.orEmpty(), name = name)
+        }
+
+        /**
+         * Kept messages name their people as they were read then. A room's people are read anew each time it opens or catches up:
+         * their names, as this reader may read them now, go before the kept ones (the website's `namedAsNow`).
+         */
+        private fun nameRoomPeople(room: ChatRoomDetail) {
+            if (nameSenders(room.participants.orEmpty().associate { it.userId to it.user?.displayName })) rebuild()
+        }
+
+        /** Puts these names (by user id) on the messages of those people. Whether any changed. */
+        private fun nameSenders(names: Map<String?, String?>): Boolean {
+            var renamed = false
+            messages.forEachIndexed { index, message ->
+                val sender = message.sender ?: return@forEachIndexed
+                val name = names[sender.id]?.trim()?.takeIf { it.isNotEmpty() && it != sender.displayLabel } ?: return@forEachIndexed
+                messages[index] = message.copy(sender = sender.copy(displayName = name))
+                renamed = true
+            }
+            return renamed
+        }
+
+        /**
+         * The same for a chat with one person, by the name the header has. Only between a person's longer and shorter name
+         * ("Lena Hart", "Lena H."): a header can also hold a placeholder.
+         */
+        private fun nameThePersonAsInTheHeader() {
+            val otherUserId = (mode as? ChatThreadMode.Person)?.otherUserId ?: return
+            val name = (_counterparty.value as? ChatCounterparty.Person)?.displayName ?: return
+            val kept = messages.lastOrNull { it.sender?.id == otherUserId }?.sender?.displayLabel ?: return
+            if (kept.substringBefore(' ') == name.substringBefore(' ')) nameSenders(mapOf(otherUserId to name))
         }
 
         /** False when there's no room to read or it couldn't be read; the page's own refusal then stands. */
@@ -2847,11 +3079,16 @@ class ChatConversationViewModel
             if (context != historyContext()) return true
             if (result !is NetworkResult.Success) return false
             val room = result.data.room
+            _invoiceCustomer.value = invoiceCustomerOf(target, room)
+            nameRoomPeople(room)
+            _group.value = room.takeIf { it.group != null && target.asBusinessUserId == null }
             val membership = room.participants?.firstOrNull { it.userId == messageIdentityId }
             val refusal =
                 when {
                     // A Plan's chat has no one person to message instead; the server says only that it closed.
                     room.isActive == false && room.type == "plan" -> ChatSendRefusal("This chat has closed.", "ROOM_CLOSED")
+                    room.isActive == false && room.type == "group" ->
+                        ChatSendRefusal("This group was closed. You can still read earlier messages.", "ROOM_CLOSED")
                     room.isActive == false ->
                         ChatSendRefusal("This chat has closed. Message them directly to keep talking.", "ROOM_CLOSED")
                     // The server's own sentence for a member who left (`sendRefusal`), so the line never changes.
@@ -2974,9 +3211,11 @@ class ChatConversationViewModel
             deletedMessageVersions.putAll(copy.deletedMessageVersions)
             messages = copy.messages.filter(::canMerge).toMutableList()
             _composerClosedNote.value = copy.sendRefusal?.error
+            _hasBlockedThem.value = copy.sendRefusal?.code == YOU_BLOCKED_THEM
             hasMore = copy.hasMore ?: false
             oldestCursor = copy.nextCursor ?: paginationCursor(messages.firstOrNull())
             updateActiveRooms(copy)
+            nameThePersonAsInTheHeader()
             rebuild()
             return true
         }
@@ -3209,10 +3448,19 @@ class ChatConversationViewModel
                     // Unrelated account changes must not cancel a pending room refresh.
                     // Membership changes and DB-only edits have no message event.
                     if (isForeground) {
-                        delay(500)
+                        // A busy group's messages arrive as their own events. Reading it again for each would be one
+                        // read per message on up to 200 phones, so it waits until the group is quiet.
+                        delay(if (groupJustSpoke()) GROUP_QUIET_MS else CHANGE_SETTLES_MS)
                         if (isForeground) catchUpMessages()
                     }
                 }
+        }
+
+        private fun groupJustSpoke(): Boolean = _group.value != null && nowMs() - groupHeardAt < GROUP_ECHO_MS
+
+        /** The group's page changed it, or a line says someone did ("added Priya", a new name): its details are read again. */
+        fun refreshGroup() {
+            viewModelScope.launch { refreshRoomAvailability(historyContext()) }
         }
 
         private fun subscribeToSockets() {
@@ -3405,13 +3653,22 @@ class ChatConversationViewModel
          */
         private fun changeLogCatchesUp(): Boolean = contextMessageId == null && messages.none { it.moment?.ended == false }
 
+        private var catchUpAgain = false
+        private var catchUpFailures = 0
+
         /**
          * Re-read every loaded page after reconnect. New-message-only backfill cannot repair a missed edit,
          * reaction or deletion, and a fixed newest-page window can leave a gap after a busy disconnection.
          * Apply once at the end so the reader keeps the same timeline and scroll anchor during recovery.
          */
         private fun catchUpMessages() {
-            if (catchUpJob?.isActive == true || mode is ChatThreadMode.Ai) return
+            if (mode is ChatThreadMode.Ai) return
+            if (catchUpJob?.isActive == true) {
+                // Asked again while one is on its way: what this request is about may be newer than that answer.
+                catchUpAgain = true
+                return
+            }
+            catchUpAgain = false
             val context = historyContext()
             val oldest = messages.minWithOrNull(messageOrder)
             changedDuringCatchUp.clear()
@@ -3434,11 +3691,7 @@ class ChatConversationViewModel
                                 if (before == null) applyCaughtUpHistory(authoritative.values, oldest, page)
                             }
                             is NetworkResult.Failure -> {
-                                if (contextMessageId != null && result.error == NetworkError.NotFound) {
-                                    returnToLatestMessages()
-                                } else if (historyAccessEnded(result.error)) {
-                                    refuseHistory(result.error)
-                                }
+                                catchUpRefused(result.error)
                                 return@launch
                             }
                         }
@@ -3452,7 +3705,39 @@ class ChatConversationViewModel
                     refreshComposerNote(context, firstPage)
                     joinActiveRoomsIfPossible()
                     scheduleMarkRead()
+                }.also { job ->
+                    job.invokeOnCompletion { cause -> if (cause == null) viewModelScope.launch { afterCatchUp(context) } }
                 }
+        }
+
+        private fun catchUpRefused(error: NetworkError) {
+            if (contextMessageId != null && error == NetworkError.NotFound) {
+                returnToLatestMessages()
+            } else if (historyAccessEnded(error)) {
+                refuseHistory(error)
+            }
+        }
+
+        /** Runs the catch-up asked for meanwhile, or tries one that failed again, a little later each time. */
+        private suspend fun afterCatchUp(context: HistoryReadContext) {
+            if (catchUpFailures > 0 && !catchUpAgain) {
+                delay((CATCH_UP_RETRY_MS shl (catchUpFailures - 1).coerceAtMost(MAX_CATCH_UP_BACKOFF)))
+                catchUpAgain = true
+            }
+            if (!catchUpAgain || catchUpJob?.isActive == true) return
+            if (isForeground && context == historyContext()) catchUpMessages()
+        }
+
+        /**
+         * A block made since this chat was last read shows its sentence, and one that ended gives the message box back.
+         * Nothing changes when the server couldn't tell.
+         */
+        private fun takeBlock(block: ChatBlock?) {
+            val refusal = block?.refusal
+            if (block == null || (refusal == null && !_hasBlockedThem.value)) return
+            historyPage = historyPage?.copy(sendRefusal = refusal)
+            _composerClosedNote.value = refusal?.error
+            _hasBlockedThem.value = refusal != null
         }
 
         /** Apply a complete, fixed server revision window before advancing the durable recovery anchor. */
@@ -3472,9 +3757,10 @@ class ChatConversationViewModel
                 val result = readChanges(context, cursor, until)
                 if (context != historyContext()) return true
                 if (result is NetworkResult.Failure) {
-                    if (historyAccessEnded(result.error)) refuseHistory(result.error)
+                    if (historyAccessEnded(result.error)) refuseHistory(result.error) else catchUpFailures++
                     return true
                 }
+                catchUpFailures = 0
                 val page = (result as NetworkResult.Success).data
                 val newlyRemoved = page.removedRoomIds.toSet() - removedRooms
                 if (newlyRemoved.isNotEmpty()) {
@@ -3499,6 +3785,7 @@ class ChatConversationViewModel
                             removedRoomIds = (page.removedRoomIds + removedRooms).distinct(),
                         )
                     applyChanges(admitted, changes.values, receipts.values, messageReceipts.values, receiptVersion == receiptRevision)
+                    takeBlock(page.block)
                     refreshRoomAvailability(context)
                     return true
                 }
@@ -3932,6 +4219,10 @@ class ChatConversationViewModel
             val roomId = json.optStringValue("room_id") ?: json.optStringValue("roomId")
             if (roomId != null && !activeRoomIds.contains(roomId)) return
             val decoded = decodeSocketMessage(json)
+            if (_group.value != null) {
+                groupHeardAt = nowMs()
+                if (decoded?.resolvedType == "system") refreshGroup()
+            }
             decoded?.let {
                 outbox?.acknowledge(listOf(it))
                 refreshUnknownTopics(listOf(it))
@@ -4336,7 +4627,7 @@ class ChatConversationViewModel
                     return@forEachIndexed
                 }
                 if (message.resolvedType == "system") {
-                    rows.add(ChatTimelineRow.SystemNote(message.id, message.resolvedText))
+                    rows.add(systemRowOf(message))
                     return@forEachIndexed
                 }
                 val side = if (message.userId == messageIdentityId) ChatMessageSide.Outgoing else ChatMessageSide.Incoming
@@ -4426,6 +4717,7 @@ class ChatConversationViewModel
                                 },
                             senderAvatarUrl = message.sender?.photoUrl?.takeIf { side == ChatMessageSide.Incoming },
                             attachments = message.attachments,
+                            linkedItem = linkedItemIn(message),
                         ),
                     ),
                 )
@@ -4467,10 +4759,15 @@ class ChatConversationViewModel
         private fun resolveScrollTarget(rows: List<ChatTimelineRow>) {
             if (didResolveScrollTarget) return
             val target = scrollToMessageId ?: return
-            val rowId = "bubble_$target"
-            if (rows.none { it.rowId == rowId }) return
+            val row = rows.firstOrNull { it.messageId == target } ?: return
             didResolveScrollTarget = true
-            _pendingScrollTarget.value = rowId
+            _pendingScrollTarget.value = row.rowId
+        }
+
+        /** "See the new quote": scrolls to that message, or opens the newest ones when it isn't loaded here. */
+        fun showMessage(messageId: String) {
+            val row = (_state.value as? ChatConversationUiState.Loaded)?.rows?.firstOrNull { it.messageId == messageId }
+            if (row != null) _pendingScrollTarget.value = row.rowId else returnToLatestMessages()
         }
 
         /**
@@ -4491,7 +4788,7 @@ class ChatConversationViewModel
             val file = attachments.first()
             return ChatBubbleBody.Attachment(
                 filename = file.originalFilename ?: "Attachment",
-                sizeLabel = file.fileSize?.let(::fileSizeLabel),
+                sizeLabel = file.fileSize?.let(::chatFileSize),
                 caption = caption,
                 fileUrl = file.fileUrl,
                 mimeType = file.mimeType,
@@ -4506,7 +4803,11 @@ class ChatConversationViewModel
         }
 
         private fun bodyOf(message: ChatMessageDto): ChatBubbleBody =
-            localPhotoBodyOf(message) ?: attachmentBodyOf(message) ?: when (message.resolvedType) {
+            localPhotoBodyOf(message) ?: attachmentBodyOf(message) ?: itemIn(message)?.let(ChatBubbleBody::Item) ?: wordsBodyOf(message)
+
+        @Suppress("CyclomaticComplexMethod") // One branch a kind.
+        private fun wordsBodyOf(message: ChatMessageDto): ChatBubbleBody =
+            when (message.resolvedType) {
                 "ai_reply" ->
                     ChatBubbleBody.AiReply(
                         text = message.resolvedText,
@@ -4516,7 +4817,11 @@ class ChatConversationViewModel
                         // A link this version can't open shows no button; "Verify it's me" shows under the last reply only.
                         links =
                             aiLinksByMessageId[message.id].orEmpty().filter { link ->
-                                if (link.asksIdentity) message.id == identityAskMessageId() else DeepLinkRouter.canRoute(link.url)
+                                when {
+                                    link.asksIdentity -> message.id == identityAskMessageId()
+                                    link.url == ChatAILink.PICKUP_SEARCH_URL -> true
+                                    else -> DeepLinkRouter.canRoute(link.url)
+                                }
                             },
                     )
                 "text" -> {
@@ -4588,12 +4893,116 @@ class ChatConversationViewModel
                 else -> ChatBubbleBody.Text(message.resolvedText)
             }
 
-        private fun fileSizeLabel(bytes: Int): String =
-            when {
-                bytes >= 1_000_000 -> String.format("%.1f MB", bytes.toDouble() / 1_000_000)
-                bytes >= 1_000 -> "${bytes / 1_000} KB"
-                else -> "$bytes B"
+        /** A server-written message: its quote or money card, or else its own line. */
+        private fun systemRowOf(message: ChatMessageDto): ChatTimelineRow {
+            quoteCards.cardOf(message)?.let { return ChatTimelineRow.QuoteCard(message.id, it) }
+            ChatCallLine.of(message.resolvedType, message.metadata)?.let {
+                return ChatTimelineRow.VoiceCall(message.id, it, isMine = message.userId == messageIdentityId, time = stampLabel(message))
             }
+            val card = moneyCardOf(message) ?: return ChatTimelineRow.SystemNote(message.id, systemWords(message))
+            return ChatTimelineRow.MoneyCard(ChatMoneyCard(message.id, card, busy = card.invoiceId in moneyBusy))
+        }
+
+        /** A line the server wrote. Some begin where a name should be: "added Priya" reads "Dan Reyes added Priya". */
+        private fun systemWords(message: ChatMessageDto): String {
+            val text = message.resolvedText
+            if (text.firstOrNull()?.let { it in 'a'..'z' } != true) return text
+            val who = if (message.userId == messageIdentityId) "You" else message.sender?.displayLabel ?: "Someone"
+            return "$who $text"
+        }
+
+        /**
+         * The live card for a server-written money message, or null to draw its line. A message read with the history
+         * carries its card; one that came by socket has none, so its card is read once and the line shows until then
+         * (and stays when the card can't be read: the viewer is no party to it).
+         */
+        private fun moneyCardOf(message: ChatMessageDto): MoneyCardDto? {
+            val invoiceId = moneyInvoiceIdOf(message) ?: return null
+            message.moneyRequest?.let { fromHistory -> if (invoiceId !in moneyCards) moneyCards[invoiceId] = fromHistory }
+            moneyCards[invoiceId]?.let { return it }
+            if (money != null && moneyCardsAsked.add(invoiceId)) {
+                viewModelScope.launch {
+                    val result = money.card(invoiceId)
+                    if (result is NetworkResult.Success) {
+                        moneyCards[invoiceId] = result.data
+                        rebuild()
+                    }
+                }
+            }
+            return null
+        }
+
+        private fun moneyInvoiceIdOf(message: ChatMessageDto): String? {
+            if (message.resolvedType != "system") return null
+            val meta = message.metadata
+            return message.moneyRequest?.invoiceId
+                ?: (meta?.get("invoice_id") as? String)?.takeIf { it.isNotBlank() && meta["kind"] == "money_request" }
+        }
+
+        /**
+         * Reads every money card in this chat again, so coming back from paying (or from the other person's change)
+         * shows its state now. Called when the chat comes back to the screen.
+         */
+        fun refreshMoneyCards() {
+            quoteCards.refresh(messages)
+            readMoneyCards(messages.mapNotNull(::moneyInvoiceIdOf).distinct())
+        }
+
+        private fun readMoneyCards(ids: List<String>) {
+            val repo = money ?: return
+            if (ids.isEmpty()) return
+            viewModelScope.launch {
+                var changed = false
+                ids.forEach { id ->
+                    val result = repo.card(id)
+                    if (result is NetworkResult.Success && moneyCards[id] != result.data) {
+                        moneyCards[id] = result.data
+                        changed = true
+                    }
+                }
+                if (changed) rebuild()
+            }
+        }
+
+        /** Decline (the payer of a person's request). */
+        fun declineMoney(invoiceId: String) = moneyAction(invoiceId, "Couldn't decline. Try again.") { it.decline(invoiceId) }
+
+        /** Cancel (the person who asked, while unpaid). */
+        fun cancelMoney(invoiceId: String) = moneyAction(invoiceId, "Couldn't cancel. Try again.") { it.cancel(invoiceId) }
+
+        /** Refund (the person who was paid, until the payout). One id per refund, kept for a retry of the same one. */
+        fun refundMoney(invoiceId: String) {
+            val requestId = moneyRefundIds.getOrPut(invoiceId) { UUID.randomUUID().toString() }
+            moneyAction(invoiceId, "Couldn't refund. Try again.") { it.refund(invoiceId, requestId) }
+        }
+
+        private val moneyRefundIds = mutableMapOf<String, String>()
+
+        private fun moneyAction(
+            invoiceId: String,
+            fallback: String,
+            call: suspend (MoneyRepository) -> NetworkResult<MoneyCardDto>,
+        ) {
+            val repo = money ?: return
+            if (!moneyBusy.add(invoiceId)) return
+            rebuild()
+            viewModelScope.launch {
+                when (val result = call(repo)) {
+                    is NetworkResult.Success -> {
+                        moneyCards[invoiceId] = result.data
+                        moneyRefundIds.remove(invoiceId)
+                    }
+                    is NetworkResult.Failure -> {
+                        _actionFailure.value = result.error.moneyMessage(fallback)
+                        // The server's state may have moved on (paid meanwhile): show it as it is now.
+                        (repo.card(invoiceId) as? NetworkResult.Success)?.let { moneyCards[invoiceId] = it.data }
+                    }
+                }
+                moneyBusy.remove(invoiceId)
+                rebuild()
+                repo.refreshToPayCount()
+            }
+        }
 
         private fun replyPreviewOf(
             message: ChatMessageDto,
@@ -4786,7 +5195,9 @@ class ChatConversationViewModel
             sameDay: Boolean,
         ): Boolean =
             neighbor != null && neighbor.resolvedType !in GROUP_BREAKING_TYPES &&
-                neighbor.userId == message.userId && sameDay
+                neighbor.userId == message.userId && sameDay &&
+                // A card stands on its own, with its own time.
+                itemIn(message) == null && itemIn(neighbor) == null
 
         private fun stampLabel(message: ChatMessageDto): String? =
             runCatching {
@@ -4883,7 +5294,7 @@ private fun JSONObject.optStringValue(key: String): String? = if (isNull(key)) n
 
 /** Banner copy for the pre-bid gig-room send limit (429 `PRE_BID_LIMIT`). */
 private const val PRE_BID_LIMIT_NOTICE =
-    "Message limit reached — place a bid or wait for acceptance to keep chatting."
+    "Message limit reached — make an offer or wait for acceptance to keep chatting."
 
 /** Launch cut #4 (Open Gigs): bidding is hidden, so the limit banner doesn't suggest a bid. */
 private const val PRE_BID_LIMIT_NOTICE_NO_BIDS = "Message limit reached — wait for acceptance to keep chatting."
@@ -4926,6 +5337,17 @@ private val dayFormatter = DateTimeFormatter.ofPattern("MMM d")
 
 /** System notices and broadcast references never join a sender's bubble group. */
 private val GROUP_BREAKING_TYPES = setOf("system", "broadcast_reference")
+
+private fun nowMs(): Long = System.nanoTime() / 1_000_000
+
+/** A change signal settles this long before the conversation is read again. */
+private const val CHANGE_SETTLES_MS = 500L
+
+/** A signal this soon after a group's message only repeats it. */
+private const val GROUP_ECHO_MS = 2_000L
+
+/** How long a busy group is left to go quiet before it is read again. */
+private const val GROUP_QUIET_MS = 10_000L
 private val stampFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
 /** How many lists of 50 "Delete conversation" works through before it gives up. */
@@ -4989,9 +5411,14 @@ private fun <T> NetworkResult<T>.orThrow(): T =
     }
 
 private const val MAX_CHANGE_PAGES = 100
+private const val CATCH_UP_RETRY_MS = 2_000L
+private const val MAX_CATCH_UP_BACKOFF = 4
 private const val MAX_TOMBSTONES = 2000
 private const val MAX_TIMELINE_MESSAGES = 500
 
 /** Picked photos kept for the sends' own bubbles: a few recent messages, bounded in bytes. */
 private const val LOCAL_PHOTO_MAX_MESSAGES = 8
 private const val LOCAL_PHOTO_MAX_BYTES = 24L * 1024 * 1024
+
+/** The kinds of thing that start their own topic in a person's conversation. */
+private val ITEM_TOPICS = setOf("task", "listing")

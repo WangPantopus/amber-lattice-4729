@@ -478,7 +478,8 @@ private fun PricingCard(
                     Column(modifier = Modifier.weight(1f)) {
                         EtFieldLabel(text = "Currency")
                         EtSegmented(
-                            options = listOf("USD", "EUR"),
+                            // US dollars only: the server takes no other currency.
+                            options = listOf("USD"),
                             selected = form.currency,
                             onSelect = viewModel::onCurrency,
                             small = true,

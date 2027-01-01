@@ -4,7 +4,8 @@
 //
 //  P8 / T6.2c — Settings → Legal sub-route. GroupedList TOC linking
 //  to long-form documents. The documents themselves render via
-//  `LegalContentView`. Per Q7: Terms / Privacy / AUP for now.
+//  `LegalContentView`. Per Q7: Terms / Privacy / AUP for now. On a big screen
+//  that holds both, the open document stands beside the list.
 //
 
 import Observation
@@ -60,6 +61,11 @@ public final class LegalIndexViewModel: GroupedListDataSource {
 
     public private(set) var state: GroupedListState = .loading
 
+    /// The document open beside the list on a big screen; nil for none.
+    var opened: LegalDocument?
+    /// A tap opens the document beside the list, where both fit; else it goes to a page of its own.
+    @ObservationIgnored var opensBeside = false
+
     private let onSelect: @MainActor (LegalDocument) -> Void
 
     public init(onSelect: @escaping @MainActor (LegalDocument) -> Void) {
@@ -84,7 +90,10 @@ public final class LegalIndexViewModel: GroupedListDataSource {
     }
 
     public func tapRow(_ rowId: String) async {
-        if let doc = LegalDocument.allCases.first(where: { $0.rawValue == rowId }) {
+        guard let doc = LegalDocument.allCases.first(where: { $0.rawValue == rowId }) else { return }
+        if opensBeside {
+            opened = doc
+        } else {
             onSelect(doc)
         }
     }
@@ -116,8 +125,37 @@ public struct LegalIndexView: View {
     }
 
     public var body: some View {
+        if WideLayout.mayBeBigScreen {
+            // The document beside the list on a screen that holds both. Nothing opens by itself.
+            ListBesideDetail(
+                opened: $viewModel.opened,
+                list: { beside in
+                    list
+                        .environment(\.groupedListOpenRow, beside ? viewModel.opened?.rawValue : nil)
+                        .onChange(of: beside, initial: true) { _, beside in viewModel.opensBeside = beside }
+                },
+                detail: { document in
+                    OpenedBesideList { besideList in LegalContentView(document: document, onBack: besideList.close) }
+                },
+                placeholder: { besideNote }
+            )
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         GroupedListView(dataSource: viewModel, onBack: onBack)
             .accessibilityIdentifier("legalIndex")
+    }
+
+    private var besideNote: some View {
+        BesideListNote(
+            icon: .fileText,
+            title: "Legal",
+            line: "Pick a document to read it here.",
+            identifier: "legalBesidePlaceholder"
+        )
     }
 }
 

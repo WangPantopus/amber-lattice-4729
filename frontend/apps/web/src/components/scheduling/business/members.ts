@@ -1,27 +1,29 @@
 // Business team-member helpers for the W13 Business-config surfaces (G1–G4).
-// The roster comes from the opaque business *seats* (GET /businesses/:id/seats),
-// keyed by `business_user_id`; the team-availability read (GET /team-availability)
-// keys its free grids off the same `business_user_id`. We normalise everything to
-// a flat `TeamMemberView` so the round-robin, collective, team-availability and
-// member-hours screens all render the same way. Pure (no React / no api) so the
-// roster + coverage logic is unit-testable.
+// The roster comes from the business's members (GET /businesses/:id/members),
+// keyed by the person's user id; the team-availability read (GET
+// /team-availability) keys its free grids off the same id. (A seat carries the
+// business's id, not the person's, so seats can't name who is booked.) Pure (no
+// React / no api) so the roster + coverage logic is unit-testable.
 
-import type { SeatListItem, BookingSlot } from "@pantopus/types";
+import type { BookingSlot } from "@pantopus/types";
+
+/** A row of GET /businesses/:id/members, as far as the roster reads it. */
+export interface RosterSource {
+  role_base?: string | null;
+  title?: string | null;
+  user?: { id: string; name?: string | null; username?: string | null } | null;
+}
 
 export interface TeamMemberView {
-  /** Stable team-member id (seat.business_user_id) — used as the assignee
-   *  subject_id, the team-availability key, and the member-hours route param. */
+  /** The person's user id: the team-availability key and the member-hours
+   *  route param. */
   id: string;
-  /** Seat id (for seat-scoped reads), when known. */
-  seatId: string | null;
   name: string;
   /** Role / title sub-label. */
   role: string;
-  /** True if this seat belongs to the signed-in viewer (their own hours are
-   *  editable; everyone else's are read-only — availability is per-user). */
+  /** The signed-in viewer (their own hours are editable; everyone else's are
+   *  read-only — availability is per-user). */
   isYou: boolean;
-  /** Active seat (a deactivated seat can't take bookings). */
-  isActive: boolean;
 }
 
 function str(...vals: unknown[]): string {
@@ -35,44 +37,42 @@ const ROLE_LABEL: Record<string, string> = {
   owner: "Owner",
   admin: "Admin",
   manager: "Manager",
+  editor: "Editor",
+  viewer: "Viewer",
   member: "Member",
   staff: "Staff",
 };
 
-function roleLabel(seat: SeatListItem): string {
+function roleLabel(member: RosterSource): string {
   return (
-    str(seat.title) ||
-    ROLE_LABEL[seat.role_base as string] ||
-    str(seat.role_base) ||
+    str(member.title) ||
+    ROLE_LABEL[member.role_base as string] ||
+    str(member.role_base) ||
     "Member"
   );
 }
 
-/** Normalise the business seat list → team members (active seats first, deduped). */
-export function rosterFromSeats(
-  seats: SeatListItem[] | undefined,
+/** The business's members → its team: one row a person, the viewer first, then by name. */
+export function rosterFromMembers(
+  members: RosterSource[] | undefined,
+  viewerId: string | null | undefined,
 ): TeamMemberView[] {
   const seen = new Set<string>();
   const out: TeamMemberView[] = [];
-  for (const s of seats ?? []) {
-    const id = str(s.business_user_id, s.id);
+  for (const m of members ?? []) {
+    const id = str(m.user?.id);
     if (!id || seen.has(id)) continue;
     seen.add(id);
     out.push({
       id,
-      seatId: str(s.id) || null,
-      name: str(s.display_name) || "Member",
-      role: roleLabel(s),
-      isYou: s.is_you === true,
-      isActive: s.is_active !== false,
+      name: str(m.user?.name, m.user?.username) || "Member",
+      role: roleLabel(m),
+      isYou: id === viewerId,
     });
   }
-  // Active first, then the viewer floats up within each group, then by name.
-  return out.sort((a, b) => {
-    if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
-    if (a.isYou !== b.isYou) return a.isYou ? -1 : 1;
-    return a.name.localeCompare(b.name);
-  });
+  return out.sort((a, b) =>
+    a.isYou !== b.isYou ? (a.isYou ? -1 : 1) : a.name.localeCompare(b.name),
+  );
 }
 
 /** Two-letter initials for the avatar fallback (matches the W11 roster). */
@@ -236,7 +236,7 @@ export function freeWeekdaysLabel(slots: BookingSlot[] | undefined): string {
     const wd = weekdayOfLocal(s.startLocal || s.start);
     if (wd != null) days.add(wd);
   }
-  if (days.size === 0) return "No bookable hours yet";
+  if (days.size === 0) return "Not taking bookings";
   // Render Monday-first.
   const order = [1, 2, 3, 4, 5, 6, 0].filter((d) => days.has(d));
   // Collapse a run of consecutive weekdays into a range (Mon–Fri).

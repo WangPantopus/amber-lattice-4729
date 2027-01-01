@@ -42,7 +42,7 @@ public struct BusinessFileView: View {
                 } onCancel: {
                     fixing = nil
                 }
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .sheet(item: $answering) { line in
                 BusinessFileAnswerSheet(
@@ -64,7 +64,7 @@ public struct BusinessFileView: View {
                     answering = nil
                     answerError = nil
                 }
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .overlay(alignment: .bottom) {
                 if let toast = viewModel.toast {
@@ -81,11 +81,19 @@ public struct BusinessFileView: View {
         case .loading:
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Shimmer(height: 64, cornerRadius: Radii.lg)
-                Shimmer(height: 220, cornerRadius: Radii.xl)
-                Shimmer(height: 160, cornerRadius: Radii.xl)
-                Shimmer(height: 160, cornerRadius: Radii.xl)
+                WideColumns {
+                    Shimmer(height: 220, cornerRadius: Radii.xl)
+                        .placeColumn(.leading, order: 0)
+                    ForEach(1..<3, id: \.self) { index in
+                        Shimmer(height: 160, cornerRadius: Radii.xl)
+                            .padding(.top, Spacing.s3)
+                            .placeColumn(.trailing, order: index, trimsTop: Spacing.s3)
+                    }
+                }
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
+            .wideColumnsScreen()
             .accessibilityLabel("Loading your business file")
         case .empty:
             EmptyState(
@@ -122,48 +130,86 @@ public struct BusinessFileView: View {
                     subtitle: "Confirm what's right, fix what's wrong, hide what you don't want on your page."
                         + (left > 0 ? " \(left) of \(file.lines.count) lines still need a look." : "")
                 )
-                if !official.isEmpty {
-                    BusinessFileOfficialCard(
-                        lines: official,
-                        isWorking: viewModel.workingKey != nil,
-                        onConfirm: { Task { await viewModel.confirmOfficial(official) } },
-                        onAnswer: { answering = $0 },
-                        onRemoveAnswer: { line in Task { await viewModel.removeAnswer(line) } }
-                    )
+                // On a big screen wide enough for two columns: what the state says on the left with the first two lines
+                // beside it, then the rest of the lines in turn, so the columns end near each other. Elsewhere one
+                // column, in this order.
+                WideColumns {
+                    if !official.isEmpty {
+                        BusinessFileOfficialCard(
+                            lines: official,
+                            isWorking: viewModel.workingKey != nil,
+                            onConfirm: { Task { await viewModel.confirmOfficial(official) } },
+                            onAnswer: { answering = $0 },
+                            onRemoveAnswer: { line in Task { await viewModel.removeAnswer(line) } }
+                        )
+                        .placeColumn(.leading, order: 0)
+                    }
+                    let website = others.first { $0.key == "website" && $0.status != "hidden" }?.value?.claimTrimmed
+                    if let website {
+                        let gap = official.isEmpty ? Spacing.s0 : Spacing.s4
+                        BusinessFileWebsiteCard(
+                            website: website,
+                            check: viewModel.website,
+                            work: viewModel.websiteWork,
+                            onCheck: { Task { await viewModel.checkWebsite() } },
+                            onTake: { changes in Task { await viewModel.take(changes) } }
+                        )
+                        .padding(.top, gap)
+                        .placeColumn(.leading, order: 1, trimsTop: gap)
+                    }
+                    // What stands at the top of the left column before the lines.
+                    let isBelow = !official.isEmpty || website != nil
+                    ForEach(Array(others.enumerated()), id: \.element.id) { index, line in
+                        // The gap under the card above it; the first card of all has the page's own.
+                        let gap = !isBelow && index == 0 ? Spacing.s0 : Spacing.s4
+                        let onLeft = index.isMultiple(of: 2) && (!isBelow || index >= 2)
+                        card(for: line)
+                            .padding(.top, gap)
+                            .placeColumn(onLeft ? .leading : .trailing, order: 2 + index, trimsTop: gap)
+                    }
+                    howFixingWorks
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.leading, order: 2 + others.count, trimsTop: Spacing.s4)
                 }
-                ForEach(others) { line in
-                    BusinessFileLineCard(
-                        line: line,
-                        isWorking: viewModel.workingKey == line.key,
-                        canAddInEditor: onEditPage != nil && BusinessFileViewModel.isAddedInEditor(line),
-                        onConfirm: { Task { await viewModel.confirm(line) } },
-                        onFix: {
-                            if BusinessFileViewModel.isAddedInEditor(line), let onEditPage {
-                                onEditPage()
-                            } else {
-                                fixing = line
-                            }
-                        },
-                        onHide: { Task { await viewModel.hide(line) } },
-                        onUnhide: { Task { await viewModel.unhide(line) } }
-                    )
-                }
-                HStack(alignment: .top, spacing: Spacing.s2) {
-                    Icon(.info, size: 16, color: Theme.Color.appTextSecondary).accessibilityHidden(true)
-                    Text("Fixing a line changes what your page says, and it's shown as your answer. It doesn't change "
-                        + "the state's record. Licence, bond and insurance lines always show what the state says; you "
-                        + "can add your own answer under one.")
-                        .scaledFont(16)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
             }
-            .padding(Spacing.s4)
-            .padding(.bottom, Spacing.s8)
+            .padding(.top, Spacing.s4)
+            .padding(.bottom, Spacing.s4 + Spacing.s8)
+            .wideColumnsMargins()
         }
+        .wideColumnsScreen()
         .disabled(viewModel.workingKey != nil)
         .accessibilityIdentifier("businessFile.loaded")
+    }
+
+    private func card(for line: BusinessFileLine) -> some View {
+        BusinessFileLineCard(
+            line: line,
+            isWorking: viewModel.workingKey == line.key,
+            canAddInEditor: onEditPage != nil && BusinessFileViewModel.isAddedInEditor(line),
+            onConfirm: { Task { await viewModel.confirm(line) } },
+            onFix: {
+                if BusinessFileViewModel.isAddedInEditor(line), let onEditPage {
+                    onEditPage()
+                } else {
+                    fixing = line
+                }
+            },
+            onHide: { Task { await viewModel.hide(line) } },
+            onUnhide: { Task { await viewModel.unhide(line) } }
+        )
+    }
+
+    private var howFixingWorks: some View {
+        HStack(alignment: .top, spacing: Spacing.s2) {
+            Icon(.info, size: 16, color: Theme.Color.appTextSecondary).accessibilityHidden(true)
+            Text("Fixing a line changes what your page says, and it's shown as your answer. It doesn't change "
+                + "the state's record. License, bond and insurance lines always show what the state says; you "
+                + "can add your own answer under one.")
+                .scaledFont(16)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -183,7 +229,7 @@ private struct BusinessFileOfficialCard: View {
     var body: some View {
         BusinessFileCard {
             HStack(alignment: .firstTextBaseline) {
-                Text("Licence, bond and insurance", style: .overline)
+                Text("License, bond and insurance", style: .overline)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Spacing.s2)
@@ -217,7 +263,7 @@ private struct BusinessFileOfficialCard: View {
                     Spacer(minLength: 0)
                 }
             }
-            if allConfirmed, let day = BusinessFileDates.short(lines.compactMap(\.at).max()) {
+            if allConfirmed, let day = ClaimDates.dayOf(lines.compactMap(\.at).max()) {
                 Text("You confirmed these on \(day).")
                     .scaledFont(16)
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -247,9 +293,10 @@ private struct BusinessFileOfficialCard: View {
         Button { onAnswer(line) } label: {
             Text(title)
                 .scaledFont(14, weight: .semibold)
-                .foregroundStyle(Theme.Color.businessDark)
+                .foregroundStyle(Theme.Color.businessInk)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessFile.\(line.key).respond")
@@ -260,6 +307,7 @@ private struct BusinessFileOfficialCard: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove your answer")
@@ -328,6 +376,90 @@ enum BusinessTrustTone {
     }
 }
 
+// MARK: - From your website
+
+/// The business's own website, read when the owner asks: what it says differently, taken a line at a time or all at once.
+private struct BusinessFileWebsiteCard: View {
+    let website: String
+    let check: BusinessWebsiteCheck?
+    /// `read`, `all` or the key of the line being saved.
+    let work: String?
+    let onCheck: () -> Void
+    let onTake: ([BusinessWebsiteChange]) -> Void
+
+    private var changes: [BusinessWebsiteChange] {
+        check?.changes ?? []
+    }
+
+    private var domain: String {
+        website.replacingOccurrences(of: "^https?://(www\\.)?|/$", with: "", options: [.regularExpression, .caseInsensitive])
+    }
+
+    var body: some View {
+        BusinessFileCard {
+            Text("From your website", style: .overline)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .accessibilityAddTraits(.isHeader)
+            note(.globe, "See if \(domain) has a newer phone, email or hours, and use them here.")
+            ForEach(changes) { change in
+                Divider()
+                line(change)
+            }
+            if let message = check?.message {
+                note(.info, message)
+                    .accessibilityIdentifier("businessFile.website.message")
+            }
+            if changes.count > 1 {
+                BusinessFileButton(title: "Use all \(changes.count)", style: .primary, isWorking: work == "all") {
+                    onTake(changes)
+                }
+                .accessibilityIdentifier("businessFile.website.useAll")
+            }
+            BusinessFileButton(
+                title: check == nil ? "Check your website" : "Check again",
+                style: .outline,
+                isWorking: work == "read",
+                action: onCheck
+            )
+            .accessibilityIdentifier("businessFile.website.check")
+        }
+        .disabled(work != nil)
+        .accessibilityIdentifier("businessFile.website")
+    }
+
+    private func note(_ icon: PantopusIcon, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s2) {
+            Icon(icon, size: 16, color: Theme.Color.appTextSecondary).accessibilityHidden(true)
+            Text(text)
+                .scaledFont(16)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func line(_ change: BusinessWebsiteChange) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(change.label)
+                    .scaledFont(12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                Text(change.found)
+                    .scaledFont(17, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(change.now.map { "Your page says \($0)" } ?? "Your page has none")
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            BusinessFileButton(title: "Use this", style: .outline, isWorking: work == change.key) { onTake([change]) }
+                .accessibilityIdentifier("businessFile.website.\(change.key).use")
+        }
+    }
+}
+
 // MARK: - One line
 
 private struct BusinessFileLineCard: View {
@@ -384,7 +516,7 @@ private struct BusinessFileLineCard: View {
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
             if let said = line.sourceValue?.claimTrimmed {
-                let day = BusinessFileDates.short(line.at).map { " on \($0)" } ?? ""
+                let day = ClaimDates.dayOf(line.at).map { " on \($0)" } ?? ""
                 Text("You changed this\(day). The \(sourceNoun) said \(said).")
                     .scaledFont(16)
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -475,7 +607,7 @@ private struct BusinessFileSourceLine: View {
     var body: some View {
         let label = line.sourceLabel ?? "Your answer"
         let dated: String = {
-            guard let date = ClaimDates.date(line.checkedOn) else { return label }
+            guard let date = ClaimDates.checked(line.checkedOn) else { return label }
             let english = Locale(identifier: "en_US")
             return line.official
                 ? "\(label) · checked \(date.formatted(.dateTime.month(.abbreviated).day().year().locale(english)))"
@@ -523,7 +655,7 @@ private struct BusinessFileStatusPill: View {
     private var foreground: Color {
         switch status {
         case "confirmed": Theme.Color.success
-        case "fixed": Theme.Color.businessDark
+        case "fixed": Theme.Color.businessInk
         case "missing": Theme.Color.warning
         default: Theme.Color.appTextSecondary
         }
@@ -567,6 +699,7 @@ private struct BusinessFileButton: View {
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 }
             }
+            .pointerLift()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -579,6 +712,9 @@ private struct BusinessFileFixSheet: View {
     let onSave: (String) -> Void
     let onCancel: () -> Void
     @State private var value: String
+    /// The iPad card's height at the default text size: a one-line answer, or the description's several.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 320
+    @ScaledMetric(relativeTo: .body) private var descriptionHeight: CGFloat = 480
 
     init(line: BusinessFileLine, onSave: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
         self.line = line
@@ -603,6 +739,10 @@ private struct BusinessFileFixSheet: View {
         case "public_phone": .telephoneNumber
         default: nil
         }
+    }
+
+    private var isBlank: Bool {
+        value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
@@ -637,11 +777,16 @@ private struct BusinessFileFixSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { onSave(value) }
-                        .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(isBlank)
                         .accessibilityIdentifier("businessFile.fix.save")
                 }
             }
         }
+        .frame(idealHeight: line.key == "description" ? descriptionHeight : cardHeight)
+        // Cancel drops what was typed without asking, so Esc is Cancel only while nothing was.
+        .closesOnEscape("Cancel", enabled: value == line.ownerValue ?? line.value ?? "", perform: onCancel)
+        .keepsTypedWords(value != line.ownerValue ?? line.value ?? "")
+        .sendsOnCommandReturn("Save", enabled: !isBlank) { onSave(value) }
     }
 }
 
@@ -653,6 +798,8 @@ private struct BusinessFileAnswerSheet: View {
     let onSave: (String) -> Void
     let onCancel: () -> Void
     @State private var text: String
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 440
 
     init(
         line: BusinessFileLine,
@@ -713,7 +860,7 @@ private struct BusinessFileAnswerSheet: View {
             .navigationTitle(line.response == nil ? "Your answer" : "Change your answer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel).disabled(isSaving) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { onSave(trimmed) }
                         .disabled(trimmed.isEmpty || isSaving)
@@ -721,13 +868,10 @@ private struct BusinessFileAnswerSheet: View {
                 }
             }
         }
-    }
-}
-
-enum BusinessFileDates {
-    /// "Nov 11".
-    static func short(_ iso: String?) -> String? {
-        guard let iso, let date = ClaimDates.date(iso) else { return nil }
-        return date.formatted(.dateTime.month(.abbreviated).day().locale(Locale(identifier: "en_US")))
+        .frame(idealHeight: cardHeight)
+        .closesOnEscape("Cancel", enabled: !isSaving && text == line.response?.text ?? "", perform: onCancel)
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(text != line.response?.text ?? "", isBusy: isSaving)
+        .sendsOnCommandReturn("Save", enabled: !trimmed.isEmpty, isSending: isSaving) { onSave(trimmed) }
     }
 }

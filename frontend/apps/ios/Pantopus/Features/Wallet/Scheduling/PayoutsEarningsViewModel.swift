@@ -82,6 +82,8 @@ final class PayoutsEarningsViewModel {
     private(set) var payoutState: PayoutState = .notEnabled
     private(set) var connecting = false
     private(set) var withdrawing = false
+    /// The withdrawal being tried: its amount and the request key it keeps.
+    @ObservationIgnored private var withdrawAttempt: (amountCents: Int, key: String)?
     private(set) var toast: Toast?
 
     private(set) var availableDisplay = "0.00"
@@ -192,13 +194,25 @@ final class PayoutsEarningsViewModel {
         }
         withdrawing = true
         defer { withdrawing = false }
+        // One attempt keeps one key: tapping again after an answer that never
+        // came is the same withdrawal to the server, never a second one.
+        let amount = availableCents
+        if withdrawAttempt?.amountCents != amount { withdrawAttempt = (amount, UUID().uuidString) }
+        let key = withdrawAttempt?.key ?? UUID().uuidString
         do {
             let response: WalletWithdrawResponse = try await client.request(
-                WalletEndpoints.withdraw(body: WalletWithdrawRequest(amount: availableCents, idempotencyKey: UUID().uuidString))
+                WalletEndpoints.withdraw(body: WalletWithdrawRequest(amount: amount, idempotencyKey: key))
             )
+            withdrawAttempt = nil
             toast = .success(response.message ?? "Withdrawal initiated.")
             await fetch(showLoading: false)
         } catch let error as SchedulingError {
+            // The server answered: the attempt is over. No answer (offline, a
+            // server fault): the key stays for the retry.
+            switch error {
+            case .transport, .server: break
+            default: withdrawAttempt = nil
+            }
             toast = .error(error.userMessage ?? "Couldn't process the withdrawal.")
         } catch {
             toast = .error("Couldn't process the withdrawal.")

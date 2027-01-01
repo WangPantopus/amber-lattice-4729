@@ -7,6 +7,9 @@ import type { HomeEmergencyType } from '@pantopus/types';
 // applies (shutoffs, contacts, evacuation, medical, other). Shared by the three
 // web readers so none of them keeps a private list of values the column never
 // contains.
+/** Who reads it (the server's emergency.view): said where it is shown and where it is added. */
+export const EMERGENCY_SEEN_BY = 'Everyone who lives here or manages this home can see this. Children, guests and helpers can’t.';
+
 export type EmergencyCategory = 'shutoff' | 'contact' | 'evacuation' | 'medical' | 'other';
 
 export const EMERGENCY_CATEGORY_OF: Record<HomeEmergencyType, EmergencyCategory> = {

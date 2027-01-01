@@ -130,6 +130,49 @@ function normalName(words) {
   return rest.length && NAME_STARTS.has(first) ? [NAME_STARTS.get(first), ...rest].join(' ') : name;
 }
 
+// A numbered road has as many names as the offices that write it. A township road is "TWP RD 7", "TOWNSHIP RD 7", "T-7" or "TR 7", which reads as a trail; a state route is "SR 56",
+// "OH 56", "ROUTE 56" or "HIGHWAY 56". A bare "ROUTE 56" can be the state's or the nation's.
+const TOWNSHIP_ROADS = ['TOWNSHIP RD', 'TWP RD', 'TRL', 'T', 'TOWNSHIP HIGHWAY', 'TWP HIGHWAY', 'TOWNSHIP', 'TWP'];
+const COUNTY_ROADS = ['CR', 'COUNTY', 'CO', 'C R'];
+const BARE_ROADS = ['ROUTE', 'HIGHWAY'];
+// In Texas one number is one farm or ranch road's, whichever of these a county or a map calls it by. "PR 1234" there is a private road.
+const TEXAS_ROADS = [['FM', 'RM', 'RR', 'RR RD'], ['PR', 'PRIVATE RD', 'PVT RD']];
+
+/**
+ * The other names a numbered road's name can stand for, for a line with nothing on record under the one it was asked by. None for any other street.
+ * @param {string} name   A street's name as parse() reads it ("SR 56")
+ * @param {string} state  Its state's two letters
+ */
+function otherRoadNames(name, state = '') {
+  const [, road, number] = /^(.+) (\d+[A-Z]?)$/.exec(name || '') || [];
+  // A state's letters can read as a word: "WY 26" as Way, "MT 35" as Mount.
+  const stateRoads = ['SR', 'STATE', ...(state ? [normalName([state, '1']).slice(0, -2)] : [])];
+  // In Colorado, "CO 12" is the state's.
+  const countyRoads = COUNTY_ROADS.filter((other) => other !== state);
+  const names = [
+    ...(state === 'TX' ? TEXAS_ROADS : []).map((roads) => [roads, roads]),
+    [TOWNSHIP_ROADS, TOWNSHIP_ROADS], [countyRoads, countyRoads], [stateRoads, [...stateRoads, ...BARE_ROADS]], [['US'], BARE_ROADS], [BARE_ROADS, [...BARE_ROADS, ...stateRoads, 'US']],
+  ].find(([roads]) => roads.includes(road))?.[1] || [];
+  return names.filter((other) => other !== road).map((other) => `${other} ${number}`);
+}
+
+const COMPASS = { N: 'NORTH', S: 'SOUTH', E: 'EAST', W: 'WEST' };
+
+/**
+ * The other ways to write a road named for how far it runs from its county's corner: "1100 NORTH RD" is also "1100 N RD", "1100N RD" and "1100 RD N", and a county road "CR 1650N"
+ * also "CR 1650 N". None for any other street.
+ * @param {{ name: string, post: string }} street  As parse() reads it
+ * @returns {{ name: string, post: string }[]}
+ */
+function otherGridRoads({ name, post = '' }) {
+  const [, county = '', number, way] = /^(CR )?(\d{2,5})(?: ?(NORTH|SOUTH|EAST|WEST|[NSEW]))?$/.exec(name || '') || [];
+  const to = way ? way[0] : post;
+  if (!number || !COMPASS[to] || (way && post)) return [];
+  return [[`${number} ${COMPASS[to]}`, ''], [`${number} ${to}`, ''], [`${number}${to}`, ''], [number, to]]
+    .map(([road, after]) => ({ name: `${county}${road}`, post: after }))
+    .filter((road) => road.name !== name || road.post !== post);
+}
+
 /**
  * The characters that tell one unit from another: "#4-B", "APT 4 B" and "4b" are one unit; 012 stays 012. A floor stays
  * a floor (FL2), so the second floor of a two-flat doesn't read as apartment 2.
@@ -246,12 +289,18 @@ const SPANISH_LAST = /^((?:CALLE|AVE|AVENIDA|BLVD|BULEVAR|PASEO|CAMINO|VIA)\s+.+
 // A block and a lot, or a lettered house: A1, A-1, D 14, BLQ 5 12.
 const LETTERED_HOUSE = /^(?:BLOQUE\s+|BLQ\s+)?([A-Z]{1,2})-?\s?(\d+[A-Z]?)\s+(.+)$/;
 const BLOCK_HOUSE = /^(?:BLOQUE|BLQ)\s+(\d+)\s*[-#]?\s*(\d+[A-Z]?)\s+(.+)$/;
-// A road and its kilometer: CARR 123 KM 5.2, CARR 123 KM 5 HM 2.
-const KILOMETER = /^((?:CARR|CARRETERA|RD|ROUTE|PR)\s*-?\s*\d+[A-Z]?(?:\s+R\d+)?)\s+(?:KM|K)\s*([\d.]+)(?:\s+(?:HM|H)\s*(\d+))?$/;
+// A road and its kilometer: CARR 123 KM 5.2, CARR 123 KM 5 HM 2, CARR #123 KM 5.2. PR-123 is the same road.
+const KILOMETER = /^(?:CARR|CARRETERA|RD|ROUTE|PR)\s*-?\s*#?\s*(\d+[A-Z]?(?:\s+R\d+)?)\s+(?:KM|K)\s*([\d.]+)(?:\s+(?:HM|H)\s*(\d+))?$/;
 // The house number and any half: "123", "123 1/2", "123A", "12-34"; Wisconsin's grid: "N89W16785"; a grid number with one
-// direction: "N1234" (Eagle County CO writes it after the street name, so a person types it first). Tried last, so it reads
-// only lines that read as nothing otherwise.
-const HOUSE = /^(\d+[A-Z]?(?:-\d+[A-Z]?)?|[NSEW]\d+\s?[NSEW]\d+|[NSEW]\d+)(?:\s+(\d\/\d))?\s+(.+)$/;
+// direction: "N1234" (Eagle County CO writes it after the street name, so a person types it first); the miles and direction
+// from a baseline that country roads west of Chicago start with: "25W123", "0N456" (one home in nine in DuPage and Kane
+// counties). Tried last, so they read only lines that read as nothing otherwise.
+const HOUSE = /^(\d+[A-Z]?(?:-\d+[A-Z]?)?|[NSEW]\d+\s?[NSEW]\d+|[NSEW]\d+|\d+[NSEW]\d+)(?:\s+(\d\/\d))?\s+(.+)$/;
+// Texas's farm and ranch roads as people and maps write them, whose number would read as an apartment's: "FARM TO MARKET ROAD 917", "FARM-TO-MARKET RD 917", "FM RD 917" and "FM917" are
+// FM 917, and "RANCH TO MARKET ROAD 2222" is RM 2222.
+const MARKET_ROAD = /\b(?:(FARM|RANCH)[ -]TO[ -](?:MARKET|MKT)(?: (?:ROAD|RD|HIGHWAY|HWY))?|(FM|RM) (?:ROAD|RD|HIGHWAY|HWY)|(FM)) ?(?=\d)/;
+// "RR RD 1376" is Ranch Road 1376, as this file names it and some people write it.
+const RANCH_ROAD = /\bRR (?:ROAD|RD) (?=\d)/;
 const POST_OFFICE_BOX = /^(?:P ?O ?BOX|POST OFFICE BOX|POB|BOX|APARTADO|APDO)\s*#?\s*([A-Z0-9-]+)$/;
 const ROUTE_BOX = /^((?:RR|R R|RURAL ROUTE|RURAL RTE|RFD|R F D|RT|RTE|ROUTE|HC|HCR|H C R|HIGHWAY CONTRACT ROUTE|HIGHWAY CONTRACT|STAR ROUTE))\s*(\d+)\s+(?:BOX|BX)\s*#?\s*([A-Z0-9-]+(?:\s[A-Z])?)$/;
 // PSC 3 BOX 1234, CMR 450 BOX 123, UNIT 2050 BOX 4190, OMC 1 BOX 3, OPC 1 BOX 3 (as USPS writes some, through Google).
@@ -276,7 +325,7 @@ function postalForm(text, state) {
   }
   const road = KILOMETER.exec(text);
   if (road) {
-    return { form: 'kilometer', ...empty, number: `KM${road[2]}${road[3] ? `.${road[3]}` : ''}`, name: normalName(road[1].replace(/-/g, ' ').split(' ').filter(Boolean)), unit: '' };
+    return { form: 'kilometer', ...empty, number: `KM${road[2]}${road[3] ? `.${road[3]}` : ''}`, name: `CARR ${road[1]}`, unit: '' };
   }
   return null;
 }
@@ -318,14 +367,15 @@ function takeUrbanization(pieces, unit) {
  */
 function parse(line, unit = '', { state = '', zip = '' } = {}) {
   const code = stateCode(state);
-  const pieces = String(line ?? '').split(',').map(clean).filter(Boolean);
+  // "Carr. 2, Km 14.7" is one piece.
+  const pieces = String(line ?? '').replace(/,(?=\s*k\.?m\.?\s*\d)/i, ' ').split(',').map(clean).filter(Boolean);
   const { urbanization, secondary: given, text: taken } = takeUrbanization(pieces, clean(unit));
   const urb = urbanization ? { urbanization } : {};
   const postal = postalForm(taken, code);
   if (postal) return { ...postal, ...urb, unit: unitKey(given) };
 
   const inPuertoRico = code === 'PR' || /^00[679]/.test(String(zip ?? '')) || Boolean(urbanization);
-  let text = taken;
+  let text = taken.replace(MARKET_ROAD, (_, words, letters, bare) => `${words ? `${words[0]}M` : letters || bare} `).replace(RANCH_ROAD, 'RANCH RD ');
   let secondary = given;
   // APT 4B 123 MAIN ST.
   const leading = /^(\S+)\s+(#?[A-Z0-9/-]+)\s+(\d.*)$/.exec(text);
@@ -398,4 +448,4 @@ function stateCode(value) {
 /** A county FIPS code's state. */
 const stateOfCounty = (fips) => CODE_BY_FIPS.get(String(fips).slice(0, 2)) || '';
 
-module.exports = { parts, parse, sortKey, unitKey, houseNumber, zip5, city, stateCode, stateOfCounty };
+module.exports = { parts, parse, otherRoadNames, otherGridRoads, sortKey, unitKey, houseNumber, zip5, city, stateCode, stateOfCounty };

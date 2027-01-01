@@ -67,6 +67,9 @@ const ACTION_RISK_TIERS = {
 
 const MAX_RESIDENCY_CLAIMS_PER_30D = 5;
 
+/** When another document can be sent after this refusal: the day My homes names too (homeOwnershipClaimListService). */
+const againAfter = (refusal) => new Date(Date.parse(refusal.updated_at) + REJECTION_COOLDOWN_DAYS * 24 * 60 * 60 * 1000).toISOString();
+
 /**
  * Eligibility for a RESIDENCY claim (claim_type 'resident') — the instant
  * verification door (Wedge Phase 2, D3): a resident uploads a utility bill,
@@ -114,12 +117,13 @@ async function canSubmitResidencyClaim(homeId, userId) {
   const cooldownDate = new Date(now.getTime() - REJECTION_COOLDOWN_DAYS * 24 * 60 * 60 * 1000);
   const { data: recentRejection, error: rejectionError } = await supabaseAdmin
     .from('HomeOwnershipClaim')
-    .select('id')
+    .select('id, updated_at')
     .eq('home_id', homeId)
     .eq('claimant_user_id', userId)
     .eq('claim_type', 'resident')
     .eq('state', 'rejected')
     .gte('updated_at', cooldownDate.toISOString())
+    .order('updated_at', { ascending: false })
     .limit(1)
     .maybeSingle();
   if (rejectionError) throw claimCheckUnavailable();
@@ -142,6 +146,7 @@ async function canSubmitResidencyClaim(homeId, userId) {
     errors: existingActive ? [...errors, 'You already have an active residency claim for this home'] : errors,
     blockCode: existingActive ? 'EXISTING_RESIDENCY_CLAIM' : null,
     existingClaimId: existingActive ? existingActive.id : null,
+    claimAgainAt: recentRejection && !existingActive ? againAfter(recentRejection) : null,
     // Stored in HomeOwnershipClaim.routing_classification, whose enum has no
     // residency value; a residency claim never contests ownership.
     routingClassification: 'standalone_claim',
@@ -217,11 +222,12 @@ async function canSubmitOwnerClaim(homeId, userId) {
   const cooldownDate = new Date(now.getTime() - REJECTION_COOLDOWN_DAYS * 24 * 60 * 60 * 1000);
   const { data: recentRejection, error: rejectionError } = await supabaseAdmin
     .from('HomeOwnershipClaim')
-    .select('id')
+    .select('id, updated_at')
     .eq('home_id', homeId)
     .eq('claimant_user_id', userId)
     .eq('state', 'rejected')
     .gte('updated_at', cooldownDate.toISOString())
+    .order('updated_at', { ascending: false })
     .limit(1)
     .maybeSingle();
 
@@ -230,11 +236,14 @@ async function canSubmitOwnerClaim(homeId, userId) {
     errors.push('Please wait before submitting another claim for this home');
   }
 
+  // Their own residency claim is another question, reviewed on its own, and doesn't stand in the way: canSubmitResidencyClaim
+  // likewise takes one beside an open ownership claim.
   const { data: existingActive, error: activeError } = await supabaseAdmin
     .from('HomeOwnershipClaim')
     .select('id')
     .eq('home_id', homeId)
     .eq('claimant_user_id', userId)
+    .neq('claim_type', 'resident')
     .in('state', ['draft', 'submitted', 'pending_review', 'pending_challenge_window', 'needs_more_info'])
     .limit(1)
     .maybeSingle();
@@ -275,6 +284,7 @@ async function canSubmitOwnerClaim(homeId, userId) {
     allowed: errors.length === 0,
     errors,
     blockCode: null,
+    claimAgainAt: recentRejection && !existingActive ? againAfter(recentRejection) : null,
     routingClassification,
     flags: householdClaimConfig.flags,
   };
@@ -414,12 +424,13 @@ function evaluateRentalFirewall(home, claimMethod) {
 
   if (claimMethod === null) return { blocked: false };
 
-  const softDocMethods = ['doc_upload', 'vouch'];
-  if (softDocMethods.includes(claimMethod)) {
+  // A landlord can send a document for a home their renter added first: Pantopus reviews it (routes/homeOwnership.js files
+  // it for review), and nobody living there decides it. A tenant's word still can't make someone the owner.
+  if (claimMethod === 'vouch') {
     return {
       blocked: true,
-      reason: 'Owner verification for rental/managed properties requires landlord approval or title verification',
-      allowedMethods: ['escrow_agent', 'landlord_portal', 'property_data_match'],
+      reason: 'Owner verification for rental/managed properties requires a document, landlord approval or title verification',
+      allowedMethods: ['doc_upload', 'escrow_agent', 'landlord_portal', 'property_data_match'],
     };
   }
 
@@ -706,6 +717,7 @@ async function recalculateTier(claimId) {
 }
 
 module.exports = {
+  REJECTION_COOLDOWN_DAYS,
   canSubmitOwnerClaim,
   canSubmitResidencyClaim,
   getRequiredVerificationTier,

@@ -15,3 +15,17 @@ export function homeInviteDates(startDay: string, endDay: string) {
   const end = lastDay ? new Date(lastDay.getFullYear(), lastDay.getMonth(), lastDay.getDate() + 1) : undefined;
   return { start_at: start?.toISOString(), end_at: end?.toISOString() };
 }
+
+/** The last local day somebody still has access, for a date field: access that ends at midnight ends with the day before. */
+export function lastAccessDay(endsAt?: string | null) {
+  const last = endsAt ? new Date(Date.parse(endsAt) - 1) : null;
+  if (!last || Number.isNaN(last.getTime())) return '';
+  return [last.getFullYear(), last.getMonth() + 1, last.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+}
+
+/** "through December 31, 2026", or with the time when it ends within a day. */
+export function accessEndLabel(endsAt: string) {
+  const end = new Date(endsAt);
+  if (end.getHours() || end.getMinutes()) return `until ${end.toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' })}`;
+  return `through ${new Date(end.getTime() - 1).toLocaleDateString(undefined, { dateStyle: 'long' })}`;
+}

@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import InsightsLink from '@/components/insights/InsightsLink';
 import { colors } from '@/components/moments/momentState';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import { useBackWhenMissing } from '../serverBehind';
@@ -111,6 +112,7 @@ export function AtlasItem({ moment: m, account, onClose, onDeleted }: { moment: 
             <button type="button" className="rp-button rp-button-quiet" onClick={onClose}>
               Close
             </button>
+            <InsightsLink path={`moment/${m.id}`} icon={false} className="rp-button rp-button-quiet" />
             <button type="button" className="rp-button rp-button-danger" onClick={() => setAsking(true)}>
               Delete for good
             </button>

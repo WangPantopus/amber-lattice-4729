@@ -2,18 +2,18 @@
 
 import { useState, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
+import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import { launchFeatures } from '@/lib/featureFlags';
 import Field from '../shared/Field';
+import { ROLE_LABELS, ROLE_LINES } from './SeatCard';
+import SeatPermissions from './SeatPermissions';
+import { ROLE_DEFAULTS, ROLE_PERMISSION_GROUPS, ROLE_PERMISSIONS, type SeatRole } from './rolePermissions';
 import type { SeatListItem } from '@pantopus/types';
 
-const ROLE_LABELS: Record<string, string> = {
-  admin: 'Admin',
-  editor: 'Editor',
-  staff: 'Staff',
-  viewer: 'Viewer',
-};
+const ROLES = ['admin', 'editor', 'staff', 'viewer'] as const;
 
 interface EditSeatModalProps {
   open: boolean;
@@ -27,6 +27,7 @@ export default function EditSeatModal({ open, onClose, businessId, seat, onSucce
   const [form, setForm] = useState({ display_name: '', role_base: 'viewer' });
   const [saving, setSaving] = useState(false);
   const titleId = useId();
+  const plansBusiness = useFeatureFlag('plans_business', { enabled: open });
 
   // Escape closes the dialog, as its close button does.
   useEffect(() => {
@@ -54,7 +55,7 @@ export default function EditSeatModal({ open, onClose, businessId, seat, onSucce
 
   const handleSave = async () => {
     if (!form.display_name.trim()) {
-      toast.error('Display name is required');
+      toast.error('Give them a name on the team');
       return;
     }
     setSaving(true);
@@ -63,11 +64,11 @@ export default function EditSeatModal({ open, onClose, businessId, seat, onSucce
         display_name: form.display_name.trim(),
         role_base: form.role_base as 'admin' | 'editor' | 'staff' | 'viewer',
       });
-      toast.success('Seat updated');
+      toast.success('Saved');
       onSuccess();
       onClose();
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Failed to update seat';
+      const msg = e instanceof Error ? e.message : 'That couldn’t be saved. Please try again.';
       toast.error(msg);
     } finally {
       setSaving(false);
@@ -87,7 +88,7 @@ export default function EditSeatModal({ open, onClose, businessId, seat, onSucce
         >
           {/* Header */}
           <div className="flex items-center justify-between p-5 border-b border-app">
-            <h3 id={titleId} className="text-lg font-semibold text-app">Edit Seat</h3>
+            <h3 id={titleId} className="text-lg font-semibold text-app">Name and role</h3>
             <button onClick={onClose} className="p-1 rounded-lg hover:bg-surface-raised transition" aria-label="Close">
               <X className="w-5 h-5 text-app-secondary" />
             </button>
@@ -96,7 +97,7 @@ export default function EditSeatModal({ open, onClose, businessId, seat, onSucce
           {/* Body */}
           <div className="p-5 space-y-4">
             <Field
-              label="Display Name *"
+              label="Name on the team *"
               value={form.display_name}
               onChange={(v) => setForm({ ...form, display_name: v })}
               placeholder="e.g. Front Desk"
@@ -110,12 +111,17 @@ export default function EditSeatModal({ open, onClose, businessId, seat, onSucce
                 onChange={(e) => setForm({ ...form, role_base: e.target.value })}
                 className="w-full rounded-lg border border-app-strong px-3 py-2 text-sm focus:ring-2 focus:ring-violet-500 focus:border-violet-500"
               >
-                {Object.entries(ROLE_LABELS).map(([k, v]) => (
-                  <option key={k} value={k}>{v}</option>
+                {ROLES.map((role) => (
+                  <option key={role} value={role}>{ROLE_LABELS[role]}</option>
                 ))}
               </select>
+              <p className="mt-1 text-xs text-app-secondary">{ROLE_LINES[form.role_base]}</p>
             </div>
 
+            {/* One person's own switches, over the role they have. Another role is shown as it comes until it is saved. */}
+            {seat.invite_status === 'accepted' && form.role_base === seat.role_base
+              ? <SeatPermissions businessId={businessId} seatId={seat.id} seatName={seat.display_name || 'this person'} plansBusiness={plansBusiness} />
+              : <RoleIncludes role={form.role_base} plansBusiness={plansBusiness} />}
           </div>
 
           {/* Footer */}
@@ -138,5 +144,39 @@ export default function EditSeatModal({ open, onClose, businessId, seat, onSucce
       </div>
     </>,
     document.body,
+  );
+}
+
+/** What the picked role holds: for an invite nobody has accepted, or a role not saved yet. */
+function RoleIncludes({ role, plansBusiness }: { role: string; plansBusiness: boolean }) {
+  const held = ROLE_DEFAULTS[role as SeatRole];
+  const headingId = useId();
+  if (!held) return null;
+  const shown = ROLE_PERMISSIONS.filter((p) => held.has(p.key)
+    && (p.needs !== 'plans_business' || plansBusiness)
+    && (p.needs !== 'public_scheduling' || launchFeatures.publicScheduling));
+  return (
+    <section aria-labelledby={headingId} data-testid="seat-role-includes">
+      <h4 id={headingId} className="text-sm font-medium text-app-strong mb-2">Included with {ROLE_LABELS[role] ?? role}</h4>
+      <div className="space-y-3">
+        {ROLE_PERMISSION_GROUPS.map((group) => {
+          const rows = shown.filter((p) => p.group === group);
+          if (rows.length === 0) return null;
+          return (
+            <div key={group}>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-app-secondary mb-1">{group}</p>
+              <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
+                {rows.map((p) => (
+                  <li key={p.key} className="flex items-center gap-1.5 text-sm text-app">
+                    <Check className="w-3.5 h-3.5 flex-shrink-0 text-violet-600" aria-hidden="true" />
+                    {p.label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

@@ -418,7 +418,7 @@ final class SchedulingOnboardingModel: WizardModel {
             }
             : nil
 
-        let name = flow == .home ? "Household meeting" : "\(serviceTypeLabel)"
+        let name = serviceName
         var created = false
         var eventTypeId: String?
         var attempt = 0
@@ -430,7 +430,7 @@ final class SchedulingOnboardingModel: WizardModel {
                 slug: etSlug,
                 durations: [duration],
                 defaultDuration: duration,
-                locationMode: flow == .business ? "in_person" : "video",
+                locationMode: serviceLocationMode,
                 assignmentMode: assignment,
                 requiresApproval: requiresApproval,
                 priceCents: priceCents
@@ -486,14 +486,5 @@ final class SchedulingOnboardingModel: WizardModel {
         pageSlug = pageResult?.page.slug
 
         stepIndex = totalSteps + 1
-    }
-
-    private var serviceTypeLabel: String {
-        switch serviceType {
-        case "quote": "Quote visit"
-        case "survey": "Site survey"
-        case "service_call": "Service call"
-        default: "Consultation"
-        }
     }
 }

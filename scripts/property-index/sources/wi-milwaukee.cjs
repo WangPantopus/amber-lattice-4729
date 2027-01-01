@@ -34,21 +34,24 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const FEE_RATE = 0.003;
 const USE_WORDS = { 8810: 'Single-family household', 8811: 'Condominium', 8820: 'Two-family residential', 8830: 'Multi-family residential', 8880: 'Vacant lot', 8885: 'Vacant lot with improvements', 8899: 'Mixed residential and commercial' };
 
-function useOf(code, buildingType) {
+function useOf(code, buildingType, bedrooms, units) {
   const [c, t] = [String(code ?? '').trim(), String(buildingType ?? '').trim()];
   if (c === '8811') return ['property', 'condo'];
   if (c === '8810') return t === '07' ? ['property', 'townhouse'] : ['property', 'house'];
   if (c === '8820') return ['building', 'multi_unit'];
   if (c === '8830' || c === '8890') return /^(15)$/.test(t) ? ['building', 'multi_unit'] : ['building', 'apartment'];
+  // Bedrooms on a lot called vacant, over a shop or in another use: a home, or several. A building with no value is one since torn down.
+  if (bedrooms) return units > 1 ? ['building', 'multi_unit'] : ['property', null];
   if (c === '8880' || c === '8885') return ['parcel', null];
-  return ['other', null];
+  // 8899: homes and a business in one building.
+  return [c === '8899' ? 'building' : 'other', null];
 }
 
 function fromRow(row, today) {
   const address = streetParts({ number: row.HOUSE_NR_LO, numberSuffix: row.HOUSE_NR_SFX, pre: row.SDIR, name: row.STREET, suffix: row.STTYPE });
   const parcel = word(row.TAXKEY);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.LAND_USE, row.BLDG_TYPE);
+  const [kind, homeType] = useOf(row.LAND_USE, row.BLDG_TYPE, positive(row.C_A_IMPRV) && positive(row.BEDROOMS), positive(row.NR_UNITS));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property';
   const on = home || kind === 'building';

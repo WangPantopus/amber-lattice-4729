@@ -31,7 +31,7 @@ const REVIEW_OVERDUE_AFTER = DAY;
 // States a claim is in before a reviewer has answered it. needs_more_info is the reviewer's own ask.
 const UNANSWERED_STATES = ['submitted', 'pending_review', 'pending_challenge_window'];
 const OPEN_STATES = [...UNANSWERED_STATES, 'needs_more_info', 'disputed'];
-const CLAIM_FIELDS = 'id, home_id, claimant_user_id, claim_type, state, claim_phase_v2, terminal_reason, merged_into_claim_id, expires_at, method, reviewed_at, created_at';
+const CLAIM_FIELDS = 'id, home_id, claimant_user_id, claim_type, state, claim_phase_v2, terminal_reason, merged_into_claim_id, expires_at, method, reviewed_at, created_at, owner_check_state';
 
 function reminderKey(claimId, stage) {
   return `claim-document-reminder:${claimId}:${stage}`;
@@ -152,7 +152,8 @@ async function remindReviewers(options = {}) {
     throw error;
   }
 
-  const open = (data || []).filter(claim => isOpenForReview(claim, now));
+  // An owner check that is waiting out its days (VERIFY2) isn't waiting for a reviewer.
+  const open = (data || []).filter(claim => isOpenForReview(claim, now) && claim.owner_check_state !== 'waiting');
   const documents = await documentTimes(open.map(claim => claim.id));
   let count = 0;
   let longestWait = 0;

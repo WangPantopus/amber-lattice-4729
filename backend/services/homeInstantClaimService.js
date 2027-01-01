@@ -4,11 +4,13 @@
 // owner powers still need the address verified. Behind the home_instant_claim flag, off by default; turning it off
 // stops new claims (claim_home_private_setup reads the flag row itself). The address watch decides first: a high
 // level holds the claim until the address is proven (and opens an admin review case), a medium one gives the claim
-// 14 days to settle instead of 7, and a watch that can't read holds it too.
+// 14 days to settle instead of 7, and a watch that can't read holds it too. So does a case still in force, open or kept
+// by a reviewer, after its signals have passed, as homeListService's claim_held already says.
 const db = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const featureFlagService = require('./featureFlagService');
 const { watchResidencyRequest } = require('../utils/homeSecurityPolicy');
+const addressReviewService = require('./addressValidation/addressReviewService');
 const { validityDays } = require('../utils/verificationAge');
 
 const FLAG = 'home_instant_claim';
@@ -29,7 +31,7 @@ const isOn = user => featureFlagService.isFeatureEnabled(FLAG, user).catch(() =>
  * { claimed: false, reason, status, message } where reason is 'off', 'held', a HOME_CLAIM_* code or 'unavailable'.
  * `user` is req.user ({ id, role }); `source` names the door for the address watch log.
  */
-async function claimPrivateSetup({ homeId, user, source }) {
+async function claimPrivateSetup({ homeId, user, source, skipAdminAlert = false }) {
   const userId = user?.id;
   if (!UUID.test(homeId || '') || !UUID.test(userId || '')) {
     return { claimed: false, reason: 'HOME_CLAIM_INVALID', status: 400, message: REFUSALS.HOME_CLAIM_INVALID[1] };
@@ -43,7 +45,7 @@ async function claimPrivateSetup({ homeId, user, source }) {
     return { claimed: false, reason: 'HOME_CLAIM_UNAVAILABLE', status: 409, message: postalHold.message };
   }
   const watch = await watchResidencyRequest({ homeId, userId, source });
-  if (!watch || watch.level === 'high') {
+  if (!watch || watch.level === 'high' || await addressReviewService.watchHolds(homeId, userId).catch(() => true)) {
     return { claimed: false, reason: 'held', status: 200,
       message: 'We need to check this address first. Verify it by mail to open your household tools.' };
   }
@@ -62,6 +64,13 @@ async function claimPrivateSetup({ homeId, user, source }) {
   if (data.ok === true && data.home_id === homeId) {
     if (!data.replayed) {
       logger.info('home_claim.instant', { home_id: homeId, user_id: userId, source, risk: watch.level });
+      if (!skipAdminAlert) {
+        require('./adminAlerts').notifyInstantClaimSubmitted({
+          homeId,
+          claimantUserId: userId,
+          settlesAt: data.settles_at || null,
+        }).catch(() => {});
+      }
     }
     return { claimed: true, homeId, settlesAt: data.settles_at || null, replayed: data.replayed === true };
   }
@@ -93,7 +102,7 @@ async function rpcBoolean(name, args) {
   return data;
 }
 
-/** Someone who proved the address says a person whose access is a claim lives here. Throws a status error. */
+/** Someone who lives here says that a person whose access is a claim, or whom nobody answered, lives here too. Throws a status error. */
 async function confirmMember({ homeId, actorId, targetId }) {
   if (![homeId, actorId, targetId].every(id => UUID.test(id || ''))) {
     throw statusError('CLAIM_CONFIRM_INVALID', ...CONFIRM_REFUSALS.CLAIM_CONFIRM_INVALID);
@@ -118,7 +127,9 @@ async function confirmMember({ homeId, actorId, targetId }) {
   if (!data.replayed) {
     // The person isn't told who confirmed them, as they aren't told who proved the address.
     await notify({ userId: ids.p_target_id, type: 'home_claim_confirmed', title: 'You\'re confirmed',
-      body: `A resident who verified the address confirmed you live at ${data.home_label}. The home's records are open to you again.`,
+      body: data.newcomer === true
+        ? `Somebody at ${data.home_label} confirmed you live there. You can open what everybody who lives there can.`
+        : `A resident who verified the address confirmed you live at ${data.home_label}. The home's records are open to you again.`,
       icon: '🏡', link: `/homes/${ids.p_home_id}/dashboard`, metadata: { home_id: ids.p_home_id } });
   }
   return { confirmed: true, replayed: data.replayed };
@@ -146,12 +157,12 @@ async function tellProofOverClaims({ homeId, provenUserId }) {
     // The claimer isn't told who proved the address: someone who claimed another person's home shouldn't learn who lives there.
     for (const claim of claims) {
       await notify({ userId: claim.user_id, type: 'home_claim_set_aside', title: 'A resident verified this address',
-        body: `Someone verified they live at ${label}. The home's private records, like codes, documents, bills and emergency info, are hidden from you until they confirm you live there too.`,
+        body: `Someone verified they live at ${label}. You see only the overview and tasks until they confirm you live there too.`,
         icon: '🏡', link: `/homes/${homeId}/dashboard`, metadata: { home_id: homeId },
         idempotencyKey: `home-claim-set-aside:${claim.id}:${proofKey}` });
     }
     await notify({ userId: provenUserId, type: 'home_claim_to_review', title: 'Confirm who lives here',
-      body: `${claims.length === 1 ? 'Someone' : `${claims.length} people`} claimed ${label} before you verified your address. Until you confirm they live there, they can't see the home's codes, documents, bills or emergency info. Confirm or remove them in Members.`,
+      body: `${claims.length === 1 ? 'Someone' : `${claims.length} people`} claimed ${label} before you verified your address. They see only the overview and tasks until you confirm they live there. Confirm or remove them in Members.`,
       icon: '🔔', link: `/homes/${homeId}/members`, metadata: { home_id: homeId },
       idempotencyKey: `home-claim-to-review:${proofKey}` });
   } catch (error) {

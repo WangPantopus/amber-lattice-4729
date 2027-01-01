@@ -10,6 +10,63 @@
 import Foundation
 
 extension ReinventedPulseModel {
+    /// One row of the list: a band's line, a heading (Explore's "Today, elsewhere"), a Moment, or a post; in Explore
+    /// each item carries why it is there.
+    enum Row: Identifiable {
+        case band(ReinventedBandDTO)
+        case heading(String)
+        case moment(MomentDTO, why: String?, kept: Bool)
+        case post(PulsePostCardContent, why: String?)
+
+        var id: String {
+            switch self {
+            case let .band(band): "band-\(band.band)"
+            case let .heading(words): "heading-\(words)"
+            case let .moment(moment, _, _): "moment-\(moment.id)"
+            case let .post(card, _): "post-\(card.id)"
+            }
+        }
+    }
+
+    var isEmpty: Bool {
+        items.isEmpty
+    }
+
+    /// Hidden, or its author muted, anywhere in the app: the row isn't drawn, and the ones around it stay.
+    static func shows(_ post: FeedPostDTO) -> Bool {
+        FeedModerationStore.shared.isVisible(postId: post.id, userId: post.userId, businessAuthorId: post.businessAuthorId)
+    }
+
+    /// How many posts of the last read have left the list since: hidden, or their author muted.
+    var leftList: Int {
+        items.count { item in
+            if case let .post(post) = item.content { !Self.shows(post) } else { false }
+        }
+    }
+
+    /// What follows a hide or a mute from a card.
+    static var takeOut: ProfilePostTakeOut {
+        ProfilePostTakeOut(
+            hidden: { ReinventedViewerPresenter.shared.postHidden() },
+            muted: { ReinventedViewerPresenter.shared.authorChanged() }
+        )
+    }
+
+    /// The person watching (for "Pass it on", never on their own post).
+    var viewer: String? {
+        viewerId
+    }
+
+    /// A post's travel (CONTRACT 8f): who passed it on or carried it here, an Eyes-on Ask's window.
+    func travel(of postId: String) -> ReinventedTravelDTO? {
+        items.first { $0.id == postId }?.travel
+    }
+
+    /// The Moment's author is the person watching.
+    func isMine(_ moment: MomentDTO) -> Bool {
+        moment.author.id == viewerId
+    }
+
     /// The list as drawn: each band's line where the band changes, then its items.
     var rows: [Row] {
         let cardsById = Dictionary(cards.cards.map { ($0.id, $0) }) { first, _ in first }
@@ -40,7 +97,7 @@ extension ReinventedPulseModel {
             }
             switch item.content {
             case let .moment(moment): rows.append(.moment(moment, why: why[item.id], kept: item.kept))
-            case let .post(post): if let card = cardsById[post.id] { rows.append(.post(card, why: why[item.id])) }
+            case let .post(post): if let card = cardsById[post.id], Self.shows(post) { rows.append(.post(card, why: why[item.id])) }
             }
         }
         return rows
@@ -126,6 +183,16 @@ enum ReinventedPulseLine: Identifiable {
         case let .row(row): row.id == rowId
         case let .pair(first, second): first.shows(rowId) || second.shows(rowId)
         case let .lead(cell), let .waiting(cell): cell.shows(rowId)
+        }
+    }
+
+    /// The posts' and Moments' rows it shows; none for a band's label or a heading.
+    var things: [String] {
+        switch self {
+        case .row(.band), .row(.heading): []
+        case let .row(row): [row.id]
+        case let .pair(first, second): first.rowIds + second.rowIds
+        case let .lead(cell), let .waiting(cell): cell.rowIds
         }
     }
 
@@ -222,5 +289,67 @@ enum ReinventedPulseLine: Identifiable {
                 seen: allSeen
             )
         }
+    }
+}
+
+extension ReinventedPulseModel {
+    /// The post whose first photo carries a stamp, playable items or dots, for its grid and viewer; nil for others.
+    func cover(of postId: String) -> PostMediaCover? {
+        guard let item = items.first(where: { $0.id == postId }), item.placed, case let .post(post) = item.content else { return nil }
+        return PostMediaCover(postId: post.id, authorId: post.userId ?? "", placed: true)
+    }
+}
+
+// MARK: - "Alive elsewhere" (2026-11-30)
+
+extension ReinventedPulseModel {
+    /// The band the server puts Explore's items under after a thin Around me.
+    nonisolated static let elsewhereBand = "elsewhere"
+
+    /// Nothing of the reader's own area: no item, or only "Alive elsewhere · Explore", which the server adds after a
+    /// thin Around me. The wider first look looks past that shelf.
+    var isLocallyEmpty: Bool {
+        items.allSatisfy { $0.band == Self.elsewhereBand }
+    }
+
+    /// The list says that it is quiet here: not over posts from other towns while no place of the person's is known.
+    var saysQuiet: Bool {
+        isLocallyEmpty && !(placeUnknown && !items.isEmpty)
+    }
+
+    /// Everything within reach, as drawn, has something of the person's own area.
+    var holdsOwnArea: Bool {
+        items.contains(where: \.isOfOwnArea)
+    }
+}
+
+extension ReinventedListItemDTO {
+    /// Under one of the distance headings of Around me's whole list. The person's own new post put on top and a notice for
+    /// everyone have none; posts without a place and Explore's shelf have their own.
+    var isOfOwnArea: Bool {
+        band != nil && band != "no_place" && band != ReinventedPulseModel.elsewhereBand
+    }
+}
+
+extension ReinventedListResponse {
+    /// The whole list has something of the person's own area; never without a place to read around.
+    var holdsOwnArea: Bool {
+        !needsPlace && items.contains(where: \.isOfOwnArea)
+    }
+
+    /// It holds anything besides Explore's shelf.
+    var holdsRows: Bool {
+        items.contains { $0.band != ReinventedPulseModel.elsewhereBand }
+    }
+}
+
+extension ReinventedPulseList {
+    /// The one line over a post that stays: its kind (`ReinventedPostKind`), or an Around you story's topic.
+    static func status(of card: PulsePostCardContent) -> String {
+        card.story?.topic ?? card.postKind.line(
+            answers: card.commentCount,
+            wantToGo: card.reaction.signals.map { PostSignalStore.shared.shown($0).count(of: .wantToGo) } ?? 0,
+            going: card.reaction.likeCount
+        )
     }
 }

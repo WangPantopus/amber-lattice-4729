@@ -162,12 +162,12 @@ private fun SettingsBody(
             SettingsRow(
                 label = "Default availability",
                 sublabel = "Your weekly hours",
-                showDivider = data.paidEnabled,
+                showDivider = data.hasPolicyRow,
                 onClick = { onNavigate(vm.availabilityRoute()) },
             )
             // The policy editor is a paid surface; with paid scheduling off it only
             // says "coming soon", so the row is gated like the Payments group.
-            if (data.paidEnabled) {
+            if (data.hasPolicyRow) {
                 val cancelSaving = data.savingRow == "cancellation"
                 val cancelSaved = data.justSavedRow == "cancellation"
                 SettingsRow(

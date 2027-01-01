@@ -20,6 +20,8 @@ struct GuidancePointerView: View {
     @State private var anchor: CGRect?
     @State private var cornerRadius: CGFloat?
     @State private var bubbleHeight: CGFloat = 0
+    /// The iPhone Duo's fold while it is half folded: the bubble keeps to one side of it.
+    @State private var fold: CGRect?
     @AccessibilityFocusState private var titleFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
 
@@ -34,6 +36,7 @@ struct GuidancePointerView: View {
                 pointer(anchor: anchor, screen: proxy.size)
             }
         }
+        .readsActiveFold($fold)
         .ignoresSafeArea()
         .opacity(model.isShown ? 1 : 0)
         .animation(.easeOut(duration: 0.2), value: model.isShown)
@@ -63,8 +66,9 @@ struct GuidancePointerView: View {
         let ring = anchor.insetBy(dx: -Self.clearance, dy: -Self.clearance)
         let radius = (cornerRadius ?? min(anchor.width, anchor.height) / 2) + Self.clearance
         let width = min(Self.bubbleWidth, screen.width - Self.edge * 2)
-        let above = anchor.midY > screen.height / 2
-        let x = min(max(anchor.midX - width / 2, Self.edge), screen.width - Self.edge - width)
+        let above = isAbove(ring: ring, screen: screen)
+        let side = page(for: anchor, width: width, screen: screen)
+        let x = min(max(anchor.midX - width / 2, side.lowerBound + Self.edge), side.upperBound - Self.edge - width)
         let arrowX = min(max(anchor.midX - x, 20), width - 20)
         let rawY = above ? ring.minY - Self.gap - bubbleHeight : ring.maxY + Self.gap
         let y = min(max(rawY, Self.edge), screen.height - Self.edge - bubbleHeight)
@@ -87,6 +91,27 @@ struct GuidancePointerView: View {
         }
         .frame(width: screen.width, height: screen.height, alignment: .topLeading)
         .accessibilityElement(children: .contain)
+    }
+
+    /// The part of the screen the bubble may use: all of it, or the control's side of a fold that runs down it.
+    private func page(for anchor: CGRect, width: CGFloat, screen: CGSize) -> ClosedRange<CGFloat> {
+        let whole = 0...screen.width
+        guard let fold, fold.height > fold.width, fold.minX > 0, fold.maxX < screen.width else { return whole }
+        let side = anchor.midX < fold.midX ? 0...fold.minX : fold.maxX...screen.width
+        return side.upperBound - side.lowerBound >= width + Self.edge * 2 ? side : whole
+    }
+
+    /// Above a control in the lower half of the screen, below one in the upper half; on the control's other side where
+    /// that would lie across a fold that runs across the screen and the other side doesn't.
+    private func isAbove(ring: CGRect, screen: CGSize) -> Bool {
+        let above = ring.midY > screen.height / 2
+        guard let fold, fold.width > fold.height else { return above }
+        func isClear(above: Bool) -> Bool {
+            let top = above ? ring.minY - Self.gap - bubbleHeight : ring.maxY + Self.gap
+            let bottom = top + bubbleHeight
+            return top >= Self.edge && bottom <= screen.height - Self.edge && (bottom <= fold.minY || top >= fold.maxY)
+        }
+        return !isClear(above: above) && isClear(above: !above) ? !above : above
     }
 
     /// The primary blue in light; its light tint in dark (`primaryTint`).
@@ -115,6 +140,7 @@ struct GuidancePointerView: View {
                         .padding(.horizontal, Spacing.s4)
                         .background(Theme.Color.appTextInverse.opacity(0.2), in: Capsule())
                         .contentShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("guidance.pointer.\(card.id.rawValue).ok")

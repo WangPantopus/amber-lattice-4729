@@ -9,7 +9,8 @@
 
 import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import PulseStream from '@/components/place/pulse/PulseStream';
+import PlaceShell from '@/components/place/PlaceShell';
+import PulseStream, { PulseStreamLoading } from '@/components/place/pulse/PulseStream';
 import { PlaceHomeContext, placeHomeParam } from '@/components/archetypes/place';
 
 function PlacePulseRoute() {
@@ -23,7 +24,7 @@ function PlacePulseRoute() {
 
 export default function PlacePulsePage() {
   return (
-    <Suspense>
+    <Suspense fallback={<PlaceShell active="pulse"><PulseStreamLoading /></PlaceShell>}>
       <PlacePulseRoute />
     </Suspense>
   );

@@ -12,6 +12,7 @@ const {
   getLocalProfileByUserId,
   localProfileVisibilityFor,
   displayNameFromUser,
+  withAccountNames,
 } = require('../utils/identityProfiles');
 const {
   serializeAudienceProfileForViewer,
@@ -26,6 +27,10 @@ const {
 const { hasBlocked } = require('../services/blockService');
 const { isKnownMadeUpUsername } = require('../utils/personalUsername');
 const { findPersonCandidates, checkedSearchPeople } = require('../services/personSearch');
+const { mayFind } = require('../utils/shownNames');
+const storefrontItems = require('../services/storefrontItems');
+const publicItemSearch = require('../services/businessDiscovery/publicItemSearch');
+const saleOrigin = require('../services/businessCommerce/saleOrigin');
 
 router.use(requireIdentityFirewallEnabled);
 
@@ -40,6 +45,8 @@ const identitySearchLimiter = rateLimit({
 
 const PROFILE_SEARCH_SCOPES = new Set(['all', 'local_profiles', 'public_profiles']);
 const MAX_QUERY_LENGTH = 80;
+const ITEMS_SHOWN = 6;
+const ITEMS_WAIT_MS = 800;
 const LOCAL_BASE_SEARCH_FIELDS = [
   'handle',
   'handle_normalized',
@@ -305,7 +312,7 @@ async function buildLinkedLocalProfile(persona) {
   if (!bridge?.show_local_on_persona) return null;
   const local = await getLocalProfileByUserId(persona.user_id);
   if (!local) return null;
-  const serialized = serializeLocalProfileForViewer(local);
+  const serialized = serializeLocalProfileForViewer(await withAccountNames(local));
   return serialized
     ? {
         type: 'local_profile',
@@ -316,7 +323,7 @@ async function buildLinkedLocalProfile(persona) {
 }
 
 async function localProfileResult(profile) {
-  const serialized = serializeLocalProfileForViewer(profile);
+  const serialized = serializeLocalProfileForViewer(await withAccountNames(profile));
   if (!serialized?.id || !serialized?.href) return null;
   const locality = serialized?.locality || {};
   return {
@@ -383,13 +390,14 @@ async function localResultsFromIndex(candidates, viewerId) {
   // Made side by side, in the candidates' order: one after another, sixty candidates were sixty reads in a row. (All of
   // them are wanted: the best are picked by score once every result is made.)
   const made = await Promise.all(people.map(async ({ account, profile, tier }) => {
-    const result = await localProfileResult(profile || {
+    const result = await localProfileResult(profile ? { ...profile, user: account } : {
       id: `legacy-local-${account.id}`,
       user_id: account.id,
       handle: account.username,
       display_name: displayNameFromUser(account),
       avatar_url: account.profile_picture_url || null,
       show_neighborhood: false,
+      user: account,
     });
     return result ? { ...result, score: INDEX_TIER_SCORES[tier] ?? 40 } : null;
   }));
@@ -404,7 +412,53 @@ function sortResults(results) {
   });
 }
 
+/** The point items are searched around: the one sent, else the person's home; null when there is neither. */
+async function itemsCenter(query, viewerId) {
+  // Whole numbers only ("45.5abc" is no point), and never 0, 0: that is a device with no location yet, not a place.
+  const sent = (value) => (typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN);
+  const lat = sent(query.lat);
+  const lon = sent(query.lon);
+  if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0)) return { lat, lon };
+  // eslint-disable-next-line global-require
+  const { resolveViewerHomeId, resolveHomeLocation } = require('./businessDiscovery').helpers;
+  const homeId = await resolveViewerHomeId(viewerId);
+  const home = homeId ? await resolveHomeLocation(homeId) : null;
+  return home?.lat != null && home?.lon != null ? { lat: home.lat, lon: home.lon } : null;
+}
+
+/**
+ * The first few things nearby businesses sell that match (`include_items=1`): rows of GET /api/businesses/items/search.
+ * Read beside the profiles and never in their way: nothing within ITEMS_WAIT_MS, a failed read or no point to search
+ * around all answer no items. Never throws.
+ */
+async function itemsBeside({ query, text, viewerId }) {
+  let timer;
+  const tooSlow = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('timed out')), ITEMS_WAIT_MS);
+  });
+  const read = async () => {
+    const search = storefrontItems.searchText(text);
+    const center = search ? await itemsCenter(query, viewerId) : null;
+    if (!center) return { items: [], total: 0 };
+    return publicItemSearch.searchItems({
+      ...center, text: search, pageSize: ITEMS_SHOWN, exclude: publicItemSearch.viewerExclusions(viewerId),
+    });
+  };
+  try {
+    const { items, total } = await Promise.race([read(), tooSlow]);
+    // With each shop its mark for this person, as the item search itself gives it.
+    return { items: saleOrigin.marked(items, { channel: 'global_search', userId: viewerId }), items_total: total };
+  } catch (err) {
+    logger.warn('identity.search.items_skipped', { error: err.message });
+    return { items: [], items_total: 0 };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 router.get('/search', verifyToken, identitySearchLimiter, async (req, res) => {
+  // Found for this person, and a shop's mark in it is theirs: never kept by a cache.
+  res.set('Cache-Control', 'private, no-store');
   try {
     const queryText = String(req.query.q || '').trim().slice(0, MAX_QUERY_LENGTH);
     const scope = String(req.query.scope || 'all');
@@ -421,6 +475,9 @@ router.get('/search', verifyToken, identitySearchLimiter, async (req, res) => {
     const normalizedQuery = normalizeText(queryText);
     const patterns = Array.from(new Set([queryText, tokens[0]].filter(Boolean)));
     const results = [];
+    // Asked for under any scope: the apps read items alone with scope=public_profiles&limit=1, and the web asks under
+    // local_profiles, so a narrowed scope is no sign that items are unwanted.
+    const nearbyItems = ['1', 'true'].includes(String(req.query.include_items)) ? itemsBeside({ query: req.query, text: queryText, viewerId }) : null;
 
     // The search index answers the local profiles in one call. A database that has no index yet is searched the way
     // it was before.
@@ -454,7 +511,9 @@ router.get('/search', verifyToken, identitySearchLimiter, async (req, res) => {
         if (!matchesTokens(profile, localSearchFields, tokens)) continue;
         if (unpublishedBusinesses.has(String(profile.user_id))) continue;
         if (!(await canDiscoverLocalProfile(profile, viewerId))) continue;
-        const result = await localProfileResult(profile);
+        const named = await withAccountNames(profile);
+        if (!mayFind(profile.user_id, queryText, { account: named.user, profile })) continue;
+        const result = await localProfileResult(named);
         if (!result) continue;
         results.push({
           ...result,
@@ -470,18 +529,18 @@ router.get('/search', verifyToken, identitySearchLimiter, async (req, res) => {
         patterns,
         eq: { status: 'active' },
       });
-      for (const persona of personaCandidates) {
-        if (!matchesTokens(persona, PERSONA_SEARCH_FIELDS, tokens)) continue;
+      // The best are picked by their words before anything more is read, a few more than shown in case some are hidden.
+      const wanted = personaCandidates.filter((persona) => matchesTokens(persona, PERSONA_SEARCH_FIELDS, tokens))
+        .map((persona) => ({ persona, score: scoreRow(persona, PERSONA_SEARCH_FIELDS, normalizedQuery, tokens)
+          - Math.min(10, Math.floor(Number(persona.follower_count || 0) / 1000)) }))
+        .sort((a, b) => a.score - b.score).slice(0, limit + 10);
+      const made = await Promise.all(wanted.map(async ({ persona, score }) => {
         const followState = await getPersonaFollowState(persona.id, viewerId);
-        if (!(await canDiscoverPersona(persona, viewerId, followState))) continue;
+        if (!(await canDiscoverPersona(persona, viewerId, followState))) return null;
         const result = await publicProfileResult(persona, followState);
-        if (!result) continue;
-        results.push({
-          ...result,
-          score: scoreRow(persona, PERSONA_SEARCH_FIELDS, normalizedQuery, tokens)
-            - Math.min(10, Math.floor(Number(persona.follower_count || 0) / 1000)),
-        });
-      }
+        return result ? { ...result, score } : null;
+      }));
+      results.push(...made.filter(Boolean));
     }
 
     const sorted = sortResults(results)
@@ -499,6 +558,7 @@ router.get('/search', verifyToken, identitySearchLimiter, async (req, res) => {
         acc[key] = (acc[key] || 0) + 1;
         return acc;
       }, { local_profiles: 0, public_profiles: 0 }),
+      ...(nearbyItems ? await nearbyItems : {}),
     });
   } catch (err) {
     logger.error('identity.search.error', { error: err.message, userId: req.user?.id });

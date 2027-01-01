@@ -7,9 +7,12 @@ import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next';
 // analytics service. Only the page's kind is sent for these.
 const KEYED_PAGES = [
   '/invite/', '/guest/', '/shared/', '/status/', '/booking/', '/book/o/', '/join/', '/no-mail/', '/fridge-card/',
-  '/verify-claim/', '/verify-residency/', '/identity-check/', '/open/', '/cards/journey/', '/plan-link/',
-  '/plan-invitation/', '/unlisted/', '/session/', '/support-trains/',
+  '/verify-claim/', '/verify-residency/', '/identity-check/', '/open/', '/c/', '/cards/journey/', '/plan-link/',
+  '/plan-invitation/', '/unlisted/', '/session/', '/support-trains/', '/pay/', '/order/',
+  '/crew-day/visit/', '/crew-day/',
 ];
+// Nothing at all is counted here: the page is opened with a claim token.
+const UNCOUNTED_PAGES = new Set(['/claim-receipt']);
 
 function withoutKey(path: string): string {
   const keyed = KEYED_PAGES.find((prefix) => path.startsWith(prefix));
@@ -24,6 +27,7 @@ function withoutKey(path: string): string {
 function pathOnly(event: BeforeSendEvent): BeforeSendEvent | null {
   try {
     const url = new URL(event.url);
+    if (UNCOUNTED_PAGES.has(url.pathname)) return null;
     return { ...event, url: `${url.origin}${withoutKey(url.pathname)}` };
   } catch {
     // An address that can't be read can't be cleaned either: nothing is sent for it.

@@ -24,17 +24,26 @@ public struct SlotDTO: Decodable, Sendable, Hashable {
     /// Member ids eligible for this slot — host/find-a-time reads only; absent
     /// (nil) on the public invitee slot reads.
     public let eligibleHosts: [String]?
+    /// Who of the service's `hosts` is free then; only where a service is shared out among people a customer can pick.
+    public let hostIds: [String]?
+
+    private enum CodingKeys: String, CodingKey {
+        case start, end, startLocal, eligibleHosts
+        case hostIds = "host_ids"
+    }
 
     public init(
         start: String,
         end: String,
         startLocal: String? = nil,
-        eligibleHosts: [String]? = nil
+        eligibleHosts: [String]? = nil,
+        hostIds: [String]? = nil
     ) {
         self.start = start
         self.end = end
         self.startLocal = startLocal
         self.eligibleHosts = eligibleHosts
+        self.hostIds = hostIds
     }
 }
 

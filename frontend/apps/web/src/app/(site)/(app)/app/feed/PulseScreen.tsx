@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { askToDiscard, POST_WORDS } from '@/lib/unsaved';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
@@ -23,6 +24,7 @@ import FeedFilters from '@/components/feed/FeedFilters';
 import NearbyProvidersCard from '@/components/feed/NearbyProvidersCard';
 import NeighborhoodPulse from '@/components/feed/NeighborhoodPulse';
 import EmptyFeed, { type SportsStarter } from '@/components/feed/EmptyFeed';
+import HappeningNearby from '@/components/feed/HappeningNearby';
 import SparseFeedSummary from '@/components/feed/SparseFeedSummary';
 import PostSkeleton from '@/components/feed/PostSkeleton';
 import TopicChipRow from '@/components/feed/TopicChipRow';
@@ -32,7 +34,7 @@ import {
   FEED_TOAST_ACTION_MS, FEED_TOAST_ACTION_TEST_ID, SAVED_POSTS_PATH, type FeedToastAction,
 } from '@/components/feed/feedToasts';
 import { readQuotedPost } from '@/components/feed/repost';
-import { useAreaPicker } from '@/hooks/useAreaPicker';
+import { AREA_MIN_CHARS, useAreaPicker } from '@/hooks/useAreaPicker';
 import { useFeedPreferences } from '@/hooks/useFeedPreferences';
 import { markNearbyFeedSeen, useFeedData, type FilterType } from '@/hooks/useFeedData';
 import { useProfilePin } from '@/hooks/useProfilePin';
@@ -138,6 +140,12 @@ export default function FeedPage() {
   const searchParams = useSearchParams();
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [showCompose, setShowCompose] = useState(false);
+  // Words in the Post window that aren't sent: closing it asks first.
+  const composeUnsent = useRef(false);
+  const closeCompose = async () => {
+    if (composeUnsent.current && !(await askToDiscard(POST_WORDS))) return;
+    setShowCompose(false);
+  };
   const [toast, setToast] = useState<{ message: string; action?: FeedToastAction } | null>(null);
   const [detailPostId, setDetailPostId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -533,16 +541,23 @@ export default function FeedPage() {
             {area.showAreaPicker && (
               <div className="mt-2 space-y-2">
                 <input
+                  autoCorrect="off"
                   value={area.areaQuery}
                   onChange={(e) => area.setAreaQuery(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !area.areaSearching && area.areaSuggestions[0]) area.selectAreaSuggestion(area.areaSuggestions[0]); }}
                   placeholder="Search city, address, area..."
                   className="w-full px-3 py-2 text-sm border border-app bg-surface text-app placeholder:text-app-muted rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                 />
                 <div className="max-h-52 overflow-auto border border-app rounded-lg bg-surface">
-                  {area.areaSearching ? (
-                    <div className="px-3 py-2 text-xs text-app-muted">Searching…</div>
+                  {area.areaSearchFailed ? (
+                    <div role="alert" className="px-3 py-2 text-xs text-app-muted">
+                      {area.areaSearchFailed}{' '}
+                      <button type="button" onClick={area.retryAreaSearch} className="font-semibold underline">Try again</button>
+                    </div>
                   ) : area.areaSuggestions.length === 0 ? (
-                    <div className="px-3 py-2 text-xs text-app-muted">No matches yet</div>
+                    <div className="px-3 py-2 text-xs text-app-muted">
+                      {area.areaSearching ? 'Searching…' : area.areaQuery.trim().length < AREA_MIN_CHARS ? 'Type at least 3 letters.' : 'No match. Check the spelling, or add the state.'}
+                    </div>
                   ) : (
                     area.areaSuggestions.map((s: Record<string, any>, idx: number) => {
                       const label = typeof s.label === 'string' ? s.label : '';
@@ -757,6 +772,9 @@ export default function FeedPage() {
                     onFilterChange={(f) => feed.setFilter(f as FilterType)}
                   />
                 )}
+                {feed.surface === 'place' && hasViewingArea && feed.filter === 'all' && !feed.topic && (
+                  <HappeningNearby latitude={area.viewingLat as number} longitude={area.viewingLng as number} locationLabel={area.viewingLabel} />
+                )}
                 <EmptyFeed
                   filter={feed.filter}
                   surface={feed.surface}
@@ -780,6 +798,10 @@ export default function FeedPage() {
                     locationLabel={area.viewingLabel}
                     onFilterChange={(f) => feed.setFilter(f as FilterType)}
                   />
+                )}
+                {/* Growth G6.2: fewer than five posts here, and Pulse also shows what is live nearby. */}
+                {feed.surface === 'place' && hasViewingArea && feed.filter === 'all' && !feed.topic && feed.posts.length < 5 && !feed.hasMore && (
+                  <HappeningNearby latitude={area.viewingLat as number} longitude={area.viewingLng as number} locationLabel={area.viewingLabel} />
                 )}
 
                 <div
@@ -894,7 +916,7 @@ export default function FeedPage() {
           <div
             data-covers-shell
             className="fixed inset-0 z-[60] bg-black/30 backdrop-blur-[2px] flex items-center justify-center p-4"
-            onClick={() => setShowCompose(false)}
+            onClick={() => void closeCompose()}
           />
           <div
             className="fixed left-1/2 top-1/2 z-[60] w-full max-w-lg max-h-[85vh] -translate-x-1/2 -translate-y-1/2 bg-surface rounded-2xl border border-app shadow-2xl overflow-y-auto"
@@ -903,7 +925,7 @@ export default function FeedPage() {
             <div className="flex items-center justify-between px-5 py-3 border-b border-app">
               <h3 className="text-sm font-bold text-app">New Post</h3>
               <button aria-label="Close"
-                onClick={() => setShowCompose(false)}
+                onClick={() => void closeCompose()}
                 className="p-1.5 text-app-muted hover:text-app hover-bg-app rounded-lg transition"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
@@ -913,6 +935,7 @@ export default function FeedPage() {
             </div>
             <div className="p-4">
               <PostComposer
+                unsentRef={composeUnsent}
                 onPost={async (data) => {
                   const saved = await feed.handleCreatePost(data);
                   if (saved) setShowCompose(false);

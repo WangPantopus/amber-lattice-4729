@@ -107,8 +107,9 @@ async function namesOf(plan, items) {
   return (key) => actions().firstOf(names.get(key.slice(2)));
 }
 
-/** "23 from 5 people". */
+/** "23 from 5 people", or "None yet". */
 function countText(items) {
+  if (!items.length) return 'None yet';
   const people = new Set(items.map((i) => i.by)).size;
   return `${items.length} from ${people} ${people === 1 ? 'person' : 'people'}`;
 }
@@ -270,7 +271,7 @@ async function sendDayAfter() {
       const hostKey = extras.personKey(plan.host_user_id);
       const top = [...counts.entries()].sort((a, b) => (b[1] - a[1]) || (a[0] === hostKey ? -1 : b[0] === hostKey ? 1 : 0))[0];
       const nameOf = await namesOf(plan, items);
-      const requests = (await actions().activeRequests(plan.post_id)).filter((r) => r.status === 'accepted');
+      const requests = (await actions().activeRequests(plan.post_id)).filter((r) => r.status === 'accepted' && r.user_id);
       const people = [hostKey, ...requests.map((r) => extras.personKey(r.user_id))];
       for (const who of [...new Set(people)]) {
         const row = await planNotify.notify({

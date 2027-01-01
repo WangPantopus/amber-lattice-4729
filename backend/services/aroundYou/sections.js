@@ -249,7 +249,8 @@ function outletName(row, link, source) {
   // A calendar whose source row this read doesn't hold (it moved to a town's region) is named by its own body:
   // "At <place>. From City of Battle Ground."
   if (kind === 'ical' && !source?.display_name) {
-    const from = /\bFrom ([^.]{2,80})\.\s*$/.exec(plainText(row.raw_body || ''))?.[1];
+    // The first paragraph: a second one is the event's own description.
+    const from = /\bFrom ([^.]{2,80})\.\s*$/.exec(plainText(String(row.raw_body || '').split(/\n\s*\n/)[0]))?.[1];
     if (from) return from.trim();
   }
   // A GDELT row is an article found for the metro: its outlet is the article's own site, not the finder's name. The
@@ -363,6 +364,8 @@ function buildSections(rows, sources, regions = [], now = Date.now(), { everythi
           sectionId: spec.id, kind, sourceTopic: source?.topic, tags: row.outlet_tags, title,
         }),
         _story: STORY_SECTIONS.has(spec.id),
+        // The source's own topic (a school district's feeds carry 'kids'): Today's brief reads the districts' stories.
+        _sourceTopic: source?.topic || null,
         _key: key,
         _link: linkKey,
         _kind: kind,

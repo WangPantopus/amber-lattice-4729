@@ -605,9 +605,8 @@ fun LivePhotoTile(
     fun ensurePlayer(): ExoPlayer {
         player?.let { return it }
         val created =
-            ExoPlayer.Builder(context).build().apply {
-                val clip = item.liveVideoUrl ?: item.url
-                setMediaItem(MediaItem.fromUri(clip))
+            mediaPlayer(context, item.liveVideoUrl ?: item.url).apply {
+                setMediaItem(MediaItem.fromUri(item.liveVideoUrl ?: item.url))
                 repeatMode = Player.REPEAT_MODE_OFF
                 prepare()
                 if (showsReplayButton) {

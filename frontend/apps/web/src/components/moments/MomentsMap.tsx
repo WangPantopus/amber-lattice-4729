@@ -248,7 +248,7 @@ export default function MomentsMap(props: Props) {
     const label =
       (group
         ? `${rings.length} rings at ${place}`
-        : `${first.mine ? 'Your Moments' : first.author.name}, ${place}`) +
+        : `${first.mine && first.author.kind !== 'business' ? 'Your Moments' : first.author.name}, ${place}`) +
       (approximate ? ', approximate area' : '');
     return (
       <button

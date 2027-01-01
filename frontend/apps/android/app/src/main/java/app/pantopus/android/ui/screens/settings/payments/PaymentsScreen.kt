@@ -59,6 +59,7 @@ import app.pantopus.android.core.security.SecureScreenEffect
 import app.pantopus.android.core.security.SensitiveScreenGuard
 import app.pantopus.android.ui.components.BalanceHero
 import app.pantopus.android.ui.components.BalanceHeroPayoutFooter
+import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.screens.settings.payments.components.PaymentMethodRow
@@ -733,6 +734,7 @@ private fun TransactionRow(transaction: PaymentsTransaction) {
             PaymentsTransaction.Kind.Payout -> PantopusColors.primary600
             PaymentsTransaction.Kind.Sent -> PantopusColors.error
             PaymentsTransaction.Kind.Received -> PantopusColors.success
+            PaymentsTransaction.Kind.NotCharged -> PantopusColors.appTextSecondary
         }
     val icon =
         when (transaction.kind) {
@@ -740,17 +742,29 @@ private fun TransactionRow(transaction: PaymentsTransaction) {
             PaymentsTransaction.Kind.Payout -> PantopusIcon.ArrowUp
             PaymentsTransaction.Kind.Sent -> PantopusIcon.ArrowUp
             PaymentsTransaction.Kind.Received -> PantopusIcon.ArrowDown
+            PaymentsTransaction.Kind.NotCharged -> PantopusIcon.Minus
         }
-    Row(
+    Column(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .padding(horizontal = Spacing.s4, vertical = 14.dp)
                 .testTag("paymentsTransaction_${transaction.id}"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
+        TransactionLine(transaction, icon, tint)
+        transaction.refundNote?.let { RefundNote(it) }
+    }
+}
+
+@Composable
+private fun TransactionLine(
+    transaction: PaymentsTransaction,
+    icon: PantopusIcon,
+    tint: Color,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         Box(
             modifier =
                 Modifier
@@ -781,7 +795,7 @@ private fun TransactionRow(transaction: PaymentsTransaction) {
                     text = transaction.meta,
                     color = PantopusColors.appTextSecondary,
                     fontSize = 12.sp,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )
@@ -789,7 +803,12 @@ private fun TransactionRow(transaction: PaymentsTransaction) {
         }
         Text(
             text = transaction.amount,
-            color = if (transaction.isOutgoing) PantopusColors.error else PantopusColors.success,
+            color =
+                when {
+                    transaction.kind == PaymentsTransaction.Kind.NotCharged -> PantopusColors.appTextSecondary
+                    transaction.isOutgoing -> PantopusColors.error
+                    else -> PantopusColors.success
+                },
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
         )

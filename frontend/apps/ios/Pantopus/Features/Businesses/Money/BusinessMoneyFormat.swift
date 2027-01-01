@@ -24,12 +24,13 @@ enum BusinessMoneyFormat {
     /// point), by the rule the three apps share: trim and drop a leading "$";
     /// `1,234` / `1,234.50` use commas as thousands separators; `12,50` uses
     /// the comma as the decimal point; any other comma is refused; then 1–9
-    /// digits with at most two decimals. Nil for anything else, and for zero.
+    /// digits with at most two decimals (".50" is "0.50"). Nil for anything else, and for zero.
     /// "12,50" → 1250, "1,234" → 123400, "12,500" → 1250000, "0.1" → 10;
     /// "1,23,4", "12,", "-5", "" and "1.234" are refused.
     static func cents(fromDollars text: String) -> Int? {
         var cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.hasPrefix("$") { cleaned.removeFirst() }
+        if cleaned.hasPrefix(".") { cleaned = "0" + cleaned }
         if matches(cleaned, #"^\d{1,3}(,\d{3})+(\.\d{1,2})?$"#) {
             cleaned = cleaned.replacingOccurrences(of: ",", with: "")
         } else if matches(cleaned, #"^\d+,\d{1,2}$"#) {
@@ -65,6 +66,8 @@ enum BusinessMoneyFormat {
         case "sent": "Sent"
         case "viewed": "Viewed"
         case "paid": "Paid"
+        case "paid_at_pickup": "Paid at pickup"
+        case "payment_not_recorded": "Payment not recorded"
         case "void": "Void"
         case "overdue": "Overdue"
         case "refunded": "Refunded"
@@ -104,7 +107,7 @@ enum BusinessMoneyFormat {
     }
 
     /// How a customer first found the business, after "Pantopus · " or
-    /// "You · " (mirrors the web's `WAY_WORDS`).
+    /// "You brought them · " (mirrors the web's `WAY_WORDS`).
     static func wayWords(_ wayIn: String?) -> String? {
         guard let wayIn else { return nil }
         return [
@@ -117,12 +120,14 @@ enum BusinessMoneyFormat {
         ][wayIn]
     }
 
-    /// "Pantopus · the map" / "You · your invoice": the server's `way_text`,
-    /// else the shared words for its `way_in`.
+    /// "Pantopus · the map" / "You brought them · your invoice": the server's
+    /// `way_text`, else the shared words for its `way_in`; with no way known,
+    /// who brought them alone. (A bare "You" read as if the customer were the
+    /// owner.)
     static func broughtByBadge(broughtBy: String?, wayIn: String?, wayText: String? = nil) -> String {
-        let who = broughtBy == "pantopus" ? "Pantopus" : "You"
-        guard let way = wayText ?? wayWords(wayIn) else { return who }
-        return "\(who) · \(way)"
+        [broughtBy == "pantopus" ? "Pantopus" : "You brought them", wayText ?? wayWords(wayIn)]
+            .compactMap { $0 }
+            .joined(separator: " · ")
     }
 
     // MARK: - Dates

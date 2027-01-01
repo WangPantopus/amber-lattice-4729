@@ -138,6 +138,16 @@ public enum PostsEndpoints {
         Endpoint(method: .post, path: "/api/posts/\(id)/comments", body: body)
     }
 
+    /// `GET /api/posts/:id/business-reply-options` — verified businesses the caller manages that may reply on this
+    /// post, with weekly unsolicited quota and attachable items (Wave B).
+    public static func businessReplyOptions(postId: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/posts/\(postId)/business-reply-options",
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
     /// `GET /api/posts/user/:userId` — paged list of posts authored by a
     /// user. Active posts only, unless the signed-in user asks for their own
     /// list with `includeArchived` ("My posts"); the backend ignores the

@@ -81,7 +81,7 @@ function SecurityContent() {
       if ((res as any)?.pending) {
         toast.info((res as any)?.message || 'This change requires owner approval');
       } else if ((res as any)?.security) {
-        setSecurity((res as any).security);
+        setSecurity({ ...security, ...(res as any).security });
         toast.success('Setting updated');
       }
     } catch (err: any) { toast.error(err?.message || 'Failed to update setting'); }
@@ -128,8 +128,8 @@ function SecurityContent() {
         disabled={saving}
       />
 
-      {/* Owner claims */}
-      <OptionGroup
+      {/* Owner claims: the owners' to decide. An admin has the rest of this page. */}
+      {security.can_change_owner_claims !== false && <OptionGroup
         label="Owner Claims"
         options={[
           { value: 'open', label: 'Allow — anyone can claim ownership' },
@@ -138,9 +138,9 @@ function SecurityContent() {
         selected={security.owner_claim_policy}
         onSelect={(v) => updateSetting('owner_claim_policy', v)}
         disabled={saving || claimWindowActive}
-      />
+      />}
 
-      {claimWindowActive && (
+      {claimWindowActive && security.can_change_owner_claims !== false && (
         <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 mb-6 -mt-4">
           <Info className="w-4 h-4 text-amber-600 flex-shrink-0" />
           <p className="text-xs text-amber-700">Claim window is active — owner claim policy cannot be changed until it closes.</p>

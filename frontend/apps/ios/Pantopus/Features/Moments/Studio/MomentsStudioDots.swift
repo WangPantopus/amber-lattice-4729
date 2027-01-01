@@ -267,6 +267,7 @@ extension MomentsComposerModel {
         // goes with it. Kept, the next pictures picked in the same Studio went out as steps of it, or were refused as a
         // step already posted, with the details' switch on though nobody had turned it on for them.
         if waiting.isEmpty, studioDeck != nil { studioDeck = nil }
+        marking.begun.play = MomentsStudioPlayDraft()
         guard var tools = marking.studio else { return }
         (tools.dots, tools.pickedDot) = ([], nil)
         (tools.play, tools.pickedPlay) = ([], nil)

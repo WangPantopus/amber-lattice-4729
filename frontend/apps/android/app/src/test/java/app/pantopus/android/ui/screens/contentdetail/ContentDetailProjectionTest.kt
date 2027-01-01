@@ -202,7 +202,7 @@ class ContentDetailProjectionTest {
         val content = GigDetailViewModel.Projection.project(gig, emptyList(), canMarkDelivered = true)
         assertEquals("In progress", content.statusPill?.label)
         assertEquals(ContentDetailPill.Tone.Warning, content.statusPill?.tone)
-        assertEquals("Mark as delivered", content.dock.primary.label)
+        assertEquals("Mark as done", content.dock.primary.label)
         assertEquals(PantopusIcon.CheckCheck, content.dock.primary.icon)
         assertTrue(content.dock.primary.enabled)
         assertEquals("Message", content.dock.secondary?.label)

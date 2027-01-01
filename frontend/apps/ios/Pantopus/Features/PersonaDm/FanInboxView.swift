@@ -46,6 +46,8 @@ public struct FanInboxView: View {
             content
         }
         .background(Theme.Color.appBg)
+        // Half folded, the Duo's note and its Send keep to one side of the fold.
+        .readableColumnBesideFold()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .hidesTabBar()
     }
@@ -59,6 +61,7 @@ public struct FanInboxView: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("fanInboxBackButton")
             Spacer()
@@ -130,6 +133,7 @@ public struct FanInboxView: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("fanInboxRetry")
             Spacer()
         }
@@ -240,6 +244,7 @@ public struct FanInboxView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .disabled(!viewModel.canOpen)
             .accessibilityIdentifier("fanInboxSend")
         }
@@ -284,6 +289,7 @@ public struct FanInboxView: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.md)
                 .accessibilityIdentifier("fanInboxGateCta")
             }
         }

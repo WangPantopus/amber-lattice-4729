@@ -82,6 +82,12 @@ public final class ProfessionalProfileViewModel {
     // MARK: - Loading
 
     public func load() async {
+        // An iPad or the Duo can draw the page anew when it is turned or folded: what is typed in it stays.
+        if WideLayout.mayBeBigScreen, holdsForm { return }
+        await read()
+    }
+
+    private func read() async {
         state = .loading
         switch mode {
         case .failure:
@@ -95,8 +101,15 @@ public final class ProfessionalProfileViewModel {
         }
     }
 
+    private var holdsForm: Bool {
+        switch state {
+        case .loading, .error: false
+        default: true
+        }
+    }
+
     public func refresh() async {
-        await load()
+        await read()
     }
 
     private func fetchLive() async {

@@ -48,8 +48,12 @@ final class WeeklyHoursEditorViewModel {
     // Editable state
     var scheduleName: String = ""
     var timezoneId: String = SchedulingTime.deviceTimeZoneIdentifier
+    /// The hours moved from New York time to the zone of this person's home: said once.
+    private(set) var zoneMoved = false
     var lockTimezone: Bool = true
     var days: [DayHours] = []
+    /// How many changed days and holidays the schedule has, as the page that sets them lists them.
+    private(set) var overrideCount = 0
 
     // UI flags
     var showTimezoneSheet = false
@@ -135,10 +139,12 @@ final class WeeklyHoursEditorViewModel {
             }
             scheduleName = schedule.name ?? "Working hours"
             timezoneId = schedule.timezone ?? SchedulingTime.deviceTimeZoneIdentifier
+            zoneMoved = schedule.zoneMoved ?? false
             lockTimezone = timezoneId == SchedulingTime.deviceTimeZoneIdentifier
             loadedName = scheduleName
             loadedTimezone = timezoneId
             days = Self.buildDays(from: response.rules.filter { $0.scheduleId == scheduleId })
+            overrideCount = response.overrides.count { $0.scheduleId == scheduleId }
             baselineSignature = signature()
             phase = .ready
         } catch let error as SchedulingError {
@@ -227,6 +233,12 @@ final class WeeklyHoursEditorViewModel {
         }
     }
 
+    /// They read it. The hours stay as they are.
+    func acknowledgeZoneMoved() async {
+        zoneMoved = false
+        let _: EmptyResponse? = try? await client.request(SchedulingEndpoints.markScheduleZoneSeen(id: scheduleId))
+    }
+
     func changeTimezone(_ identifier: String) {
         timezoneId = identifier
         lockTimezone = identifier == SchedulingTime.deviceTimeZoneIdentifier
@@ -252,7 +264,7 @@ final class WeeklyHoursEditorViewModel {
             let target = active.min { ($0.sortOrder ?? .max) < ($1.sortOrder ?? .max) }
                 ?? response.eventTypes.first
             if let target {
-                push(.bookingLimits(owner: .personal, eventTypeId: target.id))
+                push(.bookingLimits(owner: .personal, eventTypeId: target.id, fromWorkingHours: true))
             } else {
                 push(.eventTypeList(owner: .personal))
             }
@@ -262,7 +274,7 @@ final class WeeklyHoursEditorViewModel {
     }
 
     func makeDateOverridesViewModel() -> DateOverridesViewModel {
-        DateOverridesViewModel(scheduleId: scheduleId, client: client)
+        DateOverridesViewModel(scheduleId: scheduleId, client: client) { [weak self] in self?.overrideCount = $0 }
     }
 
     func makeBlockOffViewModel() -> BlockOffTimeViewModel {

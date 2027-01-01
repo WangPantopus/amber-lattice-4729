@@ -1,0 +1,87 @@
+//
+//  CustomerHubView.swift
+//  Pantopus
+//
+//  "Orders & receipts": the customer's one place for what they booked, bought, were quoted and paid with businesses.
+//  A row opens the thing itself; its buttons pay, show the receipt or write the review. Since December 20, 2026 it is
+//  drawn as the Active and Receipts segments of "Orders, bookings & rewards" (`ActivityHubView`).
+//
+
+import QuickLook
+import SwiftUI
+
+public struct CustomerHubView: View {
+    @State private var viewModel: CustomerHubViewModel
+    @State private var openings = CustomerHubOpenings()
+    /// Under the words of an empty list stand the hub's two ways to start (a big screen).
+    private let startsUnderNote: Bool
+    @Environment(\.openBeside) private var openBeside
+
+    public init(
+        onOpenLink: @escaping @MainActor (String) -> Void,
+        onOpenBooking: @escaping @MainActor (String) -> Void,
+        onOpenPackages: @escaping @MainActor () -> Void
+    ) {
+        _viewModel = State(initialValue: CustomerHubViewModel(
+            onOpenLink: onOpenLink,
+            onOpenBooking: onOpenBooking,
+            onOpenPackages: onOpenPackages
+        ))
+        startsUnderNote = false
+    }
+
+    /// A segment of "Orders, bookings & rewards", whose model the hub keeps.
+    init(viewModel: CustomerHubViewModel, startsUnderNote: Bool = false) {
+        _viewModel = State(initialValue: viewModel)
+        self.startsUnderNote = startsUnderNote
+    }
+
+    public var body: some View {
+        rows
+            .opensItsItems(of: viewModel, beside: openBeside, keeping: openings)
+            .accessibilityIdentifier("customerHub")
+            // The list reads itself on every arrival: something may have been paid or answered since.
+            .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+            // The receipt, with the system's own Share and Save.
+            .quickLookPreview($viewModel.paper)
+            .modifier(CustomerHubWindow(viewModel: viewModel))
+            .sheet(item: $viewModel.writing) { model in
+                BusinessReviewSheet(
+                    model: model,
+                    onPosted: { _ in viewModel.reviewClosed("Your review is live on \(model.businessName)\u{2019}s page.") },
+                    onClose: { viewModel.reviewClosed($0) }
+                )
+            }
+            .overlay(alignment: .bottom) {
+                if let toast = viewModel.toast {
+                    ToastView(message: toast)
+                        .padding(.bottom, Spacing.s8)
+                        .dismissToast(after: toast, minimum: 3) { viewModel.toast = nil }
+                }
+            }
+    }
+
+    private var rows: ListOfRowsView<CustomerHubViewModel, EmptyView> {
+        let rows = ListOfRowsView(dataSource: viewModel)
+        return startsUnderNote ? rows.underEmptyNote { AnyView(ActivityHubStartButtons()) } : rows
+    }
+}
+
+extension CustomerHubFilter {
+    /// The line under an empty list's title. A pickup order's receipt is on the order itself.
+    var emptyDetail: String {
+        self == .receipts
+            ? "Bills, bookings and quotes you pay leave their receipt here. For a pickup order, open it under Orders."
+            : "What you book, buy or get quoted from a business shows up here."
+    }
+}
+
+/// Tells the list which of the app's windows it is in.
+private struct CustomerHubWindow: ViewModifier {
+    let viewModel: CustomerHubViewModel
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        content.onChange(of: sceneID, initial: true) { _, now in viewModel.window = now }
+    }
+}

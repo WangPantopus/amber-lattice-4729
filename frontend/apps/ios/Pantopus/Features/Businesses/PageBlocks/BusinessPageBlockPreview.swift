@@ -58,6 +58,7 @@ extension BusinessPageBlock {
 public struct BusinessPageBlockPreview: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var statsWidth: CGFloat = 0
     private let block: BusinessPageBlock
     private let forVisitors: Bool
 
@@ -186,10 +187,7 @@ public struct BusinessPageBlockPreview: View {
     }
 
     private var stats: some View {
-        LazyVGrid(
-            columns: Array(repeating: GridItem(spacing: Spacing.s2), count: usesVerticalActions ? 1 : 2),
-            spacing: Spacing.s2
-        ) {
+        LazyVGrid(columns: statColumns, spacing: Spacing.s2) {
             ForEach(Array(block.stats.enumerated()), id: \.offset) { _, stat in
                 VStack(spacing: Spacing.s1) {
                     Text(stat.value)
@@ -206,6 +204,16 @@ public struct BusinessPageBlockPreview: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { statsWidth = $0 }
+    }
+
+    /// Two across on a phone. On a big screen as many as fit, but no more columns than there are numbers.
+    private var statColumns: [GridItem] {
+        var count = usesVerticalActions ? 1 : 2
+        if WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize {
+            count = max(2, min(block.stats.count, Int((statsWidth + Spacing.s2) / (140 + Spacing.s2))))
+        }
+        return Array(repeating: GridItem(spacing: Spacing.s2), count: count)
     }
 
     @ViewBuilder private var embed: some View {
@@ -227,6 +235,7 @@ public struct BusinessPageBlockPreview: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 }
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             .accessibilityIdentifier("businessPageBlocks.embedLink")
         } else {
@@ -285,22 +294,41 @@ public struct BusinessPageBlockPreview: View {
     }
 
     /// Visitors get only the buttons that work here: links to a web address. Message, Call and
-    /// Directions are the profile's own actions, and a pill that does nothing isn't shown.
+    /// Directions are the profile's own actions, and a pill that does nothing isn't shown. Under
+    /// buttons that leave Pantopus stands whose order it would be, in the web page's words.
     @ViewBuilder private func buttonRow(
         _ buttons: [BusinessPageBlockButton],
         onDark: Bool
     ) -> some View {
         let shown = forVisitors ? buttons.filter(\.opensWebAddress) : buttons
         if !shown.isEmpty {
-            buttonLayout {
-                ForEach(Array(shown.enumerated()), id: \.offset) { index, button in
-                    if forVisitors, let address = BusinessPageBlockButton.webAddress(button.url) {
-                        Link(destination: address) { pill(button, index: index, onDark: onDark) }
-                            .accessibilityIdentifier("businessPageBlocks.buttonLink.\(index)")
-                    } else {
-                        pill(button, index: index, onDark: onDark)
-                    }
+            if forVisitors, shown.contains(where: { $0.leavingHost != nil }) {
+                // A button with its address on it is wider: side by side where they fit, else one under the other.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.s2) { pills(shown, onDark: onDark) }
+                    VStack(alignment: onDark ? .leading : .center, spacing: Spacing.s2) { pills(shown, onDark: onDark) }
                 }
+                Text("""
+                Buttons with ↗ open another site. What you order or pay for there is with them, \
+                and they help you with it. It isn’t in your Pantopus orders.
+                """)
+                .scaledFont(12)
+                .foregroundStyle(onDark ? Theme.Color.appTextInverse.opacity(0.85) : Theme.Color.appTextSecondary)
+                .multilineTextAlignment(onDark ? .leading : .center)
+                .accessibilityIdentifier("businessPageBlocks.leavesNote")
+            } else {
+                buttonLayout { pills(shown, onDark: onDark) }
+            }
+        }
+    }
+
+    private func pills(_ shown: [BusinessPageBlockButton], onDark: Bool) -> some View {
+        ForEach(Array(shown.enumerated()), id: \.offset) { index, button in
+            if forVisitors, let address = BusinessPageBlockButton.webAddress(button.url) {
+                Link(destination: address) { pill(button, index: index, onDark: onDark).pointerLift(cornerRadius: Radii.sm) }
+                    .accessibilityIdentifier("businessPageBlocks.buttonLink.\(index)")
+            } else {
+                pill(button, index: index, onDark: onDark)
             }
         }
     }
@@ -316,26 +344,53 @@ public struct BusinessPageBlockPreview: View {
     }
 
     private func pill(_ button: BusinessPageBlockButton, index: Int, onDark: Bool) -> some View {
-        Text(button.label.isEmpty ? "Learn More" : button.label)
-            .scaledFont(12)
-            .foregroundStyle(pillForeground(index: index, onDark: onDark))
-            .padding(.horizontal, Spacing.s4)
-            .padding(.vertical, Spacing.s2)
-            .background(pillBackground(index: index, onDark: onDark))
-            .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+        // It leaves Pantopus, whatever the business calls it: where to stands on the button itself.
+        let host = forVisitors ? button.leavingHost : nil
+        return VStack(spacing: Spacing.s1) {
+            Text(button.label.isEmpty ? "Learn More" : button.label)
+                .scaledFont(12)
+            if let host {
+                Text(verbatim: "\(host) ↗")
+                    .scaledFont(11)
+                    .opacity(0.8)
+                    .accessibilityLabel("\(host), opens another site")
+            }
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(pillForeground(index: index, onDark: onDark, leaves: host != nil))
+        .padding(.horizontal, Spacing.s4)
+        .padding(.vertical, Spacing.s2)
+        .background(pillBackground(index: index, onDark: onDark, leaves: host != nil))
+        .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+        .overlay {
+            if host != nil, !onDark {
+                RoundedRectangle(cornerRadius: Radii.sm, style: .continuous)
+                    .strokeBorder(Theme.Color.appBorderStrong, lineWidth: 1)
+            }
+        }
     }
 
-    private func pillBackground(index: Int, onDark: Bool) -> Color {
+    /// The filled business colour is Pantopus's own "Order" and "Book": a button that leaves never looks like them.
+    private func pillBackground(index: Int, onDark: Bool, leaves: Bool) -> Color {
         if onDark {
             return index == 0 ? Theme.Color.appSurface : Theme.Color.appTextInverse.opacity(0.2)
         }
-        return index == 0 ? Theme.Color.business : Theme.Color.appSurface
+        return index == 0 && !leaves ? Theme.Color.business : Theme.Color.appSurface
     }
 
-    private func pillForeground(index: Int, onDark: Bool) -> Color {
+    private func pillForeground(index: Int, onDark: Bool, leaves: Bool) -> Color {
         if onDark {
             return index == 0 ? Theme.Color.business : Theme.Color.appTextInverse
         }
-        return index == 0 ? Theme.Color.appTextInverse : Theme.Color.appTextStrong
+        return index == 0 && !leaves ? Theme.Color.appTextInverse : Theme.Color.appTextStrong
+    }
+}
+
+private extension BusinessPageBlockButton {
+    /// The site this button leaves Pantopus for, written as the web page writes it, or nil for one that stays.
+    var leavingHost: String? {
+        guard opensWebAddress, let host = Self.webAddress(url)?.host?.lowercased() else { return nil }
+        let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return bare == "pantopus.com" ? nil : bare
     }
 }

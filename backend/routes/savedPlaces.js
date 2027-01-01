@@ -269,7 +269,8 @@ router.post('/', verifyToken, async (req, res) => {
       .from('UserNotificationPreferences')
       .upsert({ user_id: req.user.id, daily_briefing_enabled: true, evening_briefing_enabled: true },
         { onConflict: 'user_id', ignoreDuplicates: true });
-    if (preferencesError) throw preferencesError;
+    // The place is saved: a failed preference row must not tell the person it wasn't.
+    if (preferencesError) logger.warn('Saved place: briefing preferences not created', { error: preferencesError.message });
     res.status(201).json({ savedPlace: data });
   } catch (err) {
     logger.error('Failed to save place:', err);

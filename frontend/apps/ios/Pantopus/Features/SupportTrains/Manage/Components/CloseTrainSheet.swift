@@ -50,6 +50,8 @@ public struct CloseTrainSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier("manageTrainCloseSheet")
+        // The page keeps the thank-you note for the next time it opens.
+        .closesOnEscape("Cancel", perform: onCancel)
     }
 
     // MARK: - Header
@@ -196,6 +198,7 @@ public struct CloseTrainSheet: View {
                             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                 .stroke(Theme.Color.appBorder, lineWidth: 1)
                         )
+                        .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("manageTrainCloseSheetCancel")
@@ -211,6 +214,7 @@ public struct CloseTrainSheet: View {
                         RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                             .fill(Theme.Color.errorSolid)
                     )
+                    .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("manageTrainCloseSheetConfirm")
@@ -218,6 +222,25 @@ public struct CloseTrainSheet: View {
         }
         .frame(height: 46)
         .padding(.top, Spacing.s2)
+    }
+}
+
+/// The close card's room on a big screen: as tall as the card, or as the room offered when that is less (the open iPhone
+/// Duo held sideways with the keyboard up). The card then rests on the bottom edge, so the thank-you note and the buttons
+/// stay above the keyboard and what doesn't fit goes off the top, as the phone's bottom sheet does.
+struct CloseCardRoom: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard let card = subviews.first else { return .zero }
+        let size = card.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: size.width, height: min(size.height, proposal.height ?? size.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        subviews.first?.place(
+            at: CGPoint(x: bounds.midX, y: bounds.maxY),
+            anchor: .bottom,
+            proposal: ProposedViewSize(width: bounds.width, height: nil)
+        )
     }
 }
 

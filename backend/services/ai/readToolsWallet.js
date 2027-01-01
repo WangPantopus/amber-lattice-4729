@@ -24,9 +24,10 @@
  */
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const returnedRefunds = require('../returnedRefunds');
 const logger = require('../../utils/logger');
 const walletService = require('../walletService');
-const { publicGigFee, capturedFeeCents, paymentRowAmounts } = require('../../stripe/gigPaymentProof');
+const { publicGigFee, capturedFeeCents, paymentRowAmounts, isItemSale, statusForPayee } = require('../../stripe/gigPaymentProof');
 const { loadChatPeople } = require('../chatPeople');
 const {
   OTHERS_WORDS, isUuid, clip, zoneOr, whenLabel, dayLabel, firstNameOf,
@@ -56,7 +57,7 @@ const walletReadToolDefinitions = [
   },
   {
     name: 'find_payments',
-    description: `Payments the person made or received on Pantopus, newest first, as their Payments screen lists them: tasks, tips, invoices, cancellation and no-show fees, and things they bought from Pantopus (stamp books, the property value review packet). Each has the amount, the status in the screen's words, what it was for, the other person's first name (a business by its name), the day, fees, refunds and disputes, and for money they received whether it has reached their wallet. Also totals for the period. Use it for "what did I pay last month", "did my refund come through" or "did they pay me". Read only: you cannot pay, refund, withdraw, dispute or cancel anything, and you never see card or bank details; send them to the payment in the app for that. Up to ${PAYMENTS_SHOWN} payments; \`more\` says how many others match.`,
+    description: `Payments the person made or received on Pantopus, newest first, as their Payments screen lists them: tasks, tips, invoices, shop orders, cancellation and no-show fees, and things they bought from Pantopus (stamp books, the property value review packet). Each has the amount, the status in the screen's words, what it was for, the other person's first name (a business by its name), the day, fees, refunds and disputes, and for money they received whether it has reached their wallet. Also totals for the period. Use it for "what did I pay last month", "did my refund come through" or "did they pay me". Read only: you cannot pay, refund, withdraw, dispute or cancel anything, and you never see card or bank details; send them to the payment in the app for that. Up to ${PAYMENTS_SHOWN} payments; \`more\` says how many others match.`,
     input_schema: {
       type: 'object',
       properties: {
@@ -264,7 +265,7 @@ function payoutsForModel(account, zone) {
   if (account === undefined) return { status: "Couldn't be checked just now" };
   const checked = account?.last_synced_at ? { last_checked: dayLabel(account.last_synced_at, zone) } : {};
   if (!account) {
-    return { set_up: false, status: 'Not set up', screen_says: 'Set up payouts on the Wallet screen to withdraw. Stripe handles payouts.' };
+    return { set_up: false, status: 'Not set up', screen_says: 'Add a bank account on the Wallet screen to withdraw. Stripe, our payment partner, pays it out.' };
   }
   if (account.charges_enabled && account.payouts_enabled) {
     return { set_up: true, status: 'Stripe account connected', screen_says: 'Payouts enabled · Card payments enabled', ...checked };
@@ -284,7 +285,7 @@ function withdrawForModel({ availableCents, owedCents, frozen, payouts }) {
   if (frozen) return { can_now: false, screen_says: 'Your wallet is frozen. Please contact support.' };
   const owed = owedCents > 0 ? `Withdrawals paused while ${money(owedCents)} is owed; their next earnings pay it first.` : null;
   if (owed && availableCents < 100) return { can_now: false, screen_says: owed };
-  if (payouts?.set_up === false) return { can_now: false, screen_says: 'Set up payouts before withdrawing.' };
+  if (payouts?.set_up === false) return { can_now: false, screen_says: 'Add your bank account before withdrawing.' };
   if (availableCents <= 0) return { can_now: false, screen_says: 'No funds to withdraw.' };
   if (availableCents < 100) return { can_now: false, screen_says: 'The minimum withdrawal is $1.00.' };
   const up = [
@@ -482,11 +483,11 @@ const PAYMENT_COLUMNS = [
   'id', 'payer_id', 'payee_id', 'gig_id', 'amount_total', 'amount_to_payee', 'amount_platform_fee', 'tip_amount',
   'payment_status', 'payment_type', 'transfer_status', 'description', 'refunded_amount', 'dispute_id', 'dispute_status',
   'cooling_off_ends_at', 'created_at',
-  'meta_type:metadata->>type', 'meta_business:metadata->>business_user_id', 'gig_fee:metadata->gig_fee',
+  'meta_type:metadata->>type', 'meta_item_sale:metadata->>item_sale', 'meta_business:metadata->>business_user_id', 'gig_fee:metadata->gig_fee',
   'gig:gig_id(title)',
 ].join(', ');
 
-const withMetadata = (row) => ({ ...row, metadata: { type: row.meta_type || null, business_user_id: row.meta_business || null, gig_fee: row.gig_fee || null } });
+const withMetadata = (row) => ({ ...row, metadata: { type: row.meta_type || null, item_sale: row.meta_item_sale || null, business_user_id: row.meta_business || null, gig_fee: row.gig_fee || null } });
 
 /** What a payment was for, in plain words. */
 function purposeOf(payment) {
@@ -497,6 +498,7 @@ function purposeOf(payment) {
   if (payment.metadata.type === 'invoice_payment') return 'invoice';
   if (payment.payment_type === 'booking_payment') return 'booking';
   if (payment.payment_type === 'package_payment') return 'booking package';
+  if (payment.metadata.type === 'catalog_order') return 'shop order';
   if (payment.metadata.type === 'listing_offer_checkout') return 'marketplace item';
   if (payment.gig_id) return 'task';
   return 'payment';
@@ -575,15 +577,18 @@ function walletWords(payment, credit, zone, now) {
   return null;
 }
 
-function paymentForModel(payment, { userId, zone, now, names, refunds, credits }) {
+function paymentForModel(payment, { userId, zone, now, names, refunds, credits, returned }) {
   const paid = String(payment.payer_id) === String(userId);
   const { payerCents, payeeCents } = paymentRowAmounts(payment);
   const fee = publicGigFee(payment);
   const title = clip(payment.gig?.title, 80) || clip(payment.description, 80);
   const requests = paid ? refunds.get(payment.id) || [] : [];
   const credit = paid ? null : credits.get(payment.id) || null;
-  const refundedCents = Number(payment.refunded_amount || 0);
-  const platformFee = Number(payment.amount_platform_fee || 0);
+  // What reached them, when their bank sent a refund back.
+  const back = returnedRefunds.payerReads(Number(payment.refunded_amount || 0), paid ? returned.get(payment.id) : null);
+  const refundedCents = back.cents;
+  // What a sold thing costs its seller is the seller's alone, as on the screens (payerPayment).
+  const platformFee = paid && isItemSale(payment.metadata) ? 0 : Number(payment.amount_platform_fee || 0);
   const wallet = paid ? null : walletWords(payment, credit, zone, now);
   return {
     payment_id: payment.id,
@@ -591,33 +596,35 @@ function paymentForModel(payment, { userId, zone, now, names, refunds, credits }
     for: purposeOf(payment),
     ...(title ? { title_text: title } : {}),
     ...cash('amount', paid ? payerCents : payeeCents),
-    status: statusLabel(payment.payment_status),
+    status: back.note ? 'Refund sent back by the bank' : statusLabel(payment.payment_status),
     ...(names.get(String(otherSideId(payment, userId))) || {}),
     ...dayOf(payment.created_at, zone),
     ...(fee ? { charged_fee: `${fee.kind === 'poster_no_show' ? 'No-show fee' : 'Cancellation fee'} ${money(fee.fee_cents)} charged · ${money(fee.released_cents)} released` } : {}),
     ...(!fee && platformFee > 0 ? cash('platform_fee', platformFee) : {}),
     ...(Number(payment.tip_amount || 0) > 0 ? cash('tip', payment.tip_amount) : {}),
     ...(refundedCents > 0 ? cash('refunded', refundedCents) : {}),
-    ...(requests.length ? { refund: refundWords(requests[0]), ...(requests.length > 1 ? { refund_requests: requests.length } : {}) } : {}),
+    ...(back.note ? { refund: `${back.note}.` } : requests.length ? { refund: refundWords(requests[0]), ...(requests.length > 1 ? { refund_requests: requests.length } : {}) } : {}),
     ...(payment.dispute_id || payment.payment_status === 'disputed' ? { dispute: disputeWords(payment, paid) } : {}),
     ...(wallet ? { wallet } : {}),
   };
 }
 
 /** Totals for the period, counted as GET /api/payments/spending and /earnings count them. */
-function totalsOf(rows, userId, direction) {
+function totalsOf(rows, userId, direction, returned) {
   const paid = { payments: 0, spent: 0, refunded: 0, net: 0 };
   const received = { payments: 0, earned: 0, released: 0 };
   for (const row of rows) {
     if (!COUNTED_STATUSES.has(String(row.payment_status || ''))) continue;
     const refunded = Number(row.refunded_amount || 0) || 0;
     if (String(row.payer_id) === String(userId)) {
+      // Without what their bank sent back: that isn't with them.
+      const reached = returnedRefunds.payerReads(refunded, returned.get(row.id)).cents;
       // A charged poster-fault fee spent only the captured fee, not the authorized amount.
       const amount = capturedFeeCents(row) ?? (Number(row.amount_total || 0) || 0);
       paid.payments += 1;
       paid.spent += amount;
-      paid.refunded += refunded;
-      paid.net += Math.max(0, amount - refunded);
+      paid.refunded += reached;
+      paid.net += Math.max(0, amount - reached);
     } else {
       // A charged poster-fault fee earns only the worker share of the fee.
       const toPayee = Number(row.amount_to_payee || 0) || 0;
@@ -635,7 +642,7 @@ function totalsOf(rows, userId, direction) {
     ...(direction !== 'received' ? {
       paid: {
         payments: paid.payments, ...cash('spent', paid.spent), ...cash('refunded', paid.refunded), ...cash('net', paid.net),
-        note: 'Charged payments only, not card holds or canceled ones (the Payments screen\'s total spent).',
+        note: 'Charged payments only, not card holds or canceled ones; net is the Payments screen\'s total spent.',
       },
     } : {}),
     ...(direction !== 'paid' ? {
@@ -753,7 +760,8 @@ async function findPayments(args, ctx) {
   if (error) throw new Error(`Payments read failed: ${error.message}`);
   // Fail closed: a row that isn't theirs is never shown, whatever the query returned.
   const rows = (data || []).map(withMetadata)
-    .filter((row) => String(row.payer_id) === String(userId) || String(row.payee_id) === String(userId));
+    .filter((row) => String(row.payer_id) === String(userId) || String(row.payee_id) === String(userId))
+    .map((row) => (String(row.payer_id) === String(userId) ? row : { ...row, payment_status: statusForPayee(row) }));
 
   const wanted = status ? new Set(STATUS_GROUPS[status]) : null;
   const purchaseMatches = (row) => !status || (status === 'refunded' ? row.revoked : status === 'completed' && !row.revoked);
@@ -767,7 +775,8 @@ async function findPayments(args, ctx) {
   const shownPayments = shown.filter((entry) => entry.payment).map((entry) => entry.payment);
   const paidIds = shownPayments.filter((p) => String(p.payer_id) === String(userId)).map((p) => p.id);
   const receivedIds = shownPayments.filter((p) => String(p.payer_id) !== String(userId)).map((p) => p.id);
-  const [names, refundRows, creditRows] = await Promise.all([
+  const [returned, names, refundRows, creditRows] = await Promise.all([
+    returnedRefunds.byPaymentId(rows.filter((p) => String(p.payer_id) === String(userId) && p.refunded_amount > 0).map((p) => p.id)),
     namesOf(shownPayments.map((p) => otherSideId(p, userId))),
     paidIds.length
       ? supabaseAdmin.from('PaymentRefundRequest').select('payment_id, operation, amount_cents, status, created_at')
@@ -795,7 +804,7 @@ async function findPayments(args, ctx) {
 
   const now = new Date();
   const items = shown.map((entry) => (entry.payment
-    ? paymentForModel(entry.payment, { userId, zone, now, names, refunds, credits })
+    ? paymentForModel(entry.payment, { userId, zone, now, names, refunds, credits, returned })
     : { ...entry.purchase.view, status: entry.purchase.revoked ? 'Refunded or disputed' : 'Paid', ...dayOf(entry.purchase.created_at, zone) }));
   const meanings = Object.fromEntries([...new Set(items.map((item) => item.status))]
     .map((label) => [label, STATUS_MEANINGS[label]]).filter(([, meaning]) => meaning));
@@ -803,11 +812,11 @@ async function findPayments(args, ctx) {
   const boughtCount = purchases.rows.filter((row) => !row.revoked).length;
 
   return {
-    about: 'Their own payments, read only: you cannot pay, refund, dispute or cancel. Paid: the amount was charged (or held on the card) and includes platform_fee. Received: the amount is theirs after platform_fee.',
+    about: 'Their own payments, read only: you cannot pay, refund, dispute or cancel. Use the status to distinguish a hold from a charge. For a purchase, amount is the buyer total. A shop or item seller pays its own fee. Never add a fee to the buyer total. For money received, amount is net of any platform_fee shown.',
     ...(items.some((item) => item.title_text) ? { note: OTHERS_WORDS } : {}),
     period: period.label,
     totals: {
-      ...totalsOf(rows, userId, direction),
+      ...totalsOf(rows, userId, direction, returned),
       ...(direction !== 'received' && boughtCount ? {
         bought_from_pantopus: { purchases: boughtCount, ...cash('total', boughtTotal), note: 'Stamp books at their listed price and review packets; refunded or disputed ones left out.' },
       } : {}),

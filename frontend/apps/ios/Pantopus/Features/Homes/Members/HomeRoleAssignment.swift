@@ -25,12 +25,13 @@
 import Foundation
 
 /// A role the backend accepts in the `role_base` field of the change-role
-/// body. Deliberately narrower than `MemberRole` — `lease_resident` is an
-/// occupancy *label*, not a `ROLE_RANK` key, so it is not assignable.
+/// body. Narrower than `MemberRole`: a service provider isn't made one here.
 public enum HomeAssignableRole: String, CaseIterable, Sendable, Hashable {
     case owner
     case admin
     case manager
+    /// Somebody who rents the home from its owner: without the household's documents.
+    case leaseResident = "lease_resident"
     case member
     case restrictedMember = "restricted_member"
     case guest
@@ -41,6 +42,7 @@ public enum HomeAssignableRole: String, CaseIterable, Sendable, Hashable {
         case .guest: 10
         case .restrictedMember: 20
         case .member: 30
+        case .leaseResident: 35
         case .manager: 40
         case .admin: 50
         case .owner: 60
@@ -52,31 +54,65 @@ public enum HomeAssignableRole: String, CaseIterable, Sendable, Hashable {
         MemberRole.parse(rawValue)
     }
 
+    /// Beside "Member" the word "Resident" alone doesn't say what sets the two apart.
     public var label: String {
-        displayRole.label
+        self == .leaseResident ? "Resident (tenant)" : displayRole.label
     }
 
     public var icon: PantopusIcon {
         displayRole.icon
     }
 
-    /// Short description shown under the label in the picker.
+    /// Short description shown under the label in the picker. Bills and the calendar are named only where the app shows
+    /// them (launch cut #7, Household extras).
     public var summary: String {
-        switch self {
+        let extras = LaunchFeatures.householdExtras
+        return switch self {
         case .owner: "Full control, including deleting the home."
-        case .admin: "Manages members, access, bills, and tasks."
-        case .manager: "Runs day-to-day tasks and access for the home."
-        case .member: "A regular household member."
+        case .admin: "Everything except ownership: settings, members, door codes, repairs\(extras ? ", bills" : "")."
+        case .manager: extras ? "Repairs, bills and the calendar, and what a member sees." : "Repairs, and what a member sees."
+        case .leaseResident:
+            "Rents the home. Tasks. Sees members, Wi-Fi\(extras ? ", the calendar, packages" : "") and emergency info, not documents."
+        case .member: "Tasks. Sees members, documents\(extras ? ", emergency info and the calendar" : " and emergency info")."
         case .restrictedMember: "Limited view — no finance or sensitive info."
         case .guest: "Short-term, time-boxed access only."
         }
     }
 
-    /// Parse a wire `role_base`. Unknown values (e.g. `lease_resident`)
+    /// Parse a wire `role_base`. Unknown values (e.g. `service_provider`)
     /// return `nil` — they exist as occupancy roles but can't be assigned.
     public static func parse(_ raw: String?) -> HomeAssignableRole? {
         guard let raw, !raw.isEmpty else { return nil }
         return HomeAssignableRole(rawValue: raw.lowercased())
+    }
+}
+
+/// The answer to "Invited as tenant or roommate. Which is it?" (`OccupantDTO.roleQuestion`): a role given on Members, the
+/// member's again for a roommate. The words are the website's.
+struct TenantOrRoommateAnswer: Equatable {
+    let userId: String
+    let name: String
+    let isTenant: Bool
+
+    static let question = "Invited as tenant or roommate. Which is it? Until you say so, the documents stay closed to them."
+
+    var role: HomeAssignableRole {
+        isTenant ? .leaseResident : .member
+    }
+
+    var title: String {
+        isTenant ? "Tenant" : "Roommate"
+    }
+
+    var body: String {
+        isTenant
+            ? "Does \(name) rent this home? They become a resident: tasks, who lives here, the Wi-Fi and the emergency information, "
+            + "without the documents."
+            : "Does \(name) share this home with the household? They can then also open the documents marked for members."
+    }
+
+    var confirm: String {
+        isTenant ? "Yes, a tenant" : "Yes, a roommate"
     }
 }
 

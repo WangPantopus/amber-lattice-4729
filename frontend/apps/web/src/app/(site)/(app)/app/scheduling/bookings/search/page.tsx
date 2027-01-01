@@ -8,7 +8,9 @@
 // the URL; the no-show facet is refined client-side over the past bucket.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
   Bell,
@@ -25,6 +27,7 @@ import type { Booking, EventType } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { toast } from "@/components/ui/toast-store";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
 import {
   ownerFromQuery,
   ownerQueryString,
@@ -74,6 +77,18 @@ export default function BookingsSearchPage() {
   );
   const pillar = pillarForOwner(owner.ownerType);
 
+  // A note, a follow-up, a no-show and booking someone in change a business's bookings: for whoever runs its bookings.
+  // The others read them.
+  const businessId = owner.ownerType === "business" ? owner.ownerId ?? null : null;
+  const accessRead = useQuery({ ...businessAccessQuery(businessId ?? ""), enabled: businessId !== null });
+  const access = accessRead.data;
+  const mayChange = businessId === null || Boolean(access?.hasAccess && (access.isOwner || access.permissions?.includes("bookings.manage")));
+  // "Book someone in" goes only once the server has said this person can't. A read that failed says so, and can be
+  // tried again; a refusal is an answer.
+  const accessRefused = (accessRead.error as { statusCode?: number } | null)?.statusCode === 403;
+  const mayBookIn = mayChange || (access === undefined && !accessRefused);
+  const accessUnread = businessId !== null && access === undefined && accessRead.isError && !accessRefused;
+
   const [filters, setFilters] = useState<BookingFilters>(() =>
     parseFilters(searchParams?.toString()),
   );
@@ -87,10 +102,11 @@ export default function BookingsSearchPage() {
   const [followUp, setFollowUp] = useState<FollowUpTarget | null>(null);
   const [noShow, setNoShow] = useState<NoShowTarget | null>(null);
 
-  const eventTypeName = useMemo(() => {
+  const nameOf = useMemo(() => {
     const map = new Map<string, string>();
     for (const et of eventTypes) map.set(et.id, et.name);
-    return (id: string | null) => (id ? (map.get(id) ?? "Booking") : "Booking");
+    // A quoted visit has no service of its own to look up.
+    return (b: Booking) => b.service_name || (b.event_type_id && map.get(b.event_type_id)) || "Booking";
   }, [eventTypes]);
 
   // Event types (for the filter facet + row titles) — best effort.
@@ -124,25 +140,32 @@ export default function BookingsSearchPage() {
       })
       .catch(() => {
         if (reqRef.current !== reqId) return;
+        setBookings([]);
         setPhase("error");
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, owner]);
 
+  // What the last filters found stays, dimmed, until the next answer; one on its way for them never lands.
   useEffect(() => {
+    setPhase("loading");
     const t = setTimeout(fetchBookings, 300);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      reqRef.current++;
+    };
   }, [fetchBookings]);
 
-  // Reflect filters into the URL for shareability (no history spam).
+  // Reflect filters into the URL for shareability (no history spam), once the typing pauses.
   useEffect(() => {
     const params = new URLSearchParams(key);
     new URLSearchParams(ownerQueryString(owner)).forEach((value, name) => {
       params.set(name, value);
     });
     const qs = params.toString();
-    router.replace(qs ? `?${qs}` : "?", { scroll: false });
-  }, [key, owner, router]);
+    const t = setTimeout(() => window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname), 300);
+    return () => clearTimeout(t);
+  }, [key, owner]);
 
   const activeCount = countActiveFilters(filters);
 
@@ -161,15 +184,26 @@ export default function BookingsSearchPage() {
               Search, filter, and act on your bookings.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => router.push(`${MANUAL_PATH}${ownerQueryString(owner)}`)}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700"
-          >
-            <UserPlus className="h-4 w-4" strokeWidth={2.2} aria-hidden />
-            Book someone in
-          </button>
+          {mayBookIn && (
+            <button
+              type="button"
+              onClick={() => router.push(`${MANUAL_PATH}${ownerQueryString(owner)}`)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700"
+            >
+              <UserPlus className="h-4 w-4" strokeWidth={2.2} aria-hidden />
+              Book someone in
+            </button>
+          )}
         </div>
+        {accessUnread && (
+          <p role="alert" className="mt-3 text-sm text-app-text-secondary" data-testid="bookings-access-unread">
+            We couldn&rsquo;t load everything you can do here.{" "}
+            <button type="button" onClick={() => void accessRead.refetch()} disabled={accessRead.isFetching}
+              className="font-semibold text-app-text underline disabled:opacity-60">
+              Try again
+            </button>
+          </p>
+        )}
 
         {/* Search + filters */}
         <div className="mt-4 flex gap-2">
@@ -186,10 +220,11 @@ export default function BookingsSearchPage() {
               <path strokeLinecap="round" d="m21 21-4.3-4.3" />
             </svg>
             <input
+              autoCorrect="off"
               value={filters.q}
               onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
-              placeholder="Search invitee name"
-              aria-label="Search invitee name"
+              placeholder="Search by name or email"
+              aria-label="Search by name or email"
               className="w-full bg-transparent py-2.5 text-sm text-app-text placeholder:text-app-text-muted focus:outline-none"
             />
           </div>
@@ -209,7 +244,7 @@ export default function BookingsSearchPage() {
         </div>
       </header>
 
-      {phase === "loading" && (
+      {phase === "loading" && bookings.length === 0 && (
         <div className="flex flex-col gap-2">
           {[0, 1, 2, 3].map((i) => (
             <ShimmerBlock key={i} className="h-[68px] rounded-2xl" />
@@ -238,12 +273,12 @@ export default function BookingsSearchPage() {
               to: null,
             }))
           }
-          onBook={() => router.push(`${MANUAL_PATH}${ownerQueryString(owner)}`)}
+          onBook={mayBookIn ? () => router.push(`${MANUAL_PATH}${ownerQueryString(owner)}`) : undefined}
         />
       )}
 
-      {phase === "ready" && bookings.length > 0 && (
-        <div>
+      {phase !== "error" && bookings.length > 0 && (
+        <div className="kept-results" aria-busy={phase === "loading"}>
           <SectionOverline className="mb-2">
             {bookings.length} booking{bookings.length === 1 ? "" : "s"}
           </SectionOverline>
@@ -252,13 +287,15 @@ export default function BookingsSearchPage() {
               <BookingRow
                 key={b.id}
                 booking={b}
-                title={eventTypeName(b.event_type_id)}
+                title={nameOf(b)}
+                href={`/app/scheduling/bookings/${b.id}${ownerQueryString(owner)}`}
                 pillar={pillar}
+                mayChange={mayChange}
                 onNudge={() =>
                   setNudge({
                     id: b.id,
-                    title: eventTypeName(b.event_type_id),
-                    subtitle: `${b.invitee_name ?? "Invitee"} · ${fmtDateTime(b.start_at, b.invitee_timezone)}`,
+                    title: nameOf(b),
+                    subtitle: `${b.invitee_name ?? "Invitee"} · ${fmtDateTime(b.start_at)}`,
                     inviteeName: b.invitee_name,
                   })
                 }
@@ -266,8 +303,8 @@ export default function BookingsSearchPage() {
                   setFollowUp({
                     id: b.id,
                     eventTypeId: b.event_type_id,
-                    title: eventTypeName(b.event_type_id),
-                    subtitle: `${b.invitee_name ?? "Invitee"} · ${fmtDateTime(b.start_at, b.invitee_timezone)}`,
+                    title: nameOf(b),
+                    subtitle: `${b.invitee_name ?? "Invitee"} · ${fmtDateTime(b.start_at)}`,
                     inviteeName: b.invitee_name,
                   })
                 }
@@ -304,7 +341,6 @@ export default function BookingsSearchPage() {
           setFilters({
             q: "",
             status: "all",
-            scope: "all",
             eventTypeId: null,
             date: "all",
             from: null,
@@ -349,7 +385,9 @@ export default function BookingsSearchPage() {
 function BookingRow({
   booking,
   title,
+  href,
   pillar,
+  mayChange,
   onNudge,
   onFollowUp,
   onNoShow,
@@ -357,40 +395,46 @@ function BookingRow({
 }: {
   booking: Booking;
   title: string;
+  href: string;
   pillar: ReturnType<typeof pillarForOwner>;
+  mayChange: boolean;
   onNudge: () => void;
   onFollowUp: () => void;
   onNoShow: () => void;
   onRoster: () => void;
 }) {
   const ended = new Date(booking.end_at).getTime() <= Date.now();
-  const canNoShow = booking.status === "confirmed" && ended;
+  const canNoShow = (booking.status === "confirmed" || booking.status === "completed") && ended;
 
   return (
     <li className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-3 py-3 shadow-sm">
-      <Avatar name={booking.invitee_name} pillar={pillar} size={40} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-bold text-app-text">
-          {booking.invitee_name || booking.invitee_email || "Guest"}
-        </p>
-        <p className="truncate text-xs text-app-text-muted">
-          {title} · {fmtDateTime(booking.start_at, booking.invitee_timezone)}
-        </p>
-      </div>
+      <Link href={href} className="flex min-w-0 flex-1 items-center gap-3">
+        <Avatar name={booking.invitee_name} pillar={pillar} size={40} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-bold text-app-text">
+            {booking.invitee_name || booking.invitee_email || "Guest"}
+          </p>
+          <p className="truncate text-xs text-app-text-muted">{title}</p>
+          <p className="text-xs text-app-text-muted">
+            {fmtDateTime(booking.start_at)}
+          </p>
+          <BookingStatusPill status={booking.status} className="mt-1 sm:hidden" />
+        </div>
+      </Link>
       <BookingStatusPill
         status={booking.status}
         className="hidden sm:inline-flex"
       />
       <div className="flex shrink-0 items-center gap-0.5">
-        <RowAction label="Send a nudge" onClick={onNudge} icon={Bell} />
-        {ended && (
+        {mayChange && <RowAction label="Send a nudge" onClick={onNudge} icon={Bell} />}
+        {mayChange && ended && (
           <RowAction
             label="Post-meeting follow-up"
             onClick={onFollowUp}
             icon={MessageSquare}
           />
         )}
-        {canNoShow && (
+        {mayChange && canNoShow && (
           <RowAction
             label="Mark no-show"
             onClick={onNoShow}
@@ -438,7 +482,8 @@ function EmptyResults({
 }: {
   hasFilters: boolean;
   onClear: () => void;
-  onBook: () => void;
+  /** Absent for a team member who can't book someone in. */
+  onBook?: () => void;
 }) {
   if (hasFilters) {
     return (
@@ -471,17 +516,18 @@ function EmptyResults({
         No bookings yet
       </h2>
       <p className="mb-5 max-w-xs text-sm text-app-text-secondary">
-        When people book you they’ll show up here. You can also add one
-        yourself.
+        When people book you they’ll show up here.{onBook && " You can also add one yourself."}
       </p>
-      <button
-        type="button"
-        onClick={onBook}
-        className="inline-flex items-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700"
-      >
-        <UserPlus className="h-4 w-4" aria-hidden />
-        Book someone in
-      </button>
+      {onBook && (
+        <button
+          type="button"
+          onClick={onBook}
+          className="inline-flex items-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700"
+        >
+          <UserPlus className="h-4 w-4" aria-hidden />
+          Book someone in
+        </button>
+      )}
     </div>
   );
 }

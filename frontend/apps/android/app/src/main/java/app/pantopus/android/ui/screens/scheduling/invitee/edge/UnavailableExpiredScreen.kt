@@ -55,16 +55,7 @@ const val UNAVAILABLE_EXPIRED_TAG = "schedulingUnavailableExpired"
  * "book again") render in the inline extra slot.
  *
  * Dock (design terminal-state-frames.jsx:111–128): optional dockExtra secondary
- * CTA → filled "Get the app" button (pillar color, h=46, smartphone icon) →
- * ghost "Back to Pantopus". The "Get the app" button is unconditional.
- *
- * NOTE: [PausedExpiredUnavailableState] renders secondaryAction (ghost) ABOVE
- * primaryAction (filled), which is the inverse of the design's filled-above-ghost
- * order. The order inversion is a _shared bug; the dock buttons are wired correctly
- * here and the inversion is tracked separately.
- *
- * @param onGetApp optional lambda for "Get the app" — opens the Play Store. When
- *   null the button is still shown as a no-op placeholder per the design spec.
+ * CTA → a filled "Go back". The design's "Get the app" is for the web.
  */
 @Composable
 fun UnavailableExpiredScreen(
@@ -83,12 +74,9 @@ fun UnavailableExpiredScreen(
     onBookAgain: (() -> Unit)? = null,
     onSeeTimes: (() -> Unit)? = null,
     onSubmitAccessCode: ((String) -> Unit)? = null,
-    onGetApp: (() -> Unit)? = null,
 ) {
-    // Status-specific secondary dockExtra CTA (Notify me / Request new link etc.)
-    // Per the design these appear as bordered buttons ABOVE the "Get the app" filled
-    // button. We pass them as the extra body slot since the shared component's dock
-    // only has two slots.
+    // Status-specific secondary dockExtra CTA (Notify me / Request new link etc.): a
+    // bordered button in the extra body slot, above the dock.
     val dockExtra = dockExtraFor(state, pillar, onNotifyMe, onRequestNewLink, onSeeTimes)
 
     PausedExpiredUnavailableState(
@@ -109,24 +97,12 @@ fun UnavailableExpiredScreen(
                 dockExtra = dockExtra,
             )
         },
-        // Design: "Get the app" is the unconditional filled CTA in the dock.
-        // Passed as primaryAction → PillarPrimaryButton (filled, pillar color, h=46).
-        primaryAction =
-            TerminalAction(
-                label = "Get the app",
-                onClick = onGetApp ?: {},
-                icon = PantopusIcon.Smartphone,
-            ),
-        // "Back to Pantopus" ghost CTA.
-        secondaryAction = TerminalAction(label = "Back to Pantopus", onClick = onBack),
+        // The design's "Get the app" is for the web: this is the app.
+        primaryAction = TerminalAction(label = "Go back", onClick = onBack),
     )
 }
 
-/**
- * The optional secondary CTA that appears in the dock above "Get the app"
- * (design: `dockExtra`). Status-specific: Notify me, Request new link, etc.
- * When null, only the unconditional buttons are shown.
- */
+/** The optional secondary CTA above the dock (design: `dockExtra`): Notify me, Request new link, etc. */
 private fun dockExtraFor(
     state: SchedulingTerminalState,
     @Suppress("UNUSED_PARAMETER") pillar: SchedulingPillar,
@@ -163,7 +139,6 @@ fun UnavailableExpiredScreen(
     onNotifyMe: (() -> Unit)? = null,
     onRequestNewLink: (() -> Unit)? = null,
     onSubmitAccessCode: ((String) -> Unit)? = null,
-    onGetApp: (() -> Unit)? = null,
 ) {
     UnavailableExpiredScreen(
         state = error.toTerminalState() ?: fallback,
@@ -173,12 +148,8 @@ fun UnavailableExpiredScreen(
         onNotifyMe = onNotifyMe,
         onRequestNewLink = onRequestNewLink,
         onSubmitAccessCode = onSubmitAccessCode,
-        onGetApp = onGetApp,
     )
 }
-
-// primaryActionFor is superseded by dockExtraFor above; "Get the app" is now the
-// unconditional primaryAction on every terminal status.
 
 @Composable
 private fun TerminalExtra(
@@ -220,9 +191,6 @@ private fun TerminalExtra(
                 }
             else -> Unit
         }
-        // Design dockExtra: a secondary bordered button above "Get the app".
-        // Surfaced inline in the body extra slot (bordered, not ghost) since the
-        // shared dock's two slots are used for "Get the app" + "Back to Pantopus".
         if (dockExtra != null) {
             DockExtraButton(extra = dockExtra)
         }

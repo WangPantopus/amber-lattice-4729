@@ -9,7 +9,6 @@
 //  tapped (never kept).
 //
 
-import MapKit
 import SwiftUI
 
 @Observable
@@ -98,17 +97,15 @@ final class PlansTodayModel {
         }
     }
 
-    /// Opens the exact place in Maps (read fresh, never kept).
-    func directions(_ card: PlanCardDTO) async {
+    /// The exact place, for a maps app (read fresh, never kept).
+    func directions(_ card: PlanCardDTO) async -> MapsPlace? {
         working.insert(card.id)
         defer { working.remove(card.id) }
         guard let place = try? await PlansStoreReads.detail(id: card.id).place, let point = place.coordinate else {
             error = "We couldn't load the place. Open the plan and try again."
-            return
+            return nil
         }
-        let item = MKMapItem(placemark: MKPlacemark(coordinate: point))
-        item.name = place.name ?? card.title
-        item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDefault])
+        return .point(point, name: place.name ?? card.title)
     }
 }
 
@@ -177,11 +174,13 @@ struct PlansTodayCards: View {
     private func goingButtons(_ card: PlanCardDTO) -> some View {
         Group {
             HStack(spacing: 10) {
-                Button { Task { await model.directions(card) } } label: {
-                    PlanButtonLabel(title: "Directions", icon: .locationArrow, kind: .tonal)
+                MapsAsk { ask in
+                    Button { Task { if let place = await model.directions(card) { ask(place) } } } label: {
+                        PlanButtonLabel(title: "Directions", icon: .locationArrow, kind: .tonal)
+                    }
+                    .planButton(.tonal, size: .small)
+                    .accessibilityIdentifier("plansTodayDirections")
                 }
-                .planButton(.tonal, size: .small)
-                .accessibilityIdentifier("plansTodayDirections")
                 // The group is told, not only the host (A4 "Alex is on the way"); the request
                 // keeps it after a relaunch. As on Android.
                 if model.onTheirWay.contains(card.id) || card.myRequest?.onMyWay == true {
@@ -270,6 +269,7 @@ struct PlansTodayCards: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .contentShape(Rectangle())
+                .planRowInCard()
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.search.PlaceWords
 import app.pantopus.android.ui.screens.feed.living.LivingAskState
 import app.pantopus.android.ui.screens.feed.living.LivingAskViewModel
 import app.pantopus.android.ui.theme.PantopusColors
@@ -64,6 +65,18 @@ private val RAIL_TOUCH = 44.dp
 /** The rail's place: 12 dp under the top line, its circles 12 dp from the right edge. */
 internal val REINVENTED_RAIL_GAP = 12.dp
 internal val REINVENTED_RAIL_WIDTH = RAIL_TOUCH + 8.dp
+
+/** Its four buttons, one under the other. */
+private val RAIL_HIGH = RAIL_TOUCH * 4
+
+/**
+ * + on a window too low for the rail above it (a phone held sideways): left of the rail, so each button is whole under a
+ * finger. [top] is the top line's end, [addTop] where + begins at its lowest. On every higher window + stays as it is.
+ */
+internal fun Modifier.reinventedBesideRail(
+    top: Dp,
+    addTop: Dp,
+): Modifier = if (top + REINVENTED_RAIL_GAP + RAIL_HIGH > addTop) padding(end = REINVENTED_RAIL_WIDTH) else this
 
 /** Glass over the map: the surface, nearly opaque, with a hairline. */
 private fun Modifier.glass(shape: Shape): Modifier =
@@ -125,7 +138,7 @@ internal fun ReinventedRail(
                 RailButton(
                     words = "When: ${reinventedWhenWords(actions.time)}. Change when",
                     tag = "reinventedPulse.rail.when",
-                    on = whenOpen || actions.time != ReinventedMapState.LIVE,
+                    on = whenOpen || actions.time != ReinventedMapState.DEFAULT_TIME,
                     onClick = { whenOpen = !whenOpen },
                 ) { on ->
                     Text(
@@ -160,14 +173,11 @@ internal fun ReinventedRail(
     }
 }
 
-/** Listen stops, and the lit pins come back, when Pulse leaves the screen (as the Ask bar did when it left). */
+/** Listen stops when Pulse leaves the screen. An answer stays: back from one of its sources, it is still there. */
 @Composable
 internal fun ReinventedAskLifetime(ask: LivingAskViewModel) {
     DisposableEffect(ask) {
-        onDispose {
-            ask.clear()
-            ask.stopListening()
-        }
+        onDispose { ask.stopListening() }
     }
 }
 
@@ -229,7 +239,7 @@ private fun WhenCard(
 }
 
 /**
- * The one small glass pill under the top line: the filters that are on ("Ask · Tonight"), what Ask the map lit (or found
+ * The one small glass pill under the top line: the filters that are on ("Questions · Tonight"), what Ask the map lit (or found
  * nothing, or could not ask) and what Listen hears, with ✕ to clear them all. Nothing shows while none is on.
  */
 @Composable
@@ -285,10 +295,13 @@ internal fun reinventedAskWords(state: LivingAskState): String? {
                 now + if (state.headphones) "" else " Best with headphones."
             }
         }
+    val headline = state.answer?.headline?.takeIf { it.isNotBlank() }
     return when {
         state.error != null -> state.error
         state.lit == null -> heard
         q == null -> heard
+        state.shown == 0 && PlaceWords.isSomewhere(q) -> "Couldn't find “$q”. Check it, or add the town."
+        headline != null -> if (state.shown > 0) "$headline · ${state.shown} lit" else headline
         state.shown == 0 -> "Nothing here for “$q”. Move the map or try other words."
         else -> "${state.shown} lit for “$q”" + if (state.more) ", and more beyond these" else ""
     }

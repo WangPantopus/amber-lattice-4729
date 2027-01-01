@@ -1,6 +1,6 @@
 // C4 — One-off / single-use booking link generator.
 
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import { ChevronLeft } from "lucide-react";
 import OneOffGenerator from "@/components/scheduling/booking-page/OneOffGenerator";
 

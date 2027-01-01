@@ -32,6 +32,7 @@ const { resolveNotificationTimezone } = require('../../context/locationResolver'
 const { localDisplayNames } = require('../../../utils/identityProfiles');
 const { card, action, line } = require('../actionCards');
 const { linkFor } = require('../appGuide');
+const { quietFor } = require('../../week/quiet');
 const { clip, homesOf, firstNameOf } = require('../assistantKit');
 const { DEFAULT_TIMEZONE } = require('../llm');
 const { sendNudge, canNudge, nudgeCard } = require('./engine');
@@ -105,7 +106,7 @@ async function firstNames(ids) {
 
 async function overdueNudge({ home, tasks, userId, zone, local, now }) {
   const endOfWeek = local.endOf('week');
-  const open = tasks.filter((task) => OPEN.has(task.status) && task.due_at && !task.details?.suggestion);
+  const open = tasks.filter((task) => OPEN.has(task.status) && task.due_at && !task.details?.suggestion && !quietFor(task, userId));
   const due = (task) => Date.parse(task.due_at);
   const late = open.filter((task) => due(task) < now.getTime()).sort((a, b) => due(a) - due(b));
   const untaken = open.filter((task) => !task.assigned_to && due(task) >= now.getTime()

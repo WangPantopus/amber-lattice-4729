@@ -21,6 +21,8 @@ struct PlaceHomeCard: View {
     let onUnlock: (() -> Void)?
     /// Before verification: the verify step's sentence and button (the same sheet).
     let showsVerify: Bool
+    /// Their document is being read: the step says so, and its button is for the other ways.
+    var isReadingDocument = false
     let onOpenTools: () -> Void
     let onShortcut: (PlaceHomeShortcut) -> Void
     /// Faster verification (FASTVERIFY): the person's level here. Nil while the switch is off, and the card stays
@@ -130,14 +132,17 @@ struct PlaceHomeCard: View {
         }
     }
 
-    /// "Verify your address to message homes near you and get your badge." and its button.
+    /// "Verify your address to message homes near you and get your badge." and its button; while a document is being read,
+    /// where that stands (the website's words) and the way to the others.
     private func verifyLine(_ verify: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Verify your address to message homes near you and get your badge.")
+            Text(isReadingDocument
+                ? "We're reading your document. A person at Pantopus checks it, and we'll let you know."
+                : "Verify your address to message homes near you and get your badge.")
                 .font(.system(size: 13.5))
                 .foregroundStyle(Theme.Color.appTextStrong)
                 .fixedSize(horizontal: false, vertical: true)
-            PlaceTextButton(title: "Verify address", minHeight: 44, action: verify)
+            PlaceTextButton(title: isReadingDocument ? "Other ways to verify" : "Verify address", minHeight: 44, action: verify)
                 .accessibilityIdentifier("place.verifyBanner")
                 .guidanceAnchor(.tipVerify, cornerRadius: 15)
         }
@@ -265,6 +270,7 @@ struct PlaceHomeCard: View {
                             }
                             .frame(maxWidth: .infinity, minHeight: 52)
                             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Color.appBg))
+                            .pointerLift(cornerRadius: 10)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -308,6 +314,7 @@ struct PlaceHomeCard: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

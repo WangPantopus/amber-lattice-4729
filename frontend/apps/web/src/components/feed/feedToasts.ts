@@ -17,8 +17,8 @@ export const FEED_TOAST_ACTION_MS = 6000;
 
 export const SAVED_TOAST = 'Saved.';
 export const UNSAVED_TOAST = 'Removed from Saved.';
-/** "View" after a save: My posts on its Saved tab. */
-export const SAVED_POSTS_PATH = '/app/my-pulse?tab=saved';
+/** "View" after a save: Saved, on its posts. My posts keeps its own Saved tab. */
+export const SAVED_POSTS_PATH = '/app/saved?category=posts';
 
 export const REPOSTED_TOAST = "Reposted. Your connections see it, and it's on your profile.";
 export const REPOST_REMOVED_TOAST = 'Repost removed.';

@@ -55,6 +55,7 @@ const { isIdentityFirewallEnabled, isPersonaEnabled, isPersonaBroadcastEnabled }
 const hubRoutes = require('./routes/hub');                     // Hub (Mission Control)
 const locationRoutes = require('./routes/location');           // Viewing Location
 const listingRoutes = require('./routes/listings');             // Marketplace Listings
+const listingItemRoutes = require('./routes/listingItems');     // Item facts, handoff and offer terms (switch deal_items)
 const listingOfferRoutes = require('./routes/listingOffers');   // Listing Offers
 const listingTradeRoutes = require('./routes/listingTrades');   // Listing Trades
 const businessDiscoveryRoutes = require('./routes/businessDiscovery'); // Neighbor trust + discovery
@@ -176,6 +177,11 @@ app.set('trust proxy', trustProxy);
 // Web requests arrive through Vercel; recover the visitor's address before logging and limits.
 app.use(require('./middleware/edgeClientIp'));
 
+// The iPhone app's WebSocket library names the address it connects to as its Origin (wss://api.pantopus.com), and was
+// refused for it: every iPhone stayed on repeated requests. A browser always names the page's own http or https address,
+// so no web page can send such an Origin. It says what a missing one says, that this isn't a web page.
+const isAppSocketOrigin = (origin) => /^wss?:\/\//i.test(origin || '');
+
 // Initialize Socket.io
 const io = socketIo(server, {
   // Accept /socket.io as well as /socket.io/ (engine.io matches this path as
@@ -190,7 +196,7 @@ const io = socketIo(server, {
   pingTimeout: 10_000,
   cors: {
     origin: (origin, callback) => {
-      if (isAllowedOrigin(origin)) return callback(null, true);
+      if (isAllowedOrigin(origin) || isAppSocketOrigin(origin)) return callback(null, true);
       return callback(new Error('Not allowed by CORS'));
     },
     methods: ['GET', 'POST'],
@@ -198,6 +204,10 @@ const io = socketIo(server, {
   }
 });
 require('./utils/metrics').watchSocketServer(io);
+
+// The public MCP server (Track C): POST /mcp and GET /.well-known/mcp.json. Mounted here, before the app's own CORS
+// check, because any origin may call it; it carries its own headers, limits and body cap (backend/mcp/index.js).
+require('./mcp').mount(app);
 
 // ============ MIDDLEWARE ============
 
@@ -261,6 +271,13 @@ app.use(
   lobWebhookRouter.postgridWebhookRouter
 );
 
+// Square and Shopify tell us about catalog and stock changes (Wave D): signed over the exact bytes, so raw too.
+app.use(
+  '/api/webhooks/pos',
+  express.raw({ type: 'application/json', limit: '2mb' }),
+  require('./routes/posWebhooks')
+);
+
 // Internal email-inbound webhook (P2.9 / §17 #8). The Lambda signs the
 // raw body, so this route MUST receive the raw bytes — mount before
 // the JSON body parser, same pattern as the Stripe + Lob webhooks.
@@ -289,10 +306,10 @@ app.use(compression({
 // Public bearer-code URLs are redacted before logging: a fridge card,
 // (case-INSENSITIVE, because Express routing is — /API/Public/... reaches
 // the same handler and must not log the code either.)
-// residency claim/letter, or invite opt-out code IS the credential, and
-// writing it next to an IP + user agent would turn the log stream into
-// a directory of live codes.
-const BEARER_CODE_PATH = /^(\/api\/public\/(?:fridge-cards|residency-claims|residency-letters|block-invites\/opt-out))\/[^/]+/i;
+// residency claim/letter, invite opt-out code or a card's short link
+// (/c/<code> on the web) IS the credential, and writing it next to an IP +
+// user agent would turn the log stream into a directory of live codes.
+const BEARER_CODE_PATH = /^(\/api\/public\/(?:fridge-cards|residency-claims|residency-letters|block-invites\/opt-out)|\/api\/mailbox\/claim\/code)\/[^/]+/i;
 
 // Paths where the REQUEST ITSELF is the sensitive fact, so no caller
 // identifiers are recorded alongside it.
@@ -309,7 +326,11 @@ const BEARER_CODE_PATH = /^(\/api\/public\/(?:fridge-cards|residency-claims|resi
 // The path is still logged, so volume, latency and errors stay visible,
 // and abuse control is unaffected — the mount-level previewLimiter rate
 // limits per IP without reading this log.
-const NO_CALLER_ID_PATH = /^\/api\/public\/unlisted$/i;
+//
+// Finding things (routes/ideas.js) promises that the place somebody gives is used for one answer
+// and forgotten, so who asked, and from which network, isn't written down either.
+// Home while you're away (routes/away.js): a tap there says that somebody's home is empty.
+const NO_CALLER_ID_PATH = /^\/api\/(?:public\/unlisted|ideas|ai\/away(?:\/[a-z]+)?)\/?$/i;
 // A link for one purpose (routes/profilePage.js): its key is its only credential, so the log keeps ":key".
 const PROFILE_LINK_KEY_PATH = /^(\/api\/profile-page\/[^/]+\/v)\/[^/]+/i;
 // Which build is asking, as its X-Client-Platform header says: ios-2.0.7, android-2.0.9, web-1a2b3c4d. A bare
@@ -455,26 +476,34 @@ app.use('/api', (req, res, next) => dbTiming.resume(req.dbLedger, next));
 // Calendarly public booking flow (own per-route limiters) — mounted before the generic public
 // router so /book and /booking paths use bookingWriteLimiter, not the read previewLimiter.
 // "This wasn't me" for a verify postcard (FASTVERIFY; its own limiters by IP and by home).
+app.use('/api/public/receipts', require('./routes/customerTransactions').publicRouter); // A guest's receipt, by its token (PA-06)
 app.use('/api/public', require('./routes/postcardReport'));
 app.use('/api/public', require('./routes/schedulingPublic'));
 
+// What Pantopus charges a business, for the pricing pages (public, the same for everyone).
+app.use('/api/public/business-fees', require('./routes/publicFees'));
 // County pages' answers (public, the same for everyone; their own limiter), before the generic public router.
 app.use('/api/public/county-guide', require('./routes/countyGuide'));
 // Around you's public news pages (public, the same for everyone; their own limiter), before the generic public router.
 app.use('/api/public/news', require('./routes/publicNews'));
+// The public directory of businesses (launch key business_directory; its own limiter), before the generic public router.
+app.use('/api/public/businesses', require('./routes/publicBusinesses'));
 
 // Public preview endpoints (no auth, rate-limited by IP)
+app.use('/api/public', require('./routes/publicSearchPages')); // A listing, a task and the sitemap's list of both
 app.use('/api/public', previewLimiter, require('./routes/public'));
 
 // Calendarly host APIs — personal/business via owner_type (home alias under /api/homes/:id/scheduling).
 app.use('/api/scheduling', require('./routes/scheduling'));
 
 app.use('/api/users/me/businesses', require('./routes/myBusinesses')); // Businesses that know me (Wave A, U1)
+app.use('/api/users/me/phone', require('./routes/userPhone')); // Proving the phone number on your own account
 app.use('/api/users', blockRoutes);    // Block routes (must be before userRoutes for /blocked static path)
 app.use('/api/users', userRoutes);
 app.use('/api/auth', require('./routes/authDevices')); // Persistent login: trusted devices, sessions, resume, step-up
 app.use('/api/gigs', magicTaskRoutes);  // Magic Task routes (must be before gigRoutes for static paths)
 app.use('/api/gigs', require('./routes/gigSavedSearches')); // P6 saved searches (static paths before /:id)
+app.use('/api/gigs', require('./routes/gigTalks')); // Offers for discussion (docs/product/deal-agent)
 app.use('/api/gigs', gigRoutes);
 app.use('/api/gigs', require('./routes/gigsV2'));     // Gigs MVP v2 endpoints (instant-accept, share-status, etc.)
 app.use('/api/v2', require('./routes/offersV2'));      // Offers v2 with scoring & trust capsules
@@ -482,6 +511,9 @@ app.use('/api/mailbox/compose', require('./routes/mailCompose'));   // Mail Comp
 app.use('/api/mailbox/stamp-books', require('./routes/mailStamps'));
 app.use('/api/mailbox', mailboxRoutes);
 app.use('/api/mailbox/v2/mailday', require('./routes/mailDay'));   // My Mail Day physical-mail triage (before v2 so /mailday/* matches)
+app.use('/api/mailbox/v2/offers', require('./routes/mailOfferCoupons')); // Local Offers: timed reads, coupons, the in-store QR (Wave E; before v2)
+app.use('/api/mailbox/v2', require('./routes/mailOffers')); // Local offers: dismiss / stop a business (Wave E; switch business_mail_campaigns)
+app.use('/api/mailbox/v2', require('./routes/mailboxEarn')); // Wave E Earn summary (404 unless mailbox_earn_rewards is open for the person's area)
 app.use('/api/mailbox/v2', require('./routes/mailboxV2'));
 app.use('/api/mailbox/v2/p2', require('./routes/mailboxV2Phase2'));
 app.use('/api/mailbox/v2/p3', require('./routes/mailboxV2Phase3'));
@@ -498,6 +530,7 @@ app.use('/api/admin/address-review', require('./routes/adminAddressReview')); //
 app.use('/api/floor-plan-sheets', require('./routes/floorPlanSheets')); // A building's floor-plan sheet, sent for review
 app.use('/api/homes', require('./routes/residencyClaims')); // Scoped live residency claims (/:id/residency-claims)
 app.use('/api/homes', require('./routes/fridgeCards'));   // 911-ready household cards (/:id/fridge-cards)
+app.use('/api/homes', require('./routes/homeMailPreferences')); // Household local-offer settings (/:homeId/mail-preferences; Wave E)
 app.use('/api/homes', require('./routes/mailboxCheck'));  // Mailbox reality check (/:id/mailbox-check)
 app.use('/api/homes', require('./routes/homeRecordWatch')); // Rate watch (/:id/record-watch)
 app.use('/api/homes', require('./routes/homeRecordPage')); // Home record page (/:id/record)
@@ -513,12 +546,15 @@ app.use('/api/posts', postRoutes);
 app.use('/api/pen-names', require('./routes/penNames'));  // Made-up names (docs/product/made-up-names/README.md)
 app.use('/api/pulse', require('./routes/pulse'));  // Pulse (docs/product/pulse-build/02-contract.md)
 app.use('/api/plans', require('./routes/plans'));  // Nearby Plans (404 while the `plans` flag is off)
+app.use('/api/crew-days', require('./routes/crewDays'));  // Crew Day: street invitations, private bookings, the crew's route
 app.use('/api/moments', require('./routes/moments'));  // Moments (404 MOMENTS_UNAVAILABLE while the `moments` flag is off)
 app.use('/api/reinvented', require('./routes/reinvented'));  // Pulse, reinvented (403 PULSE_REINVENTED_OFF while the switch is off for the caller)
 app.use('/api/profile-page', require('./routes/profilePage'));  // A profile with sources (on; 404 PROFILE_SOURCES_OFF only after the emergency off, PROFILE_SOURCES=0)
 app.use('/api/sports', require('./routes/sports'));  // Sports topic lane (active events)
 app.use('/api/files', fileRoutes);
+app.use('/api/chat/items', require('./routes/chatItems'));
 app.use('/api/chat', chatRoutes);
+app.use('/api/calls', require('./routes/calls')); // Voice calls between two people
 app.use('/api/payments', payRoutes);
 if (process.env.NODE_ENV !== 'production') {
   app.use('/api/debug', debugRoutes);
@@ -537,16 +573,44 @@ app.use('/api/transaction-reviews', transactionReviewRoutes); // Transaction rev
 // Mount routers with static paths BEFORE businessRoutes so they don't get
 // captured by /:businessId (AUTH-2.2)
 app.use('/api/businesses', businessDiscoveryRoutes); // Neighbor trust + discovery search (static: /search, /map)
+app.use('/api/businesses', require('./routes/businessListings')); // The business map's catalog listings (switch business_map; static: /listings/*)
 app.use('/api/businesses', businessFoundingRoutes); // Founding business offer (static: /founding-offer/status)
 app.use('/api/businesses', businessSeatRoutes); // Business Seats — MUST be before businessRoutes (static: /my-seats, /seats/*)
 app.use('/api/businesses', businessVerificationRoutes); // Business verification (param: /:businessId/verify/*)
 app.use('/api/businesses', require('./routes/businessClaim')); // Find your business, proofs, business file (switches business_claim, business_file)
+app.use('/api/businesses', require('./routes/businessCoupons')); // The staff coupon scanner (Wave E; param: /:businessId/coupons/*)
+app.use('/api/businesses', require('./routes/mailCampaigns')); // Mail campaign drafts and reach (Wave E; switch business_mail_campaigns)
+app.use('/api/businesses', require('./routes/mailCampaignMoney')); // Wave E: fund, pause, resume, end and metrics of a mail campaign (switch business_mail_campaigns)
 app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-links, refunds, statement, customers (Wave A)
+app.use('/api/businesses', require('./routes/quotes').businessRouter); // Quotes in chat, the business's side (Wave C)
+app.use('/api/businesses', require('./routes/businessItemSearch')); // Wave D: what nearby businesses sell (static: /items/search)
+app.use('/api/businesses', require('./routes/businessPosSync').businessRouter); // Wave D: Square, Shopify and Stripe Products sync (param: /:businessId/pos/*)
+app.use('/api/quotes', require('./routes/quotes').router); // Quotes in chat: read, accept, decline (Wave C)
+const customerTransactions = require('./routes/customerTransactions');
+app.use('/api/me/coupons', require('./routes/savedCoupons')); // Saved coupons and their codes, with the mailbox on or off (PA-24)
+app.use('/api/me/transactions', customerTransactions.router); // Everything a customer has with businesses, and its receipts (PA-06)
+app.use('/api/invoices', customerTransactions.invoiceRouter); // An invoice's receipt, or the invoice itself, as a PDF (PA-06)
 app.use('/api/pay-links', require('./routes/payLinks')); // Public pay-link and counter QR pages (Wave A; noindex)
+app.use('/api/businesses', require('./routes/businessCatalogImport')); // The 60-second catalog importer (Wave D; param: /:businessId/catalog/import/*)
+app.use('/api/businesses', require('./routes/businessOrders').businessRouter); // Storefront orders and ordering settings (Wave D; param: /:businessId/orders/*, /:businessId/commerce-settings)
+app.use('/api/businesses', require('./routes/tableRequests').businessRouter); // Tables asked for at a café (param: /:businessId/table-requests)
+app.use('/api/table-requests', require('./routes/tableRequests').personRouter); // Asking a café for a table (services/tables)
+app.use('/api/orders', require('./routes/businessOrders').buyerRouter); // A buyer's storefront orders (Wave D; /mine before /:orderId; noindex)
+app.use('/api/businesses', require('./routes/businessLoyalty').businessRouter); // Punch cards, the owner's setup (Phase C1; param: /:businessId/loyalty)
+app.use('/api/loyalty', require('./routes/businessLoyalty').buyerRouter); // A buyer's punch cards (Phase C1; /mine; noindex)
+app.use('/api/businesses', require('./routes/businessGiftCards').businessRouter); // Buying a business's gift card (Phase C1; switch business_gift_cards; param: /:businessId/gift-cards)
+app.use('/api/gift-cards', require('./routes/businessGiftCards').buyerRouter); // Claiming and listing gift cards (Phase C1; switch business_gift_cards; noindex)
+app.use('/api/dispatch/goods', require('./routes/dispatchGoods')); // Dispatch goods (2C: selling, renting, lending, giving away, Demand Watch); before /api/dispatch, whose /:id would take it
+app.use('/api/dispatch', require('./routes/dispatch')); // Real-World Dispatch, Stage 2 (switch real_world_dispatch: 404 while off; noindex)
 app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:businessId catch-all)
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)
 app.use('/api/b', businessPublicPageRoutes);  // Public business page (SEO-friendly)
+app.use('/api/pos', require('./routes/businessPosSync').oauthRouter); // Wave D: where Square and Shopify send the browser back (/oauth/:provider/callback)
+app.use('/api/go-to', require('./routes/goTo')); // The screens a search asks for (services/goTo)
+app.use('/api/tax-appeal', require('./routes/taxAppeal')); // "Tax appeal": whether the county values a home too high, and what to do (services/taxAppeal.js)
 app.use('/api/wallet', walletRoutes);          // Wallet/balance
+app.use('/api/insights', require('./routes/insights')); // A person's own insights: their money, and what happened to what they shared
+app.use('/api/money', require('./routes/money')); // Money loop: To pay count, money cards in chats, request emails
 app.use('/api/relationships', relationshipRoutes); // Trust graph (connections)
 app.use('/api/privacy', privacyRoutes);            // Privacy settings & blocks (Identity Firewall)
 app.use('/api/support', supportFeedbackRoutes);    // In-app feedback (Settings → Help)
@@ -584,6 +648,8 @@ if (isPersonaBroadcastEnabled()) {
 app.use('/api/professional', professionalRoutes);  // Professional mode
 app.use('/api/hub', hubRoutes);                        // Hub (Mission Control)
 app.use('/api/location', locationRoutes);              // Viewing Location
+app.use('/api/listings', require('./routes/privateItems')); // Everything a person sells in one inbox, private matches included (switch deal_private)
+app.use('/api/listings', listingItemRoutes);            // Item facts, handoff and offer terms, before /:id
 app.use('/api/listings', listingRoutes);                // Marketplace Listings
 app.use('/api/listings', listingOfferRoutes);           // Listing Offers
 app.use('/api/listings', listingTradeRoutes);           // Listing Trades (nested under listings)
@@ -591,18 +657,29 @@ app.use('/api', listingTradeRoutes);                    // Listing Trades (stand
 app.use('/api/marketplace', marketplaceRoutes);          // Marketplace (price intel, reputation)
 app.use('/api/link-preview', linkPreviewRoutes);         // Link preview (OG metadata extraction)
 app.use('/api/saved-places', require('./routes/savedPlaces')); // Saved Places
+app.use('/api/saved', require('./routes/saved')); // Everything a person saved, in one list
 app.use('/api/around-you', require('./routes/aroundYou'));     // Around you Magazine: Story Reader, topic mutes
 app.use('/api/neighbor-messages', require('./routes/neighborMessages')); // Place — verified-only neighbor messaging (W2.6)
 app.use('/api/v1/address', require('./routes/addressValidation')); // Address validation pipeline
 app.use('/api/v1', require('./routes/landlordTenant'));            // Landlord portal + tenant flows
+app.use('/api/admin/street-days', require('./routes/adminCrewDays')); // Crew Days: approvals, problems, the pilot's numbers
+app.use('/api/admin/plan-comparison', require('./routes/adminPlanComparison')); // Core, Growth and Pro beside a business's month (reads only)
 app.use('/api/admin', require('./routes/admin'));             // Platform admin
 app.use('/api/admin/verification', require('./routes/adminVerification')); // Admin verification queue
+app.use('/api/admin/orders', require('./routes/adminOrders')); // Support: a customer who can't get their pickup code
 app.use('/api/admin/reports', require('./routes/adminReports')); // Admin report review queue
 app.use('/api/admin/payment-ops', require('./routes/paymentOps')); // Payment ops (stuck detection, manual triggers)
 app.use('/api/admin/around-sources', require('./routes/adminAroundSources')); // Around you: sources for a new county (review)
+app.use('/api/admin/business-listing-reports', require('./routes/adminBusinessListingReports')); // The business map: listing reports (accept hides a listing or attaches an override)
+app.use('/api/admin/business-listing-overrides', require('./routes/adminBusinessListingReports').overridesRouter); // The business map: direct admin listing overrides
+app.use('/api/admin/business-listing-submissions', require('./routes/adminBusinessListingReports').submissionsRouter); // The business map: neighbor-submitted storefronts review queue
 app.use('/api/internal/briefing', require('./routes/internalBriefing')); // Lambda briefing scheduler (must be before /api/internal)
 app.use('/api/internal', require('./routes/internal'));       // Internal/cron triggers
+app.use('/api/ai/week', require('./routes/week'));           // Your week (404 while `your_week` is off)
+app.use('/api/ai/away', require('./routes/away'));           // Home while you're away (404 while `home_while_away` is off)
+app.use('/api/ai/learning', require('./routes/dealLearning')); // Preferences from one's own choices (404 while `deal_learning` is off)
 app.use('/api/ai', aiRoutes);                                // AI Agent (chat, drafts, place brief)
+app.use('/api/ideas', require('./routes/ideas'));            // Finding things: one idea at a time (404 while `finding_things` is off)
 app.use('/api/activities/support-trains', supportTrainRoutes); // Support Train (activities)
 
 // ============ SOCKET.IO ============
@@ -610,7 +687,8 @@ app.use('/api/activities/support-trains', supportTrainRoutes); // Support Train 
 // Make io accessible to route handlers via req.app.get('io')
 app.set('io', io);
 
-chatSocketio(io);
+// A live pass is good only from a page on our own web addresses, so a missing Origin doesn't count here.
+chatSocketio(io, { isWebOrigin: (origin) => Boolean(origin) && isAllowedOrigin(origin) });
 
 // ============ ERROR HANDLING ============
 
@@ -739,7 +817,10 @@ server.listen(PORT, HOST, async () => {
 
   // The national business catalog's search file (services/businessCatalog/watcher.js): opened from this host's disk
   // and kept current from its bucket, hourly. Without BUSINESS_CATALOG_PATH or BUSINESS_CATALOG_BUCKET it stays off.
-  if (process.env.NODE_ENV !== 'test') require('./services/businessCatalog/watcher').start();
+  if (process.env.NODE_ENV !== 'test') {
+    require('./services/businessCatalog/watcher').start();
+    require('./services/businessMap/reads').warm();
+  }
 
   // Start pg-boss queue workers (Tier 2 jobs)
   // Set PGBOSS_ENABLED=false when running a separate worker container.

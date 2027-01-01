@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Pantopus"
 include(":app")
+include(":data")

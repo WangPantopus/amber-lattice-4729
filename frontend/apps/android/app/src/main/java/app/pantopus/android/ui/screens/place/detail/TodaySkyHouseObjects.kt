@@ -32,6 +32,8 @@ data class SkyHouseObjects(
     val note: Float = 0f,
     /** A lantern on the far hill: a plan is on Today's cards. */
     val lantern: Float = 0f,
+    /** The simpler Today's lower picture ([SkyHouseSpots.LOW_SCALE]). */
+    val low: Boolean = false,
 )
 
 /**
@@ -45,8 +47,9 @@ internal class SkyHouseSpots(
     height: Float,
     home: SkyHome,
     binCount: Int,
+    low: Boolean = false,
 ) {
-    val scale: Float = max(1f, min(SCALE, (height - 8) / (homeHeight(home) + DOOR_ABOVE_BOTTOM)))
+    val scale: Float = max(1f, min(if (low) LOW_SCALE else SCALE, (height - 8) / (homeHeight(home) + DOOR_ABOVE_BOTTOM)))
 
     /** The door's foot. */
     val door: Offset
@@ -95,6 +98,9 @@ internal class SkyHouseSpots(
     companion object {
         /** How much larger the ground is drawn. */
         const val SCALE = 2.6f
+
+        /** The same on the simpler Today's lower card, where the reading needs its room. */
+        const val LOW_SCALE = 1.6f
 
         /** Between the centres of two things that can be tapped. */
         const val APART = 56f

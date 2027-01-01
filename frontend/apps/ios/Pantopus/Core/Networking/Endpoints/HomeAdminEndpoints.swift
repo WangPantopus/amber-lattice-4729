@@ -95,6 +95,32 @@ public enum HomeAdminEndpoints {
         Endpoint(method: .post, path: "/api/homes/\(homeId)/members/\(userId)/confirm-claim")
     }
 
+    // MARK: - "This person moved out"
+
+    /// `GET /api/homes/:id/moved-out-reports` — route
+    /// `backend/routes/homeOwnership.js:1765`.
+    ///
+    /// What the viewer sees on Members: an open report about them, the members
+    /// they reported, and the members they could report. Who reported is never sent.
+    public static func movedOutReports(homeId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/homes/\(homeId)/moved-out-reports", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `POST /api/homes/:id/moved-out-reports` — route
+    /// `backend/routes/homeOwnership.js:1770`.
+    ///
+    /// Someone who proved the address tells Pantopus that a member moved out. It
+    /// changes nobody's access: the person is asked, and Pantopus decides.
+    public static func reportMovedOut(homeId: String, userId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/homes/\(homeId)/moved-out-reports", body: MovedOutReportRequest(targetUserId: userId))
+    }
+
+    /// `POST /api/homes/:id/moved-out-reports/:reportId/still-here` — route
+    /// `backend/routes/homeOwnership.js:1778`. The reported person answers.
+    public static func answerMovedOutReport(homeId: String, reportId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/homes/\(homeId)/moved-out-reports/\(reportId)/still-here", body: EmptyBody())
+    }
+
     // MARK: - Household access requests
 
     /// `GET /api/homes/:id/household-access-requests` — route
@@ -143,6 +169,11 @@ public enum HomeAdminEndpoints {
             path: "/api/homes/\(homeId)/household-access-requests/\(requestId)/reject",
             body: EmptyBody()
         )
+    }
+
+    private struct MovedOutReportRequest: Encodable {
+        let targetUserId: String
+        private enum CodingKeys: String, CodingKey { case targetUserId = "target_user_id" }
     }
 
     /// `{}` — the approve / reject routes read no fields but Express

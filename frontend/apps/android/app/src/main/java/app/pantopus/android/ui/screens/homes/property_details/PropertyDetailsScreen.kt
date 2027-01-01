@@ -96,6 +96,7 @@ fun PropertyDetailsScreen(
     val refreshNotice by viewModel.refreshNotice.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val savingFacts by viewModel.savingFacts.collectAsStateWithLifecycle()
+    val refusedFact by viewModel.refusedFact.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<HouseholdGroupDto?>(null) }
     var reporting by remember { mutableStateOf<PropertyRecordSection?>(null) }
     val documents by viewModel.documents.collectAsStateWithLifecycle()
@@ -148,6 +149,7 @@ fun PropertyDetailsScreen(
             saving = savingFacts,
             onSave = { changes, onDone -> viewModel.saveFacts(changes, onDone) },
             onDismiss = { editing = null },
+            refused = refusedFact,
             checkGroup = countyCheck?.group?.takeIf { it == group.id },
         )
     }

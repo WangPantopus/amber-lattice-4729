@@ -85,6 +85,10 @@ public struct BusinessInboxMention: Sendable, Hashable, Identifiable {
     public let timeAgo: String
     /// "3 likes · 2 comments"; empty when both counts are zero.
     public let engagement: String
+    /// Wave B: `'mention' | 'place_tag' | 'organic_match'`.
+    public let replyBasis: String?
+    public let alreadyReplied: Bool
+    public let canReply: Bool
 
     public init(
         id: String,
@@ -92,7 +96,10 @@ public struct BusinessInboxMention: Sendable, Hashable, Identifiable {
         avatarURL: URL?,
         body: String,
         timeAgo: String,
-        engagement: String
+        engagement: String,
+        replyBasis: String? = nil,
+        alreadyReplied: Bool = false,
+        canReply: Bool = false
     ) {
         self.id = id
         self.authorName = authorName
@@ -100,6 +107,18 @@ public struct BusinessInboxMention: Sendable, Hashable, Identifiable {
         self.body = body
         self.timeAgo = timeAgo
         self.engagement = engagement
+        self.replyBasis = replyBasis
+        self.alreadyReplied = alreadyReplied
+        self.canReply = canReply
+    }
+
+    public var basisLabel: String? {
+        switch replyBasis {
+        case "mention": "Direct mention"
+        case "place_tag": "Tagged location"
+        case "organic_match": "Category match"
+        default: nil
+        }
     }
 }
 

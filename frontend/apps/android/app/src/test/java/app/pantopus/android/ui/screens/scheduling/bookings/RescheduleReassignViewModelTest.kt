@@ -130,24 +130,6 @@ class RescheduleReassignViewModelTest {
         }
 
     @Test
-    fun `propose-to-invitee shows the proposed success frame`() =
-        runTest(dispatcher) {
-            stubSlots(listOf(slot("2999-06-18T17:00:00Z", "2999-06-18T10:00:00")))
-            coEvery {
-                repo.proposeReschedule(any(), any(), any())
-            } returns NetworkResult.Success(bookingResponse())
-            val vm = vm()
-            openReschedule(vm)
-            advanceUntilIdle()
-            vm.selectSlot(slot("2999-06-18T17:00:00Z", "2999-06-18T10:00:00"))
-            vm.setAuthority(RescheduleAuthority.Propose)
-            vm.confirm()
-            advanceUntilIdle()
-
-            assertTrue(vm.state.value?.proposed == true)
-        }
-
-    @Test
     fun `reassign-only sends the host and commits`() =
         runTest(dispatcher) {
             stubSlots(listOf(slot("2999-06-18T17:00:00Z", "2999-06-18T10:00:00")))

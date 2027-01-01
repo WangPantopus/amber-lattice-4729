@@ -101,6 +101,10 @@ async function nearestFor(user, { latitude = null, longitude = null, time = 'liv
     // answers none for a wider one), and the look counted no Moment at all: such a box is read as its west and east halves.
     const parts = box.east - box.west > MAX_MAP_SPAN_DEGREES
       ? [{ ...box, east: place.longitude }, { ...box, west: place.longitude }] : [box];
+    // Where the look may widen its time, the All time read of this reach starts beside the Live one, not after it: the
+    // emptier the place, the more of these reads ran one after another, and the person waited longest where it is quiet.
+    const allRead = canWidenTime ? Promise.all(parts.map((part) => pulseMap.mapFor(user, part, { time: 'all' }))) : null;
+    allRead?.catch(() => {});
     // eslint-disable-next-line no-await-in-loop
     const answers = await Promise.all(parts.map((part) => pulseMap.mapFor(user, part, { time, ...(filters ? { filters } : {}) })));
     const direct = pickNearest(answers.flatMap(pointsOf), place, reach);
@@ -109,7 +113,7 @@ async function nearestFor(user, { latitude = null, longitude = null, time = 'liv
     // Quiet in the last 24h: check This week, then All time inside this reach before flying farther away. One `all` read
     // per part covers both windows (map.js caps newest marks at 200, so any week post is already inside `all`).
     // eslint-disable-next-line no-await-in-loop
-    const allAnswers = await Promise.all(parts.map((part) => pulseMap.mapFor(user, part, { time: 'all' })));
+    const allAnswers = await allRead;
     const weekPoints = allAnswers.flatMap((answer, index) => pointsInRule(answer, pulseMap.ruleFor('week', parts[index])));
     const weekHit = pickNearest(weekPoints, place, reach, { time: 'week' });
     if (weekHit) return weekHit;

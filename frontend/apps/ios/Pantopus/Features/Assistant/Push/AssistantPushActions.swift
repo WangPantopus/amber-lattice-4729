@@ -123,11 +123,13 @@ enum AssistantPushActions {
             await notifyFailure(payload, action: action, notificationId: notificationId, message: nil)
             return
         }
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [payload.requestIdentifier])
+        // Taken away meanwhile: iOS can be slow to do it, and the card's report doesn't wait for that.
+        let isTakenAway = Task { await takeAway(payload) }
         if let cardId = send.cardId {
             await AICardStateReporter.report(send.report, cardId: cardId, userId: user.id)
         }
         changed(send.endpoint.path)
+        await isTakenAway.value
     }
 
     /// What a button sends, and what it reports for its card.
@@ -190,7 +192,7 @@ enum AssistantPushActions {
         notificationId: String,
         message: String?
     ) async {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [payload.requestIdentifier])
+        await takeAway(payload)
         let content = UNMutableNotificationContent()
         content.title = message == nil ? failureTitle(for: action) : "Pantopus"
         content.body = message.map { "\($0) \(failureBody)" } ?? failureBody
@@ -204,7 +206,13 @@ enum AssistantPushActions {
         if let conversationId = payload.conversationId { userInfo["conversation_id"] = conversationId }
         content.userInfo = userInfo
         let request = UNNotificationRequest(identifier: "assistant-failed-\(notificationId.lowercased())", content: content, trigger: nil)
-        try? await UNUserNotificationCenter.current().add(request)
+        await NotificationLine.add(request)
+    }
+
+    /// The notification whose button was tapped goes from the screen, before iOS puts the app back to sleep.
+    private static func takeAway(_ payload: AssistantPushPayload) async {
+        let ids = [payload.requestIdentifier]
+        await NotificationLine.done { $0.removeDeliveredNotifications(withIdentifiers: ids) }
     }
 
     /// Screens showing the task or the post read it again.

@@ -134,6 +134,7 @@ public struct NearbyProvidersCard: View {
                 Icon(.helpCircle, size: 18, color: Theme.Color.appTextMuted)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("How are these matched?")
@@ -176,6 +177,7 @@ public struct NearbyProvidersCard: View {
             }
             .padding(.vertical, Spacing.s2)
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("nearbyProviders.row.\(row.id)")

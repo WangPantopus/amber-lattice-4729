@@ -113,7 +113,8 @@ final class CardTableSounds {
     }
 
     func play(_ sound: Sound) {
-        guard Self.isOn else { return }
+        // Nor into what is being recorded in another window, which switching the phone's sound would end too.
+        guard Self.isOn, !MomentsVoiceAudio.isRecording else { return }
         let now = CACurrentMediaTime()
         // The same sound twice within 0.35 s is one sound (web's rule).
         if now - (lastPlayed[sound] ?? -1) < 0.35 { return }

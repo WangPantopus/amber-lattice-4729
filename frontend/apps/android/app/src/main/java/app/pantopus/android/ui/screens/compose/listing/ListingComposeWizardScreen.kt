@@ -17,6 +17,7 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +38,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -53,9 +56,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -86,10 +91,19 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.data.api.models.listings.ListingBestByDay
+import app.pantopus.android.data.api.models.listings.ListingCategory
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.deals.DealCard
+import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.items.FactFields
+import app.pantopus.android.ui.screens.deals.items.HandoffFields
+import app.pantopus.android.ui.screens.deals.items.PRIVATE_SEES
+import app.pantopus.android.ui.screens.deals.items.lines
 import app.pantopus.android.ui.screens.shared.wizard.WizardShell
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
 import app.pantopus.android.ui.screens.shared.wizard.blocks.ReviewSummaryBlock
@@ -106,6 +120,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 /** Test tag applied to the Snap & Sell wizard container. */
 const val LISTING_COMPOSE_SCREEN_TAG = "listingComposeWizard"
@@ -127,6 +142,9 @@ fun ListingComposeWizardScreen(
     onDismiss: () -> Unit,
     onOpenListingDetail: (String) -> Unit,
     onListingUpdated: ((String) -> Unit)? = null,
+    /** The page of a private match that was just put up. */
+    onOpenPrivate: (String) -> Unit = {},
+    privateHelp: PrivateHelp = PrivateHelp(),
     viewModel: ListingComposeWizardViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -139,8 +157,13 @@ fun ListingComposeWizardScreen(
         onDismiss = onDismiss,
         onOpenListingDetail = onOpenListingDetail,
         onListingUpdated = onListingUpdated,
+        onOpenPrivate = onOpenPrivate,
     )
     ListingComposeInitialLoadEffect(state = state, viewModel = viewModel)
+    if (state.sell.isOpen) {
+        SellOverForm(state, viewModel)
+        return
+    }
 
     val screenTag = if (viewModel.isEditMode) LISTING_EDIT_SCREEN_TAG else LISTING_COMPOSE_SCREEN_TAG
     WizardShell(
@@ -151,6 +174,7 @@ fun ListingComposeWizardScreen(
             state = state,
             viewModel = viewModel,
             onRequestRemove = { photoPendingRemoval = it },
+            privateHelp = privateHelp,
         )
     }
 
@@ -171,6 +195,7 @@ private fun ListingComposeEventEffect(
     onDismiss: () -> Unit,
     onOpenListingDetail: (String) -> Unit,
     onListingUpdated: ((String) -> Unit)?,
+    onOpenPrivate: (String) -> Unit,
 ) {
     LaunchedEffect(pendingEvent) {
         when (val event = pendingEvent) {
@@ -181,6 +206,10 @@ private fun ListingComposeEventEffect(
             is ListingComposeOutboundEvent.OpenListingDetail -> {
                 viewModel.acknowledgeEvent()
                 onOpenListingDetail(event.listingId)
+            }
+            is ListingComposeOutboundEvent.OpenPrivate -> {
+                viewModel.acknowledgeEvent()
+                onOpenPrivate(event.id)
             }
             is ListingComposeOutboundEvent.ListingUpdated -> {
                 viewModel.acknowledgeEvent()
@@ -242,16 +271,22 @@ private fun ListingComposeWizardBody(
     state: ListingComposeUiState,
     viewModel: ListingComposeWizardViewModel,
     onRequestRemove: (ListingComposePhoto) -> Unit,
+    privateHelp: PrivateHelp,
 ) {
     if (state.isLoadingExisting) {
         EditPrefillLoadingBlock()
     } else {
+        state.privately.alsoUp?.let {
+            DealCard("“$it” is up", "It’s a private match.", Modifier.testTag("listing.private.alsoUp"), tone = DealTone.Info, live = true)
+        }
         ListingComposeStepContent(
             state = state,
             viewModel = viewModel,
             onRequestRemove = onRequestRemove,
+            privateHelp = privateHelp,
         )
-        state.errorMessage?.let { ErrorBanner(it) }
+        // The review of a private match says it at its top, where it is brought into view.
+        state.errorMessage?.takeUnless { state.isPrivate && state.form.currentStep == ListingComposeStep.Review }?.let { ErrorBanner(it) }
     }
 }
 
@@ -260,13 +295,16 @@ private fun ListingComposeStepContent(
     state: ListingComposeUiState,
     viewModel: ListingComposeWizardViewModel,
     onRequestRemove: (ListingComposePhoto) -> Unit,
+    privateHelp: PrivateHelp,
 ) {
     val openPhotoPicker = rememberListingPhotoPicker(viewModel)
     when (state.form.currentStep) {
-        ListingComposeStep.Photos ->
+        ListingComposeStep.Photos -> {
+            PhotosGone(state)
             if (viewModel.isCameraCaptureStep) {
                 CameraCaptureStep(state = state, vm = viewModel, onOpenLibrary = openPhotoPicker)
             } else {
+                FromDraft(state, viewModel::startOver)
                 PhotosStep(
                     state = state,
                     onAdd = openPhotoPicker,
@@ -280,17 +318,18 @@ private fun ListingComposeStepContent(
                     onMakeHero = viewModel::makeHero,
                 )
             }
+        }
         ListingComposeStep.TitleCategory ->
             if (viewModel.isSnapReviewStep) {
-                SnapReviewStep(state, viewModel, onOpenLibrary = openPhotoPicker)
+                SnapReviewStep(state, viewModel, onOpenLibrary = openPhotoPicker, privateHelp = privateHelp)
             } else {
                 TitleCategoryStep(state, viewModel)
             }
         ListingComposeStep.ConditionDescription -> ConditionDescriptionStep(state, viewModel)
-        ListingComposeStep.Price -> PriceStep(state, viewModel)
+        ListingComposeStep.Price -> PriceStep(state, viewModel, privateHelp)
         ListingComposeStep.Location -> LocationStep(state, viewModel)
-        ListingComposeStep.Review -> ReviewStep(state)
-        ListingComposeStep.Success -> SuccessStep()
+        ListingComposeStep.Review -> ReviewStep(state, viewModel)
+        ListingComposeStep.Success -> SuccessStep(state.sell, viewModel.place.isUnseen(state))
     }
 }
 
@@ -347,6 +386,7 @@ private fun rememberListingPhotoPicker(vm: ListingComposeWizardViewModel): () ->
             }
         }
     return {
+        vm.picksPhotos()
         launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 }
@@ -1009,6 +1049,7 @@ private fun SnapReviewStep(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
     onOpenLibrary: () -> Unit,
+    privateHelp: PrivateHelp,
 ) {
     if (state.isAnalyzing) {
         AnalyzingBlock()
@@ -1017,13 +1058,83 @@ private fun SnapReviewStep(
     IdentityChip()
     HeadlineBlock("Review your listing")
     SubcopyBlock("We pulled title, category, and price from your photos. Edit anything that looks off.")
+    PhotosGone(state)
     SnapPhotoStrip(photos = state.form.photos, onAddPhoto = onOpenLibrary)
     SuggestionsBanner(suggestion = state.form.priceSuggestion)
     SuggestedTitleField(state = state, vm = vm)
-    SuggestedCategoryField(state = state, vm = vm)
+    ComesIntoView(state.showsCategory > 0, state.showsCategory) { SuggestedCategoryField(state = state, vm = vm) }
+    SuggestedItemKindFields(
+        form = state.form,
+        isSuggested = state.aiDraftApplied,
+        onPickKind = vm::setItemKind,
+        onIngredients = vm::setIngredients,
+        onBestBy = vm::setBestByDay,
+    )
     SuggestedPriceField(state = state, vm = vm)
     SuggestedConditionControl(state = state, vm = vm)
-    PickupDeliveryPanel(state = state, vm = vm)
+    // A private match is collected at its owner's verified home: there is no place to say.
+    if (state.asksItem && !state.isPrivate) {
+        ChosenPlace(state, vm)
+        ShowAreaRow(state, vm)
+    }
+    if (state.asksItem) ItemFacts(state, vm)
+    if (state.asksItem || state.isPrivate) WhoCanSeeIt(state, vm, privateHelp)
+    when {
+        state.isPrivate -> Unit
+        state.asksItem -> {
+            ItemHandoff(state, vm)
+            SellWithPantopus(state, vm)
+        }
+        else -> {
+            PickupDeliveryPanel(state = state, vm = vm)
+            ShowAreaRow(state, vm)
+        }
+    }
+}
+
+/** What buyers can check about it (drawing 28A), where `deal_items` is on. */
+@Composable
+private fun ItemFacts(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+) = ComesIntoView(vm.opensOn == ListingComposeStep.ConditionDescription && state.factList != null) {
+    FactFields(
+        state.factList,
+        state.form.item,
+        vm::setItem,
+        state.factListFailed,
+        vm::readFactList,
+        sees = PRIVATE_SEES.takeIf { state.isPrivate },
+    )
+}
+
+/** When it can be picked up or brought (28B), in place of "Fulfillment". */
+@Composable
+private fun ItemHandoff(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+) = ComesIntoView(vm.opensOn == ListingComposeStep.Price) {
+    HandoffFields(state.form.item, vm::setItem, loads = state.factList?.needsLoading == true, free = state.form.isFree)
+}
+
+/** Once, as soon as it is [there]: the step was opened for this part of it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ComesIntoView(
+    there: Boolean,
+    /** Another number brings it once more. */
+    times: Int = 1,
+    content: @Composable () -> Unit,
+) {
+    val place = remember { BringIntoViewRequester() }
+    var came by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(there, times) {
+        if (there && came != times) {
+            came = times
+            place.bringIntoView()
+        }
+    }
+    Box(modifier = Modifier.bringIntoViewRequester(place)) { content() }
 }
 
 /**
@@ -1094,17 +1205,19 @@ private fun SnapPhotoStrip(
                 color = PantopusColors.appTextSecondary,
             )
             Box(modifier = Modifier.weight(1f))
-            Row(
-                modifier =
-                    Modifier
-                        .clip(CircleShape)
-                        .background(PantopusColors.successLight)
-                        .padding(horizontal = Spacing.s2, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-            ) {
-                PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, size = 11.dp, tint = PantopusColors.success)
-                Text("Good lighting", style = PantopusTextStyle.overline, color = PantopusColors.success)
+            if (photos.isNotEmpty()) {
+                Row(
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .background(PantopusColors.successLight)
+                            .padding(horizontal = Spacing.s2, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
+                ) {
+                    PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, size = 11.dp, tint = PantopusColors.success)
+                    Text("Good lighting", style = PantopusTextStyle.overline, color = PantopusColors.success)
+                }
             }
         }
         Row(modifier = Modifier.fillMaxWidth().height(168.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1349,13 +1462,115 @@ private fun CategoryChip(
     )
 }
 
+/** What kind of item it is, as the photos suggest, and what an offer of food has to say about itself. */
+@Composable
+private fun SuggestedItemKindFields(
+    form: ListingComposeFormState,
+    isSuggested: Boolean,
+    onPickKind: (ListingCategory) -> Unit,
+    onIngredients: (String) -> Unit,
+    onBestBy: (LocalDate) -> Unit,
+) {
+    if (form.asksItemKind) {
+        val kind = form.itemKind?.label
+        ItemKindMenu(form = form, testTag = "listingComposeSnapItemKind", onPick = onPickKind) { open ->
+            SuggestedFieldShell(
+                label = "Kind of item",
+                isTextBox = false,
+                showsAiBadge = isSuggested && kind != null,
+                boxModifier = Modifier.opensChoice("Kind of item", kind, "listingComposeSnapItemKind", onOpen = open),
+            ) {
+                ChosenText(value = kind, placeholder = "Choose one")
+                PantopusIconImage(
+                    icon = PantopusIcon.ChevronDown,
+                    contentDescription = null,
+                    size = 14.dp,
+                    tint = PantopusColors.appTextMuted,
+                )
+            }
+        }
+    }
+    if (form.needsFoodDetails) {
+        // The seller's to give: no photo shows what is in it.
+        FoodIngredientsField(form = form, onIngredients = onIngredients)
+        FoodBestByField(form = form, onBestBy = onBestBy)
+    }
+}
+
+@Composable
+private fun FoodIngredientsField(
+    form: ListingComposeFormState,
+    onIngredients: (String) -> Unit,
+) {
+    SuggestedFieldShell(
+        label = "Ingredients",
+        hint = form.ingredientsProblem ?: "Separate them with commas.",
+        showsAiBadge = false,
+        isRequired = true,
+    ) {
+        BasicTextField(
+            value = form.ingredients,
+            onValueChange = onIngredients,
+            textStyle = PantopusTextStyle.body.copy(fontWeight = FontWeight.SemiBold, color = PantopusColors.appText),
+            cursorBrush = SolidColor(PantopusColors.primary600),
+            modifier = Modifier.weight(1f).padding(vertical = Spacing.s2).testTag("listingComposeSnapIngredients"),
+            decorationBox = { inner ->
+                if (form.ingredients.isEmpty()) {
+                    Text("Flour, butter, eggs", style = PantopusTextStyle.body, color = PantopusColors.appTextMuted)
+                }
+                inner()
+            },
+        )
+    }
+}
+
+@Composable
+private fun FoodBestByField(
+    form: ListingComposeFormState,
+    onBestBy: (LocalDate) -> Unit,
+) {
+    val picked = ListingBestByDay.label(form.bestByDay)
+    BestByPicker(day = form.bestByDay, onPick = onBestBy) { open ->
+        SuggestedFieldShell(
+            label = "Best by",
+            isTextBox = false,
+            showsAiBadge = false,
+            isRequired = true,
+            boxModifier = Modifier.opensChoice("Best by", picked, "listingComposeSnapBestBy", isRequired = true, onOpen = open),
+        ) {
+            PantopusIconImage(
+                icon = PantopusIcon.Calendar,
+                contentDescription = null,
+                size = 14.dp,
+                tint = PantopusColors.appTextSecondary,
+            )
+            ChosenText(value = picked, placeholder = "Choose a date")
+        }
+    }
+}
+
+/** What was picked in a box that opens a choice, or what to do there. */
+@Composable
+private fun RowScope.ChosenText(
+    value: String?,
+    placeholder: String,
+) {
+    Text(
+        text = value ?: placeholder,
+        style = PantopusTextStyle.body,
+        fontWeight = FontWeight.SemiBold,
+        color = if (value == null) PantopusColors.appTextMuted else PantopusColors.appText,
+        modifier = Modifier.weight(1f),
+    )
+}
+
 @Composable
 private fun SuggestedPriceField(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.testTag("listingComposeSnapPrice")) {
-        SuggestedLabel("Price")
+        SuggestedLabel(if (state.form.asksBudget) MAX_BUDGET_FIELD else "Price")
         Column(
             modifier =
                 Modifier
@@ -1378,9 +1593,13 @@ private fun SuggestedPriceField(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                 )
-                Text("USD · firm", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+                Text(
+                    if (state.form.asksBudget) "USD" else "USD · firm",
+                    style = PantopusTextStyle.caption,
+                    color = PantopusColors.appTextSecondary,
+                )
             }
-            state.form.priceSuggestion?.let { suggestion ->
+            state.form.priceSuggestion?.takeUnless { state.form.asksBudget }?.let { suggestion ->
                 PriceCompRangeTrack(
                     suggestion = suggestion,
                     currentPrice = state.form.priceAmount.toDoubleOrNull(),
@@ -1498,11 +1717,15 @@ private val ListingComposeCondition.shortLabel: String
             ListingComposeCondition.ForParts -> "Parts"
         }
 
+/** A sum about the amount before, until the new one is there. */
+private const val OLDER_SUM = 0.6f
+
 @Composable
 private fun PickupDeliveryPanel(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
 ) {
+    val place = chosenPlace(state, vm)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.testTag("listingComposePickupDelivery")) {
         SectionLabel("Pickup & delivery")
         Column(
@@ -1526,13 +1749,13 @@ private fun PickupDeliveryPanel(
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        state.form.locationLabel.ifBlank { "Pickup location not specified" },
+                        place?.first ?: state.form.locationLabel.ifBlank { "Pickup location not specified" },
                         style = PantopusTextStyle.caption,
                         fontWeight = FontWeight.SemiBold,
                         color = PantopusColors.appText,
                     )
                     Text(
-                        "Confirm the meeting place with the buyer",
+                        place?.second ?: "Confirm the meeting place with the buyer",
                         style = PantopusTextStyle.caption,
                         color = PantopusColors.appTextSecondary,
                     )
@@ -1595,7 +1818,7 @@ private fun FulfillmentToggleRow(
 }
 
 @Composable
-private fun TogglePill(isOn: Boolean) {
+internal fun TogglePill(isOn: Boolean) {
     Box(
         modifier =
             Modifier
@@ -1621,10 +1844,13 @@ private fun SuggestedFieldShell(
     label: String,
     hint: String? = null,
     isTextBox: Boolean = true,
+    showsAiBadge: Boolean = true,
+    isRequired: Boolean = false,
+    boxModifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        SuggestedLabel(label)
+        SuggestedLabel(label, showsAiBadge = showsAiBadge, isRequired = isRequired)
         Row(
             modifier =
                 (if (isTextBox) Modifier.keepsKeyboard() else Modifier)
@@ -1633,6 +1859,7 @@ private fun SuggestedFieldShell(
                     .clip(RoundedCornerShape(Radii.lg))
                     .background(PantopusColors.appSurface)
                     .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                    .then(boxModifier)
                     .padding(horizontal = Spacing.s3),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -1646,13 +1873,22 @@ private fun SuggestedFieldShell(
 }
 
 @Composable
-private fun SuggestedLabel(label: String) {
+private fun SuggestedLabel(
+    label: String,
+    showsAiBadge: Boolean = true,
+    isRequired: Boolean = false,
+) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label.uppercase(), style = PantopusTextStyle.overline, color = PantopusColors.appTextSecondary)
+        if (isRequired) {
+            Text(" *", style = PantopusTextStyle.overline, color = PantopusColors.error)
+        }
         Box(modifier = Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-            PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, size = 10.dp, tint = PantopusColors.magic)
-            Text("AI suggested", style = PantopusTextStyle.overline, color = PantopusColors.magic)
+        if (showsAiBadge) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, size = 10.dp, tint = PantopusColors.magic)
+                Text("AI suggested", style = PantopusTextStyle.overline, color = PantopusColors.magic)
+            }
         }
     }
 }
@@ -1698,6 +1934,14 @@ private fun TitleCategoryStep(
                 isSelected = state.form.category == category,
                 onTap = { vm.setCategory(category) },
             )
+            if (state.form.category == category && state.form.asksItemKind) {
+                ItemKindFields(
+                    form = state.form,
+                    onPickKind = vm::setItemKind,
+                    onIngredients = vm::setIngredients,
+                    onBestBy = vm::setBestByDay,
+                )
+            }
         }
     }
 }
@@ -1746,7 +1990,7 @@ private fun ConditionDescriptionStep(
         when {
             descLength == 0 -> PantopusColors.appBorder
             descLength < ListingComposeFormState.DESCRIPTION_MIN_LENGTH -> PantopusColors.error
-            descLength > ListingComposeFormState.DESCRIPTION_MAX_LENGTH -> PantopusColors.error
+            descLength > state.descriptionMost -> PantopusColors.error
             else -> PantopusColors.appBorder
         }
     BasicTextField(
@@ -1780,17 +2024,46 @@ private fun ConditionDescriptionStep(
         }
         Box(modifier = Modifier.weight(1f))
         Text(
-            text = "$descLength/${ListingComposeFormState.DESCRIPTION_MAX_LENGTH}",
+            text = "$descLength/${state.descriptionMost}",
             style = PantopusTextStyle.caption,
-            color = PantopusColors.appTextSecondary,
+            color = if (descLength > state.descriptionMost) PantopusColors.error else PantopusColors.appTextSecondary,
         )
     }
+    TooLongForPrivate(state, vm)
+    if (state.asksItem) ItemFacts(state, vm)
 }
 
 // MARK: - Step 4: Price
 
 @Composable
 private fun PriceStep(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+    privateHelp: PrivateHelp,
+) {
+    if (state.form.asksBudget) BudgetPart(state.form, vm::setPriceAmount) else PricingPart(state, vm)
+    // Chosen as a private match it stays one, also with a category that can't be: that is said here.
+    if (state.asksItem || state.isPrivate) {
+        WhoCanSeeIt(state, vm, privateHelp)
+        if (!state.isPrivate) ItemHandoff(state, vm)
+        return
+    }
+    SectionLabel("Fulfillment")
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        ListingComposeFulfillment.entries.forEach { kind ->
+            RadioOptionRow(
+                title = kind.label,
+                subtitle = kind.subtitle,
+                isSelected = state.form.fulfillment == kind,
+                testTag = "listingCompose_fulfillment_${kind.key}",
+                onTap = { vm.setFulfillment(kind) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PricingPart(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
 ) {
@@ -1828,18 +2101,7 @@ private fun PriceStep(
             keyboardType = KeyboardType.Decimal,
             fieldTestTag = "listingCompose_priceAmount",
         )
-    }
-    SectionLabel("Fulfillment")
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        ListingComposeFulfillment.entries.forEach { kind ->
-            RadioOptionRow(
-                title = kind.label,
-                subtitle = kind.subtitle,
-                isSelected = state.form.fulfillment == kind,
-                testTag = "listingCompose_fulfillment_${kind.key}",
-                onTap = { vm.setFulfillment(kind) },
-            )
-        }
+        state.leaves?.let { DealNote(it.line, Modifier.alpha(if (it.settled) 1f else OLDER_SUM).testTag("listingCompose.leaves")) }
     }
 }
 
@@ -1856,32 +2118,40 @@ private fun LocationStep(
         ListingComposeLocationKind.entries.forEach { kind ->
             RadioOptionRow(
                 title = kind.label,
-                subtitle = kind.subtitle,
+                // Under their own address: what buyers see and find. The meet point says it under its name.
+                subtitle = if (kind == ListingComposeLocationKind.SavedAddress) vm.placeLine(state, kind) ?: HOME_SHARED else kind.subtitle,
                 isSelected = state.form.locationKind == kind,
                 testTag = "listingCompose_locationKind_${kind.key}",
                 onTap = { vm.setLocationKind(kind) },
             )
         }
     }
-    if (state.form.locationKind == ListingComposeLocationKind.MeetPoint) {
-        PantopusTextField(
-            label = "Meet point name",
-            value = state.form.locationLabel,
-            onValueChange = vm::setLocationLabel,
-            placeholder = "Lincoln Park bandshell",
-            fieldTestTag = "listingCompose_locationLabel",
-        )
-    }
+    if (state.form.locationKind == ListingComposeLocationKind.MeetPoint) MeetPointFields(state, vm)
+    ShowAreaRow(state, vm)
 }
 
 // MARK: - Step 6: Review
 
 @Composable
-private fun ReviewStep(state: ListingComposeUiState) {
+private fun ReviewStep(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel?,
+) {
+    if (vm != null && state.isPrivate) {
+        // The form keeps its place from step to step: this one begins at its top, so that nobody puts up what they haven't seen.
+        ComesIntoView(there = true) { HeadlineBlock("Review") }
+        PrivateReview(state, vm)
+        return
+    }
     HeadlineBlock("Review & list")
     SubcopyBlock("Take one last look — you can edit after listing.")
+    if (vm != null) PhotosGone(state, vm::photosAgain)
     val rows = buildReviewRows(state)
     ReviewSummaryBlock(rows = rows)
+    if (vm != null) {
+        PlaceLine(state.form.locationKind?.let { vm.placeLine(state, it) })
+        SellWithPantopus(state, vm)
+    }
 }
 
 private fun buildReviewRows(state: ListingComposeUiState): List<ReviewSummaryRow> {
@@ -1889,13 +2159,29 @@ private fun buildReviewRows(state: ListingComposeUiState): List<ReviewSummaryRow
     rows += ReviewSummaryRow("Photos", photoSummary(state.form))
     rows += ReviewSummaryRow("Title", state.form.title.trim())
     rows += ReviewSummaryRow("Category", state.form.category?.label ?: "—")
+    state.form.itemKind?.takeIf { state.form.asksItemKind }?.let {
+        rows += ReviewSummaryRow("Kind of item", it.label)
+    }
+    if (state.form.needsFoodDetails) {
+        rows += ReviewSummaryRow("Ingredients", state.form.ingredientList.joinToString(", "))
+        rows += ReviewSummaryRow("Best by", ListingBestByDay.label(state.form.bestByDay) ?: "—")
+    }
     state.form.condition?.let {
         rows += ReviewSummaryRow("Condition", it.label)
     }
     rows += ReviewSummaryRow("Description", state.form.bodyText.trim())
-    rows += ReviewSummaryRow("Price", priceSummary(state.form))
-    rows += ReviewSummaryRow("Fulfillment", state.form.fulfillment.label)
-    rows += ReviewSummaryRow("Location", locationSummary(state.form))
+    rows +=
+        if (state.form.asksBudget) {
+            ReviewSummaryRow(MAX_BUDGET, state.form.budgetSummary())
+        } else {
+            ReviewSummaryRow("Price", priceSummary(state.form))
+        }
+    if (state.asksItem) {
+        rows += state.form.item.lines(state.factList, state.form.isFree).map { (label, said) -> ReviewSummaryRow(label, said) }
+    } else {
+        rows += ReviewSummaryRow("Fulfillment", state.form.fulfillment.label)
+    }
+    rows += ReviewSummaryRow("Location", locationSummary(state))
     return rows
 }
 
@@ -1920,22 +2206,36 @@ private fun priceSummary(form: ListingComposeFormState): String {
     }
 }
 
-private fun locationSummary(form: ListingComposeFormState): String {
+private fun locationSummary(state: ListingComposeUiState): String {
+    val form = state.form
     val kind = form.locationKind ?: return "—"
-    return when (kind) {
-        ListingComposeLocationKind.SavedAddress -> kind.label
-        ListingComposeLocationKind.MeetPoint ->
-            if (form.locationLabel.isEmpty()) kind.label else "${kind.label} · ${form.locationLabel}"
-    }
+    val place =
+        when (kind) {
+            ListingComposeLocationKind.SavedAddress -> kind.label
+            ListingComposeLocationKind.MeetPoint ->
+                if (form.locationLabel.isEmpty()) kind.label else "${kind.label} · ${form.locationLabel}"
+        }
+    return if (state.canShowArea && form.showsArea) "$place · on the map" else place
 }
 
 // MARK: - Success
 
 @Composable
-private fun SuccessStep() {
+private fun SuccessStep(
+    sell: ListingSell,
+    isUnseen: Boolean,
+) {
     SuccessHeroBlock(
         headline = "Your listing is live",
-        subcopy = "People near you can find it in Marketplace now. We'll notify you when an offer comes in.",
+        subcopy =
+            when (sell.started) {
+                null ->
+                    (if (isUnseen) "It's in Marketplace now." else "People near you can find it in Marketplace now.") +
+                        " We'll notify you when an offer comes in."
+                SellStart.On -> "I compare its offers, and ${if (sell.accepts) "accept only what you allowed" else "you accept"}."
+                SellStart.Not -> "“Sell with Pantopus” isn’t on yet. Look at your instructions once more on the listing."
+                SellStart.Unheard -> "I couldn’t confirm that “Sell with Pantopus” is on. Look at the listing before you turn it on again."
+            },
     )
 }
 
@@ -2062,8 +2362,8 @@ internal fun ListingComposeStepPreview(
             ListingComposeStep.ConditionDescription -> ConditionDescriptionStepPreview(state)
             ListingComposeStep.Price -> PriceStepPreview(state)
             ListingComposeStep.Location -> LocationStepPreview(state)
-            ListingComposeStep.Review -> ReviewStep(state)
-            ListingComposeStep.Success -> SuccessStep()
+            ListingComposeStep.Review -> ReviewStep(state, null)
+            ListingComposeStep.Success -> SuccessStep(state.sell, isUnseen = false)
         }
         state.errorMessage?.let { ErrorBanner(it) }
     }
@@ -2185,6 +2485,7 @@ private fun SnapReviewStepPreview(state: ListingComposeUiState) {
     SuggestionsBanner(suggestion = state.form.priceSuggestion ?: previewPriceSuggestion)
     ReadOnlySuggestedField("Title", state.form.title, "Snap-and-sell pulled this from the photos")
     ReadOnlySuggestedField("Category", state.form.category?.label ?: "Goods")
+    SuggestedItemKindFields(form = state.form, isSuggested = true, onPickKind = {}, onIngredients = {}, onBestBy = {})
     SuggestedPriceReadOnly(
         amount = state.form.priceAmount.ifEmpty { "280" },
         suggestion = state.form.priceSuggestion ?: previewPriceSuggestion,
@@ -2321,6 +2622,9 @@ private fun TitleCategoryStepPreview(state: ListingComposeUiState) {
                 testTag = "listingCompose_category_${category.key}",
                 onTap = {},
             )
+            if (state.form.category == category && state.form.asksItemKind) {
+                ItemKindFields(form = state.form, onPickKind = {}, onIngredients = {}, onBestBy = {})
+            }
         }
     }
 }

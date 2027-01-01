@@ -26,8 +26,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.ideas.HandedWords
 import app.pantopus.android.ui.components.PantopusButton
 import app.pantopus.android.ui.components.PantopusButtonKind
 import app.pantopus.android.ui.components.keepsKeyboard
@@ -127,7 +130,7 @@ private fun AiActionCardHeader(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         PantopusIconImage(
-            icon = actionCardIcon(card.card),
+            icon = dispatchCardIcon(card.card) ?: actionCardIcon(card.card),
             contentDescription = null,
             size = 14.dp,
             tint = PantopusColors.magic,
@@ -370,6 +373,14 @@ private fun actionCardIcon(card: String): PantopusIcon =
         else -> PantopusIcon.Sparkles
     }
 
+/** "What do you need?" cards (Track A 2A): a rebook, or a draft or route to businesses; null for any other card. */
+private fun dispatchCardIcon(card: String): PantopusIcon? =
+    when {
+        card == "dispatch_rebook" -> PantopusIcon.RefreshCw
+        card.startsWith("dispatch_") -> PantopusIcon.Briefcase
+        else -> null
+    }
+
 // One label per card: a long `when` of plain strings, not complex logic.
 @Suppress("CyclomaticComplexMethod")
 private fun actionCardLabel(card: String): String =
@@ -393,6 +404,10 @@ private fun actionCardLabel(card: String): String =
         "rule_change" -> "Rule change"
         // A nudge with nothing to do but "Fewer like this" (AI assistant phase 2 §3.6).
         "suggestion" -> "Suggestion"
+        // "What do you need?" (Track A 2A).
+        "dispatch_draft" -> "Get quotes"
+        "dispatch_rebook" -> "Rebook"
+        "dispatch_route" -> "Send request"
         else -> if (card.startsWith("home_")) "Home" else "Pantopus"
     }
 
@@ -495,6 +510,22 @@ internal fun AiContextStrip(label: String) {
         Spacer(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
     }
 }
+
+/** "What needs doing?", over the empty box: what to say here, and that saying it does nothing yet. */
+@Composable
+internal fun AiAsksLine(asks: HandedWords) =
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.s4, vertical = Spacing.s2)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                .testTag("chatAIAsks"),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(asks.question.orEmpty(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+        asks.line?.let { Text(it, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary) }
+    }
 
 /** The screen's starter prompts above the composer, until the person sends something. Part of the composer: they keep the keyboard. */
 @Composable

@@ -28,6 +28,8 @@ function useOf(landUse, unit, row) {
   if (use === 'MOBILE HOMES') return ['property', 'mobile_home'];
   if (use === 'RESIDENTIAL INCOME, 2-4 UNITS') return ['building', 'multi_unit'];
   if (use === 'APARTMENTS, 5 OR MORE UNITS') return ['building', 'apartment'];
+  // Bedrooms in a building with a value, a ranch's living area, or a use that says homes and shops share it: a home, of a kind the use doesn't say.
+  if (positive(row.StrImpr) && (positive(row.Bedrooms) || use === 'MIXED USE-COMMERCIAL/RESIDENTIAL' || (/PASTURE|ORCHARD|VINEYARD|CROPS|FARM/.test(use) && positive(row.SqFootage)))) return [unit ? 'unit' : 'property', null];
   if (use === 'VACANT' || use === 'RANCHO ESTATES (RURAL HOME SITES)') return ['parcel', null];
   return ['other', null];
 }

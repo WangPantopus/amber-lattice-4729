@@ -32,7 +32,16 @@ final class PlanComposerModel {
     var whereKind: Where = .publicPlace
     var place: PlanPlaceOptionDTO?
     var placeIsHereNow = false
-    private(set) var home: PlanHomeChoice?
+    /// The home "My place" is, and the ones to choose from.
+    var home: PlanHomeChoice?
+    private(set) var homes: [PlanHomeChoice] = []
+    /// Any home at all, also one they only visit or whose confirmation still waits.
+    private var hasHomes = false
+    /// Why "My place" isn't open to them.
+    var noHomeWords: String {
+        hasHomes ? "You can host at home once your own is confirmed" : "Add your home to host there"
+    }
+
     private(set) var homePoints: [(latitude: Double, longitude: Double)] = []
     var spots = 8
     var approval: PlanApproval = .approveEach
@@ -74,12 +83,18 @@ final class PlanComposerModel {
     var postError: String?
     private(set) var posted: PlanDetailDTO?
     private(set) var previewArea: String?
+    /// The place `previewArea` was read for.
+    private var previewAreaPlace: String?
     private(set) var hostName = "You"
     var hostedAgainFrom: String?
     /// "Pulse, reinvented" "Want to come?": the person's own Moment the plan starts from; it posts on the Moment's route.
     var fromMoment: String?
+    /// "Make it a plan": the time two people agreed on in their chat; the card there leads to the plan once it is posted.
+    private(set) var fromAgreed: PlanAgreedTime?
     private(set) var verifiedAddress: Bool
     @ObservationIgnored var autoTitle: String?
+    /// What was in the draft when it was started, so that closing asks only about what the host added (`hasOwnInput`).
+    @ObservationIgnored var startingInput = PlanComposerInput()
     @ObservationIgnored private var kindChosen: Bool
 
     private let api: APIClient
@@ -87,7 +102,7 @@ final class PlanComposerModel {
 
     init(start: PlansHostStart?, api: APIClient = .shared, location: any LocationProviding = DeviceLocationProvider.shared) {
         kind = start?.kind ?? .watchParty
-        kindChosen = start != nil && start?.fromMoment == nil
+        kindChosen = start != nil && start?.fromMoment == nil && start?.agreed == nil
         // H7's "Verified" badge only: unknown means no (anyone may host a playdate since November 7).
         verifiedAddress = PlansStoreReads.peekMine()?.viewer?.verifiedAddress ?? false
         game = start?.game
@@ -98,6 +113,9 @@ final class PlanComposerModel {
         if let game = start?.game { pick(game) }
         if let again = start?.again { repeatPlan(again) }
         if let seed = start?.fromMoment { startFromMoment(seed) }
+        fromAgreed = start?.agreed
+        fillFromAgreed()
+        startingInput = ownInput
     }
 
     func load() async {
@@ -118,17 +136,12 @@ final class PlanComposerModel {
     }
 
     private func loadHome() async {
-        guard let homes = try? await HomesStoreReads.myHomes().value.homes else { return }
-        homePoints = homes.compactMap { $0.location.map { (latitude: $0.latitude, longitude: $0.longitude) } }
-        let located = homes.filter { $0.location != nil }
-        guard let mine = located.first(where: \.showsCopyBeforeRecheck) ?? located.first, let point = mine.location else { return }
-        home = PlanHomeChoice(
-            id: mine.home.id,
-            street: mine.home.address,
-            city: mine.home.city,
-            latitude: point.latitude,
-            longitude: point.longitude
-        )
+        guard let list = try? await HomesStoreReads.myHomes().value else { return }
+        homePoints = list.homes.compactMap { $0.location.map { (latitude: $0.latitude, longitude: $0.longitude) } }
+        homes = PlanHomeChoice.choices(list)
+        hasHomes = !list.homes.isEmpty
+        // The home they live in, never simply the newest: that may be one they rent out.
+        home = homes.first { $0.id == list.defaultHomeId } ?? homes.first
     }
 
     func loadGames() async {
@@ -160,6 +173,7 @@ final class PlanComposerModel {
             startTitle()
         }
         if isBusiness { businessKindChosen() }
+        fillFromAgreed()
     }
 
     func pick(_ newGame: PlanGameOptionDTO?) {
@@ -195,7 +209,7 @@ final class PlanComposerModel {
         if kind == .studyGroup, trimmedSubject.isEmpty { return "Add what you're studying." }
         if effectiveTitle.trimmingCharacters(in: .whitespaces).isEmpty { return "Give your plan a title." }
         if whereKind == .publicPlace, place == nil { return "Choose a place." }
-        if whereKind == .home, home == nil { return "Add your home to host there, or choose a public place." }
+        if whereKind == .home, home == nil { return "\(noHomeWords), or choose a public place." }
         if let problem = onlineProblem ?? extrasProblem { return problem }
         let span = end.timeIntervalSince(effectiveStart)
         if span < 15 * 60 { return "A plan lasts at least 15 minutes." }
@@ -206,33 +220,57 @@ final class PlanComposerModel {
     }
 
     func loadPreviewArea() async {
-        guard let point = placePoint else { return }
+        guard let point = placePoint else {
+            // No place yet, or not any more: no area either.
+            previewArea = nil
+            previewAreaPlace = nil
+            return
+        }
+        // Another place's area never stands in for this one's.
+        let place = "\(point.latitude),\(point.longitude)"
+        if previewAreaPlace != place {
+            previewAreaPlace = place
+            previewArea = nil
+        }
         if let reply: GeoReverseResponse = try? await api.request(GeoEndpoints.reverse(
             latitude: point.latitude,
             longitude: point.longitude
         )),
-            let city = reply.normalized.city, !city.isEmpty {
+            // Another place may have been picked while this one's area was read.
+            previewAreaPlace == place, let city = reply.normalized.city, !city.isEmpty {
             previewArea = "Near \(city)"
         }
     }
 
     func post() async -> Bool {
+        // Set before the first wait: finding where the person is can take 4 seconds, and a second tap posted the plan twice.
+        guard !isPosting else { return false }
+        isPosting = true
+        defer { isPosting = false }
+        postError = nil
         guard problem == nil, let body = await makeBody() else {
             postError = problem ?? "Choose a place."
             return false
         }
-        isPosting = true
-        postError = nil
-        defer { isPosting = false }
+        if let fromAgreed, let made = await PlanAgreedStart.madeMeanwhile(fromAgreed, api: api) {
+            postError = made
+            return false
+        }
         do {
             let reply: PlanCreatedResponse = if let fromMoment {
                 try await api.request(MomentPlanEndpoints.start(momentId: fromMoment, body), as: MomentPlanStartedResponse.self).plan
             } else {
                 try await api.request(PlansEndpoints.create(body))
             }
+            if let fromAgreed, let made = await PlanAgreedStart.made(fromAgreed, planId: reply.plan.id, api: api) {
+                PlansStoreReads.changed(planId: reply.plan.id)
+                postError = made
+                return false
+            }
             privacy.noteInvites(reply)
             posted = reply.plan
             PlansStoreReads.changed(planId: reply.plan.id)
+            if body.repeatPattern != nil, !isBusiness { TakenCareResume.askAfterRepeating() }
             return true
         } catch {
             postError = PlanErrors.sentence(for: error)

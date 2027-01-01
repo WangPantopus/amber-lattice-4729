@@ -210,8 +210,9 @@ class PlanPayViewModel
                     }
                     is NetworkResult.Failure ->
                         when (result.error.planCode) {
-                            // The hold ran out and the plan filled, or it takes nobody now: the payment goes back by itself.
-                            "full", "ended" -> {
+                            // The plan filled, it takes nobody now, or the spot isn't theirs any more: the words say
+                            // whether the card was charged.
+                            "full", "ended", "gone" -> {
                                 _ui.update { it.copy(paying = false) }
                                 _events.tryEmit(PlanPayEvent.Done(reveal = false, notice = result.error.planMessage))
                             }

@@ -195,6 +195,8 @@ function readableDelivered(select, options, userId, homeIds, now) {
     .or(visibleMailFilter(userId, homeIds))
     .or('drawer.is.null,drawer.neq.earn')
     .or('lifecycle.is.null,lifecycle.neq.shredded')
+    // A Local Offer's coupon saved to the Vault (Wave E) was put there by the person: it never came in a round.
+    .neq('type', 'coupon')
     // A bundle is a wrapper: its pieces are what came.
     .or('mail_object_type.is.null,mail_object_type.neq.bundle')
     .is('deleted_at', null)

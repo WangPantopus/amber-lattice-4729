@@ -16,6 +16,7 @@ import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.payoutsRoute
 import app.pantopus.android.ui.screens.scheduling._shared.pillar
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -59,7 +60,10 @@ data class SettingsData(
     val savingRow: String? = null,
     /** Key of the row that just finished saving (shows SavedChip briefly). */
     val justSavedRow: String? = null,
-)
+) {
+    /** A business's refunds follow each service's own rule, set with its online booking; not the page's. */
+    val hasPolicyRow: Boolean get() = paidEnabled && !isBusiness
+}
 
 /**
  * A3 Scheduling Settings Root ("Booking settings").
@@ -209,9 +213,9 @@ class SchedulingSettingsRootViewModel
 
         fun cancellationPolicyRoute() = SchedulingRoutes.cancellationRefundPolicy(owner.routeKind, owner.ownerRouteId)
 
-        fun paymentsRoute() = SchedulingRoutes.PAYMENTS_SETUP
+        fun paymentsRoute() = owner.payoutsRoute()
 
-        fun teamRoute() = SchedulingRoutes.TEAM_BOOKING_AVAILABILITY
+        fun teamRoute() = SchedulingRoutes.teamAvailability((owner as? SchedulingOwner.Business)?.businessUserId)
 
         private fun reminderLabel(minutes: Int): String =
             when {

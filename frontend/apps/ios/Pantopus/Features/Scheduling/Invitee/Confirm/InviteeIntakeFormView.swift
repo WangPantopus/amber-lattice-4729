@@ -3,12 +3,11 @@
 //  Pantopus
 //
 //  D1 Intake / Booking details form (Stream I6). Full-screen public intake built
-//  to the Calendarly design: a non-editable booking summary header with a slot-
-//  hold countdown, a "Your info" section (or a "Booking as" chip when signed in),
-//  the host's schema-driven questions, a collapsible Add-guests row, and a
-//  sticky-bottom "Review booking" CTA. Renders loading / ready / unavailable /
-//  error / slot-expired, wrapped in the offline banner. Tapping Review hands the
-//  draft to D2.
+//  to the Calendarly design: a non-editable booking summary header, a "Your info"
+//  section (or a "Booking as" chip when signed in), the host's schema-driven
+//  questions, a collapsible Add-guests row, and a sticky-bottom "Review booking"
+//  CTA. No time is held until it is booked. Renders loading / ready / unavailable /
+//  error, wrapped in the offline banner. Tapping Review hands the draft to D2.
 //
 
 // swiftlint:disable file_length
@@ -31,9 +30,7 @@ struct InviteeIntakeFormView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
             .onAppear {
-                // D2's "Pick another time" unwind (slot taken): keep popping so
-                // the booker lands back on the C6 picker, which consumes the
-                // relay entry and shows the taken-slot treatment.
+                // Skip stale intake after the review requested a new choice.
                 if viewModel.shouldUnwindForSlotTaken { dismiss() }
             }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -45,20 +42,33 @@ struct InviteeIntakeFormView: View {
                     onSelect: { viewModel.changeTimezone($0) },
                     onDone: { showTimezoneSheet = false }
                 )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                // A steady card on iPad: the search's results would otherwise grow and shrink it.
+                .frame(idealHeight: 560)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }
     }
 
     @ViewBuilder
     private var content: some View {
+        if !viewModel.attempt.current {
+            unavailable(
+                title: "Check your booking details again",
+                message: "The booking or sign-in changed. Go back and choose a time again."
+            )
+        } else {
+            intake
+        }
+    }
+
+    @ViewBuilder
+    private var intake: some View {
         switch viewModel.state {
         case .loading:
             loadingScroll
         case .ready:
             formScroll
         case let .unavailable(title, message):
-            unavailableScroll(title: title, message: message)
+            unavailable(title: title, message: message)
         case let .error(message):
             errorState(message)
         }
@@ -68,35 +78,46 @@ struct InviteeIntakeFormView: View {
 
     private var formScroll: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
-                if viewModel.holdExpired { expiredBanner }
-                VStack(spacing: Spacing.s3) {
-                    summaryHeader
-                    if !viewModel.holdExpired { holdRow }
+            // Where the screen holds two phone-wide columns: what they're booking on the left, their details on the
+            // right; elsewhere one column in this order.
+            WideColumns {
+                summaryHeader.schedulingSection(.leading, order: 0, spacing: Spacing.s3, alignment: .center)
+                Group {
                     if viewModel.isPrefilled { bookingAsChip } else { yourInfoSection }
-                    questionsSection
-                    addGuestsSection
                 }
-                .opacity(viewModel.holdExpired ? 0.5 : 1)
-                .disabled(viewModel.holdExpired)
+                .schedulingSection(.trailing, order: 1, spacing: Spacing.s3, alignment: .center)
+                if viewModel.needsAddress {
+                    IntakeField(
+                        label: "Your address",
+                        required: true,
+                        value: bind(\.address, touch: "address"),
+                        placeholder: "Street, city",
+                        helper: viewModel.eventType?.whereText,
+                        error: viewModel.addressError,
+                        textContentType: .fullStreetAddress
+                    )
+                    .accessibilityIdentifier("scheduling.inviteeIntakeForm.address")
+                    .schedulingSection(.trailing, order: 2, spacing: Spacing.s3, alignment: .center)
+                }
+                questionsSection.schedulingSection(.trailing, order: 3, spacing: Spacing.s3, alignment: .center)
+                addGuestsSection.schedulingSection(.trailing, order: 4, spacing: Spacing.s3, alignment: .center)
             }
-            .padding(.horizontal, 13)
+            .wideColumnsMargins(13)
             .padding(.vertical, Spacing.s3)
         }
         .safeAreaInset(edge: .bottom) { footer }
+        .wideColumnsScreen()
     }
 
     private var footer: some View {
-        ConfirmFooter {
+        ConfirmFooter(underTrailingColumn: true) {
             ConfirmPrimaryButton(
-                label: viewModel.holdExpired ? "Pick another time" : "Review booking",
-                icon: viewModel.holdExpired ? .calendarSearch : nil,
+                label: "Review booking",
+                icon: nil,
                 accent: viewModel.accent,
-                isDisabled: !viewModel.holdExpired && !viewModel.isValid
-            ) {
-                if viewModel.holdExpired { dismiss() } else { viewModel.reviewBooking() }
-            }
-            .accessibilityIdentifier("scheduling.inviteeIntakeForm.cta")
+                isDisabled: !viewModel.isValid
+            ) { viewModel.reviewBooking() }
+                .accessibilityIdentifier("scheduling.inviteeIntakeForm.cta")
         }
     }
 
@@ -120,6 +141,8 @@ struct InviteeIntakeFormView: View {
                         Text("Edit")
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundStyle(viewModel.accent)
+                            .pointerHighlightsWords()
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Edit time")
@@ -152,22 +175,11 @@ struct InviteeIntakeFormView: View {
             .padding(.vertical, 5)
             .background(Theme.Color.primary100)
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: 11)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Change timezone, currently \(viewModel.tzChipLabel)")
-    }
-
-    private var holdRow: some View {
-        HStack(spacing: Spacing.s1) {
-            Icon(.clock, size: 13, color: Theme.Color.appTextSecondary)
-            Text("We're holding this time for ")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                + Text(viewModel.holdLabel)
-                .font(.system(size: 11, weight: .bold).monospacedDigit())
-                .foregroundStyle(Theme.Color.appTextStrong)
-        }
-        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Your info
@@ -187,11 +199,9 @@ struct InviteeIntakeFormView: View {
                 )
                 IntakeField(
                     label: "Last name",
-                    required: true,
                     value: bind(\.lastName, touch: "lastName"),
                     placeholder: "Chen",
-                    showValid: showValid(for: "lastName", value: viewModel.lastName, error: viewModel.lastNameError),
-                    error: viewModel.lastNameError,
+                    showValid: showValid(for: "lastName", value: viewModel.lastName, error: nil),
                     textContentType: .familyName
                 )
             }
@@ -200,12 +210,13 @@ struct InviteeIntakeFormView: View {
                 required: true,
                 value: bind(\.email, touch: "email"),
                 placeholder: "you@email.com",
-                helper: "We'll only email you about this booking.",
+                helper: viewModel.usesAccountEmail ? "Your account's email." : "We'll only email you about this booking.",
                 showValid: showValid(for: "email", value: viewModel.email, error: viewModel.emailError),
                 error: viewModel.emailError,
                 keyboard: .emailAddress,
                 textContentType: .emailAddress
             )
+            .disabled(viewModel.usesAccountEmail)
             // Frame 4: when the host app detects the typed email belongs to a
             // Pantopus account, show a nudge to open in-app for prefill.
             if viewModel.existingAccountDetected {
@@ -265,12 +276,16 @@ struct InviteeIntakeFormView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: Spacing.s0)
-                Button { viewModel.clearPrefill() } label: {
-                    Text("Not you?")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(viewModel.accent)
+                if viewModel.canBookAsSomeoneElse {
+                    Button { viewModel.clearPrefill() } label: {
+                        Text("Not you?")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(viewModel.accent)
+                            .pointerHighlightsWords()
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
             .padding(Spacing.s3)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -346,7 +361,6 @@ struct InviteeIntakeFormView: View {
                 value: answerBinding(key),
                 placeholder: "(555) 000-0000",
                 leading: "+1",
-                helper: error == nil ? "For a text reminder before the call." : nil,
                 showValid: showValid(for: key, value: viewModel.textAnswer(key), error: error),
                 error: error,
                 keyboard: .phonePad,
@@ -395,6 +409,8 @@ struct InviteeIntakeFormView: View {
                                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                                 )
+                                .pointerLift(cornerRadius: Radii.md)
+                                .hitAreaOnBigScreens(horizontal: 6, vertical: 6)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Remove guest")
@@ -408,6 +424,10 @@ struct InviteeIntakeFormView: View {
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(viewModel.accent)
                         }
+                        // Right under the last guest's field: some of its height is its own, so a tap on the field types.
+                        .frame(minHeight: WideLayout.isBigScreen ? 28 : nil)
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
                     }
                     .buttonStyle(.plain)
                     .disabled(viewModel.guests.count >= 5)
@@ -445,6 +465,7 @@ struct InviteeIntakeFormView: View {
                                 .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                         )
                 )
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
         }
@@ -452,20 +473,21 @@ struct InviteeIntakeFormView: View {
 
     // MARK: - Banners / calm states
 
-    private var expiredBanner: some View {
-        ConfirmBanner(
-            tone: .warning,
-            icon: .clockAlert,
-            title: "This held time just expired",
-            message: "Someone else can book it now. Pick another time to keep going."
-        )
-    }
-
-    private func unavailableScroll(title: String, message: String) -> some View {
-        ScrollView {
-            DiscoveryNotice(icon: .pause, title: title, message: message)
-                .padding(.horizontal, 13)
-                .padding(.top, Spacing.s5)
+    @ViewBuilder
+    private func unavailable(title: String, message: String) -> some View {
+        let notice = DiscoveryNotice(icon: .pause, title: title, message: message)
+        if WideLayout.isBigScreen {
+            // The page has nothing else: a card in its middle, clear of the half-folded Duo's crease.
+            notice
+                .frame(maxWidth: 480)
+                .padding(Spacing.s4)
+                .centeredClearOfFold()
+        } else {
+            ScrollView {
+                notice
+                    .padding(.horizontal, 13)
+                    .padding(.top, Spacing.s5)
+            }
         }
     }
 
@@ -485,14 +507,18 @@ struct InviteeIntakeFormView: View {
 
     private var loadingScroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(height: 120, cornerRadius: Radii.xl)
-                Shimmer(width: 200, height: 12)
-                ForEach(0..<3, id: \.self) { _ in Shimmer(height: 44, cornerRadius: Radii.md) }
+            WideColumns {
+                Shimmer(height: 120, cornerRadius: Radii.xl).schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                Shimmer(width: 200, height: 12).schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
+                ForEach(2..<5, id: \.self) { order in
+                    Shimmer(height: 44, cornerRadius: Radii.md)
+                        .schedulingSection(.trailing, order: order, spacing: Spacing.s3)
+                }
             }
-            .padding(.horizontal, 13)
+            .wideColumnsMargins(13)
             .padding(.vertical, Spacing.s3)
         }
+        .wideColumnsScreen()
         .accessibilityLabel("Loading booking form")
     }
 
@@ -569,7 +595,7 @@ private struct IntakeField: View {
             .padding(.horizontal, 14)
             .frame(height: 44)
             .typesInFieldOnTap()
-            .background(Theme.Color.appSurface)
+            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .strokeBorder(borderColor, lineWidth: borderWidth)
@@ -607,7 +633,7 @@ private struct IntakeTextArea: View {
                 .padding(.vertical, 11)
                 .frame(minHeight: 78, alignment: .topLeading)
                 .typesInFieldOnTap()
-                .background(Theme.Color.appSurface)
+                .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .strokeBorder(
@@ -653,6 +679,7 @@ private struct IntakeSelect: View {
                             lineWidth: error != nil ? 1.5 : 1
                         )
                 )
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             FieldFootnote(error: error, helper: nil)
         }
@@ -692,6 +719,8 @@ private struct IntakeMultiSelect: View {
                             RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                                 .strokeBorder(on ? accent : Theme.Color.appBorder, lineWidth: on ? 1.5 : 1)
                         )
+                        .pointerCardHover(cornerRadius: Radii.md)
+                        .hitAreaOnBigScreens(vertical: 3)
                     }
                     .buttonStyle(.plain)
                 }
@@ -728,6 +757,8 @@ private struct IntakeCheckbox: View {
                             lineWidth: error != nil ? 1.5 : 1
                         )
                 )
+                .pointerCardHover(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(vertical: 1)
             }
             .buttonStyle(.plain)
             FieldFootnote(error: error, helper: nil)

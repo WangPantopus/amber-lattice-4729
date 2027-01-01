@@ -1,5 +1,7 @@
+import { listingDollars } from '@/lib/listingPrice';
+
 export const CONDITION_LABELS: Record<string, string> = {
-  new: 'New', like_new: 'Like New', good: 'Good', fair: 'Fair', poor: 'Poor',
+  new: 'New', like_new: 'Like New', good: 'Good', fair: 'Fair', poor: 'Poor', for_parts: 'For Parts',
 };
 
 export const CATEGORY_LABELS: Record<string, string> = {
@@ -7,6 +9,8 @@ export const CATEGORY_LABELS: Record<string, string> = {
   kids_baby: 'Kids & Baby', tools: 'Tools', home_garden: 'Home & Garden',
   sports_outdoors: 'Sports', vehicles: 'Vehicles', books_media: 'Books',
   collectibles: 'Collectibles', appliances: 'Appliances', free_stuff: 'Free Stuff',
+  food_baked_goods: 'Food & Baked Goods', plants_garden: 'Plants & Garden',
+  pet_supplies: 'Pet Supplies', arts_crafts: 'Arts & Crafts', tickets_events: 'Tickets & Events',
   other: 'Other',
 };
 
@@ -24,7 +28,8 @@ export const LAYER_COLORS: Record<string, string> = {
 export const LISTING_TYPE_LABELS: Record<string, string> = {
   sell_item: 'For Sale', free_item: 'Free', wanted_request: 'Wanted',
   rent_sublet: 'Rental', vehicle_sale: 'Vehicle Sale', vehicle_rent: 'Vehicle Rental',
-  service_gig: 'Service',
+  service_gig: 'Service', pre_order: 'Pre-Order', recurring: 'Recurring',
+  trade_swap: 'Trade', flash_sale: 'Flash Sale',
 };
 
 export const REFRESH_COOLDOWN_DAYS = 5;
@@ -42,13 +47,14 @@ export function formatExpiration(expiresAt: string | null | undefined): string |
   if (diff <= 0) return 'Expired';
   const hours = Math.floor(diff / 3600000);
   if (hours < 1) return '< 1 hour left';
-  if (hours < 24) return `${hours} hours left`;
+  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} left`;
   const days = Math.floor(hours / 24);
-  return `${days} days left`;
+  return `${days} day${days === 1 ? '' : 's'} left`;
 }
 
 export function formatPrice(listing: { is_free?: boolean; price?: number | null }): string {
   if (listing.is_free) return 'FREE';
-  if (listing.price == null || listing.price === 0) return 'Free';
-  return `$${Number(listing.price).toFixed(2)}`;
+  // A seller who named no price didn't give it away.
+  if (!(Number(listing.price) > 0)) return 'No price set';
+  return listingDollars(listing.price!);
 }

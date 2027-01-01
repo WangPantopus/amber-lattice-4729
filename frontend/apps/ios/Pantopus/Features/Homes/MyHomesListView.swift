@@ -12,6 +12,7 @@ import SwiftUI
 /// destructive "Delete home" confirm (`DELETE /api/homes/:id`).
 struct MyHomesListView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openBeside) private var openBeside
     @State private var isVisible = false
     @State private var wasInBackground = false
     @State private var viewModel: MyHomesListViewModel
@@ -27,7 +28,8 @@ struct MyHomesListView: View {
         VStack(spacing: Spacing.s0) {
             if let url = URL(string: InviteLinks.publicPageURLString(path: "/app/landlord/properties")) {
                 Link("Rental properties on the web", destination: url)
-                    .frame(minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .besideFold()
             }
             if savedAttempts.removal {
                 Button("Check an unfinished removal") { showingRemovalRecovery = true }
@@ -35,6 +37,12 @@ struct MyHomesListView: View {
                     .accessibilityIdentifier("myHomesRemovalRecovery")
             }
             ListOfRowsView(dataSource: viewModel)
+                // Someone's only Home opens beside the list by itself.
+                .opensBeside(openBeside, placeholder: "Pick a Home to see it here.", icon: .home, opensOnlyRow: true) { row in
+                    guard viewModel.opensOverview(row.id) else { return [] }
+                    return [HubRoute.homeDashboard(homeId: row.id), YouRoute.homeDashboard(homeId: row.id)]
+                }
+                .rowDialogs { row in AnyView(deleteQuestion(ofHome: row.id)) }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("myHomesList")
@@ -44,6 +52,8 @@ struct MyHomesListView: View {
         }
         .sheet(isPresented: $showingRemovalRecovery, onDismiss: { Task { await viewModel.refresh() } }, content: {
             HomeMemberRemovalView { _ in showingRemovalRecovery = false }
+                // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+                .presentationDetentsFittingContentOnIPad([.large])
         })
         .onAppear { isVisible = true
             savedAttempts = .current()
@@ -83,12 +93,24 @@ struct MyHomesListView: View {
         .onChange(of: viewModel.pendingEvent) { _, event in
             handle(event)
         }
-        .confirmationDialog(
-            "Delete home",
+        .alert(
+            "Couldn’t delete home",
             isPresented: Binding(
-                get: { deleteTarget != nil },
-                set: { if !$0 { deleteTarget = nil } }
-            ),
+                get: { viewModel.actionError != nil },
+                set: { if !$0 { viewModel.actionError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { viewModel.actionError = nil }
+        } message: {
+            Text(viewModel.actionError ?? "")
+        }
+    }
+
+    /// Asked at the home's own ···.
+    private func deleteQuestion(ofHome homeId: String) -> some View {
+        Color.clear.confirmationDialog(
+            "Delete home",
+            isPresented: DialogPlace.button(homeId).isPresented($deleteTarget),
             titleVisibility: .visible,
             presenting: deleteTarget
         ) { target in
@@ -103,17 +125,6 @@ struct MyHomesListView: View {
                 "Are you sure you want to permanently delete “\(target.name)”? "
                     + "This removes it for all members."
             )
-        }
-        .alert(
-            "Couldn’t delete home",
-            isPresented: Binding(
-                get: { viewModel.actionError != nil },
-                set: { if !$0 { viewModel.actionError = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) { viewModel.actionError = nil }
-        } message: {
-            Text(viewModel.actionError ?? "")
         }
     }
 

@@ -146,7 +146,13 @@ export default function PlansList() {
             ))}
           </ul>
         ) : (
-          <p className="mt-1 text-sm text-app-muted">No other plans nearby for this time and kind.</p>
+          <p className="mt-1 text-sm text-app-muted">
+            No other plans nearby for this time and kind. Events people share around you are in{' '}
+            <Link href="/app/feed" className="text-primary-700 hover:underline">
+              Pulse
+            </Link>
+            .
+          </p>
         )}
         {nearby.hasNextPage && (
           <button

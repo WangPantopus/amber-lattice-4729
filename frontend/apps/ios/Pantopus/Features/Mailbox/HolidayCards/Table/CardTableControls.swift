@@ -32,6 +32,8 @@ struct CardTableControls: View {
     let contentWidth: CGFloat
     /// The room the words at the top have above the buttons; at the largest sizes longer words scroll in it.
     var wordsMaxHeight: CGFloat = .infinity
+    /// Where the bookmark comes up on a big screen (`CardTableBookmark.column`); nil for the middle.
+    var bookmarkColumn: ClosedRange<CGFloat>?
     /// What ✕ says it does.
     let closeLabel: String
     let shareLabel: String
@@ -61,7 +63,11 @@ struct CardTableControls: View {
             }
             toast
             if let words = bookmarkWords {
-                CardTableVerseBookmark(words: words, bottomInset: safeArea.bottom) {
+                CardTableVerseBookmark(
+                    words: words,
+                    bottomInset: safeArea.bottom,
+                    column: dynamicTypeSize.isAccessibilitySize ? nil : bookmarkColumn
+                ) {
                     model.bookmark = nil
                 }
                 .transition(.opacity)
@@ -70,6 +76,10 @@ struct CardTableControls: View {
         }
         .animation(.easeInOut(duration: 0.3), value: model.bookmark)
         .environment(\.colorScheme, .dark)
+        // Esc does what ✕ does, once what lies over the table (a bookmark, a photo, the menu) is away.
+        .closesOnEscape(closeLabel, enabled: model.bookmark == nil && model.openedPhoto == nil) {
+            if model.menuOpen { model.menuOpen = false } else { onClose() }
+        }
         .onChange(of: dynamicTypeSize, initial: true) { _, size in
             model.largerText = size > .large
         }
@@ -95,7 +105,10 @@ struct CardTableControls: View {
             Spacer(minLength: 0)
             if model.showsTopRight {
                 if let onShare {
-                    CardTableRoundButton(icon: .share, label: shareLabel, identifier: "cardTableShare", action: onShare)
+                    CardTableRoundButton(icon: .share, label: shareLabel, identifier: "cardTableShare") {
+                        model.menuOpen = false
+                        onShare()
+                    }
                 }
                 // Nothing to put in it: a letter has no menu (plan Part 10).
                 if !menuItems.isEmpty {
@@ -128,6 +141,7 @@ struct CardTableControls: View {
                         .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
                         .padding(.horizontal, 12)
                         .contentShape(Rectangle())
+                        .pointerRowHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(item.identifier)
@@ -240,6 +254,13 @@ struct CardTableControls: View {
             // Over an enlarged card the hint needs its glass to read.
             hintOnGlass: model.isZoomed
         ) { model.primary() }
+            // A card by link: "Send the link" and "Send it again" open the share here on an iPad; phones and the Duo keep
+            // the sheet.
+            .systemShareSheet(
+                isPresented: Binding(get: { model.linkShareText != nil }, set: { if !$0 { model.linkShareText = nil } }),
+                onCompleted: { model.linkSent() },
+                items: { [model.linkShareText ?? ""] }
+            )
             .frame(width: max(0, contentWidth - 32))
             .padding(.leading, 16)
             .padding(.bottom, safeArea.bottom + 8)
@@ -258,8 +279,7 @@ struct CardTableAct: View {
     let hint: String
     let primarySize: CGFloat
     let hintSize: CGFloat
-    /// The quiet buttons under the main one, in order (Open the next card; Write back; Send {first name} a card; Share
-    /// this card), or after sealing Take it back · Share this card · Send this card to someone else.
+    /// The quiet buttons under the main one, in order (Open the next card; Write back; Send a card; Share), or after sealing.
     var secondaries: [CardTableMenuItem] = []
     /// Keep its room while it's hidden, so the card doesn't move when it comes.
     var reservesSecondary = false
@@ -267,8 +287,7 @@ struct CardTableAct: View {
     /// fit with their full words they take their short ones; if those don't fit either (the largest text), only the
     /// first shows. The rest are in the ⋯ menu.
     var oneRow = false
-    /// A travelling card's "Pass it on" beside the main one, filled; quiet ("Pass it on to one more") when not
-    /// `passOnFilled` (travelling card plan Part 4).
+    /// A travelling card's "Pass it on" beside the main one, filled; quiet when not `passOnFilled` (plan Part 4).
     var passOn: CardTableMenuItem?
     var passOnFilled = true
     /// A second full button beside the main one ("Read it in print" with larger text, plan Part 2).
@@ -382,6 +401,7 @@ private extension CardTableAct {
                     }
                 }
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -398,6 +418,7 @@ private extension CardTableAct {
                 .underline(color: MailPaper.tableCream.opacity(0.45))
                 .padding(.vertical, 12)
                 .contentShape(Rectangle())
+                .mailWordHighlight()
                 .padding(.vertical, -12)
         }
         .buttonStyle(.plain)
@@ -457,6 +478,7 @@ private extension CardTableAct {
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel(item.spoken ?? item.title)
@@ -474,25 +496,5 @@ struct CardTableGlass<S: InsettableShape>: View {
             .fill(.ultraThinMaterial)
             .overlay(shape.fill(MailPaper.tableGlass))
             .overlay(shape.strokeBorder(MailPaper.tableGlassLine, lineWidth: 0.5))
-    }
-}
-
-/// A round glass button at the top.
-struct CardTableRoundButton: View {
-    let icon: PantopusIcon
-    let label: String
-    let identifier: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Icon(icon, size: 18, strokeWidth: 1.8, color: MailPaper.tableCream)
-                .frame(width: 40, height: 40)
-                .background { CardTableGlass(shape: Circle()) }
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(identifier)
     }
 }

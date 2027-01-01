@@ -14,6 +14,8 @@ import SwiftUI
 @MainActor
 struct StatStrip: View {
     let stats: [BusinessStatCell]
+    /// Beside the business's name on a wide page, on the header's own background; else a band under it.
+    var isInHeader = false
 
     var body: some View {
         HStack(spacing: Spacing.s0) {
@@ -31,7 +33,7 @@ struct StatStrip: View {
         .fixedSize(horizontal: false, vertical: true)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            if !isInHeader { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("businessProfile.stats")

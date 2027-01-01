@@ -19,8 +19,3 @@ export function centsFromPriceInput(text: string): number | null | 'invalid' {
 }
 
 export const PRICE_INPUT_ERROR = 'Enter the price in dollars, like 15 or 15.50.';
-
-/** Stored cents → a price to read ("$15.00"). */
-export function formatCatalogPrice(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
-}

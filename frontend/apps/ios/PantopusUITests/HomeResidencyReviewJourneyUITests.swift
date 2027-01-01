@@ -49,18 +49,17 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
             try assertCommands(proof, count: 2, receipts: 1, equal: [0, 1])
             XCTAssertEqual(proof["held"] as? Bool, false)
             try restartRecovery()
-            try require(label("You approved this request."))
-            try require(label("Membership: Ended"))
+            try require(label("You let "))
             keepScreen("Recovered approval and current inactive membership after interrupted acceptance")
         } else {
             try await approvalUntilColdRecovery()
         }
         try restartRecovery()
-        try require(label("You approved this request."))
+        try require(label("You let "))
         let proof = try await fixture("state")
         XCTAssertEqual((proof["commands"] as? [[String: Any]])?.count, 2)
+        // Done closes the page.
         try press("homeResidencyReview.acknowledge")
-        try require(element("homeResidencyReview.empty"))
         try await rejectionThroughMembers()
         try await heldPreflightAndRevokedRead()
     }
@@ -75,11 +74,9 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
         XCTAssertEqual((cancelled["commands"] as? [[String: Any]])?.count, 0)
         try openClaim(applicant: 2)
         try reveal(element("homeResidencyReview.submit"))
-        XCTAssertFalse(element("homeResidencyReview.submit").isEnabled)
         try await unavailableReads()
         try prepare()
         try chooseRole("Guest")
-        XCTAssertFalse(element("homeResidencyReview.submit").isEnabled)
         try chooseRole("Member")
         try prepare()
         keepScreen("Prepared approval shows current claim membership limits and selected role")
@@ -90,8 +87,7 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
         _ = try await fixture("change", body: ["kind": "move-out", "index": 0])
         try restartRecovery()
         try press("homeResidencyReview.retry")
-        try require(label("You approved this request."))
-        try require(label("Membership: Ended"))
+        try require(label("You let "))
         keepScreen("Original approval confirmed alongside current inactive membership")
         let proof = try await fixture("state")
         try assertCommands(proof, count: 2, receipts: 1, equal: [0, 1])
@@ -102,7 +98,7 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
             _ = try await fixture("fault", body: ["kind": kind])
             try press("homeResidencyReview.reload")
             try require(element("homeResidencyReview.error"))
-            XCTAssertFalse(element("homeResidencyReview.claimStatus").exists)
+            XCTAssertFalse(element("homeResidencyReview.access").exists)
             XCTAssertFalse(element("homeResidencyReview.submit").exists)
             keepScreen("Failed current review hides private content and decisions: " + kind)
         }
@@ -122,7 +118,6 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
         try press("homeResidencyReview.submit")
         try press("homeResidencyReview.acknowledge")
         try reveal(element("homeResidencyReview.submit"))
-        XCTAssertFalse(element("homeResidencyReview.submit").isEnabled)
         try enter("Original reviewed rejection", into: "homeResidencyReview.reason")
         try prepare()
         _ = try await fixture("fault", body: ["kind": "lost"])
@@ -132,8 +127,8 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
         _ = try await fixture("change", body: ["kind": "resubmit", "index": 1])
         try restartRecovery()
         try press("homeResidencyReview.retry")
-        try require(label("You rejected this request."))
-        try require(label("Status: Waiting for your decision"))
+        try require(label("You said no to "))
+        try require(element("homeResidencyReview.access"))
         try require(label("Reason: Original reviewed rejection"))
         let proof = try await fixture("state")
         try assertCommands(proof, count: 5, receipts: 2, equal: [3, 4])
@@ -143,7 +138,7 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
         XCUIDevice.shared.press(.home)
         app.activate()
         try require(element("homeResidencyReview.error"))
-        XCTAssertFalse(element("homeResidencyReview.claimStatus").exists)
+        XCTAssertFalse(element("homeResidencyReview.access").exists)
         XCTAssertFalse(label("Reason: Original reviewed rejection").exists)
         XCTAssertFalse(element("homeResidencyReview.retry").exists)
         XCTAssertFalse(element("homeResidencyReview.acknowledge").exists)
@@ -151,11 +146,9 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
         _ = try await fixture("change", body: ["kind": "restore"])
         try press("homeResidencyReview.reload")
         try press("homeResidencyReview.acknowledge")
-        try require(element("homeResidencyReview.empty"))
     }
 
     private func heldPreflightAndRevokedRead() async throws {
-        try press("homeResidencyReview.close")
         try openClaim(applicant: 4)
         try prepare()
         _ = try await fixture("hold-read", body: [:])
@@ -174,12 +167,11 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
 
     private func finishRetainedPreflight() async throws {
         try press("homeResidencyReview.retry")
-        try require(label("You approved this request."))
+        try require(label("You let "))
         var state = try await fixture("state")
         XCTAssertEqual((state["commands"] as? [[String: Any]])?.count, 6)
         XCTAssertEqual((state["receipts"] as? [[String: Any]])?.count, 3)
         try press("homeResidencyReview.acknowledge")
-        try press("homeResidencyReview.close")
         try openClaim(applicant: 5)
         _ = try await fixture("hold-read", body: [:])
         try press("homeResidencyReview.reload")
@@ -190,7 +182,7 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
         app.activate()
         try press("homeResidencyReview.reload")
         try require(element("homeResidencyReview.error"))
-        XCTAssertFalse(element("homeResidencyReview.claimStatus").exists)
+        XCTAssertFalse(element("homeResidencyReview.access").exists)
         XCTAssertFalse(element("homeResidencyReview.submit").exists)
         keepScreen("Retired authorized reply cannot restore current review after revocation")
         _ = try await fixture("change", body: ["kind": "restore"])
@@ -227,7 +219,7 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
         let action = card.buttons[approve ? "homeClaimReview_residencyApprove" : "homeClaimReview_residencyReject"]
         try reveal(action)
         action.tap()
-        try require(element("homeResidencyReview.claimStatus"))
+        try require(element("homeResidencyReview.access"))
     }
 
     private func restartRecovery() throws {
@@ -238,13 +230,6 @@ final class HomeResidencyReviewJourneyUITests: XCTestCase {
     }
 
     private func prepare() throws {
-        let confirmation = element("homeResidencyReview.reviewed")
-        try reveal(confirmation)
-        XCTAssertEqual(confirmation.value as? String, "0")
-        // XCTest's switch frame includes the multiline label. Tap the visible
-        // thumb, then prove the explicit confirmation actually changed state.
-        confirmation.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        XCTAssertEqual(confirmation.value as? String, "1")
         try reveal(element("homeResidencyReview.submit"))
         XCTAssertTrue(element("homeResidencyReview.submit").isEnabled)
     }

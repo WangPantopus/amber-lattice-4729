@@ -1,23 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Hand-authored placeholder for the Lucide "hammer" icon.
-
-  Simple geometric hammer: rectangular head on the upper left with a
-  diagonal handle going down-right. Swap for the real Lucide SVG once
-  design_system/ ships authoritative vector sources. Fill color is black
-  so Compose's Icon tint takes over.
+  Lucide "hammer", as the web draws it (lucide-react 0.575.0, ISC): three strokes, the handle, the claw and the head.
+  Black, so the icon tint takes over. (It replaces a hand-made placeholder that read as two short strokes.)
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Head + neck -->
     <path
-        android:fillColor="#000000"
-        android:pathData="M2,5 h10 v4 h-4 v3 h-2 v-3 h-4 z" />
-    <!-- Diagonal handle -->
+        android:pathData="m15,12 l-9.373,9.373 a1,1 0,0 1,-3.001 -3 L12,9"
+        android:strokeWidth="2"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
     <path
-        android:fillColor="#000000"
-        android:pathData="M13,10 l8,8 l-3,3 l-8,-8 z" />
+        android:pathData="m18,15 l4,-4"
+        android:strokeWidth="2"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="m21.5,11.5 l-1.914,-1.914 A2,2 0,0 1,19 8.172 v-0.344 a2,2 0,0 0,-0.586 -1.414 l-1.657,-1.657 A6,6 0,0 0,12.516 3 H9 l1.243,1.243 A6,6 0,0 1,12 8.485 V10 l2,2 h1.172 a2,2 0,0 1,1.414 0.586 L18.5,14.5"
+        android:strokeWidth="2"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

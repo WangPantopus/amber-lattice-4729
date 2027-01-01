@@ -55,9 +55,13 @@ data class WeeklyHoursForm(
     val lockTimezone: Boolean,
     val days: List<DayHoursUi>,
     val saving: Boolean = false,
+    /** The hours moved from New York time to the zone of this person's home: said once. */
+    val zoneMoved: Boolean = false,
     /** True when schedule has never had rules and the user hasn't dirtied it yet
      *  (mirrors iOS WeeklyHoursEditorViewModel.isUnset = allOff && !isDirty). */
     val isDirty: Boolean = false,
+    /** How many days have hours of their own, or none. */
+    val overrideCount: Int = 0,
 ) {
     val allDaysOff: Boolean get() = days.none { it.enabled }
     val hasNoRules: Boolean get() = days.all { it.blocks.isEmpty() }
@@ -145,6 +149,7 @@ class WeeklyHoursEditorViewModel
                                     name = schedule.name?.ifBlank { "Working hours" } ?: "Working hours",
                                     timezoneId = schedule.timezone.orEmpty(),
                                     timezoneLabel = friendlyTimezone(schedule.timezone),
+                                    zoneMoved = schedule.zoneMoved,
                                     // Locked = schedule tracks the device zone (mirrors iOS
                                     // lockTimezone = timezoneId == deviceZone). A blank/absent
                                     // tz is treated as auto-tracking the device.
@@ -152,6 +157,7 @@ class WeeklyHoursEditorViewModel
                                         schedule.timezone.isNullOrBlank() ||
                                             schedule.timezone == ZoneId.systemDefault().id,
                                     days = days,
+                                    overrideCount = result.data.overrides.count { it.scheduleId == scheduleId },
                                 ),
                             )
                     }
@@ -177,6 +183,13 @@ class WeeklyHoursEditorViewModel
         }
 
         fun setName(name: String) = mutateForm { it.copy(name = name) }
+
+        /** They read it. The hours stay as they are. */
+        fun acknowledgeZoneMoved() {
+            val form = (_state.value as? WeeklyHoursUiState.Content)?.form ?: return
+            _state.value = WeeklyHoursUiState.Content(form.copy(zoneMoved = false))
+            viewModelScope.launch { repo.markScheduleZoneSeen(form.scheduleId) }
+        }
 
         fun setTimezone(
             id: String,

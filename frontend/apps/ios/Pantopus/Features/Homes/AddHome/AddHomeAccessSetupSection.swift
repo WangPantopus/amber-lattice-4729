@@ -58,6 +58,7 @@ struct AddHomeAccessSetupSection: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
+                .pointerHighlight(outset: Spacing.s2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -90,6 +91,8 @@ private struct AccessItemCard: View {
                     Button(action: onRemove) {
                         Icon(.trash2, size: 18, strokeWidth: 2, color: Theme.Color.error)
                             .frame(width: 36, height: 36)
+                            .pointerClickArea()
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove \(item.accessType.label) entry")
@@ -109,6 +112,7 @@ private struct AccessItemCard: View {
                     .padding(.vertical, Spacing.s2)
                     .background(Theme.Color.primary50)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("addHome_scanWifiQr")
@@ -138,6 +142,7 @@ private struct AccessItemCard: View {
                             strokeWidth: 2,
                             color: Theme.Color.appTextSecondary
                         )
+                        .pointerHighlight(outset: Spacing.s2)
                         .hitArea(horizontal: 8, vertical: 8)
                     }
                     .buttonStyle(.plain)
@@ -187,6 +192,7 @@ private struct AccessItemCard: View {
                 .padding(.vertical, Spacing.s1)
                 .background(isSelected ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                .pointerControl(filled: isSelected, cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)

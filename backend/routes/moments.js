@@ -19,6 +19,7 @@ const { sunPosition } = require('../services/moments/sunPosition');
 const media = require('../services/moments/momentMedia');
 const momentCheck = require('../services/moments/momentCheck');
 const momentPlace = require('../services/moments/momentPlace');
+const cardTravel = require('../services/cardTravel');
 const momentChat = require('../services/moments/momentChat');
 const { adultStatus, confirmAdult } = require('../services/adultAttestation');
 const momentUpload = require('../services/moments/momentUpload');
@@ -33,6 +34,8 @@ const beams = require('../services/pulse/beams');
 const eyesOn = require('../services/pulse/eyesOn');
 const seal = require('../services/pulse/seal');
 const mentions = require('../services/pulse/mentions');
+const businessMoments = require('../services/moments/businessMoments');
+const { actingForBusiness, audit: auditBusiness } = require('../services/businessActing');
 
 /** The mentions kept on a new Moment (CONTRACT 7h), as the Moment's own field: { mentions } or nothing. */
 async function keptMentions(ids, authorId, { penName: underPenName, audience, guess }) {
@@ -99,7 +102,11 @@ const actionLimiter = limiter(60 * 1000, 120);
 
 function sendError(res, error, what) {
   if (error.status) {
-    return res.status(error.status).json({ error: error.message, ...(error.code ? { code: error.code } : {}) });
+    return res.status(error.status).json({
+      error: error.message,
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.extra && typeof error.extra === 'object' ? error.extra : {}),
+    });
   }
   logger.error(`moments.${what}.error`, { error: error.message });
   return res.status(503).json({ error: "Moments couldn't load. Please try again.", code: 'MOMENTS_FAILED' });
@@ -153,8 +160,36 @@ router.post('/adult-confirm', actionLimiter, async (req, res) => {
  * adds `stamps`, each stamp's value as a Moment posted here now would keep it (momentStamps.js), null where none. Sent
  * while the switch is off for the caller: 403 PULSE_REINVENTED_OFF (store.reinventedOff).
  */
+/** GET /business-options — verified public storefronts the signed-in user can post Business Moments for. */
+router.get('/business-options', actionLimiter, async (req, res) => {
+  try {
+    res.json(await businessMoments.listEligibleBusinessesForMoments(req.user.id));
+  } catch (error) {
+    sendError(res, error, 'business_options');
+  }
+});
+
 router.post('/place-preview', actionLimiter, async (req, res) => {
   try {
+    if (req.body?.post_as === 'business') {
+      const parsed = parseBody(Joi.object({
+        post_as: Joi.string().valid('business').required(),
+        business_user_id: Joi.string().uuid().required(),
+        business_location_id: Joi.string().uuid().required(),
+        latitude: Joi.number().min(-90).max(90).allow(null),
+        longitude: Joi.number().min(-180).max(180).allow(null),
+        weather: Joi.boolean().default(false),
+      }).and('latitude', 'longitude'), req.body);
+      const gpsPoint = parsed.latitude != null ? { latitude: parsed.latitude, longitude: parsed.longitude } : null;
+      return res.json(await businessMoments.placePreviewForBusiness({
+        actorUserId: req.user.id,
+        businessUserId: parsed.business_user_id,
+        businessLocationId: parsed.business_location_id,
+        gpsPoint,
+        weatherRequested: parsed.weather,
+        weatherReader: (lat, lng) => momentWeather.weatherAt(lat, lng),
+      }));
+    }
     const at = parseBody(Joi.object({
       latitude: Joi.number().min(-90).max(90), longitude: Joi.number().min(-180).max(180),
       weather: Joi.boolean().default(false),
@@ -324,11 +359,32 @@ router.get('/limits', async (req, res) => {
   }
 });
 
+/**
+ * GET /towns?q=<a few letters or a ZIP code> — the towns a card of words may name ({ source: 'town', town_id }): up to 8
+ * of the server's own list, { towns: [{ id, label, … }] }, bigger towns first. No call to an outside service.
+ */
+router.get('/towns', (req, res) => {
+  try {
+    res.json({ towns: cardTravel.searchTowns(String(req.query.q || '').slice(0, 64), { around: true }) });
+  } catch (error) {
+    sendError(res, error, 'towns');
+  }
+});
+
 // ─── Posting ────────────────────────────────────────────────────────────────
 
 const createSchema = Joi.object({
   // 'pen_name': under the person's made-up name (services/penName; docs/product/made-up-names/README.md).
-  post_as: Joi.string().valid('personal', 'pen_name').allow(null),
+  // 'business': verified public storefront Business Moment (services/moments/businessMoments.js).
+  post_as: Joi.string().valid('personal', 'pen_name', 'business').allow(null),
+  business_user_id: Joi.string().uuid().allow(null),
+  business_location_id: Joi.string().uuid().allow(null),
+  action: Joi.object({
+    type: Joi.string().valid('plan', 'pay_link', 'catalog_item', 'booking', 'coupon', 'order_item', 'message').required(),
+    id: Joi.string().uuid().allow(null).optional(),
+    plan_id: Joi.string().uuid().allow(null).optional(),
+    event_type_id: Joi.string().uuid().allow(null).optional(),
+  }).allow(null).optional(),
   kind: Joi.string().valid(...store.KINDS).required(),
   hours: Joi.number().valid(...store.HOURS).default(24),
   audience: Joi.string().valid(...store.AUDIENCES).default('nearby'),
@@ -341,7 +397,10 @@ const createSchema = Joi.object({
     Joi.object({ source: Joi.string().valid('capture').required(), ...point, taken_at: Joi.string().isoDate().required() }),
     // No location (founder 2026-11-11): no pin, not on the map; only the author's connections see it.
     Joi.object({ source: Joi.string().valid('none').required() }),
-  ).required(),
+    // A town the author typed (founder 2026-12-26), for a card of words only: someone who shares no location and has no
+    // connections yet. By its id in the server's town list (cardTravel.searchTowns); shown as that town's area.
+    Joi.object({ source: Joi.string().valid('town').required(), town_id: Joi.string().max(16).required() }),
+  ).when('post_as', { is: 'business', then: Joi.optional().allow(null), otherwise: Joi.required() }),
   // When an album photo or video pinned where you are (its file doesn't say where) was taken (optional; a `capture`
   // location carries its own `taken_at`). One taken more than a day ago says so on the Moment.
   taken_at: Joi.string().isoDate().allow(null),
@@ -410,10 +469,93 @@ router.post('/', createLimiter, async (req, res) => {
     // A retry of a Post tap that already made its Moment answers that Moment, before anything in the request is read
     // against the clock again (a seal's date, a countdown's end). Looked up after those, a retry sent later than the
     // first try was refused, and the Moment it had made could never get its file.
-    const id = retryId(req.user.id, body.client_request_id);
+    const isBusinessMoment = body.post_as === 'business';
+    const retryOwnerId = isBusinessMoment && body.business_user_id ? body.business_user_id : req.user.id;
+    const id = retryId(retryOwnerId, body.client_request_id);
     if (id) {
       const prior = await store.ownMoment(id, req.user.id);
       if (prior) return res.status(201).json({ moment: await oneMoment(prior, req.user.id) });
+    }
+
+    // ── Business Moments (Wave B2: locked B2, B3, B4) ──
+    // Storefront-pinned, verified public location only, 2/location/24h cap, zero push notifications in v1.
+    if (isBusinessMoment) {
+      const prepared = await businessMoments.prepareBusinessMomentCreate({ actorUser: req.user, body });
+      const { business, location: bizLoc, point: storefrontPoint, placeRef, takenHere, action } = prepared;
+      const weather = takenHere && body.show_weather
+        ? await momentWeather.weatherAt(storefrontPoint.latitude, storefrontPoint.longitude).catch(() => null)
+        : null;
+      const skyForBiz = await store.skyOn(req.user);
+      const shareAt = skyForBiz && body.share_later
+        ? momentSchedule.shareAtFor(
+          body.share_later,
+          Date.now(),
+          bizLoc.timezone || await momentSchedule.zoneFor(req.user.id, storefrontPoint.latitude, storefrontPoint.longitude),
+        )
+        : null;
+      const areaLabel = [bizLoc.city, bizLoc.state].filter(Boolean).join(', ') || bizLoc.label || business.name;
+      const draft = store.newMomentRow({
+        userId: business.id,
+        actorUserId: req.user.id,
+        accountType: 'business',
+        kind: body.kind,
+        hours: body.hours,
+        audience: 'nearby',
+        showArea: false,
+        atHome: false,
+        caption: body.caption || null,
+        text: body.text || null,
+        background: body.background || 'teal',
+        location: { source: takenHere ? 'gps' : 'storefront', latitude: storefrontPoint.latitude, longitude: storefrontPoint.longitude },
+        labels: { place_label: business.name, area_label: areaLabel, places: [] },
+        labelKind: 'place',
+        takenAt: body.taken_at ? store.takenAtShown(body.taken_at) : null,
+        placeRef,
+        series: body.series || null,
+        shareAt,
+        takenHere,
+        weather,
+        business: {
+          id: business.id,
+          name: business.name,
+          locationId: bizLoc.id,
+          placeRef,
+          action,
+        },
+      });
+      if (reinvented) {
+        draft.post_metadata.moment = {
+          ...draft.post_metadata.moment,
+          ...require('../services/pulse/replies').choiceAtPosting(req.body?.replies_shown, { penName: false }),
+        };
+      }
+      const { row, created } = await store.insertMoment(draft, id);
+      if (created) {
+        await auditBusiness({
+          businessUserId: business.id,
+          actorUserId: req.user.id,
+          action: 'moments.post',
+          targetType: 'Post',
+          targetId: row.id,
+          metadata: {
+            location_id: bizLoc.id,
+            kind: body.kind,
+            hours: body.hours,
+            taken_here: takenHere,
+            action_type: action?.type || null,
+          },
+        });
+      }
+      logger.info('moments.business_created', {
+        momentId: row.id,
+        businessId: business.id,
+        locationId: bizLoc.id,
+        kind: body.kind,
+        hours: body.hours,
+        actionType: action?.type || null,
+      });
+      // Locked B4: zero push notifications for Business Moments in v1 (never calls momentNotify.notifyConnections).
+      return res.status(201).json({ moment: await oneMoment(row, req.user.id) });
     }
     const studio = reinvented ? momentStamps.parseStudio(req.body) : null;
     // Playable items (CONTRACT 7b): a poll, a slider, a board, a question box, a guess and reveal, a countdown.
@@ -467,7 +609,7 @@ router.post('/', createLimiter, async (req, res) => {
     const underPenName = body.post_as === 'pen_name';
     let pen = null;
     if (underPenName) {
-      const refusal = req.user.accountType === 'curator' || body.location.source === 'none' || body.audience !== 'nearby'
+      const refusal = req.user.accountType === 'curator' || ['none', 'town'].includes(body.location.source) || body.audience !== 'nearby'
         ? { status: 400, code: 'PEN_NAME_AUDIENCE', message: 'A made-up name can post to people nearby only. The fewer people who see a Moment, the easier it is to guess who made it.' }
         // A long video's later parts are found by the account that made the first; under a made-up name there is none.
         : body.series ? { status: 400, code: 'PEN_NAME_NOT_FOR_THIS', message: "A video posted in parts can't go out under a made-up name. Post one of up to a minute." }
@@ -478,6 +620,16 @@ router.post('/', createLimiter, async (req, res) => {
       pen = await penName.write.requireName(req.user.id);
       Object.assign(body, { show_area: false, altitude: null, taken_here: false, show_weather: false });
     }
+    // A typed town: words only (a photo or video stays where it was taken), never under a made-up name (refused above).
+    const town = body.location.source === 'town' ? momentPlace.townArea(cardTravel.townById(body.location.town_id)) : null;
+    if (body.location.source === 'town') {
+      if (body.kind !== 'text') throw store.fail(400, 'MOMENT_INVALID', 'A photo or video stays where it was taken. Only words can go to a town you type.');
+      if (!town) throw store.fail(422, 'TOWN_NOT_FOUND', 'Choose your town from the list.');
+      Object.assign(body, {
+        location: { source: 'town', latitude: town.latitude, longitude: town.longitude },
+        show_area: true, venue_id: null, place_key: null, pin: null, altitude: null,
+      });
+    }
     // No location: connections only, no area, no place.
     const unplaced = body.location.source === 'none';
     if (unplaced) Object.assign(body, { audience: 'connections', show_area: false, venue_id: null, place_key: null });
@@ -486,7 +638,7 @@ router.post('/', createLimiter, async (req, res) => {
     const skyFor = await store.skyOn(req.user);
     // A made-up-name Moment always floats over its area (or sits at a public place with its own picture taken there),
     // whatever the Sky's switch says for its writer.
-    const sky = !unplaced && (skyFor || underPenName);
+    const sky = !unplaced && !town && (skyFor || underPenName);
     // "Share later" (with the Sky on, a Moment with no place too): the time it shares, worked out now.
     const shareAt = skyFor && body.share_later
       ? momentSchedule.shareAtFor(body.share_later, Date.now(),
@@ -500,7 +652,7 @@ router.post('/', createLimiter, async (req, res) => {
     if (!sky && body.venue_id && !body.show_area && !venue) {
       throw store.fail(422, 'PLACE_NOT_NEARBY', "That place is too far from this Moment's pin. Pick one nearby.");
     }
-    const area = sky ? placed.area : null;
+    const area = sky ? placed.area : town && skyFor ? town.area : null;
     const location = venue ? { ...body.location, latitude: venue.latitude, longitude: venue.longitude } : body.location;
     const { latitude, longitude } = location;
     let found;
@@ -509,6 +661,8 @@ router.post('/', createLimiter, async (req, res) => {
     let markHomeClear = false;
     if (unplaced) {
       [found, atHome] = [{ place_label: null, area_label: null, places: [] }, false];
+    } else if (town) {
+      [found, atHome] = [{ place_label: town.label, area_label: town.label, places: [{ key: 'town', label: town.label }] }, false];
     } else if (sky && (venue || area)) {
       // A pin at a place says the place's name; a Moment over its area the area's town, read at the area's point.
       const town = area ? await momentPlace.townAt(area.latitude, area.longitude) : null;
@@ -850,9 +1004,21 @@ router.get('/unseen', async (req, res) => {
   }
 });
 
-/** GET /mine — the caller's own Moments that haven't ended, in any state. */
+/** GET /mine — the caller's own Moments (or a managed business's via ?business_user_id=...) that haven't ended. */
 router.get('/mine', async (req, res) => {
   try {
+    const businessUserId = req.query.business_user_id ? String(req.query.business_user_id) : null;
+    if (businessUserId) {
+      if (!UUID.test(businessUserId)) throw store.fail(400, 'MOMENT_INVALID', 'Invalid business_user_id.');
+      const acting = await actingForBusiness({
+        businessUserId,
+        actorUserId: req.user.id,
+        permission: 'moments.post',
+        needsVerified: false,
+      });
+      if (!acting.ok) throw store.fail(acting.status, acting.code, acting.error);
+      return res.json({ moments: await store.ownMoments(req.user.id, { businessUserId }) });
+    }
     res.json({ moments: await store.ownMoments(req.user.id) });
   } catch (error) {
     sendError(res, error, 'mine');
@@ -936,7 +1102,9 @@ router.get('/:id/viewers', async (req, res) => {
     const row = await store.ownMoment(momentId(req), req.user.id);
     if (!row) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
     if (store.momentState(row) === 'ended') throw store.fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
-    res.json(await store.viewersOf(row, req.user.id, { signals: await store.reinventedOn(req.user) }));
+    const seen = await store.viewersOf(row, req.user.id, { signals: await store.reinventedOn(req.user) });
+    // A business reads how many watched, never who: no one's visit is the business's to know.
+    res.json(businessMoments.isBusinessMomentRow(row) ? { count: seen.count, viewers: [] } : seen);
   } catch (error) {
     sendError(res, error, 'viewers');
   }
@@ -1066,6 +1234,9 @@ router.patch('/:id', reinventedOnly, actionLimiter, async (req, res) => {
     if (changes.audience === 'nearby' && row.latitude == null) {
       throw store.fail(400, 'MOMENT_INVALID', 'A Moment with no location goes only to your connections.');
     }
+    if (businessMoments.isBusinessMomentRow(row) && (changes.audience === 'connections' || mentionIds?.length)) {
+      throw store.fail(400, 'MOMENT_INVALID', 'A Business Moment goes to everyone nearby and mentions no one.');
+    }
     if (changes.audience === 'connections' && underPenName) {
       throw store.fail(400, 'PEN_NAME_AUDIENCE', 'A made-up name can post to people nearby only. The fewer people who see a Moment, the easier it is to guess who made it.');
     }
@@ -1109,15 +1280,43 @@ router.patch('/:id', reinventedOnly, actionLimiter, async (req, res) => {
   }
 });
 
-/** DELETE /:id — the author deletes their Moment; its files go unless a review holds them. */
+/** DELETE /:id — the author (or authorized business manager) deletes their Moment; its files go unless a review holds them. */
 router.delete('/:id', actionLimiter, async (req, res) => {
   try {
     const row = await store.ownMoment(momentId(req), req.user.id);
     if (!row) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
-    if (!row.archived_at) await store.deleteMoment(row);
+    if (!row.archived_at) {
+      await store.deleteMoment(row);
+      if (businessMoments.isBusinessMomentRow(row)) {
+        await auditBusiness({
+          businessUserId: businessMoments.businessAuthorIdOf(row),
+          actorUserId: req.user.id,
+          action: 'moments.deleted',
+          targetType: 'Post',
+          targetId: row.id,
+        });
+      }
+    }
     res.status(204).end();
   } catch (error) {
     sendError(res, error, 'delete');
+  }
+});
+
+/** POST /:id/action-tap — aggregate privacy-safe tap counter for Business Moment Action Chips (never stores viewer_user_id). */
+router.post('/:id/action-tap', actionLimiter, async (req, res) => {
+  try {
+    const row = await store.openMoment(momentId(req), req.user.id);
+    if (!row) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
+    // The business's own team doesn't count toward its Insights (Wave F); a check that fails counts nothing.
+    const bizId = businessMoments.businessAuthorIdOf(row);
+    if (bizId && await require('../services/businessMoney/shared').isBusinessInsider(bizId, req.user.id).catch(() => true)) {
+      return res.json({ ok: true, recorded: false });
+    }
+    const recorded = await businessMoments.recordActionTap(row);
+    res.json({ ok: true, recorded });
+  } catch (error) {
+    sendError(res, error, 'action_tap');
   }
 });
 

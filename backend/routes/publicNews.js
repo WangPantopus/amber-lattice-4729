@@ -28,7 +28,7 @@ router.use(rateLimit({
   keyGenerator: (req) => `public-news:${clientIpKey(req)}`,
   // The web's own servers (they carry the edge secret, middleware/edgeClientIp.js) render every visitor's page from
   // here: they are not held to a visitor's budget. A visitor's address they forward is.
-  skip: (req) => Boolean(req.viaWebEdge) && !req.headers['x-forwarded-for'],
+  skip: (req) => req.viaWebServer === true,
   message: { error: 'RATE_LIMITED', message: 'Too many requests. Please try again later.' },
 }));
 

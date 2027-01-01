@@ -8,7 +8,8 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const stripeService = require('../stripe/stripeService');
-const { publicPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents } = require('../stripe/gigPaymentProof');
+const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
+const { publicPayment, payerPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents, statusForPayee } = require('../stripe/gigPaymentProof');
 const verifyToken = require('../middleware/verifyToken');
 const { requireAdmin } = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
@@ -18,6 +19,10 @@ const logger = require('../utils/logger');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { getRequestSessionScope, requireExpectedSessionScope } = require('../utils/requestSessionScope');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { itemsOn } = require('../services/deals/switches');
+const payoutSetup = require('../services/payoutSetup');
+const { normalizeUsNumber } = require('../services/fastCheck/phoneProvider');
+const itemFacts = require('../services/deals/items/facts');
 
 // The other person on a payment goes by their Local Profile, as on the task or in the chat; a business, or anyone
 // without one, by the account (services/chatPeople.js). The caller's own side keeps the account row.
@@ -150,6 +155,37 @@ async function aggregateSpending(userId, startDate = null, endDate = null) {
   });
 }
 
+/**
+ * The totals as the Payments screen shows them, where "Total spent" is `total_spent`: what they paid less what came back to
+ * them. A refund that their bank sent back never reached them, so it counts as spent (services/returnedRefunds.js).
+ */
+async function spentAfterRefunds(userId, totals, startDate, endDate) {
+  const returnedRefunds = require('../services/returnedRefunds');
+  let { totalPaid, totalRefunded } = totals;
+  if (totalRefunded > 0) {
+    let query = supabaseAdmin
+      .from('Refund')
+      .select('payment:payment_id!inner(id, amount_total, refunded_amount, payment_status, created_at, metadata)')
+      .eq('payment.payer_id', userId)
+      .not('metadata->>returned', 'is', null);
+    if (startDate) query = query.gte('payment.created_at', startDate);
+    if (endDate) query = query.lte('payment.created_at', endDate);
+    const { data, error } = await query;
+    if (error) logger.warn('Returned refunds not read for total spent', { userId, error: error.message });
+    const payments = [...new Map((data || []).map((row) => [row.payment?.id, row.payment])).values()]
+      .filter((payment) => payment && SPENDING_PAID_STATUSES.has(payment.payment_status));
+    const returned = await returnedRefunds.shownFor(payments.map((payment) => payment.id));
+    for (const payment of payments) {
+      const amount = capturedFeeCents(payment) ?? (Number(payment.amount_total || 0) || 0);
+      const refunded = Number(payment.refunded_amount || 0) || 0;
+      const reached = returnedRefunds.payerReads(refunded, returned.get(payment.id)).cents;
+      totalPaid += Math.max(0, amount - reached) - Math.max(0, amount - refunded);
+      totalRefunded += reached - refunded;
+    }
+  }
+  return normalizeSpending({ ...totals, totalSpent: totalPaid, totalPaid, totalRefunded });
+}
+
 // ============ VALIDATION SCHEMAS ============
 
 const createConnectAccountSchema = Joi.object({
@@ -252,11 +288,12 @@ function metadataMatches(metadata = {}, expected = {}) {
   return Object.entries(expected).every(([key, value]) => String(metadata?.[key] || '') === String(value));
 }
 
-function checkoutIdempotencyKey({ payerId, checkout }) {
+function checkoutIdempotencyKey({ payerId, checkout, letGo = 0 }) {
   if (checkout.gigId) {
     return `payment-intent:gig:${checkout.gigId}:${payerId}:${checkout.amount}`;
   }
-  return `payment-intent:listing-offer:${checkout.listingId}:${checkout.offerId}:${payerId}:${checkout.amount}`;
+  // Stripe answers the same key with the same intent: after a hold was let go, the next try needs one of its own.
+  return `payment-intent:listing-offer:${checkout.listingId}:${checkout.offerId}:${payerId}:${checkout.amount}:${checkout.itemRate?.pct}+${checkout.itemRate?.fixed_cents}${letGo ? `:${letGo}` : ''}`;
 }
 
 async function resolveAcceptedGigBid({ gigId, acceptedBy }) {
@@ -324,10 +361,24 @@ async function resolveGigCheckout({ payerId, gigId }) {
   };
 }
 
+/** The same words as for a yes in that moment. (Read late: that service reads this one too.) */
+const beingHeld = () => paymentRouteError(409, require('../services/marketplace/listingOfferService').BEING_HELD);
+/** Pantopus is asking the bank for this very item right now, as its buyer allowed (services/deals/spend/hold.js): never a second hold beside it. */
+async function assertNotBeingHeld(offer) {
+  // Nearly every one: Pantopus never sent it, and nothing more is asked. (One that its buyer touched while the bank is asked looks the same. That one the database refuses, guard_item_payment.)
+  if (!offer.sent_by_rule && offer.sent_by_revision == null && !offer.rule_told) return;
+  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id').eq('provider_ref', offer.id).or('dispatch_state.eq.claiming,processor_payment_state.in.(authorized,settled)').limit(1);
+  if (error) throw paymentRouteError(503, 'Payment status is unavailable. Please check the status and try again.');
+  if (data.length) throw beingHeld();
+}
+
 async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
+  // The shared intent endpoint also serves Tasks. Gate only a new listing checkout, before reading the offer.
+  if (!isLaunchFeatureEnabled('marketplace')) throw paymentRouteError(404, 'Offer not found');
+
   const { data: offer, error: offerError } = await supabaseAdmin
     .from('ListingOffer')
-    .select('id, listing_id, buyer_id, seller_id, amount, status')
+    .select('*') // (Its newest columns are read only where they are there.)
     .eq('id', offerId)
     .single();
 
@@ -341,12 +392,13 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
     throw paymentRouteError(403, 'Only the buyer can pay for this offer');
   }
   if (offer.status !== 'accepted') {
-    throw paymentRouteError(409, 'Offer must be accepted before payment');
+    // The buyer reads it: what became of the offer, and that their card has nothing to do with it.
+    throw Object.assign(paymentRouteError(409, ['pending', 'countered'].includes(offer.status) ? 'The seller hasn’t accepted this offer yet. Nothing was held.' : offer.status === 'completed' ? 'This was bought already. Nothing more was held.' : 'This offer isn’t open any more. Nothing was held.'), { offerCode: 'OFFER_NOT_OPEN' });
   }
 
   const { data: listing, error: listingError } = await supabaseAdmin
     .from('Listing')
-    .select('id, user_id, title, status')
+    .select('id, user_id, title, status, item_facts, handoff, price, is_free, facts_version, facts_changed, condition')
     .eq('id', listingId)
     .single();
 
@@ -356,11 +408,17 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
   if (listing.user_id !== offer.seller_id) {
     throw paymentRouteError(409, 'Offer seller does not match listing owner');
   }
-  // An accepted offer holds its listing as pending_pickup (the listing_status enum has no 'reserved'); listings
+  // An accepted offer holds its listing as pending_pickup (never 'reserved'); listings
   // accepted before that fix are still active.
   if (!['active', 'pending_pickup'].includes(listing.status)) {
     throw paymentRouteError(409, 'Listing is not payable');
   }
+  // Nobody pays for something other than they agreed to: they look at what the seller corrected first (07-items-contract.md, section 5).
+  if (offer.facts_version != null && await itemsOn(payerId) && itemFacts.isOutdated(listing, offer)) {
+    throw Object.assign(paymentRouteError(409, 'The seller corrected something about this item. Look at it before you pay.'), { offerCode: 'OFFER_OUTDATED' });
+  }
+
+  await assertNotBeingHeld(offer);
 
   const amount = dollarsToCents(offer.amount);
   assertPayableAmount(amount);
@@ -368,7 +426,8 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
   const orderMetadata = {
     type: 'listing_offer_checkout',
     listing_id: listingId,
-    offer_id: offerId,
+    // As the database writes it: the same offer typed another way would pass every question about it.
+    offer_id: offer.id,
   };
 
   return {
@@ -381,6 +440,9 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
     description: `Pantopus listing: ${listing.title || listingId}`,
     orderMetadata,
     metadata: { ...orderMetadata },
+    itemRate: await stripeService.itemRate(offer.seller_id),
+    // The parts of the price, for the page that charges it. They always add up to `amount` (keep_listing_offer_terms).
+    breakdown: offer.terms ? { item_cents: offer.terms.item_cents, delivery_cents: offer.terms.delivery_cents, total_cents: amount } : null,
   };
 }
 
@@ -437,18 +499,21 @@ async function resolveExistingCheckoutIntent({ payerId, checkout }) {
   }
 
   const payment = activePayments.find((candidate) => paymentHasSameTerms(candidate, { payerId, checkout }));
-  if (!payment) return null;
+  // One that was begun before keeps the fee it was begun with, also on a new hold for the same offer.
+  if (!payment) return checkout.listingId && existingPayments.length ? { letGo: existingPayments.length, feeAsBefore: existingPayments.some((one) => !one.metadata?.fee_rate) } : null;
 
   const status = paymentStatus(payment);
   if (BLOCKING_CHECKOUT_PAYMENT_STATUSES.has(status)) {
     throw paymentRouteError(409, `Checkout already has a payment in ${status} state`);
   }
 
-  if (RETRYABLE_CHECKOUT_PAYMENT_STATUSES.has(status)) {
+  // A listing's declined card is replaced on its own open intent, below.
+  const retryable = RETRYABLE_CHECKOUT_PAYMENT_STATUSES.has(status);
+  if (retryable && !checkout.listingId) {
     return { existingPaymentId: payment.id };
   }
 
-  if (REUSABLE_CHECKOUT_PAYMENT_STATUSES.has(status) && payment.stripe_payment_intent_id) {
+  if ((retryable || REUSABLE_CHECKOUT_PAYMENT_STATUSES.has(status)) && payment.stripe_payment_intent_id) {
     let clientSecret;
     if (checkout.listingId) {
       let intent;
@@ -483,6 +548,12 @@ async function resolveExistingCheckoutIntent({ payerId, checkout }) {
   throw paymentRouteError(409, `Checkout already has a payment in ${status || 'unknown'} state`);
 }
 
+/** Nobody is charged for a sale whose fee would leave its seller nothing. What the fee is stays the seller's: the buyer reads that it is too small. One that was begun before goes on. */
+function assertLeavesSeller({ checkout, existing }) {
+  if (!checkout.itemRate || existing?.result || existing?.feeAsBefore || stripeService.itemFee(checkout.amount, checkout.itemRate).you_receive_cents > 0) return;
+  throw Object.assign(paymentRouteError(409, 'This is too small to pay by card. Agree with the seller on cash or another way.'), { offerCode: 'TOO_SMALL_FOR_CARD' });
+}
+
 async function linkGigCheckoutPayment({ checkout, result }) {
   if (!checkout.gigId || !result?.paymentId) return;
 
@@ -509,7 +580,19 @@ async function linkGigCheckoutPayment({ checkout, result }) {
   }
 }
 
+/** The seller may have taken the item back while Stripe was asked: a payment for an offer that ended is let go, not handed over. */
+async function assertStillAccepted({ checkout, result }) {
+  if (!checkout.offerId || !result?.paymentId) return;
+  const { data: offer, error } = await supabaseAdmin.from('ListingOffer').select('status, ending').eq('id', checkout.offerId).maybeSingle();
+  if (error || (offer?.status === 'accepted' && !offer.ending)) return;
+  await stripeService.cancelAuthorization(result.paymentId).catch((err) => logger.error('A payment for an ended offer was not let go', { paymentId: result.paymentId, error: err.message }));
+  throw Object.assign(paymentRouteError(409, 'This offer isn’t open any more. Nothing was charged.'), { offerCode: 'OFFER_NOT_OPEN' });
+}
+
 // ============ CONNECT ACCOUNT ROUTES ============
+
+/** What a person gave us, as Stripe wants it. */
+const personOf = (user) => ({ first_name: user.first_name, last_name: user.last_name, phone: normalizeUsNumber(user.phone_number) });
 
 /**
  * POST /api/payments/connect/account
@@ -523,7 +606,7 @@ router.post('/connect/account', verifyToken, validate(createConnectAccountSchema
     // Get user email (use admin client — RLS restricts User reads)
     const { data: user } = await supabaseAdmin
       .from('User')
-      .select('email, name')
+      .select('email, name, first_name, last_name, phone_number')
       .eq('id', userId)
       .single();
 
@@ -534,7 +617,9 @@ router.post('/connect/account', verifyToken, validate(createConnectAccountSchema
     const result = await stripeService.createConnectAccount(userId, {
       email: user.email,
       country: country,
-      business_type: businessType
+      business_type: businessType,
+      // A person's own account. Whoever begins here may sell something, so nothing is said about what they do.
+      ...(businessType === 'individual' ? { person: personOf(user) } : {}),
     });
     
     if (!result.success) {
@@ -575,11 +660,9 @@ router.post('/connect/onboarding', verifyToken, async (req, res) => {
     // Pantopus's own pages are used. A caller's returnUrl/refreshUrl is ignored
     // (no client sends one): taking it made a lasting Stripe link that
     // redirected to any site.
-    const clientUrl = process.env.CLIENT_URL || process.env.APP_URL || 'http://localhost:3000';
-    const returnUrl = `${clientUrl}/app/settings/payments?onboarding=success`;
-    const refreshUrl = `${clientUrl}/app/settings/payments?onboarding=refresh`;
+    const pages = payoutSetup.returnPages(req.body?.platform, ['/app/settings/payments?onboarding=success', '/app/settings/payments?onboarding=refresh']);
 
-    const result = await stripeService.createAccountLink(userId, returnUrl, refreshUrl);
+    const result = await stripeService.createAccountLink(userId, ...pages);
     
     res.json({
       onboardingUrl: result.url,
@@ -589,6 +672,57 @@ router.post('/connect/onboarding', verifyToken, async (req, res) => {
   } catch (err) {
     logger.error('Onboarding link error', { error: err.message, stack: err.stack });
     res.status(500).json({ error: 'Failed to create onboarding link', message: err.message });
+  }
+});
+
+/**
+ * POST /api/payments/payout-setup
+ * The one button of "Add your bank account" (services/payoutSetup.js): makes the account when there is none, with what we know
+ * filled in, and answers with Stripe's page. `gig_id`: the task it was pressed on, where Stripe leads back to on the website.
+ */
+router.post('/payout-setup', verifyToken, validate(Joi.object({ gig_id: Joi.string().uuid(), platform: Joi.string().valid('web', 'ios', 'android') })), async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { data: user, error } = await supabaseAdmin.from('User')
+      .select('email, name, first_name, last_name, phone_number').eq('id', userId).maybeSingle();
+    if (error || !user) throw error || new Error('User not found');
+    if (!(await payoutSetup.accountOf(userId))) {
+      await stripeService.createConnectAccount(userId, {
+        email: user.email, person: personOf(user), profile: payoutSetup.TASK_HELPER_PROFILE,
+      });
+    }
+    const page = req.body.gig_id ? `/app/gigs/${req.body.gig_id}` : '/app/wallet';
+    const link = await stripeService.createAccountLink(userId, ...payoutSetup.returnPages(req.body.platform, [`${page}?payout=back`, `${page}?payout=again`]));
+    res.json({ url: link.url, expires_at: link.expiresAt });
+  } catch (err) {
+    logger.error('Payout setup could not be opened', { userId: req.user.id, error: err.message });
+    res.status(503).json({ error: 'Stripe can’t be reached right now. Try again in a moment. Nothing is lost.', code: 'payout_setup_unavailable' });
+  }
+});
+
+/**
+ * GET /api/payments/payout-setup?gig_id=
+ * Back from Stripe: asks it how things stand now. `payout_setup` is null once this person can be paid.
+ */
+router.get('/payout-setup', verifyToken, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    // The stored state is read when Stripe can't be asked: the page still opens.
+    if (await payoutSetup.accountOf(userId)) await stripeService.getConnectAccount(userId).catch(() => null);
+    const account = await payoutSetup.accountOf(userId);
+    let view = payoutSetup.viewOf(account);
+    if (view && req.query.gig_id) {
+      if (Joi.string().uuid().validate(req.query.gig_id).error) return res.status(400).json({ error: 'That task isn’t known.' });
+      const { data: gig } = await supabaseAdmin.from('Gig').select('id, accepted_by, status, payment_id').eq('id', req.query.gig_id).maybeSingle();
+      view = (gig && await payoutSetup.forTask(gig, userId)) || view;
+    } else if (view) {
+      const wallet = await require('../services/walletService').getWallet(userId);
+      view = await payoutSetup.forWallet(userId, Number(wallet?.balance) || 0) || view;
+    }
+    res.json({ ready: !view, payout_setup: view });
+  } catch (err) {
+    logger.error('Payout setup not read', { userId: req.user.id, error: err.message });
+    res.status(503).json({ error: 'This could not be checked right now. Try again in a moment.' });
   }
 });
 
@@ -606,7 +740,8 @@ router.get('/connect/account', verifyToken, async (req, res) => {
       return res.status(404).json({ error: result.error });
     }
     
-    res.json({ account: result.account });
+    // How an unfinished one stands, in the words of the wallet. Null once this person can be paid.
+    res.json({ account: result.account, payout_setup: payoutSetup.viewOf(result.account) });
     
   } catch (err) {
     logger.error('Get Connect account error', { error: err.message });
@@ -643,6 +778,7 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
     const payerId = req.user.id;
     const checkout = await resolveCheckoutPayment({ payerId, body: req.body });
     const existingIntent = await resolveExistingCheckoutIntent({ payerId, checkout });
+    assertLeavesSeller({ checkout, existing: existingIntent });
 
     const result = existingIntent?.result || await stripeService.createPaymentIntentForGig({
       payerId,
@@ -654,10 +790,12 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
       existingPaymentId: existingIntent?.existingPaymentId,
       metadata: checkout.metadata,
       description: checkout.description,
-      idempotencyKey: existingIntent?.existingPaymentId ? undefined : checkoutIdempotencyKey({ payerId, checkout }),
+      itemRate: checkout.itemRate && !existingIntent?.feeAsBefore ? checkout.itemRate : null,
+      idempotencyKey: existingIntent?.existingPaymentId ? undefined : checkoutIdempotencyKey({ payerId, checkout, letGo: existingIntent?.letGo }),
     });
 
     await linkGigCheckoutPayment({ checkout, result });
+    await assertStillAccepted({ checkout, result });
 
     // The mobile PaymentSheet needs the buyer's Stripe customer + a
     // short-lived ephemeral key to render saved cards (and save new ones).
@@ -677,24 +815,39 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
     res.status(existingIntent?.reused ? 200 : 201).json({
       clientSecret: result.clientSecret,
       paymentIntentId: result.paymentIntentId,
-      payment: publicPayment(result.payment),
+      payment: payerPayment(result.payment),
       paymentId: result.paymentId,
       customer,
       ephemeralKey,
       publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || null,
       amount: checkout.amount,
+      ...(checkout.breakdown ? { breakdown: checkout.breakdown } : {}),
       reused: !!existingIntent?.reused,
     });
 
-  } catch (err) {
+  } catch (caught) {
+    // Pantopus began to hold the card for it in the same moment (guard_item_payment). What was made at Stripe was never shown to anybody.
+    const err = /ITEM_BEING_HELD/.test(caught.message) ? beingHeld() : caught;
     logger.error('Payment intent creation error', { error: err.message });
     const status = err.status || 500;
     res.status(status).json({
       error: status >= 500 ? 'Failed to create payment intent' : err.message,
-      message: err.message
+      message: err.message,
+      ...(err.offerCode ? { code: err.offerCode } : {}),
     });
   }
 });
+
+/**
+ * For the payer, where their bank sent a refund back: payment id → what became of it, in a sentence. Beside the amounts and the status,
+ * which stay as they are: the apps check them against the refunds.
+ */
+async function refundNotes(payments, userId) {
+  const returnedRefunds = require('../services/returnedRefunds');
+  const mine = (payments || []).filter((payment) => String(payment.payer_id || '') === String(userId) && /^refunded/.test(payment.payment_status || ''));
+  const returned = mine.length ? await returnedRefunds.shownFor(mine.map((payment) => payment.id)) : new Map();
+  return new Map([...returned].map(([id, stand]) => [id, returnedRefunds.payerReads(stand.cents, stand).note]).filter(([, note]) => note).map(([id, note]) => [id, `${note}.`]));
+}
 
 /**
  * GET /api/payments
@@ -755,13 +908,14 @@ router.get('/', verifyToken, paymentHistoryReadLimiter, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch payments' });
     }
     
-    const people = await paymentPeople(payments, userId);
+    const [people, notes] = await Promise.all([paymentPeople(payments, userId), refundNotes(payments, userId)]);
     const enrichedPayments = (payments || []).map((payment) => {
       const isSender = String(payment?.payer_id || '') === String(userId);
       const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment);
       return {
-        ...withNamedParties(isSender ? publicPayment(payment) : payeePayment(payment), people, payment, userId),
+        ...withNamedParties(isSender ? payerPayment(payment) : payeePayment(payment), people, payment, userId),
         amount_cents: isSender ? payerAmount : payeeAmount,
+        ...(notes.has(payment.id) ? { refund_note: notes.get(payment.id) } : {}),
         _isSender: isSender,
         direction: isSender ? 'debit' : 'credit',
       };
@@ -814,6 +968,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
           payee_id,
           amount_total,
           amount_to_payee,
+          refunded_amount,
           currency,
           payment_status,
           payment_type,
@@ -862,19 +1017,24 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
       return res.status(500).json({ error: 'Failed to fetch history' });
     }
 
-    const people = await paymentPeople(paymentsRes.data, userId);
+    const [people, notes, requests] = await Promise.all([paymentPeople(paymentsRes.data, userId), refundNotes(paymentsRes.data, userId),
+      require('../services/dispatch/payments').titlesFor(paymentsRes.data, userId)]);
     const paymentRows = (paymentsRes.data || []).map((payment) => {
       const isSender = String(payment?.payer_id || '') === String(userId);
       const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment);
       // metadata is read only to recognize a charged fee; this stream never returned it.
-      const { metadata: _metadata, ...visible } = publicPayment(payment);
+      const status = isSender ? payment?.payment_status : statusForPayee(payment);
+      const { metadata: _metadata, ...visible } = isSender ? payerPayment(payment) : { ...publicPayment(payment), payment_status: status };
       return {
         ...withNamedParties(visible, people, payment, userId),
         id: payment.id,
         entry_type: 'payment',
         amount_cents: isSender ? payerAmount : payeeAmount,
         direction: isSender ? 'debit' : 'credit',
-        status: payment?.payment_status || null,
+        status: status || null,
+        ...(notes.has(payment.id) ? { refund_note: notes.get(payment.id) } : {}),
+        // What a request's payment was for, in place of "A request on Pantopus".
+        ...(requests.has(payment.id) ? { description: requests.get(payment.id) } : {}),
         _isSender: isSender,
       };
     });
@@ -930,7 +1090,9 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
  * Create refund
  */
 function refundError(res, err) {
-  return res.status(err.statusCode || 503).json({ error: err.message, code: err.code,
+  // The Marketplace's own refusals say it as `status` (listingOfferService.js).
+  return res.status(err.statusCode || err.status || 503).json({ error: err.message, code: err.code,
+    ...(err.gift_card ? { gift_card: err.gift_card } : {}),
     ...(err.refundRequest ? { refundRequest: err.refundRequest } : {}) });
 }
 router.get('/:paymentId/refunds', verifyToken, async (req, res) => {
@@ -964,11 +1126,22 @@ const adminRefundSchema = Joi.object({
     'duplicate', 'fraudulent', 'requested_by_customer',
     'work_not_completed', 'other'
   ).required(),
-  description: Joi.string().max(500).optional()
+  description: Joi.string().max(500).optional(),
+  // A gift card of which part was spent: what is still on it, as whoever refunds read it (giftCards.giveBack).
+  gift_card_left_cents: Joi.number().integer().min(1).optional()
 });
 
 router.post('/:paymentId/admin-refund', verifyToken, requireAdmin, validate(adminRefundSchema), async (req, res) => {
   try {
+    // A card that is only held for a Marketplace item: the one row that decides how its sale ends comes first.
+    const { data: payment, error: paymentError } = await supabaseAdmin.from('Payment').select('id, payment_status, metadata').eq('id', req.params.paymentId).maybeSingle();
+    if (paymentError) return res.status(503).json({ error: 'This payment could not be checked. Try again.' });
+    const ended = await require('../services/marketplace/listingOfferService').letGoByPantopus(payment, req.user.id);
+    if (ended) return res.status(ended.settled ? 200 : 202).json({ success: ended.settled, released: ended.settled });
+    // A gift card's purchase: what is still on the card goes back, no more, and the card ends.
+    const gift = await require('../services/businessCommerce/giftCards').giveBack(payment, { leftCents: req.body.gift_card_left_cents, amount: req.body.amount,
+      reason: req.body.reason, description: req.body.description, actorId: req.user.id });
+    if (gift) return res.status(gift.success ? 200 : 202).json(gift);
     const result = await require('../services/paymentRefundService').create({
       amount: req.body.amount, reason: req.body.reason, description: req.body.description, requestId: req.body.requestId,
       paymentId: req.params.paymentId, actorId: req.user.id, actorMode: 'admin',
@@ -1120,7 +1293,7 @@ router.get('/spending', verifyToken, async (req, res) => {
     };
     const { data: rpcData, error: rpcErr } = await supabaseAdmin.rpc('get_user_spending', rpcArgs);
     if (!rpcErr && rpcData && typeof rpcData === 'object') {
-      const spending = normalizeSpending(rpcData);
+      const spending = await spentAfterRefunds(userId, normalizeSpending(rpcData), rpcArgs.p_start_date, rpcArgs.p_end_date);
       return res.json({ spending, ...spending, source: 'rpc' });
     }
 
@@ -1133,7 +1306,8 @@ router.get('/spending', verifyToken, async (req, res) => {
       logger.warn('Spending RPC returned empty payload; falling back to JS aggregate', { userId });
     }
 
-    const spending = await aggregateSpending(userId, startDate || null, endDate || null);
+    const spending = await spentAfterRefunds(userId, await aggregateSpending(userId, startDate || null, endDate || null),
+      rpcArgs.p_start_date, rpcArgs.p_end_date);
     return res.json({ spending, ...spending, source: 'aggregate' });
     
   } catch (err) {
@@ -1293,9 +1467,9 @@ router.get('/:paymentId', verifyToken, async (req, res) => {
     }
 
     // A charged poster-fault fee: the fee, the released rest and the worker share.
-    const visible = payment.payer_id === userId ? publicPayment(payment) : payeePayment(payment);
-    const people = await paymentPeople([payment], userId);
-    res.json({ payment: { ...withNamedParties(visible, people, payment, userId), gig_fee: publicGigFee(payment) } });
+    const visible = payment.payer_id === userId ? payerPayment(payment) : payeePayment(payment);
+    const [people, notes] = await Promise.all([paymentPeople([payment], userId), refundNotes([payment], userId)]);
+    res.json({ payment: { ...withNamedParties(visible, people, payment, userId), gig_fee: publicGigFee(payment), ...(notes.has(payment.id) ? { refund_note: notes.get(payment.id) } : {}) } });
 
   } catch (err) {
     logger.error('Get payment error', { error: err.message });

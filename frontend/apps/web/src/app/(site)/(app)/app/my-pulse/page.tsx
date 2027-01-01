@@ -23,6 +23,8 @@ import { ListArchetype } from '@/components/archetypes';
 import { fetchMe } from '@/lib/me';
 import { FEED_POST_CREATED_EVENT } from '@/lib/feedComposerEvents';
 import { usePenNameMe } from '@/components/penName/penName';
+import { headsUpLine, kindOf } from '@/components/reinvented/pulse/kindNames';
+import { useReinventedOn } from '@/components/reinvented/pulse/useReinventedOn';
 
 const PAGE_SIZE = 50;
 
@@ -37,6 +39,12 @@ const LIST_FRESH_MS = 60 * 1000;
 
 export default function MyPulsePage() {
   const router = useRouter();
+  const newNames = useReinventedOn(false);
+  // A plan opens as the plan it is, not as the post that announced it.
+  const openPost = (id: string, post: Post) => {
+    if (post.post_type === 'event' && post.post_metadata?.plan === true) router.push(`/app/plans/${encodeURIComponent(id)}`);
+    else setDetailPostId(id);
+  };
   const searchParams = useSearchParams();
   const tabParam = searchParams?.get('tab');
   const queryClient = useQueryClient();
@@ -553,6 +561,7 @@ export default function MyPulsePage() {
             ...(hasPenName || onMadeUp ? [{ key: 'made-up', label: 'Made-up name' }] : []),
           ]}
           activeTabKey={tab}
+          scrollableTabs
           onTabChange={(key) => setTab(key as Tab)}
           loading={onMadeUp ? madeUpLoading : onSaved ? savedLoading || savedReadingOn : onReposts ? repostsLoading || repostsReadingOn : loading}
           rows={shown}
@@ -564,8 +573,9 @@ export default function MyPulsePage() {
               post={onReposts && !post.reposted_by ? { ...post, reposted_by: { names: ['You'], count: 1, viewer: true } } : post}
               onLike={handleLike}
               onReact={handleReact}
-              onComment={(id) => setDetailPostId(id)}
-              onOpenDetail={(id) => setDetailPostId(id)}
+              kindName={newNames ? (post.post_type === 'alert' ? headsUpLine(post.safety_alert_kind) : kindOf(post)) : undefined}
+              onComment={(id) => openPost(id, post)}
+              onOpenDetail={(id) => openPost(id, post)}
               onSave={handleSave}
               onDelete={handleDelete}
               onEdit={setEditingPost}

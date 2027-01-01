@@ -36,7 +36,7 @@ const TEMPLATES = {
     : `Temperature is ${s.data.temp_f}°F. Stay hydrated and limit outdoor exposure.`,
 
   bill_due: (s) => {
-    const when = isWithin24h(s.data.due_date) ? 'today' : 'in the next few days';
+    const when = s.due === 'soon' ? 'in the next few days' : s.due || (isWithin24h(s.data.due_date) ? 'today' : 'in the next few days');
     return `Your ${s.data.amount ? '$' + Number(s.data.amount).toFixed(0) + ' ' : ''}${s.label.replace('Bill due: ', '')} bill is due ${when}.`;
   },
 
@@ -47,7 +47,8 @@ const TEMPLATES = {
 
   calendar: (s) => s.detail,
 
-  mail: (s) => `You have ${s.data.urgent_count} urgent mail item${s.data.urgent_count > 1 ? 's' : ''} to review.`,
+  // The signal's own sentence: today's mail can stand here with nothing in it that needs the person today.
+  mail: (s) => s.detail,
 
   gig: (s) => s.detail,
 

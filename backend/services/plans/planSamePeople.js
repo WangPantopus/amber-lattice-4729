@@ -78,7 +78,7 @@ async function peopleIn(plans) {
   if (failed) throw new Error(`Failed to load who came: ${failed.message}`);
   const hostOf = new Map(plans.map((p) => [p.post_id, String(p.host_user_id)]));
   for (const r of requests.data || []) {
-    if (String(r.user_id) === hostOf.get(r.post_id)) continue;
+    if (!r.user_id || String(r.user_id) === hostOf.get(r.post_id)) continue;
     out.get(r.post_id).accounts.push(String(r.user_id));
   }
   for (const row of rows.data || []) {

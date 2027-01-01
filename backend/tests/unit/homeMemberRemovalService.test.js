@@ -87,7 +87,7 @@ test.each([undefined,null,[],['bad'],''])('missing/malformed request UUID %j fai
 
 const memberAccess=require('../../utils/homePermissions');
 const notice=require('../../services/notificationService');
-test('first committed self-leave rechecks candidates and emits only a generic current-member notice',async()=>{
+test('first committed self-leave rechecks candidates and tells only current members who left',async()=>{
  const selfIntent={...intent,target_user_id:actor};const value={...receipt(),...selfIntent,_notify_user_ids:[target,id(3),actor,target]};
  db.setRpcMock(async()=>({data:value}));memberAccess.getActiveOccupancy.mockImplementation(async(_home,user)=>user===target?{id:occupancy}:null);
  notice.createBulkNotifications.mockResolvedValue([]);
@@ -95,7 +95,7 @@ test('first committed self-leave rechecks candidates and emits only a generic cu
  expect(r.state).toBe('completed');expect(r._notify_user_ids).toBeUndefined();
  expect(memberAccess.getActiveOccupancy.mock.calls).toEqual([[home,target],[home,id(3)]]);
  expect(notice.createBulkNotifications).toHaveBeenCalledTimes(1);
- expect(notice.createBulkNotifications.mock.calls[0][0]).toEqual([{userId:target,type:'member_moved_out',title:'Household member left',body:'A household member left.',link:`/homes/${home}/members`,metadata:{home_id:home,moved_out_user_id:actor}}]);
+ expect(notice.createBulkNotifications.mock.calls[0][0]).toEqual([{userId:target,type:'member_moved_out',title:'A household member left your home',body:'Open tasks they had are back with the household.',link:`/homes/${home}/members`,metadata:{home_id:home,moved_out_user_id:actor}}]);
 });
 test.each(['read','replay','cancel'])('history/cancel does not notify: %s',async mode=>{
  const selfIntent={...intent,target_user_id:actor};

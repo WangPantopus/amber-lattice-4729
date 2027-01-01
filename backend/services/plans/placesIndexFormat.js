@@ -24,6 +24,9 @@ const TAGS = [
   'name', 'leisure', 'amenity', 'sport', 'highway', 'addr:housenumber', 'addr:street', 'addr:city',
   'opening_hours', 'lit', 'covered', 'indoor', 'internet_access', 'outdoor_seating', 'toilets',
   'wheelchair', 'dog', 'fee',
+  // For Finding things (services/ideas): whether a park is for everyone, and the month its entry was last edited
+  // ("2025-03", written by the build). An index from before them has neither.
+  'access', '@edited',
 ];
 
 /** True when an element of this type ("n" or "w") with these tags is one the picker asks for. */
@@ -75,12 +78,12 @@ const VENUES = {
   ],
   // The tags venues.js reads (its category, label and address, and the local facts fast business onboarding's
   // prefill shows: opening hours, wheelchair access, outdoor seating); the index keeps only these.
-  // The last three are optional facts, not a change to what is listed, so they don't bump VERSION: an index built
+  // The last five are optional facts, not a change to what is listed, so they don't bump VERSION: an index built
   // before them stays readable and simply has no facts until the next monthly build.
   TAGS: [
     'name', 'amenity', 'leisure', 'tourism', 'shop', 'craft', 'railway', 'aeroway', 'place', 'natural', 'waterway',
     'cuisine', 'religion', 'sport', 'addr:housenumber', 'addr:street', 'addr:city', 'addr:state',
-    'opening_hours', 'wheelchair', 'outdoor_seating',
+    'opening_hours', 'wheelchair', 'outdoor_seating', 'access', '@edited',
   ],
 };
 

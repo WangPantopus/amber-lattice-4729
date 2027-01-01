@@ -90,7 +90,7 @@ final class SchedulingRouterTests: XCTestCase {
         // I15 Packages & Invoices
         .packagesList(owner: .business(id: "b")),
         .packageEditor(owner: .business(id: "b"), packageId: nil),
-        .buyPackage(owner: .business(id: "b"), packageId: "pk"),
+        .buyPackage(owner: .business(id: "b"), packageId: "pk", pageSlug: nil),
         .myPackages,
         .invoicesList(owner: .business(id: "b")),
         .invoiceDetail(owner: .business(id: "b"), invoiceId: "inv"),

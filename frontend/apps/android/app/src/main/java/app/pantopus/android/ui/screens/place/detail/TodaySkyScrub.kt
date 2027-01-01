@@ -275,6 +275,15 @@ private const val HINT_PREFS = "today_sky"
 private const val HINT_KEY = "scrubHints"
 private const val HINT_SHOWS = 3
 
+/** Whether the hint still has a showing left, so a card keeps room for it. */
+@Composable
+internal fun rememberSkyHintLeft(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        context.applicationContext.getSharedPreferences(HINT_PREFS, Context.MODE_PRIVATE).getInt(HINT_KEY, 0) < HINT_SHOWS
+    }
+}
+
 /** "Hold and slide to see later": shown the first few times the card appears, not again once someone slides. */
 @Composable
 fun BoxScope.SkyScrubHint(

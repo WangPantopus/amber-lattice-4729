@@ -191,6 +191,16 @@ object HomeDashboardProjection {
             if (allowed("home.view")) {
                 add(QuickActionTile("view_property_details", "Property details", PantopusIcon.Home, QuickActionTone.Home))
             }
+            // Each only for who may open it (December 26), as the menu's rows: a guest without the codes sees no codes.
+            if (allowed("access.view_wifi") || allowed("access.view_codes")) {
+                add(QuickActionTile("access_codes", "Wi-Fi and codes", PantopusIcon.KeyRound, QuickActionTone.Home))
+            }
+            if (allowed("members.manage")) {
+                add(QuickActionTile("guest_passes", "Guest passes", PantopusIcon.Ticket, QuickActionTone.Home))
+            }
+            if (allowed("ownership.view")) {
+                add(QuickActionTile("view_owners", "Owners", PantopusIcon.UserCheck, QuickActionTone.Home))
+            }
         }
     }
 
@@ -324,7 +334,8 @@ object HomeDashboardProjection {
      * The aggregate has no emergency block, so the configured flag comes
      * from the health score's `emergency` dimension
      * (`backend/services/homeHealthService.js:83` — score 0 means "no
-     * emergency contacts set").
+     * emergency contacts set"). Whoever reads the information but can't
+     * change the home gets no score: then the line says what is behind it.
      */
     fun emergency(health: HomeHealthScoreDto?): HomeDashboardEmergencyInfo {
         val dimension = health?.breakdown?.get("emergency")
@@ -333,7 +344,7 @@ object HomeDashboardProjection {
             title = "Emergency info",
             body =
                 if (dimension == null) {
-                    "Current emergency information could not be confirmed. Open Emergency info to check."
+                    "Shut-off valves, contacts and insurance: tap to see what is saved."
                 } else if (configured) {
                     "Tap to access shut-off valves, landlord contacts, insurance."
                 } else {

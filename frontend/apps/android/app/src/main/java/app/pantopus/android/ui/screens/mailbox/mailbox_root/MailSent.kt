@@ -43,6 +43,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.CardButton
 import app.pantopus.android.ui.screens.mailbox.cards.CardButtonKind
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
 import app.pantopus.android.ui.screens.mailbox.cards.TiltedThumb
+import app.pantopus.android.ui.screens.mailbox.cards.saidName
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardFrontThumbnail
 import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.components.MailKind
@@ -312,20 +313,21 @@ object MailSentWords {
 
     /**
      * Sent today by the sender's clock: taking it back frees today's card. Never a card passed on (travelling card plan
-     * Part 4), which is free and never the day's card.
+     * Part 4) or one by link that took no stamp (`link_free`), which are free and never the day's card.
      */
     fun sentToday(
         card: SentCard,
         zone: ZoneId,
     ): Boolean =
         card.travel?.passedOn != true &&
+            !card.noStamp &&
             HolidayCardTimes.parse(card.sentAt)?.atZone(zone)?.toLocalDate() == Instant.now().atZone(zone).toLocalDate()
 
-    /** Taking it back gives its stamp back: with stamp books on, and never for a card passed on, which took none. */
+    /** Taking it back gives its stamp back: with stamp books on, and never for a card passed on or by link, which took none. */
     fun stampComesBack(
         card: SentCard,
         postageEnabled: Boolean,
-    ): Boolean = postageEnabled && card.travel?.passedOn != true
+    ): Boolean = postageEnabled && card.travel?.passedOn != true && !card.noStamp
 
     /** A waiting link without a name can come back from the server addressed to "them". */
     fun nameOnEnvelope(card: SentCard): String? =
@@ -358,7 +360,7 @@ object MailSentWords {
             "delivered" -> if (card.sealed) "In their mailbox, sealed until Christmas" else "In their mailbox since $day"
             "email_waiting" -> emailWaitingLine(card, zone)
             "claimed" -> if (card.kind == "letter") "They claimed your letter" else "They joined Pantopus and have it"
-            "expired" -> if (card.kind == "letter") "The claim link expired" else "They didn’t open the email in 90 days"
+            "expired" -> if (card.kind == "letter") "The claim link expired" else "They didn’t save it to a mailbox in 90 days"
             // A block withdrew it before it came (memories contract section 8): never why or when.
             "not_delivered" -> "Couldn’t be delivered"
             else -> ""
@@ -399,16 +401,16 @@ object MailSentWords {
                 when {
                     card.emailSendAt != null -> "Email goes ${HolidayCardTimes.emailGoesAt(card.emailSendAt, zone)}"
                     card.kind == "letter" -> "Waiting for them to claim it"
-                    else -> "Waiting for them to open the email"
+                    else -> "Waiting for them to save it to a mailbox"
                 }
         }
 
     /** A card by link, in a line; null for a state the words below already say. */
     private fun linkLine(card: SentCard): String? =
         when (card.status) {
-            "email_waiting" -> "Waiting for someone to open your link"
+            "email_waiting" -> "Waiting for someone to save it to a mailbox"
             "claimed" -> "${card.toName?.takeIf { it.isNotBlank() } ?: "Someone"} opened your link and has your card"
-            "expired" -> "Nobody opened your link in 90 days"
+            "expired" -> "Nobody saved it to a mailbox in 90 days"
             else -> null
         }
 
@@ -433,7 +435,7 @@ object MailSentWords {
         val face = this.card ?: return this
         val theyHaveIt = !card.sealed && (card.status == "delivered" || card.status == "claimed")
         if (!LaunchFeatures.cardTable || !theyHaveIt) return this
-        val first = card.toName?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() } ?: "them"
+        val first = saidName(card.toName).ifEmpty { "them" }
         val sentFace = card.card
         return copy(
             opened = true,
@@ -444,6 +446,7 @@ object MailSentWords {
                     sentTo = first,
                     year = sentFace?.year,
                     frontThumb = sentFace?.frontThumb,
+                    strip = sentFace?.ownStrip,
                     mailedOn = card.envelope?.postmarkedOn,
                 ),
         )
@@ -615,6 +618,7 @@ private fun SentRow(
                             face.year,
                             row.card.envelope?.postmarkedOn,
                             Modifier.width(30.dp).rotate(-3f).shadow(4.dp, RoundedCornerShape(2.dp)),
+                            strip = face.ownStrip,
                         ) {
                             TiltedThumb(design, width = 30.dp, tilt = -3f, pictureHeight = face.height, paper = face.paper)
                         }

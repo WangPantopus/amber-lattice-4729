@@ -37,6 +37,7 @@ function useOf(row, unit) {
   if (/CONDO/.test(use)) return ['unit', 'condo'];
   if (/TOWNHOUSE/.test(use)) return ['property', 'townhouse'];
   if (/MOBILE HOME|MANUFACT/.test(use)) return ['property', 'mobile_home'];
+  if (/APARTMENT/.test(use)) return unit ? ['unit', null] : ['building', 'apartment'];
   if (/IMPROVED/.test(use)) return unit ? ['unit', null] : ['property', null];
   if (/VACANT/.test(use)) return ['parcel', null];
   return ['other', null];
@@ -158,6 +159,8 @@ function fromRow(row, fips, county, { dwellings, standing }) {
   const parcel = word(row.PARCELID);
   if (!parsed || !parcel) return null;
   let [kind, homeType, units] = useOf(row, parsed.unit);
+  // The Department's residential table lists homes on land it calls vacant, exempt, tribal or leased, too.
+  if (/VACANT|EXEMPT|TRIBAL|NON-VALUED|LEASED LAND|MINING CLAIM/i.test(row.PropType || '') && dwellings.has(Number(row.PropertyID))) [kind, homeType] = ['property', null];
   // An improved parcel with no dwelling on record is a home only if what stands on it is one.
   if (kind === 'property' && !homeType && !KEEPS_OLD_RULE.has(fips) && !dwellings.has(Number(row.PropertyID))) {
     [kind, homeType, units] = withoutDwelling(standing.get(Number(row.PropertyID)), Number(row.TotalBuildingValue));

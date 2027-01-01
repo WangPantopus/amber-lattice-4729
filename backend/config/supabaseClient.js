@@ -1,6 +1,7 @@
 const { createClient } = require('@supabase/supabase-js');
 const WebSocket = require('ws');
 const dbTiming = require('../utils/dbTiming');
+const sharedReads = require('../utils/sharedReads');
 
 function withNodeRealtimeTransport(options = {}) {
   const realtime = options.realtime || {};
@@ -33,12 +34,16 @@ function createServerSupabaseClient(url, key, options = {}) {
     ...options,
     global: {
       ...options.global,
-      fetch: async (input, init = {}) => {
+      // One request may have its reads shared and sent in turn (utils/sharedReads.js); any other call goes straight on.
+      fetch: sharedReads.through(async (input, init) => {
         const requestUrl = new URL(input instanceof Request ? input.url : input);
         // Database/auth operations must finish before the apps' normal 20s
         // request timeout. Attachments can be up to 25 MB and get more time.
         // This signal stays active while the SDK consumes the response body.
-        const deadline = AbortSignal.timeout(requestUrl.pathname.includes('/storage/v1/') ? 60_000 : 10_000);
+        // Signing links is a small request, not a transfer: it keeps the database's deadline, so a slow Storage
+        // costs a map or list answer its pictures (the apps then draw faces), never the whole answer.
+        const transfers = requestUrl.pathname.includes('/storage/v1/') && !requestUrl.pathname.includes('/object/sign');
+        const deadline = AbortSignal.timeout(transfers ? 60_000 : 10_000);
         const callerSignal = init.signal || (input instanceof Request ? input.signal : null);
         const signal = callerSignal ? AbortSignal.any([callerSignal, deadline]) : deadline;
         // Counted toward the request (or job) that made the call, for its log line (utils/dbTiming.js).
@@ -58,7 +63,7 @@ function createServerSupabaseClient(url, key, options = {}) {
           }
           throw error;
         }
-      },
+      }),
     },
   }));
 }

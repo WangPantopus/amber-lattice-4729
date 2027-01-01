@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import * as api from '@pantopus/api';
+import InsightsLink from '@/components/insights/InsightsLink';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { personColor, personInitials } from '@/lib/personColor';
@@ -26,7 +27,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import PostMetadata, { aroundStory } from './PostMetadata';
 import { PostReactionPill } from './PostReactions';
 import { hasSignals, PostSignalPill } from '@/components/reinvented/signals/PostSignals';
-import { canSharePost, sharePostLink } from './sharePostLink';
+import { canSendPost, sharePost } from './sharePostLink';
 import RepostChooser from './RepostChooser';
 import QuotedPostCard from './QuotedPostCard';
 import { readQuotedPost, repostedByText } from './repost';
@@ -154,6 +155,14 @@ interface PostCardProps {
    * draw a small mark on the first tile (something is placed on that photo); null draws nothing. Without it, today's card.
    */
   coverMark?: (post: Post) => ReactNode;
+  /**
+   * Pulse, reinvented: only its new Pulse passes this, while the switch is on. The line over the card already says what
+   * the post is, so the kind's chip, a Heads-up's red band and the LOST or FOUND in the details aren't drawn; the rest of
+   * the strip (photo, Visitor, time, edited) is. Without it, today's card.
+   */
+  kindSaid?: boolean;
+  /** What the new Pulse calls its kind (`kindOf`, `headsUpLine`), where the card stands outside it; without it, today's name. */
+  kindName?: string;
 }
 
 function PostCard({
@@ -183,6 +192,8 @@ function PostCard({
   authorColorSeed,
   overMedia,
   coverMark,
+  kindSaid = false,
+  kindName,
 }: PostCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   // Repost's chooser, opened from ↻ in the action bar or from Repost in the ⋯ menu (it opens where the menu was).
@@ -250,7 +261,8 @@ function PostCard({
   const openFullPost = () => { if (!seeded) onOpenDetail(post.id); };
   const repostedBy = repostedByText(post.reposted_by);
   // A moderator's removal leaves the post to its author alone: nothing offers to spread it (as on its page).
-  const canRepost = Boolean(onRepost) && !seeded && post.archive_reason !== 'moderation';
+  // Their own post under a made-up name: a repost would put their real name on it. One made before can be undone.
+  const canRepost = Boolean(onRepost) && !seeded && post.archive_reason !== 'moderation' && (!madeUpByMe || Boolean(post.userHasReposted));
   const reposted = Boolean(post.userHasReposted);
   const repostCount = post.share_count > 0 ? post.share_count : 0;
   const quoted = readQuotedPost(post.quoted_post);
@@ -276,7 +288,8 @@ function PostCard({
 
   return (
     <article
-      className="group bg-surface rounded-2xl shadow-sm border transition-all duration-200 hover:shadow-md overflow-hidden"
+      // Its open menu reaches past a short card.
+      className={`group bg-surface rounded-2xl shadow-sm border transition-all duration-200 hover:shadow-md ${menuOpen ? 'relative z-20 overflow-visible' : 'overflow-hidden'}`}
       style={{ borderColor: config.borderColor }}
     >
       {/* ─── Who reposted it: you and your connections (every list), or a profile's owner ── */}
@@ -305,13 +318,16 @@ function PostCard({
 
       {/* ─── Type indicator strip ─────────────────────── */}
       <div className={`flex items-center gap-2 px-4 ${repostedBy ? 'pt-2' : 'pt-3'} pb-1${tapClass}`} onClick={openFullPost}>
-        <span
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
-          style={{ background: config.bgLight, color: config.textColor }}
-        >
-          <span className="flex-shrink-0">{typeIconNode}</span>
-          {story?.topic ?? config.label}
-        </span>
+        {/* A Heads-up's band below says it, once. */}
+        {!kindSaid && !(kindName && post.post_type === 'alert') && (
+          <span
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
+            style={{ background: config.bgLight, color: config.textColor }}
+          >
+            <span className="flex-shrink-0">{typeIconNode}</span>
+            {story?.topic ?? kindName ?? config.label}
+          </span>
+        )}
         {/* A post its author's own photo placed says so instead of Visitor. */}
         {post.location_basis === 'photo' ? (
           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-green-50 text-green-700">
@@ -325,7 +341,7 @@ function PostCard({
         {/* "5m ago" follows the clock: shown once hydrated (hooks/useHydrated.ts). */}
         {hydrated ? (
           <>
-            <span className="text-[10px] text-app-muted">·</span>
+            {(!kindSaid || post.location_basis === 'photo' || post.is_visitor_post) && <span className="text-[10px] text-app-muted">·</span>}
             <span className="text-[10px] text-app-muted">{timeAgo(post.created_at)}</span>
           </>
         ) : null}
@@ -338,11 +354,11 @@ function PostCard({
       </div>
 
       {/* ─── Safety alert banner ─────────────────────── */}
-      {post.post_type === 'alert' && (
+      {post.post_type === 'alert' && !kindSaid && (
         <div className="flex items-center gap-2 px-4 py-2 bg-red-50 border-b border-red-100">
           <Siren className="w-3.5 h-3.5" />
           <span className="text-xs font-bold text-red-700 uppercase tracking-wide">
-            Safety Alert{post.safety_alert_kind ? ` · ${post.safety_alert_kind.replace(/_/g, ' ')}` : ''}
+            {kindName ?? `Safety Alert${post.safety_alert_kind ? ` · ${post.safety_alert_kind.replace(/_/g, ' ')}` : ''}`}
           </span>
         </div>
       )}
@@ -455,9 +471,13 @@ function PostCard({
           </button>
           {menuOpen && (
             <div className="absolute right-0 top-full mt-1 w-40 bg-surface rounded-xl shadow-xl border border-app py-1 z-20">
+              {(isOwn || madeUpByMe) && (
+                <InsightsLink path={`${isPlanPost ? 'plan' : 'post'}/${post.id}`} icon={false} onClick={() => setMenuOpen(false)}
+                  className="block w-full text-left px-3 py-2 text-xs font-semibold text-app hover-bg-app" />
+              )}
               {isOwn && isPlanPost && (
                 <Link
-                  href={`/plans/${post.id}`}
+                  href={`/app/plans/${post.id}`}
                   onClick={() => setMenuOpen(false)}
                   className="block w-full text-left px-3 py-2 text-xs text-app-muted hover-bg-app"
                 >
@@ -579,7 +599,7 @@ function PostCard({
       {/* ─── Link preview ──────────────────────────────── */}
       {post.content && !story && <LinkPreviewCard content={post.content} />}
 
-      <PostMetadata post={post} onClick={seeded ? undefined : openFullPost} />
+      <PostMetadata post={post} onClick={seeded ? undefined : openFullPost} kindSaid={kindSaid} />
 
       {/* ─── Cross-surface reference links ─────────── */}
       {/* Launch cuts #3 (listings) and #4 (open tasks): their links are hidden. */}
@@ -730,18 +750,9 @@ function PostCard({
         )}
 
         {/* Share */}
-        {canSharePost(post) && (
+        {canSendPost(post) && (
           <button
-            onClick={async () => {
-              try {
-                if (!await sharePostLink(post)) return;
-              } catch {
-                showToast?.('Failed to share post. Please try again.');
-                return;
-              }
-              showToast?.('Post link shared. Only people with access can open it.');
-              void api.posts.sharePost(post.id).catch(() => {});
-            }}
+            onClick={() => sharePost(post, () => { void api.posts.sharePost(post.id).catch(() => {}); })}
             aria-label="Share post"
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-app-muted hover-bg-app transition"
           >
@@ -886,6 +897,8 @@ export default React.memo(PostCard, (prev, next) => {
     && prev.isReposting === next.isReposting
     && prev.currentUserId === next.currentUserId
     && prev.surface === next.surface
+    && prev.kindSaid === next.kindSaid
+    && prev.kindName === next.kindName
     && prev.onLike === next.onLike
     && prev.onReact === next.onReact
     && prev.onComment === next.onComment

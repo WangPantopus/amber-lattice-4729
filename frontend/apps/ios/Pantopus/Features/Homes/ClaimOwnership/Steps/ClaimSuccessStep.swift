@@ -11,16 +11,17 @@ import SwiftUI
 
 struct ClaimSuccessStep: View {
     let homeName: String?
-    /// Extra line describing what the submission actually did — a
-    /// parallel claim, or a challenge that opened against the current
-    /// verified household. Derived from the backend's
-    /// `routing_classification` (RN passes the same signal into its
-    /// `submitted` screen as `?parallel=1` / `?challenge=1`).
+    /// Extra line on what happens next: who reviews the document, and
+    /// what the current owner sees when the Home already has one (the
+    /// web's `submitted` page, `?challenge=1`).
     let outcomeNote: String?
+    /// False when nothing on the photo could be read: the note asks for another one, and nobody is reading this one.
+    let isBeingRead: Bool
 
-    init(homeName: String? = nil, outcomeNote: String? = nil) {
+    init(homeName: String? = nil, outcomeNote: String? = nil, isBeingRead: Bool = true) {
         self.homeName = homeName
         self.outcomeNote = outcomeNote
+        self.isBeingRead = isBeingRead
     }
 
     var body: some View {
@@ -28,8 +29,11 @@ struct ClaimSuccessStep: View {
         // so the full `StatusWaitingView` would stack a second one. Mirrors
         // Android's `ClaimOwnershipWizardScreen` using `StatusWaitingBody`.
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            Text("Document saved for review").font(.title2)
-            Text("Your claim is pending. You can reopen its documents from My claims. Uploading does not change household access.")
+            // The same words as on Place, My homes and the website while a person at Pantopus reads it.
+            Text(isBeingRead ? "We're reading your document" : "Document saved").font(.title2)
+            if isBeingRead {
+                Text("A person at Pantopus checks it, and we'll let you know. You don't need to send it again.")
+            }
             if let outcomeNote {
                 Text(outcomeNote)
                     .scaledFont(12, weight: .regular)
@@ -42,6 +46,7 @@ struct ClaimSuccessStep: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .shortPageCard(padding: Spacing.s5, pageInsets: Spacing.s4 + Spacing.s8)
     }
 }
 

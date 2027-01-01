@@ -12,6 +12,10 @@ interface NoShowCheck {
   hours_since_accept?: number;
   expected_start?: string;
   can_report_after?: string;
+  /** Whether a time was agreed: without one there is no fee and no mark. */
+  agreed_time?: boolean;
+  /** What a report leads to, in the server's words. */
+  consequences?: string[];
 }
 
 interface NoShowModalProps {
@@ -45,7 +49,7 @@ export default function NoShowModal({
       title="Report No-Show"
       subtitle={
         isOwner
-          ? "The worker didn't show up or start work as expected."
+          ? "Your helper didn’t come or start as agreed."
           : 'The poster is unresponsive and the task cannot proceed.'
       }
       cancelLabel="Go Back"
@@ -60,33 +64,21 @@ export default function NoShowModal({
       <div className="rounded-lg bg-orange-50 border border-orange-200 p-4 mb-4">
         <p className="text-sm font-medium text-orange-900 mb-2">What happens when you report:</p>
         <ul className="space-y-1 text-sm text-orange-800">
-          <li>&bull; The task will be cancelled</li>
-          <li>&bull; A 25% no-show fee may apply</li>
-          <li>&bull; Their reliability score will be reduced</li>
-          <li>&bull; The no-show is recorded on their profile</li>
+          {(noShowCheck?.consequences ?? ['The task is called off.']).map((line) => <li key={line}>&bull; {line}</li>)}
         </ul>
       </div>
 
-      {/* Stats */}
-      {noShowCheck && (
+      {/* When it was agreed for, or since when nobody answers. Without an agreed time nobody is late. */}
+      {noShowCheck && ((noShowCheck.agreed_time !== false && noShowCheck.expected_start) || (noShowCheck.hours_since_accept ?? 0) > 0) ? (
         <div className="rounded-lg bg-app-surface-sunken p-4 mb-4 space-y-1">
-          {(noShowCheck.minutes_overdue ?? 0) > 0 && (
+          {noShowCheck.agreed_time !== false && noShowCheck.expected_start ? (
             <p className="text-sm text-app-text-secondary">
-              Worker is {noShowCheck.minutes_overdue} min overdue.
+              Agreed for {new Date(noShowCheck.expected_start).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
             </p>
-          )}
-          {(noShowCheck.hours_since_accept ?? 0) > 0 && (
-            <p className="text-sm text-app-text-secondary">
-              Accepted {noShowCheck.hours_since_accept}h ago with no response.
-            </p>
-          )}
-          {noShowCheck.expected_start && (
-            <p className="text-sm text-app-text-secondary">
-              Expected start: {new Date(noShowCheck.expected_start).toLocaleString()}
-            </p>
-          )}
+          ) : null}
+          {(noShowCheck.hours_since_accept ?? 0) > 0 ? <p className="text-sm text-app-text-secondary">Picked {noShowCheck.hours_since_accept} hours ago, no answer since.</p> : null}
         </div>
-      )}
+      ) : null}
 
       {/* Description input */}
       <div>

@@ -6,6 +6,11 @@ const { tabCounty } = require('../lib/tab-county.cjs');
 
 function useOfRow(code, row, unit) {
   const type = String(row['IMPROVEMENT TYPE'] || '').toUpperCase();
+  // A residence or a mobile home on farm land, or on a business's or an exempt account: a home, though the code names another use.
+  if (/^(C|D|O01|F|J|X|OPR)/.test(code) && Number(row['HEATED AREA']) > 0 && Number(row['TOTAL BUILDING VALUE']) > 0) {
+    if (type === 'MOBILE HOME') return ['property', 'mobile_home'];
+    if (type === 'RESIDENCE') return [unit ? 'unit' : 'property', null];
+  }
   if (/^(C|D|O01)/.test(code)) return ['parcel', null];
   if (/^(F|J|X|OPR)/.test(code)) return ['other', null];
   if (code === 'B70') return ['building', 'apartment'];

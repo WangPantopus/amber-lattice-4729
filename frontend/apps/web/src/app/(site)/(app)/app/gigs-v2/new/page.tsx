@@ -3,11 +3,25 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
+import { askingAdult } from '@/lib/askingAdult';
+import { usePostUndo } from '@/components/magic-task-v2/PostConfirmation';
+import { isRefusal } from '@/components/deals/words';
+import { useGigListSession } from '@/hooks/useGigListSession';
 import { getAuthToken } from '@pantopus/api';
 import { GIG_CATEGORIES } from '@pantopus/ui-utils';
-import { PRO_CATEGORIES } from '@pantopus/types';
+import PriceStep, { EMPTY_PRICE, holdSaid, ownWay, priceFields, priceProblem, priceSaid, usualWay, type GigWay, type PriceChoice } from '@/components/gigs/PriceStep';
+import { money } from '@/components/gigs/priceWords';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import { toast } from '@/components/ui/toast-store';
+import { TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { useDealAgent, useGigScope, useNegotiation } from '@/lib/takenCareOf';
+import { useMe } from '@/lib/me';
+import { draftStamp, dropDraft, handOver, readDraft, saveDraft } from '@/components/deals/drafts';
+import JobIncludes, { NO_TAPS, useJobIncludes, type JobTaps } from '@/components/deals/JobIncludes';
+import { DraftInstructions, HandleItCard, asItIs, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
+import { draftSubject, levelOf } from '@/components/deals/negotiate';
+import ReviewTask, { DraftOffer, StartingCard, alsoPublic, mayReplaceDraft, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
+import { compareUntil, endOf, fromField, lengthText, momentText, timeField, toField, whenText } from '@/components/deals/times';
 import type {
   ScheduleType,
   MagicDraftResponse,
@@ -36,103 +50,84 @@ const SCHEDULE_OPTIONS: { value: ScheduleType; label: string; icon: string }[] =
   { value: 'flexible', label: 'Flexible', icon: '🤷' },
 ];
 
-const PAY_PRESETS = [20, 40, 60];
-
-const ENGAGEMENT_LABELS: Record<string, { icon: string; label: string }> = {
-  instant_accept: { icon: '⚡', label: 'Instant Accept' },
-  curated_offers: { icon: '📋', label: 'Offers' },
-  quotes: { icon: '💼', label: 'Quotes' },
-};
-
 const ALL_CATEGORIES = ['General', ...GIG_CATEGORIES];
-
-function inferEngagementMode(category: string, scheduleType: ScheduleType): string {
-  const isPro = PRO_CATEGORIES.some(c => c.toLowerCase() === (category || '').toLowerCase());
-  if (isPro) return 'quotes';
-  if (scheduleType === 'asap') return 'instant_accept';
-  return 'curated_offers';
-}
 
 // ─── Undo Toast ──────────────────────────────────────────────────────
 
 function UndoToast({
-  gigId,
-  undoWindowMs,
+  gig,
+  sentAt,
+  instructions,
+  isCurrent,
   onUndone,
+  stay = false,
 }: {
-  gigId: string;
-  undoWindowMs: number;
+  gig: MagicPostResponse['gig'];
+  sentAt: number;
+  instructions: React.ReactNode;
+  isCurrent: () => boolean;
   onUndone: () => void;
+  /** Something here still waits for the poster: the task doesn't open by itself. */
+  stay?: boolean;
 }) {
   const router = useRouter();
-  const [phase, setPhase] = useState<'countdown' | 'notifying'>('countdown');
-  const [undoing, setUndoing] = useState(false);
-  const [progress, setProgress] = useState(100);
-  const startRef = useRef(Date.now());
+  const gigId = gig.id;
+  const { undo, busy, seconds, available, uncertain, handleUndo } = usePostUndo({
+    gig, sentAt,
+    onUndone: () => { if (isCurrent()) onUndone(); },
+    onClose: () => { if (isCurrent()) router.replace('/app/my-gigs'); },
+  });
+  // Notify the poster that the task was received only after the deadline passes.
+  const phase = undo === 'idle' && !available ? 'notifying' : 'waiting';
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      const elapsed = Date.now() - startRef.current;
-      const pct = Math.max(0, 100 - (elapsed / undoWindowMs) * 100);
-      setProgress(pct);
-      if (pct <= 0) {
-        clearInterval(interval);
-        setPhase('notifying');
-      }
-    }, 50);
-    return () => clearInterval(interval);
-  }, [undoWindowMs]);
-
-  useEffect(() => {
-    if (phase !== 'notifying') return;
+    if (phase !== 'notifying' || stay) return;
     const t = setTimeout(() => router.push(`/app/gigs-v2/${gigId}`), 2000);
     return () => clearTimeout(t);
-  }, [phase, gigId, router]);
-
-  const handleUndo = async () => {
-    if (undoing) return;
-    setUndoing(true);
-    try {
-      await api.magicTask.undoTask(gigId);
-      onUndone();
-    } catch {
-      router.push(`/app/gigs-v2/${gigId}`);
-    }
-  };
+  }, [phase, gigId, router, stay]);
 
   return (
-    <div className="fixed bottom-[var(--fab-lift,0px)] left-0 right-0 z-50">
-      <div className="mx-auto max-w-xl bg-gray-900 rounded-t-xl px-6 pt-4 pb-6 shadow-2xl">
-        {phase === 'notifying' ? (
-          <p className="text-white font-semibold text-center">✓ Top matches being notified</p>
-        ) : (
-          <>
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-white font-semibold">Task posted!</span>
-              <button
-                onClick={handleUndo}
-                disabled={undoing}
-                className="px-4 py-1.5 text-sm font-semibold text-blue-400 bg-gray-800 rounded-lg hover:bg-gray-700 disabled:opacity-50"
-              >
-                {undoing ? 'Undoing…' : 'Undo'}
-              </button>
+    <>
+      {undo === 'idle' && instructions}
+      <div className="fixed bottom-[var(--fab-lift,0px)] left-0 right-0 z-50">
+        <div className="mx-auto max-w-xl bg-gray-900 rounded-t-xl px-6 pt-4 pb-6 shadow-2xl text-white">
+          {uncertain ? (
+            <div role="alert">
+              <p>{undo === 'refused' ? 'Undo isn’t available.' : 'We couldn’t confirm Undo.'} Check My tasks before posting again.</p>
+              <button type="button" className="mt-2 font-semibold text-blue-300" onClick={() => router.push('/app/my-gigs')}>Go to My tasks</button>
             </div>
-            <div className="h-1 bg-gray-700 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-blue-400 rounded-full transition-[width] duration-75"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-          </>
-        )}
+          ) : available ? (
+            <>
+              <div className="flex items-center justify-between mb-3">
+                <span className="font-semibold" role="timer">{seconds} {seconds === 1 ? 'second' : 'seconds'} left to undo</span>
+                <button type="button" onClick={() => { if (isCurrent()) void handleUndo(); }} className="px-4 py-1.5 text-sm font-semibold text-blue-400 bg-gray-800 rounded-lg hover:bg-gray-700">
+                  Undo
+                </button>
+              </div>
+              <div className="h-1 bg-gray-700 rounded-full overflow-hidden">
+                <div className="h-full bg-blue-400 rounded-full transition-[width] duration-75" style={{ width: `${seconds * 10}%` }} />
+              </div>
+              <p className="mt-2 text-sm text-gray-300">Leaving this page won’t undo your post.</p>
+            </>
+          ) : (
+            <p role="status" className="font-semibold text-center">{busy ? 'Undoing your post…' : 'Task received'}</p>
+          )}
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
 // ─── Main Content ────────────────────────────────────────────────────
 
-type Screen = 'composer' | 'posted';
+type Screen = 'composer' | 'posted' | 'unknown';
+
+/** What "Save draft" keeps, on this device alone. */
+interface QuickDraft {
+  text: string; scheduleType: ScheduleType; scheduledDate: string; until: string; choice: PriceChoice; location: SelectedLocation | null;
+  response: MagicDraftResponse | null; category: string; archetype: TaskArchetype | null; modules: Record<string, unknown>; taps: JobTaps; terms: DraftTerms | null;
+}
+const DRAFT = 'task.quick';
 
 function QuickComposerContent() {
   const router = useRouter();
@@ -147,10 +142,41 @@ function QuickComposerContent() {
 
   // ── Composer fields ──
   const [text, setText] = useState('');
+  // The words of a request that found nobody ("Post a task" in DispatchPicker), once.
+  useEffect(() => {
+    try {
+      const words = sessionStorage.getItem('task_words');
+      sessionStorage.removeItem('task_words');
+      if (words) setText(words);
+    } catch { /* storage refused: starts empty */ }
+  }, []);
   const [scheduleType, setScheduleType] = useState<ScheduleType>('asap');
   const [scheduledDate, setScheduledDate] = useState('');
-  const [price, setPrice] = useState('');
-  const [openToOffers, setOpenToOffers] = useState(false);
+  const [choice, setChoice] = useState<PriceChoice>(EMPTY_PRICE);
+  // Need now starts when someone accepts it, so it and a later time put each other back.
+  const whenBefore = useRef<ScheduleType | null>(null);
+  // What they chose by hand stays: "Go" and another kind of job only fill in what is still empty.
+  const pickedWay = useRef<GigWay | null>(null);
+  const pickedCategory = useRef(false);
+  const choosePrice = (next: PriceChoice) => {
+    if (next.way !== choice.way || next.price !== choice.price) pickedWay.current = next.way;
+    if (next.way === 'need_now' && choice.way !== 'need_now') { whenBefore.current = scheduleType; setScheduleType('asap'); }
+    // Need now was only looked at: the day they had chosen comes back.
+    if (next.way !== 'need_now' && choice.way === 'need_now' && whenBefore.current) { setScheduleType(whenBefore.current); whenBefore.current = null; }
+    setChoice(next);
+  };
+  const chooseWhen = (when: ScheduleType) => {
+    whenBefore.current = null;
+    setScheduleType(when);
+    if (when !== 'asap') {
+      if (pickedWay.current === 'need_now') pickedWay.current = null;
+      setChoice((now) => (now.way === 'need_now' ? { ...now, way: 'set_price' } : now));
+    }
+  };
+  const chooseCategory = (next: string) => {
+    setDraftCategory(next);
+    if (!pickedWay.current) setChoice((now) => (now.way === 'need_now' ? now : { ...now, way: usualWay(next) }));
+  };
   const [selectedLocation, setSelectedLocation] = useState<SelectedLocation | null>(null);
 
   // ── Templates ──
@@ -161,6 +187,22 @@ function QuickComposerContent() {
       .then(res => setTemplates(res.templates || []))
       .catch(() => {});
   }, []);
+
+  // ── What the job includes, and the poster's instructions (`gig_scope`, `deal_agent`) ──
+  const scope = useGigScope().on;
+  const dealsOn = useDealAgent().on;
+  const negotiation = useNegotiation().on;
+  const me = useMe({ enabled: scope }).data?.id ?? null;
+  const [until, setUntil] = useState('');
+  const [taps, setTaps] = useState<JobTaps>(NO_TAPS);
+  const [terms, setTerms] = useState<DraftTerms | null>(null);
+  const [sheet, setSheet] = useState<'instructions' | 'review' | null>(null);
+  const [offered, setOffered] = useState<{ savedAt: number; data: QuickDraft } | null>(null);
+  const pickedWhen = useRef(false);
+  const { starting: latestStart, start } = useStartAfterPosting();
+  /** When the draft this page holds was saved. */
+  const knownDraft = useRef<number | null>(null);
+  useEffect(() => { if (scope && me) setOffered(readDraft<QuickDraft>(DRAFT, me)); }, [scope, me]);
 
   // ── Archetype & module state ──
   const [archetypeOverride, setArchetypeOverride] = useState<TaskArchetype | null>(null);
@@ -198,13 +240,14 @@ function QuickComposerContent() {
   const [draftError, setDraftError] = useState('');
   const [draftResponse, setDraftResponse] = useState<MagicDraftResponse | null>(null);
   const [draftCategory, setDraftCategory] = useState('');
-  const [engagementMode, setEngagementMode] = useState('curated_offers');
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
 
   // ── Post state ──
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState('');
-  const [postResult, setPostResult] = useState<MagicPostResponse | null>(null);
+  const [postResult, setPostResult] = useState<(MagicPostResponse & { sentAt: number }) | null>(null);
+  const sending = useRef(false);
+  const session = useGigListSession();
 
   // ── Handlers ──
 
@@ -220,14 +263,18 @@ function QuickComposerContent() {
             selectedLocation?.mode === 'address' || selectedLocation?.mode === 'custom'
               ? 'address'
             : selectedLocation?.mode || 'home',
-          ...(price && !openToOffers ? { budget: Number(price) } : {}),
+          ...(choice.way !== 'quotes' && Number(choice.price) > 0 ? { budget: Number(choice.price) } : {}),
         },
       });
       setDraftResponse(response);
-      setDraftCategory(response.draft.category || '');
-      setEngagementMode(
-        inferEngagementMode(response.draft.category, response.draft.schedule_type)
-      );
+      if (!pickedCategory.current) chooseCategory(response.draft.category || '');
+      // The time their words name, until they choose one.
+      const named = scope && !pickedWhen.current && pickedWay.current !== 'need_now' && response.draft.schedule_type === 'scheduled' ? response.draft.time_window_start : null;
+      if (named && new Date(named) > new Date()) {
+        chooseWhen('scheduled');
+        setScheduledDate(toField(named));
+        setUntil(response.draft.time_window_end ? timeField(response.draft.time_window_end) : '');
+      }
     } catch (err: any) {
       setDraftError(err?.message || 'Something went wrong. Try again.');
     } finally {
@@ -244,10 +291,51 @@ function QuickComposerContent() {
   const showLogistics = activeArchetype === 'home_service' || activeArchetype === 'pro_service_quote' || activeArchetype === 'event_shift';
   const showRemote = activeArchetype === 'remote_task';
   const showEvent = activeArchetype === 'event_shift';
-  const showUrgent = scheduleType === 'asap';
+  const showUrgent = choice.way === 'need_now';
+
+  // ── What the task says, and what only the poster sees ──
+  const startsAt = scheduleType === 'scheduled' ? fromField(scheduledDate) : null;
+  const endsAt = scope ? endOf(startsAt, until) : null;
+  const job = useJobIncludes({ on: scope && !!draftResponse, category: draftCategory, text: `${text}\n${draftResponse?.draft.title ?? ''}\n${draftResponse?.draft.description ?? ''}`, taps, onTaps: setTaps });
+  const compareAt = compareUntil(startsAt, endsAt);
+  const canHandle = dealsOn && choice.way !== 'need_now';
+  // Only where helpers name a price is there anything to negotiate.
+  const negotiable = negotiation && choice.way === 'quotes';
+  const handled = canHandle && terms ? asItIs(terms, negotiable) : null;
+  const mine = canHandle ? (handled ? draftLines(handled, job.asked, compareAt) : null) : undefined;
+  const modules = { deliveryData, proServicesData, careData, logisticsData, remoteData, eventData, urgentData };
+  const keepDraft = async () => {
+    // One that isn't opened here, or that another tab saved since, isn't replaced without a word.
+    if (me && draftStamp(DRAFT, me) !== knownDraft.current && draftStamp(DRAFT, me) !== null && !(await mayReplaceDraft())) return;
+    const kept = !!me && saveDraft<QuickDraft>(DRAFT, me, { text, scheduleType, scheduledDate, until, choice, location: selectedLocation, response: draftResponse, category: draftCategory, archetype: archetypeOverride, modules, taps, terms });
+    if (!kept) { toast.error('This browser couldn’t keep the draft.'); return; }
+    knownDraft.current = me ? draftStamp(DRAFT, me) : null;
+    setSheet(null);
+    setOffered(null);
+    toast.success('Draft saved on this device. Nothing is posted.');
+  };
+  const openDraft = (draft: QuickDraft) => {
+    pickedWhen.current = true;
+    pickedWay.current = ownWay(draft.choice, draft.category);
+    pickedCategory.current = !!draft.category && draft.category !== draft.response?.draft.category;
+    setText(draft.text); setScheduleType(draft.scheduleType); setScheduledDate(draft.scheduledDate); setUntil(draft.until); setChoice(draft.choice); setSelectedLocation(draft.location);
+    setDraftResponse(draft.response); setDraftCategory(draft.category); setArchetypeOverride(draft.archetype); setTaps(draft.taps); setTerms(draft.terms);
+    const kept = draft.modules as typeof modules;
+    setDeliveryData(kept.deliveryData); setProServicesData(kept.proServicesData); setCareData(kept.careData); setLogisticsData(kept.logisticsData);
+    setRemoteData(kept.remoteData); setEventData(kept.eventData); setUrgentData(kept.urgentData);
+    setOffered(null);
+  };
+  const missing = (): string | null => (activeArchetype !== 'remote_task' && !selectedLocation?.address ? 'Please select a location before posting.'
+    : scope && scheduleType === 'scheduled' && (!startsAt || startsAt <= new Date()) ? 'Choose a day and time that hasn’t passed.' : priceProblem(choice) ?? (canHandle ? untilProblem(terms, startsAt) : null));
+  const review = () => { const problem = missing(); setPostError(problem ?? ''); if (!problem) setSheet('review'); };
+  const publicTask: PublicTask | null = draftResponse ? {
+    title: draftResponse.draft.title, words: draftResponse.draft.description,
+    line: [whenText(startsAt, endsAt) ?? { asap: 'As soon as possible', today: 'Today', flexible: 'Any day', scheduled: '' }[scheduleType], lengthText(choice.hours), activeArchetype === 'remote_task' ? 'online' : 'your area'].filter(Boolean).join(' · '),
+    price: priceSaid(choice, draftCategory), hold: holdSaid(choice), includes: job.shown && !job.failed ? job.rows : null, more: alsoPublic({ category: draftCategory, tags: draftResponse.draft.tags, policy: draftResponse.draft.cancellation_policy ?? 'standard', urgent: choice.way === 'need_now' }),
+  } : null;
 
   const handlePost = async () => {
-    if (!draftResponse) return;
+    if (!draftResponse || sending.current || !session.isCurrent()) return;
     const draft = draftResponse.draft;
 
     const locationOptional = activeArchetype === 'remote_task';
@@ -255,7 +343,12 @@ function QuickComposerContent() {
       setPostError('Please select a location before posting.');
       return;
     }
+    const problem = priceProblem(choice);
+    if (problem) { setPostError(problem); return; }
+    const priced = priceFields(choice);
 
+    sending.current = true;
+    let sentAt = 0;
     setPosting(true);
     setPostError('');
     try {
@@ -267,8 +360,12 @@ function QuickComposerContent() {
         ...(scheduleType === 'scheduled' && scheduledDate
           ? { time_window_start: new Date(scheduledDate).toISOString() }
           : {}),
-        ...(price && !openToOffers ? { budget_fixed: Number(price), pay_type: 'fixed' } : {}),
-        ...(openToOffers ? { pay_type: 'offers' } : {}),
+        ...(scope ? { time_window_start: startsAt?.toISOString() ?? null, time_window_end: endsAt?.toISOString() ?? null, ...(job.requirements ? { requirements: job.requirements } : {}) } : {}),
+        pay_type: priced.pay_type,
+        hourly_rate: undefined,
+        budget_fixed: priced.price || undefined,
+        budget_range: undefined,
+        estimated_hours: choice.hours ?? undefined,
       };
 
       // Override archetype if user selected one
@@ -304,12 +401,7 @@ function QuickComposerContent() {
         mergedDraft.is_urgent = true;
       }
 
-      // Determine engagement mode
-      let finalEngagement = engagementMode;
-      if (showProServices) finalEngagement = 'quotes';
-      if (showUrgent) finalEngagement = 'instant_accept';
-
-      const result = await api.magicTask.magicPost({
+      const post = () => api.magicTask.magicPost({
         text,
         draft: mergedDraft as any,
         location: selectedLocation ? {
@@ -325,12 +417,35 @@ function QuickComposerContent() {
         } : undefined,
         ...(showRemote ? { task_format: 'remote' as const } : {}),
         source_flow: 'magic',
-        engagement_mode: finalEngagement as any,
+        engagement_mode: priced.engagement_mode,
+        ...('hold_payment_method_id' in priced ? { hold_payment_method_id: priced.hold_payment_method_id } : {}),
         ai_confidence: draftResponse.confidence,
       });
-      setPostResult(result);
+      const result = await askingAdult(() => {
+        // An age confirmation may come before the actual request.
+        if (!session.isCurrent()) throw new Error('Your sign-in changed.');
+        sentAt = Date.now();
+        return post();
+      });
+      if (!session.isCurrent()) return;
+      if (typeof result?.gig?.id !== 'string' || !result.gig.id.trim()) {
+        setScreen('unknown');
+        return;
+      }
+      setPostResult({ ...result, sentAt });
       setScreen('posted');
+      if (scope) {
+        setSheet(null);
+        if (me && knownDraft.current !== null && draftStamp(DRAFT, me) === knownDraft.current) dropDraft(DRAFT);
+      }
+      if (canHandle && terms) void start(result.gig.id, termsFor(asItIs(terms, negotiable), job.asked, compareAt));
     } catch (err: any) {
+      if (!session.isCurrent()) return;
+      if (sentAt && !isRefusal(err)) {
+        setScreen('unknown');
+        return;
+      }
+      sending.current = false;
       setPostError(err?.message || 'Failed to post task. Please try again.');
       setPosting(false);
     }
@@ -342,9 +457,13 @@ function QuickComposerContent() {
     const prefill = JSON.stringify({
       title: draft.title,
       description: draft.description,
-      price: draft.budget_fixed || draft.hourly_rate || '',
+      price: choice.price,
+      way: choice.way,
+      estimated_duration: choice.hours ?? null,
       category: draftCategory,
       tags: draft.tags?.join(',') || '',
+      // What only they see never stands in the address: it waits in this tab.
+      ...(scope && me ? { handover: handOver(me, { taps, terms, from: startsAt ? scheduledDate : '', until }) } : {}),
       ...(selectedLocation ? {
         latitude: selectedLocation.latitude,
         longitude: selectedLocation.longitude,
@@ -362,49 +481,48 @@ function QuickComposerContent() {
 
   const handleTemplateSelect = (t: SmartTemplate) => {
     if (t.template.title) setText(t.template.title);
-    if (t.template.schedule_type) setScheduleType(t.template.schedule_type);
-  };
-
-  const cycleEngagement = () => {
-    const modes = ['instant_accept', 'curated_offers', 'quotes'] as const;
-    const idx = modes.indexOf(engagementMode as any);
-    setEngagementMode(modes[(idx + 1) % modes.length]);
+    if (t.template.schedule_type) chooseWhen(t.template.schedule_type);
   };
 
   const handleUndone = useCallback(() => {
+    // Keep the poster’s words, price and time here for editing. Never repost on their behalf.
+    sending.current = false;
     setPostResult(null);
-    setDraftResponse(null);
-    setText('');
+    setPosting(false);
     setScreen('composer');
-    toast.success('Task undone');
+    toast.success('Task removed. You can edit the draft here.');
   }, []);
 
   const draft = draftResponse?.draft;
-  const payLabel = (() => {
-    // User-set price takes priority
-    if (price && !openToOffers) return `$${price}`;
-    if (openToOffers) return 'Open to offers';
-    if (!draft) return '';
-    // AI draft values
-    if (draft.pay_type === 'hourly' && draft.hourly_rate) return `$${draft.hourly_rate}/hr`;
-    if (draft.pay_type === 'fixed' && draft.budget_fixed) return `$${draft.budget_fixed}`;
-    // AI-suggested range
-    if (draft.budget_range) return `$${draft.budget_range.min}–$${draft.budget_range.max}`;
-    return 'Open to offers';
-  })();
-  const engInfo = ENGAGEMENT_LABELS[engagementMode] || ENGAGEMENT_LABELS.curated_offers;
+  const payLabel = choice.way === 'quotes' ? 'Get quotes'
+    : `${Number(choice.price) > 0 ? money(choice.price) : 'No price yet'}${choice.way === 'need_now' ? ' · Need now' : ''}`;
   const scheduleLabel = draft
     ? SCHEDULE_OPTIONS.find(s => s.value === scheduleType)
     : null;
 
+  if (session.retired || screen === 'unknown') {
+    return (
+      <div className="mx-auto max-w-md px-4 py-8 text-app-text">
+        <p role="alert">{session.retired ? 'Your sign-in changed.' : 'We couldn’t confirm the post.'} Check My tasks before posting again.</p>
+        <button type="button" className={TEXT_BUTTON} onClick={() => router.push('/app/my-gigs')}>Go to My tasks</button>
+      </div>
+    );
+  }
+
   // ── Posted screen ──
   if (screen === 'posted' && postResult) {
+    const starting = latestStart?.gigId === postResult.gig.id ? latestStart : null;
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
         <UndoToast
-          gigId={postResult.gig.id}
-          undoWindowMs={postResult.gig.undo_window_ms ?? 10000}
+          gig={postResult.gig}
+          sentAt={postResult.sentAt}
+          instructions={starting ? (
+            <div className="w-full max-w-md px-4"><StartingCard starting={starting} category={draftCategory} asked={job.asked} onRetry={() => { void start(starting.gigId, starting.terms); }} onOpenTask={() => router.push(`/app/gigs-v2/${starting.gigId}`)} /></div>
+          ) : null}
+          isCurrent={session.isCurrent}
           onUndone={handleUndone}
+          stay={starting?.state === 'failed' || starting?.state === 'working'}
         />
       </div>
     );
@@ -424,6 +542,10 @@ function QuickComposerContent() {
       <div className="flex flex-col lg:flex-row gap-8">
         {/* ── Left: Composer (~60%) ── */}
         <div className="flex-1 lg:max-w-[60%] space-y-5">
+          {scope && offered ? (
+            <DraftOffer title={offered.data.response?.draft.title || offered.data.text.slice(0, 80)} savedAt={offered.savedAt} onOpen={() => { knownDraft.current = offered.savedAt; openDraft(offered.data); }}
+              onDelete={() => { dropDraft(DRAFT); setOffered(null); }} />
+          ) : null}
           {/* Template chips */}
           {templates.length > 0 && (
             <div className="flex flex-wrap gap-2">
@@ -447,7 +569,7 @@ function QuickComposerContent() {
               disabled={drafting}
               placeholder="e.g. I need someone to help me move a couch this Saturday…"
               rows={4}
-              className="w-full rounded-xl border border-app-border bg-white px-4 py-3 text-base resize-none focus:ring-2 focus:ring-primary-400 focus:border-transparent disabled:opacity-60 placeholder:text-gray-400"
+              className="w-full rounded-xl border border-app-border bg-app-surface text-app-text px-4 py-3 text-base resize-none focus:ring-2 focus:ring-primary-400 focus:border-transparent disabled:opacity-60 placeholder:text-app-text-muted"
             />
             <div className="absolute top-3 right-3 text-primary-400">
               <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
@@ -463,11 +585,11 @@ function QuickComposerContent() {
               {SCHEDULE_OPTIONS.map(opt => (
                 <button
                   key={opt.value}
-                  onClick={() => setScheduleType(opt.value)}
+                  onClick={() => { pickedWhen.current = true; chooseWhen(opt.value); }}
                   className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
                     scheduleType === opt.value
                       ? 'bg-primary-600 text-white'
-                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                      : 'bg-app-surface-sunken text-app-text-strong hover:bg-app-hover'
                   }`}
                 >
                   {opt.icon} {opt.label}
@@ -477,10 +599,18 @@ function QuickComposerContent() {
             {scheduleType === 'scheduled' && (
               <input
                 type="datetime-local"
+                aria-label="Day and time"
                 value={scheduledDate}
-                onChange={e => setScheduledDate(e.target.value)}
-                className="mt-2 rounded-lg border border-app-border px-3 py-2 text-sm"
+                onChange={e => { pickedWhen.current = true; setScheduledDate(e.target.value); }}
+                className="mt-2 rounded-lg border border-app-border bg-app-surface text-app-text px-3 py-2 text-sm"
               />
+            )}
+            {scope && scheduleType === 'scheduled' && (
+              <label className="ml-2 mt-2 inline-flex items-center gap-2 text-sm text-app-text-secondary">
+                until
+                <input type="time" value={until} onChange={(e) => { pickedWhen.current = true; setUntil(e.target.value); }}
+                  className="rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm text-app-text" data-testid="gig.until" />
+              </label>
             )}
           </div>
 
@@ -490,47 +620,14 @@ function QuickComposerContent() {
             <LocationPicker value={selectedLocation} onChange={setSelectedLocation} />
           </div>
 
-          {/* Budget (optional) */}
-          <div>
-            <label className="block text-sm font-medium text-app-text-secondary mb-2">
-              Budget <span className="text-gray-400 font-normal">(optional)</span>
-            </label>
-            <div className="flex flex-wrap gap-2 items-center">
-              {PAY_PRESETS.map(amt => (
-                <button
-                  key={amt}
-                  onClick={() => { setPrice(String(amt)); setOpenToOffers(false); }}
-                  className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-                    price === String(amt) && !openToOffers
-                      ? 'bg-primary-600 text-white'
-                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-                >
-                  ${amt}
-                </button>
-              ))}
-              <input
-                type="number"
-                placeholder="Custom"
-                value={openToOffers ? '' : price}
-                onChange={e => { setPrice(e.target.value); setOpenToOffers(false); }}
-                className="w-24 rounded-full border border-app-border px-3 py-2 text-sm"
-              />
-              <button
-                onClick={() => { setOpenToOffers(!openToOffers); if (!openToOffers) setPrice(''); }}
-                className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-                  openToOffers
-                    ? 'bg-primary-600 text-white'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                Open to offers
-              </button>
-            </div>
-            {!price && !openToOffers && (
-              <p className="text-xs text-gray-400 mt-1.5">Leave empty and AI will suggest a price range</p>
-            )}
-          </div>
+          <JobIncludes job={job} />
+
+          <PriceStep value={choice} onChange={choosePrice} category={draftCategory} scope={scope}
+            latitude={selectedLocation?.latitude} longitude={selectedLocation?.longitude} />
+
+          {canHandle && (
+            <HandleItCard onPress={() => setSheet('instructions')} line={handled ? `${levelOf(handled.level).title}. Compare until ${momentText(fromField(handled.until ?? '') ?? compareAt).replace(' · ', ' at ')}. You’ll pick and pay.` : undefined} />
+          )}
 
           {/* Archetype selection (after draft ready) */}
           {draftResponse && (
@@ -600,11 +697,11 @@ function QuickComposerContent() {
         <div className="lg:w-[40%] lg:min-w-[340px]">
           {draft ? (
             <div className="sticky top-8 space-y-4">
-              <div className="bg-white border border-app-border rounded-2xl p-6 shadow-sm">
-                <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">Preview</h3>
+              <div className="bg-app-surface border border-app-border rounded-2xl p-6 shadow-sm">
+                <h3 className="text-xs font-semibold text-app-text-muted uppercase tracking-wide mb-3">Preview</h3>
 
-                <h2 className="text-xl font-bold text-gray-900 mb-2">{draft.title}</h2>
-                <p className="text-sm text-gray-600 leading-relaxed mb-4 line-clamp-4">{draft.description}</p>
+                <h2 className="text-xl font-bold text-app-text mb-2">{draft.title}</h2>
+                <p className="text-sm text-app-text-secondary leading-relaxed mb-4 line-clamp-4">{draft.description}</p>
 
                 {/* Chips */}
                 <div className="flex flex-wrap gap-2 mb-3">
@@ -617,17 +714,17 @@ function QuickComposerContent() {
                       {draftCategory || 'Category'}
                     </button>
                     {showCategoryPicker && (
-                      <div className="absolute top-full left-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto w-48">
+                      <div className="absolute top-full left-0 mt-1 bg-app-surface border border-app-border rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto w-48">
                         {ALL_CATEGORIES.map(cat => (
                           <button
                             key={cat}
                             onClick={() => {
-                              setDraftCategory(cat);
-                              setEngagementMode(inferEngagementMode(cat, draft.schedule_type));
+                              pickedCategory.current = true;
+                              chooseCategory(cat);
                               setShowCategoryPicker(false);
                             }}
-                            className={`block w-full text-left px-3 py-2 text-sm hover:bg-gray-50 ${
-                              cat === draftCategory ? 'font-semibold text-primary-600' : 'text-gray-700'
+                            className={`block w-full text-left px-3 py-2 text-sm hover:bg-app-hover ${
+                              cat === draftCategory ? 'font-semibold text-primary-600' : 'text-app-text-strong'
                             }`}
                           >
                             {cat}
@@ -638,29 +735,18 @@ function QuickComposerContent() {
                   </div>
 
                   {scheduleLabel && (
-                    <span className="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
+                    <span className="px-3 py-1 rounded-full text-sm font-medium bg-app-surface-sunken text-app-text-strong">
                       {scheduleLabel.icon} {scheduleLabel.label}
                     </span>
                   )}
 
-                  <span className="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
-                    {payLabel}
+                  <span className="px-3 py-1 rounded-full text-sm font-medium bg-app-surface-sunken text-app-text-strong">
+                    {scope && (choice.way === 'quotes' || Number(choice.price) > 0) ? priceSaid(choice, draftCategory) : payLabel}
                   </span>
                 </div>
 
-                {/* Engagement mode */}
-                <button
-                  onClick={cycleEngagement}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium bg-primary-50 text-primary-700 border border-primary-200 hover:bg-primary-100 mb-3"
-                >
-                  {engInfo.icon} {engInfo.label}
-                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-                  </svg>
-                </button>
-
                 {/* Privacy note */}
-                <div className="flex items-center gap-1.5 pt-3 border-t border-gray-100 text-xs text-gray-500">
+                <div className="flex items-center gap-1.5 pt-3 border-t border-app-border-subtle text-xs text-app-text-secondary">
                   <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
                     <path fillRule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clipRule="evenodd" />
                   </svg>
@@ -675,7 +761,12 @@ function QuickComposerContent() {
               )}
 
               {/* CTAs */}
-              <button
+              {scope ? (
+                <div className="space-y-1">
+                  <button type="button" onClick={review} className="w-full bg-primary-600 text-white py-3.5 rounded-xl font-semibold text-lg hover:bg-primary-700 transition-colors" data-testid="gig.review">Review task</button>
+                  <button type="button" onClick={() => { void keepDraft(); }} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="gig.saveDraft">Save draft</button>
+                </div>
+              ) : <button
                 onClick={handlePost}
                 disabled={posting}
                 className="w-full bg-primary-600 text-white py-3.5 rounded-xl font-semibold text-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
@@ -688,7 +779,7 @@ function QuickComposerContent() {
                 ) : (
                   'Post'
                 )}
-              </button>
+              </button>}
 
               <button
                 onClick={handleEditDetails}
@@ -698,15 +789,22 @@ function QuickComposerContent() {
               </button>
             </div>
           ) : (
-            <div className="sticky top-8 bg-gray-50 border border-dashed border-gray-300 rounded-2xl p-8 text-center">
+            <div className="sticky top-8 bg-app-surface-raised border border-dashed border-app-border-strong rounded-2xl p-8 text-center">
               <div className="text-4xl mb-3">✨</div>
-              <p className="text-gray-500 text-sm">
+              <p className="text-app-text-secondary text-sm">
                 Type what you need and tap <strong>Go</strong> — your draft will appear here
               </p>
             </div>
           )}
         </div>
       </div>
+      {scope && publicTask ? (
+        <ReviewTask open={sheet === 'review'} onClose={() => setSheet(null)} task={publicTask} mine={mine} level={handled?.level} onPost={() => { void handlePost(); }} onSaveDraft={() => { void keepDraft(); }} posting={posting} failure={sheet === 'review' ? postError || null : null} />
+      ) : null}
+      {canHandle ? (
+        <DraftInstructions goal={{ title: publicTask?.title || 'Your task', line: publicTask?.line }} negotiable={negotiable} task={draftSubject({ category: draftCategory, requirements: job.requirements, hours: choice.hours, from: startsAt, to: endsAt, place: selectedLocation })} open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}
+          asked={job.asked} until={compareAt} latest={startsAt ?? null} />
+      ) : null}
     </div>
   );
 }

@@ -44,6 +44,9 @@ export default function GigTimeline({
 }) {
   const status = String(gig?.status || '');
   const isCancelled = status === 'cancelled';
+  // A price nobody bids on has offers and a pick (docs/product/gigs-set-prices).
+  const setPrice = gig?.price_style === 'set_price';
+  const needNow = gig?.price_style === 'need_now';
 
   // Build steps
   const steps: TimelineStep[] = [];
@@ -61,18 +64,18 @@ export default function GigTimeline({
   // "Open" and offers no "Compare Bids"; the next one reads "Assigned".
   steps.push({
     key: 'bidding',
-    label: launchFeatures.openGigs ? 'Bidding' : 'Open',
+    label: launchFeatures.openGigs ? (setPrice ? 'Offers' : needNow ? 'Open' : 'Bidding') : 'Open',
     icon: <Tag className="w-4 h-4" />,
     status: status === 'open' ? 'current' : 'done',
     action: status === 'open' && isMyGig && launchFeatures.openGigs
-      ? { label: 'Compare Bids', actionKey: 'compare_bids', variant: 'primary' }
+      ? { label: setPrice ? 'See offers' : 'Compare Bids', actionKey: 'compare_bids', variant: 'primary' }
       : null,
   });
 
   // 3. Bid Selected
   steps.push({
     key: 'selected',
-    label: launchFeatures.openGigs ? 'Bid Selected' : 'Assigned',
+    label: launchFeatures.openGigs ? (setPrice || needNow ? 'Picked' : 'Bid Selected') : 'Assigned',
     icon: <Handshake className="w-4 h-4" />,
     status: status === 'open' ? 'upcoming'
       : status === 'assigned' ? 'current'

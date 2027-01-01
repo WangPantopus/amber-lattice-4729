@@ -69,8 +69,12 @@ BEGIN
  v_room:=(result->>'room_id')::uuid;
  IF v_room IS NULL OR (SELECT count(*) FROM public."ChatParticipant" WHERE room_id=v_room AND is_active)<>2
  OR (SELECT count(*) FROM public."ChatMessage" WHERE room_id=v_room)<>1
- OR (SELECT count(*) FROM public."GigAcceptanceDelivery" WHERE acceptance_id=(SELECT attempt FROM paid_delivery_state))<>3 THEN
+ OR (SELECT count(*) FROM public."GigAcceptanceDelivery" WHERE acceptance_id=(SELECT attempt FROM paid_delivery_state))<>2 THEN
  RAISE EXCEPTION 'Atomic participant/message/notification receipt missing'; END IF;
+ -- The picked helper has no bank account yet, and reads so in this one notice.
+ IF NOT EXISTS(SELECT FROM public."GigAcceptanceDelivery" d JOIN public."Notification" n ON n.id=d.notification_id
+  WHERE d.acceptance_id=(SELECT attempt FROM paid_delivery_state) AND d.kind='bid_accepted' AND n.body LIKE '%add your bank account%') THEN
+ RAISE EXCEPTION 'Picked helper without a bank account not told'; END IF;
  -- The business's staff member acts through the business's own row: never a member of the task's room.
  IF EXISTS(SELECT FROM public."ChatParticipant" WHERE room_id=v_room AND user_id='aae30000-0000-4000-8000-000000000004') THEN
  RAISE EXCEPTION 'Delegate joined the task room'; END IF;

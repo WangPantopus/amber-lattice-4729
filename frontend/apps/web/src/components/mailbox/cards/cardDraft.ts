@@ -9,10 +9,13 @@
 import type { CardMediaRef, CardSignature, HolidayCardArrival } from '@pantopus/api';
 
 const KEY = 'pantopus:card-draft';
+const PUBLIC_KEY = 'pantopus:card-public-draft';
 /** A decorated style's id as styles.json writes them (kept here: sign-out reads this file on every page). */
 const isStyleId = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9]{2,24}$/.test(value);
 /** An upload is sendable for 72 hours (memories contract): a draft older than that would only be refused. */
 const TTL = 72 * 60 * 60_000;
+/** A note started on a public /cards/<slug> page waits up to 24 hours through sign-up or sign-in. */
+const PUBLIC_TTL = 24 * 60 * 60_000;
 
 export type DraftEntry = { kind: 'person'; userId: string; name: string } | { kind: 'email'; email: string };
 export type DraftRecipient = DraftEntry | { kind: 'link' } | { kind: 'list'; entries: DraftEntry[] };
@@ -115,7 +118,87 @@ export function startAssistantCard(user: string, card: {
   return readCardDraft(user)?.fromAssistant === true;
 }
 
+export type PublicCardDraft = {
+  v: 1;
+  designId: string;
+  message: string;
+  toName: string;
+  /** "We've moved": the new address typed so far. */
+  address?: string;
+  /** A card for any occasion: what it's for, in their words. */
+  words?: string;
+  savedAt: number;
+};
+
+/** Keep a note started on a public /cards/<slug> page across sign-up, email verification in a new tab, sign-in, or returning to the card. */
+export function savePublicCardDraft(draft: { designId: string; message: string; toName?: string; address?: string; words?: string }): void {
+  try {
+    const designId = draft.designId.trim();
+    const message = draft.message.slice(0, 500);
+    const toName = (draft.toName ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
+    const address = (draft.address ?? '').slice(0, 400);
+    const words = (draft.words ?? '').trim().slice(0, 40);
+    if (!designId || (!message.trim() && !toName && !address.trim())) {
+      localStorage.removeItem(PUBLIC_KEY);
+      return;
+    }
+    localStorage.setItem(PUBLIC_KEY, JSON.stringify({ v: 1, designId, message, toName, ...(address.trim() ? { address } : {}), ...(words ? { words } : {}), savedAt: Date.now() }));
+  } catch { /* storage unavailable */ }
+}
+
+/** Read a pre-auth public card draft for this design without removing it. */
+export function readPublicCardDraft(designId: string): PublicCardDraft | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PUBLIC_KEY) || 'null') as PublicCardDraft | null;
+    if (!raw || raw.v !== 1 || raw.designId !== designId || !Number.isFinite(raw.savedAt) || Date.now() - raw.savedAt > PUBLIC_TTL) return null;
+    if (!isText(raw.message, 500) || !isText(raw.toName ?? '', 40)) return null;
+    return { ...raw, toName: raw.toName ?? '', address: isText(raw.address, 400) ? raw.address : '', words: isText(raw.words, 40) ? raw.words : '' };
+  } catch {
+    return null;
+  }
+}
+
+/** Read and remove a pre-auth public card draft once SendCardFlow takes ownership of it. */
+export function consumePublicCardDraft(designId: string): PublicCardDraft | null {
+  const draft = readPublicCardDraft(designId);
+  if (draft) {
+    try { localStorage.removeItem(PUBLIC_KEY); } catch { /* storage unavailable */ }
+  }
+  return draft;
+}
+
 /** Sent, taken back, started over, or signed out. */
 export function clearCardDraft(): void {
-  try { sessionStorage.removeItem(KEY); } catch { /* storage unavailable */ }
+  try {
+    sessionStorage.removeItem(KEY);
+    localStorage.removeItem(PUBLIC_KEY);
+  } catch { /* storage unavailable */ }
+}
+
+/** Answers being written on cards' backs ("Write back"), kept in this tab like the card's draft: the words by card. */
+const ANSWERS_KEY = 'pantopus:card-answers';
+
+function readAnswers(): Record<string, string> {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(ANSWERS_KEY) || 'null') as Record<string, unknown> | null;
+    return Object.fromEntries(Object.entries(kept ?? {}).filter((entry): entry is [string, string] => isText(entry[1], 1000)));
+  } catch {
+    return {};
+  }
+}
+
+export function readCardAnswer(cardId: string): string {
+  return readAnswers()[cardId] ?? '';
+}
+
+/** Empty words: sent, or nothing to keep any more. */
+export function saveCardAnswer(cardId: string, words: string): void {
+  const answers = readAnswers();
+  if (words.trim()) answers[cardId] = words; else delete answers[cardId];
+  try { sessionStorage.setItem(ANSWERS_KEY, JSON.stringify(answers)); } catch { /* storage unavailable: nothing is kept */ }
+}
+
+/** On sign-out. */
+export function clearCardAnswers(): void {
+  try { sessionStorage.removeItem(ANSWERS_KEY); } catch { /* storage unavailable */ }
 }

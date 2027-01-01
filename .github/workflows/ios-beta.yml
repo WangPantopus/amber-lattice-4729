@@ -25,14 +25,21 @@ jobs:
     # on black (founder, 2026-11-01). GitHub carries Xcode 27 on its `xcode-27`
     # image, still labeled preview (actions/runner-images#14404).
     runs-on: xcode-27
-    # The Release archive compiles file by file (project.yml): about 24 minutes
-    # on this 7 GB runner. As one whole module it needs a 6.5–9 GB compiler
-    # process and never finished here (ios-v2.0.0 runs 38988562672, 38993086079).
-    timeout-minutes: 90
+    # The Release archive compiles file by file (project.yml). As one whole
+    # module it needs a 6.5–9 GB compiler process and never finished on this
+    # 7 GB runner (ios-v2.0.0 runs 38988562672, 38993086079). It grows with the
+    # app, about one minute for every 60 Swift files: the whole job took 53
+    # minutes for 2.2.0 and 77 for 2.3.0, and 3.0.0 needs about 90. docs/ci-cd.md
+    # ("How long an iPhone release takes") has each limit beside what was
+    # measured. The steps' own limits add up to less than this one, so a slow
+    # step stops by itself, and the build kept before it is still there. GitHub
+    # allows 360 at most.
+    timeout-minutes: 350
     environment: ios-release
 
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 10
 
       - name: Select Xcode
         run: sudo xcode-select -switch /Applications/Xcode_27.1.app
@@ -41,6 +48,7 @@ jobs:
       # the commit the 2.1.2 release ran on November 12, 2026: a tag or branch can be moved to other code,
       # a commit can't. To update one, replace the commit and its version comment together.
       - name: Set up Ruby
+        timeout-minutes: 15
         uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
         with:
           ruby-version: "3.2"
@@ -99,9 +107,91 @@ jobs:
           echo "PANTOPUS_LAUNCH_FEATURES=$keys" >> .env
           echo "Launch keys in this build: $keys"
 
-      - name: Fastlane beta
+      # "Re-run failed jobs" after a failed upload takes the build an earlier attempt of this run kept, and
+      # compiles nothing. A new run always builds.
+      - name: Look for this run's finished build
+        id: earlier
+        if: github.run_attempt > 1
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: store-build-sealed
+          path: ${{ runner.temp }}/earlier
+
+      - name: Open the finished build
+        id: kept
+        if: steps.earlier.outcome == 'success'
+        env:
+          APP_STORE_CONNECT_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_KEY_CONTENT }}
+        run: |
+          mkdir -p build/store
+          if ruby scripts/seal-build.rb open "$RUNNER_TEMP/earlier/Pantopus.ipa.sealed" build/store/Pantopus.ipa; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Using the build an earlier attempt of this run finished. Nothing is compiled again."
+          else
+            echo "::warning::The kept build doesn't open, so this attempt builds again."
+          fi
+
+      # 3.0.0's build is the longest so far, 75 minutes, and the longest it has been silent is 4 minutes.
+      - name: Build and sign
+        if: steps.kept.outputs.found != 'true'
+        timeout-minutes: 210
         env:
           MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
+          # How long fastlane waits for `xcodebuild -showBuildSettings`: 3 seconds unless told otherwise.
+          FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: "120"
+          FASTLANE_HIDE_CHANGELOG: "true"
+          LC_ALL: en_US.UTF-8
+          LANG: en_US.UTF-8
+        run: ruby scripts/run-watched.rb --quiet-minutes 15 --name "The build" -- bundle exec fastlane store_build
+
+      # xcbeautify leaves out some of what xcodebuild said. In the log, not as an artifact: GitHub hides the
+      # secrets it knows in a log, and hides nothing in a file.
+      - name: Show the end of Xcode's own log
+        if: (failure() || cancelled()) && steps.kept.outputs.found != 'true'
+        timeout-minutes: 5
+        run: |
+          df -h "$HOME" | tail -1
+          for log in "$HOME"/Library/Logs/gym/*.log; do
+            [[ -f "$log" ]] || continue
+            echo "::group::Errors in $(basename "$log")"
+            grep -nE '(^|[^a-z])error:|errSec|No space left' "$log" | tail -40 || true
+            echo "::endgroup::"
+            echo "::group::The end of $(basename "$log")"
+            tail -150 "$log" | cut -c1-600
+            echo "::endgroup::"
+          done
+
+      # Kept before the upload, locked: this repository is public, so anybody can download a run's artifacts.
+      # Keeping it is a help, never a reason to stop a release that is ready to upload.
+      - name: Lock the finished build
+        id: seal
+        if: steps.kept.outputs.found != 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          APP_STORE_CONNECT_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_KEY_CONTENT }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sealed"
+          ruby scripts/seal-build.rb seal build/store/Pantopus.ipa "$RUNNER_TEMP/sealed/Pantopus.ipa.sealed"
+
+      - name: Keep the locked build for a retry
+        if: steps.seal.outcome == 'success' && steps.kept.outputs.found != 'true'
+        continue-on-error: true
+        timeout-minutes: 15
+        uses: actions/upload-artifact@v6
+        with:
+          name: store-build-sealed
+          path: ${{ runner.temp }}/sealed/Pantopus.ipa.sealed
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+
+      # Sending 2.3.0 took 11.5 minutes without a word, and Apple's processing 4 more.
+      - name: Upload to TestFlight
+        timeout-minutes: 75
+        env:
           # Optional: with all three set, the lane uploads the build's dSYMs
           # to Sentry; with any of them unset it skips that step.
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -110,4 +200,13 @@ jobs:
           FASTLANE_HIDE_CHANGELOG: "true"
           LC_ALL: en_US.UTF-8
           LANG: en_US.UTF-8
-        run: bundle exec fastlane beta
+        run: ruby scripts/run-watched.rb --quiet-minutes 30 --name "The upload" -- bundle exec fastlane store_upload
+
+      - name: Say how to try the upload again
+        if: failure()
+        run: |
+          if [[ -f build/store/Pantopus.ipa ]]; then
+            echo "::error title=The build is finished::Only the upload is missing. \"Re-run failed jobs\" uploads the kept build without compiling (kept for 7 days)."
+          else
+            echo "::error title=There is no build::Read the step that failed. While GitHub is the problem, build on a Mac: frontend/apps/ios/scripts/local-release.sh."
+          fi

@@ -140,16 +140,21 @@ function listPostage(b: Balance, count: number, media = 0): string {
   return `${plural(paid, "stamp")} (${plural(left, "stamp")} left after this).`;
 }
 
+/** What a card by link costs its sender (server key link_free): the same words on the iPhone and Android. */
+const LINK_IS_FREE = "A card you send by link is free.";
+
 /** The line from before the free photo cards, when a photo or greeting needs a bought stamp and none is left. */
 const MEDIA_NEEDS_BOUGHT = "Free stamps send your card and note. A photo or voice greeting needs a bought stamp.";
 
 /**
  * What this card costs, beside Seal and send, in the card's own stamp; `count` cards on a list, one stamp each.
  * `mediaCards` (only with `improved`): of them, the cards whose own photo or greeting spends a bought stamp, past the free
- * photo places; such a card says it takes a bought stamp. Left out, every line is as it was.
+ * photo places; such a card says it takes a bought stamp. Left out, every line is as it was. `free`: a card by link, which
+ * takes no stamp whatever is left.
  */
-export function PostageLine({ stamps, design, count = 1, mediaCards = 0 }: { stamps: Stamps; design: string; count?: number; mediaCards?: number }) {
+export function PostageLine({ stamps, design, count = 1, mediaCards = 0, free = false }: { stamps: Stamps; design: string; count?: number; mediaCards?: number; free?: boolean }) {
   const b = stamps.balance;
+  if (free) return <PostageSlip design={design} title="Postage" line={`${LINK_IS_FREE} It takes no stamp.`} />;
   if (!b) return null;
   const bought = Math.min(count, Math.max(0, mediaCards));
   const paidLeft = Math.max(0, b.paid_remaining);
@@ -168,13 +173,16 @@ export function PostageLine({ stamps, design, count = 1, mediaCards = 0 }: { sta
           : b.free_remaining === 1
             ? "Free: this is your last free card."
             : `1 stamp (${plural(b.available - 1, "stamp")} left after this).`;
+  return <PostageSlip design={design} title={count > 1 ? `Postage · ${count} people · ${plural(count, "stamp")}` : "Postage"} line={line} short={short} />;
+}
+
+/** The slip the postage is written on, with the card's own stamp. */
+function PostageSlip({ design, title, line, short = false }: { design: string; title: string; line: string; short?: boolean }) {
   return (
     <div data-testid="postageLine" className="flex items-center gap-3 rounded-xl border border-dashed border-[#d6cbb6] bg-[#fffdf8] px-3 py-2.5">
       <img src={cardStampFile(null, design)} alt="" className="h-[40px] w-[32px] rotate-3 drop-shadow-[0_1px_2px_rgba(60,40,10,0.3)]" />
       <div className="min-w-0 flex-1">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8a7f6c]">
-          {count > 1 ? `Postage · ${count} people · ${plural(count, "stamp")}` : "Postage"}
-        </p>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8a7f6c]">{title}</p>
         <p className="text-[14px] leading-[19px] text-[#1f2937]" style={short ? { color: WAX } : undefined}>{line}</p>
       </div>
     </div>
@@ -212,9 +220,13 @@ function dayWords(day: string | null | undefined): string | null {
 /**
  * What a stamp sends and the fine print (the founder's words of 2026-11-28, evening). With no thank-you cards in the read
  * (or the card improvements off), the words from before; while a thank-you card can be sent, by what is open: both
- * kinds, thank-you cards until their `closes_on`, or the year-round ones (no date).
+ * kinds, thank-you cards until their `closes_on`, or the year-round ones (no date). `linkFree`: a card by link needs none.
  */
-export function stampSheetWords(thankYou: { only?: boolean; closes_on?: string | null } | null | undefined): { what: string; fine: string } {
+export function stampSheetWords(thankYou: { only?: boolean; closes_on?: string | null } | null | undefined, linkFree = false): { what: string; fine: string } {
+  const words = stampWords(thankYou);
+  return linkFree ? { ...words, what: `${words.what} ${LINK_IS_FREE}` } : words;
+}
+function stampWords(thankYou: { only?: boolean; closes_on?: string | null } | null | undefined): { what: string; fine: string } {
   const after = 'unused stamps stay in your account. Receiving cards and replying are always free.';
   if (!thankYou) return { what: 'One stamp sends one Christmas card to one person.', fine: `Digital delivery only. Christmas cards can be sent until December 31; ${after}` };
   const until = dayWords(thankYou.closes_on);
@@ -230,7 +242,7 @@ export function stampSheetWords(thankYou: { only?: boolean; closes_on?: string |
  * The stamp books: what's left, the three books, and what a stamp does. `short`: opened for a list whose cards need more
  * stamps than are left. `thankYou`: the read's `thank_you`, only while the card improvements are on (its words).
  */
-export function StampSheet({ open, onClose, stamps, short = null, reason = null, overTable = false, thankYou = null }: {
+export function StampSheet({ open, onClose, stamps, short = null, reason = null, overTable = false, thankYou = null, linkFree = false }: {
   open: boolean;
   onClose: () => void;
   stamps: Stamps;
@@ -238,6 +250,8 @@ export function StampSheet({ open, onClose, stamps, short = null, reason = null,
   /** Why it opened, when free stamps don't cover this card (a photo or voice needs a bought one). */
   reason?: string | null;
   thankYou?: { only?: boolean; closes_on?: string | null } | null;
+  /** GET /cards `link_free`: the sheet says that a card by link needs no stamp. */
+  linkFree?: boolean;
   /** Opened while sealing a card on the table: drawn above it. */
   overTable?: boolean;
 }) {
@@ -260,7 +274,7 @@ export function StampSheet({ open, onClose, stamps, short = null, reason = null,
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <h2 id={headingId} className="text-[26px] leading-8" style={{ fontFamily: SERIF }}>Stamp books</h2>
-            <p className="mt-1 text-[14px] text-[#4e5563]">{stampSheetWords(thankYou).what}</p>
+            <p className="mt-1 text-[14px] text-[#4e5563]">{stampSheetWords(thankYou, linkFree).what}</p>
           </div>
           <button type="button" aria-label="Close" onClick={onClose} className="-mr-1 flex h-10 w-10 items-center justify-center rounded-full text-[#4e5563] hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d]">
             <X className="h-5 w-5" aria-hidden />

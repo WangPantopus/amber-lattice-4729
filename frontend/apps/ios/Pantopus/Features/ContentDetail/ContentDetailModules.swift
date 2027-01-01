@@ -31,6 +31,12 @@ public enum ContentDetailModule: Sendable, Hashable, Identifiable {
     case lineItems(ContentDetailLineItems)
     case summary(ContentDetailSummary)
     case locationMap(ContentDetailLocationMap)
+    /// What the job must include, row by row (`gig_scope`).
+    case included(ContentDetailIncluded)
+    /// What the poster filled in, a label over each answer (`answers`).
+    case facts(ContentDetailFacts)
+    /// Where it stands for whoever looks, before everything else (`deal_auto_reserve`).
+    case standing(ContentDetailStanding)
 
     public var id: String {
         switch self {
@@ -48,8 +54,45 @@ public enum ContentDetailModule: Sendable, Hashable, Identifiable {
         case let .lineItems(m): "lineitems_\(m.title)"
         case .summary: "summary"
         case .locationMap: "location_map"
+        case .included: "included"
+        case .facts: "facts"
+        case .standing: "standing"
         }
     }
+}
+
+/// "Pantopus reserved you for Maya until 2:30 PM", and what that means.
+public struct ContentDetailStanding: Sendable, Hashable {
+    public let title: String
+    public let line: String
+    /// Not theirs yet: amber.
+    public let waits: Bool
+}
+
+/// What a task asks for: the helper's rows, and what the poster has.
+public struct ContentDetailIncluded: Sendable, Hashable {
+    public struct Row: Sendable, Hashable, Identifiable {
+        public let id: String
+        public let label: String
+        public let isPosters: Bool
+    }
+
+    public let title: String
+    public let rows: [Row]
+}
+
+/// What a task's poster filled in, and a line under it. A lock marks what only its two sides read.
+public struct ContentDetailFacts: Sendable, Hashable {
+    public struct Row: Sendable, Hashable, Identifiable {
+        public let id: String
+        public let label: String
+        public let value: String
+        public let isLocked: Bool
+    }
+
+    public let title: String
+    public let rows: [Row]
+    public let note: String?
 }
 
 /// Long paragraph with section title. Used for gigs "What needs doing"
@@ -73,13 +116,23 @@ public struct ContentDetailDetailRow: Sendable, Hashable {
     public let rowIcon: PantopusIcon
     public let label: String
     public let trailing: String?
+    /// The address Maps shows the way to when the row is tapped; nil for a row that opens nothing.
+    public let mapsAddress: String?
 
-    public init(title: String, sectionIcon: PantopusIcon?, rowIcon: PantopusIcon, label: String, trailing: String?) {
+    public init(
+        title: String,
+        sectionIcon: PantopusIcon?,
+        rowIcon: PantopusIcon,
+        label: String,
+        trailing: String?,
+        mapsAddress: String? = nil
+    ) {
         self.title = title
         self.sectionIcon = sectionIcon
         self.rowIcon = rowIcon
         self.label = label
         self.trailing = trailing
+        self.mapsAddress = mapsAddress
     }
 }
 
@@ -126,31 +179,6 @@ public struct ContentDetailTwoStop: Sendable, Hashable {
         self.title = title
         self.icon = icon
         self.stops = stops
-    }
-}
-
-/// Interactive mini map for task location — tap to open a full-screen
-/// explorer with pan and zoom (mirrors the RN / web gig detail map).
-public struct ContentDetailLocationMap: Sendable, Hashable {
-    public let latitude: Double
-    public let longitude: Double
-    /// When true, render a ~500m privacy circle instead of an exact pin.
-    public let isApproximate: Bool
-    public let footnote: String
-    public let category: GigsCategory
-
-    public init(
-        latitude: Double,
-        longitude: Double,
-        isApproximate: Bool,
-        footnote: String,
-        category: GigsCategory
-    ) {
-        self.latitude = latitude
-        self.longitude = longitude
-        self.isApproximate = isApproximate
-        self.footnote = footnote
-        self.category = category
     }
 }
 
@@ -324,14 +352,16 @@ public struct ContentDetailBidRow: Sendable, Hashable, Identifiable {
     public let ratingLine: String?
     public let amount: String
     public let verified: Bool
-    /// Optional tag pill ("fastest reply" / "has van" — V2; "Winner" is
+    /// Optional tag pill ("fastest reply" / "has van" — V2; "Picked" is
     /// derived from `won`).
     public let tag: String?
-    /// Winning bid in the awarded state — green row tint + Winner pill +
+    /// The picked bid in the awarded state — green row tint + Picked pill +
     /// green amount.
     public let won: Bool
     /// Losing bid in the awarded state — 55% opacity + struck-through amount.
     public let dimmed: Bool
+    /// The person whose profile the row opens; nil opens nothing.
+    public let userId: String?
 
     public init(
         id: String,
@@ -343,7 +373,8 @@ public struct ContentDetailBidRow: Sendable, Hashable, Identifiable {
         verified: Bool,
         tag: String? = nil,
         won: Bool = false,
-        dimmed: Bool = false
+        dimmed: Bool = false,
+        userId: String? = nil
     ) {
         self.id = id
         self.initials = initials
@@ -355,6 +386,7 @@ public struct ContentDetailBidRow: Sendable, Hashable, Identifiable {
         self.tag = tag
         self.won = won
         self.dimmed = dimmed
+        self.userId = userId
     }
 }
 

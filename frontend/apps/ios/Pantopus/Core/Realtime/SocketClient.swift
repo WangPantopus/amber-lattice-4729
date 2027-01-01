@@ -9,6 +9,7 @@
 import Foundation
 import Logging
 import SocketIO
+import UIKit
 
 @Observable
 @MainActor
@@ -72,8 +73,9 @@ final class SocketClient {
     /// hammer the backend in the background, and suppresses reconnects until
     /// `completeForegroundResume(generation:token:)` runs on `.active`.
     private(set) var isSuspendedForBackground = false
-    /// True while Socket.IO retries (its backoff): after an unexpected drop,
-    /// or after a first connection attempt failed (the app opened offline).
+    /// A voice call rings or goes on (`setHeldForCall`).
+    private var isHeldForCall = false
+    /// True while Socket.IO retries (its backoff): after an unexpected drop, or a first attempt that failed (opened offline).
     private var isRetrying = false
     /// Set by any retry and cleared by the connection that ends it (or sign-out).
     private var retriedSinceConnected = false
@@ -232,6 +234,7 @@ final class SocketClient {
     /// loop doesn't hammer the backend while suspended. Coming back starts a
     /// new connection, which gets its own single auth recovery.
     func enterBackground() {
+        guard !isHeldForCall else { return }
         lifecycleGeneration += 1
         isSuspendedForBackground = true
         authRecoveryTask?.cancel()
@@ -239,6 +242,18 @@ final class SocketClient {
         attemptedAuthRecovery = false
         if socket != nil {
             disconnectTransport()
+        }
+    }
+
+    /// A voice call needs the socket with the app in the background too, also in an app its push has just started: held, it
+    /// isn't torn down there and may connect. Let go, it is as if the app went to the background now.
+    func setHeldForCall(_ isHeld: Bool) {
+        guard isHeld != isHeldForCall else { return }
+        isHeldForCall = isHeld
+        if isHeld {
+            isSuspendedForBackground = false
+        } else if UIApplication.shared.applicationState == .background {
+            enterBackground()
         }
     }
 
@@ -268,6 +283,23 @@ final class SocketClient {
     func reconnectNowIfWaiting() {
         guard !isSuspendedForBackground, isRetrying, !stoppedForRevocation, let token = authToken else { return }
         disconnectTransport()
+        connect(token: token)
+    }
+
+    private func retryRefusedConnection() {
+        noteRetry()
+        let generation = connectionGeneration
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Double.random(in: 1.5...4)))
+            if let self, connectionGeneration == generation, connectionState != .connected { reconnectNowIfWaiting() }
+        }
+    }
+
+    /// The network changed under an open connection, which Socket.IO would notice up to 20 seconds later.
+    func reconnectOnNewNetwork() {
+        guard !isSuspendedForBackground, !stoppedForRevocation, socket != nil, let token = authToken else { return }
+        disconnectTransport()
+        retriedSinceConnected = true // What was missed in between is caught up, as after any drop.
         connect(token: token)
     }
 
@@ -321,7 +353,11 @@ final class SocketClient {
             stopForRevocation(reason: message)
             return
         }
-        guard Self.refreshableAuthErrorMarkers.contains(where: { lower.contains($0) }) else { return }
+        guard Self.refreshableAuthErrorMarkers.contains(where: { lower.contains($0) }) else {
+            // The server couldn't check the sign-in just now. Socket.IO doesn't try a refused handshake again by itself.
+            if lower.contains("unavailable") { retryRefusedConnection() }
+            return
+        }
         guard authRecoveryTask == nil, !attemptedAuthRecovery, !stoppedForRevocation, socket != nil else { return }
         attemptedAuthRecovery = true
         authRecoveryTask = Task { [weak self] in
@@ -410,8 +446,7 @@ extension SocketClient {
                     let decoded = try decoder.decode(T.self, from: jsonData)
                     continuation.yield(decoded)
                 } catch {
-                    // Silently drop malformed events — callers can add logging
-                    // if they care about this.
+                    // Malformed events are dropped.
                 }
             }
             // Registered even before a socket exists: `connect(token:)` attaches it.

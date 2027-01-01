@@ -70,17 +70,9 @@ class SetNewPasswordViewModel
                     }
 
             /**
-             * Helper line under the new-password field. Praise once the meter
-             * reaches "Strong"; otherwise the guiding rule. Two-state per the
-             * design (`Use 12+ …` → `Great — …`).
+             * Helper line under the new-password field: the rule, and how the password stands.
              */
-            val strengthHint: String
-                get() =
-                    if (passwordStrength >= 3) {
-                        "Great — long, with a number and a symbol."
-                    } else {
-                        "Use 12+ characters with a number and a symbol."
-                    }
+            val strengthHint: String get() = AuthValidation.passwordHint(password)
 
             val confirmMatch: ConfirmMatch
                 get() =

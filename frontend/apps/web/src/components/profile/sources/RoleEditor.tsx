@@ -7,6 +7,7 @@ import type { ProfileRoleFields, ProfileRoleLine } from '@pantopus/api';
 import { extractApiError } from '@/lib/auth-utils';
 import Screen from './Screen';
 import Picture from './Picture';
+import { askBeforeLeaving, useBackAsks } from '@/components/takenCareOf/useSettling';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const TITLE_MAX = 40;
@@ -99,11 +100,13 @@ function Editor({ role, onClose, onSaved }: { role: ProfileRoleLine | null; onCl
     ? title !== role.title || relation !== role.relation || from !== (role.from?.slice(0, 7) ?? '') || (now ? null : to) !== (role.to?.slice(0, 7) ?? null)
     : Boolean(title.trim() || whereText.trim() || place || from || to);
 
-  const close = () => {
+  const close = async () => {
     if (saving) return;
-    if (dirty && !window.confirm('Leave without saving? What you wrote here won’t be kept.')) return;
+    if (dirty && !(await askBeforeLeaving({ title: 'Leave without saving?', description: 'What you wrote here won’t be kept.', confirmLabel: 'Leave without saving', cancelLabel: 'Keep changing', variant: 'destructive' }))) return;
+    await leave();
     onClose();
   };
+  const leave = useBackAsks(dirty, () => { void close(); });
 
   const save = async () => {
     if (!title.trim()) { setError('Give the role a title.'); return; }
@@ -116,6 +119,7 @@ function Editor({ role, onClose, onSaved }: { role: ProfileRoleLine | null; onCl
       const fields = { title: title.trim(), relation, from, to: now ? null : to };
       if (role) await api.profilePage.updateRole(role.id, fields);
       else await api.profilePage.createRole({ ...fields, where: place ? { business_user_id: place.id } : { name: whereText.trim().slice(0, PLACE_MAX) } } as ProfileRoleFields);
+      await leave();
       onSaved();
     } catch (err) {
       setError(extractApiError(err, 'Couldn’t save it. Try again.'));
@@ -125,11 +129,12 @@ function Editor({ role, onClose, onSaved }: { role: ProfileRoleLine | null; onCl
 
   const remove = async () => {
     if (!role) return;
-    if (!window.confirm(`Remove “${role.title}” from your Work?`)) return;
+    if (!(await askBeforeLeaving({ title: `Remove “${role.title}” from your Work?`, confirmLabel: 'Remove', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
     setSaving('remove');
     setError(null);
     try {
       await api.profilePage.deleteRole(role.id);
+      await leave();
       onSaved();
     } catch (err) {
       setError(extractApiError(err, 'Couldn’t remove it. Try again.'));
@@ -152,7 +157,7 @@ function Editor({ role, onClose, onSaved }: { role: ProfileRoleLine | null; onCl
   return (
     <Screen
       open
-      onClose={close}
+      onClose={() => { void close(); }}
       close="close"
       z="z-[60]"
       title={role ? 'Change role' : 'Worked or learned'}

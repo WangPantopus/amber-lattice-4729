@@ -12,7 +12,8 @@ export { chatHistoryMessageIds, chatHistoryRooms, isChatStorageActiveFor, isChat
 
 const HISTORY_BYTES = 5 * 1024 * 1024;
 const RECEIVED_MEDIA_BYTES = 50 * 1024 * 1024;
-const OUTBOX_BYTES = 100 * 1024 * 1024;
+// Drafts and waiting messages together: one message may hold what the server takes at once (250 MB).
+const OUTBOX_BYTES = 260 * 1024 * 1024;
 const OUTBOX_FULL = 'Your pending messages and drafts are full (100 items or 100 MB). Send or remove an item before adding more.';
 export interface ChatDraftCommit { key: string; revision: string; mediaKeys: string[] }
 export interface ChatRecordMutation {

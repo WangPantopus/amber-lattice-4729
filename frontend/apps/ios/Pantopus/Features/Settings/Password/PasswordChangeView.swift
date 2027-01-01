@@ -53,6 +53,9 @@ public struct PasswordChangeView: View {
             .background(Theme.Color.appBg)
         }
         .background(Theme.Color.appBg)
+        // Half folded like a book, the form keeps to one page of the iPhone Duo instead of the crease.
+        .readableColumnBesideFold()
+        .mailClosesOnEscape("Cancel", dropsWords: viewModel.fields.values.contains { !$0.value.isEmpty }, perform: onBack)
         .accessibilityIdentifier("passwordChange")
         .task { await viewModel.load() }
         .overlay(alignment: .bottom) {
@@ -89,6 +92,7 @@ public struct PasswordChangeView: View {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("passwordChangeBack")
@@ -133,6 +137,7 @@ public struct PasswordChangeView: View {
                 }
             )
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .disabled(viewModel.isRequestingReset || viewModel.isSaving)
             .accessibilityIdentifier("passwordChangeResetLink")
         }
@@ -153,7 +158,8 @@ public struct PasswordChangeView: View {
                     contentType: .newPassword,
                     identifier: "field_new"
                 )
-                StrengthMeter(viewModel.strength)
+                // The same meter as at sign-up: one password is never strong there and weak here.
+                PasswordStrengthRow(score: viewModel.strengthScore, label: viewModel.strengthLabel, hint: viewModel.strengthHint)
             }
             PasswordEntryField(
                 "Confirm new password",
@@ -180,6 +186,7 @@ public struct PasswordChangeView: View {
                     .frame(maxWidth: .infinity, minHeight: 38)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.md)
             .accessibilityIdentifier("passwordChangeCancel")
         }
     }
@@ -209,7 +216,11 @@ public struct PasswordChangeView: View {
         )
         .background(viewModel.isValid ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .pointerLift(cornerRadius: Radii.lg)
         .disabled(!viewModel.isValid || viewModel.isSaving)
+        .sendsOnCommandReturn("Update password", enabled: viewModel.isValid, isSending: viewModel.isSaving) {
+            Task { await viewModel.save() }
+        }
         .accessibilityLabel("Update password")
         .accessibilityIdentifier("passwordChangeUpdateButton")
     }

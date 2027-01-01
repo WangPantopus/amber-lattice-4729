@@ -5,17 +5,25 @@ package app.pantopus.android.ui.screens.contentdetail
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.listing_offers.ListingConfirmDto
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferDto
+import app.pantopus.android.data.api.models.listings.ListingBestByDay
 import app.pantopus.android.data.api.models.listings.ListingDto
 import app.pantopus.android.data.api.models.payments.CreatePaymentIntentRequest
 import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.listing_offers.ListingOffersRepository
 import app.pantopus.android.data.listings.ListingsRepository
+import app.pantopus.android.data.listings.PlacePoint
 import app.pantopus.android.data.payments.PaymentsRepository
+import app.pantopus.android.ui.screens.compose.listing.showsArea
+import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.marketplace.ListingGradient
+import app.pantopus.android.ui.screens.marketplace.LookedFor
+import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -26,6 +34,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
+@Suppress("TooManyFunctions")
 class ListingDetailViewModel
     @Inject
     constructor(
@@ -37,12 +46,15 @@ class ListingDetailViewModel
     ) : ViewModel() {
         companion object {
             const val LISTING_ID_KEY = "listingId"
+            private const val ON_SALE = "active"
+            private const val NOT_BACK_YET = "It isn’t back on sale yet. Try again."
+            private const val NOT_CONFIRMED_BACK = "We couldn’t confirm that it’s back on sale. Check your connection and try again."
 
             /** The listing's public web page, the link the cover's share chip sends (as the gig detail's share does). */
             fun shareUrl(listingId: String): String = "https://pantopus.com/listing/$listingId"
         }
 
-        private val listingId: String = savedStateHandle.get<String>(LISTING_ID_KEY) ?: ""
+        val listingId: String = savedStateHandle.get<String>(LISTING_ID_KEY) ?: ""
 
         private val _state = MutableStateFlow<ContentDetailUiState>(ContentDetailUiState.Loading)
         val state: StateFlow<ContentDetailUiState> = _state.asStateFlow()
@@ -52,8 +64,16 @@ class ListingDetailViewModel
 
         /** The viewer's own open (pending or countered) offer; the dock then shows it in place of "Make offer". */
         private var myOffer: ListingOfferDto? = null
+
+        /** The viewer's newest offer, whatever became of it. */
+        private var newestOffer: ListingOfferDto? = null
         private var checkoutReadFailed = false
         private var isCheckingOut = false
+        private var isConfirming = false
+        private var isPuttingBack = false
+
+        /** Something they tapped is on its way: the page isn't read over it. */
+        private val isSending: Boolean get() = isCheckingOut || isConfirming || isPuttingBack
         private var checkoutUserId: String? = null
         private var checkoutOfferId: String? = null
         private var readInFlight = false
@@ -70,6 +90,12 @@ class ListingDetailViewModel
         /** The viewer's open offer on this listing, shown with Withdraw when they tap "Your offer". */
         fun myOfferSnapshot(): ListingOfferDto? = myOffer
 
+        /** How the viewer's own offer stands, also once it is over. */
+        fun newestOfferSnapshot(): ListingOfferDto? = acceptedOffer ?: myOffer ?: newestOffer
+
+        /** The seller corrected something under the viewer's offer: that comes before paying for it. */
+        fun mustLookAgain(): Boolean = (acceptedOffer ?: myOffer)?.view?.outdated != null && !isSold()
+
         /**
          * True when the loaded listing is owned by the currently signed-in
          * user. Drives the dock's "Make offer" → "View offers" swap.
@@ -80,32 +106,87 @@ class ListingDetailViewModel
             return owner == me
         }
 
+        /** Whether the seller's page has the server's badge for whom it is kept; null until that was asked. */
+        private var sellersBadge: Boolean? = null
+
+        fun onSellersBadge(isShown: Boolean) {
+            if (sellersBadge == isShown) return
+            sellersBadge = isShown
+            if (_state.value is ContentDetailUiState.Loaded) rebuild()
+        }
+
+        /** Where the server's badge says how it stands, the page adds no word of its own ("Pickup pending" beside "Reserved"). */
+        private fun hasBadge(): Boolean =
+            when {
+                rawListing?.item == null -> false
+                isOwnedByMe() -> sellersBadge != false
+                else -> acceptedOffer?.badge != null
+            }
+
         /** True when the loaded listing is sold; its dock then offers "Find similar" instead of an offer. */
         fun isSold(): Boolean = rawListing?.let { Projection.isSold(it) } == true
 
         /**
-         * The cover's bookmark chip. `POST /api/listings/:id/save` toggles the save and answers the new state:
-         * the chip flips at once and settles on that answer, or flips back and reports through [onError].
+         * The cover's bookmark chip. `POST /api/listings/:id/save` asks for the state it wants and answers it: the
+         * chip flips at once and settles on that answer, or flips back; [onSettled] is told what happened.
          */
-        fun toggleSave(onError: (String) -> Unit = {}) {
+        fun toggleSave(onSettled: (words: String, isError: Boolean) -> Unit = { _, _ -> }) {
             if (saveInFlight || rawListing == null) return
             saveInFlight = true
             val target = !_saved.value
             _saved.value = target
             viewModelScope.launch {
-                when (val result = repo.save(listingId)) {
-                    is NetworkResult.Success -> _saved.value = result.data.saved ?: target
+                when (val result = repo.save(listingId, saved = target)) {
+                    is NetworkResult.Success -> {
+                        _saved.value = result.data.saved ?: target
+                        onSettled(if (target) SavedDoor.SAVED else SavedDoor.REMOVED, false)
+                    }
                     is NetworkResult.Failure -> {
                         _saved.value = !target
-                        onError(if (target) "Couldn't save this listing." else "Couldn't remove the save.")
+                        onSettled(if (target) "Couldn't save this item. Try again." else SavedDoor.NOT_REMOVED, true)
                     }
                 }
                 saveInFlight = false
             }
         }
 
+        /** Something they look for: the main action is to write to them. */
+        fun takesOnlyMessages(): Boolean =
+            rawListing?.let { Projection.takesOnlyMessages(it, isOwnedByMe(), hasOwn = myOffer != null || hasCheckoutAction()) } == true
+
+        /** The seller's own, off sale and not sold: its main action is to put it back. */
+        fun canPutBack(): Boolean = isOwnedByMe() && rawListing?.let { Projection.isOffSale(it) } == true
+
+        /**
+         * `PATCH /api/listings/:id/status`. Whatever the answer was, or when none came, the listing is read again and the page
+         * shows what is true. A refusal is said in the server's words, while it is off sale still: of two taps in one moment one
+         * can be refused although it went back.
+         */
+        fun putBackOnSale(
+            onDone: () -> Unit,
+            onError: (String) -> Unit,
+        ) {
+            if (isPuttingBack || readInFlight || !canPutBack()) return
+            isPuttingBack = true
+            rebuild()
+            viewModelScope.launch {
+                val error = (repo.putBackOnSale(listingId) as? NetworkResult.Failure)?.error
+                val read = (repo.detail(listingId) as? NetworkResult.Success)?.data?.listing
+                rawListing = read ?: rawListing?.let { if (error == null) it.copy(status = ON_SALE) else it }
+                isPuttingBack = false
+                rebuild()
+                when {
+                    rawListing?.status == ON_SALE -> onDone()
+                    // Sold or changed by them somewhere else: the page says so itself.
+                    !canPutBack() -> Unit
+                    error is NetworkError.ClientError || error is NetworkError.Forbidden -> onError(error.message)
+                    else -> onError(if (read == null) NOT_CONFIRMED_BACK else NOT_BACK_YET)
+                }
+            }
+        }
+
         fun load() {
-            if (readInFlight || isCheckingOut) return
+            if (readInFlight || isSending) return
             viewModelScope.launch { refreshContent() }
         }
 
@@ -131,11 +212,17 @@ class ListingDetailViewModel
         private suspend fun refreshCheckout() {
             acceptedOffer = null
             myOffer = null
+            newestOffer = null
             checkoutReadFailed = false
             val viewerId = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id ?: return
-            if (isOwnedByMe() || isSold()) return
+            // A sold listing still tells its buyer that it is theirs, where the server says more than a price.
+            if (isOwnedByMe() || (isSold() && rawListing?.item == null)) return
             when (val offers = offersRepo.listOffers(listingId)) {
                 is NetworkResult.Success -> {
+                    newestOffer =
+                        offers.data.offers
+                            .filter { (it.buyerId ?: it.buyer?.id) == viewerId }
+                            .maxByOrNull { it.updatedAt.orEmpty() }
                     acceptedOffer =
                         offers.data.offers.firstOrNull {
                             it.status == "accepted" && (it.buyerId ?: it.buyer?.id) == viewerId
@@ -161,14 +248,30 @@ class ListingDetailViewModel
         fun hasCheckoutAction(): Boolean =
             !isSold() && !isOwnedByMe() && (acceptedOffer != null || checkoutReadFailed || isAwaitingConfirmation)
 
+        /** It is kept for this buyer: paying and saying that they have it happen on its own page, after what they look at first. */
+        fun isKept(): Boolean = rawListing?.item != null && acceptedOffer?.reservation != null
+
+        /**
+         * "Do you have it?", while the buyer's card is held and the server asks. It stands also without the deal agent's other
+         * screens: only this yes charges the card, and a card sale can't end without it.
+         */
+        fun confirmSnapshot(): ListingConfirmDto? =
+            acceptedOffer?.checkout?.confirm?.takeIf {
+                !isAwaitingConfirmation && !checkoutReadFailed && !isKept() && it.yes.isNotBlank()
+            }
+
         private fun checkoutButton(): ContentDetailDockButton? {
             val summary = acceptedOffer?.checkout
             return when {
+                isConfirming -> ContentDetailDockButton("Saving…", PantopusIcon.Clock, enabled = false)
+                mustLookAgain() -> ContentDetailDockButton("Look at it again")
+                isKept() -> ContentDetailDockButton("See what comes next")
                 isCheckingOut -> ContentDetailDockButton("Checking payment…", PantopusIcon.Clock, enabled = false)
                 isAwaitingConfirmation -> ContentDetailDockButton("Check payment status", PantopusIcon.Clock)
                 checkoutReadFailed -> ContentDetailDockButton("Check payment", PantopusIcon.Clock)
                 acceptedOffer == null -> null
                 summary == null -> ContentDetailDockButton("Check payment", PantopusIcon.Clock)
+                confirmSnapshot() != null -> ContentDetailDockButton(confirmSnapshot()?.yes.orEmpty())
                 summary.canContinue && summary.state in setOf("ready", "retry", "pending") ->
                     ContentDetailDockButton(if (summary.state == "retry") "Retry checkout" else "Continue checkout")
                 else -> checkoutStatusButton(summary.state)
@@ -203,8 +306,46 @@ class ListingDetailViewModel
 
         private fun rebuild() {
             val listing = rawListing ?: return
-            _state.value = ContentDetailUiState.Loaded(Projection.project(listing, isOwnedByMe(), checkoutButton(), myOffer))
+            val confirm = confirmSnapshot()
+            val shown = Projection.project(listing, isOwnedByMe(), checkoutButton(), myOffer, hasBadge(), isPuttingBack)
+            _state.value =
+                ContentDetailUiState.Loaded(
+                    if (confirm == null || isSold()) shown else shown.copy(dock = shown.dock.copy(note = confirm.body)),
+                )
         }
+
+        /**
+         * The buyer has it: charges their held card for exactly the [confirm] they read. "Paid" is said only once the server
+         * says so; after an answer that didn't arrive, the offer itself is read again.
+         */
+        fun confirmReceived(
+            confirm: ListingConfirmDto,
+            onPaid: () -> Unit,
+            onError: (String) -> Unit,
+        ) {
+            val offer = acceptedOffer
+            if (offer == null || isConfirming || readInFlight) return
+            isConfirming = true
+            rebuild()
+            viewModelScope.launch {
+                val error = (offersRepo.confirmReceived(listingId, offer.id, confirm) as? NetworkResult.Failure)?.error
+                val refused = error is NetworkError.ClientError || error is NetworkError.Forbidden
+                val paid = error == null || (!refused && isCompleted(offer.id))
+                isConfirming = false
+                refreshContent()
+                when {
+                    paid -> onPaid()
+                    refused -> onError(error?.message.orEmpty())
+                    else -> onError(DealWords.UNHEARD)
+                }
+            }
+        }
+
+        private suspend fun isCompleted(offerId: String): Boolean =
+            (offersRepo.listOffers(listingId) as? NetworkResult.Success)
+                ?.data
+                ?.offers
+                ?.any { it.id == offerId && it.status == "completed" } == true
 
         fun continueCheckout(
             onReady: (PaymentIntentSheetParamsDto) -> Unit,
@@ -338,7 +479,7 @@ class ListingDetailViewModel
         ) {
             val offer = myOffer?.takeIf { it.status == "countered" } ?: return onResult(false)
             viewModelScope.launch {
-                when (val result = offersRepo.accept(listingId, offer.id)) {
+                when (val result = offersRepo.accept(listingId, offer)) {
                     is NetworkResult.Success -> {
                         onResult(true)
                         refreshContent()
@@ -357,6 +498,8 @@ class ListingDetailViewModel
                 isViewerOwner: Boolean = false,
                 checkoutButton: ContentDetailDockButton? = null,
                 myOffer: ListingOfferDto? = null,
+                hasBadge: Boolean = false,
+                isPuttingBack: Boolean = false,
             ): ContentDetailContent {
                 val isFree = listing.isFree ?: false
                 val sold = isSold(listing)
@@ -399,9 +542,16 @@ class ListingDetailViewModel
                                 conditionLabel(listing.condition)?.let {
                                     add(ContentDetailModule.DetailsGrid.Row("Condition", it))
                                 }
+                                listing.ingredients?.takeIf { it.isNotEmpty() }?.let {
+                                    add(ContentDetailModule.DetailsGrid.Row("Ingredients", it.joinToString(", ")))
+                                }
+                                ListingBestByDay.label(listing.bestByDate)?.let {
+                                    add(ContentDetailModule.DetailsGrid.Row("Best by", it))
+                                }
                                 listing.locationName?.takeIf { it.isNotEmpty() }?.let {
                                     add(ContentDetailModule.DetailsGrid.Row("Location", it))
                                 }
+                                pinRow(listing).takeIf { isViewerOwner }?.let(::add)
                             }
                         if (detailRows.isNotEmpty()) {
                             add(
@@ -413,17 +563,25 @@ class ListingDetailViewModel
                                 ),
                             )
                         }
+                        // The seller's own page would have their home itself: what buyers see is said there instead.
+                        aboutWhere(listing).takeIf { !isViewerOwner }?.let(::add)
                     }
-                val dock = dock(sold, onHold, isViewerOwner, checkoutButton, myOffer)
+                val hasOwn = listOf(checkoutButton, myOffer).any { it != null }
+                val dock =
+                    dock(listing, sold, onHold, isViewerOwner, checkoutButton, myOffer)
+                        .whereNobodyCanOffer(listing, isViewerOwner, isPuttingBack, hasOwn)
                 return ContentDetailContent(
                     kind = ContentDetailKind.Listing,
                     cover = cover,
-                    statusPill = statusPill(sold = sold, onHold = onHold),
+                    statusPill = gonePill(listing, isViewerOwner) ?: statusPill(sold = sold, onHold = onHold && !hasBadge),
                     hero =
                         ContentDetailHero(
                             title = listing.title ?: "Listing",
                             priceLine = priceLine,
-                            priceCaption = if (listing.layer == "rentals") "per week" else null,
+                            // Nobody asks a seller whether a rent is by the week or the month.
+                            priceCaption = null,
+                            priceBeside = LookedFor.besideOnPage(listing),
+                            priceSpoken = LookedFor.spokenOnPage(listing),
                             priceStrikethrough = sold,
                             inlinePills = inlinePills(listing, isFree),
                         ),
@@ -434,7 +592,33 @@ class ListingDetailViewModel
                 )
             }
 
+            /** About where it is, where the seller shows it: the server's own point near it, in a circle that has the place in it. */
+            private fun aboutWhere(listing: ListingDto): ContentDetailModule.LocationMap? =
+                PlacePoint.of(listing.latitude, listing.longitude)?.takeUnless { isSold(listing) }?.let {
+                    ContentDetailModule.LocationMap(
+                        latitude = it.latitude,
+                        longitude = it.longitude,
+                        isApproximate = true,
+                        footnote =
+                            if (listing.listingType == "wanted_request") {
+                                ABOUT_WHERE
+                            } else {
+                                "$ABOUT_WHERE The seller shares the address after saying yes."
+                            },
+                        radiusMeters = AS_FAR_AS_IT_IS_MOVED,
+                    )
+                }
+
+            private fun pinRow(listing: ListingDto): ContentDetailModule.DetailsGrid.Row? =
+                ContentDetailModule.DetailsGrid.Row("On the map", "Buyers see a pin near it").takeIf { listing.showsArea == true }
+
+            private const val ABOUT_WHERE = "About where it is, not the exact spot."
+
+            /** `approx_area` moves a point by less than 0.008 degrees each way (backend/utils/locationPrivacy.js): the farthest that is, in meters. */
+            private const val AS_FAR_AS_IT_IS_MOVED = 1_250.0
+
             private fun dock(
+                listing: ListingDto,
                 sold: Boolean,
                 onHold: Boolean,
                 isViewerOwner: Boolean,
@@ -463,7 +647,8 @@ class ListingDetailViewModel
                     val primaryLabel =
                         when {
                             isViewerOwner -> "View offers"
-                            myOffer == null -> "Make offer"
+                            // Something given away takes no price: as on the website.
+                            myOffer == null -> if (listing.isFree == true) "I'm interested" else "Make offer"
                             myOfferAmount != null -> "Your offer ${usd(myOfferAmount)}"
                             else -> "Your offer"
                         }
@@ -473,11 +658,67 @@ class ListingDetailViewModel
                     )
                 }
 
+            /** The bar at the bottom of something that is off sale, or that is looked for: the server refuses every offer. Else as it was. */
+            private fun ContentDetailDock.whereNobodyCanOffer(
+                listing: ListingDto,
+                isViewerOwner: Boolean,
+                isPuttingBack: Boolean,
+                /** The reader's own offer or payment for it isn't over: the way to that stays. */
+                hasOwn: Boolean,
+            ): ContentDetailDock =
+                when {
+                    takesOnlyMessages(listing, isViewerOwner, hasOwn) ->
+                        ContentDetailDock(primary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send))
+                    !isOffSale(listing) -> this
+                    isViewerOwner -> sellersOffSaleDock(isPuttingBack)
+                    hasOwn -> this
+                    else ->
+                        ContentDetailDock(
+                            secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
+                            primary = ContentDetailDockButton(label = "Not for sale any more", enabled = false),
+                        )
+                }
+
+            /** The way to the offers it had stays, under the button that puts it back. */
+            private fun sellersOffSaleDock(isPuttingBack: Boolean): ContentDetailDock =
+                ContentDetailDock(
+                    secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
+                    primary =
+                        if (isPuttingBack) {
+                            ContentDetailDockButton("Putting it back…", PantopusIcon.Clock, enabled = false)
+                        } else {
+                            ContentDetailDockButton("Put it back on sale")
+                        },
+                    quiet = ContentDetailDockButton("View offers"),
+                )
+
+            /** Somebody looks for it: there is nothing to buy, and a message is the way to them. */
+            fun takesOnlyMessages(
+                listing: ListingDto,
+                isViewerOwner: Boolean,
+                hasOwn: Boolean,
+            ): Boolean = LookedFor.isIt(listing) && listing.status == "active" && !isViewerOwner && !hasOwn
+
+            /** To everybody but its seller, in the website's word. */
+            private fun gonePill(
+                listing: ListingDto,
+                isViewerOwner: Boolean,
+            ): ContentDetailPill? =
+                ContentDetailPill(
+                    id = "status",
+                    label = "Archived",
+                    icon = PantopusIcon.File,
+                    tone = ContentDetailPill.Tone.Neutral,
+                ).takeIf { !isViewerOwner && isOffSale(listing) }
+
             /** "$20" or "$20.50", as the price line shows amounts. */
             fun usd(amount: Double): String =
                 if (amount % 1.0 == 0.0) "$${amount.toInt()}" else String.format(java.util.Locale.US, "$%.2f", amount)
 
             fun isSold(listing: ListingDto): Boolean = listing.soldAt != null || listing.status == "sold"
+
+            /** Taken down, or its time ran out: nobody finds it, and its seller can put it back. */
+            fun isOffSale(listing: ListingDto): Boolean = listing.status == "archived" && !isSold(listing)
 
             // "Pickup pending" is the My Listings vocabulary for a listing held for a buyer.
             private fun statusPill(
@@ -507,6 +748,7 @@ class ListingDetailViewModel
                 isFree: Boolean,
             ): String =
                 when {
+                    LookedFor.isIt(listing) -> LookedFor.WANTED
                     isFree -> "Free"
                     listing.price == null -> "—"
                     listing.price % 1.0 == 0.0 -> "$${listing.price.toInt()}"

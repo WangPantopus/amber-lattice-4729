@@ -62,6 +62,14 @@ final class PlanDealDraft {
         }
     }
 
+    /// Everything chosen and typed in the form, what isn't in use now too: to tell whether anything was changed.
+    var choices: [AnyHashable] {
+        [
+            scope, kind, item, percent, dollars, appliesTo, groupSize, groupBy,
+            givesSmaller, smallerKind, smallerItem, smallerPercent, smallerDollars
+        ]
+    }
+
     private static func setValue(_ value: Int?, kind: String, percent: inout Int, dollars: inout String) {
         guard let value else { return }
         if kind == "percent" { percent = value }
@@ -101,11 +109,10 @@ final class PlanDealDraft {
         }
     }
 
-    /// "4" or "4.50" typed as dollars, in cents; nil when it isn't an amount.
+    /// "4", "4.50" or "4,50" typed as dollars, in cents, by the rule the app's money screens share; nil when it isn't an
+    /// amount.
     static func cents(_ typed: String) -> Int? {
-        let cleaned = typed.replacingOccurrences(of: "$", with: "").trimmingCharacters(in: .whitespaces)
-        guard let amount = Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX")), amount > 0 else { return nil }
-        return NSDecimalNumber(decimal: amount * 100).rounding(accordingToBehavior: nil).intValue
+        BusinessMoneyFormat.cents(fromDollars: typed)
     }
 
     /// A group deal's deadline starts a day before the plan (or now, when sooner), within now to the start.
@@ -238,6 +245,7 @@ struct PlanDealForm: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -324,6 +332,7 @@ struct PlanDealForm: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

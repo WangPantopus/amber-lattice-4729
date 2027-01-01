@@ -8,12 +8,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Headphones, LocateFixed, SlidersHorizontal } from 'lucide-react';
 import { TimeRow } from './MapDeck';
-import { MAP_TIME_WORDS, type MapTime } from './listApi';
+import { DEFAULT_TIME, MAP_TIME_WORDS, type MapTime } from './listApi';
 
 const WHEN_SHORT: Record<MapTime, string> = { live: 'Now', today: 'Td', tonight: 'Tn', week: 'Wk', weekend: 'We', all: 'All' };
 
 interface Props {
-  /** How many filters are on (the When included when it isn't Now). */
+  /** How many filters are on (the When included when it isn't the default, All time). */
   count: number;
   time: MapTime;
   onTime(t: MapTime): void;
@@ -86,7 +86,7 @@ export default function PulseRail({ count, time, onTime, onFilters, listen, show
             aria-expanded={open === 'when'}
             aria-label={`When: ${MAP_TIME_WORDS[time]}`}
             title={`When: ${MAP_TIME_WORDS[time]}`}
-            data-on={time !== 'live' || undefined}
+            data-on={time !== DEFAULT_TIME || undefined}
             onClick={() => setOpen((o) => (o === 'when' ? null : 'when'))}
           >
             {WHEN_SHORT[time]}

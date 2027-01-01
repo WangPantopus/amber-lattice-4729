@@ -42,12 +42,26 @@ final class PlanFirstOpen {
     /// A new account is one under a day old.
     static let newAccountAge: TimeInterval = 24 * 60 * 60
 
+    /// Counts the reads: with two windows, the one in use starts another as the first one's is dropped.
+    private var reads = 0
+
     private init() {}
 
-    fileprivate func setDeciding(_ value: Bool) {
-        guard deciding != value else { return }
-        deciding = value
-        if !value { GuidanceCenter.shared.scheduleEvaluation() }
+    /// A read starts, and the notices wait for it. Answers its number, for `endDeciding(_:)`.
+    fileprivate func startDeciding() -> Int {
+        reads += 1
+        deciding = true
+        return reads
+    }
+
+    /// The read is over, or took too long. False: the notices no longer waited for it. A read that another one has
+    /// followed ends nothing: the notices wait for that one.
+    @discardableResult
+    fileprivate func endDeciding(_ read: Int) -> Bool {
+        guard read == reads, deciding else { return false }
+        deciding = false
+        GuidanceCenter.shared.scheduleEvaluation()
+        return true
     }
 
     fileprivate func opened(_ id: String) {
@@ -80,6 +94,7 @@ struct PlanFirstOpenLanding: ViewModifier {
     let tabs: RootTabModel
     /// A link is waiting to open (or its invitation is showing).
     let linkWaiting: () -> Bool
+    @Environment(\.appSceneID) private var sceneID
 
     private enum Answer {
         /// The soonest plan the person is in, asked to join, waits for or is invited to.
@@ -91,26 +106,26 @@ struct PlanFirstOpenLanding: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.task(id: account) { await land() }
+        // With two windows, the one in use looks and opens the plan.
+        content.task(id: AppScenes.shared.waiting(account, in: sceneID)) { await land() }
     }
 
     private func land() async {
-        guard let account, !Self.checked(account) else { return }
+        guard let account = AppScenes.shared.waiting(account, in: sceneID), !Self.checked(account) else { return }
         if linkWon(account) {
             Self.markChecked(account)
             return
         }
         let state = PlanFirstOpen.shared
-        state.setDeciding(true)
+        let read = state.startDeciding()
         // The notices wait this long at most; an answer that comes later opens nothing now.
         let limit = Task { @MainActor in
             try? await Task.sleep(for: PlanFirstOpen.decideLimit)
-            if !Task.isCancelled { state.setDeciding(false) }
+            if !Task.isCancelled { state.endDeciding(read) }
         }
         let answer = await Self.read()
         limit.cancel()
-        let inTime = state.deciding
-        state.setDeciding(false)
+        let inTime = state.endDeciding(read)
         // Signed out or another account meanwhile: not this one's answer.
         guard !Task.isCancelled, Self.signedInAccount == account else { return }
         switch answer {

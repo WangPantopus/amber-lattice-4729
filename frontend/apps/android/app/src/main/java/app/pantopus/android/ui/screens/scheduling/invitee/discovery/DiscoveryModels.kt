@@ -2,9 +2,16 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.discovery
 
+import app.pantopus.android.data.api.models.scheduling.BookableHostDto
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
+import app.pantopus.android.data.api.models.scheduling.PublicSlotsResponse
+import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.theme.PantopusIcon
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.temporal.ChronoUnit
 
 /**
  * Shared value types for the A5 invitee-discovery flow (C5 landing → C6 slot
@@ -20,8 +27,12 @@ data class EventTypeRowUi(
     val name: String,
     val durationLabel: String,
     val locationLabel: String,
+    /** A business's service in the server's words (Wave C): where it is, and what it costs to book. */
+    val facts: List<String> = emptyList(),
     val locationIcon: PantopusIcon,
     val durationMin: Int?,
+    /** It happens at a place, so its times start in that place's clock. */
+    val isVisit: Boolean = false,
 )
 
 /**
@@ -37,10 +48,61 @@ data class SlotPickerArgs(
     val hostName: String?,
     val durationMin: Int?,
     val locationIcon: PantopusIcon,
-    val pageTimezone: String?,
+    /** Only offered for an active service on its public booking page. */
+    val waitlistService: PublicEventTypeView? = null,
+    /**
+     * The clock where a visit takes place: somebody booking from far away arrives by that one. A call goes by the
+     * person's own, so it has none.
+     */
+    val placeTimezone: String?,
     val detectedTimezone: String,
     val pillar: SchedulingPillar,
+    val opening: LinkedOpening? = null,
+    /** The start of a time a link asked for: its day comes up with it picked, while it is free. */
+    val wantedStart: String? = null,
+    /** A day in the business calendar. It can be full and never represents a selected time. */
+    val preferredDay: LocalDate? = null,
 )
+
+/** A notice asks for a particular service and length. It never reserves a slot or picks a provider. */
+data class LinkedOpening(
+    val serviceId: String,
+    val minutes: Int,
+) {
+    fun matches(service: PublicEventTypeView?): Boolean =
+        service?.id == serviceId && minutes in service.durations.ifEmpty { listOfNotNull(service.defaultDuration) }
+
+    /** A shorter default returned by an older server must not stand in for this opening. */
+    fun slots(
+        response: PublicSlotsResponse,
+        serviceSlug: String?,
+        hostId: String?,
+    ): List<SlotDto>? {
+        if (response.status != "active" || response.eventType?.slug != serviceSlug || !matches(response.eventType)) return null
+        if (hostId != null && response.hosts.none { it.id == hostId }) return null
+        return response.slots.filter { slot ->
+            val start = runCatching { Instant.parse(slot.start) }.getOrNull()
+            val end = runCatching { Instant.parse(slot.end) }.getOrNull()
+            start != null && start.isAfter(Instant.now()) && end == start.plus(minutes.toLong(), ChronoUnit.MINUTES)
+        }
+    }
+
+    companion object {
+        private val utcTime = Regex("""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z""")
+        private val lengths = 5..1440
+
+        fun from(
+            service: PublicEventTypeView?,
+            start: String?,
+            raw: String,
+        ): LinkedOpening? {
+            val id = service?.id?.takeIf { it.isNotBlank() } ?: return null
+            val minutes = raw.toIntOrNull()?.takeIf { it in lengths && it.toString() == raw } ?: return null
+            if (start == null || !utcTime.matches(start) || runCatching { OffsetDateTime.parse(start) }.isFailure) return null
+            return LinkedOpening(id, minutes).takeIf { it.matches(service) }
+        }
+    }
+}
 
 /**
  * The terminal hand-off A5 produces: the chosen slot + the context A6
@@ -57,6 +119,16 @@ data class SlotSelection(
     val dayLabel: String,
     val durationMin: Int?,
     val timezone: String,
+    /** Who they asked for; null: anyone. */
+    val host: BookableHostDto? = null,
+)
+
+/** A package a business's booking page sells. */
+data class PackageRowUi(
+    val id: String,
+    val name: String,
+    /** "3 sessions · $150 · Haircut". */
+    val detail: String,
 )
 
 /** Map a public page `owner_type` to its identity pillar (accent source). */
@@ -113,7 +185,9 @@ fun PublicEventTypeView.toRowUi(): EventTypeRowUi {
         name = name.orEmpty().ifBlank { "Book a time" },
         durationLabel = durationLabel(minutes),
         locationLabel = locationLabelFor(locationMode),
-        locationIcon = locationIconFor(locationMode),
+        locationIcon = if (whereText.isNullOrBlank()) locationIconFor(locationMode) else PantopusIcon.MapPin,
         durationMin = minutes,
+        facts = listOfNotNull(whereText, payText).filter { it.isNotBlank() },
+        isVisit = locationMode == "in_person",
     )
 }

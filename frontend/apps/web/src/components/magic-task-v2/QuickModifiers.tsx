@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as api from '@pantopus/api';
 import type { ScheduleType, Home } from '@pantopus/types';
 import AddressAutocomplete from '../AddressAutocomplete';
 import { fetchPrimaryHome } from '@/lib/primaryHome';
+import { useMyHomeCenter } from '@/lib/myHomes';
 
 type LocationTab = 'home' | 'current' | 'other' | 'remote';
 type PriceOption = 'ai' | 'custom';
@@ -74,7 +75,7 @@ function toFiniteNumber(v: unknown): number | null {
   return null;
 }
 
-function coordsFromHome(h: Record<string, any>): { latitude: number | null; longitude: number | null } {
+function coordsFromHome(h: Record<string, unknown>): { latitude: number | null; longitude: number | null } {
   // 1. map_center_lat / map_center_lng — the actual flat coordinate columns on Home (see migration 082).
   //    These are the most reliable source when the home was created through the standard onboarding.
   const mapLat = toFiniteNumber(h?.map_center_lat);
@@ -84,7 +85,7 @@ function coordsFromHome(h: Record<string, any>): { latitude: number | null; long
   }
 
   // 1b. { latitude, longitude } — what the Home list (/api/homes/my-homes, /primary) returns.
-  const loc = h?.location as Record<string, any> | undefined;
+  const loc = h?.location as Record<string, unknown> | undefined;
   const locLat = toFiniteNumber(loc?.latitude);
   const locLng = toFiniteNumber(loc?.longitude);
   if (locLat != null && locLng != null) return { latitude: locLat, longitude: locLng };
@@ -117,7 +118,7 @@ function coordsFromHome(h: Record<string, any>): { latitude: number | null; long
   return { latitude: null, longitude: null };
 }
 
-function homeLabel(h: Record<string, any>): string {
+function homeLabel(h: Record<string, unknown>): string {
   const line1 = [h.address, (h.address2 || h.unit_number) as string | undefined].filter(Boolean).join(' ');
   const line2 = [h.city, h.state, (h.zipcode || h.zip_code) as string | undefined].filter(Boolean).join(' ');
   return [line1, line2].filter(Boolean).join(', ');
@@ -143,7 +144,9 @@ export default function QuickModifiers({
   onScheduledDateChange,
 }: QuickModifiersProps) {
   // ── Location state ──
-  const [locationTab, setLocationTab] = useState<LocationTab>(() => initialTabFor(selectedLocation));
+  const [chosenTab, setLocationTab] = useState<LocationTab>();
+  const locationTab = chosenTab ?? initialTabFor(selectedLocation);
+  const homeCenter = useMyHomeCenter();
   const [homes, setHomes] = useState<Home[]>([]);
   const [primaryHome, setPrimaryHome] = useState<Home | null>(null);
   const [homesLoading, setHomesLoading] = useState(false);
@@ -151,7 +154,8 @@ export default function QuickModifiers({
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoError, setGeoError] = useState('');
   const [customText, setCustomText] = useState('');
-  const [editingCurrentAddress, setEditingCurrentAddress] = useState(false);
+  const locationRevision = useRef<symbol | null>(null);
+  const [editingCurrentAddress, setEditingCurrentAddress] = useState<Exclude<SelectedLocation, { mode: 'remote' }> | null>(null);
   const [editedAddress, setEditedAddress] = useState('');
   const [editGeoError, setEditGeoError] = useState('');
   const [editGeoLoading, setEditGeoLoading] = useState(false);
@@ -159,7 +163,7 @@ export default function QuickModifiers({
   const showDatePicker = scheduleType === 'scheduled';
   const showPriceInput = priceOption === 'custom';
 
-  // Load user's homes on mount so "My Home" can auto-resolve. Fetch both the full list
+  // Load homes on mount for the home picker. Fetch both the full list
   // (for the multi-home dropdown) and the primary residence (for the default selection).
   useEffect(() => {
     let mounted = true;
@@ -191,33 +195,60 @@ export default function QuickModifiers({
         if (mounted) setHomesLoading(false);
       }
     })();
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+      locationRevision.current = null;
+    };
   }, []);
 
   // ── Resolvers ──────────────────────────────────────────────────────────
-  const resolveHome = async (home: Home) => {
-    const h = home as Home & Record<string, any>;
-    let { latitude, longitude } = coordsFromHome(h);
-    let usedFallbackGeocode = false;
+  // Clear the postable location before resolving a new one. A late result cannot
+  // replace a different choice, even when the user returns to the same tab.
+  const beginLocationChange = () => {
+    const revision = Symbol();
+    locationRevision.current = revision;
+    onSelectedLocationChange(null);
+    setGeoLoading(false);
+    setEditGeoLoading(false);
+    return () => revision === locationRevision.current;
+  };
 
+  const chooseTab = (tab: LocationTab) => {
+    setLocationTab(tab);
+    setHomesError('');
+    setGeoError('');
+    setEditingCurrentAddress(null);
+    setCustomText('');
+    return beginLocationChange();
+  };
+
+  const pickHome = async (homeId?: string) => {
+    const current = chooseTab('home');
+    const home = homeId ? homes.find((item) => item.id === homeId) : primaryHome || homes[0];
+    if (!home) {
+      setHomesError('No homes on file yet. Add one in Settings, or use Current / Other.');
+      return;
+    }
+    const h = home as Home & Record<string, unknown>;
+    const address = homeLabel(h);
+    if (!address) {
+      setHomesError('That home has no address on file.');
+      return;
+    }
+    let { latitude, longitude } = coordsFromHome(h);
     if (latitude == null || longitude == null) {
-      // The home has no stored coordinates — forward-geocode its address as a fallback.
-      const addr = homeLabel(h);
-      if (!addr) {
-        setHomesError('That home has no address on file.');
-        return;
-      }
+      // A fallback lookup is for this task only. Picking a home must not edit it.
       try {
-        const data = await api.geo.autocomplete(addr);
+        const data = await api.geo.autocomplete(address);
         const best = data?.suggestions?.[0];
         if (best?.center && Number.isFinite(best.center.lat) && Number.isFinite(best.center.lng)) {
           latitude = best.center.lat;
           longitude = best.center.lng;
-          usedFallbackGeocode = true;
         }
       } catch {
-        // fall through — handled below
+        // Fall through to the missing coordinates message.
       }
+      if (!current()) return;
     }
 
     if (latitude == null || longitude == null) {
@@ -227,45 +258,20 @@ export default function QuickModifiers({
       return;
     }
 
-    // If we had to geocode, persist the coords back so we don't hit this path next time.
-    if (usedFallbackGeocode) {
-      try {
-        await api.homes.updateHome(h.id, {
-          location: { latitude, longitude },
-        } as Record<string, any>);
-      } catch {
-        // Non-critical — keep the coords for this post.
-      }
-    }
-
-    const addr = homeLabel(h);
     onSelectedLocationChange({
       mode: 'home',
       homeId: h.id,
       latitude,
       longitude,
-      address: addr,
+      address,
       city: (h.city as string) || null,
       state: (h.state as string) || null,
       zip: ((h.zipcode || h.zip_code) as string) || null,
     });
   };
 
-  const pickHome = async (homeId?: string) => {
-    setHomesError('');
-    // Preference: explicit homeId > primary residence > first home in list.
-    const target = homeId
-      ? homes.find((x) => x.id === homeId)
-      : primaryHome || homes[0];
-    if (!target) {
-      setHomesError('No homes on file yet. Add one in Settings, or use Current / Other.');
-      return;
-    }
-    await resolveHome(target);
-  };
-
   const pickCurrent = () => {
-    setGeoError('');
+    const current = chooseTab('current');
     if (!navigator.geolocation) {
       setGeoError('Geolocation is not available in this browser.');
       return;
@@ -273,9 +279,11 @@ export default function QuickModifiers({
     setGeoLoading(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        if (!current()) return;
         try {
           const { latitude, longitude } = pos.coords;
           const r = await api.geo.reverseGeocode(latitude, longitude);
+          if (!current()) return;
           const n = r.normalized;
           if (!n?.address) throw new Error('Could not resolve an address for that location.');
           onSelectedLocationChange({
@@ -289,12 +297,13 @@ export default function QuickModifiers({
             place_id: n.place_id || null,
           });
         } catch (e: unknown) {
-          setGeoError(e instanceof Error ? e.message : 'Failed to resolve current location');
+          if (current()) setGeoError(e instanceof Error ? e.message : 'Failed to resolve current location');
         } finally {
-          setGeoLoading(false);
+          if (current()) setGeoLoading(false);
         }
       },
       (err) => {
+        if (!current()) return;
         setGeoError(err?.message || 'Failed to get current location');
         setGeoLoading(false);
       },
@@ -303,32 +312,13 @@ export default function QuickModifiers({
   };
 
   // ── Tab selection ──────────────────────────────────────────────────────
-  const onSelectLocationTab = async (tab: LocationTab) => {
-    setLocationTab(tab);
-    setHomesError('');
-    setGeoError('');
-    setEditingCurrentAddress(false);
-    // When changing tab, discard the previous resolved location unless it matches
-    const currentMatches =
-      (tab === 'home' && selectedLocation?.mode === 'home') ||
-      (tab === 'current' && selectedLocation?.mode === 'current') ||
-      (tab === 'other' && selectedLocation?.mode === 'address') ||
-      (tab === 'remote' && selectedLocation?.mode === 'remote');
-    if (!currentMatches) {
-      onSelectedLocationChange(null);
-    }
-    if (tab === 'home') {
-      // Auto-resolve immediately
-      await pickHome();
-    } else if (tab === 'current') {
-      // Auto-trigger geolocation
-      pickCurrent();
-    } else if (tab === 'other') {
-      // Wait for user to type + pick
-      setCustomText('');
-    } else if (tab === 'remote') {
-      // No physical location needed — set the sentinel so canPost is satisfied.
-      onSelectedLocationChange({ mode: 'remote' });
+  const onSelectLocationTab = (tab: LocationTab) => {
+    if (tab === 'other' && locationTab === 'other') return;
+    if (tab === 'home') void pickHome();
+    else if (tab === 'current') pickCurrent();
+    else {
+      chooseTab(tab);
+      if (tab === 'remote') onSelectedLocationChange({ mode: 'remote' });
     }
   };
 
@@ -364,50 +354,65 @@ export default function QuickModifiers({
 
   // ── Edit-current-address flow ──────────────────────────────────────────
   const startEditCurrentAddress = () => {
-    const addr = selectedLocation && selectedLocation.mode !== 'remote' ? selectedLocation.address : '';
-    setEditedAddress(addr || '');
-    setEditingCurrentAddress(true);
+    if (selectedLocation?.mode !== 'current') return;
+    beginLocationChange();
+    setEditingCurrentAddress(selectedLocation);
+    setEditedAddress(selectedLocation.address);
     setEditGeoError('');
   };
 
   const cancelEditCurrentAddress = () => {
-    setEditingCurrentAddress(false);
+    beginLocationChange();
+    onSelectedLocationChange(editingCurrentAddress);
+    setEditingCurrentAddress(null);
     setEditedAddress('');
     setEditGeoError('');
   };
 
   const saveEditedCurrentAddress = async () => {
+    if (!editingCurrentAddress || editGeoLoading) return;
     if (!editedAddress.trim()) {
       setEditGeoError('Please enter an address');
       return;
     }
+    const current = beginLocationChange();
     setEditGeoLoading(true);
     setEditGeoError('');
     try {
-      const data = await api.geo.autocomplete(editedAddress.trim());
+      const near = { lat: editingCurrentAddress.latitude, lng: editingCurrentAddress.longitude };
+      const data = await api.geo.autocomplete(editedAddress.trim(), { near, streetOnly: true });
+      if (!current()) return;
       const best = data?.suggestions?.[0];
       if (!best?.center) {
         setEditGeoError('Could not find that address. Try being more specific.');
         return;
       }
       const resolved = await api.geo.resolve(best.suggestion_id);
+      if (!current()) return;
       const n = resolved.normalized;
+      const latitude = n.latitude ?? best.center.lat;
+      const longitude = n.longitude ?? best.center.lng;
+      const address = n.address || best.label;
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !address) {
+        setEditGeoError('Could not verify that address. Try being more specific.');
+        return;
+      }
       onSelectedLocationChange({
         mode: 'current',
-        latitude: n.latitude ?? best.center.lat,
-        longitude: n.longitude ?? best.center.lng,
-        address: n.address || best.label,
+        latitude,
+        longitude,
+        address,
         city: n.city || null,
         state: n.state || null,
         zip: n.zipcode || null,
         place_id: n.place_id || null,
       });
-      setEditingCurrentAddress(false);
+      setEditingCurrentAddress(null);
       setEditedAddress('');
     } catch (e: unknown) {
-      setEditGeoError(e instanceof Error ? e.message : 'Failed to resolve address');
+      if (current()) setEditGeoError(e instanceof Error ? e.message : 'Failed to resolve address');
     } finally {
-      setEditGeoLoading(false);
+      if (current()) setEditGeoLoading(false);
     }
   };
 
@@ -462,6 +467,8 @@ export default function QuickModifiers({
             <button
               key={p.value}
               className={`pill${locationTab === p.value ? ' active' : ''}`}
+              disabled={p.value === 'home' && homesLoading}
+              aria-pressed={locationTab === p.value}
               onClick={() => onSelectLocationTab(p.value)}
               type="button"
             >
@@ -471,7 +478,7 @@ export default function QuickModifiers({
         </div>
         {locationTab !== 'remote' && (
           <p className="privacy-note">
-            🔒 Your exact address stays private — helpers only see the general area until you accept their offer.
+            Keep street addresses and door codes out of the task description.
           </p>
         )}
 
@@ -479,6 +486,7 @@ export default function QuickModifiers({
           <div className="group-input">
             <select
               className="modifier-input"
+              aria-label="Task home"
               value={selectedLocation && selectedLocation.mode === 'home' ? (selectedLocation.homeId || '') : ''}
               onChange={(e) => pickHome(e.target.value)}
             >
@@ -487,7 +495,7 @@ export default function QuickModifiers({
               </option>
               {homes.map((h) => (
                 <option key={h.id} value={h.id}>
-                  {homeLabel(h as unknown as Record<string, any>)}
+                  {homeLabel(h as unknown as Record<string, unknown>)}
                 </option>
               ))}
             </select>
@@ -498,8 +506,15 @@ export default function QuickModifiers({
           <div className="group-input other-autocomplete">
             <AddressAutocomplete
               value={customText}
-              onChange={setCustomText}
+              onChange={(value) => {
+                beginLocationChange();
+                setCustomText(value);
+              }}
+              onResolveStart={beginLocationChange}
+              ariaLabel="Task address"
               onSelectNormalized={onAutocompleteSelect}
+              near={homeCenter}
+              streetOnly
               placeholder="Start typing an address…"
             />
           </div>
@@ -556,12 +571,20 @@ export default function QuickModifiers({
         {editingCurrentAddress && (
           <div className="edit-address-box">
             <input
+              autoCorrect="off"
               type="text"
               value={editedAddress}
-              onChange={(e) => setEditedAddress(e.target.value)}
+              onChange={(e) => {
+                beginLocationChange();
+                setEditGeoError('');
+                setEditedAddress(e.target.value);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') { e.preventDefault(); saveEditedCurrentAddress(); }
-                if (e.key === 'Escape') cancelEditCurrentAddress();
+                if (e.key === 'Escape') {
+                  e.nativeEvent.stopImmediatePropagation();
+                  cancelEditCurrentAddress();
+                }
               }}
               placeholder="Enter your exact address…"
               className="modifier-input"
@@ -616,7 +639,8 @@ export default function QuickModifiers({
               value={customPrice}
               onChange={(e) => onCustomPriceChange(e.target.value)}
               min="1"
-              step="1"
+              step="0.01"
+              aria-label="Task price"
             />
           </div>
         )}

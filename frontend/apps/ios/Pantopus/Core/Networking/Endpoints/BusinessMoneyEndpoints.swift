@@ -114,15 +114,18 @@ public enum BusinessMoneyEndpoints {
 
     /// `GET /api/businesses/:businessId/customers?q=&filter=&cursor=&limit=`
     /// — route `backend/routes/businessMoney.js:959`. `insights.view`.
+    /// `tag` (Wave F) narrows the list to one of the team's tags.
     public static func customers(
         businessId: String,
         query: String,
         filter: String,
+        tag: String? = nil,
         cursor: String? = nil,
         limit: Int = 30
     ) -> Endpoint {
         var params = ["filter": filter, "limit": String(limit)]
         if !query.isEmpty { params["q"] = query }
+        if let tag, !tag.isEmpty { params["tag"] = tag }
         if let cursor { params["cursor"] = cursor }
         return Endpoint(
             method: .get,
@@ -133,7 +136,7 @@ public enum BusinessMoneyEndpoints {
     }
 
     /// `GET /api/businesses/:businessId/customers/:userId/history` — route
-    /// `backend/routes/businessMoney.js:973`. `finance.view`.
+    /// `backend/routes/businessMoney.js:894`. `insights.view` (Wave F); amounts only with `finance.view`.
     public static func customerHistory(businessId: String, userId: String) -> Endpoint {
         Endpoint(
             method: .get,

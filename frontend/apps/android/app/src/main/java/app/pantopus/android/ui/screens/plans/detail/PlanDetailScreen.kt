@@ -54,12 +54,14 @@ import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.insights.OwnInsights
 import app.pantopus.android.ui.screens.place.HubVerificationTarget
 import app.pantopus.android.ui.screens.plans.components.PlanTextButton
 import app.pantopus.android.ui.screens.plans.guests.PlanGuestsUi
 import app.pantopus.android.ui.screens.plans.map.PlanRowsSkeleton
 import app.pantopus.android.ui.screens.plans.map.askWord
 import app.pantopus.android.ui.screens.plans.repeat.PlanSeriesActions
+import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Spacing
@@ -106,6 +108,8 @@ fun PlanDetailScreen(
     onOpenCheck: (String) -> Unit = {},
     /** Business track B5: the business's guest list with money (C3). */
     onOpenChecks: (String) -> Unit = {},
+    /** A table asked for at a café for this plan (`table_requests`). */
+    onOpenTable: (String) -> Unit = {},
     viewModel: PlanDetailViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -179,6 +183,7 @@ fun PlanDetailScreen(
                     onOpenBring = { onOpenBring(state.plan.id) },
                     onOpenCheck = { onOpenCheck(state.plan.id) },
                     onOpenChecks = { onOpenChecks(state.plan.id) },
+                    onOpenTable = onOpenTable,
                     onChange = { onChange(state.plan.id) },
                     onHost = onHost,
                     onOpenChat = { room -> onOpenChat(room, PlanFormat.shortTitle(state.plan), state.plan.id) },
@@ -187,7 +192,11 @@ fun PlanDetailScreen(
                     onAskPantopus = onAskPantopus,
                 )
         }
-        ToastHost(controller = toast, modifier = Modifier.align(Alignment.TopCenter))
+        ToastHost(
+            controller = toast,
+            modifier = Modifier.align(Alignment.TopCenter),
+            action = { SavedDoor.toastAction(it.text, "plans") },
+        )
     }
 }
 
@@ -203,6 +212,7 @@ private fun PlanReady(
     onOpenBring: () -> Unit,
     onOpenCheck: () -> Unit,
     onOpenChecks: () -> Unit,
+    onOpenTable: (String) -> Unit,
     onChange: () -> Unit,
     onHost: (String?, String?) -> Unit,
     onOpenChat: (String) -> Unit,
@@ -253,7 +263,8 @@ private fun PlanReady(
     val hosting = standing == PlanViewerStanding.HOSTING
     val menu =
         if (hosting) {
-            emptyList()
+            // A business's plan is told about in its own Insights.
+            listOf(PlanMenuItem("View insights") { OwnInsights.open("plan/${plan.id}") }).filter { !plan.isBusiness }
         } else {
             listOf(
                 PlanMenuItem("Report this plan") { reporting = true },
@@ -270,8 +281,13 @@ private fun PlanReady(
         scope = scopeChip(plan),
         scopeIcon = if (plan.isBusiness) PantopusIcon.MapPin else PantopusIcon.Lock,
         // A private plan is never shared by link (Plans step 1): its host invites, a guest may bring a friend.
-        onShare = if (plan.shareUrl != null && !closed && !plan.isPrivate) ({ context.sharePlan(plan) }) else null,
+        share = if (plan.shareUrl != null && !closed && !plan.isPrivate) plan.id to { context.sharePlan(plan) } else null,
         menu = menu,
+        save =
+            plan.saved?.takeIf { !hosting }?.let { read ->
+                val isSaved = ui.saved ?: read
+                PlanSave(isSaved = isSaved, onToggle = { viewModel.setSaved(!isSaved) })
+            },
         footer =
             footerFor(
                 plan,
@@ -310,6 +326,7 @@ private fun PlanReady(
                             onStop = viewModel::stopRepeating,
                             busy = ui.busy || (ui.state as? PlanDetailUiState.Ready)?.fresh != true,
                         ),
+                    onOpenTable = onOpenTable,
                     guests = ui.guests,
                     onOpenGuests = onOpenGuests,
                     onOpenBring = onOpenBring,

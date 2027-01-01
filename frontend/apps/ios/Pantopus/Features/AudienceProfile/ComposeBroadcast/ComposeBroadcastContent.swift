@@ -24,6 +24,10 @@ public enum BroadcastAudience: String, Sendable, Hashable, CaseIterable, Identif
     case silverPlus
     case goldOnly
 
+    /// The ones to choose from. Not Gold: a Beacon has three tiers so far (Follower, Member, Insider), and the server
+    /// refuses a broadcast for a fourth.
+    static let offered: [BroadcastAudience] = allCases.filter { $0 != .goldOnly }
+
     public var id: String {
         rawValue
     }

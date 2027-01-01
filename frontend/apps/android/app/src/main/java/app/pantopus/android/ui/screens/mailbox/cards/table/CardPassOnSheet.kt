@@ -78,6 +78,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.Hint
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardBack
 import app.pantopus.android.ui.screens.mailbox.cards.LocalOnCloth
 import app.pantopus.android.ui.screens.mailbox.cards.People
+import app.pantopus.android.ui.screens.mailbox.cards.SearchTrouble
 import app.pantopus.android.ui.screens.mailbox.cards.SendCardViewModel
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -299,7 +300,7 @@ private fun WhoGetsItNext(
             when (val found = state.search) {
                 CardSearch.Idle -> Hint("Type two letters or more of their name.")
                 CardSearch.Looking -> Hint("Looking…")
-                is CardSearch.Failed -> Hint("Couldn’t search just now. ${found.message}", problem = true)
+                is CardSearch.Failed -> SearchTrouble(found.message, onRetry = model::retrySearch)
                 is CardSearch.Found ->
                     if (found.people.isEmpty()) {
                         Hint("No one by that name. Check the spelling, or send it to their email.")

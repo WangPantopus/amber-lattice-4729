@@ -1309,6 +1309,8 @@ describe('POST /home/:homeId/dispute', () => {
       home_id: 'home-1',
       user_id: 'test-user-id',
       is_active: true,
+      verification_status: 'verified',
+      verification_source: 'household',
     }]);
 
     const req = mockReq({
@@ -1371,6 +1373,8 @@ describe('POST /home/:homeId/dispute', () => {
       home_id: 'home-1',
       user_id: 'test-user-id',
       is_active: true,
+      verification_status: 'verified',
+      verification_source: 'household',
     }]);
 
     const req = mockReq({
@@ -1395,6 +1399,8 @@ describe('POST /home/:homeId/dispute', () => {
       home_id: 'home-1',
       user_id: 'test-user-id',
       is_active: true,
+      verification_status: 'verified',
+      verification_source: 'household',
     }]);
 
     const req = mockReq({

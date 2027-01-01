@@ -103,7 +103,7 @@ test('a permitted member can create a document record in their visible scope', a
 test.each([true, false])('dashboard document counts include only permitted records (docs.view=%s)', async permitted => {
   db.setRpcMock(async name => name === 'home_record_context'
     ? { data: { allowed: true, private: false, user_id: userId, role: 'member', permissions: (await getUserAccess()).permissions }, error: null }
-    : name === 'get_home_records'
+    : name === 'read_home_records'
     ? { data: { ok: true, records: [], attendees: [] }, error: null }
     : name === 'home_delete_eligibility'
       ? { data: { allowed: false, deleted: false, code: 'HOME_DELETE_ACCESS_DENIED' }, error: null }

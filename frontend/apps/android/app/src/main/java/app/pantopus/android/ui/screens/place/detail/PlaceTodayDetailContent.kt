@@ -93,6 +93,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.homes.HomeTaskEditPatch
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.guidance.LocalGuidance
 import app.pantopus.android.ui.screens.ballot.BallotGovernmentsSheet
 import app.pantopus.android.ui.screens.ballot.BallotPlacement
@@ -192,12 +193,14 @@ data class TodayTabParts(
     val radonRequested: Boolean = false,
     val onRadonShown: () -> Unit = {},
     /**
-     * Needs you (AI assistant phase 3), under the sky and its hourly strip: it gets the tasks "Coming up at home" lists,
-     * so a task shows in one place only.
+     * Needs you (AI assistant phase 3), under the sky and the quick strip, above the hourly strip (nav simplification
+     * spec 2.1). With the house on Today its own card is there instead.
      */
-    val needsYou: (@Composable (agendaTaskIds: Set<String>) -> Unit)? = null,
+    val needsYou: (@Composable () -> Unit)? = null,
     /** Share's "Or share in Pantopus": the Pulse composer or a chat with today's sky; null leaves them out. */
     val skyShare: SkySharePantopus? = null,
+    /** "What do you need?" (Track A 2A), right after Needs you; null while the server has it off for the person. */
+    val whatDoYouNeed: (@Composable () -> Unit)? = null,
     /** The Christmas countdown (TABCARD §2a), after the sun card and Needs you, above "Coming up at home"; null: none. */
     val christmas: (@Composable () -> Unit)? = null,
     /** Last on the page: a city kept before an address shows "Add your address for the rest" (TABCARD §4a); null: none. */
@@ -208,6 +211,25 @@ data class TodayTabParts(
     val house: TodayHouse? = null,
     /** "Top local briefs around you" (Around you redesign), under the sky; null: none. */
     val localBriefs: (@Composable () -> Unit)? = null,
+    /** Today's long brief (2026-12-04) and its question, right above the local briefs; null: none from the server. */
+    val dayBrief: (@Composable () -> Unit)? = null,
+    /** The At home quick strip (nav simplification spec 2.1), right under the house and its sky; null: none. */
+    val quickStrip: (@Composable () -> Unit)? = null,
+    /**
+     * The alert block at the top already names the advisories it draws (nav simplification spec 2.1): the hourly strip
+     * leaves out exactly those bands and names; every hour, temperature, chance of rain and the source line stay.
+     */
+    val dedupeAlertBand: Boolean = false,
+    /**
+     * Above everything, the weather too: what needs the person at the largest text sizes (`taken_care_of`), where a
+     * card under the sky would be a page away; null: none.
+     */
+    val first: (@Composable () -> Unit)? = null,
+    /** Tasks Needs you already has: "Coming up at home" leaves them out, so nothing shows twice. */
+    val needsYouTaskIds: Set<String> = emptySet(),
+    /** Needs you's own button asked for the pickup days: the calendar opens and comes into view, once. */
+    val pickupDaysAsked: Boolean = false,
+    val onPickupDaysShown: () -> Unit = {},
 )
 
 /**
@@ -272,22 +294,21 @@ fun PlaceTodayDetailContent(
     // What is coming up at home: read first, since the house's picture and its card need to know what it lists.
     val ballot = BallotPlacement.ballot(intel)
     val election = intel.section(PlaceSectionId.CIVIC_ELECTION)?.civicElection?.takeIf { ballot != null }?.let { it.name to it.date }
+    val tasks = remember(tab.tasks, tab.needsYouTaskIds) { tab.tasks.filterNot { it.id in tab.needsYouTaskIds } }
     val items =
-        remember(shownCalendar, ballot, election, tab.tasks, tab.plans, now.toLocalDate()) {
+        remember(shownCalendar, ballot, election, tasks, tab.plans, now.toLocalDate()) {
             TodayAgenda.items(
                 now.toLocalDate(),
                 zone,
                 shownCalendar,
                 ballot?.card,
                 election,
-                tab.tasks,
+                tasks,
                 tab.plans,
                 guest = intel.viewer?.role == "nonresident",
             )
         }
     val guest = intel.viewer?.role == "nonresident"
-    // What waits on the person: a task the agenda lists shows there only (phase 3 brief section 3).
-    val agendaTasks = remember(items, now.toLocalDate()) { agendaTaskIds(items, now.toLocalDate()) }
     val showBins = {
         calendarOpen = true
         scope.launch {
@@ -296,6 +317,13 @@ fun PlaceTodayDetailContent(
         }
         Unit
     }
+    LaunchedEffect(tab.pickupDaysAsked) {
+        if (tab.pickupDaysAsked) {
+            showBins()
+            tab.onPickupDaysShown()
+        }
+    }
+    tab.first?.invoke()
     // 3. What's in effect now, before anything else.
     TodayAdvisorySummary(
         active,
@@ -312,13 +340,15 @@ fun PlaceTodayDetailContent(
         now,
         onBins = showBins,
         onDetails = { openConditions(targets.conditions) },
+        quickStrip = tab.quickStrip,
+        needsYou = tab.needsYou?.takeIf { tab.house == null },
+        bandAlerts = if (tab.dedupeAlertBand) active - advisoriesShownAbove(active).toSet() else active,
         // The house on Today: its question and the "Needs you" card sit right under the picture.
         house =
             tab.house?.let { house ->
-                TodayHouseSky(house.sky(agendaTasks)) { pickupKinds ->
+                TodayHouseSky(house.sky()) { pickupKinds ->
                     TodayHouseUnderSky(
                         house = house,
-                        agendaTasks = agendaTasks,
                         pickup = pickupKinds?.let { pickupKindsLine(it) to showBins },
                         calendar = shownCalendar.takeUnless { guest },
                         actions = viewModel,
@@ -340,6 +370,8 @@ fun PlaceTodayDetailContent(
     TodaySunCard(intel)
     // Share, under the sun card: today's sky as a picture or a clip.
     TodaySkyShare(intel, now, tab.skyShare)
+    // The day in a few groups of fetched facts, where the web's top card has its summary.
+    tab.dayBrief?.invoke()
     // The best local stories around this place, under the sky (as on the web).
     tab.localBriefs?.invoke()
     // 5. Coming up at home, with the full calendar one tap away.
@@ -356,8 +388,7 @@ fun PlaceTodayDetailContent(
         agenda = targets.agenda,
         showCalendar = { calendarOpen = it },
     )
-    // What waits on the person, before what is coming up at home; with the house on Today it is under the picture.
-    if (tab.house == null) tab.needsYou?.invoke(agendaTasks)
+    tab.whatDoYouNeed?.invoke()
     tab.christmas?.invoke()
     var governments by remember { mutableStateOf<BallotGovernments?>(null) }
     // A place with no address calendar (a saved place) and nothing else coming shows no agenda; its plan cards stay.
@@ -646,6 +677,7 @@ private fun AddressCalendarSection(
     }
 }
 
+@Suppress("LongParameterList")
 @Composable
 private fun TodayWeatherSection(
     intel: PlaceIntelligence,
@@ -656,14 +688,30 @@ private fun TodayWeatherSection(
     onDetails: () -> Unit,
     /** The house on Today: the picture's things and what sits right under the picture; null: the section as it was. */
     house: TodayHouseSky? = null,
+    /** Nav simplification: the At home quick strip, right under the sky's picture. */
+    quickStrip: (@Composable () -> Unit)? = null,
+    /** What waits on the person, right under the quick strip, while the house's own card isn't there. */
+    needsYou: (@Composable () -> Unit)? = null,
+    /** The advisories the hourly strip draws its bands for: none while the alert block above already names them. */
+    bandAlerts: List<PlaceWeatherAlert> = active,
 ) {
-    val env = intel.section(PlaceSectionId.WEATHER) ?: return
-    val data = env.weather
-    if (data == null || !env.isLive()) {
-        PlaceDetailFallbackCard(env)
+    val sun = intel.section(PlaceSectionId.SUNRISE_SUNSET)?.sunriseSunset
+    // Right under the sky, or under the line that says why there is none: the quick strip, then what needs the person.
+    val underSky: @Composable () -> Unit = {
+        quickStrip?.invoke()
+        if (house != null) {
+            val moment = SkyMoment.at(now, sun?.localSunrise(now.zone), sun?.localSunset(now.zone))
+            house.under(SkyNote.bins(now, moment, pickups)?.takeIf { it.kind == SkyNote.Kind.BINS_OUT }?.bins)
+        }
+        needsYou?.invoke()
+    }
+    val env = intel.section(PlaceSectionId.WEATHER)
+    val data = env?.weather?.takeIf { env.isLive() }
+    if (env == null || data == null) {
+        env?.let { PlaceDetailFallbackCard(it) }
+        underSky()
         return
     }
-    val sun = intel.section(PlaceSectionId.SUNRISE_SUNSET)?.sunriseSunset
     TodaySkyHero(
         data,
         sun,
@@ -678,11 +726,8 @@ private fun TodayWeatherSection(
         onBins = onBins,
         house = house?.things?.takeIf { LocalConfiguration.current.screenWidthDp < HOUSE_MAX_WIDTH_DP },
     )
-    if (house != null) {
-        val moment = SkyMoment.at(now, sun?.localSunrise(now.zone), sun?.localSunset(now.zone))
-        house.under(SkyNote.bins(now, moment, pickups)?.takeIf { it.kind == SkyNote.Kind.BINS_OUT }?.bins)
-    }
-    TodayHourlyStrip(remember(data, active, sun, now) { hourlyCells(data, active, sun, now) }, Modifier.padding(top = 10.dp))
+    underSky()
+    TodayHourlyStrip(remember(data, bandAlerts, sun, now) { hourlyCells(data, bandAlerts, sun, now) }, Modifier.padding(top = 10.dp))
     val updated = PlacePresentation.fmtTime(env.asOf, intel.homeZone)?.let { "updated $it" }
     val source: @Composable () -> Unit = { PlaceSourceNote(env.source.orEmpty().ifBlank { "Source unavailable" }, updated) }
     val actions: @Composable () -> Unit = {
@@ -863,7 +908,12 @@ private fun AddressCalendarCard(
 ) {
     // The editor opens on demand ("Set pickup days", the schedule toggle), never by itself; a save closes it.
     var picking by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(data.pickupVersion) { picking = false }
+    var openedVersion by rememberSaveable { mutableStateOf(data.pickupVersion) }
+    LaunchedEffect(data.pickupVersion) {
+        // Only a new schedule closes it, not the phone being turned.
+        if (openedVersion != data.pickupVersion) picking = false
+        openedVersion = data.pickupVersion
+    }
     LaunchedEffect(openTrigger) { if (openTrigger > 0) picking = true }
     val busy = viewModel?.calendarBusy?.collectAsStateWithLifecycle()?.value ?: false
     val errorText = viewModel?.calendarError?.collectAsStateWithLifecycle()?.value
@@ -879,6 +929,8 @@ private fun AddressCalendarCard(
         if (picking) {
             withFrameNanos { }
             editorTop.bringIntoView()
+        } else {
+            viewModel?.pickupEdits?.clear()
         }
     }
     LaunchedEffect(savedTitle != null, pickup.saves, nextPickup?.let(::pickupEntryKey)) {
@@ -1682,7 +1734,12 @@ private fun RadonTestedFields(
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Test date (optional)", modifier = Modifier.weight(1f))
-        Switch(checked = state.hasDate, onCheckedChange = { state.hasDate = it }, enabled = editable)
+        Switch(
+            checked = state.hasDate,
+            onCheckedChange = { state.hasDate = it },
+            enabled = editable,
+            modifier = Modifier.switchName("Test date (optional)"),
+        )
     }
     if (state.hasDate) RadonDateField(state, pastAllowed = true)
     OutlinedTextField(
@@ -1913,7 +1970,8 @@ private fun DailyForecast(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     color = PantopusColors.appText,
-                    modifier = Modifier.width(56.dp),
+                    // The column grows with the text, so a day's name stays on one line.
+                    modifier = Modifier.width(with(LocalDensity.current) { 56.sp.toDp() }),
                 )
                 PantopusIconImage(conditionIcon(day.conditionCode, night = false), null, size = 18.dp, tint = PantopusColors.appTextStrong)
                 Text(rain.orEmpty(), fontSize = 12.5.sp, color = PantopusColors.primary600, modifier = Modifier.weight(1f))
@@ -1979,17 +2037,6 @@ private fun conditionsSummary(
         }
     return listOfNotNull("Forecast", "air quality", alerts, "sources").joinToString(" · ")
 }
-
-/** The tasks "Coming up at home" lists: its week's rows, or the next row it names after an empty week. */
-private fun agendaTaskIds(
-    items: List<AgendaItem>,
-    today: LocalDate,
-): Set<String> =
-    TodayAgenda
-        .window(items, today)
-        .ifEmpty { listOfNotNull(items.firstOrNull()) }
-        .mapNotNull { (it.source as? AgendaSource.Task)?.task?.id }
-        .toSet()
 
 /** Tip card 16's "Set pickup day": the editor opens once the calendar is on screen, and the request ends. */
 @Composable
@@ -2071,7 +2118,6 @@ private const val HOUSE_MAX_WIDTH_DP = 600
 @Suppress("LongParameterList")
 private fun TodayHouseUnderSky(
     house: TodayHouse,
-    agendaTasks: Set<String>,
     pickup: Pair<String, () -> Unit>?,
     /** The home's calendar, for a person who may set its schedule; null for a saved place or a guest. */
     calendar: PlaceAddressCalendarData?,
@@ -2090,5 +2136,5 @@ private fun TodayHouseUnderSky(
             modifier = Modifier.padding(top = 10.dp),
         )
     }
-    house.card(TodayHouseCard(agendaTaskIds = agendaTasks, pickup = pickup, hasHome = actions != null))
+    house.card(TodayHouseCard(pickup = pickup, saysQuiet = actions != null))
 }

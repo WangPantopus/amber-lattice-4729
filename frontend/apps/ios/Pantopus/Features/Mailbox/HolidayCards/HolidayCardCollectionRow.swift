@@ -30,7 +30,8 @@ struct HolidayCardCollectionRow: View {
                 }
                 .padding(.horizontal, Spacing.s4)
             }
-            // Out to the screen's edges, so the names scroll under them.
+            // Out to the screen's edges, so the names scroll under them; on the open Duo not under the clock at its side.
+            .clipped()
             .padding(.horizontal, -Spacing.s4)
             // The one shown sits mid-row, clear of the edges; back from step
             // 3 that's the collection holding the chosen card.
@@ -66,6 +67,7 @@ struct HolidayCardPill: View {
                 .frame(height: 36)
                 .background(isOn ? MailPaper.wax : MailPaper.cardField, in: Capsule())
                 .overlay(Capsule().strokeBorder(isOn ? MailPaper.wax : MailPaper.cardFieldEdge, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
                 // Drawn 36 points tall, touched across 44.
                 .padding(.vertical, Spacing.s1)
                 .contentShape(Rectangle())

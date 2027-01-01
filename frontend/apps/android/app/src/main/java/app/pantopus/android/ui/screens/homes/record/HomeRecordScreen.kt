@@ -49,6 +49,7 @@ import app.pantopus.android.data.api.models.homerecord.HomeRecordSectionLabelBlo
 import app.pantopus.android.data.homerecord.HomeRecordSource
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -157,6 +158,7 @@ private fun RecordPage(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .placeColumn()
                 .padding(horizontal = Spacing.s4)
                 .padding(top = Spacing.s3, bottom = Spacing.s10)
                 .testTag("homeRecord.state.${record.state}"),
@@ -245,7 +247,7 @@ private fun RecordHeaderChip(
 @Composable
 private fun RecordSkeleton() {
     BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.s4).testTag("homeRecord.loading"),
+        modifier = Modifier.fillMaxSize().placeColumn().padding(horizontal = Spacing.s4).testTag("homeRecord.loading"),
     ) {
         val full = maxWidth
         val tile = (full - Spacing.s4 * 2 - Spacing.s2 * (SKELETON_TILES - 1)) / SKELETON_TILES

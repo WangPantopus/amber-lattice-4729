@@ -8,6 +8,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -15,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.gigs.MyGigDto
 import app.pantopus.android.ui.screens.gigs.GigsCategory
+import app.pantopus.android.ui.screens.insights.InsightsRow
 import app.pantopus.android.ui.screens.shared.activity_filter_sheet.ActivityFilterSheet
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
 
@@ -42,6 +46,7 @@ fun MyTasksScreen(
     onRebook: (String) -> Unit = {},
     viewModel: MyTasksViewModel = hiltViewModel(),
 ) {
+    var helperRefresh by remember(viewModel) { mutableIntStateOf(0) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val topBarAction by viewModel.topBarAction.collectAsStateWithLifecycle()
     val fab by viewModel.fab.collectAsStateWithLifecycle()
@@ -72,7 +77,10 @@ fun MyTasksScreen(
         ListOfRowsScreen(
             title = "My tasks",
             state = state,
-            onRefresh = { viewModel.refresh() },
+            onRefresh = {
+                helperRefresh++
+                viewModel.refresh()
+            },
             onEndReached = { viewModel.loadMoreIfNeeded() },
             tabs = tabs,
             selectedTab = selectedTab,
@@ -88,7 +96,9 @@ fun MyTasksScreen(
                 // Launch cut #4 (Open Gigs): "Rebook" opens the open-task composer, the
                 // rail's only action, so the rail is hidden (and not fetched) at launch.
                 if (LaunchFeatures.openGigs) {
+                    InsightsRow(line = "Who looked, and what they offered", path = "tasks")
                     RebookRail(
+                        refreshVersion = helperRefresh,
                         onRebook = { gig ->
                             onRebook(GigsCategory.fromBackendKey(gig.category).key)
                         },

@@ -47,19 +47,11 @@ struct MomentsScheduledCells: View {
     @State private var asked: MomentDTO?
     @State private var failed = false
 
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(MomentsScheduled.shared.waitingMoments) { moment in
-                Button { asked = moment } label: { cell(moment).contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(MomentTime.parse(moment.sky.shareAt).map(SkyWords.sharesAt) ?? SkyWords.shareLater)
-                    .accessibilityHint("Offers to delete it")
-                    .accessibilityIdentifier("moments.strip.scheduled.\(moment.id)")
-            }
-        }
-        .confirmationDialog(
+    /// "Delete it?" for the tapped Moment, from its own face.
+    private func deleteDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             SkyWords.deleteScheduledTitle,
-            isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }),
+            isPresented: place.isPresented($asked),
             titleVisibility: .visible,
             presenting: asked
         ) { moment in
@@ -69,6 +61,19 @@ struct MomentsScheduledCells: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text(SkyWords.deleteScheduledBody)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(MomentsScheduled.shared.waitingMoments) { moment in
+                Button { asked = moment } label: { cell(moment).contentShape(Rectangle()).pointerCardHover(cornerRadius: Radii.md) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(MomentTime.parse(moment.sky.shareAt).map(SkyWords.sharesAt) ?? SkyWords.shareLater)
+                    .accessibilityHint("Offers to delete it")
+                    .accessibilityIdentifier("moments.strip.scheduled.\(moment.id)")
+                    .dialogsOpenHere { deleteDialog($0, at: .button(moment.id)) }
+            }
         }
         .alert(SkyWords.couldNotDelete, isPresented: $failed) {
             Button("OK", role: .cancel) {}

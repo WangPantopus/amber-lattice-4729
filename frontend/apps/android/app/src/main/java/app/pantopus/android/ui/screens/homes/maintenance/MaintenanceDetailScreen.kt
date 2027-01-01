@@ -350,7 +350,7 @@ private fun DetailGrid(
     ) {
         GridRow(label = "Status", value = task.status.replaceFirstChar { it.titlecase() }.replace('_', ' '))
         Divider()
-        GridRow(label = "Performed by", value = performedByValue(task, draft))
+        GridRow(label = "Done by", value = performedByValue(task, draft))
         val contact = task.performerContact.orEmpty()
         if (contact.isNotEmpty()) {
             Divider()
@@ -594,18 +594,19 @@ private fun performedByValue(
     val storedVendor =
         if (draft?.performedBy == MaintenancePerformedBy.Self) "" else draft?.performerName?.trim()
     if (draft == null || storedVendor != vendor) {
-        return if (vendor.isEmpty()) "Self" else vendor
+        return if (vendor.isEmpty()) "The household" else vendor
     }
     return when (draft.performedBy) {
-        MaintenancePerformedBy.Self -> "Self"
+        // The draft is this phone's own: they entered it.
+        MaintenancePerformedBy.Self -> "You"
         MaintenancePerformedBy.Member -> memberPerformedByValue(draft.performerName)
-        MaintenancePerformedBy.Contractor -> draft.performerName.trim().ifEmpty { "Contractor" }
+        MaintenancePerformedBy.Contractor -> draft.performerName.trim().ifEmpty { "A pro" }
     }
 }
 
 private fun memberPerformedByValue(rawName: String): String {
     val name = rawName.trim()
-    return if (name.isEmpty()) "Household member" else "Member · $name"
+    return name.ifEmpty { "The household" }
 }
 
 private fun recurrenceLabel(raw: String): String =

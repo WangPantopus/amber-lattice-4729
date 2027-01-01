@@ -50,6 +50,7 @@ struct ClaimOtherWaysStep: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .disabled(model.isWorking || model.businessId == nil)
@@ -86,7 +87,7 @@ struct ClaimOtherWaysStep: View {
         case .mailCode:
             return "A postcard with a code goes to your business address. About a week."
         case .document:
-            return "Upload your licence or registration. A person at Pantopus checks it."
+            return "Upload your license or registration. A person at Pantopus checks it."
         }
     }
 }
@@ -138,6 +139,7 @@ private struct ClaimWayCard: View {
                 RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                     .strokeBorder(isSelected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: isSelected ? 2 : 1)
             )
+            .pointerCardHover(cornerRadius: Radii.xl)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

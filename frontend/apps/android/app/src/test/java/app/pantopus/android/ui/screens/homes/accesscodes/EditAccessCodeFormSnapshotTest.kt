@@ -220,10 +220,10 @@ class EditAccessCodeFormSnapshotTest {
 
     private fun sampleRosterSummary(scope: AccessVisibility): String =
         when (scope) {
-            AccessVisibility.Everyone -> "Everyone with access"
-            AccessVisibility.Members -> "Household access"
-            AccessVisibility.Managers -> "Owners & managers"
-            AccessVisibility.Sensitive -> "Sensitive access"
+            AccessVisibility.Everyone -> "Everyone here, guests too"
+            AccessVisibility.Members -> "The household"
+            AccessVisibility.Managers -> "Owners and managers"
+            AccessVisibility.Sensitive -> "Only the most trusted"
         }
 
     private fun sampleSharedNames(scope: AccessVisibility): List<String> =

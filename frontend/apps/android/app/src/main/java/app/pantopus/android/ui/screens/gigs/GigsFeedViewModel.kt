@@ -11,7 +11,11 @@ import app.pantopus.android.data.api.models.gigs.GigsFeedNearbyTrainDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.deals.DealRole
+import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.gigs.GigDraftQueue
+import app.pantopus.android.data.gigs.GigQueuedDraft
 import app.pantopus.android.data.gigs.GigSavedSearchesRepository
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.gigs.GigsV2Repository
@@ -21,6 +25,8 @@ import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.widget.WidgetSnapshotStore
 import app.pantopus.android.data.widget.WidgetTaskSnapshot
 import app.pantopus.android.ui.screens.compose.gig.GigComposeViewModel
+import app.pantopus.android.ui.screens.deals.DealSaved
+import app.pantopus.android.ui.screens.deals.DealSaver
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +52,7 @@ import javax.inject.Inject
  * hide-category with undo (P1.D), and the realtime `gig:new` counter (P1.E).
  */
 @HiltViewModel
+@Suppress("LongParameterList")
 class GigsFeedViewModel
     @Inject
     constructor(
@@ -59,6 +66,8 @@ class GigsFeedViewModel
         private val networkMonitor: NetworkMonitor,
         /** Nearby Support Trains for the All / Support Trains scopes. */
         private val gigsV2Repo: GigsV2Repository,
+        private val deals: DealsRepository? = null,
+        private val switches: DealSwitches? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<GigsFeedUiState>(GigsFeedUiState.Loading)
         val state: StateFlow<GigsFeedUiState> = _state.asStateFlow()
@@ -136,8 +145,9 @@ class GigsFeedViewModel
             viewModelScope.launch {
                 combine(draftQueue.drafts, networkMonitor.isOnline) { drafts, online ->
                     drafts
+                        .filter(::isTheirs)
                         .takeIf { online && it.isNotEmpty() }
-                        ?.let { GigsDraftBanner(count = it.size, title = it.first().title) }
+                        ?.let { GigsDraftBanner(count = it.size, title = it.first().title, id = it.first().id) }
                 }.collect { _draftBanner.value = it }
             }
         }
@@ -494,7 +504,7 @@ class GigsFeedViewModel
          */
         fun postPendingDraft() {
             if (draftPosting) return
-            val draft = draftQueue.drafts.value.firstOrNull() ?: return
+            val draft = oldestDraft() ?: return
             val body = GigComposeViewModel.bodyFromQueuedDraft(draft)
             if (body == null) {
                 // Stale snapshot (e.g. scheduled start passed) — keep it
@@ -506,22 +516,54 @@ class GigsFeedViewModel
             draftPosting = true
             viewModelScope.launch {
                 when (val result = repo.magicPost(body)) {
-                    is NetworkResult.Success -> {
-                        draftQueue.remove(draft.id)
-                        _toast.value = GigsFeedToast(text = "Draft posted — helpers nearby were notified.")
-                        fetch()
-                    }
+                    is NetworkResult.Success -> onDraftReceived(draft, result.data.gig.id)
                     is NetworkResult.Failure -> {
-                        _toast.value = GigsFeedToast(text = result.error.message, isError = true)
+                        // A lost response can follow a successful write. Keep the draft and avoid prompting a blind retry.
+                        val code = result.error.code
+                        val message = if (code != null && code in 400..499 && code != 408) result.error.message else POST_UNCONFIRMED
+                        _toast.value = GigsFeedToast(text = message, isError = true)
                     }
                 }
                 draftPosting = false
             }
         }
 
+        /** A task ID confirms receipt. Visibility and alert delivery are separate decisions. */
+        private suspend fun onDraftReceived(
+            draft: GigQueuedDraft,
+            gigId: String,
+        ) {
+            if (gigId.isBlank()) {
+                _toast.value = GigsFeedToast(text = POST_UNCONFIRMED, isError = true)
+                return
+            }
+            draftQueue.remove(draft.id)
+            val saved = saveInstructions(draft, gigId)
+            _toast.value =
+                GigsFeedToast(
+                    text = if (saved) "Task received. Check My tasks for updates." else INSTRUCTIONS_UNCONFIRMED,
+                    isError = !saved,
+                )
+            fetch()
+        }
+
+        private fun isTheirs(draft: GigQueuedDraft): Boolean = GigComposeViewModel.isTheirs(draft, switches?.account)
+
+        private fun oldestDraft(): GigQueuedDraft? = draftQueue.drafts.value.firstOrNull(::isTheirs)
+
+        /** What the draft asked Pantopus to do starts only now, with the task. True when there was nothing to save, too. */
+        private suspend fun saveInstructions(
+            draft: GigQueuedDraft,
+            gigId: String,
+        ): Boolean {
+            val terms = GigComposeViewModel.instructionsFrom(draft) ?: return true
+            val by = deals?.takeIf { switches?.dealsOn?.value == true } ?: return false
+            return DealSaver(by).save(DealRole.Poster, terms, gigId) is DealSaved.Done
+        }
+
         /** Banner "Discard": drop the oldest queued draft. */
         fun discardPendingDraft() {
-            val draft = draftQueue.drafts.value.firstOrNull() ?: return
+            val draft = oldestDraft() ?: return
             draftQueue.remove(draft.id)
         }
 
@@ -904,6 +946,9 @@ class GigsFeedViewModel
             )
 
         companion object {
+            private const val POST_UNCONFIRMED = "We couldn’t confirm the post. Check My tasks before posting again."
+            private const val INSTRUCTIONS_UNCONFIRMED = "Task received. We couldn’t confirm your instructions."
+
             /** P0.4 — `pay_type` wire value for the open-to-bids filter. */
             private const val OFFERS_PAY_TYPE = "offers"
 
@@ -990,6 +1035,7 @@ class GigsFeedViewModel
                     bidCount = gig.bidCount ?: 0,
                     distanceLabel = distance,
                     isUrgent = gig.isUrgent == true,
+                    priceStyle = gig.priceStyle,
                 )
             }
 
@@ -1047,6 +1093,7 @@ class GigsFeedViewModel
                     distanceLabel = distanceLabel(resolvedDistanceMiles(gig)),
                     bidCount = gig.bidCount ?: 0,
                     imageUrl = gig.firstImage,
+                    priceStyle = gig.priceStyle,
                 )
 
             /** Spatial-RPC rows carry `distance_meters`; list rows `distance_miles`. */

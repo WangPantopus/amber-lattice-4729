@@ -130,9 +130,9 @@ internal fun CardExchange.joined(
             front = front,
             frontPhoto = photo,
             // A thank-you card (cards-next Wave 5): its name and the strip under its picture.
-            name = face.name.takeIf { face.isThankYou },
-            strip = face.strip.takeIf { face.isThankYou },
-            cream = face.isThankYou && face.envelope == "cream",
+            name = face.ownName,
+            strip = face.ownStrip,
+            cream = face.cream,
         )
     val writer = back.fromName.orEmpty().trim().substringBefore(' ').ifEmpty { "Someone" }
     val words = if (viewerWrote) "You wrote back to ${card.fromFirst}." else "$writer wrote back."

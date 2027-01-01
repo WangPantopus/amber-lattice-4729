@@ -67,6 +67,9 @@ object InviteLinks {
     /** A business's public page (web `/b/:username`), which the app also opens. */
     fun businessUrl(username: String): String = publicPageUrl("/b/${Uri.encode(username)}")
 
+    /** Paying a business at its counter (web `/pay/b/:username`). */
+    fun counterUrl(username: String): String = publicPageUrl("/pay/b/${Uri.encode(username)}")
+
     /** A person's public profile (web `/u/:username`, the link web's own profile Share uses). */
     fun profileUrl(username: String): String = publicPageUrl("/u/${Uri.encode(username)}")
 
@@ -78,6 +81,19 @@ object InviteLinks {
         username: String,
         key: String,
     ): String = publicPageUrl("/${Uri.encode(username)}/v/${Uri.encode(key)}")
+
+    /**
+     * "List your business" for a business that isn't on Pantopus, sent from the customer's own phone (founder,
+     * December 8). The name rides after the `#`, which browsers never send to a server, and the page fills it in.
+     */
+    fun businessInviteUrl(name: String): String {
+        val clean = name.trim().take(BUSINESS_NAME_MAX)
+        return publicPageUrl("/list-your-business") + if (clean.isEmpty()) "" else "#name=${Uri.encode(clean)}"
+    }
+
+    const val BUSINESS_INVITE_MESSAGE = "You should be on Pantopus. Make your free business page here:"
+
+    private const val BUSINESS_NAME_MAX = 100
 
     /** The invite's words; the person's own link follows them when it is shared. */
     const val INVITE_MESSAGE =

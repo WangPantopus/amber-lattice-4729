@@ -67,7 +67,7 @@ import javax.inject.Inject
  * PHASE-5 B on Android, in PHASE-6 A2's rail: the filters of the new Pulse (CONTRACT 10a). A Filters button first in the
  * rail, with a count while anything is on; a sheet from the bottom with What (kinds, several at once), When (the map's
  * time: "When" and the time row are one setting), From (everyone or connections only), Posted to (all, or posted to
- * connections only: founder, 2026-11-30) and State (unanswered Asks, plans
+ * connections only: founder, 2026-11-30) and State (unanswered questions, plans
  * with room, new since the last visit). The same filters hold on the list and the map; one plain line under the top line
  * says what is on, with one tap to clear. A Heads-up is a post like any other: What and the time narrow it too (founder,
  * 2026-11-30). The list sends the map's time row as `time`, so it lists what the map draws. The choice is kept on this
@@ -79,7 +79,7 @@ internal val REINVENTED_KINDS = listOf("live", "posts", "learn", "spots", "ask",
 
 /** Moments and Posts lead What, side by side, whatever was used most (as on the iPhone). */
 private val LEAD_KINDS = listOf("live", "posts")
-private val STATES = listOf("unanswered" to "Unanswered Asks", "room" to "Plans with room")
+private val STATES = listOf("unanswered" to "Unanswered questions", "room" to "Plans with room")
 private const val EVERYONE = "everyone"
 private const val CONNECTIONS = "connections"
 
@@ -92,11 +92,11 @@ data class ReinventedFilters(
     val state: List<String> = emptyList(),
     val fresh: Boolean = false,
 ) {
-    /** How many are on, the When included while it isn't Now. */
+    /** How many are on, the When included while it isn't the default (All time). */
     fun count(time: String): Int {
         val others =
             (if (from == CONNECTIONS) 1 else 0) + (if (shared == CONNECTIONS) 1 else 0) + (if (fresh) 1 else 0) +
-                if (time != ReinventedMapState.LIVE) 1 else 0
+                if (time != ReinventedMapState.DEFAULT_TIME) 1 else 0
         return kinds.size + state.size + others
     }
 
@@ -123,11 +123,11 @@ data class ReinventedFilters(
         return q.takeUnless { it == ReinventedFilterQuery() }
     }
 
-    /** The one plain line that says what is on ("Ask, Plans · Tonight · Connections only"); null while nothing is. */
+    /** The one plain line that says what is on ("Questions, Spots · Tonight · Connections only"); null while nothing is. */
     fun words(time: String): String? {
         val parts = mutableListOf<String>()
         if (kinds.isNotEmpty()) parts += kinds.joinToString(", ") { reinventedChipTitle(it) }
-        if (time != ReinventedMapState.LIVE) parts += reinventedWhenWords(time)
+        if (time != ReinventedMapState.DEFAULT_TIME) parts += reinventedWhenWords(time)
         if (from == CONNECTIONS) parts += "Connections only"
         if (shared == CONNECTIONS) parts += "Posted to connections"
         state.forEach { s -> STATES.firstOrNull { it.first == s }?.let { parts += it.second } }
@@ -148,7 +148,7 @@ internal fun reinventedFilterLine(
     applied ?: return phone.words(time)
     val parts = mutableListOf<String>()
     applied.kinds?.takeIf { it.isNotEmpty() }?.let { kinds -> parts += kinds.joinToString(", ") { reinventedChipTitle(it) } }
-    if (time != ReinventedMapState.LIVE) parts += reinventedWhenWords(time)
+    if (time != ReinventedMapState.DEFAULT_TIME) parts += reinventedWhenWords(time)
     if (applied.from == CONNECTIONS) parts += "Connections only"
     if (applied.shared == CONNECTIONS) parts += "Posted to connections"
     applied.state.orEmpty().forEach { s -> STATES.firstOrNull { it.first == s }?.let { parts += it.second } }
@@ -212,6 +212,21 @@ class ReinventedFiltersViewModel
                     )
                 } ?: ReinventedFilters()
             keptTime = kept?.time?.takeIf { t -> REINVENTED_TIMES.any { it.first == t } }
+        }
+
+        /** The size the list opens at: the one this person last chose by hand (small the first time). */
+        val keptHeight: ReinventedHeight
+            get() = if (person?.let(store::listOpen) == true) ReinventedHeight.List else ReinventedHeight.Middle
+
+        /** A hand has moved the sheet in this visit. */
+        var movedByHand = false
+            private set
+
+        /** A hand chose [height]. Lowered isn't a size to open at, so it is never kept. */
+        fun keepHeight(height: ReinventedHeight) {
+            movedByHand = true
+            val id = person ?: return
+            if (height != ReinventedHeight.Map) store.keepListOpen(id, open = height == ReinventedHeight.List)
         }
 
         private val _noPlace = MutableStateFlow(false)
@@ -338,6 +353,7 @@ internal fun ReinventedFiltersSheet(
     onDismiss: () -> Unit,
     kinds: List<String> = REINVENTED_KINDS,
     onUsed: (String) -> Unit = {},
+    onLeftOut: () -> Unit = {},
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -348,7 +364,7 @@ internal fun ReinventedFiltersSheet(
         val edge = Modifier.navigationBarsPadding()
         // PHASE-6 G: the sheet moves only by its handle; the groups scroll inside it at every rest.
         Box(Modifier.keepsSheetStill()) {
-            ReinventedFiltersBody(filters, time, canFresh, onFilters, onTime, onClear, onDismiss, kinds, onUsed, edge)
+            ReinventedFiltersBody(filters, time, canFresh, onFilters, onTime, onClear, onDismiss, kinds, onUsed, edge, onLeftOut)
         }
     }
 }
@@ -370,6 +386,8 @@ internal fun ReinventedFiltersBody(
     kinds: List<String>,
     onUsed: (String) -> Unit,
     edge: Modifier,
+    /** "What Pulse leaves out": deals, safety alerts, politics and muted topics. */
+    onLeftOut: () -> Unit,
     onClose: (() -> Unit)? = null,
 ) {
     Column(
@@ -437,6 +455,7 @@ internal fun ReinventedFiltersBody(
                 enabled = canFresh || filters.fresh,
             ) { onFilters(filters.copy(fresh = !filters.fresh)) }
         }
+        LeftOutRow(onLeftOut)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FootButton("Clear", false, "reinventedPulse.filters.clear", onClear, Modifier.weight(1f))
             FootButton("Done", true, "reinventedPulse.filters.done", onDismiss, Modifier.weight(1f))
@@ -512,6 +531,26 @@ private fun Choice(
                     .heightIn(min = 28.dp)
                     .padding(horizontal = 12.dp, vertical = 5.dp),
         )
+    }
+}
+
+/** The way to the choices that hold every day, not only for this look at the map (Pulse Preferences). */
+@Composable
+private fun LeftOutRow(onOpen: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .testTag("reinventedPulse.filters.leftOut"),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("What Pulse leaves out", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            Text("Deals, safety alerts, politics and muted topics", fontSize = 12.sp, color = PantopusColors.appTextSecondary)
+        }
+        PantopusIconImage(PantopusIcon.ChevronRight, null, size = 18.dp, tint = PantopusColors.appTextMuted)
     }
 }
 

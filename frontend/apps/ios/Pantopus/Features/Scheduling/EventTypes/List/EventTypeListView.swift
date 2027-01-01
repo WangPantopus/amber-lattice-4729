@@ -38,6 +38,8 @@ struct EventTypeListView: View {
     @State private var viewModel: EventTypeListViewModel
     /// Resolved CGRect of the tapped overflow button (coordinate space: root VStack).
     @State private var menuAnchorRect: CGRect = .zero
+    /// The row whose overflow menu opened last: a share from that menu points at its "…" button.
+    @State private var menuRowID: String?
 
     init(viewModel: EventTypeListViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -53,10 +55,15 @@ struct EventTypeListView: View {
             }
             content
         }
+        .cardGridScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
+        // Command-N, as the top bar's + while it can be tapped.
+        .offersKeys(create: viewModel.canEdit && !viewModel.isReordering && viewModel.menuTarget == nil
+            ? AppCommandAction(title: "New Event Type") { viewModel.createNew() }
+            : nil)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.eventTypes.list")
         // Resolve overflow-button anchors whenever the preference changes.
@@ -66,16 +73,27 @@ struct EventTypeListView: View {
                     .onChange(of: viewModel.menuTarget) { _, target in
                         guard let target, let anchor = anchors[target.id] else { return }
                         menuAnchorRect = proxy[anchor]
+                        menuRowID = target.id
                     }
+                // The share sheet opened from a row's menu, from that row's "…" button: on an iPad a popover pointing
+                // at it, following the button when the window turns or resizes.
+                let shareRect = menuRowID.flatMap { anchors[$0] }.map { proxy[$0] } ?? menuAnchorRect
+                Color.clear
+                    .frame(width: shareRect.width, height: shareRect.height)
+                    .allowsHitTesting(false)
+                    .systemShareSheet(item: $viewModel.shareItem) { [$0.link] }
+                    .position(x: shareRect.midX, y: shareRect.midY)
                 // Custom floating popover (design `OverflowMenu`).
                 if let target = viewModel.menuTarget {
                     EventTypeOverflowMenu(
                         eventType: target,
+                        canEdit: viewModel.canEdit,
                         anchor: menuAnchorRect,
                         containerSize: proxy.size,
                         onCopyLink: { viewModel.copyLink(target) },
                         onDuplicate: { Task { await viewModel.duplicate(target) } },
                         onShare: { viewModel.share(target) },
+                        onWaitlist: { viewModel.openWaitlist(target) },
                         onToggle: { Task { await viewModel.toggleHidden(target) } },
                         onDelete: { viewModel.deleteTarget = target },
                         onDismiss: { viewModel.menuTarget = nil }
@@ -99,9 +117,6 @@ struct EventTypeListView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(viewModel.actionError ?? "")
-        }
-        .sheet(item: $viewModel.shareItem) { item in
-            SystemShareSheet(items: [item.link])
         }
         .overlay(alignment: .bottom) { copiedToast }
         .onChange(of: viewModel.showCopiedToast) { _, shown in
@@ -127,6 +142,8 @@ struct EventTypeListView: View {
                 Button { dismiss() } label: {
                     Icon(.chevronLeft, size: 20, color: Theme.Color.appText)
                         .frame(width: 32, height: 32)
+                        .pointerClickArea()
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .accessibilityLabel("Back")
                 .opacity(viewModel.isReordering ? 0 : 1)
@@ -136,6 +153,8 @@ struct EventTypeListView: View {
                     Button { viewModel.startReordering() } label: {
                         Icon(.move, size: 19, strokeWidth: 2.2, color: Theme.Color.primaryInk)
                             .frame(width: 32, height: 32)
+                            .pointerClickArea()
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .accessibilityLabel("Reorder event types")
                     .accessibilityIdentifier("schedulingEventTypes_reorderEntry")
@@ -148,6 +167,8 @@ struct EventTypeListView: View {
                         color: viewModel.canEdit ? Theme.Color.primaryInk : Theme.Color.appTextMuted
                     )
                     .frame(width: 32, height: 32)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .disabled(!viewModel.canEdit || viewModel.isReordering)
                 .opacity(viewModel.isReordering ? 0 : 1)
@@ -185,14 +206,28 @@ struct EventTypeListView: View {
             EventTypeSegmentedFilter(
                 selected: viewModel.currentTab
             ) { viewModel.selectTab($0) }
+                .overLeadingColumn()
         }
+        // One service stands in the middle, and how many there are isn't known yet: it would jump there.
+        .opacity(WideLayout.isBigScreen && isFirstLoad ? 0 : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Spacing.s3)
+        .singleCardColumn(hasOneType)
+        .wideColumnsMargins(Spacing.s3)
         .padding(.vertical, 10)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }
+    }
+
+    private var isFirstLoad: Bool {
+        guard case .loading = viewModel.state else { return false }
+        return viewModel.activeCount + viewModel.hiddenCount == 0
+    }
+
+    /// One event type in all, shown or hidden.
+    private var hasOneType: Bool {
+        viewModel.activeCount + viewModel.hiddenCount == 1
     }
 
     // MARK: Content — loading / loaded rows / empty / error
@@ -251,6 +286,8 @@ struct EventTypeListView: View {
         .listStyle(.plain)
         .environment(\.editMode, .constant(.active))
         .scrollContentBackground(.hidden)
+        // One order, so one column of rows, as wide as reads well in the middle of a big screen.
+        .readableWidth()
         .background(Theme.Color.appBg)
     }
 
@@ -258,7 +295,8 @@ struct EventTypeListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 if !viewModel.canEdit {
-                    GatedLockBanner()
+                    GatedLockBanner(text: "Your role can't change services. Ask the owner.")
+                        .overColumnsReadingWidth()
                 }
                 Text(viewModel.sectionOverline.uppercased())
                     .font(.system(size: 9.5, weight: .bold))
@@ -266,21 +304,29 @@ struct EventTypeListView: View {
                     .foregroundStyle(viewModel.owner.theme.accent)
                     .padding(.leading, Spacing.s1)
                     .padding(.top, 2)
-                ForEach(viewModel.visibleTypes) { eventType in
-                    EventTypeRowCard(
-                        eventType: eventType,
-                        meta: viewModel.rowMeta(for: eventType),
-                        isHidden: viewModel.isHidden(eventType),
-                        isSecret: viewModel.isSecret(eventType),
-                        canEdit: viewModel.canEdit,
-                        hostsBadge: viewModel.hostsBadge(for: eventType),
-                        onTap: { viewModel.openEventType(eventType) },
-                        onToggle: { Task { await viewModel.toggleHidden(eventType) } },
-                        onMenu: { viewModel.menuTarget = eventType }
-                    )
+                if WideLayout.isBigScreen, let nothing = viewModel.nothingToReadContent {
+                    CalmEmptyState(empty: nothing)
+                        .padding(.top, Spacing.s10)
+                }
+                // As many across as fit on a big screen; one under another on phones.
+                SchedulingCardGrid(spacing: Spacing.s2) {
+                    ForEach(viewModel.visibleTypes) { eventType in
+                        EventTypeRowCard(
+                            eventType: eventType,
+                            meta: viewModel.rowMeta(for: eventType),
+                            isHidden: viewModel.isHidden(eventType),
+                            isSecret: viewModel.isSecret(eventType),
+                            canEdit: viewModel.canEdit,
+                            hostsBadge: viewModel.hostsBadge(for: eventType),
+                            onTap: { viewModel.openEventType(eventType) },
+                            onToggle: { Task { await viewModel.toggleHidden(eventType) } },
+                            onMenu: { viewModel.menuTarget = eventType }
+                        )
+                    }
                 }
             }
-            .padding(.horizontal, Spacing.s3)
+            .singleCardColumn(hasOneType)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s6)
         }
@@ -301,6 +347,8 @@ struct EventTypeListView: View {
                 Text("Done")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Theme.Color.primary700)
+                    .pointerHighlight(outset: Spacing.s2)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
             }
             .accessibilityIdentifier("schedulingEventTypes_reorderDone")
         }
@@ -337,13 +385,17 @@ struct EventTypeListView: View {
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
-            Button("Retry") { Task { await viewModel.refresh() } }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.Color.primaryInk)
-                .padding(.top, Spacing.s1)
+            Button { Task { await viewModel.refresh() } } label: {
+                Text("Retry")
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Theme.Color.primaryInk)
+            .padding(.top, Spacing.s1)
         }
         .padding(.horizontal, Spacing.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     // MARK: Copied toast
@@ -364,8 +416,9 @@ struct EventTypeListView: View {
             // Dark under white words in dark mode too (appText is near white there).
             .environment(\.colorScheme, .light)
             .padding(.bottom, Spacing.s6)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
             .accessibilityIdentifier("scheduling.eventTypes.copiedToast")
+            .besideFold()
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 
@@ -408,6 +461,9 @@ private struct EventTypeSegmentedFilter: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
                 .background(selectedBackground(on))
+                .clickTakesAll()
+                .pointerCardHover(cornerRadius: 7)
+                .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.eventTypes.filter.\(tab.rawValue)")
@@ -488,13 +544,14 @@ private struct EventTypeRowCard: View {
                 .accessibilityIdentifier("scheduling.eventTypes.toggle.\(eventType.id)")
             if !isReordering {
                 Button(action: onMenu) {
-                    Icon(.ellipsisVertical, size: 17, color: canEdit ? Theme.Color.appTextSecondary : Theme.Color.appTextMuted)
+                    Icon(.ellipsisVertical, size: 17, color: Theme.Color.appTextSecondary)
                         .frame(width: 26, height: 26)
+                        .pointerHighlight(outset: Spacing.s1)
                         // Report this button's frame so the floating popover can
                         // position itself right-anchored below the tapped button.
                         .anchorPreference(key: OverflowAnchorKey.self, value: .bounds) { [eventType.id: $0] }
+                        .hitAreaOnBigScreens(horizontal: 9, vertical: 9)
                 }
-                .disabled(!canEdit)
                 .accessibilityLabel("More")
             }
         }
@@ -505,10 +562,11 @@ private struct EventTypeRowCard: View {
             RoundedRectangle(cornerRadius: 14).stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 14))
+        .pointerRowHover(when: canEdit && !isReordering, cornerRadius: 14)
         .pantopusShadow(.sm)
         .opacity(isHidden ? 0.55 : 1)
         .contentShape(Rectangle())
-        .onTapGesture(perform: onTap)
+        .onTapGesture { if canEdit { onTap() } }
         .accessibilityIdentifier("scheduling.eventTypes.row.\(eventType.id)")
     }
 }
@@ -530,6 +588,8 @@ private struct EventTypeToggle: View {
                     .frame(width: 16, height: 16)
                     .padding(.horizontal, 2)
             }
+            .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: Spacing.s3)
         }
         .buttonStyle(.plain)
     }
@@ -538,13 +598,15 @@ private struct EventTypeToggle: View {
 // MARK: - Gated lock banner
 
 /// Read-only lock banner shown above the catalog when the resolved owner lacks
-/// edit rights (403 / forbidden — design `event-types-frames.jsx` FrameGated).
-/// Pairs with the disabled +, per-row toggles and overflow.
-private struct GatedLockBanner: View {
+/// edit rights (403 / forbidden — design `event-types-frames.jsx` FrameGated), and above a business's packages.
+/// Pairs with the disabled + and per-row toggles; a row's menu keeps the link to copy and to share.
+struct GatedLockBanner: View {
+    let text: String
+
     var body: some View {
         HStack(spacing: 9) {
             Icon(.lock, size: 15, strokeWidth: 2, color: Theme.Color.appTextSecondary)
-            Text("Only owners can edit this catalog.")
+            Text(text)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.Color.appTextSecondary)
             Spacer(minLength: 0)
@@ -605,6 +667,8 @@ private struct EventTypesEmptyTemplates: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                 .pantopusShadow(.primary)
+                .pointerLift(cornerRadius: Radii.lg)
+                .hitAreaOnBigScreens(vertical: 3)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.eventTypes.create")
@@ -614,27 +678,76 @@ private struct EventTypesEmptyTemplates: View {
                 .tracking(0.6)
                 .foregroundStyle(Theme.Color.appTextMuted)
                 .padding(.bottom, Spacing.s2)
-            HStack(spacing: 7) {
-                ForEach([15, 30, 60], id: \.self) { mins in
-                    Button { onTemplate(mins) } label: {
-                        HStack(spacing: 5) {
-                            Icon(.clock, size: 12, color: Theme.Color.primaryInk)
-                            Text("\(mins) min")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Theme.Color.appTextStrong)
-                        }
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 7)
-                        .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-                        .background(Theme.Color.appSurface, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
+            if WideLayout.isBigScreen {
+                // On a big screen each template is a card that says what it makes, three across; a narrow window keeps
+                // the chips.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.s3) { templateCards }
+                    templateChips
                 }
+                .frame(maxWidth: 560)
+            } else {
+                templateChips
             }
         }
         .padding(.horizontal, Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("scheduling.eventTypes.empty")
+    }
+
+    private static let templates = [15, 30, 60]
+
+    private var templateChips: some View {
+        HStack(spacing: 7) {
+            ForEach(Self.templates, id: \.self) { mins in
+                Button { onTemplate(mins) } label: {
+                    HStack(spacing: 5) {
+                        Icon(.clock, size: 12, color: Theme.Color.primaryInk)
+                        Text("\(mins) min")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.Color.appTextStrong)
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 7)
+                    .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .background(Theme.Color.appSurface, in: Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(vertical: Spacing.s2)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var templateCards: some View {
+        ForEach(Self.templates, id: \.self) { mins in
+            Button { onTemplate(mins) } label: {
+                VStack(spacing: Spacing.s1) {
+                    Icon(.clock, size: 18, color: Theme.Color.primaryInk)
+                        .frame(width: 38, height: 38)
+                        .background(Theme.Color.primary50)
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .padding(.bottom, Spacing.s1)
+                    Text("\(mins) min")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                    Text("Video call")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .padding(Spacing.s3)
+                .frame(minWidth: 112, maxWidth: .infinity)
+                .background(Theme.Color.appSurface)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                        .stroke(Theme.Color.appBorder, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+                .pointerLift(cornerRadius: Radii.xl)
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 
@@ -674,13 +787,15 @@ private struct CalmEmptyState: View {
                     .padding(.vertical, 9)
                     .overlay(RoundedRectangle(cornerRadius: Radii.md).stroke(Theme.Color.appBorder, lineWidth: 1))
                     .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.md))
+                    .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: 6)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s4)
             }
         }
         .padding(.horizontal, Spacing.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("scheduling.eventTypes.empty")
     }
 }
@@ -693,12 +808,15 @@ private struct CalmEmptyState: View {
 /// separator for Delete.
 private struct EventTypeOverflowMenu: View {
     let eventType: EventTypeDTO
+    /// False: only what the person's role may still do, the link to copy and to share.
+    let canEdit: Bool
     /// Frame of the tapped overflow button in the root coordinate space.
     let anchor: CGRect
     let containerSize: CGSize
     let onCopyLink: () -> Void
     let onDuplicate: () -> Void
     let onShare: () -> Void
+    let onWaitlist: () -> Void
     let onToggle: () -> Void
     let onDelete: () -> Void
     let onDismiss: () -> Void
@@ -716,10 +834,18 @@ private struct EventTypeOverflowMenu: View {
     private var items: [MenuItem] {
         let toggleLabel = eventType.isActive == false ? "Make active" : "Hide"
         let toggleIcon: PantopusIcon = eventType.isActive == false ? .eye : .eyeOff
+        let copyLink = MenuItem(icon: .link, label: "Copy booking link", isDanger: false, isSeparated: false, action: onCopyLink)
+        let share = MenuItem(icon: .share2, label: "Share", isDanger: false, isSeparated: false, action: onShare)
+        guard canEdit else { return [copyLink, share] }
+        // One with several seats keeps a waitlist for when it is full.
+        let waitlist = (eventType.seatCap ?? 1) > 1
+            ? [MenuItem(icon: .users, label: "Waitlist", isDanger: false, isSeparated: false, action: onWaitlist)]
+            : []
         return [
-            MenuItem(icon: .link, label: "Copy booking link", isDanger: false, isSeparated: false, action: onCopyLink),
+            copyLink,
             MenuItem(icon: .copy, label: "Duplicate", isDanger: false, isSeparated: false, action: onDuplicate),
-            MenuItem(icon: .share2, label: "Share", isDanger: false, isSeparated: false, action: onShare),
+            share
+        ] + waitlist + [
             MenuItem(icon: toggleIcon, label: toggleLabel, isDanger: false, isSeparated: false, action: onToggle),
             MenuItem(icon: .trash2, label: "Delete", isDanger: true, isSeparated: true, action: onDelete)
         ]
@@ -740,8 +866,8 @@ private struct EventTypeOverflowMenu: View {
 
     /// Estimated card height (4pt padding top+bottom + rows).
     private var cardHeight: CGFloat {
-        let rowH: CGFloat = 35 // 9pt + 10pt padding + icon height ~15
-        let separatorH: CGFloat = 7 // 1pt border + marginTop 3 + padding 3
+        let rowH: CGFloat = WideLayout.isBigScreen ? 44 : 35 // 9pt + 10pt padding + icon height ~15
+        let separatorH: CGFloat = items.contains(where: \.isSeparated) ? 7 : 0 // 1pt border + marginTop 3 + padding 3
         return 4 + CGFloat(items.count) * rowH + separatorH + 4
     }
 
@@ -762,6 +888,7 @@ private struct EventTypeOverflowMenu: View {
                 )
                 .accessibilityIdentifier("scheduling.eventTypes.overflowMenu.\(eventType.id)")
         }
+        .closesOnEscape(perform: onDismiss)
     }
 
     private var menuCard: some View {
@@ -807,9 +934,11 @@ private struct EventTypeOverflowMenu: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 9)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: WideLayout.isBigScreen ? 44 : nil)
             .background(isFirst ? Theme.Color.primary50 : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clickTakesAll()
+            .pointerCardHover(cornerRadius: 8)
         }
         .buttonStyle(.plain)
     }
@@ -823,26 +952,32 @@ private struct EventTypeListSkeleton: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Shimmer(width: 88, height: 9, cornerRadius: Radii.xs)
                 .padding(.leading, Spacing.s1)
-            ForEach(0..<3, id: \.self) { _ in
-                HStack(spacing: 9) {
-                    Shimmer(width: 6, height: 6, cornerRadius: Radii.pill)
-                    VStack(alignment: .leading, spacing: 7) {
-                        Shimmer(width: 140, height: 11, cornerRadius: Radii.xs)
-                        Shimmer(width: 96, height: 9, cornerRadius: Radii.xs)
-                    }
-                    Spacer()
-                    Shimmer(width: 36, height: 20, cornerRadius: Radii.pill)
+            SchedulingCardGrid(spacing: Spacing.s2) {
+                ForEach(0..<3, id: \.self) { _ in
+                    row
                 }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 10)
-                .background(Theme.Color.appSurface)
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.Color.appBorder, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 14))
             }
         }
-        .padding(.horizontal, Spacing.s3)
+        .wideColumnsMargins(Spacing.s3)
         .padding(.top, Spacing.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityIdentifier("scheduling.eventTypes.loading")
+    }
+
+    private var row: some View {
+        HStack(spacing: 9) {
+            Shimmer(width: 6, height: 6, cornerRadius: Radii.pill)
+            VStack(alignment: .leading, spacing: 7) {
+                Shimmer(width: 140, height: 11, cornerRadius: Radii.xs)
+                Shimmer(width: 96, height: 9, cornerRadius: Radii.xs)
+            }
+            Spacer()
+            Shimmer(width: 36, height: 20, cornerRadius: Radii.pill)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 10)
+        .background(Theme.Color.appSurface)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 }

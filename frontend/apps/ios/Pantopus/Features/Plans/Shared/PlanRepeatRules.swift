@@ -109,7 +109,8 @@ enum PlanRepeatRules {
         while day <= last, found.count < limit {
             if let until, day > until { break }
             if matches(pattern, day: day, anchor: anchor, calendar) { found.append(day) }
-            day = add(days: 1, to: day, calendar)
+            // A day whose midnight the clocks skip starts at 1 AM; the days after it start at midnight again.
+            day = calendar.startOfDay(for: add(days: 1, to: day, calendar))
         }
         return found
     }
@@ -193,17 +194,21 @@ enum PlanRepeatRules {
 
     /// "Thu, Feb 4".
     static func dayName(_ day: Date, _ calendar: Calendar) -> String {
-        formatted(day, "EEE, MMM d", calendar)
+        formatted(day, isFarOff(day, calendar) ? "EEE, MMM d, yyyy" : "EEE, MMM d", calendar)
     }
 
-    /// "Feb 4".
+    /// "Feb 4", or "Dec 19, 2027" when it is so far off that it would read as the last one gone by (as on Android).
     static func shortDate(_ day: Date, _ calendar: Calendar) -> String {
-        formatted(day, "MMM d", calendar)
+        formatted(day, isFarOff(day, calendar) ? "MMM d, yyyy" : "MMM d", calendar)
     }
 
     /// "February 4", for VoiceOver.
     static func longDate(_ day: Date, _ calendar: Calendar) -> String {
-        formatted(day, "MMMM d", calendar)
+        formatted(day, isFarOff(day, calendar) ? "MMMM d, yyyy" : "MMMM d", calendar)
+    }
+
+    private static func isFarOff(_ day: Date, _ calendar: Calendar) -> Bool {
+        day > calendar.date(byAdding: .month, value: 10, to: Date()) ?? .distantFuture
     }
 
     /// "Thursday".

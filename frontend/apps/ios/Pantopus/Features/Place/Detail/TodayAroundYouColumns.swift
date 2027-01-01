@@ -79,6 +79,7 @@ struct TodayAroundYouColumns: Equatable {
 @MainActor
 final class TodayScreenSpace {
     var width: CGFloat = 0
+    var height: CGFloat = 0
     var hinge: PlaceHinge?
     /// A fold or a turn is under way: the screens are on their way to their new size. Around you moves its open
     /// post only once it is over.
@@ -137,11 +138,16 @@ struct TodayScreenSpaceReader: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                 if space.width != width { space.width = width }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                if space.height != height { space.height = height }
+            }
             .readsPlaceHinge(Binding(
                 get: { space.hinge },
                 set: { hinge in if space.hinge != hinge { space.hinge = hinge } }
             ))
             .background { ScreenMoveWatcher(space: space) }
+            // The keyboard of a sheet over the page takes nothing from the page: the sky under it keeps its size.
+            .ignoresSafeArea(.keyboard)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

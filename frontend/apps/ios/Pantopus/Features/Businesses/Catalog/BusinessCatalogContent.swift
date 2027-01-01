@@ -103,6 +103,24 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
     public let suggestedAmounts: [Int]
     public let categoryId: String?
     public let categoryName: String?
+    /// People can order it for pickup (Wave D).
+    public let isOrderable: Bool
+    public let inStock: Bool
+    /// How many are left, when someone counts.
+    public let stockQuantity: Int?
+    public let prepMinutes: Int?
+    /// Its choices: sizes, milks, extras.
+    public let modifiers: [StorefrontModifierGroupDTO]
+    /// The till it is kept in step with; its price and stock are changed there.
+    public let externalProvider: String?
+    public let imageUrl: String?
+    public let imageFileId: String?
+    /// The locations it is sold at; empty is every one.
+    public let soldAt: [String]
+    /// Offered as one batch, open or over.
+    public let batch: ItemBatchDTO?
+    /// Its count is old, or nobody has said when it was made; nil for one to go by, and for a register's.
+    public let countAsk: CountAsk?
 
     public init(
         id: String,
@@ -118,8 +136,30 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
         taxDeductible: Bool = false,
         suggestedAmounts: [Int] = [],
         categoryId: String? = nil,
-        categoryName: String? = nil
+        categoryName: String? = nil,
+        isOrderable: Bool = false,
+        inStock: Bool = true,
+        stockQuantity: Int? = nil,
+        prepMinutes: Int? = nil,
+        modifiers: [StorefrontModifierGroupDTO] = [],
+        externalProvider: String? = nil,
+        imageUrl: String? = nil,
+        imageFileId: String? = nil,
+        soldAt: [String] = [],
+        batch: ItemBatchDTO? = nil,
+        countAsk: CountAsk? = nil
     ) {
+        self.countAsk = countAsk
+        self.soldAt = soldAt
+        self.batch = batch
+        self.imageUrl = imageUrl
+        self.imageFileId = imageFileId
+        self.prepMinutes = prepMinutes
+        self.modifiers = modifiers
+        self.isOrderable = isOrderable
+        self.inStock = inStock
+        self.stockQuantity = stockQuantity
+        self.externalProvider = externalProvider
         self.id = id
         self.name = name
         self.description = description
@@ -182,6 +222,30 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
     public var isFeatured: Bool
     public var isDraft: Bool
     public var categoryId: String?
+    /// People can order it for pickup (Wave D).
+    public var isOrderable = false
+    /// Switched on for them on a new item, not by them: without one price it is left off, not refused.
+    var orderableByDefault = false
+    /// How many are left, as typed; empty when nobody counts.
+    public var stock = ""
+    /// What `stock` was when the editor opened: only a change is sent.
+    var seededStock = ""
+    /// How long one takes to make, in minutes, as typed; empty for the business's usual time.
+    public var prepMinutes = ""
+    /// Its choices: sizes, milks, extras.
+    var options: [CatalogOptionGroupDraft] = []
+    private var seededOptions: [CatalogOptionGroupDraft] = []
+    private var seededPrep = ""
+    /// The server takes orders: only then is any of it sent.
+    public var offersOrdering = false
+    /// Its photo, already uploaded; nil for none.
+    public var imageUrl: String?
+    public var imageFileId: String?
+    /// The photo the item came with: only a change is sent.
+    private var seededImageUrl: String?
+    /// The locations it is sold at; nil is every one.
+    public var soldAt: [String]?
+    private var seededSoldAt: [String]?
 
     public init(
         name: String = "",
@@ -221,6 +285,97 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
             isDraft: row.status == .draft,
             categoryId: row.categoryId
         )
+        isOrderable = row.isOrderable
+        stock = row.stockQuantity.map(String.init) ?? ""
+        seededStock = stock
+        prepMinutes = row.prepMinutes.map(String.init) ?? ""
+        seededPrep = prepMinutes
+        options = row.modifiers.map(CatalogOptionGroupDraft.init)
+        seededOptions = options
+        imageUrl = row.imageUrl
+        imageFileId = row.imageFileId
+        seededImageUrl = row.imageUrl
+        soldAt = row.soldAt.isEmpty ? nil : row.soldAt
+        seededSoldAt = soldAt
+    }
+
+    /// A new item that starts as `row`: everything but its place, its count and being featured.
+    public init(copyOf row: BusinessCatalogItemRow) {
+        self.init(row: row)
+        name = String("\(row.name) (copy)".prefix(200))
+        isFeatured = false
+        stock = ""
+        // Nothing of it is on the new item yet, so all of it is sent.
+        seededStock = ""
+        seededPrep = ""
+        seededOptions = []
+        seededImageUrl = nil
+        seededSoldAt = nil
+    }
+
+    /// Without the locations that were removed since: they are no longer where it is sold.
+    mutating func keepSoldAt(among places: [Storefront.Place]) {
+        guard !places.isEmpty, let at = soldAt else { return }
+        soldAt = at.filter { id in places.contains { $0.id == id } }
+    }
+
+    private var photo: BusinessCatalogItemRequest.Photo? {
+        guard imageUrl != seededImageUrl else { return nil }
+        return imageUrl.map { .uploaded(url: $0, fileId: imageFileId) } ?? .removed
+    }
+
+    /// Only a product or a menu item is picked up.
+    public var canBeOrdered: Bool {
+        offersOrdering && (kind == .product || kind == .menuItem)
+    }
+
+    /// What can be put in a bag has one price, of at least $0.50.
+    private var hasOnePrice: Bool {
+        (CatalogPrice.cents(price) ?? 0) >= 50 && CatalogPrice.cents(priceMax) == nil
+    }
+
+    /// The switch is on by itself, and the item has no price to order it at yet. Once choices, minutes or a count are
+    /// typed, it is the owner's: saved without them, they would be gone without a word.
+    var waitsForPrice: Bool {
+        orderableByDefault && !hasOnePrice && options.isEmpty
+            && [prepMinutes, stock].allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    public var stockError: String? {
+        let typed = stock.trimmingCharacters(in: .whitespaces)
+        guard canBeOrdered, isOrderable, !typed.isEmpty else { return nil }
+        guard let count = Int(typed), (0...100_000).contains(count) else { return "Enter a whole number, or leave it empty." }
+        return nil
+    }
+
+    public var prepError: String? {
+        let typed = prepMinutes.trimmingCharacters(in: .whitespaces)
+        guard canBeOrdered, isOrderable, !typed.isEmpty else { return nil }
+        guard let minutes = Int(typed), (1...240).contains(minutes) else { return "Enter 1 to 240 minutes, or leave it empty." }
+        return nil
+    }
+
+    private var orderingError: String? {
+        guard canBeOrdered, isOrderable, !waitsForPrice else { return nil }
+        guard hasOnePrice else {
+            return "To order it for pickup, give it one price of at least $0.50."
+        }
+        return stockError ?? prepError ?? CatalogOptionGroupDraft.problem(in: options)
+    }
+
+    private var ordering: BusinessCatalogItemRequest.Ordering? {
+        guard offersOrdering else { return nil }
+        let typed = stock.trimmingCharacters(in: .whitespaces)
+        let count: BusinessCatalogItemRequest.Ordering.Stock = typed == seededStock ? .unchanged
+            : Int(typed).map { .counted($0) } ?? .notCounted
+        let orderable = canBeOrdered && isOrderable && !waitsForPrice
+        // Only a change is sent.
+        let changed = options != seededOptions || prepMinutes != seededPrep
+        let making = orderable && changed ? BusinessCatalogItemRequest.Ordering.Making(
+            prepMinutes: Int(prepMinutes.trimmingCharacters(in: .whitespaces)),
+            modifiers: options.compactMap(\.asGroup)
+        ) : nil
+        return .init(isOrderable: orderable, stock: count, seen: Int(seededStock), making: making)
     }
 
     public var isValid: Bool {
@@ -233,7 +388,11 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         if trimmedName.count > 200 { return "Keep the name to 200 characters or fewer." }
         if description.count > 5000 { return "Keep the description to 5,000 characters or fewer." }
         if priceUnit.count > 30 { return "Keep the price unit to 30 characters or fewer." }
-        return priceError ?? priceMaxError ?? durationError
+        return priceError ?? priceMaxError ?? durationError ?? orderingError ?? soldAtError
+    }
+
+    public var soldAtError: String? {
+        soldAt?.isEmpty == true ? "Choose the locations that have it, or every location." : nil
     }
 
     public var priceError: String? {
@@ -277,7 +436,10 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
             priceUnit: priceUnit.trimmingCharacters(in: .whitespacesAndNewlines),
             durationMinutes: isDonation ? nil : Int(durationMinutes.trimmingCharacters(in: .whitespacesAndNewlines)),
             isFeatured: isFeatured,
-            categoryId: categoryId
+            categoryId: categoryId,
+            ordering: ordering,
+            photo: photo,
+            soldAt: soldAt == seededSoldAt ? nil : soldAt ?? []
         )
     }
 }
@@ -332,28 +494,5 @@ public struct BusinessCatalogContent: Sendable, Hashable {
     public init(items: [BusinessCatalogItemRow], categories: [BusinessCatalogCategoryRow]) {
         self.items = items
         self.categories = categories
-    }
-}
-
-/// Four render states for the catalog manager.
-public enum BusinessCatalogState: Sendable, Equatable {
-    case loading
-    /// No items yet — the categories still load so "Add item" can assign one.
-    case empty(categories: [BusinessCatalogCategoryRow])
-    case loaded(BusinessCatalogContent)
-    case error(message: String)
-
-    /// Categories regardless of which loaded-ish state we're in.
-    public var categories: [BusinessCatalogCategoryRow] {
-        switch self {
-        case let .empty(categories): categories
-        case let .loaded(content): content.categories
-        case .loading, .error: []
-        }
-    }
-
-    public var items: [BusinessCatalogItemRow] {
-        if case let .loaded(content) = self { return content.items }
-        return []
     }
 }

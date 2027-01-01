@@ -266,6 +266,10 @@ export interface AvailabilitySchedule {
   name: string;
   timezone: string;
   is_default: boolean;
+  /** Hours everybody is given at first; their person hasn't saved anything on them. */
+  never_set?: boolean;
+  /** They were made in New York time and moved to the zone of this person's home; true until they have seen it. */
+  zone_moved?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -376,6 +380,10 @@ export interface BookingAnswer {
 }
 
 export interface Booking extends Invitee {
+  /** Another time the business suggested, to take or not (contract 14, section 9). Every word is the server's. */
+  new_time?: { title: string; line: string; facts: string[]; nothing_line: string | null; start_at: string;
+    /** `booking_new_time_yes` ("Take Monday") and `booking_new_time_no` ("Keep Thursday"). */
+    actions: { kind: string; label: string; style: string; booking_id: string; start_at: string }[] } | null;
   id: string;
   owner_type: SchedulingOwnerType;
   owner_id: string;
@@ -390,14 +398,71 @@ export interface Booking extends Invitee {
   created_via?: BookingSource;
   previous_start_at?: string | null;
   cancel_reason?: string | null;
+  /** Who cancelled it, when they were signed in. */
+  cancelled_by?: string | null;
   refund_issued?: boolean | null;
   no_show_fee_applied?: boolean | null;
   policy_snapshot?: Record<string, unknown> | null;
   requires_approval?: boolean;
   /** GET /my-bookings only: the booking page's slug while it is live, for "Book again". */
   page_slug?: string | null;
+  /** What was paid and what is left, in words for this viewer (Wave C); null when no money is involved. */
+  money?: BookingMoney | null;
+  /** A business's booking: where it is, for this viewer; the next two in GET /my-bookings only. */
+  where_text?: string | null;
+  /** On a business's booking, for its team: filled in again when it books the same person. */
+  location_mode?: EventTypeLocationMode | null;
+  location_detail?: string | null;
+  service_name?: string | null;
+  with_name?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** A booking's money, from the server: clients draw the texts and never add amounts up. */
+export interface BookingMoney {
+  price_cents: number;
+  price_text: string;
+  paid_cents: number;
+  paid_text: string;
+  refunded_cents: number;
+  refunded_text: string | null;
+  balance_cents: number;
+  balance_text: string;
+  balance_state: "none" | "not_billed" | "billed" | "paid";
+  /** The bill for what is left, once sent: opens the invoice screen. */
+  balance_invoice_id: string | null;
+  /** Where a customer with no account pays the payment link they were sent, instead of that. */
+  pay_url?: string | null;
+  /** "$60.00": the customer's own booking isn't paid for yet, and they can pay it now. */
+  pay_now_text?: string | null;
+  /** One line for this viewer: "$60.00 deposit paid · $160.00 to pay after". */
+  text: string;
+}
+
+/** What the signed-in team member may do to a booking now. A missing one means no. */
+export interface BookingActions {
+  approve?: boolean;
+  decline?: boolean;
+  cancel?: boolean;
+  reschedule?: boolean;
+  reassign?: boolean;
+  no_show?: boolean;
+  complete?: boolean;
+  collect_balance?: boolean;
+  /** Instead of collect_balance, when the customer has no account to bill. */
+  pay_link?: boolean;
+}
+
+export type QuoteVisitCancelIntent = "unschedule" | "cancel_job";
+
+/** One of the two things Cancel on a quote's visit can mean, in the server's words. */
+export interface QuoteVisitCancelChoice {
+  key: QuoteVisitCancelIntent;
+  label: string;
+  detail: string | null;
+  available: boolean;
+  why_not: string | null;
 }
 
 export interface BookingAttendee {
@@ -410,11 +475,34 @@ export interface BookingAttendee {
   updated_at?: string;
 }
 
+/** A business's teammate on a booking, by the name the business sees in its chats. */
+export interface BookingTeamPerson {
+  id: string;
+  name: string | null;
+  avatar_url: string | null;
+}
+
 /** GET /bookings/:id response. */
 export interface OwnerBookingDetail {
   booking: Booking;
   attendees: BookingAttendee[];
-  eventType: Pick<EventType, "id" | "name" | "location_mode"> | null;
+  eventType: (Pick<EventType, "id" | "name" | "location_mode"> & Partial<Pick<EventType, "seat_cap">>) | null;
+  /** A quote's visit: its job, and what Cancel on it can mean (empty while it can't be cancelled). Null otherwise. */
+  quote_visit?: { quote_id: string; room_id: string | null; cancel_choices: QuoteVisitCancelChoice[] } | null;
+  /** The next three are absent from older servers. */
+  money?: BookingMoney | null;
+  actions?: BookingActions;
+  /** For the cancel confirmation: "Priya gets $60.00 back." */
+  cancel_text?: string | null;
+  /** A cancelled or declined business booking that took a payment: where that payment is now. */
+  cancellation_payment?: BookingManageView["cancellation_payment"];
+  where_text?: string | null;
+  /** What a payment link would ask for; null when `actions.pay_link` is false. */
+  pay_link?: { booking_id?: string; amount_cents: number; label: string } | null;
+  /** For someone who can change bookings: who it is with now (null: nobody on the team). Absent for anyone else. */
+  assigned_member?: BookingTeamPerson | null;
+  /** For someone who can change bookings: who it can be given to, in order (the reassign picker). Absent for anyone else. */
+  reassign_candidates?: BookingTeamPerson[];
   participant?: never;
 }
 
@@ -462,6 +550,10 @@ export interface BookingCreateInput {
   invitee_phone?: string;
   invitee_timezone?: string;
   intake_answers?: Record<string, unknown>;
+  /** The customer's, kept when a business's service is done there. */
+  address?: string;
+  /** Booking the same person in again: the earlier booking. While the email is unchanged, their account comes along. */
+  from_booking_id?: string;
 }
 
 // ─── Slots & conflicts ──────────────────────────────────────
@@ -472,9 +564,18 @@ export interface BookingSlot {
   startLocal: string;
   /** Internal host eligibility (host-side reads only). */
   eligibleHosts?: string[];
+  /** Who is free then, as ids of the answer's `hosts` (public reads of a service shared out among people). */
+  host_ids?: string[];
 }
 
-export type SlotConflictCode = "SLOT_TAKEN" | "SLOT_UNAVAILABLE" | "SLOT_FULL";
+/** Someone a customer can choose for a service. `id` is made for that service only; it is not a user id. */
+export interface PublicBookingHost {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+}
+
+export type SlotConflictCode = "SLOT_TAKEN" | "SLOT_UNAVAILABLE" | "SLOT_FULL" | "HOST_UNAVAILABLE";
 
 /** 409 conflict body — surfaced via SlotConflictAlternatives, never a dead end. */
 export interface SlotConflict {
@@ -504,7 +605,13 @@ export interface OneOffLinkInput {
 
 /** publicEventTypeView returned by the public endpoints. */
 export interface PublicEventType {
+  allow_invitee_cancel?: boolean;
+  allow_invitee_reschedule?: boolean;
+  /** Public business service as shown for review. Absent on older servers. */
+  terms_revision?: string;
   id: string;
+  /** Whether someone without an account can pay for it. Absent from older servers. */
+  guest_checkout?: { available: boolean };
   name: string;
   slug: string;
   description: string | null;
@@ -521,6 +628,19 @@ export interface PublicEventType {
   cancellation_window_min: number | null;
   reschedule_cutoff_min: number | null;
   requires_approval: boolean;
+  /** What is paid to book, in the server's words; null when nothing is paid online, absent from older servers. */
+  pay_now_cents?: number | null;
+  pay_now_text?: string | null;
+  balance_cents?: number | null;
+  balance_text?: string | null;
+  pay_text?: string | null;
+  /** What it costs, whenever it is paid (`price_cents` is 0 for one paid after the visit). Absent from older servers. */
+  price_text?: string | null;
+  /** What cancelling gives back, in the server's words, for someone about to pay; null when nothing is paid now. */
+  refund_text?: string | null;
+  /** A business's: where it is done ("They come to you"), and whether booking it needs the customer's address. */
+  where_text?: string | null;
+  address_needed?: boolean;
 }
 
 /** publicPageView returned by GET /public/book/:slug. */
@@ -537,10 +657,23 @@ export interface PublicPageView {
 }
 
 /** GET /public/book/:slug response. */
+/** A session package as its buyer sees it, at today's price. */
+export interface PublicPackage {
+  id: string;
+  name: string;
+  sessions_count: number;
+  price_cents: number;
+  currency: string;
+  /** The one service it is for; null is any of the page's. */
+  event_type: { id: string; name: string; slug: string } | null;
+}
+
 export interface PublicBookingPage {
   page: PublicPageView;
   status: SchedulingPageState;
   eventTypes: PublicEventType[];
+  /** A business's packages that can be bought now. Absent from older servers. */
+  packages?: PublicPackage[];
   /** Present on 404/unavailable. */
   error?: string;
   message?: string;
@@ -551,6 +684,8 @@ export interface PublicSlotsResponse {
   eventType: PublicEventType;
   timezone: string;
   status: SchedulingPageState;
+  /** Empty unless two or more people share the service. Absent from older servers. */
+  hosts?: PublicBookingHost[];
   slots: BookingSlot[];
 }
 
@@ -558,6 +693,7 @@ export interface PublicSlotsResponse {
 export interface PublicOneOff {
   eventType: PublicEventType;
   single_use: boolean;
+  hosts?: PublicBookingHost[];
   slots: BookingSlot[];
   status?: SchedulingPageState;
   error?: string;
@@ -566,6 +702,10 @@ export interface PublicOneOff {
 
 /** Body for POST /public/book/:slug/:eventTypeSlug (and the one-off variant). */
 export interface PublicBookingInput {
+  /** The account reviewing the booking, even for someone else. Explicit null means signed out. */
+  expected_actor_id?: string | null;
+  /** Echo the reviewed service on regular bookings and one-off invitations. A change returns 409 BOOKING_TERMS_CHANGED. */
+  terms_revision?: string;
   start_at: string;
   duration_min?: number;
   name: string;
@@ -573,6 +713,26 @@ export interface PublicBookingInput {
   phone?: string | null;
   timezone?: string | null;
   answers?: Record<string, unknown>;
+  /** Where a business should come to, when its event type says `address_needed`. */
+  address?: string;
+  /**
+   * A clipped mail coupon to take off a business's service (Wave E; `mailCoupons.clipOffer` answers its id, and
+   * `mailCoupons.previewOffer` what it takes off). Only for a service paid for when it is booked and confirmed at once,
+   * by a signed-in customer. The booking then costs its price less the coupon. Refusals (`error` is the code):
+   * 404 COUPON_NOT_FOUND, 409 COUPON_NOT_APPLICABLE | COUPON_IN_USE | ALREADY_REDEEMED | COUPON_OTHER_BUSINESS |
+   * COUPON_IN_STORE_ONLY, 410 COUPON_EXPIRED, 422 COUPON_MIN_PURCHASE | COUPON_COVERS_SALE.
+   */
+  offer_redemption_id?: string | null;
+  /** Paying without an account (the event type says `guest_checkout.available`), with a `client_request_id`. */
+  guest_email?: string;
+  /** One UUID per checkout; the same one again answers the same booking. */
+  client_request_id?: string;
+  /** Signed in: use one session of a package; nothing is charged. Never with a coupon. */
+  credit_id?: string | null;
+  /** The `?source=` of the link the customer came by, when it was one from Pantopus's MCP server. */
+  source?: 'mcp_agent';
+  /** Who does it: an id from `hosts`. Left out: anyone. 409 HOST_UNAVAILABLE has `alternatives`. */
+  requested_host_id?: string | null;
 }
 
 /**
@@ -600,8 +760,12 @@ export type ManageBookingRow = PublicBookingSummary &
     Booking,
     "invitee_name" | "invitee_timezone" | "previous_start_at" | "cancel_reason"
   > & {
+    /** The public service name of the person the guest picked, while still visible. */
+    selected_host_name?: string | null;
     location_mode: EventTypeLocationMode | null;
     location_detail: string | null;
+    /** Another time the business suggested; absent with the switch off, or for a booking that isn't a business's. */
+    new_time?: Booking["new_time"];
   };
 
 /** POST /public/book/... success body. Persist `manageToken`. */
@@ -611,6 +775,12 @@ export interface CreatePublicBookingResult {
   page?: { confirmation_message: string | null; timezone: string | null };
   manageToken: string;
   clientSecret: string | null;
+  /** Someone paying without an account: confirms the payment and reopens the receipt. Never put it in an address. */
+  guest_receipt_token?: string;
+  /** Who was chosen. */
+  host_name?: string | null;
+  /** The package session this used; nothing was charged. */
+  credit?: { id: string; remaining: number } | null;
 }
 
 /** Computed actions on GET /public/booking/:token. */
@@ -622,6 +792,8 @@ export interface BookingManageActions {
   reschedule_deadline?: string | null;
   free_cancel_until?: string | null;
   refund_estimate_cents?: number | null;
+  /** A business's: what cancelling now gives back, in words, for the confirmation; absent when there is nothing to say. */
+  cancel_text?: string | null;
 }
 
 export interface BookingPayment {
@@ -636,6 +808,21 @@ export interface BookingManageView {
   booking: ManageBookingRow;
   actions: BookingManageActions;
   payment: BookingPayment | null;
+  money?: BookingMoney | null;
+  /** A business's booking: where it is; the customer's own address only for them, signed in. */
+  where_text?: string | null;
+  /** The business, for the customer who booked it, signed in, to write to. */
+  business?: { id: string; name: string } | null;
+  /** A quote's visit, for its customer signed in: its job, and Cancel job & get refund once the business dropped the visit. */
+  quote_job?: {
+    quote_id: string;
+    room_id: string | null;
+    visit_text: string | null;
+    refund_deadline: string | null;
+    cancel_job: boolean;
+    cancel_job_text: string | null;
+    cancel_text: string | null;
+  } | null;
   cancellation_payment?: {
     status:
       | "pending"
@@ -647,6 +834,10 @@ export interface BookingManageView {
     amount_cents?: number;
     can_retry: boolean;
     message: string;
+    /** The same, for the business that cancelled it (a business's booking): the one wording every app draws. */
+    business_message?: string | null;
+    /** Where "Contact Pantopus support" in these sentences goes (a mailto:); null when they don't say it. */
+    support_url?: string | null;
   } | null;
   eventType: PublicEventType | null;
   page:
@@ -655,8 +846,16 @@ export interface BookingManageView {
 }
 
 export interface PublicWaitlistInput {
+  /** The public business terms shown before the customer asked for an opening. */
+  terms_revision?: string;
+  /** The service the customer saw when giving consent. Slugs can change. */
+  expected_event_type_id?: string;
+  /** Reuse for the same customer's unchanged waitlist request only. */
+  client_request_id?: string;
   name?: string | null;
   email: string;
+  /** Refuse a guest fallback if this request began in the customer's account. */
+  account_only?: boolean;
   desired_from?: string | null;
   desired_to?: string | null;
 }
@@ -769,8 +968,18 @@ export interface MyPackageCredit {
   id: string;
   buyer_user_id: string;
   package_id: string;
-  remaining_sessions: number;
+  /** Sessions left, as the server sends it (`remaining_sessions` was never sent). */
+  remaining?: number;
+  remaining_sessions?: number;
   purchased_at: string;
+  expires_at?: string | null;
+  /** The business's name, and its booking page while it is open (null otherwise). Absent from older servers. */
+  owner_name?: string | null;
+  page_slug?: string | null;
+  /** The one service it is for; null when it is good for any of theirs. */
+  event_type_slug?: string | null;
+  /** Booking with it would be accepted now: sessions left, paid for, not expired. */
+  usable?: boolean;
   BookingPackage?: {
     name: string;
     sessions_count: number;
@@ -786,7 +995,8 @@ export interface BuyPackageResult {
     id: string;
     package_id: string;
     buyer_user_id: string;
-    remaining_sessions: number;
+    remaining?: number;
+    remaining_sessions?: number;
     purchased_at: string;
   };
   clientSecret: string | null;

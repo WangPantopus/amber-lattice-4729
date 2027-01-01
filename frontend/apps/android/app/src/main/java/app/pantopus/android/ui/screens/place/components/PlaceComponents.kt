@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -74,6 +76,21 @@ fun Modifier.placeSurface(): Modifier =
         .clip(RoundedCornerShape(16.dp))
         .background(PantopusColors.appSurface)
         .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(16.dp))
+
+// ─── The page's column ───────────────────────────────────────
+
+/** The widest a Place page reads: on a tablet, an open foldable or a phone on its side it stays this wide, centered. */
+private val PLACE_COLUMN_WIDTH = 680.dp
+
+/**
+ * A Place page's readable column: the whole width up to [PLACE_COLUMN_WIDTH], centered past it. It goes after the
+ * scrolling and before the side margins, so the page still scrolls from its edges.
+ */
+fun Modifier.placeColumn(): Modifier =
+    fillMaxWidth()
+        .wrapContentWidth(Alignment.CenterHorizontally)
+        .widthIn(max = PLACE_COLUMN_WIDTH)
+        .fillMaxWidth()
 
 // ─── Icon tile (`IconTile`) ──────────────────────────────────
 

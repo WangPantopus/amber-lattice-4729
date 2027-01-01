@@ -15,37 +15,59 @@ struct MailSenderSheet: View {
     let senderLink: (title: String, open: () -> Void)?
     @Environment(\.dismiss) private var dismiss
 
+    /// Between the sheet's sections.
+    private static let gap: CGFloat = 14
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("The envelope")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Icon(.x, size: 20, color: Theme.Color.appTextStrong)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                header
+                // The envelope and who sent it, with its trail beside them where the card holds two columns.
+                MailSheetColumns {
+                    MailPieceView(model: letter.piece)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(letter.piece.accessibilityLabel)
+                        .padding(.top, Self.gap)
+                        .placeColumn(.leading, order: 0)
+                    whoSentIt
+                        .padding(.top, Self.gap)
+                        .placeColumn(.leading, order: 1)
+                    if let credit {
+                        picture(credit)
+                            .padding(.top, Self.gap)
+                            .placeColumn(.trailing, order: 2)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close")
-                    .accessibilityIdentifier("mailSenderSheetClose")
+                    trail
+                        .padding(.top, Self.gap)
+                        .placeColumn(.trailing, order: 3)
                 }
-                MailPieceView(model: letter.piece)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(letter.piece.accessibilityLabel)
-                whoSentIt
-                picture
-                trail
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)
             .padding(.bottom, Spacing.s6)
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape { dismiss() }
         .accessibilityIdentifier("mailSenderSheet")
+    }
+
+    private var header: some View {
+        HStack {
+            Text("The envelope")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button { dismiss() } label: {
+                Icon(.x, size: 20, color: Theme.Color.appTextStrong)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("mailSenderSheetClose")
+        }
     }
 
     private var whoSentIt: some View {
@@ -79,25 +101,30 @@ struct MailSenderSheet: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(minHeight: 44)
+                .mailWordHighlight()
                 .accessibilityIdentifier("mailSenderSheetLink")
             }
         }
         .accessibilityElement(children: .contain)
     }
 
-    /// A museum painting's artist, date and museum, quietly; not while the card is still sealed (as the web's).
-    @ViewBuilder private var picture: some View {
-        if let card = letter.card?.card, !card.sealed, let credit = MailPieceModel.firstText(card.credit) {
-            VStack(alignment: .leading, spacing: 6) {
-                sectionTitle("The picture")
-                Text(credit)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("mailSenderSheetCredit")
+    /// A museum painting's artist, date and museum; not while the card is still sealed (as the web's).
+    private var credit: String? {
+        guard let card = letter.card?.card, !card.sealed else { return nil }
+        return MailPieceModel.firstText(card.credit)
+    }
+
+    /// The painting's credit, quietly.
+    private func picture(_ credit: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionTitle("The picture")
+            Text(credit)
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("mailSenderSheetCredit")
     }
 
     private var trail: some View {

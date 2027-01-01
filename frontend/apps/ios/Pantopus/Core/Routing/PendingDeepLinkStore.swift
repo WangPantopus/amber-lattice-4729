@@ -58,12 +58,22 @@ enum PendingDeepLinkStore {
 
     static func retainForReauthentication(userID: String?) {
         guard var arrival = readValidArrival(), let userID, arrival.expectedUserID == userID else {
-            clear()
+            clearUnlessInvitation()
             return
         }
         arrival.awaitingReauthentication = true
         // Failure leaves the exact original encrypted record and its old TTL.
         try? save(arrival)
+    }
+
+    /// The session on this phone is over. An emailed invitation that came while nobody was signed in is for whoever signs
+    /// in or up next, also after another account was left or taken off this phone; the answer page checks the address.
+    static func clearUnlessInvitation() {
+        guard let arrival = readValidArrival(), arrival.expectedUserID == nil,
+              ParkedInvitation.link(in: arrival.path) != nil else {
+            clear()
+            return
+        }
     }
 
     static func completeArrival(userID: String, matches: (String) -> Bool) {

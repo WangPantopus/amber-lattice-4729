@@ -9,6 +9,7 @@ import app.pantopus.android.data.ai.AIConversationSession
 import app.pantopus.android.data.api.models.ai.AIConversationMessagesResponse
 import app.pantopus.android.data.api.models.ai.AIConversationsResponse
 import app.pantopus.android.data.api.models.chats.ChatAttachmentDto
+import app.pantopus.android.data.api.models.chats.ChatItemCardDto
 import app.pantopus.android.data.api.models.chats.ChatMediaUploadResponse
 import app.pantopus.android.data.api.models.chats.ChatMessageDto
 import app.pantopus.android.data.api.models.chats.ChatMessageSender
@@ -25,6 +26,7 @@ import app.pantopus.android.data.api.models.chats.SendChatMessageResponse
 import app.pantopus.android.data.api.models.chats.resolvedText
 import app.pantopus.android.data.api.models.profile.UserReportRequest
 import app.pantopus.android.data.api.models.profile.UserReportResponse
+import app.pantopus.android.data.api.models.settings.BlockUserResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.GeoApi
@@ -34,7 +36,6 @@ import app.pantopus.android.data.chats.ChatRepository
 import app.pantopus.android.data.chats.ChatSendTarget
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.links.LinkPreviewRepository
-import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.location.LocationProvider
 import app.pantopus.android.data.profile.UserReportsRepository
 import app.pantopus.android.data.realtime.SocketManager
@@ -81,7 +82,6 @@ class ChatConversationViewModelTest {
     private val uploadRepo: UploadRepository = mockk()
     private val aiRepo: AIChatRepository = mockk()
     private val gigsRepo: GigsRepository = mockk(relaxed = true)
-    private val listingsRepo: ListingsRepository = mockk(relaxed = true)
     private val geoApi: GeoApi = mockk(relaxed = true)
     private val locationProvider: LocationProvider = mockk(relaxed = true)
     private val blocksRepo: BlocksRepository = mockk()
@@ -105,7 +105,6 @@ class ChatConversationViewModelTest {
             uploadRepo,
             aiRepo,
             gigsRepo,
-            listingsRepo,
             geoApi,
             locationProvider,
             blocksRepo,
@@ -157,6 +156,7 @@ class ChatConversationViewModelTest {
         every { aiRepo.streamChat(any(), any(), any()) } returns flowOf(AIChatStreamEvent.TextDelta("Hi"), AIChatStreamEvent.Done)
         coEvery { aiRepo.conversations() } returns NetworkResult.Success(AIConversationsResponse(emptyList()))
         coEvery { repo.markRoomRead(any()) } returns NetworkResult.Success(Unit)
+        every { repo.afterLeaving(any()) } just Runs
         coEvery { repo.markConversationRead(any()) } returns NetworkResult.Success(Unit)
         coEvery { repo.createDirectChat(any()) } returns
             NetworkResult.Success(CreateDirectChatResponse(roomId = "r1"))
@@ -1090,7 +1090,7 @@ class ChatConversationViewModelTest {
             assertEquals("$75", body.card.priceLabel)
         }
 
-    @Test fun sendGigOffer_posts_metadata_and_topic() =
+    @Test fun sendItem_names_the_thing_and_files_a_task_under_its_topic() =
         runTest {
             coEvery { repo.conversationMessages("u_other", any(), any(), any(), any()) } returns
                 NetworkResult.Success(ChatMessagesResponse(messages = emptyList(), hasMore = false))
@@ -1103,8 +1103,8 @@ class ChatConversationViewModelTest {
                                 id = "m_sent",
                                 roomId = "r1",
                                 userId = "u_me",
-                                messageText = "Fix my fence",
-                                messageType = "gig_offer",
+                                messageText = "Shared a task",
+                                messageType = "text",
                                 createdAt = "2026-04-20T10:00:00.000Z",
                             ),
                     ),
@@ -1116,19 +1116,10 @@ class ChatConversationViewModelTest {
                 currentUserId = "u_me",
             )
             vm.load()
-            vm.sendGigOffer(
-                ChatShareGigOption(
-                    id = "gig-1",
-                    title = "Fix my fence",
-                    category = "Yard",
-                    price = 75.0,
-                    status = "open",
-                ),
-            )
+            vm.sendItem(ChatItemCardDto(kind = "task", id = "gig-1", available = true, label = "Task", title = "Fix my fence"))
             coVerify { repo.findOrCreateTopic("u_other", any()) }
-            assertEquals("gig_offer", bodySlot.captured.messageType)
-            assertEquals("gig-1", bodySlot.captured.metadata?.get("gigId"))
-            assertEquals(75.0, bodySlot.captured.metadata?.get("price"))
+            assertEquals("text", bodySlot.captured.messageType)
+            assertEquals(mapOf("kind" to "task", "id" to "gig-1"), bodySlot.captured.metadata?.get("item"))
         }
 
     /**
@@ -1307,7 +1298,7 @@ class ChatConversationViewModelTest {
         runTest {
             coEvery { repo.conversationMessages(any(), any(), any(), any(), any(), any()) } returns
                 NetworkResult.Success(ChatMessagesResponse(messages = emptyList(), hasMore = false))
-            coEvery { blocksRepo.block("u_other") } returns NetworkResult.Success(Unit)
+            coEvery { blocksRepo.block("u_other") } returns NetworkResult.Success(BlockUserResponse(success = true))
             val vm = makeViewModel()
             vm.configure(
                 mode = ChatThreadMode.Person(otherUserId = "u_other"),

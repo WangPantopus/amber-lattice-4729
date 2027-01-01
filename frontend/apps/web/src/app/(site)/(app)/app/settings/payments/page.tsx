@@ -1,7 +1,8 @@
 // @ts-nocheck
 "use client";
 
-import { Suspense, useState, useEffect, useCallback } from "react";
+import { Suspense, useState, useEffect, useCallback, useRef } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as api from "@pantopus/api";
 import { getAuthToken } from "@pantopus/api";
@@ -13,12 +14,16 @@ import type {
 import StripeProvider from "../../../../../../components/payments/StripeProvider";
 import PaymentMethodForm from "../../../../../../components/payments/PaymentMethodForm";
 import PaymentMethodList from "../../../../../../components/payments/PaymentMethodList";
+import PayoutSetupCard from "../../../../../../components/payments/PayoutSetupCard";
 import StripeConnectOnboarding from "../../../../../../components/payments/StripeConnectOnboarding";
 import WalletBalanceCard from "../../../../../../components/wallet/WalletBalanceCard";
 import WithdrawModal from "../../../../../../components/wallet/WithdrawModal";
 import WalletTransactionList from "../../../../../../components/wallet/WalletTransactionList";
 import SchedulingConnectPanel from "@/components/scheduling/payments/SchedulingConnectPanel";
 import { launchFeatures, webFeatureFlags } from "@/lib/featureFlags";
+import { handoverPath } from "@/components/deals/items/paths";
+import { useMe } from "@/lib/me";
+import RefundNote, { REFUND_CAME_BACK } from '@/components/money/RefundNote';
 
 function PaymentSettingsPageContent() {
   const router = useRouter();
@@ -33,7 +38,11 @@ function PaymentSettingsPageContent() {
   const [savedCardsVersion, setSavedCardsVersion] = useState(0);
   const [activeTab, setActiveTab] = useState<
     "wallet" | "methods" | "payouts" | "history" | "scheduling"
-  >("wallet");
+  >(() => {
+    // "Set up payouts first" (money loop) opens this page on its Payouts tab.
+    const requested = searchParams.get("tab");
+    return requested === "methods" || requested === "payouts" || requested === "history" ? requested : "wallet";
+  });
   // W14: the scheduling earnings/payouts tab is gated by the paid flag.
   // Booking payments belong to public scheduling, which is off for the first launch.
   const showScheduling = webFeatureFlags.schedulingPaid && launchFeatures.publicScheduling;
@@ -45,6 +54,12 @@ function PaymentSettingsPageContent() {
   const onboardingStatus = searchParams.get("onboarding");
 
   const [accountError, setAccountError] = useState<string | null>(null);
+  const [payoutSetup, setPayoutSetup] = useState<api.payments.PayoutSetup | null>(null);
+  // One function for good: the balance card reads the wallet again whenever this changes.
+  const walletLoaded = useCallback((wallet: { balance: number }, setup?: api.payments.PayoutSetup | null) => {
+    setWalletBalance(wallet.balance);
+    setPayoutSetup(setup ?? null);
+  }, []);
 
   const loadStripeAccount = useCallback(async () => {
     try {
@@ -119,11 +134,10 @@ function PaymentSettingsPageContent() {
             <span className="text-xl">&#10003;</span>
             <div>
               <p className="font-medium text-green-800">
-                Stripe account connected!
+                Your details are with Stripe
               </p>
               <p className="text-sm text-green-600">
-                Your payout setup is being verified. This usually takes 1-2
-                business days.
+                They are checked now. This usually takes 1-2 business days.
               </p>
             </div>
           </div>
@@ -164,8 +178,9 @@ function PaymentSettingsPageContent() {
             <WalletBalanceCard
               key={walletKey}
               onWithdraw={() => setShowWithdraw(true)}
-              onLoad={(w) => setWalletBalance(w.balance)}
+              onLoad={walletLoaded}
             />
+            <PayoutSetupCard setup={payoutSetup} onReady={() => setWalletKey((key) => key + 1)} />
 
             {/* Quick info */}
             <div className="bg-app-surface rounded-xl border border-app-border p-5">
@@ -307,8 +322,8 @@ function PaymentSettingsPageContent() {
                 Payout Account
               </h2>
               <p className="text-sm text-app-text-secondary mb-4">
-                Connect your bank account through Stripe to receive withdrawals
-                from wallet earnings
+                Stripe, our payment partner, checks who you are and pays you:
+                what you earn, and what people pay you on Pantopus
               </p>
 
               {isOnboarded ? (
@@ -332,7 +347,7 @@ function PaymentSettingsPageContent() {
                     </div>
                     <div className="flex-1">
                       <p className="font-medium text-green-800">
-                        Stripe account connected
+                        Your bank account is added
                       </p>
                       <p className="text-sm text-green-600">
                         Payouts are enabled. Wallet withdrawals are sent to your
@@ -414,8 +429,7 @@ function PaymentSettingsPageContent() {
                 Scheduling payments
               </h2>
               <p className="text-sm text-app-text-secondary">
-                Connect Stripe to take Calendarly booking payments and get paid
-                out.
+                Connect Stripe to take payments for bookings and get paid out.
               </p>
             </div>
             <SchedulingConnectPanel />
@@ -521,18 +535,27 @@ function EarningsCard() {
  * ───────────────────────────────────────────── */
 function TransactionHistory() {
   const [transactions, setTransactions] = useState<any[]>([]);
+  /** What the card of whoever was signed in when it was read is held for. */
+  const [heldItems, setHeldItems] = useState<api.listings.HeldItem[]>([]);
+  const me = useMe().data?.id;
+  const latest = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadHistory = useCallback(async () => {
+    // Only the newest read counts, and nothing of the one before stays beside it.
+    const read = ++latest.current;
+    setHeldItems([]);
     try {
       setError(null);
       setLoading(true);
       const result = await api.payments.getTransactionHistory();
-      setTransactions(
-        (result as any)?.transactions || (result as any)?.payments || [],
-      );
+      if (read !== latest.current) return;
+      setTransactions((result as any)?.transactions || (result as any)?.payments || []);
+      // Which item a held card is for, its own list says. The history is there all the same without it.
+      void api.listings.getHeldItems().then(({ held }) => { if (read === latest.current) setHeldItems(held); }).catch(() => {});
     } catch (err: any) {
+      if (read !== latest.current) return;
       // Only show error if we have no existing data to display.
       // Use functional updater to check current state without stale closure.
       setTransactions((prev) => {
@@ -542,13 +565,29 @@ function TransactionHistory() {
         return prev;
       });
     } finally {
-      setLoading(false);
+      if (read === latest.current) setLoading(false);
     }
   }, []);
 
+  // Another person's history is read anew, and a read that is still on its way when the page goes counts for nobody.
+  // The rows of the one before go first: a read that fails leaves what was there, and that must be nobody else's.
   useEffect(() => {
+    setTransactions([]);
     loadHistory();
-  }, [loadHistory]);
+    return () => { latest.current += 1; };
+  }, [loadHistory, me]);
+
+  // The way to a held item, by its own payment: only where the person who is signed in now is the one whose card it is.
+  const held = new Map(heldItems.filter((item) => me && item.payer_id === me).map((item) => [item.id, item]));
+  const wayTo = (tx: any): string | null => {
+    const item = tx.payer_id === me && tx.payment_status === "authorized" ? held.get(tx.id) : null;
+    return item ? handoverPath(item.listing_id, item.offer_id) : null;
+  };
+  // The history has the newest payments only. One that is older and still held stays in it, with its way out.
+  const shown = new Set(transactions.map((tx) => tx.id));
+  const older = [...held.values()].filter((item) => !shown.has(item.id))
+    .map((item) => ({ ...item, entry_type: "payment", payment_status: "authorized", amount_cents: item.amount_total, direction: "debit", _isSender: true }));
+  const rows = older.length ? [...transactions, ...older].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)) : transactions;
 
   if (loading) {
     return (
@@ -571,13 +610,13 @@ function TransactionHistory() {
     );
   }
 
-  if (transactions.length === 0) {
+  if (rows.length === 0) {
     return (
       <div className="bg-app-surface rounded-xl border border-app-border p-10 text-center">
         <p className="text-4xl mb-3">&#128176;</p>
         <p className="font-medium text-app-text-strong">No transactions yet</p>
         <p className="text-sm text-app-text-secondary mt-1">
-          Your payment history will appear here after your first task.
+          What you pay by card appears here: tasks, tips and money you send to somebody.
         </p>
       </div>
     );
@@ -589,7 +628,7 @@ function TransactionHistory() {
         <h2 className="font-semibold text-app-text">Transaction History</h2>
       </div>
       <div className="divide-y divide-app-border-subtle">
-        {transactions.map((tx) => (
+        {rows.map((tx) => (
           <div
             key={tx.id}
             className="px-4 py-3 flex items-center justify-between hover:bg-app-hover"
@@ -600,18 +639,28 @@ function TransactionHistory() {
                 const isPayout = tx.entry_type === "payout";
                 const isSent =
                   isPayout || tx.direction === "debit" || tx._isSender;
-                const iconWrapClass = isTip
+                const status =
+                  tx.status || tx.payment_status || tx.payout_status || "";
+                // Nothing moved: no sign, no arrow, no color.
+                const moved = isPayout || !NEVER_CHARGED.has(status);
+                const iconWrapClass = !moved
+                  ? "bg-app-surface-sunken text-app-text-muted"
+                  : isTip
                   ? "bg-yellow-100 text-yellow-600"
                   : isPayout
                     ? "bg-indigo-100 text-indigo-600"
                     : isSent
                       ? "bg-red-100 text-red-600"
                       : "bg-green-100 text-green-600";
-                const icon = isTip ? "★" : isPayout ? "⤴" : isSent ? "↑" : "↓";
+                const icon = !moved ? "–" : isTip ? "★" : isPayout ? "⤴" : isSent ? "↑" : "↓";
                 const amountCents =
                   tx.amount_cents ?? tx.amount_total ?? tx.amount ?? 0;
-                const status =
-                  tx.status || tx.payment_status || tx.payout_status || "";
+                // A part that came back is named, as on the orders' own rows.
+                const words = isPayout
+                  ? PAYOUT_WORDS[status]
+                  : status === "refunded_partial" && tx._isSender && Number(tx.refunded_amount) > 0
+                    ? `$${(Number(tx.refunded_amount) / 100).toFixed(2)} refunded`
+                    : PAYMENT_WORDS[status];
                 const title = isPayout
                   ? tx.description ||
                     `Payout${tx.destination_last4 ? ` to bank ••••${tx.destination_last4}` : ""}`
@@ -632,15 +681,21 @@ function TransactionHistory() {
                         {tx.created_at
                           ? new Date(tx.created_at).toLocaleDateString()
                           : ""}{" "}
-                        {status ? `· ${String(status).replace(/_/g, " ")}` : ""}
+                        {tx.refund_note ? `· ${REFUND_CAME_BACK.toLowerCase()}` : words ? `· ${words}` : ""}
                       </p>
+                      <RefundNote note={tx.refund_note} className="text-xs" />
+                      {wayTo(tx) && (
+                        <Link href={wayTo(tx)!} className="text-xs font-semibold text-app-text underline" data-testid="history.heldItem">
+                          Confirm or cancel
+                        </Link>
+                      )}
                     </div>
                     <span
                       className={`ml-auto text-sm font-semibold ${
-                        isSent ? "text-red-600" : "text-green-600"
+                        !moved ? "text-app-text-muted" : isSent ? "text-red-600" : "text-green-600"
                       }`}
                     >
-                      {isSent ? "-" : "+"}$
+                      {!moved ? "" : isSent ? "-" : "+"}$
                       {(Number(amountCents || 0) / 100).toFixed(2)}
                     </span>
                   </>
@@ -653,6 +708,23 @@ function TransactionHistory() {
     </div>
   );
 }
+
+/** A payment that never took money: canceled, refused or not finished. */
+const NEVER_CHARGED = new Set([
+  "none", "setup_pending", "ready_to_authorize", "authorize_pending", "authorized", "authorization_failed", "capture_pending", "canceled", "failed",
+]);
+
+/** What became of a payment and of a payout, for the person whose money it is. */
+const PAYMENT_WORDS: Record<string, string> = {
+  setup_pending: "not charged", ready_to_authorize: "not charged", authorize_pending: "not charged yet",
+  authorized: "on hold, not charged yet", authorization_failed: "not charged", capture_pending: "not charged yet",
+  canceled: "not charged", failed: "not charged", captured_hold: "paid", transfer_scheduled: "paid", transfer_pending: "paid",
+  transferred: "paid", succeeded: "paid", refund_pending: "refund on the way", refunded_partial: "partly refunded",
+  refunded_full: "refunded", disputed: "in dispute",
+};
+const PAYOUT_WORDS: Record<string, string> = {
+  paid: "paid out", pending: "on the way", in_transit: "on the way", failed: "didn’t go through", canceled: "canceled",
+};
 
 export default function PaymentSettingsPage() {
   return (

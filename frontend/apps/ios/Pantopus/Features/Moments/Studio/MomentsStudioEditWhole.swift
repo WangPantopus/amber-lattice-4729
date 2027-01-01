@@ -47,6 +47,48 @@ enum MomentsStudioEditWhole {
     }
 }
 
+/// Where the edit's picture and its controls go: over one another on phones, the closed Duo and the Duo open upright; on
+/// a big screen held sideways the picture before the fold (or the middle) and the controls past it; on the Duo standing on
+/// a table the picture on the half that stands and the controls on the flat one.
+struct MomentsStudioEditHalves {
+    /// The room the picture has, and where it stands on the screen.
+    let picture: CGSize
+    var alignment: Alignment = .leading
+    /// A new stamp is as large as on a picture this wide.
+    let stampWidth: CGFloat
+    /// How far in the controls start, and how far they keep from the screen's top and bottom.
+    var controlsLeading: CGFloat = 0
+    var controlsTop: CGFloat
+    var controlsBottom: CGFloat
+
+    init(_ duo: MomentsDuoScreen, moment: MomentDTO, screen: CGSize, safe: EdgeInsets) {
+        controlsTop = safe.top
+        controlsBottom = safe.bottom
+        if let fold = duo.fold, let tall = duo.tableFrame {
+            // Any but a whole picture fills its room, so it gets the Moment's tall shape and is never cut to a wide one.
+            picture = MomentsStudioEditWhole.shows(moment) ? CGSize(width: screen.width, height: tall.height) : tall.size
+            alignment = .top
+            stampWidth = tall.width
+            if safe.bottom > Self.keyboardOver {
+                // The keyboard has the flat half: the caption and Save stand over the picture's foot, clear of the fold.
+                controlsBottom = max(safe.bottom, screen.height - fold.minY)
+            } else {
+                controlsTop = fold.maxY
+            }
+        } else if duo.pose.isWide, let divide = duo.divide, divide.minX > 120 {
+            picture = CGSize(width: divide.minX, height: screen.height)
+            stampWidth = divide.minX
+            controlsLeading = divide.maxX + 7.5
+        } else {
+            picture = screen
+            stampWidth = screen.width
+        }
+    }
+
+    /// A bottom inset taller than this is the keyboard.
+    private static let keyboardOver: CGFloat = 150
+}
+
 /// The picture of a whole Moment in the edit: its backdrop across the screen, the picture (or the placed video's
 /// poster on its canvas) in `frame`.
 struct MomentsStudioEditPicture: View {

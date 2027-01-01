@@ -38,6 +38,7 @@ struct EarnOfferCard: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
         .pantopusShadow(.sm)
+        .pointerCardHover(cornerRadius: Radii.lg + 2)
         .contentShape(Rectangle())
         .onTapGesture {
             guard !offer.engagement.isOpen, !isBusy else { return }
@@ -212,6 +213,7 @@ struct EarnOfferCard: View {
                     .frame(height: 40)
                     .background(Theme.Color.warmAmber)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             .disabled(isBusy)
@@ -227,6 +229,7 @@ struct EarnOfferCard: View {
                         RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .disabled(isBusy)

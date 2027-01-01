@@ -11,22 +11,25 @@ import {
   Square,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import AskSupportAboutTask from '@/components/payments/AskSupportAboutTask';
+import EndTask from './EndTask';
+import NewTime from './NewTime';
 import * as api from '@pantopus/api';
 import FileUpload, { CompletionProofImage } from '@/components/FileUpload';
-import StripeConnectOnboarding from '@/components/payments/StripeConnectOnboarding';
 import TipModal, { tipId, tipRecoverySlot, verifyTipPreview } from '@/components/payments/TipModal';
-import AssignedGigAuthorization from '@/components/payments/AssignedGigAuthorization';
 import { toast } from '@/components/ui/toast-store';
+import GigBusinessPrompts from './GigBusinessPrompts';
+import { WorkerAckBanner, type WorkerAcknowledgement } from './CompletionActionCards';
 import GigStopDialog from './GigStopDialog';
+import NoShowModal from './NoShowModal';
 import type { GigStopAction } from '@pantopus/api';
 import { launchFeatures } from '@/lib/featureFlags';
 
 /** Shape of gig data used by CompletionFlow */
-interface CompletionGigData {
+interface CompletionGigData extends WorkerAcknowledgement {
   price?: number | string;
-  accepted_by?: string | null;
   /** The worker as the task names them (their Local Profile), sent to the poster and the worker. */
-  acceptedBy?: { displayName?: string | null } | null;
+  acceptedBy?: { type?: string | null; displayName?: string | null } | null;
   payment_status?: string;
   completion_photos?: string[];
   delivery_proof_required?: boolean;
@@ -35,6 +38,12 @@ interface CompletionGigData {
   completion_checklist?: Array<{ item: string; done: boolean }>;
   worker_completed_at?: string | null;
   owner_confirmed_at?: string | null;
+  confirm_note?: string | null;
+  completion_problem_at?: string | null;
+  /** Ending it by agreement, once work has started. */
+  ending?: api.gigs.GigEnding | null;
+  /** A new time that was suggested, or the way to suggest one, before the start. */
+  new_time?: api.gigs.GigNewTime | null;
   [key: string]: unknown;
 }
 
@@ -97,9 +106,12 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
   const iAmWorkerAssigned = isWorker && isAssigned;
   const iAmWorkerInProgress = isWorker && isInProgress;
   const iAmWorkerCompleted = isWorker && isCompleted;
+  const isDelivery = gig.task_archetype === 'delivery_errand' || Boolean(gig.pickup_address && gig.dropoff_address);
   const workerBlockedByPaymentAuth = iAmWorkerAssigned && isPaidGig && paymentLifecycleStatus !== 'authorized';
 
   const [stopAction, setStopAction] = useState<GigStopAction | null>(null);
+  /** Counts the presses on "End this task", which opens its card. */
+  const [endingAsked, setEndingAsked] = useState(0);
 
   // No-show
   const [noShowCheck, setNoShowCheck] = useState<Record<string, any> | null>(null);
@@ -214,7 +226,10 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
     checkNoShowEligibility();
   }, [gigId, gigStatus, currentUserId]);
 
+  const canSuggestEnding = Boolean(gig?.ending?.can.includes('ask'));
   const openCancelModal = () => {
+    // Work has started: it ends by agreement, on its own card.
+    if (gig?.ending) { setEndingAsked((n) => n + 1); return; }
     if (canCancel) setStopAction(isOwner && gigStatus === 'open' ? 'close' : 'cancel');
   };
 
@@ -261,7 +276,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
       const errData = err && typeof err === 'object' ? (err as Record<string, any>) : null;
       const serverData = errData?.data as Record<string, any> | undefined;
       if (serverData?.code === 'payer_authorization_required') {
-        toast.warning('Waiting for requester payment authorization. Ask the gig owner to complete payment on the gig page.');
+        toast.warning('Waiting for requester payment authorization. Ask the poster to finish the payment on the task’s page.');
       } else if (serverData?.code === 'ASSIGNMENT_CHANGED') {
         // The task changed under this screen; the existing refresh path reloads it.
         toast.error(typeof serverData.error === 'string' ? serverData.error : 'The task changed before work could start. Refresh its details.');
@@ -371,7 +386,10 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
       setTipRecoveryRequestId(undefined);
       setShowTipModal(true);
     } catch (err: unknown) {
-      if (current()) toast.error(getErrorMessage(err));
+      if (!current()) return;
+      const ended = (err as { data?: { code?: string } })?.data?.code === 'HOLD_ENDED';
+      toast.error(ended ? 'The hold on your card has ended, so nothing was charged. Hold the amount again, then confirm the work.' : getErrorMessage(err));
+      if (ended) { setShowConfirmModal(false); onStatusChange?.(); }
     } finally {
       if (current()) { completionAttempt.current = null; setSubmittingConfirm(false); }
     }
@@ -387,31 +405,46 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
 
   return (
     <>
+      {gig?.blocked && (
+        <section aria-label="You blocked the other side" className="rounded-xl border border-amber-200 bg-amber-50 p-5 space-y-3">
+          <p className="text-sm text-amber-900">{gig.blocked.line}</p>
+          {gig.blocked.step !== 'open' && (
+            <button type="button" className="rounded-lg bg-amber-700 px-3 py-2 text-sm font-medium text-white hover:bg-amber-800"
+              onClick={() => (gig.blocked?.step === 'leave' ? setStopAction('worker_release') : openCancelModal())}>{gig.blocked.label}</button>
+          )}
+        </section>
+      )}
+
+      {isOwner && !asBusiness && !isWorker && isAssigned &&
+        currentUserId && gig.user_id === currentUserId && gig.id === gigId && (
+          <WorkerAckBanner gig={gig} />
+        )}
+
       {/* Owner panel */}
       {isOwner && (
         <div className="bg-blue-50 rounded-xl p-6 border border-blue-200">
-          <p className="text-sm text-blue-900 font-medium mb-3">This is your gig</p>
+          <p className="text-sm text-blue-900 font-medium mb-3">This is your task</p>
           <div className="space-y-2">
             {/* Launch cut #4 (Open Gigs): editing opens the open-post composer and reopening restarts bidding; Close stays. */}
-            {launchFeatures.openGigs && <button
+            {launchFeatures.openGigs && gigStatus === 'open' && <button
               onClick={() => router.push(`/app/gigs/${gigId}/edit`)}
               className="w-full bg-app-surface text-app-text-strong py-2 rounded-lg hover:bg-app-hover font-medium"
             >
-              Edit Gig
+              Edit this task
             </button>}
             {launchFeatures.openGigs && isAssigned && (
               <button
                 onClick={handleReopenBidding}
                 className="w-full bg-app-surface text-amber-700 py-2 rounded-lg hover:bg-amber-50 font-medium border border-amber-200"
               >
-                Reopen Bidding
+                Open it for offers again
               </button>
             )}
-            {canCancel && <button
+            {(gig?.ending ? canSuggestEnding : canCancel) && <button
               onClick={openCancelModal}
               className="w-full bg-app-surface text-red-600 py-2 rounded-lg hover:bg-red-50 font-medium"
             >
-              Close Gig
+              {gig?.ending ? 'End this task' : gigStatus === 'open' ? 'Close this task' : 'Call it off'}
             </button>}
           </div>
           {/* Poster report worker no-show */}
@@ -420,8 +453,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
               onClick={() => setShowNoShowModal(true)}
               className="w-full mt-3 bg-orange-50 text-orange-700 py-2 rounded-lg hover:bg-orange-100 font-medium border border-orange-200 text-sm"
             >
-              <AlertTriangle className="w-4 h-4 inline-block" /> Report Worker No-Show
-              {noShowCheck.minutes_overdue > 0 && (
+              <AlertTriangle className="w-4 h-4 inline-block" /> Report a no-show
+              {noShowCheck.agreed_time !== false && noShowCheck.minutes_overdue > 0 && (
                 <span className="ml-1 text-orange-500">({noShowCheck.minutes_overdue}min overdue)</span>
               )}
             </button>
@@ -429,17 +462,16 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
         </div>
       )}
 
-      {isOwner && currentUserId && gigStatus === 'assigned'
-        && ['authorization_failed', 'authorize_pending', 'ready_to_authorize', 'canceled'].includes(gig?.payment_status ?? '') && (
-        <AssignedGigAuthorization key={`${currentUserId}:${gigId}`} actorId={currentUserId}
-          gigId={gigId} payeeId={acceptedBy} onAuthorized={onStatusChange} />
-      )}
+      {/* While one waits for its answer it stands at the top of the page. */}
+      {(isOwner || isWorker) && gig?.new_time && gig.new_time.state !== 'asked' && <NewTime gigId={gigId} view={gig.new_time} onChanged={onStatusChange} />}
+      {(isOwner || isWorker) && gig?.ending && <EndTask gigId={gigId} ending={gig.ending} opened={endingAsked} onChanged={onStatusChange} />}
 
       {/* Owner confirm completion panel */}
       {isOwner && isCompleted && Boolean(gig?.worker_completed_at) && !Boolean(gig?.owner_confirmed_at) && (
         <div className="bg-blue-50 rounded-xl p-6 border border-blue-200">
           <h3 className="text-lg font-semibold text-blue-900 mb-2">Review & Confirm</h3>
-          <p className="text-sm text-blue-800 mb-3">The worker marked this gig completed. Review their work and confirm.</p>
+          <p className="text-sm text-blue-800 mb-3">Your helper marked this done. Look at the work, then confirm it or tell us if something is wrong.</p>
+          {gig?.confirm_note && <p className="text-sm font-medium text-blue-900 mb-3">{gig.confirm_note}</p>}
 
           {completionPhotos.length > 0 && (
             <div className="flex gap-2 mb-3 overflow-x-auto pb-1">
@@ -473,23 +505,38 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
           >
             Review & Confirm
           </button>
+          <div className="mt-3">
+            <AskSupportAboutTask gigId={gigId} problem again={Boolean(gig?.completion_problem_at)} onSent={onStatusChange} />
+          </div>
         </div>
       )}
 
       {/* Worker panel for non-owner */}
       {!isOwner && isWorker && (
         <div className="bg-green-50 rounded-xl p-6 border border-green-200">
-          <h3 className="text-lg font-semibold text-green-900 mb-2"><Wrench className="w-4 h-4 inline-block" /> You&apos;re the worker</h3>
+          <h3 className="text-lg font-semibold text-green-900 mb-2"><Wrench className="w-4 h-4 inline-block" /> You’re the helper</h3>
           <p className="text-sm text-green-800 mb-4">
             {/* An instant-accept task goes to the first helper who accepts; nobody selected them. */}
-            {gig?.engagement_mode === 'instant_accept' ? 'You accepted this task.' : 'The owner selected you.'} Coordinate timing and complete the task.
+            {gigStatus === 'cancelled' ? 'This task was called off. There is nothing left to do.'
+              : gig?.owner_confirmed_at ? 'The poster confirmed your work.'
+                : `${gig?.engagement_mode === 'instant_accept' ? 'You accepted this task.' : 'The poster picked you.'} ${isCompleted
+                  ? 'You marked it as done, and the poster confirms it next.' : 'Coordinate timing and complete the task.'}`}
           </p>
+          {isDelivery && (iAmWorkerAssigned || iAmWorkerInProgress) && (
+            <details className="mb-4 rounded-lg bg-app-surface p-3 text-sm text-app-text">
+              <summary className="cursor-pointer font-semibold">Trouble with pickup or drop-off?</summary>
+              <p className="mt-2">If the item is wrong or damaged, ask the poster before taking it.</p>
+              <p className="mt-2">If nobody answers, keep the item safe. Only leave it where the poster agreed.
+                Message the poster before changing the plan. Mark the task done only after drop-off.</p>
+              <p className="mt-2">Leave right away if you feel unsafe.</p>
+            </details>
+          )}
           <div className="flex gap-2">
             <button
               onClick={onOpenChat}
               className="flex-1 bg-green-700 text-white py-2 rounded-lg hover:bg-green-800 font-semibold"
             >
-              Message Owner
+              Message the poster
             </button>
             {iAmWorkerAssigned ? (
               <button
@@ -519,10 +566,11 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
 
             {iAmWorkerCompleted ? (
               <div className="flex-1 flex items-center justify-center text-sm font-semibold text-green-900 bg-app-surface border border-green-300 rounded-lg">
-                Waiting for owner <CheckCircle className="w-4 h-4 inline-block" />
+                {gig?.owner_confirmed_at ? 'Confirmed' : 'Waiting for the poster'} <CheckCircle className="w-4 h-4 inline-block" />
               </div>
             ) : null}
           </div>
+          {iAmWorkerCompleted && gig?.confirm_note && <p className="mt-3 text-sm text-green-900">{gig.confirm_note}</p>}
           {workerBlockedByPaymentAuth && (
             <p className="mt-3 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">
               Waiting for requester payment authorization before you can start.
@@ -531,12 +579,12 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
           {iAmWorkerAssigned && <button type="button" onClick={() => setStopAction('worker_release')}
             className="w-full mt-3 text-sm text-amber-700 hover:underline">Can’t make it? Leave assignment</button>}
           {/* Worker cancel option */}
-          {(iAmWorkerAssigned || iAmWorkerInProgress) && (
+          {(gig?.ending ? canSuggestEnding : iAmWorkerAssigned || iAmWorkerInProgress) && (
             <button
               onClick={openCancelModal}
               className="w-full mt-3 text-sm text-red-600 hover:text-red-800 hover:underline"
             >
-              Need to cancel?
+              {gig?.ending ? 'End this task' : 'Need to cancel?'}
             </button>
           )}
           {/* Worker report poster no-show */}
@@ -551,17 +599,14 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
         </div>
       )}
 
-      {/* Stripe Connect Onboarding CTA for workers; a free task pays nothing out. */}
-      {isWorker && !isOwner && isPaidGig && (
-        <StripeConnectOnboarding variant="banner" />
-      )}
+      {isCompleted && <GigBusinessPrompts gig={gig} isOwner={isOwner} isWorker={isWorker} />}
 
       {/* Not open notice */}
       {!isOwner && gigStatus !== 'open' && !isWorker && (
         <div className="bg-app-surface-raised rounded-xl p-6 border border-app-border">
-          <h3 className="text-lg font-semibold text-app-text mb-2">Not accepting bids</h3>
+          <h3 className="text-lg font-semibold text-app-text mb-2">Not taking offers</h3>
           <p className="text-sm text-app-text-strong">
-            This gig is currently <span className="font-semibold">{gigStatus}</span>.
+            {gigStatus === 'cancelled' ? 'This task was called off.' : gigStatus === 'completed' ? 'This task is done.' : 'Somebody has this task.'}
           </p>
         </div>
       )}
@@ -608,7 +653,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
 
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
                 <p className="text-xs text-blue-700">
-                  <strong>Tip:</strong> Adding photos and a note helps the poster confirm faster and can lead to better reviews.
+                  Photos and a note help the poster confirm faster. If they don’t answer or report a problem within three days, your work counts as confirmed.
                 </p>
               </div>
             </div>
@@ -645,7 +690,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
                 <span className="text-3xl"><CheckCircle className="w-8 h-8 inline-block" /></span>
                 <div>
                   <h2 className="text-lg font-bold text-app-text">Review Work</h2>
-                  <p className="text-sm text-app-text-secondary">Check the worker&apos;s submission and confirm completion.</p>
+                  <p className="text-sm text-app-text-secondary">Look at your helper’s work, then confirm it.</p>
                 </div>
               </div>
             </div>
@@ -653,7 +698,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
             <div className="px-6 py-4 space-y-4">
               {(gig?.completion_note || completionPhotos.length > 0) ? (
                 <div className="bg-app-surface-raised rounded-lg p-4 space-y-3">
-                  <p className="text-xs font-semibold text-app-text-secondary uppercase tracking-wide">Worker&apos;s Submission</p>
+                  <p className="text-xs font-semibold text-app-text-secondary uppercase tracking-wide">What your helper sent</p>
 
                   {gig?.completion_note && (
                     <div>
@@ -766,82 +811,10 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
         document.body,
       )}
 
-      {/* ─── No-Show Report Modal ─── */}
-      {showNoShowModal && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-4">
-          <div className="bg-app-surface rounded-2xl max-w-md w-full shadow-xl">
-            <div className="px-6 pt-6 pb-3">
-              <div className="flex items-center gap-3">
-                <span className="text-3xl"><AlertTriangle className="w-8 h-8 inline-block" /></span>
-                <div>
-                  <h2 className="text-lg font-bold text-app-text">Report No-Show</h2>
-                  <p className="text-sm text-app-text-secondary">
-                    {isOwner
-                      ? 'The worker didn\'t show up or start work as expected.'
-                      : 'The poster is unresponsive and the gig can\'t proceed.'}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="px-6 py-4 space-y-4">
-              <div className="bg-orange-50 border border-orange-200 rounded-lg p-3">
-                <p className="text-sm font-medium text-orange-800">What happens when you report:</p>
-                <ul className="text-xs text-orange-700 mt-1 space-y-1 list-disc pl-4">
-                  <li>The gig will be cancelled</li>
-                  <li>A 25% no-show fee may apply to the no-show party</li>
-                  <li>Their reliability score will be reduced</li>
-                  <li>The no-show is recorded on their profile</li>
-                </ul>
-              </div>
-
-              {noShowCheck && (
-                <div className="bg-app-surface-raised rounded-lg p-3">
-                  <p className="text-xs text-app-text-secondary">
-                    {noShowCheck.minutes_overdue > 0 && (
-                      <span>Worker is <strong>{noShowCheck.minutes_overdue} min</strong> overdue. </span>
-                    )}
-                    {noShowCheck.hours_since_accept > 0 && (
-                      <span>Accepted <strong>{noShowCheck.hours_since_accept}h</strong> ago with no response. </span>
-                    )}
-                    {noShowCheck.expected_start && (
-                      <span>Expected start: {new Date(noShowCheck.expected_start).toLocaleString()}</span>
-                    )}
-                  </p>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-sm font-medium text-app-text-strong mb-1">Additional details (optional)</label>
-                <textarea
-                  value={noShowDescription}
-                  onChange={(e) => setNoShowDescription(e.target.value)}
-                  placeholder="Describe what happened..."
-                  rows={3}
-                  className="w-full border border-app-border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
-                />
-              </div>
-            </div>
-
-            <div className="px-6 py-4 flex gap-3 justify-end border-t border-app-border-subtle">
-              <button
-                onClick={() => { setShowNoShowModal(false); setNoShowDescription(''); }}
-                className="px-4 py-2 text-app-text-strong hover:bg-app-hover rounded-lg font-medium text-sm"
-              >
-                Go Back
-              </button>
-              <button
-                onClick={handleReportNoShow}
-                disabled={reportingNoShow}
-                className="px-5 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 font-medium text-sm disabled:opacity-50"
-              >
-                {reportingNoShow ? 'Reporting…' : 'Report No-Show'}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+      {/* ─── No-Show Report Modal ─── What a report leads to is the server's own sentences. */}
+      <NoShowModal open={showNoShowModal} isOwner={isOwner} noShowCheck={noShowCheck as React.ComponentProps<typeof NoShowModal>['noShowCheck']}
+        noShowDescription={noShowDescription} onChangeDescription={setNoShowDescription} reportingNoShow={reportingNoShow}
+        onSubmit={() => void handleReportNoShow()} onClose={() => { setShowNoShowModal(false); setNoShowDescription(''); }} />
 
       {stopAction && currentUserId && canCancel && <GigStopDialog
         key={`${currentUserId}:${gigId}:${stopAction}`} actorId={currentUserId}

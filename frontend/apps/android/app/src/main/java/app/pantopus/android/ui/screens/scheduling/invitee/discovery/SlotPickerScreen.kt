@@ -38,10 +38,14 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.scheduling.SlotDto
+import app.pantopus.android.ui.components.ChipPicker
+import app.pantopus.android.ui.components.ChipPickerOption
 import app.pantopus.android.ui.components.ErrorState
+import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SlotTimeList
 import app.pantopus.android.ui.screens.scheduling._shared.slotTimeLabel
+import app.pantopus.android.ui.screens.scheduling.bookings_extra.WaitlistJoinSheet
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -72,6 +76,8 @@ fun SlotPickerScreen(
     LaunchedEffect(args) { viewModel.start(args) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showTzSheet by remember { mutableStateOf(false) }
+    val waitlist = (state as? SlotPickerUiState.Content)?.waitlist
+    var showWaitlist by remember(args, waitlist) { mutableStateOf(false) }
 
     SlotPickerContent(
         state = state,
@@ -84,10 +90,12 @@ fun SlotPickerScreen(
         onSeeNextAvailable = viewModel::seeNextAvailable,
         onTimezoneClick = { showTzSheet = true },
         onRetry = viewModel::retry,
+        onSelectHost = viewModel::selectHost,
+        onWaitlist = { showWaitlist = true },
         onContinue = {
             val slot = viewModel.selectedSlot()
             val content = state as? SlotPickerUiState.Content
-            if (slot != null && content != null) {
+            if (slot != null && content != null && content == viewModel.state.value) {
                 onContinue(
                     SlotSelection(
                         slug = args.slug,
@@ -99,12 +107,16 @@ fun SlotPickerScreen(
                         dayLabel = content.selectedDayHeading.orEmpty(),
                         durationMin = args.durationMin,
                         timezone = content.tzId,
+                        host = content.hosts.firstOrNull { it.id == content.selectedHostId },
                     ),
                 )
             }
         },
     )
 
+    if (showWaitlist && waitlist != null) {
+        WaitlistJoinSheet(args = waitlist, accent = args.pillar.accent, onDismiss = { showWaitlist = false })
+    }
     if (showTzSheet) {
         val content = state as? SlotPickerUiState.Content
         TimezoneSelectorSheet(
@@ -131,6 +143,8 @@ fun SlotPickerContent(
     onRetry: () -> Unit,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
+    onSelectHost: (String?) -> Unit = {},
+    onWaitlist: () -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg)) {
         PickerTopBar(onBack = onBack)
@@ -154,6 +168,8 @@ fun SlotPickerContent(
                     onSeeNextAvailable = onSeeNextAvailable,
                     onTimezoneClick = onTimezoneClick,
                     onContinue = onContinue,
+                    onSelectHost = onSelectHost,
+                    onWaitlist = onWaitlist,
                 )
         }
     }
@@ -169,18 +185,23 @@ private fun SlotPickerLoaded(
     onSeeNextAvailable: () -> Unit,
     onTimezoneClick: () -> Unit,
     onContinue: () -> Unit,
+    onSelectHost: (String?) -> Unit,
+    onWaitlist: () -> Unit,
 ) {
     val accent = state.pillar.accent
-    Box(modifier = Modifier.fillMaxSize()) {
+    // Measure the action bar first so the scroll viewport ends above it, even with larger text.
+    Column(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier =
                 Modifier
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = Spacing.s4, vertical = Spacing.s3),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             SummaryHeader(state = state, onTimezoneClick = onTimezoneClick)
+            if (state.hosts.isNotEmpty() || state.selectedHostId != null) HostChoice(state = state, onSelectHost = onSelectHost)
             MonthCalendarCard(
                 monthLabel = state.monthLabel,
                 daysInMonth = state.daysInMonth,
@@ -191,16 +212,30 @@ private fun SlotPickerLoaded(
                 today = state.today,
                 accent = accent,
                 monthHasAvailability = state.monthHasAvailability,
+                canWaitlist = state.canWaitlist,
                 canGoPrevious = state.canGoPreviousMonth,
                 onPrevMonth = onPrevMonth,
                 onNextMonth = onNextMonth,
                 onSeeNextAvailable = onSeeNextAvailable,
             )
             SlotRegion(state = state, accent = accent, onSelectSlot = onSelectSlot, onSeeNextAvailable = onSeeNextAvailable)
-            // bottom spacer so the docked Continue bar never covers the last row
-            if (state.selectedSlotStart != null) Box(modifier = Modifier.size(72.dp))
-            // extra spacer when a taken-toast is visible (Frame 6)
-            if (state.takenSlotStart != null && state.selectedSlotStart == null) Box(modifier = Modifier.size(60.dp))
+            if (state.canWaitlist && state.daySlots.none { it.start != state.takenSlotStart }) {
+                if (state.waitlist != null) {
+                    GhostButton(
+                        title = "Join the waitlist",
+                        onClick = onWaitlist,
+                        modifier = Modifier.fillMaxWidth().testTag("slotPicker.joinWaitlist"),
+                    )
+                } else {
+                    val message =
+                        when {
+                            state.selectedHostId != null -> "To get notices for any worker, choose Anyone first."
+                            state.selectedDay == null -> "Choose a day on the calendar to join the waitlist."
+                            else -> "The waitlist isn't available for this service."
+                        }
+                    Text(text = message, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
+                }
+            }
         }
         if (state.selectedSlotStart != null) {
             ContinueBar(
@@ -208,15 +243,49 @@ private fun SlotPickerLoaded(
                 timeLabel = state.daySlots.firstOrNull { it.start == state.selectedSlotStart }?.let(::slotTimeLabel).orEmpty(),
                 accent = accent,
                 onContinue = onContinue,
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
-        // Frame 6: floating WARN toast when a slot was taken by a race condition.
+        // Keep the taken-time message clear of the remaining times too.
         if (state.takenSlotStart != null && state.selectedSlotStart == null) {
-            SlotTakenToast(modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = Spacing.s4).padding(bottom = Spacing.s5))
+            SlotTakenToast(
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = Spacing.s4).padding(bottom = Spacing.s5),
+            )
         }
     }
 }
+
+/** "Who would you like?": anyone, or one of the people who share the service. Choosing one leaves only their times. */
+@Composable
+private fun HostChoice(
+    state: SlotPickerUiState.Content,
+    onSelectHost: (String?) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        Text(
+            text = "Who would you like?",
+            style = PantopusTextStyle.small,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appText,
+        )
+        ChipPicker(
+            options = listOf(ChipPickerOption(ANYONE, "Anyone")) + state.hosts.map { ChipPickerOption(it.id, it.name) },
+            selectedId = state.selectedHostId ?: ANYONE,
+            onSelectionChange = { id ->
+                if (id != null || !state.canWaitlist) onSelectHost(id?.takeUnless { it == ANYONE })
+            },
+            testTag = "slotPicker.host",
+        )
+        if (state.selectedHostId != null && state.hosts.none { it.id == state.selectedHostId }) {
+            Text(
+                text = "Your chosen worker isn't available. Pick someone else to see their times.",
+                style = PantopusTextStyle.small,
+                color = PantopusColors.appTextSecondary,
+            )
+        }
+    }
+}
+
+private const val ANYONE = "anyone"
 
 /** Summary header: event-type tile + timezone chip + optional DST hint banner (Frame 5). */
 @Composable
@@ -252,6 +321,13 @@ private fun SummaryHeader(
                 Text(text = state.subLabel, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
             }
         }
+        if (state.showsPlaceTimes) {
+            Text(
+                text = "These are the times where it takes place, not where you are now.",
+                style = PantopusTextStyle.caption,
+                color = PantopusColors.appTextSecondary,
+            )
+        }
         TimezoneChip(label = state.tzLabel, onClick = onTimezoneClick)
         // Frame 5 (DST hint): INFO banner when clocks change within the visible month.
         if (state.dstHint != null) {
@@ -278,6 +354,7 @@ private fun MonthCalendarCard(
     today: Int?,
     accent: Color,
     monthHasAvailability: Boolean,
+    canWaitlist: Boolean,
     canGoPrevious: Boolean,
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
@@ -345,6 +422,8 @@ private fun MonthCalendarCard(
                             LocalDayCell(
                                 day = day,
                                 available = day in availableDays,
+                                // A coming day with none can be tapped too, and says so.
+                                asks = (monthHasAvailability || canWaitlist) && (today == null || day >= today),
                                 isToday = day == today,
                                 selected = day == selectedDay,
                                 accent = accent,
@@ -363,12 +442,13 @@ private fun MonthCalendarCard(
 private fun LocalDayCell(
     day: Int,
     available: Boolean,
+    asks: Boolean,
     isToday: Boolean,
     selected: Boolean,
     accent: Color,
     onClick: () -> Unit,
 ) {
-    val clickable = available || selected
+    val clickable = available || selected || asks
     Box(
         modifier =
             Modifier
@@ -472,10 +552,6 @@ private fun SlotRegion(
         }
         !state.monthHasAvailability ->
             // Frame 3: "No open times in {month}" — calendar shows no available days.
-            // The design (Frame 3) primary = "See {nextMonth}", secondary = "Get notified
-            // when times open" with a bell icon. Frame 4 ("Notify me" primary + "Join
-            // waitlist" secondary) requires a fully-blocked-host signal not yet in the API
-            // response; deferred — Frame 3 is the safe fallback for any empty month.
             NoAvailabilityState(
                 // Spec frame 3 reaches for a calendar-search glyph; the icon set has no
                 // calendar-search — calendar-clock carries the "looking for times" intent.
@@ -486,10 +562,6 @@ private fun SlotRegion(
                 primaryIcon = PantopusIcon.ArrowRight,
                 onPrimary = onSeeNextAvailable,
                 accent = accent,
-                // Frame 3 secondary CTA (design: "Get notified when times open", bell icon).
-                secondaryLabel = "Get notified when times open",
-                secondaryIcon = PantopusIcon.Bell,
-                onSecondary = { /* notify-me subscription — no API yet; no-op placeholder */ },
             )
         state.selectedDay == null ->
             NoAvailabilityState(
@@ -514,6 +586,7 @@ private fun SlotRegion(
                 onSelect = onSelectSlot,
                 accent = accent,
                 disabledStarts = setOfNotNull(state.takenSlotStart),
+                revealSelection = true,
             )
         }
     }

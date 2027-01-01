@@ -207,7 +207,7 @@ export function InfoRow({
         />
       </span>
       <div className="min-w-0">
-        <div className="truncate text-sm font-semibold text-app-text">
+        <div className="break-words text-sm font-semibold text-app-text">
           {value}
         </div>
         <div className="text-xs text-app-text-muted">{label}</div>

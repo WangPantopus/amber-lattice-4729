@@ -8,6 +8,7 @@
 const crypto = require('crypto');
 const store = require('../moments/momentStore');
 const penName = require('../penName');
+const { isBusinessMomentRow } = require('../moments/businessMoments');
 const { isFeatureEnabled } = require('../featureFlagService');
 const planActions = require('../plans/planActions');
 const planService = require('../plans/planService');
@@ -17,6 +18,7 @@ const logger = require('../../utils/logger');
 const PLAN_STARTING = 'A plan is being started from this Moment. Try again in a moment.';
 const CLAIM_MS = 2 * 60 * 1000;
 const PEN_NAME_PLAN = "A plan shows who hosts it, so it can't start from a Moment under a made-up name.";
+const BUSINESS_PLAN = 'Post the plan as your business in Plans, then add it to a Business Moment.';
 
 /** The plan id a Moment started, or null. */
 function planIdOf(row) {
@@ -48,6 +50,8 @@ async function startPlan(user, momentId, input) {
   if (!row) throw store.fail(404, 'MOMENT_NOT_FOUND', 'This Moment could not be found.');
   if (store.momentState(row) === 'ended') throw store.fail(410, 'MOMENT_ENDED', 'This Moment has ended.');
   if (penName.isPenNameRow(row)) throw store.fail(400, 'PEN_NAME_PLAN', PEN_NAME_PLAN);
+  // The plan would be the staff member's own, and everyone would read who is behind the business's Moment.
+  if (isBusinessMomentRow(row)) throw store.fail(400, 'BUSINESS_MOMENT_PLAN', BUSINESS_PLAN);
   const already = planIdOf(row);
   if (already) {
     const error = store.fail(409, 'MOMENT_HAS_PLAN', 'This Moment already started a plan.');

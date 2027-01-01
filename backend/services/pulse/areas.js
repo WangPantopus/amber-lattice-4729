@@ -48,11 +48,19 @@ function areaDto(area) {
   return area ? { id: area.id, kind: area.kind, name: area.name, state: area.state, title: area.name } : null;
 }
 
+/** Towns by name, the ones that begin with it first. "Vancouver, WA" and "vancouver wa" are Vancouver in Washington. */
 async function searchTowns(text) {
-  const literal = text.replace(/[\\%_]/g, '\\$&');
-  const rows = await checked(openAreas(db.from('PulseArea').select(AREA_SELECT))
-    .eq('kind', 'town').ilike('name', `%${literal}%`).order('name').order('id').limit(20));
-  return (rows || []).map(areaDto);
+  const [, name, state] = /^(.*?)(?:\s*,\s*|\s+)([a-z]{2})$/i.exec(text) || [];
+  const named = async (words, within) => {
+    const literal = words.replace(/[\\%_]/g, '\\$&');
+    let query = openAreas(db.from('PulseArea').select(AREA_SELECT)).eq('kind', 'town').ilike('name', `%${literal}%`);
+    if (within) query = query.eq('state', within.toUpperCase());
+    return await checked(query.order('name').order('id').limit(100)) || [];
+  };
+  let rows = await named(text.replace(/\s*,\s*$/, ''));
+  if (!rows.length && name) rows = await named(name, state);
+  const begins = (row) => row.name.toLowerCase().startsWith((name || text).toLowerCase().slice(0, 40));
+  return [...rows].sort((a, b) => Number(begins(b)) - Number(begins(a))).slice(0, 20).map(areaDto);
 }
 
 /** Current, server-derived homes and their open areas, shared by labels and read scopes.

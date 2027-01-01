@@ -32,7 +32,7 @@ struct ProfileKnownForBlock: View {
                 ProfileMoreLink(more: more, context: context)
             }
             ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                ProfileWrittenLineView(line: line.line, position: index, context: context)
+                ProfileWrittenLineView(line: line.line, position: index, context: context, knownFor: line)
                 if line.canTakeBack {
                     ProfileTakeBackRow(firstName: context.firstName, working: takingBack == line.lineId) {
                         await takeBack(line)
@@ -63,11 +63,38 @@ struct ProfileKnownForBlock: View {
     }
 }
 
+/// Your own page with every line about you hidden (`known_for_hidden`): Known for's card with the server's note, and
+/// "Show or hide lines" at the top right, opening the list (board 14) where a line can be shown again. Only the person
+/// gets it; a preview never draws it.
+struct ProfileKnownForHiddenBlock: View {
+    let title: String
+    let text: String
+    let more: ProfilePageMoreDTO?
+    let context: ProfileBlockContext
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            HStack(alignment: .firstTextBaseline) {
+                ProfileBlockTitle(title: title)
+                Spacer(minLength: Spacing.s2)
+                ProfileMoreLink(more: more, context: context)
+            }
+            Text(text)
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("profileKnownForHidden")
+    }
+}
+
 extension ProfilePageBlockDTO {
-    /// Known for, with lines or only "Write a line": it shares Says's card (board 1).
+    /// Known for, with lines, only "Write a line", or (your own page) every line hidden: it shares Says's card (board 1).
     var isKnownFor: Bool {
         switch content {
-        case .knownFor, .knownForWrite: true
+        case .knownFor, .knownForWrite, .knownForHidden: true
         default: false
         }
     }
@@ -181,10 +208,15 @@ struct ProfileWriteLineView: View {
         }
         .background(Theme.Color.appBg)
         .scrollDismissesKeyboard(.interactively)
+        // Half folded like a book, the form keeps to one page of the iPhone Duo instead of the crease.
+        .readableColumnBesideFold()
         .profileColumn()
         .navigationTitle(model.write?.text ?? "Write a line about \(model.firstName)")
         .navigationBarTitleDisplayMode(.inline)
         .task { await writer.load(username: model.username) }
+        // While it is being sent the page stays, on a phone too: only it says when that failed.
+        .navigationBarBackButtonHidden(writer.sending)
+        .keepsTypedWords(!writer.text.isEmpty, isBusy: writer.sending)
         .accessibilityIdentifier("profileWriteLine")
     }
 
@@ -199,15 +231,18 @@ struct ProfileWriteLineView: View {
         if let problem = writer.problem {
             Text(problem).scaledFont(14).foregroundStyle(Theme.Color.error).fixedSize(horizontal: false, vertical: true)
         }
-        PrimaryButton(title: writer.sending ? "Adding…" : "Sign and add", isLoading: writer.sending) {
-            guard let username = model.username else { return }
-            focused = false
-            if await writer.send(username: username, firstName: model.firstName) {
-                model.didWrite()
-                dismiss()
-            }
+        PrimaryButton(title: writer.sending ? "Adding…" : "Sign and add", isLoading: writer.sending) { await sign() }
+            .sendsOnCommandReturn("Sign and add", isSending: writer.sending) { Task { await sign() } }
+            .accessibilityIdentifier("profileWriteLineSign")
+    }
+
+    private func sign() async {
+        guard let username = model.username else { return }
+        focused = false
+        if await writer.send(username: username, firstName: model.firstName) {
+            model.didWrite()
+            dismiss()
         }
-        .accessibilityIdentifier("profileWriteLineSign")
     }
 
     /// Why this viewer may write; with more than one reason, which thing done together the line is tied to.
@@ -234,6 +269,7 @@ struct ProfileWriteLineView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerRowHoverPastEdges()
                     .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
                 }
             }

@@ -247,6 +247,8 @@ public struct AIActionCardDTO: Decodable, Sendable, Hashable {
     public let expiresAt: String?
     public let actions: [Action]
     public let items: [Item]
+    /// On `deal_start`: the whole of what its button would allow.
+    public let deal: DealCardDTO?
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -259,10 +261,11 @@ public struct AIActionCardDTO: Decodable, Sendable, Hashable {
         expiresAt = try container.decodeIfPresent(String.self, forKey: .expiresAt)
         actions = try container.decodeIfPresent([Action].self, forKey: .actions) ?? []
         items = try container.decodeIfPresent([Item].self, forKey: .items) ?? []
+        deal = try container.decodeIfPresent(DealCardDTO.self, forKey: .deal)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, card, title, lines, warnings, note, actions, items
+        case id, card, title, lines, warnings, note, actions, items, deal
         case expiresAt = "expires_at"
     }
 }
@@ -324,6 +327,8 @@ public struct AIListingVisionResponse: Decodable, Sendable {
     public let draft: AIListingDraftDTO
     public let confidence: Double?
     public let priceSuggestion: AIPriceSuggestionDTO?
+    /// What the photos suggest about the item, for the seller to check; only while `deal_items` is on.
+    public var item: ItemFactList?
 }
 
 /// Body for `POST /api/ai/draft/post`. `text` is the free-text prompt

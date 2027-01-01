@@ -44,6 +44,9 @@ struct ClaimConfirmStep: View {
         if model.candidate?.isPublicRecord == true {
             return "From your state record. Change anything before you publish."
         }
+        if model.candidate?.isFromWebsite == true {
+            return "From your website. Change anything before you publish."
+        }
         return "From your business listing and website. Change anything before you publish."
     }
 
@@ -169,13 +172,14 @@ struct ClaimConfirmStep: View {
                             if chip.isOn { Icon(.check, size: 12, strokeWidth: 3, color: Theme.Color.business) }
                             Text(chip.name)
                                 .scaledFont(14, weight: .semibold)
-                                .foregroundStyle(chip.isOn ? Theme.Color.businessDark : Theme.Color.appTextStrong)
+                                .foregroundStyle(chip.isOn ? Theme.Color.businessInk : Theme.Color.appTextStrong)
                         }
                         .padding(.horizontal, Spacing.s3)
                         .frame(minHeight: 36)
                         .background(chip.isOn ? Theme.Color.businessBg : Theme.Color.appSurface)
                         .clipShape(Capsule())
                         .overlay(Capsule().strokeBorder(chip.isOn ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -279,7 +283,8 @@ struct ClaimConfirmStep: View {
     // MARK: - Shown on your page
 
     private var shownOnYourPage: some View {
-        ClaimSection(title: "Shown on your page") {
+        // The public page gets these lines only once a proof links the record: skipped, they wait for it.
+        ClaimSection(title: model.isVerified ? "Shown on your page" : "Shown once you prove it's yours") {
             BusinessTrustLinesList(lines: model.page.official)
         }
     }
@@ -289,13 +294,8 @@ struct ClaimConfirmStep: View {
 private struct ClaimHoursSection: View {
     @Bindable var model: BusinessClaimModel
 
-    /// Hours belong to a location: the editor shows once the page has one or the owner gives a street.
-    private var hoursCanSave: Bool {
-        model.page.hasLocation || (model.page.servesAtAddress && model.page.street.trimmingCharacters(in: .whitespaces).count >= 3)
-    }
-
     var body: some View {
-        if hoursCanSave {
+        if model.page.hoursCanSave {
             hoursEditor
         } else {
             ClaimSection(title: "Hours") {
@@ -313,7 +313,7 @@ private struct ClaimHoursSection: View {
             if let source = model.page.hoursSource {
                 ClaimSourceFooter(icon: .clock, text: source.line)
             } else if !model.page.hoursFound {
-                Text("No public record has your hours. Set them here and your page shows them.")
+                Text("We didn\u{2019}t find your hours. Set them here and your page shows them.")
                     .scaledFont(12)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -428,7 +428,7 @@ private struct ClaimEditableField: View {
                         .accessibilityHidden(true)
                     Text(source.line)
                         .scaledFont(12)
-                        .foregroundStyle(source.isSuggestion ? Theme.Color.businessDark : Theme.Color.appTextSecondary)
+                        .foregroundStyle(source.isSuggestion ? Theme.Color.businessInk : Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
@@ -441,11 +441,12 @@ private struct ClaimEditableField: View {
                     } label: {
                         Text(useTitle(option))
                             .scaledFont(13, weight: .semibold)
-                            .foregroundStyle(Theme.Color.businessDark)
+                            .foregroundStyle(Theme.Color.businessInk)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                             .contentShape(Rectangle())
+                            .pointerRowHover(outset: Spacing.s2)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(useTitle(option))
@@ -510,9 +511,10 @@ private struct ClaimHoursDayRow: View {
                 Button(action: onAdd) {
                     Text("Add a second time")
                         .scaledFont(14, weight: .semibold)
-                        .foregroundStyle(Theme.Color.businessDark)
+                        .foregroundStyle(Theme.Color.businessInk)
                         .frame(maxWidth: .infinity, minHeight: 32, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                         .contentShape(Rectangle())
+                        .pointerRowHover(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add a second time on \(Self.dayName(dayOfWeek))")
@@ -567,10 +569,12 @@ private struct ClaimHoursDayRow: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             } else {
                 Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
         }
         .buttonStyle(.plain)
@@ -656,7 +660,7 @@ struct BusinessTrustLinesList: View {
         let label = source ?? lines.first?.sourceLabel
         let checked = checkedOn ?? lines.first?.checkedOn
         guard let label else { return nil }
-        guard let date = ClaimDates.date(checked) else { return label }
+        guard let date = ClaimDates.checked(checked) else { return label }
         return "\(label) · checked \(date.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US"))))"
     }
 

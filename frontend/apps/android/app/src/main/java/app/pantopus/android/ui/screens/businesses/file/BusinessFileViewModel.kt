@@ -5,8 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessFileLine
 import app.pantopus.android.data.api.models.businesses.BusinessFilePatchRequest
+import app.pantopus.android.data.api.models.businesses.BusinessWebsiteChange
+import app.pantopus.android.data.api.models.businesses.BusinessWebsiteCheck
+import app.pantopus.android.data.api.models.businesses.SetBusinessHoursRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessClaimRepository
+import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.businesses.ClaimRefusal
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,6 +66,7 @@ class BusinessFileViewModel
     @Inject
     constructor(
         private val claims: BusinessClaimRepository,
+        private val businesses: BusinessesRepository,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         private val businessId: String = savedStateHandle.get<String>(BUSINESS_ID_KEY).orEmpty()
@@ -72,6 +77,14 @@ class BusinessFileViewModel
         /** The line a save is running for. */
         private val _busyKey = MutableStateFlow<String?>(null)
         val busyKey: StateFlow<String?> = _busyKey.asStateFlow()
+
+        /** What the business's own website says differently, once the owner asked. */
+        private val _website = MutableStateFlow<BusinessWebsiteCheck?>(null)
+        val website: StateFlow<BusinessWebsiteCheck?> = _website.asStateFlow()
+
+        /** What the website card is doing: [WEBSITE_READ], [WEBSITE_ALL] or the key of the line being saved. */
+        private val _websiteWork = MutableStateFlow<String?>(null)
+        val websiteWork: StateFlow<String?> = _websiteWork.asStateFlow()
 
         private val _toast = MutableStateFlow<String?>(null)
         val toast: StateFlow<String?> = _toast.asStateFlow()
@@ -129,6 +142,53 @@ class BusinessFileViewModel
             }
         }
 
+        /** Reads the business's website. Nothing is saved until the owner takes a line. */
+        fun checkWebsite() {
+            if (_websiteWork.value != null) return
+            viewModelScope.launch {
+                _websiteWork.value = WEBSITE_READ
+                _website.value = null
+                when (val result = claims.checkWebsite(businessId)) {
+                    is NetworkResult.Success -> _website.value = result.data
+                    is NetworkResult.Failure -> _toast.value = ClaimRefusal.from(result.error).message
+                }
+                _websiteWork.value = null
+            }
+        }
+
+        /** Saves lines as the website has them: hours to the location, the rest as the owner's own answer. */
+        fun take(changes: List<BusinessWebsiteChange>) {
+            if (_websiteWork.value != null || _busyKey.value != null || changes.isEmpty()) return
+            viewModelScope.launch {
+                _websiteWork.value = if (changes.size > 1) WEBSITE_ALL else changes.first().key
+                var refused: String? = null
+                for (change in changes) {
+                    val result = save(change)
+                    if (result is NetworkResult.Failure) {
+                        refused = ClaimRefusal.from(result.error).message
+                        break
+                    }
+                    _website.update { check -> check?.copy(changes = check.changes.filterNot { it.key == change.key }) }
+                }
+                (claims.businessFile(businessId) as? NetworkResult.Success)?.let { file ->
+                    _state.value = BusinessFileUiState.Loaded(file.data.lines)
+                }
+                val left = _website.value?.changes.orEmpty()
+                _toast.value = refused ?: if (left.isEmpty()) "Your page says what your website says" else "Saved"
+                _websiteWork.value = null
+            }
+        }
+
+        private suspend fun save(change: BusinessWebsiteChange): NetworkResult<Any> {
+            val locationId = change.locationId
+            val hours = change.hours
+            return if (locationId != null && hours != null) {
+                businesses.setLocationHours(businessId, locationId, SetBusinessHoursRequest(hours))
+            } else {
+                claims.updateBusinessFile(businessId, BusinessFilePatchRequest(key = change.key, action = ACTION_FIX, value = change.value))
+            }
+        }
+
         fun dismissToast() {
             _toast.value = null
         }
@@ -169,5 +229,7 @@ class BusinessFileViewModel
             private const val ACTION_RESPOND = "respond"
             private const val ACTION_UNRESPOND = "unrespond"
             const val MAX_RESPONSE = 280
+            const val WEBSITE_READ = "read"
+            const val WEBSITE_ALL = "all"
         }
     }

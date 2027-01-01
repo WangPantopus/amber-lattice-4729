@@ -2,15 +2,15 @@
 //  PostPresentationHost.swift
 //  Pantopus
 //
-//  A post's picture viewer and the browser sheet of its "Read at <outlet>"
-//  link, presented by a screen that stays while the post's own screen is made
+//  A post's picture viewer, the browser sheet of its "Read at <outlet>" link
+//  and the one of a link in its words, presented by a screen that stays while the post's own screen is made
 //  anew. On the iPhone Duo, Today's Around you shows the open post beside the
 //  list while the Duo is open and held sideways, and pushed over the list
 //  everywhere else, so a fold or a turn replaces the post's screen; a viewer
 //  or a browser sheet that screen presented itself would close with it. The
 //  screen that stays keeps a host, hands it down the environment and presents
-//  for the pictures (`PostMediaGridView`) and the link (`PostSourceLink`)
-//  under it. Without a host each presents for itself, as everywhere else.
+//  for the pictures (`PostMediaGridView`) and the links (`PostSourceLink`,
+//  `PostLinkText`) under it. Without a host each presents for itself, as everywhere else.
 //
 
 import Observation
@@ -31,6 +31,8 @@ struct PostMediaViewerPresentation: Identifiable {
 final class PostPresentationHost {
     var viewer: PostMediaViewerPresentation?
     var source: PostSource?
+    /// A link in a post's words.
+    var link: PostTextLink?
 }
 
 private struct PostPresentationHostKey: EnvironmentKey {
@@ -59,5 +61,6 @@ extension View {
                 MediaViewerView(items: viewer.items, startIndex: viewer.index, cover: viewer.cover)
             }
             .postSourceBrowser($host.source)
+            .postLinkBrowser($host.link)
     }
 }

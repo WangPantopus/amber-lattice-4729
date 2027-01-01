@@ -117,16 +117,21 @@ function plainFindings({ text, postType }) {
 
 /**
  * The model's verdict on the draft's tone (and, for a Heads-up, whether it reports a crime), or
- * null when the call was skipped or failed. Never throws.
+ * null when the call was skipped or failed. Never throws, but with `orThrow` one that was skipped,
+ * refused or failed does, for a caller that mustn't take no answer as a pass.
  */
-async function judge({ userId, title, content, postType }) {
+async function judge({ userId, title, content, postType, orThrow = false }) {
   const blocked = await checkChatBudget(userId);
   if (blocked) {
     logger.info('Post check: tone skipped', { userId, reason: blocked.error });
+    if (orThrow) throw new Error('The post check was skipped');
     return null;
   }
   const client = getAnthropicClient();
-  if (!client) return null;
+  if (!client) {
+    if (orThrow) throw new Error('The post check has no model');
+    return null;
+  }
 
   // Required here: agentService loads the chat's tools, which nothing above needs.
   const { logRequest } = require('./agentService');
@@ -159,6 +164,7 @@ async function judge({ userId, title, content, postType }) {
       userId, endpoint: ENDPOINT, model: DRAFT_MODEL, promptVersion: prompts.VERSIONS.postCheck, status,
       latencyMs: Date.now() - started, errorMessage: err.message, schemaValid: status !== 'invalid',
     });
+    if (orThrow) throw err;
     return null;
   }
 }
@@ -175,11 +181,12 @@ async function judge({ userId, title, content, postType }) {
  * @param {string} p.content
  * @param {string} [p.postType]
  * @param {string|null} [p.kindRefusal]  The create route's sentence refusing the Heads-up kind, if it would.
+ * @param {boolean} [p.orThrow]  Throw when the model didn't answer, instead of standing in the keyword lists.
  */
-async function checkPost({ userId, title, content, postType, kindRefusal = null }) {
+async function checkPost({ userId, title, content, postType, kindRefusal = null, orThrow = false }) {
   const text = [title, content].filter((part) => typeof part === 'string' && part.trim()).join('\n');
   if (!text.trim()) return [];
-  const verdict = text.trim().length >= MIN_MODEL_CHARS ? await judge({ userId, title, content, postType }) : null;
+  const verdict = text.trim().length >= MIN_MODEL_CHARS ? await judge({ userId, title, content, postType, orThrow }) : null;
 
   const findings = [];
   const isHeadsUp = postType === 'alert';
@@ -196,4 +203,4 @@ async function checkPost({ userId, title, content, postType, kindRefusal = null 
   return findings;
 }
 
-module.exports = { checkPost, streetAddressIn, plainFindings, ENDPOINT };
+module.exports = { checkPost, streetAddressIn, plainFindings, ENDPOINT, TONE_MESSAGES };

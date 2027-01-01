@@ -33,11 +33,10 @@ struct PlanChipInDraft: Equatable {
         return PlanChipInBody(amountCents: cents, note: note, link: Self.withScheme(link))
     }
 
-    /// "12" or "12.50" typed as dollars, in cents; nil when it isn't an amount (the server checks the range).
+    /// "12", "12.50" or "12,50" typed as dollars, in cents, by the rule the app's money screens share; nil when it isn't
+    /// an amount (the server checks the range).
     static func cents(_ typed: String) -> Int? {
-        let cleaned = typed.replacingOccurrences(of: "$", with: "").trimmingCharacters(in: .whitespaces)
-        guard let amount = Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX")), amount > 0 else { return nil }
-        return NSDecimalNumber(decimal: amount * 100).rounding(accordingToBehavior: nil).intValue
+        BusinessMoneyFormat.cents(fromDollars: typed)
     }
 
     /// "venmo.com/u/maya" typed without its scheme is sent as https; anything else goes as typed.

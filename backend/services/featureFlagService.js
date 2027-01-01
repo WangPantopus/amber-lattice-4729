@@ -30,38 +30,67 @@ function _isFresh(entry) {
   return entry && entry.expiresAt > Date.now();
 }
 
-async function getFlag(flagName) {
-  const cached = _flagCache.get(flagName);
-  if (_isFresh(cached)) return cached.value;
+// One read per switch at a time: whoever asks while it is under way shares it. Nothing of a failed read is kept, and a
+// read overtaken by invalidateFlagCache still answers those already waiting for it, as their own reads did, but isn't kept.
+const _flagReads = new Map(); // flag_name -> promise of { value } or { error }
 
-  const { data, error } = await supabaseAdmin
+function _readFlag(flagName) {
+  const underWay = _flagReads.get(flagName);
+  if (underWay) return underWay;
+  const read = Promise.resolve(supabaseAdmin
     .from('FeatureFlag')
     .select('*')
     .eq('flag_name', flagName)
-    .maybeSingle();
+    .maybeSingle())
+    .then(({ data, error }) => {
+      if (error) {
+        logger.warn('feature_flag.fetch_error', { flagName, error: error.message });
+        return { error };
+      }
+      // Cache `null` for unknown flags too — a misspelled flag name should not
+      // hit the DB on every request. The 60s TTL gives an admin who creates
+      // the flag a bounded propagation time.
+      const value = data ? _copyOf(data) : null;
+      if (_flagReads.get(flagName) === read) _flagCache.set(flagName, { value, expiresAt: Date.now() + FLAG_TTL_MS });
+      return { value };
+    })
+    .finally(() => {
+      if (_flagReads.get(flagName) === read) _flagReads.delete(flagName);
+    });
+  _flagReads.set(flagName, read);
+  return read;
+}
 
+const _copyOf = (flag) => ({ ...flag, beta_user_ids: Array.isArray(flag.beta_user_ids) ? [...flag.beta_user_ids] : [] });
+
+// The switch as it is held here: read only, never handed out.
+async function _heldFlag(flagName, { orThrow = false } = {}) {
+  const cached = _flagCache.get(flagName);
+  if (_isFresh(cached)) return cached.value;
+  const { value, error } = await _readFlag(flagName);
   if (error) {
-    logger.warn('feature_flag.fetch_error', { flagName, error: error.message });
     // The value read last, while one is still held: null reads as "off" to every caller, so one failed refresh
     // switched a feature off for whoever asked just then.
+    if (!cached && orThrow) throw new Error(`Feature flag read failed: ${error.message}`);
     return cached ? cached.value : null;
   }
+  return value;
+}
 
-  // Cache `null` for unknown flags too — a misspelled flag name should not
-  // hit the DB on every request. The 60s TTL gives an admin who creates
-  // the flag a bounded propagation time. We snapshot the row so a later
-  // caller mutating its return value can't poison the cache.
-  const snapshot = data ? { ...data, beta_user_ids: Array.isArray(data.beta_user_ids) ? [...data.beta_user_ids] : [] } : null;
-  _flagCache.set(flagName, { value: snapshot, expiresAt: Date.now() + FLAG_TTL_MS });
-  return snapshot;
+/** The switch's row, or null for an unknown one: a copy of the caller's own, so changing it changes nobody else's. */
+async function getFlag(flagName, options) {
+  const flag = await _heldFlag(flagName, options);
+  return flag && _copyOf(flag);
 }
 
 function invalidateFlagCache(flagName) {
   if (flagName) {
     _flagCache.delete(flagName);
+    _flagReads.delete(flagName);
     return;
   }
   _flagCache.clear();
+  _flagReads.clear();
 }
 
 function _flagAllowsUser(flag, user) {
@@ -92,14 +121,40 @@ async function _fetchUserMinimal(userId) {
  *     route already has the row from req.user).
  */
 async function isFeatureEnabled(flagName, userOrId) {
-  const flag = await getFlag(flagName);
+  const flag = await _heldFlag(flagName);
   if (!flag) return false;
   if (flag.enabled_globally) return true;
   let user = userOrId;
   if (typeof userOrId === 'string') {
-    user = await _fetchUserMinimal(userOrId);
+    // Only the internal team goes by the person's role; the list of chosen people goes by their id.
+    user = flag.enabled_for_internal_team ? await _fetchUserMinimal(userOrId) : { id: userOrId };
   }
   return _flagAllowsUser(flag, user);
+}
+
+/**
+ * isFeatureEnabled, for a caller that must tell "off" from "couldn't be read" (Needs you says "You're all set" only
+ * when everything answered). Throws when the switch can't be read and no earlier answer is held.
+ */
+async function isFeatureEnabledOrThrow(flagName, user) {
+  return _flagAllowsUser(await _heldFlag(flagName, { orThrow: true }), user);
+}
+
+/**
+ * Whether this person has had it without a break since then, for a switch that notes when it went off and who kept it (`limits.offs`, the automatic hold's). For a page: the database decides before
+ * anything is done (hold_switch_since). Unread, nothing speaks against it.
+ */
+async function hadSince(flagName, userId, since) {
+  const flag = await _heldFlag(flagName);
+  const offs = (flag?.limits?.offs || []).filter((off) => Date.parse(off.at) > Date.parse(since) && !(off.keep || []).includes(userId));
+  if (!offs.length) return true;
+  return offs.every((off) => off.team) && INTERNAL_ROLES.has(String((await _fetchUserMinimal(userId))?.role || '').toLowerCase());
+}
+
+/** Whether anybody at all has it: everyone, the internal team or a list of chosen people. For what is said to everybody (the privacy page). Throws when unread. */
+async function isOnForSomebody(flagName) {
+  const flag = await _heldFlag(flagName, { orThrow: true });
+  return Boolean(flag && (flag.enabled_globally || flag.enabled_for_internal_team || flag.beta_user_ids.length));
 }
 
 async function setFlag(flagName, updates = {}) {
@@ -131,6 +186,9 @@ async function setFlag(flagName, updates = {}) {
 
 module.exports = {
   isFeatureEnabled,
+  isFeatureEnabledOrThrow,
+  isOnForSomebody,
+  hadSince,
   getFlag,
   setFlag,
   invalidateFlagCache,

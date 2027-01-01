@@ -47,7 +47,7 @@ const START_QUESTIONS = [
   },
   {
     q: 'Who can see my address if I add my home?',
-    a: 'Others see a first name and a street, at most — never your house number or unit. Addresses are never sold and never used for ads.',
+    a: 'Others see a first name, a last initial and a street, at most — never your house number or unit. Addresses are never sold and never used for ads.',
   },
   {
     q: 'Does Pantopus carry county property records for every U.S. county?',

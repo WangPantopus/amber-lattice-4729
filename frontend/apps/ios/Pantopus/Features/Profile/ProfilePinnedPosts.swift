@@ -97,6 +97,7 @@ struct ProfilePinnedRow: View {
                             ProfilePinnedCard(post: post)
                         }
                         .buttonStyle(.plain)
+                        .pointerCardHover(cornerRadius: Radii.xl)
                         .accessibilityIdentifier("publicProfilePinned_\(post.id)")
                     }
                 }

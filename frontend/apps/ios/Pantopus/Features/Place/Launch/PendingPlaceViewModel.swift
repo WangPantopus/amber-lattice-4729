@@ -62,11 +62,12 @@ final class PendingPlaceViewModel {
         errorMessage = nil
         defer { isSaving = false }
         do {
+            let point = try await point(of: draft)
             let result = try await savePlace(SavePlaceBody(
                 label: draft.label,
                 placeType: "searched",
-                latitude: draft.latitude,
-                longitude: draft.longitude,
+                latitude: point.latitude,
+                longitude: point.longitude,
                 expectedUserId: userId
             ))
             guard currentUser() == userId, result.userId == userId, !result.id.isEmpty else {
@@ -79,6 +80,24 @@ final class PendingPlaceViewModel {
         } catch {
             errorMessage = "We couldn’t save this address. Your preview is still here — please try again."
         }
+    }
+
+    /// Where the address is: kept with one picked from the list, asked for now for a typed one (the preview never says).
+    private func point(of draft: PlacePendingStore.Pending) async throws -> (latitude: Double, longitude: Double) {
+        if let latitude = draft.latitude, let longitude = draft.longitude { return (latitude, longitude) }
+        let found: GeoAutocompleteResponse = try await APIClient.shared.request(
+            GeoEndpoints.autocomplete(query: draft.label, streetOnly: true)
+        )
+        // Another house on the street isn't it, nor the same street in another town.
+        let house = draft.label.prefix { $0 != " " }
+        let zip = draft.label.suffix(5)
+        let match = found.suggestions.first {
+            $0.label.prefix { $0 != " " } == house && (!TypedPlace.isZip(String(zip)) || $0.label.contains(zip))
+        }
+        guard let latitude = match?.latitude, let longitude = match?.longitude else {
+            throw APIError.invalidResponse
+        }
+        return (latitude, longitude)
     }
 
     func discard() {

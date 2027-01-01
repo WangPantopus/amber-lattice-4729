@@ -225,6 +225,7 @@ public final class CommunityMailViewModel {
 
     public func load() async {
         if case .loaded = state { return }
+        if case .empty = state, WideLayout.mayBeBigScreen { return await fetchFeed() } // Drawn anew by a turn or a fold.
         state = .loading
         await fetchFeed()
     }
@@ -260,6 +261,8 @@ public final class CommunityMailViewModel {
                 state = .loaded(items: items, total: response.total ?? items.count)
             }
         } catch {
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             guard generation == loadGeneration else { return }
             state = .error(
                 message: (error as? APIError)?.errorDescription
@@ -360,8 +363,10 @@ public final class CommunityMailViewModel {
         return items.first { $0.id == pendingFlagItemId }?.title
     }
 
-    public func confirmFlag() async {
-        guard let itemId = pendingFlagItemId else { return }
+    /// The dialog passes the item it is about: its dismissal clears
+    /// `pendingFlagItemId` before this runs.
+    public func confirmFlag(_ presentedId: String? = nil) async {
+        guard let itemId = presentedId ?? pendingFlagItemId else { return }
         pendingFlagItemId = nil
         do {
             let response: CommunityFlagResponse = try await api.request(

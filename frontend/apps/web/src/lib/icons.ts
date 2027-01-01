@@ -7,6 +7,7 @@ import {
   Activity,
   LayoutDashboard,
   Newspaper,
+  Gift,
   Search,
   Send,
   Store,
@@ -38,6 +39,7 @@ import {
   Users,
   Hammer,
   Wallet,
+  Receipt,
   CheckSquare,
   Megaphone,
   Palette,
@@ -68,6 +70,12 @@ import {
   Trash2,
   createLucideIcon,
   type LucideIcon,
+  KeyRound,
+  Landmark,
+  PawPrint,
+  Ticket,
+  UserCheck,
+  Vote,
 } from 'lucide-react';
 import { POSTMARK_RED, SEAL_GOLD } from '@/components/mailbox/cards/cardArt';
 
@@ -122,6 +130,12 @@ export const NavIcons = {
   chat: MessageCircle,
   personalMailbox: Mail,
   payments: CreditCard,
+  /** "To pay": invoices and requests a person owes (money loop, December 2026). */
+  toPay: Receipt,
+  /** "My orders": what a person ordered from businesses' pages (Wave D). */
+  myOrders: ShoppingBag,
+  /** "Rewards": a person's punch cards and gift cards at businesses (Phase C1). */
+  rewards: Gift,
   settings: Settings,
   myHomes: Home,
   myBusinesses: Building2,
@@ -154,6 +168,13 @@ export const HomeIcons = {
   documents: FileText,
   vendors: Wrench,
   emergency: CircleAlert,
+  record: Landmark,
+  owners: UserCheck,
+  accessCodes: KeyRound,
+  guestPasses: Ticket,
+  pets: PawPrint,
+  calendar: CalendarDays,
+  polls: Vote,
   settings: Settings,
   back: ChevronLeft,
 } satisfies Record<string, LucideIcon>;

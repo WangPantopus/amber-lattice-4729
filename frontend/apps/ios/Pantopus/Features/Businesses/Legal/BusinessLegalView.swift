@@ -2,9 +2,9 @@
 //  BusinessLegalView.swift
 //  Pantopus
 //
-//  A10.7 owner surface — "Legal & verification". Verification tier card +
+//  A10.7 business surface — "Legal & verification". Verification tier card +
 //  evidence ledger + self-attestation + document upload, then the private
-//  (legal / finance) record form behind a "private to the owner" notice.
+//  (legal / finance) record form with a visibility notice.
 //
 //  Mirrors RN `src/components/business/tabs/LegalTab.tsx` and Android
 //  `BusinessLegalScreen.kt`.
@@ -17,7 +17,7 @@ import UniformTypeIdentifiers
 /// Documents the owner may attach as verification evidence.
 private let evidenceUploadTypes: [UTType] = [.pdf, .image, .plainText]
 
-/// Owner-only legal + verification surface for a single business.
+/// Permission-gated legal and verification screen for a single business.
 public struct BusinessLegalView: View {
     @State private var viewModel: BusinessLegalViewModel
     @State private var showsFilePicker = false
@@ -37,7 +37,7 @@ public struct BusinessLegalView: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.Color.appBg)
-            .navigationTitle("Legal & verification")
+            .navigationTitleUnlessBesideList("Legal & verification")
             .navigationBarTitleDisplayMode(.inline)
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("businessLegal.screen")
@@ -45,6 +45,10 @@ public struct BusinessLegalView: View {
             // Weakly: the keyboard's AutoFill can keep a field below, and this action with it, after the screen closes.
             .refreshable { [weak viewModel] in await viewModel?.refresh() }
             .onDisappear { viewModel.clearSensitive() }
+            // On a big screen the menu is one tap away: it asks before details being typed are dropped.
+            .swipeBackDisabled(WideLayout.isBigScreen && viewModel.hasUnsavedDetails)
+            // Beside the rows of "Activity & legal", another row and Back ask as well.
+            .hasUnsavedChanges(viewModel.hasUnsavedDetails)
             .fileImporter(
                 isPresented: $showsFilePicker,
                 allowedContentTypes: evidenceUploadTypes,
@@ -76,20 +80,34 @@ public struct BusinessLegalView: View {
             loadingSkeleton
         case let .loaded(payload):
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
+                // On a big screen wide enough for two columns the proof is on the left and the private details, the only
+                // fields to type in, beside it under the note that they are private; elsewhere one column, in this order.
+                // The fields keep their place.
+                WideColumns {
                     privacyNotice
+                        .placeColumn(.trailing, order: 0)
                     verificationCard(payload)
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.leading, order: 1, trimsTop: Spacing.s3)
                     if let nonprofit = payload.nonprofit {
                         nonprofitCard(nonprofit, canUpload: payload.canUploadEvidence)
+                            .padding(.top, Spacing.s3)
+                            .placeColumn(.leading, order: 2, trimsTop: Spacing.s3)
                     }
-                    if payload.privateAccessDenied {
-                        deniedCard
-                    } else {
-                        privateRecordCard(payload)
+                    Group {
+                        if payload.privateAccessDenied {
+                            deniedCard
+                        } else {
+                            privateRecordCard(payload)
+                        }
                     }
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 3, trimsTop: Spacing.s3)
                 }
-                .padding(Spacing.s4)
+                .padding(.vertical, Spacing.s4)
+                .wideColumnsMargins()
             }
+            .wideColumnsScreen()
             .accessibilityIdentifier("businessLegal.loaded")
         case let .error(message):
             EmptyState(
@@ -105,12 +123,19 @@ public struct BusinessLegalView: View {
     }
 
     private var loadingSkeleton: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
+        WideColumns {
             Shimmer(height: 56, cornerRadius: Radii.lg)
+                .placeColumn(.trailing, order: 0)
             Shimmer(height: 210, cornerRadius: Radii.lg)
+                .padding(.top, Spacing.s3)
+                .placeColumn(.leading, order: 1, trimsTop: Spacing.s3)
             Shimmer(height: 260, cornerRadius: Radii.lg)
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 2, trimsTop: Spacing.s3)
         }
-        .padding(Spacing.s4)
+        .padding(.vertical, Spacing.s4)
+        .wideColumnsMargins()
+        .wideColumnsScreen()
         .accessibilityIdentifier("businessLegal.loading")
     }
 
@@ -119,7 +144,7 @@ public struct BusinessLegalView: View {
     private var privacyNotice: some View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.lock, size: 14, strokeWidth: 2, color: Theme.Color.warning)
-            Text("This information is private and only visible to the business owner.")
+            Text("The business owner and team members with permission can see these details.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.Color.appTextStrong)
                 .fixedSize(horizontal: false, vertical: true)
@@ -280,6 +305,7 @@ public struct BusinessLegalView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.businessBg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .accessibilityIdentifier("businessLegal.uploadEvidence")
     }
@@ -341,6 +367,7 @@ public struct BusinessLegalView: View {
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background(Theme.Color.businessSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessLegal.nonprofitUpload.\(type.rawValue)")
@@ -416,7 +443,7 @@ public struct BusinessLegalView: View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.shieldAlert, size: 16, color: Theme.Color.appTextMuted)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Legal details are owner-only")
+                Text("Access to legal details is restricted")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
                 Text("Ask the business owner to update the legal name, tax ID or support email.")
@@ -516,10 +543,11 @@ public struct BusinessLegalView: View {
             .foregroundStyle(Theme.Color.appTextInverse)
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: WideLayout.isBigScreen ? ToastView.maximumWidth : .infinity, alignment: .leading)
             .background(background)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .padding(Spacing.s4)
+            .besideFoldKeepingSize()
             .accessibilityIdentifier("businessLegal.actionToast")
             .onTapGesture { viewModel.clearAction() }
             .task {

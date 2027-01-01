@@ -1,6 +1,7 @@
 'use client';
 
 import TodayPlans from '@/components/plans/PlanFollowUp';
+import TodayCrewDays from '@/components/crew-day/TodayCrewDays';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -30,7 +31,7 @@ import { queryKeys } from '@/lib/query-keys';
 import { hubTodayQuery } from '@/lib/hubToday';
 import { withoutLaunchCutTodayRows } from '@/lib/featureFlags';
 import { resolveWebNotificationPath } from '@/lib/notificationRoutes';
-import type { HubToday } from '@pantopus/types';
+import type { HubToday, IdeaWant } from '@pantopus/types';
 import BallotTodaySection, { useBallotToday } from '@/components/ballot/BallotTodaySection';
 import { claimInReviewNote, claimsInReview, myClaimsQuery, myHomesQuery } from '@/lib/myHomes';
 import { VerifyBanner } from '@/components/archetypes/place';
@@ -40,8 +41,23 @@ import TodayDetail, {
   placeWeatherChips, shareAlert,
 } from '@/components/place/detail/TodayDetail';
 import { detailAddress } from '@/components/place/detail/sections';
+import { PlaceRefreshContext } from '@/components/place/detail/SectionGap';
 import AddressCalendarCard, { type PickupCardAsk } from '@/components/place/detail/AddressCalendarCard';
-import { TodayNeedsYouCard, TodayPickupQuestion, generalGarbageDate, generalSchedule, pickupKindsLine, webPathForNeed, type NeedsYouRow } from '@/components/hub/TodayHouse';
+import { NeedsYouPlace, TodayNeedsYouCard, TodayPickupQuestion, generalGarbageDate, generalSchedule, pickupKindsLine, webPathForNeed, type NeedsYouRow } from '@/components/hub/TodayHouse';
+import TodayAsk from '@/components/hub/TodayAskBar';
+import TodayStarts from '@/components/hub/TodayStarts';
+import AgeLine from '@/components/takenCareOf/AgeLine';
+import { NeedsYouHeld } from '@/components/takenCareOf/NeedsYouPlace';
+import { CouldNotLoad, Row, RowList } from '@/components/takenCareOf/parts';
+import TodayNeeds from '@/components/takenCareOf/TodayNeeds';
+import ComingTasks, { useComingTasks } from '@/components/takenCareOf/ComingTasks';
+import { useNeedsYou } from '@/components/takenCareOf/useNeedsYou';
+import { useShortWindow, useTwoColumns } from '@/components/takenCareOf/useTwoColumns';
+import { useCommerceNeedsRows } from '@/components/hub/commerceNeeds';
+import FindSomething, { ChoiceRows, FirstVisitPage, useOpenChoice } from '@/components/findingThings/FindSomething';
+import RightNowIdea, { useRightNow } from '@/components/findingThings/RightNowIdea';
+import { LOOKS } from '@/components/dayHelp/looks';
+import { useFindingThings, useTakenCareOf } from '@/lib/takenCareOf';
 import { useTodayHouse } from '@/lib/todayHouse';
 import { useBadges } from '@/contexts/BadgeContext';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -56,12 +72,15 @@ import { PLACE_FRESH_MS, gatedStaleTime, placeCopyGate, useAfterRecheck } from '
 import { useHydrated } from '@/hooks/useHydrated';
 import ChristmasCountdown from '@/components/mailbox/cards/ChristmasCountdown';
 import SunCard from '@/components/sky/SunCard';
-import { ADDRESS_FIRST_PATH, TodayAreaAddAddress, TodayAreaStart } from '@/components/hub/TodayAreaCards';
+import { ADDRESS_FIRST_PATH, TodayAreaAddAddress, TodayAreaStart, TodayDoorCards } from '@/components/hub/TodayAreaCards';
+import { hasNonAddressIntent } from '@/lib/entryIntent';
+import { useBusinessMapOn } from '@/components/businessMap/useBusinessMapOn';
 import { useMe } from '@/lib/me';
 import { AroundYouPanel, TodayHalfSwitch } from '@/components/hub/AroundYou';
 import AroundYouView, { AroundYouLoading, useWideLayout } from '@/components/hub/around-you/AroundYouView';
 import { useTodayHalfHint } from '@/components/hub/around-you/TodayHalfHint';
 import TopicsButton from '@/components/hub/around-you/TopicsButton';
+import TodayDayBrief from '@/components/hub/TodayDayBrief';
 import LocalBriefs from '@/components/hub/around-you/LocalBriefs';
 import StoryReader from '@/components/hub/around-you/StoryReader';
 import { townOf } from '@/components/hub/around-you/AroundYouMagazine';
@@ -69,6 +88,9 @@ import {
   aroundYouQuery, briefsFromEdition, leaveStory, pushStoryPath, replaceStoryPath, storyIdFromPath, storyPath, type TodayHalf,
 } from '@/lib/aroundYou';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
+import WhatDoYouNeed from '@/components/dispatch/WhatDoYouNeed';
+import { useDispatchOn } from '@/lib/dispatch';
+import { isRefusal } from '@/lib/optionalRead';
 import {
   AREA_REREAD_MS,
   areaSunData,
@@ -159,6 +181,12 @@ function DaySlot({ height }: { height: DaySlotHeight }) {
   );
 }
 
+/** The task or the bill a signal is about. */
+const signalSubject = (signal: { kind: string; data?: unknown }): string | null => {
+  const { task_id: task, bill_id: bill } = (signal.data ?? {}) as { task_id?: string; bill_id?: string };
+  return signal.kind === 'task_due' ? task ?? null : signal.kind === 'bill_due' ? bill ?? null : null;
+};
+
 export default function HubTodayPage() {
   const router = useRouter();
   // The briefing's routes are the apps' (e.g. '/place/today', '/app/pulse'): open the web's page for each.
@@ -200,10 +228,6 @@ export default function HubTodayPage() {
     ...hubTodayQuery(),
     enabled: hasToken,
   });
-
-  // Ballot P0 (ballot_p0): read alongside the briefing, not after it; sends
-  // nothing for a viewer who does not have the flag.
-  const ballot = useBallotToday(hasToken);
 
   const today = query.data ? withoutLaunchCutTodayRows(query.data) : null;
   // No briefing yet, but a claim in review: say so, as the apps' Today does (a claim makes its Home
@@ -325,7 +349,23 @@ export default function HubTodayPage() {
   // The Weather box's sky: the briefing's own weather, sun times and clock. The kind of home comes from your primary
   // home, which the page already holds (first content, or the shell's read), when the briefing is about that home.
   // Guests and service providers get the scene's first house, as on the apps, where the Your Home section isn't theirs.
-  const primaryHome = usePrimaryHome({ enabled: hasToken && !!today && today.display_mode !== 'hidden' }).data?.home;
+  // The simpler Today (founder, 2026-12-24; `taken_care_of`): one Ask bar in place of the four buttons, one thing at a
+  // time in Needs you, read whole from the server, and what Pantopus is taking care of. Off, the page is as it was.
+  const simpler = useTakenCareOf(hasToken).on;
+  // Finding things (`finding_things`, only with the one above): the first visit's four choices for someone with no
+  // address, and one card "Right now" over Around you. Off, nothing is asked and the page is as it was.
+  const finding = useFindingThings(hasToken);
+  // What this device remembers of the switch isn't enough to ask for anything: only the server's own answer is.
+  const findOn = finding.on && finding.known;
+  const openChoice = useOpenChoice(todayBase);
+  const rightNow = useRightNow(showAround && findOn);
+  const rightNowCard = findOn && rightNow.place ? <RightNowIdea ideas={rightNow.ideas} /> : null;
+  const rightNowOver = rightNow.place === 'over' ? rightNowCard : null;
+  const rightNowBelow = rightNow.place === 'below' ? rightNowCard : null;
+  const primaryRead = usePrimaryHome({ enabled: hasToken && (simpler || (!!today && today.display_mode !== 'hidden')) });
+  const primaryHome = primaryRead.data?.home;
+  // The links under the Ask bar: the two that search near home need one. A read that failed doesn't take them away; their pages say what is missing.
+  const hasHome = primaryRead.data ? !!primaryHome : primaryRead.isError ? true : undefined;
   const weather = briefing?.weather ?? null;
   const location = briefing?.location;
   // One Today (founder, 2026-12-03): At home is also Place's Today page for your main home, as on the apps: the hours
@@ -341,9 +381,15 @@ export default function HubTodayPage() {
     staleTime: gatedStaleTime(PLACE_FRESH_MS, placeShowsCopy),
   });
   const placeRead = useAfterRecheck(placeQuery, placeShowsCopy).data;
+  // “Try again” on one of its parts reads the home's day again, in place.
+  const dayRefresh = { refresh: () => { void placeQuery.refetch(); }, refreshing: placeQuery.isFetching };
   const placeIntel = placeHomeId ? placeRead ?? null : null;
   // Its parts carry this browser's clock (the hours, "as of" times, the sun): drawn once hydrated, like the page's times.
   const placeDay = hydrated ? placeIntel : null;
+  // Ballot P0 (ballot_p0): a part of that reading, once the briefing says it is about your main home; otherwise, or when
+  // it failed, the card reads its own section. Sends nothing for a viewer who does not have the flag.
+  const readsHome = query.data === undefined || (!!briefing && !areaView && location?.source === 'primary_home');
+  const ballot = useBallotToday(hasToken, readsHome && !(placeQuery.isError && !placeIntel) ? placeDay : undefined);
   // One Today's frame (1,200 px, two columns from 1,280 px) follows whether this briefing is about your main home, which
   // the first paint knows (the server's included), not when that home's day can be drawn: the page used to widen then
   // and move everything (CLS 0.34 at 1,440 px, 2026-12-03). Until the day is drawn (it waits for the page to come alive,
@@ -369,13 +415,30 @@ export default function HubTodayPage() {
   // address: the picture grows and shows a mailbox (its flag up while mail waits unopened), a note on the door
   // while something needs the person, and the bins on a pickup evening; each is a button, and the "Needs you" card
   // under the picture says the same in words. With the switch off none of this is read or drawn.
-  const houseOn = useTodayHouse() && !!today && today.display_mode !== 'hidden';
-  const { unreadMail } = useBadges();
-  const mailWaiting = houseOn && launchFeatures.mailbox ? unreadMail : 0;
+  const houseSwitch = useTodayHouse();
+  const houseOn = houseSwitch && !!today && today.display_mode !== 'hidden';
+  // The card's rows are read for them also while the briefing can't be (navigation simplification).
+  const needsOn = houseOn || (houseSwitch && query.isError && query.data === undefined);
+  const { unreadMail, mailKnown } = useBadges();
+  const mailWaiting = needsOn && launchFeatures.mailbox ? unreadMail : 0;
+  // Came for a plan, a card or a business and has no place yet (Growth G6.2): Today leads with what is live for them
+  // (their plans, their mail, the business map) and doesn't end the city view with "Add your address". Read from this
+  // device after the first paint, so the server's frame and the browser's agree.
+  const [doorIntent, setDoorIntent] = useState(false);
+  useEffect(() => { setDoorIntent(hasNonAddressIntent()); }, []);
+  const doorFirst = noPlace && doorIntent;
+  // Read only for them: every other Today sends nothing more.
+  const businessMapOn = useBusinessMapOn(doorFirst);
+  // "What do you need?" (Track A): one card under Needs you while dispatch is on for this person; an ask about the home
+  // carries its id so the server can read its allowed facts. A 404 from an older server takes the card away.
+  const dispatchOn = useDispatchOn(hasToken);
+  const [dispatchGone, setDispatchGone] = useState(false);
+  const showDispatchAsk = hasToken && dispatchOn && !dispatchGone && !!briefing;
   const needs = useQuery({
     queryKey: ['today', 'needs-you'],
     queryFn: () => api.ai.getNeedsYou(),
-    enabled: hasToken && houseOn,
+    // Also read while dispatch is on without the house: its quotes and jobs are listed in Needs you (spec §4 2A).
+    enabled: hasToken && !simpler && (needsOn || dispatchOn),
     staleTime: 60_000,
     retry: false,
   });
@@ -385,20 +448,38 @@ export default function HubTodayPage() {
   const [pickupAsk, setPickupAsk] = useState<PickupCardAsk | null>(null);
   const askN = useRef(0);
   const showPickups = () => setPickupAsk({ n: ++askN.current, kind: 'show' });
-  const needsRows = useMemo<NeedsYouRow[]>(() => (houseOn ? needs.data?.items ?? [] : []).map((item) => {
+  const needsRows = useMemo<NeedsYouRow[]>(() => (needsOn ? needs.data?.items ?? []
+    : dispatchOn ? (needs.data?.items ?? []).filter((item) => String(item.type).startsWith('dispatch')) : []).map((item) => {
     const to = webPathForNeed(item.link);
     return { key: item.id, testId: `needsYou.row.${item.type}`, type: item.type, title: item.title, subtitle: item.subtitle, onOpen: to ? () => router.push(to) : undefined };
   // The router is the same for the page's life.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [houseOn, needs.data]);
+  }), [needsOn, dispatchOn, needs.data]);
   // Tomorrow's pickup, from 4 pm: the household's own days only, as the bins are.
   const pickupKinds = hydrated && upcoming ? pickupTomorrow(upcoming, location?.timezone, Date.now()) : [];
-  const houseRows: NeedsYouRow[] = houseOn ? [
+  const houseRows: NeedsYouRow[] = needsOn ? [
     ...(mailWaiting > 0 ? [{ key: 'mail', testId: 'today.house.mailRow', type: 'mail', title: 'You have mail', subtitle: `${mailWaiting} unopened`, onOpen: () => router.push('/app/mailbox/personal') }] : []),
     ...needsRows,
     ...(pickupKinds.length > 0 ? [{ key: 'pickup', testId: 'today.house.pickupRow', type: 'pickup', title: 'Pickup is tomorrow', subtitle: pickupKindsLine(pickupKinds), onOpen: showPickups }] : []),
   ] : [];
-  const firstNeed = needsRows.find((row) => row.onOpen) ?? null;
+  const briefingAnswered = query.data !== undefined || query.isError;
+  // What waits with businesses (navigation simplification): rows above the others, only while there is any. Read once
+  // Today's briefing has answered, so its own reads go first; also with no briefing to show (no place yet, a failed read).
+  const { rows: commerceRows, reading: commerceReading, failed: commerceFailed } = useCommerceNeedsRows(hasToken && briefingAnswered && !simpler);
+  const oneNeed = useNeedsYou({
+    // It doesn't wait for the weather: only for which home this is.
+    enabled: hasToken && simpler && !primaryRead.isPending,
+    homeId: primaryHome?.id ?? null,
+    onPickupDays: showPickups,
+    account: viewerId,
+  });
+  // The home's tasks from tomorrow on, under its dates: Needs you leaves them to this list.
+  const coming = useComingTasks({ homeId: simpler ? calendarHomeId : null, zone: location?.timezone, me: viewerId, above: oneNeed.subjects });
+  // The note on the door opens the first thing that needs them: its page, or its first button when it has none.
+  const lead = oneNeed.lead;
+  const leadPress = lead ? (lead.href ? () => router.push(lead.href as string) : lead.onOpen ?? lead.buttons[0]?.onPress) : undefined;
+  const firstNeed = simpler ? (lead && leadPress ? { title: lead.title, onOpen: leadPress } : null) : needsRows.find((row) => row.onOpen) ?? null;
+  const hasNote = simpler ? !!firstNeed : needsRows.length > 0;
   const presses: SkyHousePresses | null = houseOn ? {
     mail: { label: 'You have mail. Opens Mail.', onPress: () => router.push('/app/mailbox/personal') },
     note: firstNeed?.onOpen ? { label: `${firstNeed.title}${/[.?!]$/.test(firstNeed.title) ? '' : '.'} Opens it.`, onPress: firstNeed.onOpen } : null,
@@ -441,9 +522,9 @@ export default function HubTodayPage() {
     ...(placeDay ? placeSkyExtras(placeDay) : {}),
     ...(houseOn ? {
       pickups: upcoming,
-      objects: { mailbox: launchFeatures.mailbox, flagUp: mailWaiting > 0, note: needsRows.length > 0 },
+      objects: { mailbox: launchFeatures.mailbox, flagUp: mailWaiting > 0, note: hasNote },
     } : {}),
-  } : null), [weather, location?.timezone, homeType, placeDay, houseOn, upcoming, mailWaiting, needsRows.length]);
+  } : null), [weather, location?.timezone, homeType, placeDay, houseOn, upcoming, mailWaiting, hasNote]);
   // The claimed address's public Today (the server's view for an open claim) under the claim's status;
   // the Place page reads the same copy. A refusal (an older server, a closed Home) keeps the claim's note.
   const claimTodayQuery = useQuery({
@@ -482,11 +563,47 @@ export default function HubTodayPage() {
     try {
       await Promise.all([query.refetch(), claim ? claimTodayQuery.refetch() : null, areaView ? areaQuery.refetch() : null,
         aroundData ? around.refetch() : null, calendarHomeId ? homeCalendar.refetch() : null]);
+      if (simpler) oneNeed.retry();
     } finally { setRefreshing(false); }
   };
 
+  // "Needs you", right under the house and the quick buttons (spec 2.1). "Nothing needs you today." is said only once
+  // every read of it has answered, and never after one that failed or left a part out: then it says nothing at all.
+  const mailOut = needsOn && launchFeatures.mailbox && !mailKnown;
+  const needsReading = !mounted || (hasToken && (!briefingAnswered || commerceReading || mailOut
+    || ((needsOn || dispatchOn) && needs.isPending) || (houseOn && !!calendarHomeId && homeCalendar.isPending)));
+  const cardRows = needsOn ? houseRows : needsRows;
+  const needsFailed = commerceFailed || needs.isError || needs.data?.partial === true || (homeCalendar.isError && !isRefusal(homeCalendar.error));
+  const quietLine = needsOn && !!calendarHomeId && !needsReading && !needsFailed;
+  // Two columns with the home's day (dayFrame): what needs them leads the second one, where the window is wide enough.
+  const twoColumns = useTwoColumns();
+  const needsBeside = simpler && dayFrame && twoColumns;
+  // Where there is little height (200% zoom, a phone on its side), what needs them comes before the weather.
+  const needsFirst = useShortWindow() && simpler && !needsBeside;
+  const oneNeedCard = <TodayNeeds needs={oneNeed} wide={needsBeside} />;
+  const needsYou = simpler ? (needsBeside ? null : oneNeedCard) : (
+    <NeedsYouPlace reading={needsReading} failed={needsFailed} home={needsOn && !!calendarHomeId}>
+      {commerceRows.length + cardRows.length > 0 || quietLine ? <TodayNeedsYouCard live={commerceRows} rows={cardRows} quiet={quietLine} /> : null}
+    </NeedsYouPlace>
+  );
+
   // With the house's mail row up, the mail signal would say the same thing twice.
-  const signals = (briefing?.signals ?? []).filter((signal) => !(mailWaiting > 0 && signal.kind === 'mail'));
+  const comingIds = new Set(coming.map((task) => task.id));
+  const saidAbove = (kind: string, id: string | null = null) => (simpler
+    // A task or a bill only when that very one is there.
+    ? (kind === 'mail' && oneNeed.types.has('mail')) || (!!id && oneNeed.subjects.has(id)) || (!!id && comingIds.has(id))
+    : mailWaiting > 0 && kind === 'mail');
+  // Its tasks and bills are above, in Needs you, when that could be read: the brief keeps the rest of the day.
+  const saidTasks = simpler && !!briefing && !oneNeed.waiting && !oneNeed.problem;
+  const brief = briefing?.morning_brief && saidTasks
+    ? { ...briefing.morning_brief, groups: briefing.morning_brief.groups.map((group) => ({ ...group, lines: group.lines.filter((line) => !line.id.startsWith('due_')) })).filter((group) => group.lines.length > 0) }
+    : briefing?.morning_brief;
+  const summary = saidTasks ? (briefing?.summary ?? '').replace(/(?:^|\s)(?:You have \d+|Plus \d+ more)[^.]*\./g, '').trim() : briefing?.summary;
+  const signals = (briefing?.signals ?? []).filter((signal) => !saidAbove(signal.kind, signalSubject(signal)));
+
+  // No address: the four choices, on the first visit's own page, or on the city's Today once there is one.
+  const finds = findOn && noPlace && !routeStory && !loading && !error;
+  const firstVisit = finds && !areaView;
 
   // Today's title (with Around you's edition and Topics while it shows) and the At home | Around you switch: over the
   // page, or over the magazine's rail in two panes. A story read on a phone is a page of its own, without them.
@@ -508,6 +625,7 @@ export default function HubTodayPage() {
           <div className="min-w-0">
             <h1 className={`${rail ? 'text-lg' : 'text-xl'} font-bold leading-tight text-app-text`}>Today</h1>
             {edition ? <p className="truncate text-xs font-medium text-app-text-secondary" data-testid="aroundYouEdition">{edition}</p> : null}
+            {firstVisit ? <p className="text-[14px] font-medium text-app-text-secondary">No address yet</p> : null}
             {/* The edition's line is held while Around you is on its way, so the switch under it doesn't move. */}
             {!edition && aroundPending ? <p className="text-xs" aria-hidden="true">&nbsp;</p> : null}
           </div>
@@ -533,7 +651,34 @@ export default function HubTodayPage() {
   );
   const todayTop = reading ? null : topFor(split);
 
-  return (
+  const firstVisitPage = (opening: IdeaWant | null) => {
+    const doorCards = doorFirst ? (
+      <TodayDoorCards mailWaiting={launchFeatures.mailbox ? unreadMail : 0} businessMap={businessMapOn}
+        onOpenMail={() => router.push('/app/mailbox/personal')} onOpenBusinesses={() => router.push('/app/discover')} />
+    ) : null;
+    // Only what needs them: "You're all set" would answer a question nobody asked yet. Before the question only when it
+    // can't wait; a letter comes after it.
+    const waits = oneNeed.lead || oneNeed.undoing || oneNeed.problem || oneNeed.elsewhere || oneNeed.takingCare?.line;
+    const first = !!oneNeed.undoing || oneNeed.lead?.group === 'soon';
+    return (
+      <FirstVisitPage top={topFor(false)} opening={opening} onChoose={openChoice.choose} underAsk={<TodayStarts home={hasHome} />}
+        before={<><TodayPlans /><TodayCrewDays />{doorCards}{waits && first ? oneNeedCard : null}</>}
+        after={(
+          <>
+            {waits && !first ? oneNeedCard : null}
+            {/* What the start card offered before: this city's Today, and an address. */}
+            <RowList>
+              <Row look={LOOKS.sun} title="Today starts where you are" line={locationOff ? 'Location is off for Pantopus. You can type your address instead.' : 'See the sun, weather and air for your city now.'}
+                onOpen={readingLocation ? () => undefined : () => { void readLocation(); }} testId="today.areaStart.useLocation" />
+              <Row look={LOOKS.home} title="Add your address" line="Pickup day, tax deadlines, council meetings and alerts for your street." href={ADDRESS_FIRST_PATH} testId="today.areaStart.typeAddress" />
+            </RowList>
+            <BallotTodaySection data={ballot} />
+          </>
+        )} />
+    );
+  };
+
+  const page = (opening: IdeaWant | null) => (
     // Two panes fill the window under the app's header exactly (the shell's main already sits below it), so the page
     // itself never scrolls; the panes do.
     // While Around you is on its way the frame is the one it will have: the page below 1,024 px, two panes from it (CSS,
@@ -541,6 +686,7 @@ export default function HubTodayPage() {
     <div className={`bg-app ${split ? 'min-h-[calc(100dvh-3.5rem)]' : aroundPending ? 'min-h-screen pb-16 lg:min-h-[calc(100dvh-3.5rem)] lg:pb-0' : 'min-h-screen pb-16'}`}>
       <div className={split ? 'mx-auto max-w-[1480px] lg:px-6' : aroundPending ? `mx-auto max-w-3xl ${routeStory ? 'sm:px-4 sm:py-6' : 'px-4 py-6'} lg:max-w-[1480px] lg:px-6 lg:py-0` : reading ? 'max-w-3xl mx-auto sm:px-4 sm:py-6' : `max-w-3xl mx-auto px-4 py-6${dayFrame ? ' xl:max-w-[1200px]' : ''}`}>
         {split || aroundPending ? null : todayTop}
+        {simpler && !loading && query.data !== undefined ? <AgeLine readAt={showAround ? around.dataUpdatedAt : query.dataUpdatedAt} updating={showAround ? around.isFetching : query.isFetching} /> : null}
         {aroundPending ? <AroundYouLoading top={topFor(false)} railTop={topFor(true)} story={!!routeStory} /> : null}
         {loneStory && routeStory ? (
           <div className="sm:border sm:border-app">
@@ -568,14 +714,28 @@ export default function HubTodayPage() {
             storyId={routeStory}
             basePath={`${todayBase}?half=around`}
             top={split ? todayTop : null}
+            rightNow={rightNowOver}
+            rightNowBelow={rightNowBelow}
             currentUserId={viewerId ?? undefined}
           />
         ) : null}
+        {showAround && !magazine && rightNowOver ? <div className="mb-5">{rightNowOver}</div> : null}
         {showAround && aroundData && !magazine ? <AroundYouPanel data={aroundData} now={hydrated ? aroundNow : null} queryKey={aroundRead.queryKey} /> : null}
+        {showAround && !magazine && rightNowBelow ? <div className="mt-5">{rightNowBelow}</div> : null}
 
         {/* At home: Today as it was. It stays mounted under Around you, so coming back is instant. */}
         <div className={showAround || loneStory || aroundPending ? 'hidden' : undefined} data-testid="todayAtHome">
-        {!loading && !showAround && <TodayPlans />}
+        {!loading && !showAround && <><TodayPlans /><TodayCrewDays /></>}
+        {!loading && !showAround && doorFirst ? (
+          <div className="mb-4">
+            <TodayDoorCards
+              mailWaiting={launchFeatures.mailbox ? unreadMail : 0}
+              businessMap={businessMapOn}
+              onOpenMail={() => router.push('/app/mailbox/personal')}
+              onOpenBusinesses={() => router.push('/app/discover')}
+            />
+          </div>
+        ) : null}
         {/* Loading skeleton */}
         {loading && (
           <div className="rounded-2xl border border-app bg-surface dark:bg-surface-dark p-6 animate-pulse space-y-5">
@@ -591,9 +751,11 @@ export default function HubTodayPage() {
             <div className="h-20 bg-surface-muted dark:bg-gray-700 rounded" />
           </div>
         )}
+        {/* The Ask bar works at once, before the day is here */}
+        {loading && simpler ? <div className="mt-4 space-y-4"><TodayAsk on homeId={null} home={hasHome} />{oneNeedCard}</div> : null}
 
         {/* A refresh failed and the briefing shown is older than its max shown age */}
-        {!loading && showStaleLine && (
+        {!loading && showStaleLine && !(simpler && query.isFetching) && (
           <div className="mb-3 flex items-center justify-between gap-3 px-1 text-xs text-app-text-secondary" role="status">
             <span>Couldn’t refresh. Showing {new Date(query.dataUpdatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</span>
             <button onClick={() => { void refresh(); }} disabled={refreshing} className="font-semibold text-primary-600 dark:text-primary-400 hover:underline disabled:opacity-50">
@@ -602,8 +764,21 @@ export default function HubTodayPage() {
           </div>
         )}
 
+        {/* No house to sit under (no place yet, a claim in review, a briefing that couldn't be read): the quick buttons and
+            what needs you come first all the same */}
+        {!loading && !briefing ? (
+          <div className="mb-4 space-y-4">
+            <TodayAsk on={simpler} homeId={null} home={hasHome} />
+            {needsYou}
+          </div>
+        ) : null}
+        {!loading && error && simpler ? (
+          <CouldNotLoad title="Couldn’t load your day" body="It may be your connection, or it may be us. Things you’ve set up, like a weekly plan, may still go ahead."
+            trying={refreshing || query.isFetching} onRetry={() => { void refresh(); }} testId="today.couldNotLoad" />
+        ) : null}
+
         {/* Error */}
-        {!loading && error && (
+        {!loading && error && !simpler && (
           <div className="rounded-xl border border-amber-200 dark:border-amber-800/40 bg-amber-50 dark:bg-amber-900/20 p-4 flex items-center justify-between">
             <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 text-sm">
               <AlertTriangle className="w-4 h-4" />
@@ -627,14 +802,16 @@ export default function HubTodayPage() {
               cta="Check claim status"
               onClick={() => router.push('/app/homes')}
             />
-            <TodayDetail intelligence={claimToday} embedded />
+            <PlaceRefreshContext.Provider value={{ refresh: () => { void claimTodayQuery.refetch(); }, refreshing: claimTodayQuery.isFetching }}>
+              <TodayDetail intelligence={claimToday} embedded />
+            </PlaceRefreshContext.Provider>
           </div>
         ) : null}
 
         {/* Empty; with no place at all, Today starts where you are (TABCARD 4a) */}
         {!loading && !error && (!today || today.display_mode === 'hidden') && !(claim && claimToday) && !areaView && (
           <div className="space-y-4">
-            {noPlace ? (
+            {noPlace && !(simpler && !finding.known) ? (
               <TodayAreaStart
                 reading={readingLocation}
                 denied={locationOff}
@@ -644,7 +821,7 @@ export default function HubTodayPage() {
             ) : (
               <div className="rounded-xl border border-app bg-surface dark:bg-surface-dark p-8 text-center">
                 {/* Wait for the claims and your places, so "No briefing" doesn't flash before a claim in review or the start card. */}
-                {claims.isPending || claimTodayPending || checkingPlaces ? (
+                {claims.isPending || claimTodayPending || checkingPlaces || (noPlace && simpler) ? (
                   <p className="text-sm text-app-text-secondary" aria-hidden="true">&nbsp;</p>
                 ) : claimNote ? (
                   <>
@@ -671,12 +848,13 @@ export default function HubTodayPage() {
         {!loading && !error && briefing && (
           <div className={dayFrame ? 'space-y-4 xl:grid xl:grid-cols-[minmax(0,7fr)_minmax(0,6fr)] xl:items-start xl:gap-6 xl:space-y-0' : 'space-y-4'}>
           <div className="space-y-4">
+            {needsFirst ? needsYou : null}
             {/* Main card */}
             <div className="rounded-2xl border border-app bg-surface dark:bg-surface-dark overflow-hidden">
               {/* Location + freshness */}
-              <div className="flex items-center justify-between px-5 pt-4">
-                <div className="flex items-center gap-1.5 text-xs text-app-text-muted">
-                  <MapPin className="w-3.5 h-3.5" />
+              <div className="flex flex-wrap items-center justify-between gap-x-3 px-5 pt-4">
+                <div className="flex min-w-0 items-center gap-1.5 text-xs text-app-text-muted">
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{placeIntel ? detailAddress(placeIntel.place) : briefing.location.label}</span>
                 </div>
                 <span className="text-[11px] text-app-text-muted">
@@ -698,9 +876,22 @@ export default function HubTodayPage() {
                   ]}
                   className="mt-3 mb-4"
                   presses={presses}
+                  short={simpler}
                 />
               )}
 
+              {/* Ask Pantopus, Order & Book, Pay and Post, right under the house (navigation simplification, spec 2.1) */}
+              <div className={`mx-5 mb-4${briefing.weather && sky ? '' : ' mt-3'}`}>
+                <TodayAsk on={simpler} homeId={primaryHome?.id ?? null} home={hasHome} />
+              </div>
+            </div>
+
+            {hydrated ? null : <NeedsYouHeld id="today-one-need" className={dayFrame ? 'xl:hidden' : ''} />}
+            {needsFirst ? null : needsYou}
+            {finds && areaView ? <ChoiceRows opening={opening} onChoose={openChoice.choose} /> : null}
+
+            {/* The day in words; left out while there is none of it */}
+            <div className="overflow-hidden rounded-2xl border border-app bg-surface pt-4 empty:hidden dark:bg-surface-dark [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0">
               {/* Precipitation outlook */}
               {briefing.weather?.precipitation_next_6h && (
                 <div className="mx-5 mb-3 flex items-center gap-2 px-3 py-2 rounded-lg bg-blue-50 dark:bg-blue-900/20">
@@ -719,10 +910,18 @@ export default function HubTodayPage() {
                 </div>
               )}
 
+              {/* Today's long brief (2026-12-04) in place of the summary; the summary when the server has none */}
+              {brief?.groups?.length ? (
+                <TodayDayBrief
+                  brief={brief}
+                  onSaved={() => { void queryClient.invalidateQueries({ queryKey: queryKeys.hubToday() }); }}
+                />
+              ) : null}
+
               {/* Summary */}
-              {briefing.summary && !repeatsCondition(briefing.summary, briefing.weather?.condition_label) && (
+              {!briefing.morning_brief?.groups?.length && summary && !repeatsCondition(summary, briefing.weather?.condition_label) && (
                 <p className="px-5 pb-4 text-[15px] leading-relaxed text-app-text">
-                  {briefing.summary}
+                  {summary}
                 </p>
               )}
 
@@ -739,9 +938,9 @@ export default function HubTodayPage() {
               {/* Top local briefs around you (2026-12-02): open in Around you's Story Reader */}
               {localBriefs.length ? <LocalBriefs briefs={localBriefs} onOpen={openBrief} /> : null}
 
-              {/* Actions */}
-              {briefing.actions.length > 0 && (
-                <div className="border-t border-app-border/50 px-5 py-3 flex flex-wrap gap-2">
+              {/* Actions (one that opens this page has no button) */}
+              {briefing.actions.some((action) => action.route !== '/app/hub/today') && (
+                <div className="border-t border-app-border/50 px-5 py-3 flex flex-wrap gap-2 first:border-t-0 first:pt-0">
                   {briefing.actions.map((action, i) => {
                     const isChangeLocation = action.route === '/app/location';
                     const isViewDetails = action.route === '/app/hub/today';
@@ -769,12 +968,12 @@ export default function HubTodayPage() {
             {/* The hours ahead, under the sky (Place's Today page) */}
             {placeDay ? <PlaceDayHours intelligence={placeDay} /> : slots?.hours ? <DaySlot height={slots.hours} /> : null}
 
-            {/* The house on Today: the question that is already answered, then what needs you, in words */}
+            {/* The house on Today: the question that is already answered */}
             {question ? (
               <TodayPickupQuestion event={question} saving={savingQuestion} error={questionError}
                 onYes={() => { void answerQuestion(); }} onChange={() => setPickupAsk({ n: ++askN.current, kind: 'edit' })} />
             ) : null}
-            {houseOn && (needs.isFetched || needs.data) ? <TodayNeedsYouCard rows={houseRows} quiet={!!calendarHomeId} /> : null}
+            {showDispatchAsk ? <WhatDoYouNeed homeId={calendarHomeId} onGone={() => setDispatchGone(true)} /> : null}
 
             {/* Your area's city (TABCARD 4a): the sun, how long until it rises or sets */}
             {areaSun ? <SunCard data={areaSun} countdown /> : null}
@@ -792,7 +991,7 @@ export default function HubTodayPage() {
               </div>
             )}
             {/* The home's alerts with "No active alerts" (Place's Today page), else the briefing's */}
-            {!alertsUnavailable && placeDay ? <PlaceDayAlerts intelligence={placeDay} /> : null}
+            {!alertsUnavailable && placeDay ? <PlaceRefreshContext.Provider value={dayRefresh}><PlaceDayAlerts intelligence={placeDay} /></PlaceRefreshContext.Provider> : null}
             {!alertsUnavailable && slots?.alerts ? <DaySlot height={slots.alerts} /> : null}
             {!alertsUnavailable && !(placeIntel && placeShows(placeIntel, 'alerts')) && briefing.alerts.length > 0 && (
               <div className="space-y-2">
@@ -840,19 +1039,22 @@ export default function HubTodayPage() {
 
             {/* Coming up at home: the household's next two weeks, with the pickup schedule one tap away */}
             {calendarHomeId && !homeCalendar.data && homeCalendar.isPending ? <DaySlot height={COMING_UP_SLOT} /> : null}
-            {calendarHomeId && homeCalendar.data?.calendar ? (
+            {calendarHomeId && (homeCalendar.data?.calendar || coming.length > 0) ? (
               <section id={TODAY_COMING_UP_ID} aria-labelledby="today-coming-up" className="scroll-mt-24">
                 {/* The small label every At home section has (one Today, 2026-12-03). */}
                 <h2 id="today-coming-up" className="mb-2 px-1 text-[11px] font-bold uppercase tracking-[0.08em] text-app-text-muted">Coming up at home</h2>
-                <AddressCalendarCard homeId={calendarHomeId} data={homeCalendar.data.calendar} onToday ask={pickupAsk} />
-                {placeIntel ? <PlaceDayCalendarSource intelligence={placeIntel} /> : null}
+                {homeCalendar.data?.calendar ? <AddressCalendarCard homeId={calendarHomeId} data={homeCalendar.data.calendar} onToday ask={pickupAsk} /> : null}
+                {homeCalendar.data?.calendar && placeIntel ? <PlaceDayCalendarSource intelligence={placeIntel} /> : null}
+                <ComingTasks homeId={calendarHomeId} tasks={coming} />
               </section>
             ) : null}
           </div>
 
           <div className="space-y-4">
+            {hydrated || !dayFrame ? null : <NeedsYouHeld id="today-one-need-beside" className="hidden xl:block" />}
+            {needsBeside ? oneNeedCard : null}
             {/* The day outside (Place's Today page): the next five days, "Good day to…", the air and the sun */}
-            {placeDay ? <PlaceDayConditions intelligence={placeDay} /> : slots?.conditions ? <DaySlot height={slots.conditions} /> : null}
+            {placeDay ? <PlaceRefreshContext.Provider value={dayRefresh}><PlaceDayConditions intelligence={placeDay} /></PlaceRefreshContext.Provider> : slots?.conditions ? <DaySlot height={slots.conditions} /> : null}
 
             {/* Seasonal tip — only when the ranked signals did not already
                 surface it as a card (they usually do; showing both read as
@@ -920,7 +1122,7 @@ export default function HubTodayPage() {
             {placeDay || dayWaiting ? <PlaceDayComingSoon /> : null}
 
             {/* Your area's city ends with the way to the rest of Today */}
-            {areaView ? <TodayAreaAddAddress onAdd={() => router.push(ADDRESS_FIRST_PATH)} /> : null}
+            {areaView && !doorIntent ? <TodayAreaAddAddress onAdd={() => router.push(ADDRESS_FIRST_PATH)} /> : null}
 
             {/* Meta footer; with the home's day each part names its own source instead */}
             {!placeDay && !dayWaiting && briefing.meta.providers_used.length > 0 && (
@@ -946,6 +1148,14 @@ export default function HubTodayPage() {
           }}
         />
       )}
+    </div>
+  );
+
+  if (!finds) return page(null);
+  return (
+    <div className="min-h-screen bg-app">
+      {openChoice.follow}
+      <FindSomething base={todayBase} want={openChoice.want} onLeave={openChoice.leave}>{(opening) => (firstVisit ? firstVisitPage(opening) : page(opening))}</FindSomething>
     </div>
   );
 }

@@ -17,9 +17,13 @@ public struct ReinventedMapResponse: Decodable, Sendable {
     public let tickets: [PlanPinDTO]
     public let kept: [ReinventedKeptDTO]
     public let guessSpots: [MomentGuessSpotDTO]
+    /// Rings float and plans glow (phase 4): the answer said both `heights_on` and `float_on`.
+    public let floats: Bool
 
     private enum CodingKeys: String, CodingKey {
         case time, rings, marks, tickets, kept
+        case heightsOn = "heights_on"
+        case floatOn = "float_on"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -30,19 +34,22 @@ public struct ReinventedMapResponse: Decodable, Sendable {
         tickets = (try? c.decodeIfPresent(LossyList<PlanPinDTO>.self, forKey: .tickets))?.items ?? []
         kept = (try? c.decodeIfPresent(LossyList<ReinventedKeptDTO>.self, forKey: .kept))?.items ?? []
         guessSpots = MomentGuessSpotDTO.list(from: decoder)
+        floats = ((try? c.decodeIfPresent(Bool.self, forKey: .heightsOn)) ?? false)
+            && ((try? c.decodeIfPresent(Bool.self, forKey: .floatOn)) ?? false)
     }
 }
 
 /// A post that stays, at the point everyone sees.
-public struct ReinventedMarkDTO: Decodable, Sendable, Identifiable {
+public struct ReinventedMarkDTO: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let latitude: Double
     public let longitude: Double
     public let headsUp: Bool
+    public let area: Bool
     public let post: FeedPostDTO
 
     private enum CodingKeys: String, CodingKey {
-        case id, latitude, longitude, post
+        case id, latitude, longitude, area, post
         case headsUp = "heads_up"
     }
 
@@ -52,12 +59,13 @@ public struct ReinventedMarkDTO: Decodable, Sendable, Identifiable {
         latitude = try c.decode(Double.self, forKey: .latitude)
         longitude = try c.decode(Double.self, forKey: .longitude)
         headsUp = (try? c.decodeIfPresent(Bool.self, forKey: .headsUp)) ?? false
+        area = (try? c.decodeIfPresent(Bool.self, forKey: .area)) ?? false
         post = try c.decode(FeedPostDTO.self, forKey: .post)
     }
 }
 
 /// A Moment its author kept as a post that stays, drawn as a mark with its picture.
-public struct ReinventedKeptDTO: Decodable, Sendable, Identifiable {
+public struct ReinventedKeptDTO: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let latitude: Double
     public let longitude: Double

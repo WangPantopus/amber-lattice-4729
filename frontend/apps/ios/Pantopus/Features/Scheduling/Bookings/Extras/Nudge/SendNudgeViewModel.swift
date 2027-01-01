@@ -5,7 +5,8 @@
 //  Stream I9 — E11 Send a Nudge / Manual Follow-up. A one-off message to a
 //  booking's attendees via `POST /bookings/:id/nudge { message }`. Audience
 //  chips + recipient counts are caller-supplied (the roster knows the
-//  confirmed/no-show split); the backend nudge targets the booking's invitees.
+//  confirmed/no-show split); the backend nudge goes to a booking's own invitee,
+//  so a class is sent one for each person's booking.
 //  "Use a template" reads `GET /message-templates` (read-only — authoring lives
 //  in I16).
 //
@@ -51,6 +52,10 @@ final class SendNudgeViewModel {
     let eventTitle: String
     let eventSubtitle: String
     let counts: NudgeAudienceCounts
+    /// A class: the bookings of each audience. Empty for one person's booking, `bookingId`.
+    let recipients: [NudgeAudience: [String]]
+    /// Already sent this message: a retry goes only to the rest.
+    private var reached: Set<String> = []
 
     let characterLimit = 280
 
@@ -76,6 +81,7 @@ final class SendNudgeViewModel {
         eventTitle: String,
         eventSubtitle: String,
         counts: NudgeAudienceCounts,
+        recipients: [NudgeAudience: [String]] = [:],
         client: SchedulingClient
     ) {
         self.owner = owner
@@ -83,6 +89,7 @@ final class SendNudgeViewModel {
         self.eventTitle = eventTitle
         self.eventSubtitle = eventSubtitle
         self.counts = counts
+        self.recipients = recipients
         self.client = client
     }
 
@@ -143,9 +150,12 @@ final class SendNudgeViewModel {
         errorMessage = nil
         defer { isSending = false }
         do {
-            let _: SchedulingOkResponse = try await client.request(
-                SchedulingEndpoints.nudgeBooking(owner: owner, id: bookingId, NudgeRequest(message: message))
-            )
+            for id in recipients[audience] ?? [bookingId] where !reached.contains(id) {
+                let _: SchedulingOkResponse = try await client.request(
+                    SchedulingEndpoints.nudgeBooking(owner: owner, id: id, NudgeRequest(message: message))
+                )
+                reached.insert(id)
+            }
             sentCount = recipientCount
             didSend = true
         } catch let error as SchedulingError {

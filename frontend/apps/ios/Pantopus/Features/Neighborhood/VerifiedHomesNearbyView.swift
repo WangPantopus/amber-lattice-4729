@@ -10,7 +10,8 @@
 //  screen (the iPhone Duo open, held sideways) the map fills a column beside
 //  the key, the meter and the invite, as the segment did; until there is a map
 //  to show (loading, an error, no home yet) the page stays one column. The
-//  launch-cut Tasks and Marketplace rows present their surfaces as sheets.
+//  launch-cut Tasks and Marketplace rows open their surfaces over the page
+//  (`PresentedSurface`).
 //
 
 import SwiftUI
@@ -20,7 +21,8 @@ struct VerifiedHomesNearbyView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// The meter and the map, read once for both columns.
     @State private var neighborhood = NeighborhoodViewModel()
-    @State private var presentedSurface: NeighborhoodDoorStore.Surface?
+    @State private var presentedSurface: PresentedSurface?
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     private let onBack: () -> Void
     /// Starts adding a home ("Set up a home", before there is one).
@@ -44,7 +46,7 @@ struct VerifiedHomesNearbyView: View {
                         NeighborhoodView(
                             viewModel: neighborhood,
                             mapBeside: true,
-                            onOpenSurface: { presentedSurface = $0 },
+                            onOpenSurface: { presentedSurface = PresentedSurface($0, replacing: nil) },
                             onClaimPlace: onAddHome
                         )
                     }
@@ -58,7 +60,7 @@ struct VerifiedHomesNearbyView: View {
             } else {
                 NeighborhoodView(
                     viewModel: neighborhood,
-                    onOpenSurface: { presentedSurface = $0 },
+                    onOpenSurface: { presentedSurface = PresentedSurface($0, replacing: nil) },
                     onClaimPlace: onAddHome
                 )
                 // The header slides away while the page scrolls down and comes back near its top, as on Android.
@@ -73,9 +75,9 @@ struct VerifiedHomesNearbyView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("verifiedHomesNearby")
-        .sheet(item: $presentedSurface) { surface in
-            surfaceRoot(surface)
-        }
+        .presentsSurface($presentedSurface)
+        // A link in it that belongs to another tab selects that tab underneath: close it, so the destination shows.
+        .onChange(of: rootTabs?.selected) { _, _ in presentedSurface = nil }
     }
 
     private var header: some View {
@@ -88,18 +90,5 @@ struct VerifiedHomesNearbyView: View {
     private var cellsBeside: NeighborhoodCellsDTO? {
         guard case let .loaded(meter) = neighborhood.state, meter.state != .noPlace else { return nil }
         return neighborhood.cells
-    }
-
-    /// The launch-cut surfaces' own tab roots, unchanged: each brings its own NavigationStack.
-    @ViewBuilder
-    private func surfaceRoot(_ surface: NeighborhoodDoorStore.Surface) -> some View {
-        switch surface {
-        case .tasks:
-            TasksTabRoot { presentedSurface = nil }
-        case .marketplace:
-            MarketplaceTabRoot { presentedSurface = nil }
-        case .pulse:
-            EmptyView()
-        }
     }
 }

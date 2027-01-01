@@ -32,14 +32,16 @@ const LAND_TABLE = 'TB_ARC_Land/TB_ARC_Land.txt';
 
 // Ohio's land use codes as the Auditor words them: 510-515 a single family dwelling (by lot), 550 a condominium unit, 560 and 561 a mobile
 // home affixed to the land, 520-531 two and three families, 401-403 apartments, 500-505 residential vacant land. Mobile homes taxed as
-// personal property (570, 571, 580) and "other residential structures" (599) stay other.
-function useOf(code, unit) {
+// personal property (570, 571, 580) count where the Auditor gives the home's bedrooms or size; other residential structures (599) stay other without them.
+function useOf(code, unit, dwelling) {
   const c = String(code || '').trim();
   if (/^51[0-5]$/.test(c)) return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === '550') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
-  if (c === '560' || c === '561') return ['property', 'mobile_home'];
+  if (c === '560' || c === '561' || (dwelling && /^5(70|71|80)$/.test(c))) return ['property', 'mobile_home'];
   if (/^5[23][01]$/.test(c)) return ['building', 'multi_unit'];
   if (/^40[1-3]$/.test(c)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, or a farm's living area: a home, of a kind the class doesn't say.
+  if (dwelling) return [unit ? 'unit' : 'property', null];
   if (/^50[0-5]$/.test(c)) return ['parcel', null];
   return ['other', null];
 }
@@ -102,7 +104,8 @@ function fromRows(rows, land, countyZips) {
   if (!site || !parcel) return null;
   const { address } = site;
   const code = String(first.PARCELCLASS || '').trim();
-  const [kind, homeType] = useOf(code, address.unit);
+  const dwelling = rows.reduce((best, row) => ((positive(row.LivingArea) || 0) > (positive(best.LivingArea) || 0) ? row : best), first);
+  const [kind, homeType] = useOf(code, address.unit, positive(first.AppraisedBuildValue) && (positive(dwelling.bedroom) || (/^[15]/.test(code) && positive(dwelling.LivingArea))));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(site.line, ''));
@@ -111,7 +114,6 @@ function fromRows(rows, land, countyZips) {
   put(facts, 'neighborhood', word(first.NeighborhoodCode));
   put(facts, 'subdivision', word(first.subdivision_name) || word(first.Condominium_name));
   put(facts, 'school_district', word(first.schoolDistrict));
-  const dwelling = rows.reduce((best, row) => ((positive(row.LivingArea) || 0) > (positive(best.LivingArea) || 0) ? row : best), first);
   if (home || kind === 'building') {
     put(facts, 'year_built', year(dwelling.yearBuilt));
     put(facts, 'stories', storiesOf(dwelling.Floor));

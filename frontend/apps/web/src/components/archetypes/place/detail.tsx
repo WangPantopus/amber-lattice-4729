@@ -17,13 +17,17 @@ import type { ReactNode } from 'react';
 import { createContext, useContext } from 'react';
 import { useRouter } from 'next/navigation';
 import { ChevronLeft, Info } from 'lucide-react';
+import { ShimmerBlock } from '@/components/ui/Shimmer';
 import Chip from '../primitives/Chip';
+import { HIT_AREA } from './hitArea';
 
 // ── Sticky back-header — back chevron + title + address ──────
 export interface DetailHeaderProps {
   title: string;
   /** Compact address line, e.g. "1421 SE Oak St · Portland". */
   address?: string;
+  /** The address is on its way: its line keeps its place, so the header doesn't grow when it comes. */
+  addressPending?: boolean;
   /** In-page leaf back (overrides navigation). */
   onBack?: () => void;
   /** Route to return to when there's no onBack. Defaults to the dashboard. */
@@ -50,7 +54,7 @@ export function placeHomeQuery(homeId: string | null): string {
   return homeId ? `?home=${encodeURIComponent(homeId)}` : '';
 }
 
-export function DetailHeader({ title, address, onBack, backHref = '/app/place' }: DetailHeaderProps) {
+export function DetailHeader({ title, address, addressPending = false, onBack, backHref = '/app/place' }: DetailHeaderProps) {
   const router = useRouter();
   const switchedHome = useContext(PlaceHomeContext);
   const target = backHref === '/app/place' ? `/app/place${placeHomeQuery(switchedHome)}` : backHref;
@@ -66,7 +70,7 @@ export function DetailHeader({ title, address, onBack, backHref = '/app/place' }
           type="button"
           onClick={handleBack}
           aria-label="Back"
-          className={`w-9 h-9 rounded-full bg-app-surface border border-app-border shadow-sm flex items-center justify-center shrink-0 text-app-text-strong hover:bg-app-hover transition ${backVisibility}`}
+          className={`w-9 h-9 rounded-full bg-app-surface border border-app-border shadow-sm flex items-center justify-center shrink-0 text-app-text-strong hover:bg-app-hover transition ${HIT_AREA.s36} ${backVisibility}`}
         >
           <ChevronLeft size={20} strokeWidth={2.5} />
         </button>
@@ -74,6 +78,8 @@ export function DetailHeader({ title, address, onBack, backHref = '/app/place' }
           <h1 className="text-[20px] leading-6 font-bold -tracking-[0.02em] text-app-text truncate">{title}</h1>
           {address ? (
             <p className="text-[12.5px] font-medium text-app-text-muted truncate mt-0.5" title={address}>{address}</p>
+          ) : addressPending ? (
+            <div className="mt-0.5 flex h-[19px] items-center" aria-hidden><ShimmerBlock className="h-3 w-40" /></div>
           ) : null}
         </div>
       </div>
@@ -114,8 +120,8 @@ export function ComingSoonRow({ icon: Icon, title, sub }: { icon: LucideIcon; ti
         <Icon size={19} strokeWidth={2} />
       </span>
       <div className="flex-1 min-w-0">
-        <div className="text-[15px] font-semibold text-app-text-secondary truncate">{title}</div>
-        <div className="text-[12.5px] text-app-text-muted mt-0.5 truncate">{sub}</div>
+        <div className="text-[15px] font-semibold text-app-text-secondary">{title}</div>
+        <div className="text-[12.5px] text-app-text-muted mt-0.5">{sub}</div>
       </div>
       <Chip label="Coming soon" variant="neutral" />
     </div>

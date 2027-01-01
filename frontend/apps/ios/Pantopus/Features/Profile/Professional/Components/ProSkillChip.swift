@@ -28,6 +28,7 @@ struct ProSkillChip: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Remove \(skill.label)")
                 .accessibilityIdentifier("proSkillRemove_\(skill.id)")
             }
@@ -83,6 +84,7 @@ struct AddSkillChip: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.pill)
         .accessibilityLabel("Add skill")
         .accessibilityIdentifier("proAddSkillChip")
     }

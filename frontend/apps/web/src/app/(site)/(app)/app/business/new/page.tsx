@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import BusinessAddressFlow from '@/components/business/BusinessAddressFlow';
@@ -13,9 +13,19 @@ import {
 } from '@/components/business/businessCategories';
 import type { EntityType } from '@pantopus/types';
 import ClaimFlow from '@/components/business/claim/ClaimFlow';
+import { websiteUrl } from '@/components/business/claim/parts';
+import { PageNameField, pageNameFrom } from '@/components/business/PageNameField';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 
 const STEPS = ['Type', 'Basic Info', 'Location', 'Hours', 'Media', 'Review'] as const;
+const STEP_WORDS: Record<(typeof STEPS)[number], string> = {
+  Type: 'What you do, so the right customers find you.',
+  'Basic Info': 'What people see on your page. You can change most of it later.',
+  Location: 'Where customers come, or where you work from.',
+  Hours: 'When you are open. You can add holidays later.',
+  Media: 'A logo and a wide picture for the top of your page.',
+  Review: 'Check it, then publish. A draft stays hidden until you do.',
+};
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 type HoursEntry = { day_of_week: number; open_time: string; close_time: string; is_closed: boolean };
@@ -31,16 +41,31 @@ const DEFAULT_HOURS: HoursEntry[] = DAY_NAMES.map((_, i) => ({
 // manually" opens the wizard below, as it is with the switch off.
 export default function BusinessOnboardingPage() {
   const router = useRouter();
+  // The business map's "Claim it" (`?claim_candidate_id=cat:<pantopus_id>`, and `name` to type in if it can't be found).
+  const params = useSearchParams();
+  const candidateId = params.get('claim_candidate_id')?.trim() || null;
+  const prefillCategory = params.get('category')?.trim() || '';
+  const prefillCity = params.get('city')?.trim() || '';
+  const prefillState = params.get('state')?.trim() || '';
+  const prefillZip = params.get('zipcode')?.trim() || '';
   const claim = useFeatureFlagState('business_claim');
   const [manualName, setManualName] = useState<string | null>(null);
 
   if (manualName !== null || claim.error || (claim.isFetched && !claim.enabled)) {
-    return <ManualBusinessWizard initialName={manualName || ''} />;
+    return (
+      <ManualBusinessWizard
+        initialName={manualName || params.get('name')?.trim() || ''}
+        initialCategory={prefillCategory}
+        initialArea={[prefillCity, prefillState].filter(Boolean).join(', ') || prefillZip}
+      />
+    );
   }
   if (!claim.isFetched) return <div className="min-h-screen bg-app-surface-raised" data-testid="business-onboarding" />;
   return (
     <ClaimFlow
       mode="create"
+      initialCandidateId={candidateId}
+      initialQuery={params.get('name')?.trim() || ''}
       onManual={(query) => setManualName(query.trim())}
       onExit={() => router.push('/app/businesses')}
       onDone={(businessId) => router.push(`/app/businesses/${businessId}/dashboard`)}
@@ -48,7 +73,15 @@ export default function BusinessOnboardingPage() {
   );
 }
 
-function ManualBusinessWizard({ initialName }: { initialName: string }) {
+function ManualBusinessWizard({
+  initialName,
+  initialCategory = '',
+  initialArea = '',
+}: {
+  initialName: string;
+  initialCategory?: string;
+  initialArea?: string;
+}) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -59,14 +92,23 @@ function ManualBusinessWizard({ initialName }: { initialName: string }) {
 
   // What the business does (saved as its first category) and its legal entity type. Picking what it does sets the
   // type it starts with until the owner picks a type themselves.
-  const [categoryKey, setCategoryKey] = useState<string | null>(null);
+  const matchedChoice = useMemo(() => {
+    if (!initialCategory) return null;
+    const lc = initialCategory.toLowerCase();
+    return BUSINESS_CATEGORY_CHOICES.find(
+      (c) => c.key.toLowerCase() === lc || c.label.toLowerCase() === lc || c.label.toLowerCase().includes(lc),
+    ) || null;
+  }, [initialCategory]);
+  const [categoryKey, setCategoryKey] = useState<string | null>(matchedChoice?.key ?? null);
   const [entityType, setEntityType] = useState<EntityType>('for_profit');
   const [entityTypeChosen, setEntityTypeChosen] = useState(false);
   const [name, setName] = useState(initialName);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
-  const [description, setDescription] = useState('');
-  const [categories, setCategories] = useState('');
+  const [description, setDescription] = useState(
+    initialCategory && initialArea ? `${initialCategory} serving ${initialArea}.` : '',
+  );
+  const [categories, setCategories] = useState(matchedChoice ? '' : initialCategory);
   const [phone, setPhone] = useState('');
   const [website, setWebsite] = useState('');
 
@@ -101,12 +143,12 @@ function ManualBusinessWizard({ initialName }: { initialName: string }) {
   const handleBasicInfoStep = async () => {
     if (!ensureAuthed()) return;
     if (!name.trim() || !username.trim() || !email.trim()) {
-      setError('Business name, username, and email are required.');
+      setError('Your business needs a name, a page address and an email.');
       return;
     }
 
     if (!/^[a-z0-9_]{3,30}$/.test(username.trim())) {
-      setError('Username must be 3–30 lowercase letters, numbers, or underscores.');
+      setError('A page address is 3 to 30 lowercase letters, numbers or underscores.');
       return;
     }
 
@@ -127,12 +169,17 @@ function ManualBusinessWizard({ initialName }: { initialName: string }) {
           ? typedCategories
           : [chosenCategory, ...typedCategories],
         public_phone: phone.trim(),
-        website: website.trim(),
+        // "joes.com" is a website too: the server takes a whole web address.
+        website: website.trim() ? websiteUrl(website) : '',
       };
       let businessId = createdBusinessId;
       if (!businessId) {
-        const result = await api.businesses.createBusiness({
+        // It takes shorter texts than the update below, which saves them whole.
+        const result = await api.businesses.createBusinessFull({
           ...profile,
+          name: profile.name.slice(0, 100),
+          description: profile.description.slice(0, 2000),
+          website: profile.website.length > 200 ? undefined : profile.website,
           username: username.trim(),
           email: email.trim(),
         });
@@ -242,6 +289,8 @@ function ManualBusinessWizard({ initialName }: { initialName: string }) {
   const onNext = () => {
     if (currentStep === 'Type') {
       if (!name.trim()) { setError('Business name is required.'); return; }
+      // A page address to start from, until they type their own.
+      if (!username.trim() && !createdBusinessId) setUsername(pageNameFrom(name));
       return next();
     }
     if (currentStep === 'Basic Info') return void handleBasicInfoStep();
@@ -266,7 +315,7 @@ function ManualBusinessWizard({ initialName }: { initialName: string }) {
 
         <div className="bg-app-surface rounded-xl border border-app-border p-5 sm:p-6">
           <h1 className="text-xl font-semibold text-app-text" data-testid="business-onboarding-heading">{currentStep}</h1>
-          <p className="text-sm text-app-text-secondary mt-1 mb-5">Business onboarding wizard</p>
+          <p className="text-sm text-app-text-secondary mt-1 mb-5">{STEP_WORDS[currentStep]}</p>
 
           {currentStep === 'Type' && (
             <div className="space-y-4">
@@ -322,13 +371,13 @@ function ManualBusinessWizard({ initialName }: { initialName: string }) {
 
           {currentStep === 'Basic Info' && (
             <div className="space-y-4">
-              <Field label="Username *" disabled={!!createdBusinessId} value={username} onChange={(v) => setUsername(v.toLowerCase())} placeholder="mybusiness" />
+              <PageNameField disabled={!!createdBusinessId} value={username} onChange={setUsername} />
               <Field label="Email *" disabled={!!createdBusinessId} value={email} onChange={setEmail} type="email" placeholder="business@email.com" hint="Customers can write to you here. Your own email is fine." />
-              {createdBusinessId && <p className="text-xs text-app-text-secondary">Username and account email are fixed for this draft. You can still edit its profile below.</p>}
-              <Field label="Description" value={description} onChange={setDescription} placeholder="What does your business do?" />
-              <Field label="Categories (comma separated)" value={categories} onChange={setCategories} placeholder="Plumber, Emergency Repair" />
-              <Field label="Public Phone" value={phone} onChange={setPhone} placeholder="(555) 123-4567" />
-              <Field label="Website" value={website} onChange={setWebsite} placeholder="https://example.com" />
+              {createdBusinessId && <p className="text-xs text-app-text-secondary">The page address and email are set for this draft. You can still change the rest.</p>}
+              <Field label="Description" value={description} onChange={setDescription} placeholder="What you do, who you do it for, and what makes you different" multiline />
+              <Field label="More categories" value={categories} onChange={setCategories} placeholder="Plumber, Emergency repair" hint="What else people might look for. Separate them with commas." />
+              <Field label="Phone" value={phone} onChange={setPhone} type="tel" placeholder="(555) 123-4567" hint="Shown on your page, so customers can call." />
+              <Field label="Website" value={website} onChange={setWebsite} placeholder="example.com" />
             </div>
           )}
 
@@ -413,7 +462,7 @@ function ManualBusinessWizard({ initialName }: { initialName: string }) {
               <ReviewRow label="What it does" value={BUSINESS_CATEGORY_CHOICES.find((c) => c.key === categoryKey && c.key !== 'other')?.label || 'Not set'} />
               <ReviewRow label="Business Type" value={businessTypeLabel(entityType)} />
               <ReviewRow label="Business Name" value={name} />
-              <ReviewRow label="Username" value={`@${username}`} />
+              <ReviewRow label="Page address" value={`@${username}`} />
               <ReviewRow label="Email" value={email} />
               <ReviewRow label="Description" value={description || 'Not set'} />
               <ReviewRow
@@ -468,6 +517,7 @@ function Field({
   type = 'text',
   disabled = false,
   hint,
+  multiline = false,
 }: {
   label: string;
   value: string;
@@ -476,18 +526,21 @@ function Field({
   type?: string;
   disabled?: boolean;
   hint?: string;
+  multiline?: boolean;
 }) {
   return (
     <label className="block">
       <span className="block text-sm font-medium text-app-text-strong mb-1">{label}</span>
-      <input
+      {multiline ? <textarea rows={4} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
+        className="w-full rounded-lg border border-app-border px-3 py-2 text-sm focus:ring-2 focus:ring-violet-500 focus:border-violet-500" />
+        : <input
         type={type}
         disabled={disabled}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         className="w-full rounded-lg border border-app-border px-3 py-2 text-sm focus:ring-2 focus:ring-violet-500 focus:border-violet-500"
-      />
+      />}
       {hint && <span className="mt-1 block text-xs text-app-text-secondary">{hint}</span>}
     </label>
   );

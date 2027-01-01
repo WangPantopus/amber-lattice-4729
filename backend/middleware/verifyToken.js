@@ -5,6 +5,7 @@ const csrfProtection = require('./csrfProtection');
 const logger = require('../utils/logger');
 const authSessionService = require('../services/authSessionService');
 const { verifyAccessToken } = require('../services/accessTokenVerifier');
+const { lookAs } = require('../utils/shownNames');
 
 // ============ IN-MEMORY ROLE CACHE (AUTH-3.4) ============
 // Caches User.role lookups to reduce DB queries per request.
@@ -260,7 +261,9 @@ const verifyToken = async (req, res, next) => {
     // before authentication only see the client's IP. app.js supplies them.
     const userWriteLimits = req.app?.locals?.userWriteLimits;
     // CSRF check runs here — after _authMethod is set, before route handler.
-    const checkCsrf = () => csrfProtection(req, res, next);
+    // From here on this person is the one looking: whose whole name they read hangs on it (utils/shownNames.js).
+    const goOn = (error) => (error ? next(error) : lookAs(req.user.id, next));
+    const checkCsrf = () => csrfProtection(req, res, goOn);
     return userWriteLimits ? userWriteLimits(req, res, checkCsrf) : checkCsrf();
   } catch (err) {
     if (err.authBusy) {

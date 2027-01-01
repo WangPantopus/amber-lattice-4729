@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { ChatRoomWithDetails, ChatMessage } from '@pantopus/types';
 import { getInitials } from '@pantopus/ui-utils';
@@ -14,17 +15,27 @@ import ChatSearch from './ChatSearch';
 import ChatNotificationPreference from './ChatNotificationPreference';
 import ErrorState from '@/components/ui/ErrorState';
 import ChatInput from './ChatInput';
-import GigPickerModal from './GigPickerModal';
-import ListingPickerModal from './ListingPickerModal';
-import ImageLightbox from './ImageLightbox';
+import ChatHeaderActions from './ChatHeaderActions';
+import { useChatAttachments } from './attach/useChatAttachments';
 import MessageReactionBar from './MessageReactionBar';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { launchFeatures } from '@/lib/featureFlags';
 import { fetchMe, peekMe } from '@/lib/me';
 import { navigateChatPath } from '@/hooks/useChatOfflineShell';
+import { leaveChat } from '@/lib/chatReturn';
 import { readCachedChatAccountId, type ChatDraftCommit } from './chatStorage';
 import { queryKeys } from '@/lib/query-keys';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
+import { ChevronRight, ClipboardList, FileText } from 'lucide-react';
+import { useMoneyHub } from '@/components/business/money/useMoneyHub';
+import { invoiceFromChatHref } from '@/components/business/money/invoiceFromChat';
+import { chatReplyRoomHref } from './chatOutbox';
+import GroupFace from './group/GroupFace';
+
+// The business's quote form; not in the chat page's own scripts.
+const QuoteForms = dynamic(() => import('@/components/quotes/QuoteForms'), { ssr: false });
+// A group's name and people; opened from its header.
+const GroupDialog = dynamic(() => import('./group/GroupDialog'), { ssr: false });
 
 // Launch cut #4 (Open Gigs): bidding is hidden, so the pre-bid chat limit does not point to it.
 const PRE_BID_LIMIT_MESSAGE = launchFeatures.openGigs
@@ -36,11 +47,17 @@ export default function ChatRoomView({
   asBusinessUserId,
   returnTo = '/app/chat',
   initialMessageId,
+  openQuote = false,
+  initialText,
 }: {
   roomId: string;
   asBusinessUserId?: string;
   returnTo?: string;
   initialMessageId?: string;
+  /** Open the quote form once, as soon as this member may send a quote here ("Send Quote" from Customers). */
+  openQuote?: boolean;
+  /** Put in an empty message box, unsent ("About order P-105: "). */
+  initialText?: string;
 }) {
   const router = useRouter();
 
@@ -53,10 +70,6 @@ export default function ChatRoomView({
   const [historicalMessages, setHistoricalMessages] = useState<ChatMessage[]>([]);
   const [historicalRoomId, setHistoricalRoomId] = useState<string | null>(null);
 
-  // ── Attachment modals ───────────────────────────────────
-  const [showGigPicker, setShowGigPicker] = useState(false);
-  const [showListingPicker, setShowListingPicker] = useState(false);
-  const [lightboxImage, setLightboxImage] = useState<{ url: string; title?: string; roomId?: string; messageId?: string } | null>(null);
 
   // ── Load current user ─────────────────────────────────
   useEffect(() => {
@@ -85,6 +98,11 @@ export default function ChatRoomView({
     retry: false,
   });
   const roomInfo: ChatRoomWithDetails | null = roomQuery.data ?? null;
+  // A line the server writes ("added Priya", a new name, a plan's change) says that the room's details changed.
+  const client = useQueryClient();
+  useSocketEvent('message:new', useCallback((message: { room_id?: string; type?: string }) => {
+    if (message?.type === 'system' && message.room_id === roomId) void client.invalidateQueries({ queryKey: ['chat', 'room', roomId] });
+  }, [client, roomId]));
   const receiptPeerId = useMemo(() => {
     if (roomInfo?.type !== 'direct' || !currentUserId) return null;
     const identity = asBusinessUserId || currentUserId;
@@ -93,14 +111,16 @@ export default function ChatRoomView({
     return participants.length === 2 && peers.length === 1 ? peers[0].user_id || peers[0].user?.id : null;
   }, [roomInfo, currentUserId, asBusinessUserId]);
 
-  const chat = useChatMessages({ roomId, asBusinessUserId, currentUserId, initialMessageId, receiptPeerId });
+  const people = useMemo(() => (roomInfo?.participants || []).map((participant) => participant.user as Record<string, any> | undefined), [roomInfo]);
+  const chat = useChatMessages({ roomId, asBusinessUserId, currentUserId, initialMessageId, receiptPeerId, people });
   const ownMembership = roomInfo?.participants?.find((participant) =>
     (participant.user_id || participant.user?.id) === (asBusinessUserId || currentUserId));
   // Room details are refreshed even when history restores through a cached delta. A closed room, or a group the
   // reader left, keeps its history but takes no messages or reactions; one's own messages can still be deleted.
   // A Plan's chat has no one person to message instead, so it says only that it closed, as the server does.
   const roomReadOnlyNote = roomInfo?.is_active === false
-    ? (roomInfo?.type === 'plan' ? 'This chat has closed.' : 'This chat has closed. Message them directly to keep talking.')
+    ? (roomInfo?.type === 'plan' ? 'This chat has closed.' : roomInfo?.type === 'group' ? 'This group was closed. You can still read earlier messages.'
+      : 'This chat has closed. Message them directly to keep talking.')
     : roomInfo?.type === 'group' && (ownMembership?.is_active === false || ownMembership?.left_at)
       ? 'You are no longer in this conversation. You can still read earlier messages.'
       : null;
@@ -127,7 +147,8 @@ export default function ChatRoomView({
 
   useEffect(() => {
     if (!currentUserId) { setRepresentedUserIds((prev) => (prev.length ? [] : prev)); return; }
-    const represented = new Set<string>([String(currentUserId)]);
+    // Someone in the business's own chat speaks for it (the server checks); any other business is looked up below.
+    const represented = new Set<string>([String(currentUserId), ...(asBusinessUserId ? [asBusinessUserId] : [])]);
     const participantIds = new Set(participantIdsKey ? participantIdsKey.split(',') : []);
     let cancelled = false;
     const resolveBusinesses = async () => {
@@ -138,14 +159,15 @@ export default function ChatRoomView({
       if (cancelled) return;
       const candidates = Array.from(new Set((memberships.businesses || [])
         .map((membership) => String(membership.business_user_id))
-        .filter((id) => id !== String(currentUserId) && participantIds.has(id))));
+        .filter((id) => id !== String(currentUserId) && id !== asBusinessUserId && participantIds.has(id))));
       const worker = async () => {
         while (!cancelled) {
           const candidateId = candidates.shift();
           if (!candidateId) return;
           try {
             const access = await api.businessIam.getMyBusinessAccess(candidateId);
-            if (!cancelled && access?.hasAccess && (access.isOwner || access.permissions?.some((permission) => permission === 'gigs.manage' || permission === 'gigs.post'))) {
+            // inbox.reply is listed for exactly the people the chat routes let answer for the business.
+            if (!cancelled && access?.hasAccess && (access.isOwner || access.permissions?.includes('inbox.reply'))) {
               represented.add(candidateId);
             }
           } catch {}
@@ -159,7 +181,7 @@ export default function ChatRoomView({
       setRepresentedUserIds((prev) => (prev.length === next.length && prev.every((id, i) => id === next[i]) ? prev : next));
     });
     return () => { cancelled = true; };
-  }, [participantIdsKey, currentUserId]);
+  }, [participantIdsKey, currentUserId, asBusinessUserId]);
 
   // ── Pre-bid status ────────────────────────────────────
   const loadPreBidStatus = useCallback(async () => {
@@ -246,45 +268,11 @@ export default function ChatRoomView({
     [chat, preBidStatus, loadPreBidStatus, lockedNote],
   );
 
-  // ── Attachment action handlers ───────────────────────────
-  const handleAttachAction = useCallback((action: 'gig' | 'listing') => {
-    if (action === 'gig') setShowGigPicker(true);
-    else if (action === 'listing') setShowListingPicker(true);
-  }, []);
+  const attach = useChatAttachments({ chat, roomId, asBusinessUserId });
 
-  const gigSendMutation = useMutation({
-    mutationFn: async (gig: { id: string; title: string; category: string | null; price: number | null; status: string }) => {
-      return chat.sendSharedMessage({
-        text: gig.title,
-        messageType: 'gig_offer',
-        metadata: { gigId: gig.id, title: gig.title, category: gig.category, price: gig.price, status: gig.status },
-      });
-    },
-  });
-
-  const handleGigSelected = useCallback((gig: { id: string; title: string; category: string | null; price: number | null; status: string }) => {
-    setShowGigPicker(false);
-    gigSendMutation.mutate(gig);
-  }, [gigSendMutation]);
-
-  const listingSendMutation = useMutation({
-    mutationFn: async (listing: { id: string; title: string; category: string | null; price: number | null; condition: string | null; status: string; imageUrl: string | null; isFree: boolean }) => {
-      return chat.sendSharedMessage({
-        text: listing.title,
-        messageType: 'listing_offer',
-        metadata: { listingId: listing.id, title: listing.title, category: listing.category, price: listing.price, condition: listing.condition, status: listing.status, imageUrl: listing.imageUrl, isFree: listing.isFree },
-      });
-    },
-  });
-
-  const handleListingSelected = useCallback((listing: { id: string; title: string; category: string | null; price: number | null; condition: string | null; status: string; imageUrl: string | null; isFree: boolean }) => {
-    setShowListingPicker(false);
-    listingSendMutation.mutate(listing);
-  }, [listingSendMutation]);
-
-  const handleImageClick = useCallback((url: string, title?: string, roomId?: string, messageId?: string) => {
-    setLightboxImage({ url, title, roomId, messageId });
-  }, []);
+  const openMessage = useCallback((messageId: string) => {
+    router.push(chatReplyRoomHref(roomId, asBusinessUserId, messageId));
+  }, [asBusinessUserId, roomId, router]);
 
   // ── Reaction handler ────────────────────────────────
   const handleReact = useCallback(async (messageId: string, emoji: string, reacted?: boolean) => {
@@ -325,6 +313,36 @@ export default function ChatRoomView({
     || 'Conversation';
   const otherProfileHref = supportTrainId ? `/app/support-trains/${supportTrainId}` : isPersonRoom ? chatPersonHref(otherUser) : null;
 
+  // "Send invoice" (money loop, step 1): a business's one-to-one conversation with a customer opens the business's send
+  // form with that person chosen, for a member who may send invoices. The server checks the person again on send.
+  const moneyHub = useMoneyHub(asBusinessUserId || '', Boolean(asBusinessUserId) && isPersonRoom);
+  const invoicePersonId = otherUser?.id ? String(otherUser.id) : null;
+  const canInvoiceHere = Boolean(asBusinessUserId && isPersonRoom && moneyHub.data?.can_manage && invoicePersonId
+    && invoicePersonId !== asBusinessUserId && !isRepresented(invoicePersonId) && nonCurrentParticipants.length === 1);
+  // "Send quote" (Wave C): the same conversation, for a member who may send quotes.
+  const canQuoteHere = Boolean(asBusinessUserId && isPersonRoom && moneyHub.data?.can_quote && invoicePersonId && !lockedNote
+    && invoicePersonId !== asBusinessUserId && !isRepresented(invoicePersonId) && nonCurrentParticipants.length === 1);
+  const [groupOpen, setGroupOpen] = useState(false);
+  const isGroup = roomInfo?.type === 'group' && Boolean(roomInfo.group) && !asBusinessUserId;
+  // Someone who left keeps what was said, not who is in it now.
+  const inGroup = isGroup && Boolean(roomInfo?.group?.role);
+  const [quoteOpen, setQuoteOpen] = useState(false);
+  const quoteAsked = useRef(openQuote);
+  useEffect(() => {
+    if (!quoteAsked.current || !canQuoteHere) return;
+    quoteAsked.current = false;
+    setQuoteOpen(true);
+  }, [canQuoteHere]);
+  const sendInvoice = () => {
+    if (!asBusinessUserId || !invoicePersonId) return;
+    router.push(invoiceFromChatHref(asBusinessUserId, {
+      id: invoicePersonId,
+      name: chatPersonName(otherUser) || 'Customer',
+      username: chatPersonHandle(otherUser) || null,
+      avatarUrl: chatPersonAvatar(otherUser) || null,
+    }, `${window.location.pathname}${window.location.search}`));
+  };
+
   // ── Historical messages header ────────────────────────
   const historicalHeader = historicalRoomId && historyPeerId ? (
     <div className="mb-5">
@@ -358,6 +376,10 @@ export default function ChatRoomView({
               const ts = m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
               const msgText = m.message_text || m.message || '';
               const attachments = extractAttachments(m);
+              // A card or a line the server wrote: its readable sentence, centered.
+              if (m.message_type === 'system' || m.type === 'system') {
+                return <p key={`hist-${m.id}`} className="my-2 px-6 text-center text-xs text-app-text-secondary">{msgText}</p>;
+              }
               return (
                 <div key={`hist-${m.id}`} className={`flex mb-1 ${isMine ? 'justify-end' : 'justify-start'}`}>
                   <div className={`max-w-[75%] ${isMine ? 'order-1' : ''}`}>
@@ -431,14 +453,29 @@ export default function ChatRoomView({
   return (
     <div className="bg-app-surface-sunken flex flex-col h-full min-h-0 overflow-hidden pb-[var(--fab-lift,0px)]">
       {/* Chat toolbar */}
-      <div className="bg-surface border-b border-app flex-shrink-0 z-10">
+      <div className="bg-surface border-b border-app flex-shrink-0 z-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center h-14 gap-3">
-            <button onClick={() => navigateChatPath(returnTo, router.push)} className="text-app-text-secondary hover:text-app p-1" aria-label="Back">
+            <button onClick={() => leaveChat(returnTo, router)} className="text-app-text-secondary hover:text-app p-1" aria-label="Back">
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
               </svg>
             </button>
+            {isGroup && roomInfo?.group ? (
+              <h1 className="flex-1 min-w-0 text-base font-normal">
+                <button type="button" onClick={() => setGroupOpen(true)} disabled={!inGroup} aria-haspopup={inGroup ? 'dialog' : undefined} data-testid="chat-group-open"
+                  className={`flex max-w-full items-center gap-3 rounded-xl py-1 pr-2 text-left ${inGroup ? 'hover-bg-app' : ''}`}>
+                  <GroupFace />
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-app truncate">{chatTitle}</span>
+                    <span className="flex items-center text-xs text-app-text-secondary">
+                      {roomInfo.is_active === false ? 'Closed' : !inGroup ? 'You’re no longer in it' : `${roomInfo.group.member_count} ${roomInfo.group.member_count === 1 ? 'person' : 'people'}`}
+                      {inGroup && <ChevronRight className="h-3.5 w-3.5" aria-hidden />}
+                    </span>
+                  </span>
+                </button>
+              </h1>
+            ) : (
             <div className="flex items-center gap-3 flex-1 min-w-0">
               <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm font-bold flex-shrink-0">
                 {getInitials(chatTitle)}
@@ -461,6 +498,27 @@ export default function ChatRoomView({
                 )}
               </div>
             </div>
+            )}
+            {/* A one-to-one chat between two people, as yourself. */}
+            {!asBusinessUserId && roomInfo?.type === 'direct' && invoicePersonId && currentUserId && invoicePersonId !== currentUserId
+              && nonCurrentParticipants.length === 1 && (
+              <ChatHeaderActions otherUserId={invoicePersonId} otherName={chatTitle} onDone={() => { void chat.refresh(); }} />
+            )}
+            {canQuoteHere && (
+              // Phone width: + has it, so the customer's name keeps its room.
+              <button type="button" onClick={() => setQuoteOpen(true)} data-testid="chat-send-quote"
+                className="hidden shrink-0 items-center gap-1.5 rounded-full border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-100 sm:flex">
+                <ClipboardList className="h-4 w-4" aria-hidden /> Send quote
+              </button>
+            )}
+            {canInvoiceHere && (
+              // Phone width: a round button like the header's others, so the customer's name keeps its room.
+              <button type="button" onClick={sendInvoice} data-testid="chat-send-invoice" aria-label="Send invoice" title="Send invoice"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-violet-200 bg-violet-50 text-xs font-semibold text-violet-700 hover:bg-violet-100 sm:h-auto sm:w-auto sm:gap-1.5 sm:px-3 sm:py-1.5">
+                <FileText className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden />
+                <span className="hidden sm:inline">Send invoice</span>
+              </button>
+            )}
             <ChatSearch target={{ roomId, asBusinessUserId, currentUserId }} />
             <ChatNotificationPreference target={{ roomId, asBusinessUserId, currentUserId }} />
             <button onClick={() => chat.refresh()} className="text-sm font-semibold text-primary-700 hover:text-primary-800 p-1" aria-label="Refresh messages">
@@ -498,7 +556,6 @@ export default function ChatRoomView({
           onReturnToLatest={initialMessageId ? () => router.replace(`/app/chat/${roomId}${asBusinessUserId ? `?asBusinessUserId=${encodeURIComponent(asBusinessUserId)}` : ''}`) : undefined}
           isOwnMessage={isOwnMessage}
           headerContent={historicalHeader}
-          onImageClick={handleImageClick}
           onReact={roomReadOnlyNote ? undefined : handleReact}
           onRetry={chat.retryMessage}
           onRemovePending={chat.removePendingMessage}
@@ -506,6 +563,8 @@ export default function ChatRoomView({
           onDelete={chat.deleteMessage}
           canChangeMessage={chat.canChangeMessage}
           onReply={inputDisabled || lockedNote ? undefined : chat.beginReply}
+          onRefresh={() => { void chat.refresh(); }}
+          onOpenMessage={openMessage}
         />
       </div>
 
@@ -544,13 +603,18 @@ export default function ChatRoomView({
       <ChatInput
         key={chat.composerDraft.key}
         draft={chat.composerDraft}
+        initialText={initialText}
         onSend={handleSend}
         sending={chat.sending}
         typingPeerCount={chat.typingPeerCount}
         onTypingChange={chat.onTypingChange}
         disabled={inputDisabled}
         placeholder={inputDisabled ? (launchFeatures.openGigs ? 'Place a bid to continue chatting…' : 'Message limit reached') : 'Type a message…'}
-        onAttachAction={handleAttachAction}
+        attachments={attach.entries}
+        attachExtras={[
+          ...(canQuoteHere ? [{ key: 'quote', icon: '📝', label: 'Send quote', onSelect: () => setQuoteOpen(true) }] : []),
+          ...(canInvoiceHere ? [{ key: 'invoice', icon: '🧾', label: 'Send invoice', onSelect: sendInvoice }] : []),
+        ]}
         replyingTo={chat.replyingTo}
         onCancelReply={chat.cancelReply}
         editingMessage={chat.editingMessage}
@@ -561,29 +625,18 @@ export default function ChatRoomView({
       </>
       )}
 
-      {/* Gig Picker Modal */}
-      <GigPickerModal
-        open={showGigPicker}
-        onClose={() => setShowGigPicker(false)}
-        onSelectGig={handleGigSelected}
-      />
+      {quoteOpen && canQuoteHere && asBusinessUserId && invoicePersonId && (
+        <QuoteForms dialog={{ kind: 'new', businessId: asBusinessUserId, customer: { id: invoicePersonId, name: chatPersonName(otherUser) || 'Customer' } }}
+          onClose={() => setQuoteOpen(false)} onSent={() => { void chat.refresh(); }} />
+      )}
 
-      {/* Listing Picker Modal */}
-      <ListingPickerModal
-        open={showListingPicker}
-        onClose={() => setShowListingPicker(false)}
-        onSelectListing={handleListingSelected}
-      />
+      {groupOpen && inGroup && roomInfo && currentUserId && (
+        <GroupDialog room={roomInfo} currentUserId={currentUserId} onClose={() => setGroupOpen(false)}
+          onGone={() => { setGroupOpen(false); navigateChatPath(returnTo, router.push); }} />
+      )}
 
-      {/* Image Lightbox */}
-      <ImageLightbox
-        currentUserId={currentUserId}
-        roomId={lightboxImage?.roomId}
-        messageId={lightboxImage?.messageId}
-        imageUrl={lightboxImage?.url || null}
-        title={lightboxImage?.title}
-        onClose={() => setLightboxImage(null)}
-      />
+      {attach.dialogs}
+
     </div>
   );
 }

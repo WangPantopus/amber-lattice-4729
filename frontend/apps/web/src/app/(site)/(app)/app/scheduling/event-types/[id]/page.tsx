@@ -4,8 +4,11 @@
 // The editor uses useSearchParams (?duration template preset), so it sits inside
 // a Suspense boundary per the Next 15 app-router requirement.
 
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { useParams } from "next/navigation";
+import { useCatalogLocked } from "@/components/scheduling/business/useCatalogLocked";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
+import { useSchedulingOwner } from "@/components/scheduling/SchedulingOwnerProvider";
 import EventTypeForm from "@/components/scheduling/event-types/EventTypeForm";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 
@@ -13,6 +16,15 @@ export default function EventTypeEditorPage() {
   const params = useParams<{ id: string }>();
   const raw = params?.id;
   const id = Array.isArray(raw) ? raw[0] : (raw ?? "new");
+  // Making a service for a business needs catalog.edit. Without it the list, which says so, instead of a whole form
+  // the server refuses at the end.
+  const router = useOwnerRouter();
+  const owner = useSchedulingOwner();
+  const mayNot = useCatalogLocked(owner, id === "new");
+  useEffect(() => {
+    if (mayNot) router.replace("/app/scheduling/event-types");
+  }, [mayNot, router]);
+  if (mayNot) return <EditorFallback />;
 
   return (
     <Suspense fallback={<EditorFallback />}>

@@ -31,6 +31,32 @@ public enum MomentsEndpoints {
     /// `has_connections`. Route `backend/routes/moments.js` (place-preview).
     public static let postingPreview = Endpoint(method: .post, path: "/api/moments/place-preview", body: MomentsEmptyBody())
 
+    /// `GET /api/moments/business-options` — eligible verified businesses, storefront locations, 24h caps, and action
+    /// choices for Business Moments (Wave B). Route `backend/routes/moments.js` (business-options).
+    public static let businessOptions = Endpoint(
+        method: .get,
+        path: "/api/moments/business-options",
+        cachePolicy: .reloadIgnoringLocalCacheData
+    )
+
+    /// `POST /api/moments/place-preview` for a Business Moment at a verified storefront location.
+    public static func businessPlacePreview(businessUserId: String, locationId: String) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/moments/place-preview",
+            body: MomentsBusinessPlacePreviewBody(
+                postAs: "business",
+                businessUserId: businessUserId,
+                businessLocationId: locationId
+            )
+        )
+    }
+
+    /// `POST /api/moments/:id/action-tap` — privacy-safe aggregate tap telemetry on a Business Moment action chip.
+    public static func actionTap(id: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/moments/\(segment(id))/action-tap")
+    }
+
     /// `POST /api/moments/adult-confirm` — the one-time "I'm 18 or older"
     /// (shared with Pulse's). Route `backend/routes/moments.js` (adult-confirm).
     public static let adultConfirm = Endpoint(method: .post, path: "/api/moments/adult-confirm")
@@ -81,6 +107,16 @@ public enum MomentsEndpoints {
     /// `GET /api/moments/mine` — the caller's own unexpired Moments, in any state.
     /// Route `backend/routes/moments.js` (mine).
     public static let mine = Endpoint(method: .get, path: "/api/moments/mine", cachePolicy: .reloadIgnoringLocalCacheData)
+
+    /// `GET /api/moments/mine?business_user_id=` — unexpired Moments for an authorized business account.
+    public static func mine(businessUserId: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/moments/mine",
+            query: ["business_user_id": businessUserId],
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
 
     /// `GET /api/moments/:id` — 410 `MOMENT_ENDED` once it has ended.
     /// Route `backend/routes/moments.js` (detail).
@@ -184,6 +220,18 @@ private struct MomentsPlacePreviewBody: Encodable {
 }
 
 private struct MomentsEmptyBody: Encodable {}
+
+private struct MomentsBusinessPlacePreviewBody: Encodable {
+    let postAs: String
+    let businessUserId: String
+    let businessLocationId: String
+
+    private enum CodingKeys: String, CodingKey {
+        case postAs = "post_as"
+        case businessUserId = "business_user_id"
+        case businessLocationId = "business_location_id"
+    }
+}
 
 private struct MomentsReactionBody: Encodable {
     let emoji: String?

@@ -4,6 +4,7 @@
 // ============================================================
 
 import { get, post, del, patch } from '../client';
+import type { OwnerCheck } from './homeVerify';
 
 // ============================================================
 // TYPES
@@ -60,12 +61,28 @@ export interface OwnershipClaim {
   has_evidence?: boolean | null;
   /** What a claim in review still needs before it can be approved; null otherwise or when unknown. */
   approval?: ClaimApprovalProgress | null;
+  /** An owner claim's ID and title check (VERIFY2), before `approval`; absent while `home_verify_v2` is off. */
+  owner?: OwnerCheck | null;
   /** What a Pantopus reviewer asked for (Request info) while the claim waits; null when nothing is asked. */
   info_request?: ClaimInfoRequest | null;
   /** The address the person claimed (their own entry), on GET /api/homes/my-ownership-claims. */
   home?: { address: string | null; address2: string | null; city: string | null; state: string | null } | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Your latest claim on a home, when it was refused: what you claimed and the reason Pantopus gave (null for none). */
+export interface RefusedClaim {
+  id: string;
+  home_id: string;
+  claim_type: string;
+  refused_at: string;
+  reason: string | null;
+  /** When a new claim with another document can be sent; before that the server turns it away. */
+  can_claim_again_at: string;
+  /** You have the home here, but nothing proves yet that you live there. Older servers don't say. */
+  needs_proof?: boolean;
+  home: { address: string | null; address2: string | null; city: string | null; state: string | null } | null;
 }
 
 /**
@@ -147,6 +164,8 @@ export interface SecuritySettings {
   tenure_mode: TenureMode;
   claim_window_active: boolean;
   owner_count: number;
+  /** Whether this person may change `owner_claim_policy`: owners only. Not in answers from before it. */
+  can_change_owner_claims?: boolean;
 }
 
 export interface QuorumAction {
@@ -291,7 +310,7 @@ export async function submitOwnershipClaim(homeId: string, data: {
   return post(`/api/homes/${homeId}/ownership-claims`, data, { headers: sessionScope ? { 'x-pantopus-session-scope': sessionScope } : undefined });
 }
 
-export async function getMyOwnershipClaims(sessionScope?: string): Promise<{ claims: OwnershipClaim[]; upload_session: { actor_id: string; session_scope: string } }> {
+export async function getMyOwnershipClaims(sessionScope?: string): Promise<{ claims: OwnershipClaim[]; refused?: RefusedClaim[]; upload_session: { actor_id: string; session_scope: string } }> {
   return get('/api/homes/my-ownership-claims', undefined, { headers: sessionScope ? { 'x-pantopus-session-scope': sessionScope } : undefined });
 }
 
@@ -316,8 +335,11 @@ export async function startClaimIdentityCheck(homeId: string, claimId: string): 
   return post(`/api/homes/${homeId}/ownership-claims/${claimId}/identity-check`, { platform: 'web' });
 }
 
-/** The claimant's checklist after the server re-reads an open identity check from Stripe. */
-export async function getClaimIdentityCheck(homeId: string, claimId: string): Promise<{ approval: ClaimApprovalProgress | null }> {
+/**
+ * The claimant's checklist after the server re-reads an open identity check from Stripe. `owner` (VERIFY2) is where an
+ * owner's ID and title check stands; absent while `home_verify_v2` is off.
+ */
+export async function getClaimIdentityCheck(homeId: string, claimId: string): Promise<{ approval: ClaimApprovalProgress | null; owner?: OwnerCheck | null }> {
   return get(`/api/homes/${homeId}/ownership-claims/${claimId}/identity-check`);
 }
 
@@ -537,6 +559,28 @@ export async function castRemovalVote(homeId: string, voteId: string, vote: 'rem
 
 export async function contestRemovalVote(homeId: string, voteId: string): Promise<{ contested: boolean; contested_at: string | null }> {
   return post(`/api/homes/${homeId}/removal-votes/${voteId}/contest`, {});
+}
+
+/** "This person moved out" (home members page): what the viewer sees. Who reported is never shown to anyone. */
+export interface MovedOutReports {
+  /** An open report about the viewer. */
+  about_you: { id: string; reported_at: string; answered: boolean } | null;
+  /** Members the viewer reported, still with Pantopus. */
+  reported: string[];
+  /** Members the viewer could report now. */
+  can_report: string[];
+}
+
+export async function getMovedOutReports(homeId: string): Promise<MovedOutReports> {
+  return get(`/api/homes/${homeId}/moved-out-reports`);
+}
+
+export async function reportMovedOut(homeId: string, targetUserId: string, note?: string): Promise<{ reported: boolean }> {
+  return post(`/api/homes/${homeId}/moved-out-reports`, { target_user_id: targetUserId, ...(note ? { note } : {}) });
+}
+
+export async function answerMovedOutReport(homeId: string, reportId: string): Promise<{ answered: boolean }> {
+  return post(`/api/homes/${homeId}/moved-out-reports/${reportId}/still-here`, {});
 }
 
 // ============================================================

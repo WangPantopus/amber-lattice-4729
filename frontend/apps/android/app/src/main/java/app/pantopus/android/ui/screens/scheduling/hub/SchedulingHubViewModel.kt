@@ -21,10 +21,13 @@ import app.pantopus.android.data.homes.HomeMembersRepository
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
+import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.startSetupRoute
+import app.pantopus.android.ui.screens.scheduling.insights.InsightsNavRelay
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -54,6 +57,7 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class SchedulingHubViewModel
+    @Suppress("LongParameterList")
     @Inject
     constructor(
         private val repo: SchedulingRepository,
@@ -64,6 +68,8 @@ class SchedulingHubViewModel
         private val errors: SchedulingErrorDecoder,
         private val homeAdmin: HomeAdminRepository,
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
+        private val flags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
+        private val insights: InsightsNavRelay = InsightsNavRelay(),
     ) : ViewModel() {
         private var owner: SchedulingOwner =
             SchedulingOwner.fromRoute(
@@ -97,7 +103,9 @@ class SchedulingHubViewModel
          */
         private val _hasBusiness = MutableStateFlow(false)
         val hasBusiness: StateFlow<Boolean> = _hasBusiness.asStateFlow()
-        private var businessOwnerId: String? = null
+
+        /** The business the hub was opened for (its side menu or dashboard); without one, the person's first. */
+        private var businessOwnerId: String? = (owner as? SchedulingOwner.Business)?.businessUserId
 
         private var started = false
         private var fetchJob: Job? = null
@@ -128,7 +136,7 @@ class SchedulingHubViewModel
                     val business = async { resolveFirstBusinessId() }
                     fetch()
                     business.await()?.let {
-                        businessOwnerId = it
+                        businessOwnerId = businessOwnerId ?: it
                         _hasBusiness.value = true
                     }
                 }
@@ -170,7 +178,7 @@ class SchedulingHubViewModel
                 SchedulingPillar.Personal -> SchedulingOwner.Personal
                 SchedulingPillar.Home ->
                     when (val r = homes.myHomes()) {
-                        is NetworkResult.Success -> r.data.sharedHomes.firstOrNull()?.id?.let { SchedulingOwner.Home(it) }
+                        is NetworkResult.Success -> r.data.livingIn?.takeIf { it.hasSharedAccess }?.id?.let { SchedulingOwner.Home(it) }
                         is NetworkResult.Failure -> null
                     }
                 // A business the user can manage, never the signed-in user's own id.
@@ -274,10 +282,12 @@ class SchedulingHubViewModel
                 SchedulingHubUiState.Loaded(
                     pillar = pillar,
                     canEdit = canEdit,
+                    isLive = loadedPage.isLive,
+                    pageRoute = SchedulingRoutes.bookingPageManage(owner.routeKind, owner.ownerRouteId),
                     isPaused = loadedPage.isPaused,
                     handle = bookingHandle(loadedPage),
                     shareUrl = shareUrl(loadedPage),
-                    displayName = displayName(loadedPage, pillar),
+                    displayName = hubDisplayName(loadedPage, pillar),
                     displayRole = displayRole(loadedPage, pillar, eventTypes),
                     isComposed = !isPersonal,
                     summary = summaryUi,
@@ -286,7 +296,7 @@ class SchedulingHubViewModel
                     manageRows = buildManageRows(isPersonal, eventTypes, availability, calendars, pending),
                     memberInitials = data.memberNames.values.sorted().take(2).map(::initials),
                 )
-            refreshPreviewTimes(loadedPage, eventTypes, zone)
+            if (loadedPage.isLive) refreshPreviewTimes(loadedPage, eventTypes, zone)
         }
 
         /**
@@ -378,8 +388,8 @@ class SchedulingHubViewModel
         }
 
         fun setPaused(paused: Boolean) {
-            if (!canEdit) return
             val current = _state.value as? SchedulingHubUiState.Loaded ?: return
+            if (!canEdit || !current.isLive) return
             val requestOwner = owner
             val requestPillar = _pillar.value
             val requestGeneration = ownerGeneration
@@ -394,6 +404,10 @@ class SchedulingHubViewModel
                     }
                     when (r) {
                         is NetworkResult.Success -> {
+                            if (!r.data.page.isLive) {
+                                load()
+                                return@launch
+                            }
                             page = r.data.page
                             val live = _state.value as? SchedulingHubUiState.Loaded ?: return@launch
                             _state.value = live.copy(isPaused = r.data.page.isPaused)
@@ -427,7 +441,7 @@ class SchedulingHubViewModel
 
         fun shareLink() {
             val live = _state.value as? SchedulingHubUiState.Loaded ?: return
-            if (live.shareUrl.isNotEmpty()) _shareRequest.value = live.shareUrl
+            if (live.canEdit && live.shareUrl.isNotEmpty()) _shareRequest.value = live.shareUrl
         }
 
         fun shareRequestConsumed() {
@@ -440,21 +454,6 @@ class SchedulingHubViewModel
         }
 
         // ─── Derived display strings ──────────────────────────────────────────
-
-        private fun bookingHandle(p: BookingPageDto): String =
-            if (p.slug.isNullOrBlank()) "pantopus.com/book/…" else "pantopus.com/book/${p.slug}"
-
-        private fun shareUrl(p: BookingPageDto): String = if (p.slug.isNullOrBlank()) "" else "https://pantopus.com/book/${p.slug}"
-
-        private fun displayName(
-            p: BookingPageDto,
-            pillar: SchedulingPillar,
-        ): String =
-            p.title?.takeIf { it.isNotBlank() } ?: when (pillar) {
-                SchedulingPillar.Personal -> "Your booking page"
-                SchedulingPillar.Home -> "Household"
-                SchedulingPillar.Business -> "Your business"
-            }
 
         private fun displayRole(
             p: BookingPageDto,
@@ -622,9 +621,12 @@ class SchedulingHubViewModel
                     HubManageItem(
                         id = "memberAvailability",
                         icon = PantopusIcon.Users,
-                        label = "Member availability",
+                        label = if (owner is SchedulingOwner.Business) "Team availability" else "Member availability",
                         value = null,
-                        route = SchedulingRoutes.AVAILABILITY_LIST,
+                        // A business's is its team's week; a household's is each member's own.
+                        route =
+                            (owner as? SchedulingOwner.Business)?.let { SchedulingRoutes.teamAvailability(it.businessUserId) }
+                                ?: SchedulingRoutes.AVAILABILITY_LIST,
                     )
                 }
             rows +=
@@ -643,10 +645,12 @@ class SchedulingHubViewModel
                         label = "Bookings",
                         value = if (pending.size == 1) "1 needs approval" else "${pending.size} need approval",
                         alert = true,
-                        route = SchedulingRoutes.BOOKINGS_INBOX,
+                        route = bookingsRoute(),
                     )
             }
+            (owner as? SchedulingOwner.Business)?.takeIf { canEdit }?.let { rows += businessRows(it) }
             if (canEdit) {
+                rows += bookingLinkRows(owner, eventTypes)
                 rows +=
                     HubManageItem(
                         id = "settings",
@@ -660,6 +664,32 @@ class SchedulingHubViewModel
             }
             return rows
         }
+
+        /** What only a business has: a booking taken by phone, session packages (while bookings are paid for) and its own rules. */
+        private fun businessRows(business: SchedulingOwner.Business): List<HubManageItem> =
+            listOfNotNull(
+                HubManageItem(
+                    id = "manualBooking",
+                    icon = PantopusIcon.CalendarPlus,
+                    label = "Add a booking",
+                    value = null,
+                    route = SchedulingRoutes.manualBooking(business.routeKind, business.ownerRouteId),
+                ),
+                HubManageItem(
+                    id = "packages",
+                    icon = PantopusIcon.Package,
+                    label = "Session packages",
+                    value = null,
+                    route = SchedulingRoutes.packagesList(business.businessUserId),
+                ).takeIf { flags.paidSchedulingEnabled },
+                HubManageItem(
+                    id = "businessSettings",
+                    icon = PantopusIcon.SlidersHorizontal,
+                    label = "Booking rules",
+                    value = null,
+                    route = SchedulingRoutes.businessSettings(business.businessUserId),
+                ),
+            )
 
         // Mirrors iOS SchedulingHubModel.summarizeRules: real day label + earliest–latest hours
         // from the actual rules, not the hardcoded "Mon–Fri, 9–5" / "N days set" that ignored
@@ -702,22 +732,20 @@ class SchedulingHubViewModel
 
         fun onboardingRoute(): String = SchedulingRoutes.onboarding(null)
 
-        fun startSetupRoute(): String =
-            when (val current = owner) {
-                is SchedulingOwner.Personal -> SchedulingRoutes.SETUP_WIZARD
-                is SchedulingOwner.Business ->
-                    SchedulingRoutes.onboarding(SchedulingRoutes.FLOW_BUSINESS, current.routeKind, current.ownerRouteId)
-                is SchedulingOwner.Home ->
-                    SchedulingRoutes.onboarding(SchedulingRoutes.FLOW_HOME, current.routeKind, current.ownerRouteId)
-            }
+        fun startSetupRoute(): String = owner.startSetupRoute()
 
-        fun bookingsRoute(): String = SchedulingRoutes.BOOKINGS_INBOX
+        fun bookingsRoute(): String =
+            (owner as? SchedulingOwner.Business)?.let { SchedulingRoutes.businessBookings(it.businessUserId) }
+                ?: SchedulingRoutes.BOOKINGS_INBOX
 
         /** Top-bar overflow → Settings, carrying the current owner (its danger zone is owner-scoped). */
         fun settingsRoute(): String = SchedulingRoutes.settings(owner.routeKind, owner.ownerRouteId)
 
-        /** Summary card "See insights" → A15 insights dashboard (mirrors iOS `openInsights`). */
-        fun insightsRoute(): String = SchedulingRoutes.INSIGHTS_DASHBOARD
+        /** Summary card "See insights" → A15 insights dashboard, about this owner's bookings (mirrors iOS `openInsights`). */
+        fun insightsRoute(): String {
+            insights.pendingOwner = owner
+            return SchedulingRoutes.INSIGHTS_DASHBOARD
+        }
 
         private fun parseInstant(raw: String?): Instant? {
             if (raw.isNullOrBlank()) return null
@@ -795,3 +823,22 @@ private data class HubFetchData(
     /** Member user-id → display name for cross-owner host attribution (empty on personal hubs). */
     val memberNames: Map<String, String>,
 )
+
+private fun bookingLinkRows(
+    owner: SchedulingOwner,
+    eventTypes: List<EventTypeDto>,
+): List<HubManageItem> =
+    buildList {
+        if (owner is SchedulingOwner.Personal && eventTypes.any { it.isActive == true && (it.defaultDuration ?: 0) > 0 }) {
+            add(
+                HubManageItem(
+                    id = "recurringSetup",
+                    icon = PantopusIcon.ArrowsRepeat,
+                    label = "Plan repeat visits",
+                    value = null,
+                    route = SchedulingRoutes.RECURRING_SETUP,
+                ),
+            )
+        }
+        add(oneOffLinkRow(owner))
+    }

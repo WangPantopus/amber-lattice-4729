@@ -10,14 +10,14 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { mailbox } from '@pantopus/api';
-import { SERIF } from './cardArt';
+import { firstNameOf, SERIF } from './cardArt';
 import CardPhotoViewer, { LiveMark, type PhotoOrigin } from './CardPhotoViewer';
 
 export type PrintSource =
   | { own: string }
   | { sent: string; fileId: string }
   | { piece: string; fileId: string }
-  | { claim: string; token: string; fileId: string };
+  | { claim: string; token: string; fileId: string; tz?: string };
 
 /** The photo's bytes as an object URL (null while loading, or `failed`), for as long as the caller shows it. */
 export function useCardMediaUrl(source: PrintSource | null): { url: string | null; failed: boolean } {
@@ -104,7 +104,7 @@ export default function CardPrint({
   };
   const ratio = width && height ? `${width} / ${height}` : '4 / 3';
   const date = printedDate(datedOn);
-  const first = fromName.split(/\s+/)[0] || 'them';
+  const first = fromName.trim() ? firstNameOf(fromName) : 'them';
   return (
     <figure
       className={`relative m-0 inline-block bg-[#fbfaf6] p-[6%] pb-[14%] shadow-[0_14px_26px_rgba(4,3,2,0.45),0_2px_4px_rgba(4,3,2,0.25)] ${className}`}

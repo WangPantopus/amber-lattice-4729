@@ -15,17 +15,8 @@ import './pinboard.css';
 
 type Person = Moment['author'];
 
-export interface PinboardInfo {
-  start_id: string;
-  prompt: string;
-  pieces: number;
-  open: boolean;
-  is_start: boolean;
-}
-export function pinboardOf(m: Moment | null | undefined): PinboardInfo | null {
-  const p = (m as (Moment & { pinboard?: PinboardInfo | null }) | null | undefined)?.pinboard;
-  return p && typeof p.start_id === 'string' ? p : null;
-}
+// A Moment's pinboard: in a file of its own, so the Pulse page reads it without loading this view.
+export { pinboardOf, type PinboardInfo } from '../together';
 
 interface Board {
   start_id: string;

@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
+import type { OwnerCheck, RefusedClaim } from '@pantopus/api';
+import { placeHomeParam } from '@/components/archetypes/place';
 import { claimAddress, myClaimsQuery, myHomesQuery, type MyHomesReply } from '@/lib/myHomes';
 import { showsMyHomesCopy } from '@/lib/householdCopy';
 import { getAuthToken } from '@pantopus/api';
@@ -12,6 +14,7 @@ import { removalLink } from '@/components/home/member-removals/removalModel';
 import { useSavedRemoval } from '@/components/home/member-removals/useSavedRemoval';
 type MyHome = Awaited<ReturnType<typeof api.homes.getMyHomes>>['homes'][number];
 type Claim = Awaited<ReturnType<typeof api.homeOwnership.getMyOwnershipClaims>>['claims'][number];
+import { ShimmerBlock } from '@/components/ui/Shimmer';
 import { toast } from '@/components/ui/toast-store';
 import { failureMessage } from '@/components/home/share/shareFailure';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -19,34 +22,90 @@ import { validateResidencyPage, residencyRequestLabel, residencyReviewLabel } fr
 import { unitText } from '@/components/homes/creation/homeCreationModel';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import { useMailAvailable } from '@/components/place/fastVerify/useVerifyOptions';
+import { ownerHref } from '@/components/place/fastVerify/version2';
+import { claimHasDocument, claimOwnerCheck, ownerLabel, ownerStep } from '@/components/place/fastVerify/ownerCheck';
+import OwnerCheckPanel from '@/components/place/fastVerify/OwnerCheckPanel';
+import DocumentInReviewNote from '@/components/homes/DocumentInReviewNote';
+import RefusedHomes, { refusedClaims, refusedRequests } from '@/components/homes/RefusedHomes';
 import ClaimApprovalChecklist, { claimStatusLabel, openInfoRequest } from '@/components/homes/ClaimApprovalChecklist';
 import ClaimInfoRequestNote from '@/components/homes/ClaimInfoRequestNote';
 import { EVERYTHING, RECONNECTED, onSyncTopic } from '@/lib/syncSignals';
+import { claimInProgress } from '@/lib/claimInProgress';
 type ResidencyRequest = Awaited<ReturnType<typeof api.homes.getMyResidencyRequests>>['requests'][number];
 type PendingClaim = { claim: Claim; addressLine: string; cityLine: string };
 
 // What My Homes last showed for this signed-in session (homes, claims and the first page of residency
 // requests), so opening it again shows that at once and re-checks behind it. Tab memory only; the
 // session marker changes on any sign-in, sign-out or account switch, so another account's copy never shows.
-type PageCopy = { session: string; homes: MyHome[]; pendingClaims: PendingClaim[]; askedClaims: Claim[]; residencyRequests: ResidencyRequest[]; residencyCursor: string | null };
+type PageCopy = { session: string; homes: MyHome[]; pendingClaims: PendingClaim[]; askedClaims: Claim[]; refused: RefusedClaim[]; residencyRequests: ResidencyRequest[]; residencyCursor: string | null };
 let lastPage: PageCopy | null = null;
-
-function claimInProgress(status: string) {
-  return status === 'under_review';
-}
 
 // Returning to the page (switching tabs, clicking back into the window) refreshes the list in
 // the background at most this often. An account change always clears and reloads at once.
 const FOCUS_REFRESH_MS = 30_000;
 
+/** The page's solid button: black on light, light on dark, where black would sink into the page. */
+const SOLID = 'bg-black text-white hover:bg-gray-900 dark:bg-app-text dark:text-app-surface dark:hover:bg-app-text/90';
+
 function HeldHomeMailLink({ homeId }: { homeId: string }) {
   const mailAvailable = useMailAvailable(homeId);
   if (!mailAvailable) return null;
   return (
-    <Link href={`/app/homes/${homeId}/verify-postcard`} className="px-3 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-gray-900">
+    <Link href={`/app/homes/${homeId}/verify-postcard`} className={`px-3 py-2 rounded-lg text-sm font-semibold ${SOLID}`}>
       Verify by mail
     </Link>
   );
+}
+
+/** What the claim waits on: an owner's ID and title check has its own words (VERIFY2). */
+function ClaimChip({ claim }: { claim: Claim }) {
+  const owner = claimOwnerCheck(claim);
+  const waiting = owner && !openInfoRequest(claim) ? ownerLabel(owner, claimHasDocument(claim)) : null;
+  return <>{waiting ? `Ownership claim · ${waiting}` : claimStatusLabel(claim)}</>;
+}
+
+/** The card's own link: what opening the claim is for. */
+function ClaimNext({ claim }: { claim: Claim }) {
+  const owner = claimOwnerCheck(claim);
+  if (openInfoRequest(claim)) return <>Upload documents →</>;
+  if (claim.claim_type === 'resident') return <>Continue →</>;
+  // Nothing left for the owner to do (VERIFY2): the check is running, waiting, or with a person.
+  return <>{owner && ['checking', 'waiting', 'person'].includes(ownerStep(owner)) ? 'See where it stands →' : 'Continue ownership verification →'}</>;
+}
+
+/** What the claim still needs: an owner's ID and title check, or today's checklist. */
+function ClaimProgress({ claim, onUpload, onOwner }: { claim: Claim; onUpload: () => void; onOwner: (owner: OwnerCheck) => void }) {
+  const router = useRouter();
+  const owner = claimOwnerCheck(claim);
+  const page = ownerHref(claim.home_id, claim.id);
+  // With a document already in, or no ID check to offer, today's checklist says what is left; the ID check still
+  // starts on the claim's page, which says what is sent where.
+  const start = owner?.state === 'can_start' || owner?.state === 'id_needed';
+  if (owner && !(start && (!owner.id_check_available || claimHasDocument(claim)))) {
+    return (
+      <div className="mt-3 rounded-lg border border-violet-200 dark:border-violet-800 bg-white/70 dark:bg-app-surface/40 p-4">
+        <OwnerCheckPanel
+          compact
+          homeId={claim.home_id}
+          owner={{ ...owner, claim_id: owner.claim_id ?? claim.id }}
+          identity={claim.approval?.identity}
+          onStart={() => router.push(page)}
+          onUpload={() => router.push(`${page}&upload=1`)}
+          onOwner={onOwner}
+        />
+      </div>
+    );
+  }
+  return claim.approval ? (
+    <ClaimApprovalChecklist
+      homeId={claim.home_id}
+      claimId={claim.id}
+      residency={claim.claim_type === 'resident'}
+      approval={claim.approval}
+      onIdentity={owner ? () => router.push(page) : undefined}
+      onUpload={onUpload}
+    />
+  ) : null;
 }
 
 export default function HomesPage() {
@@ -60,7 +119,7 @@ export default function HomesPage() {
     if (lastPage?.session === api.authSessionMarker() && showsMyHomesCopy({ homes: lastPage.homes })) return lastPage;
     const kept = queryClient.getQueryData<MyHomesReply>(myHomesQuery().queryKey);
     return showsMyHomesCopy(kept) && kept?.homes.length
-      ? { homes: kept.homes, pendingClaims: [], askedClaims: [], residencyRequests: [], residencyCursor: null } : null;
+      ? { homes: kept.homes, pendingClaims: [], askedClaims: [], refused: [], residencyRequests: [], residencyCursor: null } : null;
   });
   const seeded = useRef(seed !== null);
   const [homes, setHomes] = useState<MyHome[]>(seed?.homes ?? []);
@@ -69,6 +128,7 @@ export default function HomesPage() {
   const [pendingClaims, setPendingClaims] = useState<PendingClaim[]>(seed?.pendingClaims ?? []);
   // Claims on homes listed under Your homes that a Pantopus reviewer asked more of (Request info).
   const [askedClaims, setAskedClaims] = useState<Claim[]>(seed?.askedClaims ?? []);
+  const [refused, setRefused] = useState<RefusedClaim[]>(seed?.refused ?? []);
   const [loading, setLoading] = useState(!seeded.current);
   const [error, setError] = useState('');
   // Leaving keeps what's shown, unless a home on it may not show before its re-check.
@@ -87,8 +147,9 @@ export default function HomesPage() {
   // A refresh that replaces the residency list bumps this, so an older "Load more" page isn't appended to it.
   const residencyEpoch = useRef(0);
   const morePages = useRef(false);
+  const identityReturn = useRef<string | null>(null);
   const retire = useCallback(() => {
-    generation.current++; ready.current = null; setHomes([]); setPendingClaims([]); setAskedClaims([]); setLoading(true);
+    generation.current++; ready.current = null; setHomes([]); setPendingClaims([]); setAskedClaims([]); setRefused([]); setLoading(true);
     setResidencyRequests([]); setResidencyCursor(null); setLoadingMore(false); setMoreError(''); setRefreshError('');
   }, []);
   const abandon = useCallback(() => { generation.current++; ready.current = null; }, []);
@@ -100,7 +161,7 @@ export default function HomesPage() {
     lastAttempt.current = Date.now();
     if (!background) {
       ready.current = null; morePages.current = false;
-      setHomes([]); setPendingClaims([]); setAskedClaims([]);
+      setHomes([]); setPendingClaims([]); setAskedClaims([]); setRefused([]);
       setResidencyRequests([]); setResidencyCursor(null); setLoadingMore(false); setMoreError('');
       setLoading(true);
       setError('');
@@ -137,6 +198,12 @@ export default function HomesPage() {
       const sharedIds = new Set(list.filter(h => h.access_kind === 'shared').map(h => h.id));
       const claims = claimsRes?.claims;
       if (!Array.isArray(claims)) throw new Error('Your verification progress could not be loaded. Please retry.');
+      // An owner back from Stripe goes on to the claim's page, which waits for the ID and title check (VERIFY2).
+      const checked = identityReturn.current ? claims.find((c) => c.id === identityReturn.current && claimOwnerCheck(c)) : undefined;
+      if (checked) {
+        identityReturn.current = null;
+        router.replace(`${ownerHref(checked.home_id, checked.id)}&returned=1`);
+      }
       // Each claim is named by the address you claimed (your own entry), as on iOS and Android.
       const enriched = claims.filter((c) => claimInProgress(c.status) && c.home_id
         && (!homeIds.has(c.home_id) || (c.claim_type === 'owner' && sharedIds.has(c.home_id))))
@@ -145,18 +212,18 @@ export default function HomesPage() {
         && !(c.claim_type === 'owner' && sharedIds.has(c.home_id)) && openInfoRequest(c));
       // A page that opened on the kept list becomes ready with its first confirmed answer.
       if (!background || ready.current === null) ready.current = current;
-      setHomes(list); setPendingClaims(enriched); setAskedClaims(asked);
+      setHomes(list); setPendingClaims(enriched); setAskedClaims(asked); setRefused(claimsRes.refused ?? []);
       // Keep the older requests someone already paged through; a refresh only renews the first page.
       if (!background || !morePages.current) {
         residencyEpoch.current++; setLoadingMore(false); setMoreError('');
         setResidencyRequests(residencyRes.requests); setResidencyCursor(residencyRes.next_cursor);
       }
-      lastPage = showsMyHomesCopy({ homes: list }) ? { session, homes: list, pendingClaims: enriched, askedClaims: asked,
+      lastPage = showsMyHomesCopy({ homes: list }) ? { session, homes: list, pendingClaims: enriched, askedClaims: asked, refused: claimsRes.refused ?? [],
         residencyRequests: residencyRes.requests, residencyCursor: residencyRes.next_cursor } : null;
     } catch (e: unknown) {
       if (generation.current !== revision) return;
       if (background) { setRefreshError('Your homes couldn’t be refreshed, so this list may be out of date.'); return; }
-      setHomes([]); setPendingClaims([]); setAskedClaims([]); ready.current = null;
+      setHomes([]); setPendingClaims([]); setAskedClaims([]); setRefused([]); ready.current = null;
       setError(e instanceof Error ? e.message : 'Failed to load homes');
     } finally {
       inFlight.current--;
@@ -233,15 +300,17 @@ export default function HomesPage() {
 
   // Back from Stripe's identity check (?identity_check=<claim id>): read the check once the claims
   // are listed, refresh the list and say where it stands.
-  const identityReturn = useRef<string | null>(null);
   useEffect(() => {
     const url = new URL(window.location.href);
+    // Back from a resident's ID check (?id_check=<home id>, VERIFY2): its own page reads the answer.
+    const idCheckHome = placeHomeParam(url.searchParams.get('id_check'));
+    if (idCheckHome) { router.replace(`/app/homes/${idCheckHome}/verify-id?returned=1`); return; }
     const claimId = url.searchParams.get('identity_check');
     if (!claimId) return;
     identityReturn.current = claimId;
     url.searchParams.delete('identity_check');
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
-  }, []);
+  }, [router]);
   const identityPoll = useRef<(() => void) | null>(null);
   useEffect(() => () => identityPoll.current?.(), []);
   useEffect(() => {
@@ -327,8 +396,10 @@ export default function HomesPage() {
     }
   };
 
-  const visibleHomes = homes.filter(h => h.access_kind !== 'verification' || h.ownership_status === 'pending' || h.pending_claim_id
-    || !residencyRequests.some(r => r.home_id === h.id));
+  const turnedDown = refusedRequests(homes);
+  const visibleHomes = homes.filter(h => !turnedDown.includes(h) && (h.access_kind !== 'verification' || h.ownership_status === 'pending' || h.pending_claim_id
+    || !residencyRequests.some(r => r.home_id === h.id)));
+  const visibleRefused = refusedClaims(refused, homes);
   const visibleRequests = residencyRequests.filter(r => !homes.some(h => h.id === r.home_id && h.access_kind !== 'verification'));
   return (
     <div className="bg-app-surface-raised">
@@ -337,7 +408,7 @@ export default function HomesPage() {
           <h1 className="text-xl font-semibold text-app-text">My Homes</h1>
           <div className="flex flex-wrap items-center justify-end gap-3">
           <Link href="/app/landlord/properties" className="text-sm font-semibold underline">Rental properties</Link>
-          <Link href="/app/homes/new" className="px-3 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-gray-900">
+          <Link href="/app/homes/new" className={`px-3 py-2 rounded-lg text-sm font-semibold ${SOLID}`}>
             Add home
           </Link>
           </div>
@@ -350,20 +421,29 @@ export default function HomesPage() {
           </div>
         )}
         {loading ? (
-          <div className="text-app-text-secondary">Loading…</div>
+          <div role="status" className="space-y-4">
+            <span className="sr-only">Loading your homes…</span>
+            {[0, 1].map((i) => (
+              <div key={i} aria-hidden className="flex flex-col items-start gap-3 rounded-xl border border-app-border bg-app-surface p-5">
+                <ShimmerBlock className="h-5 w-48 max-w-full" />
+                <ShimmerBlock className="h-4 w-36" />
+                <ShimmerBlock className="h-6 w-20 rounded-full" />
+              </div>
+            ))}
+          </div>
         ) : error ? (
           <div role="alert" className="rounded-xl border border-app-border p-5">
             <p className="text-red-600">{error}</p>
             <button type="button" onClick={() => void load()} className="mt-3 rounded-lg border border-app-border px-3 py-2 text-sm font-semibold">Retry</button>
           </div>
-        ) : homes.length === 0 && pendingClaims.length === 0 && residencyRequests.length === 0 ? (
+        ) : homes.length === 0 && pendingClaims.length === 0 && residencyRequests.length === 0 && visibleRefused.length === 0 ? (
           <div className="rounded-xl border border-app-border bg-app-surface p-6">
             <div className="text-lg font-semibold">No homes yet</div>
             <p className="mt-1 text-app-text-secondary">
               Add a home to organize your own tasks. If you submitted ownership proof for an address,
               it will appear under verification while your claim is in review.
             </p>
-            <Link href="/app/homes/new" className="inline-block mt-4 px-4 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-gray-900">
+            <Link href="/app/homes/new" className={`inline-block mt-4 px-4 py-2 rounded-lg text-sm font-semibold ${SOLID}`}>
               Add your first home
             </Link>
           </div>
@@ -398,14 +478,14 @@ export default function HomesPage() {
                           <div className="text-base font-semibold text-app-text">{addressLine}</div>
                           <div className="text-sm text-app-text-secondary">{cityLine}</div>
                           <div className="mt-2 inline-flex items-center rounded-full bg-violet-100 dark:bg-violet-900/50 px-2.5 py-1 text-xs font-semibold text-violet-800 dark:text-violet-200">
-                            {claimStatusLabel(claim)}
+                            <ClaimChip claim={claim} />
                           </div>
                           {asked ? <ClaimInfoRequestNote request={asked} className="mt-3" /> : null}
                           <p className="mt-2 text-xs text-app-text-secondary">
                             This claim does not grant household access.
                             {hasPrivateSetup ? ' Your private tasks remain available while verification is pending.' : ''}
                           </p>
-                          <p className="mt-2 text-sm text-app-text-secondary">{asked ? 'Upload documents →' : residency ? 'Continue →' : 'Continue ownership verification →'}</p>
+                          <p className="mt-2 text-sm text-app-text-secondary"><ClaimNext claim={claim} /></p>
                         </div>
                         <button
                           type="button"
@@ -416,21 +496,19 @@ export default function HomesPage() {
                           {busy ? '…' : 'Withdraw'}
                         </button>
                       </div>
-                      {claim.approval ? (
-                        <ClaimApprovalChecklist
-                          homeId={claim.home_id}
-                          claimId={claim.id}
-                          residency={residency}
-                          approval={claim.approval}
-                          onUpload={() => router.push(href)}
-                        />
-                      ) : null}
+                      <ClaimProgress
+                        claim={claim}
+                        onUpload={() => router.push(href)}
+                        onOwner={(owner) => setPendingClaims((previous) => previous.map((item) => (item.claim.id === claim.id
+                          ? { ...item, claim: { ...item.claim, owner } } : item)))}
+                      />
                       </div>
                     );
                   })}
                 </div>
               </section>
             ) : null}
+            <RefusedHomes requests={turnedDown} claims={visibleRefused} onRemove={leave} />
             {visibleHomes.length > 0 ? (
               <section>
                 <h2 className="text-xs font-bold uppercase tracking-wide text-app-text-secondary mb-3">Your homes</h2>
@@ -472,17 +550,18 @@ export default function HomesPage() {
                               : 'Start with your own tasks while verification is pending.'}</p>}
                           {verification && <p className="mt-2 text-sm text-app-text-secondary">Household access is awaiting verification. Continue your request to see its current status.</p>}
                           {askedRequest ? <ClaimInfoRequestNote request={askedRequest} className="mt-3" /> : null}
+                          <DocumentInReviewNote homeId={h.id} className="mt-3" />
                         </Link>
                         <div className="flex flex-wrap items-center gap-2">
                           {privateSetup && instantClaim && !claimHeld && (
                             <button type="button" onClick={() => claimNow(h.id)} disabled={claimingId === h.id}
-                              className="px-3 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-gray-900 disabled:opacity-60">
+                              className={`px-3 py-2 rounded-lg text-sm font-semibold ${SOLID} disabled:opacity-60`}>
                               {claimingId === h.id ? 'Claiming…' : 'Claim it now'}
                             </button>
                           )}
                           {claimHeld && <HeldHomeMailLink homeId={h.id} />}
                           {askedHref && (
-                            <Link href={askedHref} className="px-3 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-gray-900">Upload documents</Link>
+                            <Link href={askedHref} className={`px-3 py-2 rounded-lg text-sm font-semibold ${SOLID}`}>Upload documents</Link>
                           )}
                           <Link href={destination} className="px-3 py-2 rounded-lg border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">{action}</Link>
                           {!verification && (privateSetup || residencyRequests.some(r => r.home_id === h.id)) && <Link href={`/app/homes/${h.id}/residency`} className="px-3 py-2 rounded-lg border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">Residency status</Link>}
@@ -499,15 +578,15 @@ export default function HomesPage() {
               </section>
             ) : null}
             {(visibleRequests.length > 0 || residencyCursor) && <section aria-labelledby="residency-requests-heading">
-              <h2 id="residency-requests-heading" className="text-xs font-bold uppercase tracking-wide text-app-text-secondary mb-3">Your residency requests</h2>
-              <p className="mb-4 text-sm text-app-text-secondary">These addresses come from your requests. Check status for current access and the next step.</p>
+              <h2 id="residency-requests-heading" className="text-xs font-bold uppercase tracking-wide text-app-text-secondary mb-3">Homes you asked to join</h2>
+              <p className="mb-4 text-sm text-app-text-secondary">You see a home once somebody there lets you in, or you have shown that you live there.</p>
               <div className="space-y-4">
                 {visibleRequests.map(request => (
                   <div key={request.id} className="rounded-xl border border-app-border bg-app-surface p-5">
                     <p className="font-semibold text-app-text break-words">{residencyRequestLabel(request)}</p>
-                    <p className="mt-2 text-sm text-app-text-secondary">{residencyReviewLabel(request.status)}</p>
+                    <p className="mt-2 text-sm text-app-text-secondary">{residencyReviewLabel(request)}</p>
                     {request.home_id ? <Link href={`/app/homes/${request.home_id}/residency`} className="mt-3 inline-block rounded-lg border border-app-border px-3 py-2 text-sm font-semibold text-app-text hover:bg-app-hover">Check status</Link>
-                      : <p className="mt-2 text-sm text-app-text-secondary">This historical request no longer has a Home destination.</p>}
+                      : <p className="mt-2 text-sm text-app-text-secondary">This home isn’t on Pantopus anymore.</p>}
                   </div>
                 ))}
               </div>

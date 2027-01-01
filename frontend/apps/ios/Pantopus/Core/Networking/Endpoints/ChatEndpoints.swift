@@ -35,6 +35,12 @@ public enum ChatEndpoints {
         )
     }
 
+    /// `PUT /api/chat/conversations/:otherUserId/hidden` — "Hide this chat": out of this person's own list, on every
+    /// device, until a new message arrives. Nothing is deleted, and the other person isn't told.
+    public static func setHidden(otherUserId: String, hidden: Bool) -> Endpoint {
+        Endpoint(method: .put, path: "/api/chat/conversations/\(otherUserId)/hidden", body: ["hidden": hidden])
+    }
+
     /// `GET /api/chat/rooms/:roomId` — the room's type and participants,
     /// for participants only. A chat link carries only the room id; this
     /// tells a direct room's other person apart.
@@ -139,11 +145,12 @@ public enum ChatEndpoints {
     /// with another user. Idempotent server-side
     /// (`get_or_create_direct_chat`), so safe to call before every
     /// first send in a person thread. Route `backend/routes/chats.js:871`.
-    public static func createDirectChat(otherUserId: String) -> Endpoint {
+    /// `asBusinessUserId`: the business its team member writes as.
+    public static func createDirectChat(otherUserId: String, asBusinessUserId: String? = nil) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/chat/direct",
-            body: CreateDirectChatBody(otherUserId: otherUserId)
+            body: CreateDirectChatBody(otherUserId: otherUserId, asBusinessUserId: asBusinessUserId)
         )
     }
 
@@ -253,9 +260,11 @@ private struct ChatChangesBody: Encodable {
 /// `backend/routes/chats.js:135`.
 public struct CreateDirectChatBody: Encodable, Sendable {
     public let otherUserId: String
+    public let asBusinessUserId: String?
 
-    public init(otherUserId: String) {
+    public init(otherUserId: String, asBusinessUserId: String? = nil) {
         self.otherUserId = otherUserId
+        self.asBusinessUserId = asBusinessUserId
     }
 }
 

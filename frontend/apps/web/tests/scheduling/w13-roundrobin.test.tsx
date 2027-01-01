@@ -11,27 +11,21 @@ const owner: SchedulingOwnerRef = { ownerType: "business", ownerId: "biz-1" };
 const roster: TeamMemberView[] = [
   {
     id: "a",
-    seatId: "s1",
     name: "Dana Reyes",
     role: "Stylist",
     isYou: false,
-    isActive: true,
   },
   {
     id: "b",
-    seatId: "s2",
     name: "Marcus Lee",
     role: "Stylist",
     isYou: false,
-    isActive: true,
   },
   {
     id: "c",
-    seatId: "s3",
     name: "Priya Nair",
     role: "Color",
     isYou: true,
-    isActive: true,
   },
 ];
 

@@ -75,6 +75,7 @@ extension HolidayCardFlowViewModel {
             // A photo card (cards-next 4.2): sealed with its photo as the front.
             content.photoFront = photoFrontSpec
             content.thankYou = cardThankYou
+            content.strip = cardStrip
             return content
         }
         var content = CardTableContent(
@@ -99,6 +100,7 @@ extension HolidayCardFlowViewModel {
         )
         content.photoFront = photoFrontSpec
         content.thankYou = cardThankYou
+        content.strip = cardStrip
         return content
     }
 }
@@ -215,10 +217,13 @@ struct CardTableSendCover: ViewModifier {
                 SensitivePasteboard.copy(link)
                 model?.showToast("Link copied.")
             }
-            let shareLink = CardTableMenuItem(title: "Share", identifier: "cardTableSendShareLink") { [weak model] in
+            return .sent(
+                words: travelWords(HolidayCardWords.linkWaits, viewModel),
+                primary: HolidayCardWords.sendTheLink,
+                buttons: [copy, model.quietDone] + again
+            ) { [weak model] in
                 model?.linkShareText = "\(HolidayCardWords.kindWithArticle(viewModel.cardThankYou)) for you from \(from): \(link)"
             }
-            return .sent(words: travelWords("Your card is ready.", viewModel), primary: "Done", buttons: [copy, shareLink] + again)
         }
         let first = MailPieceModel.firstText(card.toName).map(HolidayCardWords.firstName) ?? "them"
         let arrives = HolidayCardWords.arrivalLine(card, improved: viewModel.improved)
@@ -278,15 +283,12 @@ struct CardTableSendPage: View {
                 store: viewModel.stamps,
                 short: viewModel.stampShort,
                 forMedia: viewModel.stampsForMedia,
+                mediaLine: viewModel.linkMediaLine ?? HolidayCardMediaRow.needsStampLine,
+                linkFree: viewModel.cards?.linkFree == true,
                 season: StampSeasonWords(viewModel.cards)
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
         }
         // Its own question: the Sent page under the table asks with the flow's.
-        .sheet(isPresented: Binding(get: { model.linkShareText != nil }, set: { if !$0 { model.linkShareText = nil } })) {
-            SystemShareSheet(items: [model.linkShareText ?? ""])
-        }
         .confirmationDialog(
             "Take your card back?",
             isPresented: Binding(get: { model.asksTakeBack }, set: { model.asksTakeBack = $0 }),
@@ -311,7 +313,9 @@ struct CardTableSendPage: View {
 
     /// As the Sent page says it.
     private var takeBackMessage: String {
+        if viewModel.sent?.noStamp == true { return "Your link will say you took it back." }
         let after = viewModel.cards?.postageEnabled == true ? HolidayCardWords.stampComesBack : "You can send a card again today."
+        if viewModel.sent?.byLink == true { return "Your link will say you took it back. \(after)" }
         if viewModel.sent?.emailSendAt != nil { return "\(HolidayCardWords.notEmailedYet) \(after)" }
         if viewModel.sent?.byEmail == true { return "The link in their email will say you took it back. \(after)" }
         return "It won’t go out with the morning mail. \(after)"

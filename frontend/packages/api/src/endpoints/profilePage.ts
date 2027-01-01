@@ -72,9 +72,15 @@ export interface ProfilePlace {
   tz?: string | null;
   /** The city's time when the page was composed, "7:12 PM"; null when unknown (draw the label alone). */
   time?: string | null;
-  /** dawn | day | evening | night; later values may add "_rain" and the like (draw the part before "_"). */
+  /** dawn | day | evening | night, then "_cloudy" | "_fog" | "_rain" | "_snow" | "_storm" when it is known and not clear (draw the part before "_" for any other). */
   sky?: string | null;
 }
+
+/** A part of a picture, in shares of its width and height. */
+export interface ProfileCoverFrame { x: number; y: number; width: number; height: number }
+
+/** The picture at the top of a profile: the whole of it, and the part the person chose to show there. */
+export interface ProfileCover { url: string; width: number; height: number; frame: ProfileCoverFrame }
 
 export interface ProfilePageHeader {
   user_id: string;
@@ -87,6 +93,8 @@ export interface ProfilePageHeader {
   /** Their tagline, said; null when they have none. */
   headline?: string | null;
   portrait_url?: string | null;
+  /** Their own picture for the top of the page, in the place of the sky; null draws the sky. */
+  cover?: ProfileCover | null;
   /** One short phrase for the view; null on a link. */
   seen_as?: string | null;
   /** Null unless the city reaches this viewer. */
@@ -163,6 +171,13 @@ export interface ProfileKnownForBlock extends BlockBase {
 /** No shown lines, but this viewer may write one (P3.2): a kind older apps skip. */
 export interface ProfileKnownForWriteBlock extends BlockBase, ProfileKnownForWrite {
   kind: 'known_for_write';
+}
+
+/** The person's own page with every line about them hidden: the note and the way back to the list. A kind older apps skip. */
+export interface ProfileKnownForHiddenBlock extends BlockBase {
+  kind: 'known_for_hidden';
+  text: string;
+  more?: ProfileMore | null;
 }
 
 /** The person's own page, while lines wait for them to show or keep hidden (P3.2). */
@@ -250,6 +265,42 @@ export interface ProfileShelfBlock extends BlockBase {
   objects: ProfileShelfObject[];
 }
 
+/**
+ * One thing on the wall: a piece's picture, a line someone wrote, a certificate, or the person's rings. The frame is
+ * drawn from its ink: Said is a pinned print, Signed a brass frame, Seen a solid one.
+ */
+export interface ProfileWallFrame {
+  id: string;
+  kind: 'picture' | 'letter' | 'certificate' | 'rings' | string;
+  ink: ProfileInk;
+  title: string;
+  /** Under the ink's word on the label: "A paid job, signed by Dan Reyes". */
+  how: string | null;
+  /** The year, after the title. */
+  when: string | null;
+  picture_url: string | null;
+  /** A letter's words, "Good through April 2028", "Since 2023". */
+  text: string | null;
+  /** A letter's writer; on a link only `did` ("Someone who hired Maria"). */
+  who?: { name: string | null; user_id: string | null; username?: string | null; portrait_url: string | null; did: string | null } | null;
+  link: ProfileLink | null;
+}
+
+/**
+ * "On Maria's wall": what this viewer may see anyway, hung at the front of the first tab. Sent only to an app that names
+ * `wall` in its parts, and empty only to the owner.
+ */
+export interface ProfileWallBlock extends BlockBase {
+  kind: 'wall';
+  /** The time of day over the person's city, where this viewer sees the city; else day. */
+  light: 'dawn' | 'day' | 'evening' | 'night' | string;
+  frames: ProfileWallFrame[];
+  more?: ProfileMore | null;
+  /** The owner alone: how the wall hangs, and the empty place's words. */
+  note?: string | null;
+  add?: { text: string } | null;
+}
+
 /** Get to know: said lines with the prompt's catalog key (skip a key the app doesn't know). */
 export interface ProfilePromptsBlock extends BlockBase {
   kind: 'prompts';
@@ -313,6 +364,17 @@ export interface ProfileLinkCard {
   how?: string | null;
   /** The owner's card only: false for pages anyone can edit (wikis), which can't be proven (p2.5). */
   provable?: boolean | null;
+  /** The owner's card only, and only where the server can ask the link's site: signing in there proves the page. */
+  sign_in?: ProfileLinkSignIn | null;
+}
+
+/** The other way to prove a page: signing in to the site it is on (CONTRACT "Proving a link by signing in"). */
+export interface ProfileLinkSignIn {
+  site: string;
+  name: string;
+  text: string;
+  note?: string | null;
+  terms?: { text: string; url: string } | null;
 }
 
 /** A person, business or typed name on a piece (P2.5). Others see only signed people and typed names. */
@@ -425,12 +487,14 @@ export type ProfileKnownBlock =
   | ProfileSaysBlock
   | ProfileKnownForBlock
   | ProfileKnownForWriteBlock
+  | ProfileKnownForHiddenBlock
   | ProfileOpenDoorsBlock
   | ProfileCardsBlock
   | ProfileLinesForYouBlock
   | ProfileInCommonBlock
   | ProfileDoorsBlock
   | ProfileShelfBlock
+  | ProfileWallBlock
   | ProfileNoticeBlock
   | ProfilePromptsBlock
   | ProfilePinnedPostsBlock
@@ -553,6 +617,10 @@ export interface ProfileShare {
   /** Links for one purpose (v1.3). Absent while the server's PROFILE_LINKS is off: no section is drawn. */
   links_enabled?: boolean;
   links?: ProfileShareLink[];
+  /** The Work pieces a link can be given (P6.2), in the page's order; none: no chooser. */
+  link_pieces?: ProfileLinkPiece[];
+  /** Said before a save that picks a piece kept narrower than anyone with the link. */
+  link_pieces_note?: string | null;
   /** Phase 2 (P2.5): the Work row's "<shown> of your <total> pieces". */
   work_pieces?: { shown: number; total: number } | null;
   /** "Let people name me on their work"; absent while the server's PROFILE_TIES is off. */
@@ -567,6 +635,22 @@ export interface ProfileShare {
   ask_enabled?: boolean;
 }
 
+/** One piece the chooser of a link for one purpose lists (P6.2). */
+export interface ProfileLinkPiece {
+  id: string;
+  title: string;
+  kind: string | null;
+  year: string | null;
+  cover_url: string | null;
+  /** The piece's own "who sees it". */
+  audience: 'anyone' | 'members' | 'connections';
+  /** Whose work it is, for a piece they signed. */
+  with: string | null;
+  /** False: drawn with its note, but it can't be picked. */
+  can_show: boolean;
+  note: string | null;
+}
+
 /** A link for one purpose: its own parts, an optional last day, and how often it was opened (never by whom). */
 export interface ProfileShareLink {
   id: string;
@@ -574,6 +658,8 @@ export interface ProfileShareLink {
   /** https://pantopus.com/<username>/v/<key>: the key is shown only to the owner. */
   url: string;
   parts: Partial<Record<ProfileSharePartKey, boolean>>;
+  /** The Work pieces chosen for it that show now (P6.1); null or absent: every piece it may show. */
+  pieces?: string[] | null;
   /** YYYY-MM-DD: the link works through that Pacific day; null for no end. */
   ends_on: string | null;
   switched_off: boolean;
@@ -621,12 +707,12 @@ export async function getLinkPiece(username: string, key: string, pieceId: strin
 }
 
 /** Make a link for one purpose: parts not sent are off. */
-export async function createLink(body: { name: string; parts: Partial<Record<ProfileSharePartKey, boolean>>; ends_on: string | null }): Promise<ProfileShareLink> {
+export async function createLink(body: { name: string; parts: Partial<Record<ProfileSharePartKey, boolean>>; pieces?: string[] | null; ends_on: string | null }): Promise<ProfileShareLink> {
   return post<ProfileShareLink>('/api/profile-page/me/links', body);
 }
 
-/** Rename, change parts (merged), change or clear the last day, switch off or on. */
-export async function updateLink(id: string, body: { name?: string; parts?: Partial<Record<ProfileSharePartKey, boolean>>; ends_on?: string | null; switched_off?: boolean }): Promise<ProfileShareLink> {
+/** Rename, change parts (merged), choose its pieces (left out: the choice stays), change or clear the last day, switch off or on. */
+export async function updateLink(id: string, body: { name?: string; parts?: Partial<Record<ProfileSharePartKey, boolean>>; pieces?: string[] | null; ends_on?: string | null; switched_off?: boolean }): Promise<ProfileShareLink> {
   return patch<ProfileShareLink>(`/api/profile-page/me/links/${encodeURIComponent(id)}`, body);
 }
 
@@ -744,6 +830,16 @@ export async function checkLink(pieceId: string, linkId: string): Promise<Profil
   return post<ProfileLinkCard>(`${ME_PIECES}/${encodeURIComponent(pieceId)}/links/${encodeURIComponent(linkId)}/check`, {});
 }
 
+/** Starts signing in to the link's site: the address to open in a new tab, good for ten minutes and used once. */
+export async function startLinkSignIn(pieceId: string, linkId: string): Promise<{ url: string; site: string; name: string; expires_at: string }> {
+  return post<{ url: string; site: string; name: string; expires_at: string }>(`${ME_PIECES}/${encodeURIComponent(pieceId)}/links/${encodeURIComponent(linkId)}/sign-in`, { return_to: 'web' });
+}
+
+/** Back from the site with its one-time ticket: the card, Seen, or a 409 whose sentence says why not. */
+export async function finishLinkSignIn(pieceId: string, linkId: string, ticket: string): Promise<ProfileLinkCard> {
+  return post<ProfileLinkCard>(`${ME_PIECES}/${encodeURIComponent(pieceId)}/links/${encodeURIComponent(linkId)}/sign-in/finish`, { ticket });
+}
+
 // ── Phase 2: credits, signing and "Asked of you" (CONTRACT P2.5, p2.5; behind PROFILE_TIES) ──
 
 /** Someone asked to sign: a credit on a piece, or a role. */
@@ -849,6 +945,22 @@ export async function getLinkCircle(username: string, key: string): Promise<Prof
 
 export async function getLinkCirclePieces(username: string, key: string, userId: string): Promise<{ v: number; pieces: ProfilePiece[] }> {
   return get<{ v: number; pieces: ProfilePiece[] }>(`${linkBase(username, key)}/circle/${encodeURIComponent(userId)}`);
+}
+
+// ── The picture at the top of the page ──
+
+/** A new picture for the top of your page, whole, with the part to show there; the one before it is deleted. */
+export async function uploadCover(file: File, frame: ProfileCoverFrame): Promise<{ cover: ProfileCover }> {
+  return uploadFile<{ cover: ProfileCover }>('/api/upload/profile-cover', file, { frame: JSON.stringify(frame) });
+}
+
+/** Another part of the picture that is there. */
+export async function moveCover(frame: ProfileCoverFrame): Promise<{ cover: ProfileCover }> {
+  return put<{ cover: ProfileCover }>('/api/profile-page/me/cover', { frame });
+}
+
+export async function removeCover(): Promise<{ cover: null }> {
+  return del<{ cover: null }>('/api/profile-page/me/cover');
 }
 
 // ── Phase 3: the shelf (board 1, CONTRACT P3.1; under PROFILE_SOURCES, the `shelf` part) ──

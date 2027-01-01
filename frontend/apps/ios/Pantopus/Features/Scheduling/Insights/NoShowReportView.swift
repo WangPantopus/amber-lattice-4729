@@ -26,22 +26,17 @@ struct NoShowReportView: View {
         VStack(spacing: Spacing.s0) {
             InsightsTopBar(title: "No-shows & cancellations", onBack: { dismiss() }, trailing: {
                 InsightsPeriodChip(label: model.filter.chipLabel(), accent: model.accent) { model.openFilter() }
+                    .insightsDatesFilter(isPresented: $model.showFilterSheet, filter: model.filter, accent: model.accent) { applied in
+                        Task { await model.apply(applied) }
+                    }
             })
             content
         }
+        // On the whole screen, loading too, so nothing changes place when the page arrives.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
-        .sheet(isPresented: $model.showFilterSheet) {
-            InsightsPeriodFilterSheet(
-                initial: model.filter,
-                eventTypeOptions: [],
-                memberOptions: [],
-                accent: model.accent
-            ) { applied in Task { await model.apply(applied) } }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }
 
@@ -49,7 +44,7 @@ struct NoShowReportView: View {
     private var content: some View {
         switch model.phase {
         case .loading:
-            InsightsSkeleton(kind: .list)
+            InsightsSkeleton(kind: .report)
         case .celebratory:
             celebratory
         case .loaded:
@@ -61,14 +56,15 @@ struct NoShowReportView: View {
 
     private var loadedBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                headerCard
-                breakdownCard
-                if !model.recentRows.isEmpty { recentCard }
-                policyCallout
-                Color.clear.frame(height: Spacing.s6)
+            // Two columns on a window wide enough: the rate and breakdown left, recent no-shows and the policy right.
+            WideColumns {
+                headerCard.schedulingSection(.leading, order: 0)
+                breakdownCard.schedulingSection(.leading, order: 1)
+                if !model.recentRows.isEmpty { recentCard.schedulingSection(.trailing, order: 2) }
+                policyCallout.schedulingSection(.trailing, order: 3)
             }
-            .padding(.horizontal, Spacing.s3)
+            .padding(.bottom, Spacing.s4 + Spacing.s6)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
@@ -187,6 +183,8 @@ struct NoShowReportView: View {
                         Text("Set a policy")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(model.accent)
+                            .pointerHighlightsWords()
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     })
                     .padding(.top, 2)
                     .accessibilityIdentifier("scheduling.insights.setPolicy")
@@ -216,7 +214,7 @@ struct NoShowReportView: View {
                 .frame(maxWidth: 280)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s6)
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .combine)

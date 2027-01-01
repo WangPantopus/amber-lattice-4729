@@ -4,6 +4,8 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { useBadges } from '@/contexts/BadgeContext';
+import { isDealRoom } from '@/components/deals/paths';
+import { isBusinessChat } from '@/components/UnifiedFAB';
 import { useFloatingChatHidden } from './floatingChatHidden';
 
 // Every app page shows the closed bubble. Load the inbox and conversation
@@ -32,9 +34,9 @@ export default function FloatingChatWidget() {
   // A screen that keeps it off while open (the Christmas card send flow).
   const keptOff = useFloatingChatHidden();
 
-  // Keep Home recovery and decision-history text unobstructed. Messages remain in
+  // Keep Home recovery and decision-history text unobstructed, and the answers to a bid or an offer. Messages remain in
   // the app header while this focused flow is open.
-  if (keptOff || pathname?.startsWith('/app/chat') || pathname === '/app/homes/member-removals'
+  if (keptOff || pathname?.startsWith('/app/chat') || isBusinessChat(pathname ?? '') || isDealRoom(pathname ?? '') || pathname === '/app/homes/member-removals'
     || /^\/app\/homes\/[^/]+\/owners\/review-claim\/history\/?$/.test(pathname ?? '')) return null;
 
   const handleSelectConversation = (chat: ActiveChat) => {
@@ -87,10 +89,11 @@ export default function FloatingChatWidget() {
     );
   }
 
-  // Panel (list or chat view)
+  // Panel (list or chat view). In a short window, or on a phone on its side, it
+  // takes what is left under the top bar, which would otherwise cover its buttons.
   return (
     <div
-      className="fixed bottom-[calc(6rem+var(--fab-lift,0px))] right-6 z-40 w-[360px] h-[500px] bg-surface rounded-2xl shadow-2xl border border-app hidden md:flex flex-col overflow-hidden transition-all duration-200 ease-in-out"
+      className="fixed bottom-[calc(6rem+var(--fab-lift,0px))] right-6 z-40 w-[360px] h-[500px] max-h-[calc(100dvh-10rem)] bg-surface rounded-2xl shadow-2xl border border-app hidden md:flex flex-col overflow-hidden transition-all duration-200 ease-in-out"
       onWheel={(e) => e.stopPropagation()}
     >
       {view === 'list' ? (

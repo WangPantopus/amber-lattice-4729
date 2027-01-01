@@ -20,6 +20,8 @@ import SwiftUI
 
 struct MomentsStudioDrawer: View {
     let model: MomentsComposerModel
+    /// "As Wave B Cafe": the Moment becomes that business's.
+    let onBusiness: (String) -> Void
     let onDone: () -> Void
     @Environment(AuthManager.self) private var auth
     /// The made-up name screen, when "Made-up name" is picked here before there is one.
@@ -56,22 +58,14 @@ struct MomentsStudioDrawer: View {
         .presentationContentInteraction(.scrolls)
         // The short list of names, and the place picker it can open, as on today's Post sheet.
         .sheet(isPresented: Binding(get: { model.picksPlace || model.findsPlace }, set: { if !$0 { model.closePlaceSheets() } })) {
-            Group {
-                if model.findsPlace, let anchor = model.placePickerAnchor {
-                    rows.placeFinder(anchor: anchor)
-                } else {
-                    MomentsPlacePicker(model: model) { model.picksPlace = false }
-                }
-            }
-            .presentationDetents(model.findsPlace ? [.large] : [.medium])
-            .presentationBackground(Theme.Color.appSurface)
+            rows.placeSheet
         }
     }
 
     private var options: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Who sees it (PHASE-5 A4: the bar keeps one summary line; the details are all here).
-            MomentsStudioAudienceRow(model: model) { showsNameScreen = true }
+            MomentsStudioAudienceRow(model: model, onBusiness: onBusiness) { showsNameScreen = true }
                 .padding(.vertical, Spacing.s2)
                 .sheet(isPresented: $showsNameScreen) {
                     PenNameSetupView { _ in model.pickStudioAudience(.madeUp) }
@@ -209,6 +203,7 @@ struct MomentsStudioDrawer: View {
             .padding(Spacing.s3)
             .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.appSurfaceRaised))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("moments.studio.drawer.toPost")
@@ -301,6 +296,7 @@ struct MomentsStudioDrawer: View {
                                 .stroke(selected ? Theme.Color.primarySolid : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .contentShape(Rectangle())
+                        .pointerLift(cornerRadius: 12)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(hours == 1 ? "1 hour" : "\(hours) hours")

@@ -18,6 +18,7 @@ const CONFLICT_CODES: SlotConflictCode[] = [
   "SLOT_TAKEN",
   "SLOT_UNAVAILABLE",
   "SLOT_FULL",
+  "HOST_UNAVAILABLE",
 ];
 
 function isConflictCode(code: unknown): code is SlotConflictCode {

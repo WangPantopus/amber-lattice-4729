@@ -112,7 +112,7 @@ struct PaidSurfaceGate<Content: View>: View {
                     .padding(.horizontal, Spacing.s8)
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .centeredClearOfFold()
             .background(Theme.Color.appBg)
         }
         .background(Theme.Color.appBg)
@@ -147,7 +147,7 @@ struct PaymentsNotApplicableView: View {
                     .padding(.horizontal, Spacing.s8)
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .centeredClearOfFold()
             .background(Theme.Color.appBg)
         }
         .background(Theme.Color.appBg)
@@ -162,14 +162,20 @@ struct PaymentsNotApplicableView: View {
 struct PaymentsSkeleton: View {
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // In the pages' two columns where the screen holds them; elsewhere one column in this order.
+            WideColumns {
                 Shimmer(height: 96, cornerRadius: Radii.xl)
+                    .schedulingSection(.leading, order: 0)
                 Shimmer(width: 90, height: 9, cornerRadius: Radii.xs)
+                    .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                 Shimmer(height: 150, cornerRadius: Radii.xl)
+                    .schedulingSection(.leading, order: 2, spacing: Spacing.s3)
                 Shimmer(width: 60, height: 9, cornerRadius: Radii.xs)
+                    .schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 Shimmer(height: 96, cornerRadius: Radii.xl)
+                    .schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s4)
         }
         .accessibilityIdentifier("scheduling.payments.loading")
@@ -206,11 +212,14 @@ struct PaymentsErrorView: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .clickTakesAll()
+                .pointerHighlight(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(vertical: Spacing.s1)
             }
             .buttonStyle(.plain)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("scheduling.payments.error")

@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.theme.PantopusColors
@@ -55,7 +56,8 @@ data class BizStatusBadge(
 
 private val BANNER_HEIGHT = 116.dp
 private val LOGO_SIZE = 68.dp
-private val LOGO_PROTRUDE = 34.dp
+private val SHOP_BANNER_HEIGHT = 170.dp
+private val SHOP_LOGO_SIZE = 76.dp
 
 /**
  * Cover-banner + overlapping-logo profile header. The Compose mirror of iOS
@@ -66,7 +68,7 @@ private val LOGO_PROTRUDE = 34.dp
  *
  * @param name Business display name.
  * @param handle `@handle` (rendered in the sky link color).
- * @param locality Neighbourhood / city, shown with a map-pin glyph.
+ * @param locality Neighbourhood / city, shown with a map-pin glyph; blank for a business without a place, which shows none.
  * @param logoInitials Logo monogram. Falls back to initials derived from [name].
  * @param logoIcon Optional glyph rendered in the logo instead of initials.
  * @param verified Shows the logo verified disc + "· Verified" chip suffix.
@@ -89,7 +91,10 @@ fun BizBannerHeader(
     chipIcon: PantopusIcon? = PantopusIcon.ShieldCheck,
     logoUrl: String? = null,
     bannerUrl: String? = null,
+    isShop: Boolean = false,
 ) {
+    val logoSize = if (isShop) SHOP_LOGO_SIZE else LOGO_SIZE
+    val overlap = logoSize / 2
     Column(
         modifier =
             modifier
@@ -98,7 +103,7 @@ fun BizBannerHeader(
                 .background(PantopusColors.appSurface)
                 .semantics { contentDescription = accessibility(name, identity, verified, locality, status) },
     ) {
-        Box(modifier = Modifier.fillMaxWidth().height(BANNER_HEIGHT)) {
+        Box(modifier = Modifier.fillMaxWidth().height(if (isShop) SHOP_BANNER_HEIGHT else BANNER_HEIGHT)) {
             Box(
                 modifier =
                     Modifier
@@ -124,24 +129,25 @@ fun BizBannerHeader(
                 logoIcon = logoIcon,
                 logoUrl = logoUrl,
                 verified = verified,
+                logoSize = logoSize,
                 modifier =
                     Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 18.dp)
-                        .offset(y = LOGO_PROTRUDE),
+                        .offset(y = overlap),
             )
         }
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = 18.dp, end = 18.dp, bottom = Spacing.s4, top = LOGO_PROTRUDE + 10.dp),
+                    .padding(start = 18.dp, end = 18.dp, bottom = Spacing.s4, top = overlap + 10.dp),
         ) {
             Text(
                 text = name,
                 color = PantopusColors.appText,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontSize = if (isShop) 26.sp else 20.sp,
+                fontWeight = if (isShop) FontWeight.Bold else FontWeight.ExtraBold,
                 letterSpacing = (-0.5).sp,
             )
             Row(
@@ -155,29 +161,31 @@ fun BizBannerHeader(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Box(
-                    modifier =
-                        Modifier
-                            .size(3.dp)
-                            .clip(CircleShape)
-                            .background(PantopusColors.appTextMuted),
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.MapPin,
-                        contentDescription = null,
-                        size = 11.dp,
-                        strokeWidth = 2f,
-                        tint = PantopusColors.appTextSecondary,
+                if (locality.isNotBlank()) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(3.dp)
+                                .clip(CircleShape)
+                                .background(PantopusColors.appTextMuted),
                     )
-                    Text(
-                        text = locality,
-                        color = PantopusColors.appTextSecondary,
-                        fontSize = 12.sp,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        PantopusIconImage(
+                            icon = PantopusIcon.MapPin,
+                            contentDescription = null,
+                            size = 11.dp,
+                            strokeWidth = 2f,
+                            tint = PantopusColors.appTextSecondary,
+                        )
+                        Text(
+                            text = locality,
+                            color = PantopusColors.appTextSecondary,
+                            fontSize = 12.sp,
+                        )
+                    }
                 }
             }
             Row(
@@ -213,6 +221,7 @@ private fun Logo(
     logoIcon: PantopusIcon?,
     logoUrl: String?,
     verified: Boolean,
+    logoSize: Dp,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(18.dp)
@@ -220,7 +229,7 @@ private fun Logo(
         Box(
             modifier =
                 Modifier
-                    .size(LOGO_SIZE)
+                    .size(logoSize)
                     .shadow(6.dp, shape)
                     .clip(shape)
                     .background(Brush.linearGradient(listOf(identity.color, identity.deepColor)))
@@ -373,7 +382,7 @@ private fun accessibility(
 ): String {
     var label = "$name, ${identity.displayName}"
     if (verified) label += ", verified"
-    label += ", $locality"
+    if (locality.isNotBlank()) label += ", $locality"
     status?.let { label += ", ${it.label}" }
     return label
 }

@@ -4,21 +4,34 @@ package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
+import app.pantopus.android.data.api.models.scheduling.BookingPaymentConfirmedDto
 import app.pantopus.android.data.api.models.scheduling.PublicBookingCreatedResponse
+import app.pantopus.android.data.api.models.scheduling.PublicCreateBookingRequest
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.mayPassLater
+import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.homes.HomesRepository
+import app.pantopus.android.data.mailoffers.MailOffersRepository
+import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.ManageTokenStore
+import app.pantopus.android.ui.screens.scheduling._shared.toBookedBusiness
+import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
 import javax.inject.Inject
 
 /**
@@ -27,8 +40,9 @@ import javax.inject.Inject
  * local, not separate routes). On a successful create it PERSISTS the one-time
  * `manageToken` (via [ManageTokenStore], keyed by booking id) and moves to the
  * confirmed step; a 409 surfaces the shared `ConflictAlternativesSheet` (never a
- * dead end); 400 validation maps back to field errors; the priced path (behind
- * [SchedulingFeatureFlags] + Stripe test mode) shows a represented payment step.
+ * dead end); 400 validation maps back to field errors; a service paid for when
+ * booking (behind [SchedulingFeatureFlags]) opens Stripe's card sheet, and the
+ * booking is confirmed only once the server says the payment is in.
  *
  * Seeded via [start] with the in-process [InviteeConfirmArgs] A5 hands over —
  * the VM is scoped to A5's destination, so it takes no `SavedStateHandle`.
@@ -41,35 +55,180 @@ class InviteeConfirmViewModel
         private val manageTokens: ManageTokenStore,
         private val flags: SchedulingFeatureFlags,
         private val errors: SchedulingErrorDecoder,
+        private val auth: AuthRepository? = null,
+        private val homes: HomesRepository? = null,
+        /** Wave E: the mail coupon "Order with N% off" brought to this booking, if any. */
+        private val offers: MailOffersRepository? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow(ConfirmFlowState())
         val state: StateFlow<ConfirmFlowState> = _state.asStateFlow()
 
+        private val _checkout = MutableStateFlow<String?>(null)
+
+        /**
+         * Asks the screen for the card sheet, with the payment's client secret. It stays until a screen has opened the
+         * sheet ([checkoutShown]), so one asked for while the screen is being made again isn't lost.
+         */
+        val checkout: StateFlow<String?> = _checkout.asStateFlow()
+
+        fun checkoutShown() {
+            _checkout.value = null
+        }
+
         private var args: InviteeConfirmArgs? = null
-        private var started = false
-        private var holdJob: Job? = null
+
+        /** The offer whose coupon a booking not paid for yet holds: it is the home's again once that payment is left. */
+        private var appliedCouponDeliveryId: String? = null
 
         val questions: List<IntakeQuestion> get() = args?.questions.orEmpty()
 
         val paidEnabled: Boolean
+            get() = flags.paidSchedulingEnabled && paysNow && !_state.value.usingCredit
+
+        private val addressNeeded: Boolean get() = args?.eventType?.addressNeeded == true
+
+        private val signedIn: Boolean get() = auth?.state?.value is AuthRepository.State.SignedIn
+
+        /**
+         * It's theirs: in My bookings, and they can pay. One they pay for, or use a package on, is whatever email they
+         * typed; a free one only with their own.
+         */
+        private val bookingAsThemself: Boolean
             get() {
-                val et = args?.eventType ?: return false
-                return flags.paidSchedulingEnabled && ConfirmUtils.priceMode(et.priceCents, et.depositCents) != PriceMode.Free
+                if (signedIn && (paysNow || _state.value.usingCredit)) return true
+                val own = (auth?.state?.value as? AuthRepository.State.SignedIn)?.user?.email?.trim() ?: return false
+                return own.equals(_state.value.values.email.trim(), ignoreCase = true)
             }
 
+        private val paysNow: Boolean get() = (args?.eventType?.chargedNowCents ?: 0) > 0
+
+        /** A time was picked. Another one (or this one again, once it was let go) keeps what the person already typed. */
         fun start(newArgs: InviteeConfirmArgs) {
-            if (started) return
-            started = true
+            if (args == newArgs && !_state.value.timeLetGo) return
+            if (!_state.value.paymentTaken) releaseAppliedCoupon()
+            val typed = _state.value.values.takeIf { args != null }
             args = newArgs
+            _checkout.value = null
             _state.value =
                 ConfirmFlowState(
                     step = ConfirmStep.Details,
-                    values = prefillValues(newArgs.prefill),
+                    values = typed ?: prefillValues(newArgs.prefill),
                     slotStartUtc = newArgs.startAtUtc,
                     slotEndUtc = newArgs.endAtUtc,
                     tz = newArgs.tz.ifBlank { ConfirmUtils.deviceTimezone() },
                 )
-            startHoldCountdown()
+            if (addressNeeded && _state.value.values.address.isBlank()) fillInHome()
+            priceCoupon()
+            readCredits(newArgs)
+        }
+
+        // ─── A package session (Phase A) ─────────────────────────────────────
+
+        private var creditJob: Job? = null
+
+        /**
+         * A package they hold that covers this service is offered on the review. It is on from the start unless a coupon
+         * came along; once the price is on screen it is only offered, so what Pay does never changes under a tap.
+         */
+        private fun readCredits(a: InviteeConfirmArgs) {
+            creditJob?.cancel()
+            // What it costs counts, not only what is paid now: a service paid after the visit uses a session too.
+            val costsNothing = (a.eventType.priceCents ?: 0) <= 0 && a.eventType.priceText == null
+            if (!signedIn || !flags.paidSchedulingEnabled || costsNothing) return
+            val couponCame = offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty()) != null
+            creditJob =
+                viewModelScope.launch {
+                    val mine = (repo.getMyPackages() as? NetworkResult.Success)?.data?.credits ?: return@launch
+                    val credit = ConfirmUtils.usableCredit(mine, a.eventType, a.page) ?: return@launch
+                    _state.update { it.copy(credit = credit, usingCredit = !couponCame && it.step == ConfirmStep.Details) }
+                }
+        }
+
+        fun useCredit(use: Boolean) {
+            _state.update { if (it.submitting || it.step != ConfirmStep.Review) it else it.copy(usingCredit = use, creditNote = null) }
+        }
+
+        /** The price reads in full again, and the review says why. [again]: the package may still be used. */
+        private fun creditNotTaken(
+            why: String,
+            again: Boolean = false,
+        ) {
+            _state.update { it.copy(credit = it.credit.takeIf { again }, usingCredit = false, creditNote = why, submitting = false) }
+        }
+
+        // ─── A mail coupon (Wave E) ──────────────────────────────────────────
+
+        private var couponJob: Job? = null
+
+        /**
+         * The coupon "Order with N% off" brought to this service: the server says what it takes off, and the price and
+         * Pay are shown less it. Nothing is held by asking, and only a coupon priced here is sent with the booking.
+         */
+        fun priceCoupon() {
+            // Never while the booking is being made: its price is the one Pay was tapped on.
+            val a = args?.takeUnless { _state.value.submitting } ?: return
+            couponJob?.cancel()
+            val repo = offers ?: return
+            val deliveryId = repo.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty())
+            if (deliveryId == null || !signedIn || a.oneOffToken != null) return
+            val unusable = whyNoCoupon(a)
+            _state.update { it.copy(couponChecking = unusable == null, couponNote = unusable, couponRetry = false) }
+            if (unusable != null) return
+            couponJob =
+                viewModelScope.launch {
+                    when (val answer = repo.previewFreed(deliveryId, a)) {
+                        is NetworkResult.Success -> _state.update { it.copy(couponChecking = false, coupon = answer.data) }
+                        is NetworkResult.Failure -> {
+                            val again = answer.error.mayPassLater || answer.error.serverCode == COUPON_IN_USE
+                            couponNotTaken(answer.error.moneyMessage("It can't be used on this booking."), again)
+                        }
+                    }
+                }
+        }
+
+        /** The coupon's price; one still held by this person's own checkout for another time, left unpaid, is let go first. */
+        private suspend fun MailOffersRepository.previewFreed(
+            deliveryId: String,
+            a: InviteeConfirmArgs,
+        ): NetworkResult<OfferPreviewDto> {
+            suspend fun ask() = previewBookingCoupon(deliveryId, a.eventType.priceCents ?: 0, a.slug.orEmpty(), a.eventTypeSlug.orEmpty())
+            awaitRelease(deliveryId)
+            val first = ask()
+            val held = (first as? NetworkResult.Failure)?.error?.serverCode == COUPON_IN_USE
+            val freed = held && (release(deliveryId) as? NetworkResult.Success)?.data?.released == true
+            return if (freed) ask() else first
+        }
+
+        /** The server takes a coupon only on a service paid for when it is booked and confirmed at once. */
+        private fun whyNoCoupon(a: InviteeConfirmArgs): String? =
+            when {
+                !paysNow -> "Nothing is paid here when you book, so your coupon isn't taken off. Use it on the bill, or in store."
+                a.eventType.requiresApproval == true ->
+                    "This business confirms each booking itself, so your coupon isn't taken off here. Use it on the bill, or in store."
+                else -> null
+            }
+
+        /** The price reads in full again, and the review says why. [again]: the coupon stays to be asked about once more. */
+        private fun couponNotTaken(
+            why: String,
+            again: Boolean,
+        ) {
+            if (!again) offers?.clearBookingCoupon()
+            _state.update {
+                it.copy(coupon = null, couponChecking = false, couponNote = "Your coupon isn't taken off: $why", couponRetry = again)
+            }
+        }
+
+        /** A service done at the customer's starts as their home, theirs to change. */
+        private fun fillInHome() {
+            val repo = homes?.takeIf { auth?.state?.value is AuthRepository.State.SignedIn } ?: return
+            viewModelScope.launch {
+                val mine = repo.myHomesStored().data?.homes.orEmpty()
+                val home = mine.firstOrNull { it.isPrimaryOwner == true } ?: mine.firstOrNull() ?: return@launch
+                val region = listOfNotNull(home.state, home.zipcode).filter { it.isNotBlank() }.joinToString(" ")
+                val address = listOfNotNull(home.address, home.city, region).filter { it.isNotBlank() }.joinToString(", ")
+                _state.update { if (it.values.address.isBlank()) it.copy(values = it.values.copy(address = address)) else it }
+            }
         }
 
         /** Collapse a signed-in identity into the prefilled name/email values. */
@@ -91,20 +250,6 @@ class InviteeConfirmViewModel
             }
         }
 
-        private fun startHoldCountdown() {
-            holdJob?.cancel()
-            holdJob =
-                viewModelScope.launch {
-                    while (true) {
-                        delay(ONE_SECOND_MS)
-                        val current = _state.value
-                        if (current.step == ConfirmStep.Payment || current.step == ConfirmStep.Confirmed) break
-                        if (current.holdSecondsLeft <= 0) break
-                        _state.update { it.copy(holdSecondsLeft = (it.holdSecondsLeft - 1).coerceAtLeast(0)) }
-                    }
-                }
-        }
-
         // ─── Intake editing ──────────────────────────────────────────────────
 
         fun updateValues(values: IntakeValues) {
@@ -114,7 +259,7 @@ class InviteeConfirmViewModel
                     if (current.shownErrors.isEmpty()) {
                         current.shownErrors
                     } else {
-                        ConfirmUtils.validateIntake(values, questions)
+                        ConfirmUtils.validateIntake(values, questions, addressNeeded)
                     }
                 current.copy(values = values, shownErrors = if (current.shownErrors.isEmpty()) emptyMap() else cleared)
             }
@@ -136,29 +281,91 @@ class InviteeConfirmViewModel
 
         fun onPrimary() {
             val current = _state.value
-            if (current.holdExpired) return // composable routes "pick another time" via onPickAnother
+            if (current.timeLetGo) return // composable routes "pick another time" via onPickAnother
             when (current.step) {
                 ConfirmStep.Details -> {
-                    val live = ConfirmUtils.validateIntake(current.values, questions)
+                    val live = checkDetails(current.values)
                     if (live.isNotEmpty()) {
-                        _state.update { it.copy(shownErrors = live) }
+                        // What's wrong with a name or email that was filled in is shown where it can be put right.
+                        val shows = current.values.isPrefilled && live.keys.none { it in PREFILLED_FIELDS }
+                        _state.update { it.copy(values = it.values.copy(isPrefilled = shows), shownErrors = live) }
                         return
                     }
-                    _state.update { it.copy(step = ConfirmStep.Review, shownErrors = emptyMap(), errorMessage = null) }
+                    review()
                 }
-                ConfirmStep.Review -> submit()
-                ConfirmStep.Payment -> confirmPayment()
+                // The price isn't known while the coupon is being asked about.
+                ConfirmStep.Review -> if (!current.couponChecking) submit()
+                ConfirmStep.Payment -> if (current.paymentTaken) confirmPayment() else presentCheckout()
                 ConfirmStep.Confirmed -> Unit
             }
         }
 
+        private fun checkDetails(values: IntakeValues): Map<String, String> = ConfirmUtils.validateIntake(values, questions, addressNeeded)
+
+        private fun review() {
+            val a = args ?: return
+            if (_state.value.submitting) return
+            // Ordinary bookings move straight to review. Only a linked opening needs a calendar read.
+            if (a.opening == null) return showReview()
+            _state.update { it.copy(step = ConfirmStep.Details, submitting = true, errorMessage = null) }
+            viewModelScope.launch {
+                if (a === args && checkOpening(a)) showReview()
+            }
+        }
+
+        private fun showReview() {
+            _state.update { it.copy(step = ConfirmStep.Review, submitting = false, shownErrors = emptyMap(), errorMessage = null) }
+            if (_state.value.couponRetry) priceCoupon()
+        }
+
+        /** Re-read the chosen interval before review and again on Book. Neither read reserves it. */
+        private suspend fun checkOpening(a: InviteeConfirmArgs): Boolean {
+            val link = a.opening ?: return true
+            val shown = _state.value
+            val start = runCatching { Instant.parse(shown.slotStartUtc) }.getOrNull()
+            val end = runCatching { Instant.parse(shown.slotEndUtc) }.getOrNull()
+            val day = runCatching { start?.atZone(ZoneId.of(shown.tz))?.toLocalDate() }.getOrNull()
+            val result =
+                day?.let {
+                    repo.publicGetSlots(
+                        a.slug.orEmpty(),
+                        a.eventTypeSlug.orEmpty(),
+                        it.toString(),
+                        it.plusDays(1).toString(),
+                        shown.tz,
+                        durationMin = link.minutes,
+                    )
+                }
+            if (a !== args) return false
+            val host = a.host?.id
+            val slots = (result as? NetworkResult.Success)?.data?.let { link.slots(it, a.eventTypeSlug, host) }
+            val found =
+                slots.orEmpty().any {
+                    Instant.parse(it.start) == start && Instant.parse(it.end) == end && (host == null || host in it.hostIds.orEmpty())
+                }
+            if (found && shown == _state.value) return true
+            val gone = !found && result !is NetworkResult.Failure
+            val message =
+                if (gone) "This opening is no longer available. Choose another time." else "Check the details and try again."
+            _state.update { it.copy(submitting = false, timeLetGo = gone, errorMessage = message) }
+            return false
+        }
+
+        /**
+         * To what was typed, to put it right. While it isn't paid for, booking it again keeps the time and takes the new
+         * details; with a coupon on it, the time and the coupon are let go and booked again.
+         */
         fun back() {
+            _checkout.value = null
+            val wasPayment = _state.value.step == ConfirmStep.Payment && !_state.value.paymentTaken
             _state.update { current ->
                 when (current.step) {
-                    ConfirmStep.Review -> current.copy(step = ConfirmStep.Details, errorMessage = null)
+                    ConfirmStep.Review, ConfirmStep.Payment ->
+                        current.copy(step = ConfirmStep.Details, clientSecret = null, errorMessage = null)
                     else -> current
                 }
             }
+            if (wasPayment) releaseAppliedCoupon()
         }
 
         fun dismissConflict() {
@@ -174,10 +381,29 @@ class InviteeConfirmViewModel
             endUtc: String?,
         ) {
             _state.update { it.copy(conflict = null, slotStartUtc = startUtc, slotEndUtc = endUtc, step = ConfirmStep.Review) }
-            submit(startUtc, endUtc)
+            // An alternative to an opening is a new choice. Show it before the customer can book.
+            if (args?.opening != null) review() else submit(startUtc, endUtc)
         }
 
         // ─── Create ──────────────────────────────────────────────────────────
+
+        private fun canSubmitOpening(overrideStart: String?): Boolean {
+            if (args?.opening == null) return true
+            val current = _state.value
+            return current.step == ConfirmStep.Review && !current.submitting && !current.timeLetGo && overrideStart == null
+        }
+
+        /** A previous checkout may take time to release a coupon. Check the opening after that wait. */
+        private suspend fun readyToBook(
+            a: InviteeConfirmArgs,
+            coupon: String?,
+        ): Boolean {
+            val offer = coupon?.let { offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty()) }
+            offer?.let { offers?.awaitRelease(it) }
+            if (!checkOpening(a)) return false
+            appliedCouponDeliveryId = offer
+            return true
+        }
 
         fun submit(
             overrideStartUtc: String? = null,
@@ -186,6 +412,12 @@ class InviteeConfirmViewModel
             val a = args ?: return
             val start = overrideStartUtc ?: _state.value.slotStartUtc
             if (start.isBlank()) return
+            val credit = _state.value.credit?.id?.takeIf { signedIn && _state.value.usingCredit }
+            if (!canSubmitOpening(overrideStartUtc)) return
+            if (paysNow && credit == null && !flags.paidSchedulingEnabled) {
+                _state.update { it.copy(errorMessage = NOT_IN_APP) }
+                return
+            }
             _state.update { it.copy(submitting = true, conflict = null, errorMessage = null) }
             viewModelScope.launch {
                 val body =
@@ -195,18 +427,34 @@ class InviteeConfirmViewModel
                         durationMin = a.eventType.defaultDuration,
                         timezone = _state.value.tz,
                         questions = a.questions,
-                    )
-                val oneOff = a.oneOffToken
-                val result =
-                    if (oneOff != null) {
-                        repo.publicCreateOneOffBooking(oneOff, body)
-                    } else {
-                        repo.publicCreateBooking(a.slug.orEmpty(), a.eventTypeSlug.orEmpty(), body)
-                    }
-                when (result) {
+                        addressNeeded = addressNeeded,
+                        requestedHostId = a.host?.id,
+                    ).copy(creditId = credit)
+                // A coupon is only ever sent for the service it was opened on, by the signed-in person who holds it.
+                val coupon = _state.value.coupon?.offerRedemptionId?.takeIf { signedIn && a.oneOffToken == null && credit == null }
+                if (!readyToBook(a, coupon)) return@launch
+                when (val result = send(a, body.copy(offerRedemptionId = coupon))) {
                     is NetworkResult.Success -> onCreated(result.data, a)
-                    is NetworkResult.Failure -> onCreateFailed(result.error, oneOff != null)
+                    is NetworkResult.Failure -> {
+                        appliedCouponDeliveryId = null
+                        onCreateFailed(result.error, a.oneOffToken != null)
+                    }
                 }
+            }
+        }
+
+        private suspend fun send(
+            a: InviteeConfirmArgs,
+            body: PublicCreateBookingRequest,
+        ): NetworkResult<PublicBookingCreatedResponse> {
+            val oneOff = a.oneOffToken
+            val slug = a.slug.orEmpty()
+            val service = a.eventTypeSlug.orEmpty()
+            return when {
+                oneOff != null && signedIn -> repo.createOneOffBookingSignedIn(oneOff, body)
+                oneOff != null -> repo.publicCreateOneOffBooking(oneOff, body)
+                signedIn -> repo.createBookingSignedIn(slug, service, body)
+                else -> repo.publicCreateBooking(slug, service, body)
             }
         }
 
@@ -216,8 +464,18 @@ class InviteeConfirmViewModel
         ) {
             val token = data.manageToken
             if (token != null) manageTokens.save(data.booking.id, token)
-            val requiresApproval = data.booking.requiresApproval ?: a.eventType.requiresApproval ?: false
-            if (paidEnabled && data.clientSecret != null) {
+            // Already approved by the time it's read: booked, whatever the service asks of others.
+            val pending =
+                data.booking.status?.let { it == STATUS_PENDING }
+                    ?: data.booking.requiresApproval ?: a.eventType.requiresApproval ?: false
+            _state.update { it.copy(whereText = data.whereText, confirmationMessage = data.page?.confirmationMessage) }
+            if (data.clientSecret != null && !flags.paidSchedulingEnabled) {
+                // The page says what is paid when booking, so this shouldn't come up; the app still takes no money for it.
+                releaseAppliedCoupon()
+                _state.update { it.copy(submitting = false, errorMessage = NOT_IN_APP) }
+                return
+            }
+            if (data.clientSecret != null) {
                 _state.update {
                     it.copy(
                         step = ConfirmStep.Payment,
@@ -229,8 +487,17 @@ class InviteeConfirmViewModel
                         submitting = false,
                     )
                 }
+                // Never a card sheet for more than the button said: the price is shown first, and Pay asks again.
+                when {
+                    _state.value.usingCredit -> creditNotTaken(CREDIT_NOT_ON_BOOKING)
+                    couponMissingFrom(data) -> couponNotTaken(NOT_ON_BOOKING, again = true)
+                    else -> presentCheckout()
+                }
                 return
             }
+            appliedCouponDeliveryId = null
+            // A coupon left aside for a package session is still theirs to use.
+            if (data.credit == null) offers?.clearBookingCoupon()
             _state.update {
                 it.copy(
                     step = ConfirmStep.Confirmed,
@@ -242,16 +509,41 @@ class InviteeConfirmViewModel
                             bookingId = data.booking.id,
                             manageToken = token,
                             sentToEmail = it.values.email.trim(),
-                            requiresApproval = requiresApproval,
+                            requiresApproval = pending,
                             confirmationMessage = data.page?.confirmationMessage,
                             paid = null,
+                            whereText = data.whereText,
+                            signedIn = bookingAsThemself,
+                            hasAccount = signedIn,
+                            packageText = data.credit?.let { used -> packageUsed(used.remaining) },
                         ),
                 )
+            }
+            if (pending) readBusiness()
+        }
+
+        private fun packageUsed(left: Int): String {
+            val name = _state.value.credit?.bookingPackage?.name ?: "your package"
+            return "Paid with 1 session of $name. ${if (left == 0) "None" else "$left"} left."
+        }
+
+        /** The time was already booked at its full price, before the coupon came along: the server answers with that booking. */
+        private fun couponMissingFrom(data: PublicBookingCreatedResponse): Boolean {
+            val booked = data.booking.policySnapshot ?: return false
+            return _state.value.coupon != null && booked["coupon"] == null
+        }
+
+        /** Who to write to while the business decides; without it there's no such button. */
+        private fun readBusiness() {
+            val token = _state.value.manageToken?.takeIf { signedIn } ?: return
+            viewModelScope.launch {
+                val read = repo.getManageBookingSignedIn(token) as? NetworkResult.Success
+                _state.update { it.copy(business = read?.data?.business?.toBookedBusiness()) }
             }
         }
 
         private fun onCreateFailed(
-            error: app.pantopus.android.data.api.net.NetworkError,
+            error: NetworkError,
             oneOff: Boolean,
         ) {
             val decoded =
@@ -277,44 +569,152 @@ class InviteeConfirmViewModel
                             submitting = false,
                         )
                     }
-                is SchedulingError.Unavailable ->
-                    _state.update { it.copy(errorMessage = "This booking page is unavailable.", submitting = false) }
-                is SchedulingError.Generic ->
-                    _state.update { it.copy(errorMessage = decoded.message, submitting = false) }
-                else ->
-                    _state.update { it.copy(errorMessage = "Something went wrong. Please try again.", submitting = false) }
+                is SchedulingError.Unavailable -> {
+                    if (_state.value.usingCredit) return creditNotTaken("We can't find that package any more.")
+                    val hadCoupon = _state.value.coupon != null
+                    val gone = "This booking page is unavailable.".takeUnless { hadCoupon }
+                    _state.update { it.copy(errorMessage = gone, submitting = false) }
+                    // The coupon may be what is gone: the booking is asked for without it next, and says if the page is.
+                    if (hadCoupon) couponNotTaken("we can't find it any more.", again = false)
+                }
+                is SchedulingError.Generic -> refused(decoded)
+                else -> {
+                    val why = (error as? NetworkError.Forbidden)?.reason
+                    _state.update { it.copy(errorMessage = why ?: "Something went wrong. Please try again.", submitting = false) }
+                }
             }
         }
 
-        /** Represented payment confirmation — the real PaymentSheet lives behind A14/Stripe. */
+        private fun refused(error: SchedulingError.Generic) {
+            _state.update { it.copy(submitting = false) }
+            when {
+                _state.value.usingCredit && error.code in CREDIT_CODES ->
+                    creditNotTaken(error.message, again = error.code == REDEEM_CONFLICT)
+                error.code in ADDRESS_CODES ->
+                    _state.update { it.copy(step = ConfirmStep.Details, shownErrors = mapOf("address" to error.message)) }
+                // The coupon was used, ended or doesn't fit this sale: it isn't sent again, and the price reads in full.
+                _state.value.coupon != null && error.code in COUPON_OVER -> couponNotTaken(error.message, again = false)
+                // Someone at home is paying with it: the full price can be paid now, or the coupon asked for again.
+                _state.value.coupon != null && error.code == COUPON_IN_USE -> couponNotTaken(error.message, again = true)
+                else -> _state.update { it.copy(errorMessage = error.message) }
+            }
+        }
+
+        private fun presentCheckout() {
+            val secret = _state.value.clientSecret ?: return
+            _state.update { it.copy(errorMessage = null) }
+            _checkout.value = secret
+        }
+
+        /** How the card sheet ended. Closing it without paying leaves Pay where it was: the time is held for a while. */
+        fun onCheckoutOutcome(outcome: CheckoutOutcome) {
+            when (outcome) {
+                CheckoutOutcome.Paid -> confirmPayment()
+                CheckoutOutcome.Canceled -> Unit
+                is CheckoutOutcome.Declined ->
+                    _state.update { it.copy(errorMessage = outcome.message ?: "Your card was declined.") }
+            }
+        }
+
+        /** Asks the server whether the payment is in; only its answer confirms the booking. Safe to ask again. */
         private fun confirmPayment() {
-            val a = args ?: return
-            val token = _state.value.manageToken
-            val et = a.eventType
-            val mode = ConfirmUtils.priceMode(et.priceCents, et.depositCents)
+            val token = _state.value.manageToken ?: return
+            if (_state.value.submitting) return
+            _state.update { it.copy(submitting = true, paymentTaken = true, errorMessage = null) }
+            viewModelScope.launch {
+                when (val result = repo.confirmBookingPayment(token)) {
+                    is NetworkResult.Success -> paymentAnswered(result.data)
+                    is NetworkResult.Failure -> paymentNotConfirmed(result.error)
+                }
+            }
+        }
+
+        /** Booked, or asked for, only when the server says so and that the payment is in. */
+        private fun paymentAnswered(answer: BookingPaymentConfirmedDto) {
+            val status = answer.booking.status
+            when {
+                status in LET_GO_STATUSES -> letGo(openBooking = _state.value.manageToken.takeIf { answer.paid })
+                answer.paid && status in setOf(STATUS_PENDING, STATUS_CONFIRMED) -> paymentConfirmed(pending = status == STATUS_PENDING)
+                // Not heard of yet: the line under "Check again" says so.
+                else -> _state.update { it.copy(submitting = false, errorMessage = null) }
+            }
+        }
+
+        private fun paymentNotConfirmed(error: NetworkError) {
+            if ((errors.decode(error) as? SchedulingError.Generic)?.code == BOOKING_CLOSED) {
+                letGo()
+                return
+            }
+            // The card sheet took it: no answer, a check that failed, or "hasn't gone through yet" (409 PAYMENT_NOT_COMPLETE)
+            // all mean it hasn't been heard of yet. The line under "Check again" says so; asking again charges nothing.
+            _state.update { it.copy(submitting = false, paymentTaken = true, errorMessage = null) }
+        }
+
+        /** They took too long and the time was let go: another one is picked. */
+        private fun letGo(openBooking: String? = null) {
+            if (openBooking == null) releaseAppliedCoupon() else appliedCouponDeliveryId = null
+            _checkout.value = null
             _state.update {
-                val bookingId = it.confirmed?.bookingId ?: it.createdBookingId.orEmpty()
+                it.copy(
+                    step = ConfirmStep.Review,
+                    timeLetGo = true,
+                    clientSecret = null,
+                    manageToken = null,
+                    paymentTaken = false,
+                    submitting = false,
+                    errorMessage = TOO_LATE,
+                    openBooking = openBooking,
+                )
+            }
+        }
+
+        fun bookingOpened() = _state.update { it.copy(openBooking = null) }
+
+        private fun paymentConfirmed(pending: Boolean) {
+            val eventType = args?.eventType?.let { ConfirmUtils.lessCoupon(it, _state.value.coupon) } ?: return
+            appliedCouponDeliveryId = null
+            offers?.clearBookingCoupon()
+            _state.update {
+                val bookingId = it.createdBookingId.orEmpty()
                 it.copy(
                     step = ConfirmStep.Confirmed,
                     submitting = false,
                     confirmed =
                         ConfirmedData(
                             bookingId = bookingId,
-                            manageToken = token,
+                            manageToken = it.manageToken,
                             sentToEmail = it.values.email.trim(),
-                            requiresApproval = et.requiresApproval ?: false,
-                            confirmationMessage = null,
+                            requiresApproval = pending,
+                            confirmationMessage = it.confirmationMessage,
+                            whereText = it.whereText,
+                            signedIn = bookingAsThemself,
+                            hasAccount = signedIn,
+                            // Until the business says yes the card is only held: nothing was paid yet.
                             paid =
-                                PaidConfirmInfo(
-                                    mode = mode,
-                                    amountPaidCents = ConfirmUtils.dueNowCents(et.priceCents, et.depositCents),
-                                    balanceCents = ConfirmUtils.balanceCents(et.priceCents, et.depositCents),
-                                    currency = et.currency,
-                                    txnLine = ConfirmUtils.receiptTxnLine(bookingId = bookingId, tz = it.tz),
-                                ),
+                                eventType.chargedNowText?.takeIf { _ -> !pending }?.let { paidText ->
+                                    PaidConfirmInfo(
+                                        paidText = paidText,
+                                        balanceText = eventType.balanceText,
+                                        txnLine = ConfirmUtils.receiptTxnLine(bookingId = bookingId, tz = it.tz),
+                                    )
+                                },
                         ),
                 )
             }
+            if (pending) readBusiness()
+        }
+
+        private fun releaseAppliedCoupon() {
+            val deliveryId = appliedCouponDeliveryId ?: return
+            appliedCouponDeliveryId = null
+            offers?.releaseDetached(deliveryId)
+        }
+
+        override fun onCleared() {
+            if (_state.value.step == ConfirmStep.Payment && !_state.value.paymentTaken) {
+                releaseAppliedCoupon()
+            }
+            super.onCleared()
         }
 
         private fun mapValidation(validation: SchedulingError.Validation): Map<String, String> =
@@ -329,6 +729,42 @@ class InviteeConfirmViewModel
             }.toMap()
 
         private companion object {
-            const val ONE_SECOND_MS = 1000L
+            const val STATUS_PENDING = "pending"
+            const val STATUS_CONFIRMED = "confirmed"
+            val LET_GO_STATUSES = setOf("cancelled", "canceled", "declined")
+            val PREFILLED_FIELDS = setOf("firstName", "email")
+            const val NOT_IN_APP = "This one is paid when you book, which isn't in the app yet."
+            const val BOOKING_CLOSED = "BOOKING_CLOSED"
+            val ADDRESS_CODES = setOf("ADDRESS_REQUIRED", "ADDRESS_TOO_LONG")
+            const val COUPON_IN_USE = "COUPON_IN_USE"
+            const val NOT_ON_BOOKING = "this time was already booked without it. To use it, go back and pick another time."
+
+            const val CREDIT_NOT_ON_BOOKING = "This time was already booked without your package. To use it, go back and pick another time."
+            const val REDEEM_CONFLICT = "REDEEM_CONFLICT"
+            val CREDIT_CODES =
+                setOf(
+                    "CREDIT_NOT_FOUND",
+                    "CREDIT_WRONG_OWNER",
+                    "CREDIT_WRONG_EVENT_TYPE",
+                    "CREDIT_EXPIRED",
+                    "NO_CREDIT_REMAINING",
+                    "PAYMENT_NOT_CONFIRMED",
+                    "CREDIT_WITH_COUPON",
+                    "CREDIT_NOT_NEEDED",
+                    REDEEM_CONFLICT,
+                )
+
+            /** Refusals of the coupon that asking again doesn't change. */
+            val COUPON_OVER =
+                setOf(
+                    "ALREADY_REDEEMED",
+                    "COUPON_EXPIRED",
+                    "COUPON_OTHER_BUSINESS",
+                    "COUPON_IN_STORE_ONLY",
+                    "COUPON_MIN_PURCHASE",
+                    "COUPON_NOT_APPLICABLE",
+                    "COUPON_COVERS_SALE",
+                )
+            const val TOO_LATE = "That time is no longer held, and you weren't booked. Pick a time again."
         }
     }

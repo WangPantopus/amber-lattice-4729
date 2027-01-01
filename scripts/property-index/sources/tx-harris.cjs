@@ -19,7 +19,7 @@ const FILES = 'https://download.hcad.org/data/CAMA';
 const TAB = { delimiter: '\t', quoted: false };
 const PROTECTED = /CONFIDENTIAL|PROTECTED|WITHHELD|SUPPRESS|NOT DISPLAYED|25\.025/i;
 const ACCOUNT_COLUMNS = ['acct', 'yr', 'mailto', 'jurs', 'str_pfx', 'str_num', 'str_num_sfx', 'str', 'str_sfx', 'str_sfx_dir', 'str_unit', 'site_addr_1', 'site_addr_2', 'site_addr_3', 'state_class', 'school_dist', 'Neighborhood_Code', 'yr_impr', 'bld_ar', 'land_ar', 'acreage', 'land_val', 'bld_val', 'tot_mkt_val', 'lgl_1', 'certified_date'];
-const CATEGORY_WORDS = { A: 'Single-family residence', B: 'Multifamily residence', C: 'Vacant lot', D: 'Rural land', E: 'Farm or ranch improvements', M: 'Mobile home', O: 'Residential inventory' };
+const CATEGORY_WORDS = { A: 'Single-family residence', B: 'Multifamily residence', C: 'Vacant lot', D: 'Rural land', E: 'Farm or ranch improvements', M: 'Mobile home', O: 'Residential inventory', Z: 'Condominium' };
 
 // The district's own jurisdiction table names each city "CITY OF ..."; an account's list of jurisdictions says which it's in. Cities
 // named some other way aren't read, so no city is ever claimed to be unincorporated land.
@@ -37,14 +37,18 @@ const lotOf = (legal) => {
   return /&|\bPT\b|\bTR\b|\bLTS\b/.test(text) ? null : /^LT (\d+[A-Z]?)(?:\s|$)/.exec(text)?.[1] || null;
 };
 
-function useOf(code, hasUnit) {
+// The district's own state classes (its desc_r_01_state_class.txt): A3 is a house's auxiliary building, A4 half of a duplex, Z1 to Z5 condominiums (Z2 and Z3 townhouses) and Z0 one with
+// nothing built, O1 a builder's empty lots and O2 the homes it has finished. Bedrooms on any other account (a shop's, a church's) make it a home of a kind the class doesn't say.
+function useOf(code, hasUnit, bedrooms) {
   const c = code.toUpperCase();
   if (c === 'A2' || c.startsWith('M')) return ['property', 'mobile_home'];
-  if (c === 'A3' || c === 'A4') return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
-  if (c.startsWith('A') || c === 'E' || c === 'E1') return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
+  if (c === 'A4' || c === 'Z2' || c === 'Z3') return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
+  if (c === 'Z1' || c === 'Z4' || c === 'Z5') return ['unit', 'condo'];
+  if ((c.startsWith('A') && c !== 'A3') || c === 'E' || c === 'E1') return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === 'B2' || c === 'B3' || c === 'B4') return ['building', 'multi_unit'];
   if (c.startsWith('B')) return ['building', 'apartment'];
-  if (c.startsWith('C') || c.startsWith('D') || c === 'E3' || c === 'E4' || !c) return ['parcel', null];
+  if (bedrooms || c === 'O2') return [hasUnit ? 'unit' : 'property', null];
+  if (/^(C|1?D|E3|E4|O1|Z0|$)/.test(c)) return ['parcel', null];
   return ['other', null];
 }
 
@@ -147,7 +151,7 @@ async function* build({ work, today = new Date() }) {
       continue;
     }
     const code = String(row.state_class ?? '').trim();
-    const [kind, homeType] = useOf(code, address.unit);
+    const [kind, homeType] = useOf(code, address.unit, positive(buildings.get(row.acct)?.bedrooms));
     const facts = { parcel_number: account, county: COUNTY, fips: FIPS };
     const on = kind === 'property' || kind === 'unit' || kind === 'building';
     const home = kind === 'property' || kind === 'unit';

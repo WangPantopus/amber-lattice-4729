@@ -44,6 +44,8 @@ data class PhoneCheckUiState(
     val renter: Boolean = false,
     /** The server's ways to verify, for B4's other ways. */
     val options: HomeVerifyOptions? = null,
+    /** Confirming a home without documents (VERIFY2) is on for this person: its words and its no-match page. */
+    val confirmsWithoutDocuments: Boolean = false,
 ) {
     val canSend: Boolean
         get() = !sending && digits.length == US_DIGITS && (!someoneElse || (firstName.isNotBlank() && lastName.isNotBlank()))
@@ -89,11 +91,19 @@ class PhoneCheckViewModel
                 PhoneCheckUiState(
                     address = savedStateHandle.get<String>(PLACE_VERIFY_ADDRESS_KEY).orEmpty(),
                     accountName = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.displayName.orEmpty(),
+                    confirmsWithoutDocuments = repository.cached(homeId)?.confirmsWithoutDocuments == true,
                 ),
             )
         val state: StateFlow<PhoneCheckUiState> = _state.asStateFlow()
 
         init {
+            viewModelScope.launch {
+                // The sheet read the options; after the system ended the app meanwhile they are read again.
+                if (repository.cached(homeId) == null) {
+                    val confirms = repository.refresh(homeId)?.confirmsWithoutDocuments == true
+                    _state.update { it.copy(confirmsWithoutDocuments = confirms) }
+                }
+            }
             viewModelScope.launch {
                 val home = (homes.myHomesStored().data?.homes).orEmpty().firstOrNull { it.id.equals(homeId, ignoreCase = true) }
                 _state.update {

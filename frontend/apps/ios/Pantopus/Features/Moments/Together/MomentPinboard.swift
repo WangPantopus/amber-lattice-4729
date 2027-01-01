@@ -114,7 +114,7 @@ enum PinboardEndpoints {
     }
 }
 
-/// The pinboard open, from Pulse's list (`fromList`) or from the viewer, one at a time.
+/// The pinboard open from Pulse's list; the viewer has its own (`MomentsViewerSheets`).
 @Observable
 @MainActor
 final class PinboardPrompt {
@@ -125,15 +125,6 @@ final class PinboardPrompt {
     }
 
     var fromList: Open?
-    var inViewer: Open?
-    /// The viewer `inViewer` was opened over (I-H11, `MomentTogetherSheets`).
-    @ObservationIgnored var viewer: ObjectIdentifier?
-    /// The viewer playing a piece of a board: it plays on although a board may be open under it, and shows no pinboard
-    /// chip (the board is where it came from). Kept until that viewer has gone: a chip drawn again on a viewer that is
-    /// leaving would bind the open board and close it as it went.
-    private(set) var piece: ObjectIdentifier?
-    /// A piece played from a board open over a viewer: it plays over that board.
-    private(set) var overBoard: MomentsWatchSession?
     /// A piece played from the list's board waits for the board to close, plays in the Pulse tab's viewer, and the board
     /// opens again when that viewer closes.
     @ObservationIgnored private var waiting: MomentsWatchSession?
@@ -141,23 +132,24 @@ final class PinboardPrompt {
     /// How the board looked before its piece played: it opens again in it, not in the viewer's dark that may linger on
     /// the screen as the viewer leaves. Nil the rest of the time.
     private(set) var returnScheme: ColorScheme?
-    /// The new Pulse's window over the map, while it is on a screen wide enough for one (PHASE-6 §8 O): a board opens
-    /// in it, and its pieces play in it.
-    @ObservationIgnored weak var window: ReinventedPostWindowModel?
 
-    func isPiece(_ model: MomentsViewerModel) -> Bool {
-        piece == ObjectIdentifier(model)
-    }
-
-    /// A tap on a piece of the board `startId`, read and ready to play; `scheme` is how the board looks now.
-    func play(_ session: MomentsWatchSession, from startId: String, scheme: ColorScheme) {
-        piece = ObjectIdentifier(session.model)
-        if let window, window.board != nil {
+    /// A tap on a piece of the board `startId`, read and ready to play; `scheme` is how the board looks now, `window` the
+    /// one over the map it shows in, if any: its pieces play there. Over a viewer (`viewer`) they play over the board.
+    func play(
+        _ session: MomentsWatchSession,
+        from startId: String,
+        scheme: ColorScheme,
+        in window: ReinventedPostWindowModel?,
+        over viewer: MomentsViewerModel?
+    ) {
+        if let window, window.board == nil { return } // closed while the piece was read
+        session.model.isPiece = true
+        if let window {
             window.play(session)
             return
         }
-        if inViewer != nil {
-            overBoard = session
+        if let viewer {
+            if case .pinboard = viewer.over { viewer.boardPiece = session } // else closed while the piece was read
             return
         }
         waiting = session
@@ -166,14 +158,10 @@ final class PinboardPrompt {
         fromList = nil
     }
 
-    /// The list's board has closed (`onDismiss`): a piece waiting for it plays now. Closed for good, it forgets its look
-    /// and its piece.
+    /// The list's board has closed (`onDismiss`): a piece waiting for it plays now. Closed for good, it forgets its look.
     func boardClosed() {
         guard let session = waiting else {
-            if returnTo == nil {
-                returnScheme = nil
-                piece = nil
-            }
+            if returnTo == nil { returnScheme = nil }
             return
         }
         waiting = nil
@@ -181,7 +169,7 @@ final class PinboardPrompt {
     }
 
     /// The Pulse tab's viewer closed: back to the board its piece came from, once the viewer has gone (a sheet presented
-    /// while it leaves would keep its dark). Its piece is forgotten when that board closes.
+    /// while it leaves would keep its dark).
     func viewerClosed() {
         guard let board = returnTo else { return }
         returnTo = nil
@@ -191,20 +179,11 @@ final class PinboardPrompt {
         }
     }
 
-    /// The piece over a board open over a viewer closed: the board is there again.
-    func closeOverBoard() {
-        overBoard = nil
-    }
-
-    /// That piece's sheet has gone (`onDismiss`).
-    func overBoardGone() {
-        piece = nil
-    }
-
-    /// A Moment of a pinboard opens the board (switch on); anything else opens as before.
-    func opens(_ moment: MomentDTO) -> Bool {
+    /// A Moment of a pinboard opens the board (switch on), in that Pulse's own window over the map on a screen wide enough
+    /// for one (PHASE-6 §8 O); anything else opens as before.
+    func opens(_ moment: MomentDTO, in window: ReinventedPostWindowModel) -> Bool {
         guard PulseReinventedFlags.shared.isOn, let board = moment.together.pinboard else { return false }
-        if window?.open(board: board.startId) == true { return true }
+        if window.open(board: board.startId) { return true }
         fromList = Open(id: board.startId)
         return true
     }
@@ -212,12 +191,12 @@ final class PinboardPrompt {
     /// "Add your piece": the Studio opens over Pulse with the prompt in its drawer, once whatever was in front has closed.
     func addPiece(to board: PinboardDTO) {
         fromList = nil
-        inViewer = nil
-        TogetherStudio.shared.reset()
-        TogetherStudio.shared.context = .pinboardPiece(startId: board.startId, prompt: board.prompt)
         Task {
             try? await Task.sleep(for: .milliseconds(600))
-            ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(model: MomentsComposerModel(), studio: true)
+            ReinventedStudioPresenter.shared.open(
+                MomentsComposeRequest(model: MomentsComposerModel(), studio: true),
+                for: .pinboardPiece(startId: board.startId, prompt: board.prompt)
+            )
         }
     }
 }
@@ -225,16 +204,17 @@ final class PinboardPrompt {
 /// Pulse's list opens a pinboard here (`ReinventedPulseView`).
 struct MomentPinboardListSheet: ViewModifier {
     @State private var prompt = PinboardPrompt.shared
+    @Environment(\.appSceneID) private var sceneID
     @State private var viewer = ReinventedViewerPresenter.shared
 
     func body(content: Content) -> some View {
         content
             .sheet(
-                item: $prompt.fromList,
+                item: AppScenes.shared.oneWindow($prompt.fromList, "moments.pinboard.list", in: sceneID),
                 onDismiss: { prompt.boardClosed() },
                 content: { open in
                     MomentPinboardView(id: open.id) { prompt.addPiece(to: $0) }
-                        .presentationDetents([.large])
+                        .presentationSizingPageOnIPad()
                         .presentationDragIndicator(.visible)
                         .preferredColorScheme(prompt.returnScheme)
                 }
@@ -246,6 +226,10 @@ struct MomentPinboardListSheet: ViewModifier {
 /// The pinboard: its prompt, who started it, its pieces newest first, and "Add your piece" while it is open.
 struct MomentPinboardView: View {
     let id: String
+    /// The new Pulse's window over the map, when the board shows in it.
+    var window: ReinventedPostWindowModel?
+    /// The viewer the board is open over, if any: its pieces play over the board.
+    var viewer: MomentsViewerModel?
     let onAdd: (PinboardDTO) -> Void
     @State private var board: PinboardDTO?
     @State private var failed = false
@@ -256,6 +240,10 @@ struct MomentPinboardView: View {
     @State private var endedPiece: PinboardDTO.Piece?
     @State private var prompt = PinboardPrompt.shared
     @Environment(\.colorScheme) private var colorScheme
+
+    private var overBoard: Binding<MomentsWatchSession?> {
+        Binding(get: { viewer?.boardPiece }, set: { if $0 == nil { viewer?.boardPiece = nil } })
+    }
 
     var body: some View {
         ScrollView {
@@ -271,6 +259,7 @@ struct MomentPinboardView: View {
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .background(Capsule().fill(Theme.Color.primarySolid))
+                                .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("together.pinboard.add")
@@ -286,32 +275,30 @@ struct MomentPinboardView: View {
         }
         .background(Theme.Color.appBg)
         .task(id: id) { await read() }
+        .dismissesOnEscape(enabled: window == nil)
         .accessibilityIdentifier("together.pinboard")
         // Over a viewer the piece plays over the board (from the list it plays in the Pulse tab's viewer instead).
-        .sheet(
-            item: Binding(get: { prompt.overBoard }, set: { if $0 == nil { prompt.closeOverBoard() } }),
-            onDismiss: { prompt.overBoardGone() },
-            content: { session in
-                MomentsViewer(
-                    session: session,
-                    systemScheme: colorScheme,
-                    stopsOnDisappear: true,
-                    // Muting or blocking from here used to change nothing on the screen behind: the person's posts, Moments
-                    // and pins stayed until something else made it read again.
-                    onHideAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
-                    onShowAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
-                    onClose: { prompt.closeOverBoard() }
-                )
-                .presentationDetents([.large])
-                .presentationBackground(.black)
-            }
-        )
+        .sheet(item: overBoard) { session in
+            MomentsViewer(
+                session: session,
+                systemScheme: colorScheme,
+                stopsOnDisappear: true,
+                // Muting or blocking from here used to change nothing on the screen behind: the person's posts, Moments
+                // and pins stayed until something else made it read again.
+                onHideAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
+                onShowAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
+                onClose: { viewer?.boardPiece = nil }
+            )
+            .presentationSizingPageOnIPad()
+            .presentationBackground(.black)
+        }
         // On its own view: two sheets on one view would let only one of them present.
         .background {
             Color.clear.sheet(item: $endedPiece) { piece in
                 MomentPinboardKeptPiece(piece: piece, prompt: board?.prompt ?? "") { endedPiece = nil }
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
+                    // Page-wide on an iPad, where its picture and details sit side by side (`MomentSheetSides`), and as
+                    // tall as they are.
+                    .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
             }
         }
     }
@@ -346,9 +333,10 @@ struct MomentPinboardView: View {
     }
 
     private func pieces(_ pieces: [PinboardDTO.Piece]) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible(), spacing: Spacing.s2)], spacing: Spacing.s2) {
+        // Two across on every iPhone; as many as fit at 164 pt in the page-sized sheet on an iPad and on the open Duo.
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 164, spacing: Spacing.s2), spacing: Spacing.s2) {
             ForEach(pieces) { piece in
-                Button { open(piece) } label: { tile(piece) }
+                Button { open(piece) } label: { tile(piece).pointerCardHover(cornerRadius: Radii.md) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(piece.author?.name ?? "Someone")’s piece")
                     .accessibilityHint("Plays the piece")
@@ -359,9 +347,7 @@ struct MomentPinboardView: View {
 
     private func tile(_ piece: PinboardDTO.Piece) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Color.clear
-                .frame(maxWidth: .infinity)
-                .frame(height: 180)
+            TogetherTile(standing: WideLayout.isBigScreen) { Color.clear }
                 .overlay {
                     AsyncImage(url: piece.picture) { image in
                         image.resizable().scaledToFill()
@@ -383,7 +369,7 @@ struct MomentPinboardView: View {
 
     /// A piece is a Moment the reader may see: read it and play it.
     private func open(_ piece: PinboardDTO.Piece) {
-        guard opening == nil, prompt.overBoard == nil, let startId = board?.startId else { return }
+        guard opening == nil, viewer?.boardPiece == nil, let startId = board?.startId else { return }
         opening = piece.id
         pieceNote = nil
         Task {
@@ -394,7 +380,7 @@ struct MomentPinboardView: View {
                 if case let .signedIn(user) = AuthManager.shared.state { me = user.id }
                 let ring = MomentRingDTO(moment: moment, mine: moment.author.id == me)
                 let session = MomentsWatchSession(request: MomentsWatchRequest(rings: [ring], start: 0, newOnly: false)) { _ in }
-                prompt.play(session, from: startId, scheme: colorScheme)
+                prompt.play(session, from: startId, scheme: colorScheme, in: window, over: viewer)
             } catch {
                 let failure = error as? MomentsFailure
                 // Ended for everyone, a piece still stays (LEAD-9 16:2x): its kept card, never "ended".
@@ -430,15 +416,10 @@ struct MomentPinboardView: View {
 /// In the viewer's chip row: "Pinboard · 4 pieces", opening the board over the viewer.
 struct MomentPinboardChip: View {
     let model: MomentsViewerModel
-    @State private var prompt = PinboardPrompt.shared
-    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     var body: some View {
-        if PulseReinventedFlags.shared.isOn, let board = model.moment?.together.pinboard, !prompt.isPiece(model) {
-            Button {
-                prompt.viewer = ObjectIdentifier(model)
-                prompt.inViewer = .init(id: board.startId)
-            } label: {
+        if PulseReinventedFlags.shared.isOn, let board = model.moment?.together.pinboard, !model.isPiece {
+            Button { model.over = .pinboard(board.startId) } label: {
                 HStack(spacing: 6) {
                     Icon(.layoutGrid, size: 15, strokeWidth: 2.2, color: .white)
                     Text(board.tag)
@@ -450,27 +431,11 @@ struct MomentPinboardChip: View {
                 .background(Capsule().fill(Color.black.opacity(0.45)))
                 .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
                 .contentShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the pinboard's pieces")
             .accessibilityIdentifier("moments.viewer.pinboard")
-            .sheet(item: $prompt.inViewer) { open in
-                MomentPinboardView(id: open.id) { board in
-                    model.close()
-                    // The Pulse tab presents the Studio: from a viewer over another tab nothing opened until Pulse did.
-                    if rootTabs?.selected != RootTab.pulseHome { rootTabs?.selected = RootTab.pulseHome }
-                    prompt.addPiece(to: board)
-                }
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-            }
         }
-    }
-}
-
-extension MomentsViewerModel {
-    /// The viewer holds still while a pinboard is open over it; the piece playing over that board plays.
-    var pinboardOpen: Bool {
-        PinboardPrompt.shared.inViewer != nil && !PinboardPrompt.shared.isPiece(self)
     }
 }

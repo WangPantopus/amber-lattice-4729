@@ -56,9 +56,9 @@ test.each(['members', 'review page'])('%s uses the private queue and keeps missi
   mount(consumer);
   await screen.findByRole('article', { name: 'Residency request from @public_applicant' });
   expect(screen.getByText('Date unavailable')).toBeVisible();
-  expect(screen.getByText('Requesting: Requested relationship unspecified')).toBeVisible();
+  expect(screen.getByText('Didn’t say how they live here')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Your past decisions' })).toHaveAttribute('href', `/app/homes/${home}/owners/review-claim/history`);
-  expect(screen.getByRole('link', { name: consumer === 'members' ? 'Review approval' : 'Approve: review approval' })).toHaveAttribute('href',
+  expect(screen.getByRole('link', { name: /^Let in / })).toHaveAttribute('href',
     `/app/homes/${home}/owners/review-claim/residency?claimId=${claimId}&action=approve${consumer === 'members' ? '&from=members' : ''}`);
   expect(api.homes.getHomeClaims).not.toHaveBeenCalled();
   expect(get).toHaveBeenCalledWith(`/api/homes/${home}/claims`, expect.objectContaining({
@@ -71,14 +71,14 @@ test.each(['members', 'review page'])('%s retires a failed or malformed reload b
   mount(consumer); await screen.findByText('@public_applicant');
   const unsafe = page(); Object.assign(unsafe.data.claims[0], { claimed_address: 'private-address-canary' });
   get.mockImplementation(async path => path === QUEUE_SESSION_PATH ? bootstrap : unsafe);
-  fireEvent.click(screen.getByRole('button', { name: 'Reload residency claims' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reload requests' }));
   await screen.findByRole('alert');
   expect(screen.queryByText('@public_applicant')).not.toBeInTheDocument();
   expect(screen.queryByText(/private-address-canary/)).not.toBeInTheDocument();
-  expect(screen.queryByText('No pending residency claims')).not.toBeInTheDocument();
+  expect(screen.queryByText('Nobody is waiting')).not.toBeInTheDocument();
   get.mockImplementation(async path => path === QUEUE_SESSION_PATH ? bootstrap : page([]));
-  fireEvent.click(screen.getByRole('button', { name: 'Reload residency claims' }));
-  await screen.findByText('No pending residency claims');
+  fireEvent.click(screen.getByRole('button', { name: 'Reload requests' }));
+  await screen.findByText('Nobody is waiting');
 });
 
 test.each(['account', 'session marker', 'origin'])('render and an earlier action closure reject a changed %s before subscription cleanup', async change => {
@@ -96,7 +96,7 @@ test.each(['account', 'session marker', 'origin'])('render and an earlier action
 });
 
 test.each(['members', 'review page'])('%s prevents an already rendered review link from using an old session', async consumer => {
-  mount(consumer); const link = await screen.findByRole('link', { name: consumer === 'members' ? 'Review approval' : 'Approve: review approval' });
+  mount(consumer); const link = await screen.findByRole('link', { name: /^Let in / });
   jest.mocked(api.getAuthToken).mockReturnValue('another-synthetic-session');
   expect(fireEvent.click(link)).toBe(false);
   expect(screen.queryByText('@public_applicant')).not.toBeInTheDocument();
@@ -132,7 +132,7 @@ test('switching away from the residency tab retires the queue and returning requ
   fireEvent.click(screen.getByRole('button', { name: /^residency/i }));
   await screen.findByRole('alert');
   expect(screen.queryByText('@public_applicant')).not.toBeInTheDocument();
-  expect(screen.queryByText('No pending residency claims')).not.toBeInTheDocument();
+  expect(screen.queryByText('Nobody is waiting')).not.toBeInTheDocument();
 });
 
 
@@ -143,6 +143,6 @@ test.each(['members', 'review page'])('%s rejects duplicate applicants instead o
   mount(consumer);
   await screen.findByRole('alert');
   expect(screen.queryByRole('article')).not.toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: consumer === 'members' ? 'Review approval' : 'Approve: review approval' })).not.toBeInTheDocument();
-  expect(screen.queryByText('No pending residency claims')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /^Let in / })).not.toBeInTheDocument();
+  expect(screen.queryByText('Nobody is waiting')).not.toBeInTheDocument();
 });

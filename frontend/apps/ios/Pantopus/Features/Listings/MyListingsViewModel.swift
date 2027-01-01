@@ -3,9 +3,9 @@
 //  Pantopus
 //
 //  T6.3f / P14 — the seller's index of every marketplace listing they
-//  posted. Backed by `GET /api/listings/me`. Three tabs (Active · Sold
-//  · Drafts) filter the same payload client-side so tab counts stay
-//  honest without a per-tab refetch.
+//  posted. Backed by `GET /api/listings/me`. Four tabs (Active · Sold
+//  · Archived · Drafts) filter the same payload client-side so tab counts
+//  stay honest without a per-tab refetch.
 //
 //  Row shape:
 //    leading  → 64pt thumbnail (mediaUrls[0] → URL fallback to gradient icon)
@@ -26,12 +26,14 @@ import SwiftUI
 public enum MyListingsTab: String, Hashable, CaseIterable, Sendable {
     case active
     case sold
+    case archived
     case drafts
 
     var label: String {
         switch self {
         case .active: "Active"
         case .sold: "Sold"
+        case .archived: "Archived"
         case .drafts: "Drafts"
         }
     }
@@ -43,6 +45,7 @@ public enum MyListingsTab: String, Hashable, CaseIterable, Sendable {
         switch self {
         case .active: ["active", "pending_pickup"]
         case .sold: ["sold"]
+        case .archived: ["archived"]
         case .drafts: ["draft"]
         }
     }
@@ -77,9 +80,21 @@ final class MyListingsViewModel: ListOfRowsDataSource {
 
     private(set) var state: ListOfRowsState = .loading
 
+    /// With private matches on, both kinds and every offer stand in one place of their own.
+    var banner: BannerConfig? {
+        guard DealPrivateFlags.shared.isOn else { return nil }
+        return BannerConfig(
+            icon: .handCoins,
+            title: "Everything you sell, in one place",
+            subtitle: "Public listings, private matches and every offer",
+            onTap: onOpenSelling
+        )
+    }
+
     private let api: APIClient
     private let onOpenListing: (String) -> Void
     private let onCompose: @Sendable () -> Void
+    private let onOpenSelling: @Sendable () -> Void
 
     private var allListings: [ListingDTO] = []
     /// Nil until a load succeeds, and again after one fails: a failed load
@@ -90,16 +105,19 @@ final class MyListingsViewModel: ListOfRowsDataSource {
         api: APIClient = .shared,
         initialTab: MyListingsTab = .active,
         onOpenListing: @escaping (String) -> Void = { _ in },
-        onCompose: @escaping @Sendable () -> Void = {}
+        onCompose: @escaping @Sendable () -> Void = {},
+        onOpenSelling: @escaping @Sendable () -> Void = {}
     ) {
         self.api = api
         selectedTab = initialTab.rawValue
         self.onOpenListing = onOpenListing
         self.onCompose = onCompose
+        self.onOpenSelling = onOpenSelling
     }
 
     func load() async {
-        if case .loaded = state { return }
+        // Back from a listing, it may stand under another tab now: the rows stay while they are read again.
+        if counts != nil { return await fetch(quietly: true) }
         state = .loading
         await fetch()
     }
@@ -110,7 +128,8 @@ final class MyListingsViewModel: ListOfRowsDataSource {
 
     func loadMoreIfNeeded() async {} // single page covers typical seller inventories.
 
-    private func fetch() async {
+    /// `quietly`: what is there stays when it can't be read.
+    private func fetch(quietly: Bool = false) async {
         do {
             let response: MyListingsResponse = try await api.request(
                 ListingsEndpoints.myListings(limit: 100)
@@ -119,6 +138,7 @@ final class MyListingsViewModel: ListOfRowsDataSource {
             recomputeCounts()
             rebuildState()
         } catch {
+            guard !quietly else { return }
             counts = nil
             state = .error(message: (error as? APIError)?.errorDescription ?? "Something went wrong.")
         }
@@ -166,6 +186,14 @@ final class MyListingsViewModel: ListOfRowsDataSource {
                 ctaTitle: nil,
                 onCTA: nil
             )
+        case .archived:
+            ListOfRowsState.EmptyContent(
+                icon: .archive,
+                headline: "Nothing here",
+                subcopy: "Listings you take down, and ones whose time ran out, wait here.",
+                ctaTitle: nil,
+                onCTA: nil
+            )
         case .drafts:
             ListOfRowsState.EmptyContent(
                 icon: .file,
@@ -179,7 +207,7 @@ final class MyListingsViewModel: ListOfRowsDataSource {
 
     private func row(for listing: ListingDTO) -> RowModel {
         let displayTitle = listing.title?.nilIfEmpty ?? "Untitled listing"
-        let askPrice = Self.formatPrice(listing.price, isFree: listing.isFree)
+        let askPrice = listing.isLookedFor ? WantedWords.card(listing.budget) : Self.formatPrice(listing.price, isFree: listing.isFree)
         let posted = Self.formatRelative(listing.createdAt)
         let subtitle = [askPrice, posted].compactMap { $0?.nilIfEmpty }.joined(separator: " · ")
 
@@ -198,7 +226,8 @@ final class MyListingsViewModel: ListOfRowsDataSource {
             onTap: { @Sendable in
                 Task { @MainActor in self.onOpenListing(listing.id) }
             },
-            chips: chips
+            chips: chips,
+            wrapChips: true
         )
     }
 

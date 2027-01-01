@@ -3,12 +3,16 @@
  * Wave A, spec section 6A). GET /api/businesses/:businessId/statement?month=YYYY-MM and its CSV, behind
  * `business_statement`, for staff with finance.view.
  *
+ * The month is the business's own: from its first midnight to the next month's where the business is (its primary
+ * location's time zone, the one Insights counts its days in; UTC for a business with none), and every day on the
+ * statement is a day there. A sale at 11:30 PM on December 31 is December's.
+ *
  * Sales are Payment rows paid to the business (or, for an invoice, to its owner's wallet for it) and captured in the
- * month (UTC), a task the business was hired for included. Per payment:
+ * month, a task the business was hired for included. Per payment:
  *
  *   paid − refunded − Pantopus's fee − the business's card fee = its share
  *
- * and each share is exactly one of: paid out (transferred), held while a dispute is open (`disputed_held_cents`, never
+ * and each share is exactly one of: paid out (sent to its payout account, so no longer in its wallet), held while a dispute is open (`disputed_held_cents`, never
  * "on its way"), or on its way (`waiting_cents`). So, for the month,
  *
  *   paid − refunded − Pantopus's fee − card fees = paid out + on its way + held in disputes
@@ -17,7 +21,11 @@
  * counts nothing to anyone. Tips are on their own line with their share of the card fee: round(card fee × tip ÷ total)
  * inside a bill or invoice (WA L&I), the whole fee for a tip on its own. Pass-through sales tax (`tax_cents`) is the
  * business's as seller; Pantopus takes nothing on it. `deal_cents` is what the plans' deals took off.
+ *
+ * What the business paid for its mail campaigns is a section of its own (`marketing_spend`): it is money the business
+ * spent, never part of a sale, so it is in none of the figures above.
  */
+const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { readAllRows, readByIds } = require('./businessMoney/shared');
@@ -31,18 +39,22 @@ const PAYMENT_COLUMNS = 'id, payer_id, payee_id, gig_id, amount_total, refunded_
 // What each sale is called on the statement (M1's "What you sold").
 const FEATURE_LABELS = {
   invoice: 'Invoices', pay_link: 'Pay-links & QR', plan_spot: 'Plans · Spots', plan_bill: 'Plans · Bills', booking: 'Bookings',
-  package: 'Packages', tip: 'Tips', task: 'Tasks', sale: 'Other sales',
+  package: 'Packages', catalog_order: 'Storefront orders', gift_card: 'Gift cards', tip: 'Tips', task: 'Tasks', sale: 'Other sales',
 };
 
-function monthRange(month) {
-  const now = new Date();
+/** The month `month` (YYYY-MM; this one when none is given) where the business is: { month, time_zone, from, to }. */
+function monthRange(month, timeZone = 'UTC') {
+  const now = DateTime.now().setZone(timeZone);
   // No month: this one. A month that isn't YYYY-MM: refused.
   if (month !== undefined && month !== null && month !== '' && !/^\d{4}-\d{2}$/.test(String(month))) return null;
-  const value = month ? String(month) : `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-  const [y, m] = value.split('-').map(Number);
-  if (m < 1 || m > 12) return null;
-  return { month: value, from: new Date(Date.UTC(y, m - 1, 1)).toISOString(), to: new Date(Date.UTC(y, m, 1)).toISOString() };
+  const value = month ? String(month) : now.toFormat('yyyy-MM');
+  const start = DateTime.fromFormat(value, 'yyyy-MM', { zone: timeZone });
+  if (!start.isValid) return null;
+  return { month: value, time_zone: timeZone, from: start.toUTC().toISO(), to: start.plus({ months: 1 }).toUTC().toISO() };
 }
+
+/** The day of a time where the business is, as YYYY-MM-DD. */
+const dayIn = (at, timeZone) => DateTime.fromISO(String(at).replace(' ', 'T'), { zone: timeZone }).toISODate();
 
 /**
  * The card fee the business bears on a payment: all of it where it pays the card fee, a tip's share
@@ -80,10 +92,47 @@ function featureOf(p) {
   return 'sale';
 }
 
-/** paid_out | disputed_held | waiting for a payment's share (see the file's notes). */
+/**
+ * Whether a dispute keeps a payment's share from being paid out: one that is open, or lost. What the bank left of a
+ * business payment after a lost one is paid out (processPendingTransfers), so nothing holds that.
+ */
+function disputeHolds(p) {
+  if (p.payment_status === 'disputed') return true;
+  if (!p.dispute_id || p.dispute_status === 'won') return false;
+  return !(p.dispute_status === 'lost' && require('./businessMoney/refunds').isBusinessRepriceablePayment(p));
+}
+
+/**
+ * Marks, with `in_wallet`, the payments whose share Pantopus released but the business's wallet still holds: Stripe is
+ * clearing it, or refused the transfer, and the hourly payout job tries again (processPendingTransfers). A transfer
+ * takes everything the wallet holds, so what is in it came with the newest credits.
+ */
+async function markInWallet(businessId, payments) {
+  const released = payments.filter((p) => String(p.payee_id) === String(businessId)
+    && (p.payment_status === 'transferred' || p.transfer_completed_at));
+  if (!released.length) return payments;
+  const { data: wallet, error } = await supabaseAdmin.from('Wallet').select('balance').eq('user_id', businessId).maybeSingle();
+  if (error) throw new Error(`Failed to read the business's wallet: ${error.message}`);
+  let left = Number(wallet?.balance || 0);
+  if (left <= 0) return payments;
+  const { data: credits, error: creditsError } = await supabaseAdmin.from('WalletTransaction').select('payment_id, amount')
+    .eq('user_id', businessId).eq('direction', 'credit').in('type', ['gig_income', 'tip_income'])
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1000);
+  if (creditsError) throw new Error(`Failed to read the business's wallet: ${creditsError.message}`);
+  const held = new Set();
+  for (const credit of credits || []) {
+    if (left <= 0) break;
+    held.add(credit.payment_id);
+    left -= Number(credit.amount);
+  }
+  for (const p of released) if (held.has(p.id)) p.in_wallet = true;
+  return payments;
+}
+
+/** paid_out | disputed_held | waiting for a payment's share (see the file's notes; `in_wallet` from markInWallet). */
 function bucketOf(p) {
-  if (p.payment_status === 'transferred' || p.transfer_completed_at) return 'paid_out';
-  if (p.payment_status === 'disputed' || (p.dispute_id && p.dispute_status !== 'won')) return 'disputed_held';
+  if ((p.payment_status === 'transferred' || p.transfer_completed_at) && !p.in_wallet) return 'paid_out';
+  if (disputeHolds(p)) return 'disputed_held';
   return 'waiting';
 }
 
@@ -111,7 +160,9 @@ async function monthPayments(businessId, range) {
   try {
     [toBusiness, forBusiness] = await Promise.all([
       read((q) => q.eq('payee_id', businessId)),
-      read((q) => q.eq('metadata->>business_user_id', businessId)),
+      // For it, to someone else (an invoice paid to its owner's wallet before it had a payout account): a payment to the
+      // business itself is the read above's already.
+      read((q) => q.eq('metadata->>business_user_id', businessId).neq('payee_id', businessId)),
     ]);
   } catch (err) {
     throw new Error(`Failed to read the month's sales: ${err.message}`);
@@ -120,8 +171,52 @@ async function monthPayments(businessId, range) {
   return [...byId.values()].sort((a, b) => String(a.captured_at).localeCompare(String(b.captured_at)));
 }
 
+// What business_insights_payments answers for each payment of the window: the fields lineOf reads, then the metadata
+// keys it reads (migration 20261212100000).
+const LINE_FIELDS = ['amount_total', 'refunded_amount', 'amount_platform_fee', 'amount_processing_fee', 'tip_cents', 'payment_status',
+  'sold_type', 'fee_basis'];
+const LINE_METADATA = ['business_card_fee_cents', 'card_fee_cents', 'card_fee_by', 'tip_card_fee_by', 'tip_card_fee_cents', 'tax_cents'];
+
 /**
- * The month's payouts: what the business's wallet sent to its own payout account (withdrawals), and, flagged, what went
+ * For summing lineOf over a window, and comparing its paid total with the window before (Insights revenue): prefers
+ * the SQL-aggregated business_insights_payments_summary RPC (O(1) payload) and falls back to business_insights_payments
+ * only while the migration has not yet been applied. Answers { current, summary, previousPaidCents }.
+ */
+async function linePayments(businessId, { from, to, prevFrom, prevTo }) {
+  const insightsDb = require('./businessInsights/db');
+  const params = {
+    p_business_user_id: businessId, p_statuses: CAPTURED, p_from: from, p_to: to, p_prev_from: prevFrom, p_prev_to: prevTo,
+  };
+  let { data, error } = await insightsDb.rpc('business_insights_payments_summary', params);
+  if (error && (error.code === 'PGRST202' || error.code === '42883')) {
+    ({ data, error } = await insightsDb.rpc('business_insights_payments', params));
+  }
+  if (error) throw new Error(`Failed to read the sales: ${error.message}`);
+  const summary = data?.summary ? {
+    gross: Number(data.summary.gross_cents) || 0,
+    refunded: Number(data.summary.refunded_cents) || 0,
+    fees: Number(data.summary.fees_cents) || 0,
+    net: Number(data.summary.net_cents) || 0,
+    tips: Number(data.summary.tips_cents) || 0,
+    count: Number(data.summary.paid_transactions) || 0,
+    pantopus: Number(data.summary.pantopus_cents) || 0,
+    own: Number(data.summary.own_cents) || 0,
+  } : null;
+  const current = (data?.rows || []).map((row) => {
+    const p = { metadata: {} };
+    LINE_FIELDS.forEach((field, i) => { p[field] = row[i]; });
+    LINE_METADATA.forEach((key, i) => {
+      const value = row[i + LINE_FIELDS.length];
+      if (value !== null && value !== undefined) p.metadata[key] = value;
+    });
+    return p;
+  });
+  return { current, summary, previousPaidCents: Number(data?.previous_paid_cents) || 0 };
+}
+
+/**
+ * The month's payouts: what the business's wallet sent to its own payout account (withdrawals, without those Stripe
+ * refused and gave back), and, flagged, what went
  * to its owner's own wallet for it before it had a payout account (legacy owner-wallet invoice payments).
  */
 async function monthPayouts(businessId, range) {
@@ -130,7 +225,7 @@ async function monthPayouts(businessId, range) {
   try {
     [sent, legacy] = await Promise.all([
       readAllRows((from, to) => supabaseAdmin.from('WalletTransaction').select('amount, created_at, type', { count: 'exact' })
-        .eq('user_id', businessId).eq('direction', 'debit').eq('type', 'withdrawal').gte('created_at', range.from).lt('created_at', range.to)
+        .eq('user_id', businessId).eq('direction', 'debit').eq('type', 'withdrawal').neq('status', 'reversed').gte('created_at', range.from).lt('created_at', range.to)
         .order('created_at').order('id').range(from, to)),
       readAllRows((from, to) => supabaseAdmin.from('Payment').select('id, payee_id, transfer_completed_at', { count: 'exact' })
         .eq('metadata->>business_user_id', businessId).neq('payee_id', businessId).not('transfer_completed_at', 'is', null)
@@ -140,7 +235,7 @@ async function monthPayouts(businessId, range) {
   } catch (err) {
     throw new Error(`Failed to read the month's payouts: ${err.message}`);
   }
-  const out = sent.map((t) => ({ sent_on: String(t.created_at).slice(0, 10), cents: Number(t.amount), to: 'payout_account' }));
+  const out = sent.map((t) => ({ sent_on: dayIn(t.created_at, range.time_zone), cents: Number(t.amount), to: 'payout_account' }));
   const legacyIds = legacy.map((p) => p.id);
   if (legacyIds.length) {
     let credits;
@@ -150,9 +245,55 @@ async function monthPayouts(businessId, range) {
     } catch (err) {
       throw new Error(`Failed to read the owner-wallet payouts: ${err.message}`);
     }
-    for (const t of credits) out.push({ sent_on: String(t.created_at).slice(0, 10), cents: Number(t.amount), to: 'owner_wallet', legacy: true });
+    for (const t of credits) out.push({ sent_on: dayIn(t.created_at, range.time_zone), cents: Number(t.amount), to: 'owner_wallet', legacy: true });
   }
   return out.sort((a, b) => a.sent_on.localeCompare(b.sent_on));
+}
+
+/**
+ * What the business paid Pantopus for its mail campaigns in the month, from the campaigns' own ledger
+ * (CampaignLedgerEntry, append-only), each amount in the month its money moved: budgets charged to its card, and unspent
+ * budget sent back to it. `disputed_cents` is a budget its bank took back (less one the bank returned to Pantopus). `returned_cents` is
+ * a refund of an earlier month that its bank sent back to Pantopus (less one made in its place); one of the same month never reached it,
+ * so `refunded_cents` leaves it out.
+ * `net_cents` is what left the business for good or is still with a running campaign; `used_cents` is the reads that were settled in the month, whenever their campaign was paid for.
+ */
+async function marketingSpend(businessId, range) {
+  const types = { funded: 'paid_cents', unspent_refunded: 'refunded_cents', read_settled: 'used_cents', dispute_hold: 'disputed_cents',
+    dispute_reversed: 'disputed_cents', refund_returned: 'refunded_cents', refund_repaid: 'refunded_cents' };
+  let campaigns;
+  try {
+    campaigns = await readAllRows((from, to) => supabaseAdmin.from('AdCampaign').select('id, name', { count: 'exact' })
+      .eq('business_user_id', businessId).not('funded_at', 'is', null).order('id').range(from, to));
+  } catch (err) {
+    throw new Error(`Failed to read the month's mail campaigns: ${err.message}`);
+  }
+  const rows = new Map();
+  for (let i = 0; i < campaigns.length; i += 100) {
+    const ids = campaigns.slice(i, i + 100).map((c) => c.id);
+    let entries;
+    try {
+      entries = await readAllRows((from, to) => supabaseAdmin.from('CampaignLedgerEntry').select('campaign_id, entry_type, amount_cents', { count: 'exact' })
+        .in('campaign_id', ids).in('entry_type', Object.keys(types)).gte('created_at', range.from).lt('created_at', range.to)
+        .order('id').range(from, to));
+    } catch (err) {
+      throw new Error(`Failed to read the month's mail campaigns: ${err.message}`);
+    }
+    for (const entry of entries) {
+      const row = rows.get(entry.campaign_id) || { paid_cents: 0, refunded_cents: 0, disputed_cents: 0, used_cents: 0, reads: 0 };
+      row[types[entry.entry_type]] += Number(entry.amount_cents) * (['dispute_reversed', 'refund_returned'].includes(entry.entry_type) ? -1 : 1);
+      if (entry.entry_type === 'read_settled') row.reads += 1;
+      rows.set(entry.campaign_id, row);
+    }
+  }
+  const list = campaigns.filter((c) => rows.has(c.id)).map((c) => {
+    const row = rows.get(c.id);
+    return { campaign_id: c.id, name: c.name, paid_cents: row.paid_cents, refunded_cents: Math.max(0, row.refunded_cents), returned_cents: Math.max(0, -row.refunded_cents), disputed_cents: row.disputed_cents,
+      net_cents: row.paid_cents - row.refunded_cents - row.disputed_cents, used_cents: row.used_cents, reads: row.reads };
+  }).sort((a, b) => b.paid_cents - a.paid_cents || String(a.name).localeCompare(String(b.name)));
+  const sum = (key) => list.reduce((total, row) => total + row[key], 0);
+  return { paid_cents: sum('paid_cents'), refunded_cents: sum('refunded_cents'), returned_cents: sum('returned_cents'), disputed_cents: sum('disputed_cents'), net_cents: sum('net_cents'), used_cents: sum('used_cents'),
+    reads: sum('reads'), campaigns: list };
 }
 
 /**
@@ -187,9 +328,11 @@ async function alertOff(businessId, month, totals, gap, drift = []) {
 }
 
 async function statementFor(businessId, monthParam) {
-  const range = monthRange(monthParam);
+  // The zone Insights counts in, so the two can be compared. One that can't be read fails the statement: a month cut at
+  // the wrong hour would look right and not be.
+  const range = monthRange(monthParam, await require('./businessInsights').timezoneOf(businessId));
   if (!range) return null;
-  const payments = await monthPayments(businessId, range);
+  const payments = await markInWallet(businessId, await monthPayments(businessId, range));
 
   // What deals took off: a check's discount, a spot's saving or money back.
   const billIds = payments.filter((p) => p.sold_type === 'plan_bill' && p.sold_id).map((p) => p.sold_id);
@@ -205,12 +348,15 @@ async function statementFor(businessId, monthParam) {
   const features = new Map();
   const channels = new Map();
   const payers = new Set();
+  let guests = 0;
   const lines = new Map();
   for (const p of payments) {
     const l = lineOf(p);
     lines.set(p.id, l);
     totals.sales += 1;
-    payers.add(p.payer_id);
+    // Someone who paid without an account is a customer too: one a payment, since nothing says two are the same person.
+    if (p.payer_id) payers.add(p.payer_id);
+    else guests += 1;
     totals.paid_cents += p.amount_total;
     totals.refunded_cents += l.refunded;
     totals.pantopus_fee_cents += l.fee;
@@ -241,7 +387,7 @@ async function statementFor(businessId, monthParam) {
     if (p.metadata?.card_fee_by === 'business') channel.card_fee_included = false;
     channels.set(channelKey, channel);
   }
-  totals.customers = payers.size;
+  totals.customers = payers.size + guests;
 
   // The accounting identity, checked before answering, and each settled share against what is paid out for it.
   const left = totals.paid_cents - totals.refunded_cents - totals.pantopus_fee_cents - totals.card_fee_cents;
@@ -253,7 +399,7 @@ async function statementFor(businessId, monthParam) {
   const customers = await readByIds([...payers], (ids) => supabaseAdmin.from('BusinessCustomer')
     .select('user_id, first_met_at, first_way_in, first_basis, first_feature').eq('business_user_id', businessId).in('user_id', ids));
   const customerOf = new Map(customers.map((c) => [c.user_id, c]));
-  const isNew = (c) => c && c.first_met_at >= range.from && c.first_met_at < range.to;
+  const isNew = (c) => c && Date.parse(c.first_met_at) >= Date.parse(range.from) && Date.parse(c.first_met_at) < Date.parse(range.to);
   const wayRows = new Map();
   for (const p of payments) {
     const c = customerOf.get(p.payer_id);
@@ -261,36 +407,44 @@ async function statementFor(businessId, monthParam) {
     const wayIn = c?.first_way_in || (basis === 'own' ? 'business' : 'map_list');
     const key = `${wayIn}:${basis}`;
     const row = wayRows.get(key) || { way_in: wayIn, basis, rate_pct: Number(p.fee_pct || 0), customers: new Set(), new: new Set(), fee_cents: 0 };
-    row.customers.add(p.payer_id);
+    row.customers.add(p.payer_id || p.id);
     if (isNew(c)) row.new.add(p.payer_id);
     row.fee_cents += lines.get(p.id).fee;
     wayRows.set(key, row);
   }
-  const pantopusPayers = new Set(payments.filter((p) => (p.fee_basis || customerOf.get(p.payer_id)?.first_basis) === 'pantopus').map((p) => p.payer_id));
+  // Someone who paid without an account is one a payment here too, as in totals.customers.
+  const payerKey = (p) => p.payer_id || p.id;
+  const pantopusPayers = new Set(payments.filter((p) => (p.payer_id ? p.fee_basis || customerOf.get(p.payer_id)?.first_basis : p.fee_basis || 'pantopus') === 'pantopus').map(payerKey));
   const newIds = [...pantopusPayers].filter((id) => isNew(customerOf.get(id)));
   const names = await require('./businessMoney/shared').personNames([...payers]);
   const planIds = [...new Set(payments.map((p) => p.metadata?.plan_id).filter(Boolean))];
   const posts = await readByIds(planIds, (ids) => supabaseAdmin.from('Post').select('id, title').in('id', ids));
   const titleOf = new Map(posts.map((x) => [x.id, x.title]));
   const whatOf = (p) => titleOf.get(p?.metadata?.plan_id)
-    || ({ invoice: 'An invoice', pay_link: p?.metadata?.way_in === 'counter_qr' ? 'At the counter' : 'A payment link', booking: 'A booking',
-      package: 'A package', tip: 'A tip', task: 'A task' }[featureOf(p || {})] || 'A sale');
+    || ({ invoice: p?.metadata?.way_in === 'crew_day' ? 'A Crew Day' : 'An invoice', pay_link: p?.metadata?.way_in === 'counter_qr' ? 'At the counter' : 'A payment link', booking: 'A booking',
+      package: 'A package', tip: 'A tip', task: 'A task',
+      // A storefront order (Wave D) by its number, so the owner can match it to the order queue.
+      catalog_order: p?.metadata?.order_number ? `Order ${p.metadata.order_number}` : 'A storefront order',
+      gift_card: 'A gift card' }[featureOf(p || {})] || 'A sale');
   const newFromPantopus = newIds.map((id) => {
     const first = payments.filter((p) => p.payer_id === id)[0];
     const c = customerOf.get(id);
     return {
       first_name: names.get(String(id))?.first || 'Customer',
       what: whatOf(first),
-      on: String(c.first_met_at).slice(0, 10), way_in: c.first_way_in || 'map_list',
+      on: dayIn(c.first_met_at, range.time_zone), way_in: c.first_way_in || 'map_list',
       paid_cents: first?.amount_total || 0, fee_cents: first ? lines.get(first.id).fee : 0,
     };
   });
 
-  const payouts = await monthPayouts(businessId, range);
-  const pantopusFeeOnPantopus = payments.filter((p) => pantopusPayers.has(p.payer_id)).reduce((sum, p) => sum + lines.get(p.id).fee, 0);
+  const [payouts, marketing, giftCardOrders] = await Promise.all([monthPayouts(businessId, range), marketingSpend(businessId, range),
+    require('./businessCommerce/orderTender').statementPart(businessId, range)]);
+  const pantopusFeeOnPantopus = payments.filter((p) => pantopusPayers.has(payerKey(p))).reduce((sum, p) => sum + lines.get(p.id).fee, 0);
 
   return {
     month: range.month,
+    // Where the month and every day on this statement are counted.
+    time_zone: range.time_zone,
     headline: {
       pantopus_customers: pantopusPayers.size,
       pantopus_new: newIds.length,
@@ -305,11 +459,17 @@ async function statementFor(businessId, monthParam) {
     by_way_in: [...wayRows.values()].map((r) => ({ way_in: r.way_in, basis: r.basis, rate_pct: r.rate_pct, customers: r.customers.size, new: r.new.size, fee_cents: r.fee_cents })),
     new_from_pantopus: newFromPantopus,
     payouts,
+    // What the business paid for its own mail campaigns: beside its sales, in none of their totals.
+    marketing_spend: marketing,
+    net_after_marketing_cents: totals.yours_cents - marketing.net_cents,
+    // What gift cards paid of its orders (Phase C1): money it was paid when the gift cards were sold, so in none of the
+    // totals above; the sales tax in it is the business's to report. Absent when there were none.
+    ...(giftCardOrders ? { gift_card_orders: giftCardOrders } : {}),
     sales: payments.map((p) => {
       const l = lines.get(p.id);
       return {
-        payment_id: p.id, on: String(p.captured_at).slice(0, 10), feature: featureOf(p), what: whatOf(p),
-        customer: names.get(String(p.payer_id))?.first || 'Customer', brought_by: p.fee_basis === 'own' ? 'own' : 'pantopus',
+        payment_id: p.id, on: dayIn(p.captured_at, range.time_zone), feature: featureOf(p), what: whatOf(p),
+        customer: p.payer_id ? names.get(String(p.payer_id))?.first || 'Customer' : 'Guest', brought_by: p.fee_basis === 'own' ? 'own' : 'pantopus',
         rate_pct: p.fee_pct !== null && p.fee_pct !== undefined ? Number(p.fee_pct) : null,
         paid_cents: p.amount_total, refunded_cents: l.refunded, tip_cents: l.tip, tax_cents: l.tax, pantopus_fee_cents: l.fee,
         card_fee_cents: l.card, yours_cents: l.share, payout: l.bucket,
@@ -323,7 +483,8 @@ async function statementFor(businessId, monthParam) {
 /** A cell a spreadsheet won't run as a formula (=, +, -, @, tab, carriage return get a leading '), quoted. */
 function csvCell(value) {
   let text = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  // An amount below zero is a number, not a formula.
+  if (/^[=+\-@\t\r]/.test(text) && !/^-\d+(\.\d+)?$/.test(text)) text = `'${text}`;
   return /[",\n\r]/.test(text) || text.startsWith("'") ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -342,15 +503,33 @@ function statementCsv(statement) {
   }
   const t = statement.totals;
   rows.push([]);
-  rows.push(['Totals', statement.month]);
+  rows.push(['Totals', statement.month, `Days in ${statement.time_zone}`]);
   for (const [label, cents] of [['Paid by customers', t.paid_cents], ['Refunded', t.refunded_cents], ['Pantopus fee', t.pantopus_fee_cents],
     ['Card fees', t.card_fee_cents], ['Yours', t.yours_cents], ['Paid out', t.paid_out_cents], ['On its way', t.waiting_cents],
     ['Held in disputes', t.disputed_held_cents], ['Tips', t.tips_cents], ['Card fee on tips', t.tip_card_fee_cents],
     ['Sales tax collected', t.tax_cents], ['Deals', t.deal_cents]]) rows.push([label, dollars(cents)]);
+  if (statement.gift_card_orders) {
+    const g = statement.gift_card_orders;
+    rows.push(['Orders paid with gift cards (not in the totals above)', dollars(g.paid_cents)]);
+    rows.push(['Sales tax in those orders', dollars(g.tax_cents)]);
+    rows.push(['Tips in those orders', dollars(g.tips_cents)]);
+  }
   rows.push([]);
   rows.push(['Payouts', 'Sent on', 'To']);
   for (const p of statement.payouts) rows.push(['', p.sent_on, p.to === 'owner_wallet' ? "Owner's wallet (before payouts were set up)" : 'Payout account', dollars(p.cents)]);
+  const m = statement.marketing_spend;
+  if (m.campaigns.length) {
+    rows.push([]);
+    rows.push(['Mail campaigns (not in the totals above)', 'Paid', 'Unspent refunded', 'Disputed', 'Net', 'Verified reads', 'Used']);
+    // Below zero in a month in which the bank sent an earlier month's refund back, so that each row still adds up.
+    for (const c of m.campaigns) rows.push([c.name, dollars(c.paid_cents), dollars(c.refunded_cents - c.returned_cents), dollars(c.disputed_cents), dollars(c.net_cents), c.reads, dollars(c.used_cents)]);
+    rows.push(['All campaigns', dollars(m.paid_cents), dollars(m.refunded_cents - m.returned_cents), dollars(m.disputed_cents), dollars(m.net_cents), m.reads, dollars(m.used_cents)]);
+    rows.push(['Yours, less mail campaigns', dollars(statement.net_after_marketing_cents)]);
+  }
   return `${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
 
-module.exports = { statementFor, statementCsv, monthRange, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, csvCell, FEATURE_LABELS };
+// monthPayments reads any range ({ from, to }): Insights revenue (services/businessInsights/revenue.js) reads its window
+// with it and sums lineOf, so the two always agree to the cent.
+module.exports = { statementFor, statementCsv, monthRange, marketingSpend, monthPayments, markInWallet, linePayments, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, disputeHolds,
+  csvCell, FEATURE_LABELS, CAPTURED };

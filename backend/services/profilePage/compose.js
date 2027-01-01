@@ -5,6 +5,9 @@
  */
 
 const { reaches, readShare } = require('./parts');
+const { offerFor, nameOf } = require('./linkSites');
+const { wallBlock } = require('./wall');
+const { coverOf } = require('./cover');
 
 const INK_LEVEL = { said: 1, signed: 2, seen: 3 };
 const LEVEL_INK = { 1: 'said', 2: 'signed', 3: 'seen' };
@@ -97,6 +100,11 @@ function yearsLabel(months) {
 
 function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "8 months", "3 years": under two years in months, as the header's record strip writes them on every app. */
+function monthsWords(months) {
+  return months < 24 ? plural(months, 'month', 'months') : `${Math.round(months / 12)} years`;
 }
 
 /** The date in a time zone as YYYY-MM-DD, and the clock as "7:12 PM". */
@@ -280,10 +288,12 @@ function pieceOf(row, first, owner, credits = []) {
 /**
  * The "With <owner>" ties this viewer may see: all of them for the person and for the piece's owner; for any other
  * signed-in viewer only where the owner's piece opens for them (a public or members-only profile they may find, no
- * block either way, and the owner's Work part and the piece's "who sees it" both reaching them); none on a link view.
+ * block either way, and the owner's Work part and the piece's "who sees it" both reaching them); on a link view, only
+ * the ones chosen for that link (links.choiceOf checked each opens signed out on its owner's own page).
  */
 function withTiesFor(ctx, list, view) {
-  if (view === 'link' || !(list || []).length) return [];
+  if (view === 'link') return (list || []).filter((t) => t.piece?.title && ctx.linkPieces?.with.has(String(t.piece.id)));
+  if (!(list || []).length) return [];
   const viewerId = ctx.viewerId ? String(ctx.viewerId) : null;
   return list.filter((t) => {
     if (!t.piece?.title) return false;
@@ -296,6 +306,17 @@ function withTiesFor(ctx, list, view) {
     return reaches(readShare(t.owner_share).parts, 'work', ownerView)
       && reaches({ piece: t.piece.audience || 'anyone' }, 'piece', ownerView);
   });
+}
+
+/**
+ * What the owner of a piece this person signed did, for a link, where they are never named (rule 4.5): "a lead
+ * carpenter", else by the tie, turned round (`led`: the owner led this person).
+ */
+function ownerDid(tie, first) {
+  const role = String(tie.piece?.owner_role || '').trim();
+  if (role) return `${/^[aeiou]/i.test(role) ? 'an' : 'a'} ${lowerFirst(role)}`;
+  return { led: `someone who led ${first}`, learned_from: `someone ${first} taught`, for: `someone ${first} hired` }[tie.relation]
+    || `someone who worked with ${first}`;
 }
 
 // ---------- roles and schools, and the work circle (phase 2B, CONTRACT P2.6) ----------
@@ -396,13 +417,19 @@ function knownForLineOf(t, { view, first, viewerId = null, openPieces = new Map(
   return answer;
 }
 
-/** The lines this view sees on the page: shown ones (on top first, then newest), and a writer's own line. */
-function knownForLines(ctx, sources, record, view) {
+/**
+ * The lines this view sees on the page: shown ones (on top first, then newest), and a writer's own line. `shownOnly`
+ * leaves out a writer's own line the person hasn't shown.
+ */
+function knownForLines(ctx, sources, record, view, { shownOnly = false } = {}) {
   const first = ctx.firstName;
   const onTop = (readShare(ctx.share || null).known_for_top || []).map(String);
-  const openPieces = new Map(record.pieces.filter((p) => !p.with && !p.row.is_draft && p.row.is_visible !== false).map((p) => [String(p.row.id), p.row.title]));
+  // A piece is named only where the Work part itself reaches this viewer, as opening it does (composePiece).
+  const workShown = reaches(ctx.parts, 'work', view, ctx.distance);
+  const openPieces = new Map(!workShown ? [] : record.pieces.filter((p) => !p.with && !p.row.is_draft && p.row.is_visible !== false)
+    .map((p) => [String(p.row.id), p.row.title]));
   const mine = (t) => ctx.viewerId && String(t.party_user_id) === String(ctx.viewerId);
-  return (sources.knownFor || []).filter((t) => t.status === 'signed' || (view !== 'owner' && mine(t)))
+  return (sources.knownFor || []).filter((t) => t.status === 'signed' || (!shownOnly && view !== 'owner' && mine(t)))
     .map((t) => knownForLineOf(t, { view, first, viewerId: ctx.viewerId, openPieces, onTop }))
     // The person's "on top" lines first, in the order they chose; then the newest.
     .sort((a, b) => {
@@ -445,6 +472,13 @@ function circleOf(ctx, record) {
       const group = SIGNED_GROUP[t.relation];
       if (!group) continue;
       const o = t.owner_shown || {};
+      if (!p.piece.with.user_id) {
+        // A link: by what they did, and never joined to the same person named for another piece, which would say who.
+        const did = ownerDid(t, first);
+        add(group, `w:${t.owner_id}`, { kind: 'person', name: null, user_id: null, username: null, portrait_url: null,
+          did: did[0].toUpperCase() + did.slice(1) }, 'signed', p.row.id);
+        continue;
+      }
       add(group, `u:${t.owner_id}`, { kind: 'person', name: o.name || null, user_id: t.owner_id, username: o.username || null,
         portrait_url: o.avatar || null, did: String(t.piece.owner_role || '').trim() || `Worked with ${first}` }, 'signed', p.row.id);
       continue;
@@ -546,7 +580,7 @@ function buildRecord(ctx, sources, { now }) {
     const vm = monthOf(home.verified_at);
     const how = {
       mail: 'By mail', owner: 'As its verified owner', fast_phone: 'By a phone check', fast_location: 'By a check at home',
-      fast_document: 'By a document',
+      fast_document: 'By a document', landlord: 'By the landlord', id: 'By an ID check',
     }[home.source] || 'By Pantopus';
     const cityLabel = home.city ? [home.city, home.state].filter(Boolean).join(', ') : null;
     const make = (withCity) => line('seen', withCity && cityLabel ? `Home verified in ${cityLabel}` : 'Home verified',
@@ -593,17 +627,18 @@ function buildRecord(ctx, sources, { now }) {
   (sources.certifications || []).forEach((cert, i) => {
     const im = monthOf(cert.issue_date);
     const em = monthOf(cert.expiry_date);
+    const expired = Boolean(em) && em < nowMonth;
     let ln;
     if (cert.is_verified) {
       // Nothing records who checked a certification or with whom, so the line says only that Pantopus verified it.
-      ln = line('signed', cert.certification_name, em ? `Verified by Pantopus, good through ${monthLabel(em)}` : 'Verified by Pantopus', 'work', null);
+      ln = line('signed', cert.certification_name, em ? `Verified by Pantopus, ${expired ? 'expired' : 'good through'} ${monthLabel(em)}` : 'Verified by Pantopus', 'work', null);
     } else {
       const bits = [cert.certification_name, cert.issuing_organization, im ? im.slice(0, 4) : null].filter(Boolean);
       ln = line('said', `${bits.join(', ')}.`, `In ${first}'s words`, 'work', null);
     }
     entries.push({ id: `cert_${i}`, parts: ['record_work'], place: 'record_work', line: ln, order: cert.is_verified ? 2 : 4 });
     entries.push({ id: `owns_cert_${i}`, parts: ['work'], place: 'owns', line: { ...ln, badge: null }, order: 1 });
-    if (cert.is_verified && !entries.some((e) => e.id === 'key_cert')) {
+    if (cert.is_verified && !expired && !entries.some((e) => e.id === 'key_cert')) {
       entries.push({ id: 'key_cert', parts: ['record_work'], place: 'key', line: ln, rank: 1 });
     }
     const cm = im || monthOf(cert.created_at);
@@ -684,18 +719,26 @@ function buildRecord(ctx, sources, { now }) {
   // A caller that forgets the view gets the narrowest one, so it can only show less.
   const viewOf = ctx.view || 'link';
   const creditsOf = (id) => creditsFor(sources.credits, id, { view: viewOf, viewerId: ctx.viewerId, first, now });
-  const pieces = (sources.pieces || []).filter((row) => row.title && reaches({ piece: row.audience || 'anyone' }, 'piece', viewOf))
+  // A link for one purpose with chosen pieces (CONTRACT P6) shows exactly those: choosing one is the person's yes for it
+  // there, whatever its own "who sees it".
+  const mayShow = (row) => (ctx.linkPieces ? ctx.linkPieces.own.has(String(row.id)) : reaches({ piece: row.audience || 'anyone' }, 'piece', viewOf));
+  const pieces = (sources.pieces || []).filter((row) => row.title && mayShow(row))
     .map((row) => {
       const credits = creditsOf(row.id);
       return { ...pieceOf(row, first, viewOf === 'owner', credits), credits };
     });
   // "With <owner>" (phase 2B): a piece of someone else's that this person signed and shows on their Work, kept once
   // (the owner's piece, never a copy), only where this viewer may open the owner's piece; Signed in this person's
-  // record. Never on a page opened without signing in: the owner never allowed their name there.
+  // record. On a page opened without signing in, only one chosen for that link, its owner by what they did: they never
+  // allowed their name there.
   for (const t of withTiesFor(ctx, sources.withTies, viewOf)) {
     const ownerName = t.owner_shown?.name || null;
     const base = pieceOf(t.piece, firstWord(ownerName) || 'them', false);
     const username = t.owner_shown?.username || null;
+    if (viewOf === 'link') {
+      pieces.push({ row: t.piece, month: base.month, with: true, tie: t, piece: { ...base.piece, ...linkWithWords(t, first), media: { ...base.piece.media, links: 0 } } });
+      continue;
+    }
     pieces.push({
       row: t.piece,
       month: base.month,
@@ -729,7 +772,12 @@ function buildRecord(ctx, sources, { now }) {
       skillPieces.get(key).pieces.push(p);
     }
   }
-  const listed = new Map((sources.skills || []).map((skill) => [String(skill.skill_name || '').trim().toLowerCase(), skill]));
+  // On a link with chosen pieces, a listed skill that only left-out pieces name goes with them ("no pieces yet" would be
+  // untrue); one somebody confirmed stays, the confirming being its own fact.
+  const leftOut = new Set(!ctx.linkPieces ? [] : (sources.pieces || []).filter((row) => row.title && !mayShow(row))
+    .flatMap((row) => (row.skills_used || []).slice(0, 5).map((raw) => String(raw || '').trim().toLowerCase())));
+  const listed = new Map((sources.skills || []).map((skill) => [String(skill.skill_name || '').trim().toLowerCase(), skill])
+    .filter(([key, skill]) => skill.is_verified || !leftOut.has(key) || skillPieces.has(key)));
   const names = [...new Set([...listed.keys(), ...skillPieces.keys()])].filter(Boolean);
   const skills = names.map((key) => {
     const skill = listed.get(key);
@@ -799,6 +847,14 @@ function buildRecord(ctx, sources, { now }) {
   return { entries, months, events, pieces, skills, roles };
 }
 
+/** How a piece signed on someone else's work reads on a link it was chosen for: Signed, its owner by what they did. */
+function linkWithWords(tie, first) {
+  return {
+    ink: 'signed', how: `With ${ownerDid(tie, first)}`, pinned: false, link: { kind: 'piece', id: tie.piece.id },
+    with: { name: null, user_id: null, username: null },
+  };
+}
+
 const SOCIAL_LINKS = [['website', 'Website'], ['linkedin', 'LinkedIn'], ['twitter', 'X'], ['instagram', 'Instagram'], ['facebook', 'Facebook']];
 
 function socialLinkLines(socialLinks, first) {
@@ -861,7 +917,47 @@ function partContent(ctx, record) {
   };
 }
 
-function composePage(ctx, sources, extras, { now = new Date() } = {}) {
+/** "On Maria's wall" (wall.js): the pieces, lines, certificates and rings this view already gets, handed over to hang. */
+function wallFor(ctx, record, sources, { on, sky, rings, nowMonth }) {
+  const first = ctx.firstName;
+  const live = on('work') ? record.pieces.filter((p) => !p.row.is_draft && p.row.is_visible !== false) : [];
+  const certificates = !on('record_work') ? [] : (sources.certifications || [])
+    .filter((c) => c.certification_name && !(monthOf(c.expiry_date) && monthOf(c.expiry_date) < nowMonth))
+    .sort((a, b) => Number(Boolean(b.is_verified)) - Number(Boolean(a.is_verified)))
+    .map((c) => {
+      const until = monthOf(c.expiry_date);
+      // As Record says it: who issued it and the year are the person's own words, so never on one Pantopus verified.
+      const issued = c.is_verified ? '' : [c.issuing_organization, String(c.issue_date || '').slice(0, 4)].filter(Boolean).join(', ');
+      return { id: c.id, name: c.certification_name, ink: c.is_verified ? 'signed' : 'said',
+        how: c.is_verified ? 'Verified by Pantopus' : `In ${first}'s words`, until: until ? `Good through ${monthLabel(until)}` : (issued || null) };
+    });
+  let ringsPrint = null;
+  if (rings) {
+    const { seen_months: seen, signed_months: signed, said_months: said } = rings.summary;
+    ringsPrint = { since: rings.from, ink: seen ? 'seen' : (signed ? 'signed' : 'said'), how: monthsWords(seen || signed || said) };
+  }
+  return wallBlock({
+    first,
+    owner: ctx.view === 'owner',
+    sky,
+    // Only the person's own: a piece signed on someone else's work stays on Work, under its owner's name.
+    pieces: live.filter((p) => !p.with).map((p) => {
+      const signed = (p.credits || []).map((c) => c.credit).filter((c) => c.status === 'signed');
+      return { piece: p.piece, by: signed.length ? signedWords(signed) : null, source: p.row.source_kind };
+    }),
+    count: live.length,
+    // A writer's own line stays in Known for, with its "Take it back".
+    lines: sources.knownForOn && on('known_for') ? knownForLines(ctx, sources, record, ctx.view, { shownOnly: true }).filter((l) => !l.mine) : [],
+    certificates,
+    rings: ringsPrint,
+  });
+}
+
+/**
+ * The page for one view. The wall goes to an app that names it in X-Pantopus-Profile-Parts; any other app gets the page
+ * as before it. `wall: false` leaves it out for a reader of the page's lines (Ask the record).
+ */
+function composePage(ctx, sources, extras, { now = new Date(), wall: withWall = true } = {}) {
   const { view, parts } = ctx;
   const on = (part) => reaches(parts, part, view, ctx.distance);
   const record = extras.record || buildRecord(ctx, sources, { now });
@@ -876,14 +972,15 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
     if (entry.make) return entry.make(entry.cityAware ? cityOk : linkView);
     return entry.line;
   };
-  const shownEntries = (place) => record.entries
-    .filter((e) => e.place === place && visible(e))
+  const shownEntries = (where, keep = () => true) => record.entries
+    .filter((e) => e.place === where && visible(e) && keep(e))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .map(lineOf);
 
   // Rings: lanes whose record part reaches the view, and of their months only those whose parts all reach it.
   const shownMonths = record.months.filter((m) => on(LANE_PART[m.lane]) && m.parts.every(on));
   const rings = ringsFor(shownMonths, now);
+  const chartLanes = ['home', 'work', 'others'].filter((lane) => on(LANE_PART[lane]) && rings.strings[lane].some((s) => /[123]/.test(s)));
   const nowDate = localDate(now, PACIFIC);
 
   // Header place.
@@ -891,7 +988,9 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
   if (cityShown) {
     const tz = STATE_TZ[String(placeState || '').toUpperCase()] || null;
     const clock = tz ? localClock(now, tz) : { time: null, sky: null };
-    place = { label: placeLabel, tz, time: clock.time, sky: clock.sky };
+    // "evening", or "evening_rain" when the weather over the city is already known (citySky; only where the city shows).
+    const weather = clock.sky && ctx.weatherOver ? ctx.weatherOver(placeLabel) : null;
+    place = { label: placeLabel, tz, time: clock.time, sky: weather ? `${clock.sky}_${weather}` : clock.sky };
   }
 
   const header = {
@@ -902,6 +1001,8 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
     first_name: ctx.firstName,
     headline: String(ctx.shown.tagline || '').trim() || null,
     portrait_url: ctx.shown.profile_picture_url || null,
+    // Their own picture for the top, whoever may open the page; the apps draw the sky when there is none.
+    cover: coverOf(ctx.userData),
     seen_as: view === 'member' && ctx.distanceKnown ? SEEN_FROM[ctx.distance] : {
       owner: 'This is your page', household: 'Seen as someone you live with', connection: 'Seen as a connection',
       member: 'Seen as someone on Pantopus', link: null,
@@ -922,6 +1023,11 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
   }
   const keyLines = record.entries.filter((e) => e.place === 'key' && visible(e)).sort((a, b) => a.rank - b.rank).map(lineOf).slice(0, 3);
   if (keyLines.length) person.push({ kind: 'lines', id: 'key_lines', title: null, lines: keyLines, more: null });
+  const wall = !withWall || !ctx.appParts?.has('wall') ? null
+    : wallFor(ctx, record, sources, { on, sky: place?.sky || null, rings: chartLanes.length ? rings : null, nowMonth: monthOf(now) });
+  if (wall) person.push(wall);
+  // The lines hung on the wall aren't written out again under it.
+  const hung = new Set((wall?.frames || []).filter((f) => f.kind === 'letter').map((f) => f.id.replace(/^line_/, '')));
   const bio = String(ctx.shown.bio || '').trim();
   if (bio && on('says')) {
     person.push({ kind: 'says', id: 'says', title: 'Says', line: line('said', bio, `In ${ctx.firstName}'s words`, null, null) });
@@ -929,9 +1035,10 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
   // Known for (phase 3A): shown lines where the part reaches the view; a writer's own line; and "Write a line" for
   // someone who shares a record with the person (and nobody else).
   if (sources.knownForOn && on('known_for')) {
-    const kLines = knownForLines(ctx, sources, record, view);
+    const allLines = knownForLines(ctx, sources, record, view);
+    const kLines = allLines.filter((l) => !hung.has(String(l.id)));
     const w = sources.knownForWriter;
-    const hasLive = kLines.some((l) => l.mine);
+    const hasLive = allLines.some((l) => l.mine);
     const write = w && w.sharesRecord && !knownForWaiting(w.takenBackAt) && !ctx.blockedEitherWay && !hasLive
       && readShare(ctx.share || null).known_for_enabled
       ? { text: `Write a line about ${ctx.firstName}`, left_this_year: Math.max(0, KNOWN_FOR_YEAR - w.linesThisYear), of: KNOWN_FOR_YEAR,
@@ -940,11 +1047,27 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
     // writer's offer comes as its own new kind, `known_for_write`, which older apps skip (design session, 2026-11-25).
     if (kLines.length) {
       // The owner can always open the full list to hide a line, however few are shown.
-      const more = kLines.length > 2 ? { text: `All ${kLines.length} lines`, link: { kind: 'known_for' } }
+      const more = allLines.length > 2 ? { text: `All ${allLines.length} lines`, link: { kind: 'known_for' } }
         : view === 'owner' ? { text: 'Show or hide lines', link: { kind: 'known_for' } } : null;
       person.push({ kind: 'known_for', id: 'known_for', title: 'Known for', lines: kLines.slice(0, 2), more, write });
     } else if (write) {
       person.push({ kind: 'known_for_write', id: 'known_for_write', title: 'Known for', ...write });
+    } else if (view === 'owner' && allLines.length) {
+      // Every shown line hangs on the wall: the person keeps the way to their list, in the row's own words.
+      person.push({
+        kind: 'known_for_hidden', id: 'known_for_hidden', title: 'Known for',
+        text: allLines.length === 1 ? 'The line someone wrote about you hangs on your wall.' : `The ${allLines.length} lines people wrote about you hang on your wall.`,
+        more: { text: 'Show or hide lines', link: { kind: 'known_for' } },
+      });
+    } else if (view === 'owner' && (sources.knownFor || []).some((t) => t.status === 'declined')) {
+      // Every line the person was given is hidden, so the page has no Known for and nothing on it leads back to the
+      // list. The person alone gets this row, a kind older apps skip, with the way to show a line again (founder,
+      // 2026-12-10).
+      person.push({
+        kind: 'known_for_hidden', id: 'known_for_hidden', title: 'Known for',
+        text: "You've hidden every line people wrote about you, so Known for isn't on your page. Only you see this.",
+        more: { text: 'Show or hide lines', link: { kind: 'known_for' } },
+      });
     }
   }
   // Cards left for the person (phase 3B): theirs alone, a new block kind, only while there are cards. At the top,
@@ -1031,7 +1154,11 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
     person.push({ kind: 'pinned_posts', id: 'pinned_posts', title: 'Pinned', user_id: ctx.userData.id,
       source: `/api/posts/user/${ctx.userData.id}/pinned` });
   }
-  const others = shownEntries('others');
+  // What this tab already says above isn't said again here: the people met (a key line) and the lines in Known for.
+  // Record's own With others keeps them all.
+  const knownForShown = hung.size > 0 || person.some((b) => b.kind === 'known_for');
+  const metShown = record.entries.some((e) => e.id === 'key_met' && visible(e) && keyLines.some((l) => l.text === e.line.text));
+  const others = shownEntries('others', (e) => !(knownForShown && String(e.id).startsWith('known_for_')) && !(metShown && e.id === 'met'));
   if (others.length) person.push({ kind: 'lines', id: 'with_others', title: 'With others', lines: others, more: null });
   // The person's own links (Edit profile's website and social links), to signed-in views only: never on a link.
   if (!linkView) {
@@ -1052,9 +1179,6 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
   // ---- work tab ----
   const work = [];
   if (on('work')) {
-    if (record.skills.length) {
-      work.push({ kind: 'can_do', id: 'can_do', title: 'Can do', subtitle: `Counted from ${ctx.firstName}'s pieces`, skills: record.skills });
-    }
     // A piece's city only where the city part reaches this viewer (never an address).
     // A "With" piece is someone else's: no city from it here.
     const withPlace = (p) => ({ ...p.piece, place: !p.with && cityOk && p.row.place_city ? [p.row.place_city, p.row.place_state].filter(Boolean).join(', ') : null });
@@ -1067,8 +1191,14 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
     const kindsHere = ['did', 'built', 'owns'].filter((k) => live.some((p) => p.piece.kind === k));
     const filters = kindsHere.length ? ['all', ...kindsHere] : null;
     if (pinned.length) {
-      work.push({ kind: 'pieces', id: 'pinned', title: `Pinned by ${ctx.firstName}`, style: 'pinned', subtitle: `${pinned.length} of 3`,
+      work.push({ kind: 'pieces', id: 'pinned', title: `Pinned by ${ctx.firstName}`, style: 'pinned',
+        // "2 of 3" beside chosen pieces would read as one left out (rule 4.3).
+        subtitle: ctx.linkPieces ? null : `${pinned.length} of 3`,
         pieces: pinned.map(withPlace), filters: null, more: null });
+    }
+    // The pinned pieces open the tab: a full screen of skill meters used to come before the first picture.
+    if (record.skills.length) {
+      work.push({ kind: 'can_do', id: 'can_do', title: 'Can do', subtitle: `Counted from ${ctx.firstName}'s pieces`, skills: record.skills });
     }
     // The work line of this tab: its pieces and skills (the `work` part), whether or not record_work is on.
     const workMonths = record.months.filter((m) => m.lane === 'work' && m.parts.includes('work'));
@@ -1077,7 +1207,7 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
       const perYear = {};
       for (const p of live) if (p.month) perYear[p.month.slice(0, 4)] = (perYear[p.month.slice(0, 4)] || 0) + 1;
       work.push({
-        kind: 'work_rings', id: 'work_rings', title: `${plural(wr.summary.years, 'year', 'years')} of work`,
+        kind: 'work_rings', id: 'work_rings', title: `Work since ${wr.from}`,
         from: wr.from, now: nowDate, months: wr.strings.work,
         dots: live.filter((p) => p.month).map((p) => ({ piece_id: p.row.id, month: p.month, ink: p.piece.ink })),
         years: Object.entries(perYear).sort((a, b) => b[0].localeCompare(a[0])).map(([year, n]) => ({ year: Number(year), pieces: n })),
@@ -1101,11 +1231,12 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
 
   // ---- record tab ----
   const recordTab = [];
-  const chartLanes = ['home', 'work', 'others'].filter((lane) => on(LANE_PART[lane]) && rings.strings[lane].some((s) => /[123]/.test(s)));
   if (chartLanes.length) {
+    // The first year and what adds up, as the header says them: counting calendar years made fourteen months read as
+    // "2 years on record".
     recordTab.push({
-      kind: 'record_chart', id: 'record_chart', title: `${plural(rings.summary.years, 'year', 'years')} on record`,
-      subtitle: `${rings.from} to today`, from: rings.from, now: nowDate,
+      kind: 'record_chart', id: 'record_chart', title: `On record since ${rings.from}`,
+      subtitle: monthsWords(rings.summary.seen_months + rings.summary.signed_months + rings.summary.said_months), from: rings.from, now: nowDate,
       lanes: chartLanes.map((lane) => ({ lane, months: rings.strings[lane] })),
       note: `The centre is ${rings.from} and the outer ring is this year. Open a ring to see what happened in it.`,
       as_of: nowDate,
@@ -1145,8 +1276,8 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
     actions.push({ kind: 'share', url: shareUrl });
     // Shake hands (phase 4): both may, no block, and they haven't met (index.handshakeSides).
     if (ctx.handshake?.withViewer && !ctx.preview) actions.push({ kind: 'handshake', text: 'Shake hands' });
-    // Ask the record (phase 5): a signed-in viewer who isn't the owner, no block either way, the person's switch on.
-    if (!ctx.preview && ctx.viewerId && !ctx.blockedEitherWay && readShare(ctx.share || null).ask_enabled) {
+    // Ask the record (phase 5): a signed-in viewer who isn't the owner, no block either way, the person's switches on.
+    if (!ctx.preview && ctx.viewerId && !ctx.blockedEitherWay && ctx.mayAsk) {
       actions.push({ kind: 'ask', text: 'Ask the record' });
     }
   }
@@ -1188,14 +1319,39 @@ function composeMonth(ctx, record, month) {
 }
 
 /**
+ * GET …/v/:key/piece/:id for a chosen piece this person signed on someone else's work (CONTRACT P6.3): its title,
+ * pictures and words. Nobody else's credit, no link card and no review (they would name or lead to its owner), and not
+ * its skills, which are its owner's words about themself.
+ */
+function composeWithPiece(ctx, row, tie, attachments = []) {
+  const { piece } = pieceOf(row, '', false);
+  const words = linkWithWords(tie, ctx.firstName);
+  const description = String(row.description || '').trim();
+  return {
+    v: 1,
+    view: ctx.view,
+    piece: {
+      ...piece, ...words, link: null,
+      description: description ? line('said', description, `In the words of ${ownerDid(tie, ctx.firstName)}`, 'work', null) : null,
+      how_we_know: [line('signed', `Signed by ${ctx.firstName}`, [String(tie.role || '').trim(), monthLabel(monthOf(tie.signed_at))].filter(Boolean).join(', '), 'work', null)],
+      shows_can: [],
+      media: attachments.filter((a) => a.kind === 'photo' || a.kind === 'video').map((a) => ({ kind: a.kind, url: a.url, thumbnail_url: a.thumbnail_url })),
+      attachments, owner_role: null, links: [], credits: [], written: [], kept_once: null, skills: [],
+    },
+  };
+}
+
+/**
  * GET …/piece/:id: one piece, opened (CONTRACT P2.2). Null when the Work part or the piece's own "who sees it" doesn't
  * reach the view. Never the job's address, price or poster: the job appears only as "a paid job, completed".
  */
-function composePiece(ctx, row, { attachments = [], reviews = [], credits = null, party = false, suggested = null, now = new Date() } = {}) {
+function composePiece(ctx, row, { attachments = [], reviews = [], credits = null, party = false, suggested = null, onLinks = 0, now = new Date() } = {}) {
   const view = ctx.view;
   // `party`: the viewer was asked to sign a credit on this piece, or signed one; they may open it whatever its "who sees
-  // it" (they were shown it when asked). Everyone else by the Work part and the piece's own setting.
-  if (!party && (!reaches(ctx.parts, 'work', view, ctx.distance) || !reaches({ piece: row.audience || 'anyone' }, 'piece', view))) return null;
+  // it" (they were shown it when asked). Everyone else by the Work part and the piece's own setting, or, on a link with
+  // chosen pieces, by that choice.
+  const mayShow = ctx.linkPieces ? ctx.linkPieces.own.has(String(row.id)) : reaches({ piece: row.audience || 'anyone' }, 'piece', view);
+  if (!party && (!reaches(ctx.parts, 'work', view, ctx.distance) || !mayShow)) return null;
   const first = ctx.firstName;
   const owner = view === 'owner';
   // `credits` null: after the emergency off PROFILE_TIES=0, and the answer has no `credits` key at all.
@@ -1255,7 +1411,7 @@ function composePiece(ctx, row, { attachments = [], reviews = [], credits = null
   };
   if (owner) {
     const { howItWillShow } = require('./pieces');
-    answer.piece.how_it_will_show = howItWillShow(row, ctx.parts.work, shownCredits.map((c) => c.credit));
+    answer.piece.how_it_will_show = howItWillShow(row, ctx.parts.work, shownCredits.map((c) => c.credit), onLinks);
     // Who hired them, when they could be asked now (owner only; ties.suggestionsFor).
     if (suggested) answer.piece.suggested_credits = suggested;
   }
@@ -1300,7 +1456,7 @@ function composeCirclePieces(ctx, record, userId) {
   const cityOk = on('city') && ctx.cityByPrivacy;
   const id = String(userId);
   const pieces = record.pieces.filter((p) => !p.row.is_draft && p.row.is_visible !== false).filter((p) => (p.with
-    ? String(p.tie.owner_id) === id
+    ? String(p.piece.with.user_id) === id
     : (p.credits || []).some(({ raw, credit }) => credit.status === 'signed' && String(raw.party_user_id) === id && credit.party.user_id)));
   return { v: 1, pieces: pieces.map((p) => ({ ...p.piece, place: !p.with && cityOk && p.row.place_city ? [p.row.place_city, p.row.place_state].filter(Boolean).join(', ') : null })) };
 }
@@ -1329,16 +1485,20 @@ function provable(card) {
 
 /**
  * A link card as the piece read sends it (CONTRACT P2.4): words only, never the proof line, never a page picture.
- * The owner's card also says whether the page can be proven theirs at all (`provable`).
+ * The owner's card also says whether the page can be proven theirs at all (`provable`) and, until it is, whether signing
+ * in to its site can do it (`sign_in`, only where the site's keys are on the server; absent otherwise).
  */
 function cardOf(card, first, owner = false) {
   const pm = monthOf(card.proven_at);
+  const by = nameOf(card.proven_by);
+  const offer = owner && !card.proven_at ? offerFor(card) : null;
   return {
     id: card.id, url: card.url, site: card.site, kind: card.kind || 'site', title: card.title || null,
     description: card.description || null, picture_url: null,
     ink: card.proven_at ? 'seen' : 'said',
-    how: card.proven_at ? `Proven ${first}'s, ${monthLabel(pm)}` : (owner ? 'Not proven yours yet' : `Not proven ${first}'s yet`),
+    how: card.proven_at ? `Proven ${first}'s${by ? ` by signing in to ${by}` : ''}, ${monthLabel(pm)}` : (owner ? 'Not proven yours yet' : `Not proven ${first}'s yet`),
     ...(owner ? { provable: provable(card) } : {}),
+    ...(offer ? { sign_in: offer } : {}),
   };
 }
 
@@ -1347,6 +1507,6 @@ function dayLabel(at) {
 }
 
 module.exports = {
-  metHow, metNamesReach, pieceOf, cardOf, provable, creditsFor, creditOf, roleOf, knownForLineOf, knownForLines, KNOWN_FOR_YEAR, knownForWaiting, buildRecord, composeCircle, composeCirclePieces, composePage, composeMonth, composePiece, partContent, ringsFor, monthOf, monthOfUtc, monthLabel, localDate, firstWord,
+  metHow, metNamesReach, pieceOf, cardOf, provable, creditsFor, creditOf, roleOf, knownForLineOf, knownForLines, KNOWN_FOR_YEAR, knownForWaiting, buildRecord, composeCircle, composeCirclePieces, composePage, composeMonth, composePiece, composeWithPiece, partContent, ringsFor, monthOf, monthOfUtc, monthLabel, localDate, firstWord,
   PACIFIC,
 };

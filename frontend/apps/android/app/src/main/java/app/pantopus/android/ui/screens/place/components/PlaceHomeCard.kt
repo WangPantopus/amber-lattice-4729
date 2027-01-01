@@ -90,6 +90,7 @@ fun placeVerifiedMark(
         when (fast?.kind ?: options.verifiedBy) {
             "phone" -> "phone"
             "location" -> "location"
+            "id" -> "ID"
             "bill" -> "bill"
             "document" -> if (fast != null) "bill" else null
             "mail" -> "mail"
@@ -140,6 +141,8 @@ fun PlaceHomeCard(
     onMessageHomes: (() -> Unit)? = null,
     /** "Mail me a code", for a fast-verified person. */
     onMailCode: (() -> Unit)? = null,
+    /** Their document is being read: the verify step says so (the website's words), and its button is for the other ways. */
+    readingDocument: Boolean = false,
 ) {
     val standing = placeStanding(intel, claimInReview)
     val home = intel.groups.flatMap { it.sections }.firstOrNull { it.sectionId == PlaceSectionId.YOUR_HOME }
@@ -204,14 +207,18 @@ fun PlaceHomeCard(
             }
             if (onVerify != null) {
                 Text(
-                    "Verify your address to message homes near you and get your badge.",
+                    if (readingDocument) {
+                        "We're reading your document. A person at Pantopus checks it, and we'll let you know."
+                    } else {
+                        "Verify your address to message homes near you and get your badge."
+                    },
                     fontSize = 13.5.sp,
                     lineHeight = 19.sp,
                     color = PantopusColors.appTextStrong,
                     modifier = Modifier.padding(top = 10.dp),
                 )
                 GhostButton(
-                    "Verify address",
+                    if (readingDocument) "Other ways to verify" else "Verify address",
                     onClick = onVerify,
                     modifier =
                         Modifier

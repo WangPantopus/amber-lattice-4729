@@ -77,7 +77,7 @@ export function queueError(error: unknown): string {
 // Their name, else a username they chose; a made-up username (user_…) says nothing, so it reads as "Applicant".
 export const queueApplicant = (claim: QueueClaim) => (claim.claimant
   ? claim.claimant.display_name || usernameHandle(claim.claimant.username) || 'Applicant' : 'Applicant identity unavailable');
-export const queueRelationship = (claim: QueueClaim) => claim.claimed_role === 'renter' ? 'Renter'
-  : claim.claimed_role === 'household' ? 'Household' : 'Requested relationship unspecified';
+export const queueRelationship = (claim: QueueClaim) => claim.claimed_role === 'renter' ? 'Says they rent here'
+  : claim.claimed_role === 'household' ? 'Says they live here' : 'Didn’t say how they live here';
 export const queueDate = (claim: QueueClaim) => claim.created_at === null ? 'Date unavailable'
   : `Requested ${new Date(claim.created_at).toLocaleDateString()}`;

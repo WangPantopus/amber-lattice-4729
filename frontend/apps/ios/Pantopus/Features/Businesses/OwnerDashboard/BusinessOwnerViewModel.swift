@@ -9,7 +9,9 @@
 //      describe exactly one business (no projection duplication);
 //    · live status + edit recency + the profile-strength checklist come from
 //      `GET /:businessId/dashboard`;
-//    · the "This week" tiles come from `GET /:businessId/insights`;
+//    · the "This week" tiles come from `GET /:businessId/insights?period=7d`
+//      (Wave F: live Views · Actions · Customers with real trend pills, the
+//      action queue, and the answer Business Insights opens with);
 //    · the reply composer reads `GET /:businessId/reviews` and commits via
 //      `POST /:businessId/reviews/:reviewId/respond` (optimistic + rollback).
 //
@@ -34,6 +36,10 @@ public final class BusinessOwnerViewModel {
     /// `GET /api/businesses/:id/money` said `can_view`: the "Money" row shows.
     /// Kept through a failed re-read; a refusal hides it.
     public private(set) var canViewMoney = false
+    /// What founding gives, in the server's words (`fee_rule.founding_text`); nil says nothing about money.
+    public private(set) var foundingMoneyText: String?
+    /// The business takes orders (its dashboard's settings): its week counts orders, also when there were none.
+    @ObservationIgnored private(set) var takesOrders = false
 
     private let businessId: String
     private let injectedContent: BusinessOwnerContent?
@@ -80,12 +86,11 @@ public final class BusinessOwnerViewModel {
         self.client = client
         self.defaults = defaults
         injectedContent = content
-        profile = BusinessProfileViewModel(businessId: businessId, client: client)
+        profile = BusinessProfileViewModel(businessId: businessId, client: client, isPreview: true)
     }
 
     /// Entry and every return: the view's `.task` runs again each time the dashboard shows. Only the first load shows
-    /// the placeholder. Back on a loaded dashboard, it stays as it was (Preview, the catalog or the inbox included)
-    /// while every read runs again, so an edit saved meanwhile shows.
+    /// the placeholder. Keep the public page in place while rechecking team access and current data.
     public func load() async {
         if let injectedContent {
             state = .loaded(injectedContent)
@@ -93,6 +98,12 @@ public final class BusinessOwnerViewModel {
         }
         if !isLoaded { state = .loading }
         await fetch()
+    }
+
+    /// This business's order queue was worked while it covered the dashboard: how many wait is read again.
+    func queueMoved(_ note: Notification) {
+        guard note.object as? String == businessId else { return }
+        Task { await refresh() }
     }
 
     public func refresh() async {
@@ -221,6 +232,11 @@ public final class BusinessOwnerViewModel {
     private func fetch() async {
         readGeneration &+= 1
         let generation = readGeneration
+        // A return from Insights can follow a role or finance permission change. Clear both the
+        // weekly totals and the detail seed before any await, including when a refresh fails.
+        if case let .loaded(previous) = state, !previous.insights.isEmpty || previous.liveInsights != nil {
+            state = .loaded(previous.withAdditionalContent(insights: [], liveInsights: .some(nil)))
+        }
         // Both required reads can start together. Optional sections must not
         // keep the whole dashboard behind its loading placeholder.
         async let dashboardRead: BusinessDashboardResponse = client.request(
@@ -257,6 +273,10 @@ public final class BusinessOwnerViewModel {
             return
         }
         guard generation == readGeneration, !Task.isCancelled else { return }
+        if let waiting = dashboard.pendingOrders {
+            ActiveNowStore.shared.keep(newOrders: waiting, businessId: businessId, name: publicProfile.header.displayName)
+        }
+        takesOrders = dashboard.commerceSettings?.orderingEnabled == true
         var content = makeContent(
             publicProfile: publicProfile,
             dashboard: dashboard,
@@ -264,10 +284,10 @@ public final class BusinessOwnerViewModel {
             reviews: []
         )
         let isOwner = content.access.isOwner == true
-        // A refresh keeps the sections already on screen until their new reads finish.
+        // Keep public reviews during the refresh. Only the new Insights response may supply totals.
         if case let .loaded(previous) = state {
             content = content
-                .withAdditionalContent(insights: previous.insights, reviews: previous.reviews)
+                .withAdditionalContent(reviews: previous.reviews)
                 .withFoundingOffer(isOwner ? previous.foundingOffer : nil)
         }
         state = .loaded(content)
@@ -295,7 +315,7 @@ public final class BusinessOwnerViewModel {
         case insights(BusinessInsightsResponse?)
         case reviews([BusinessOwnerReviewDTO])
         case founding(OwnerFoundingOffer?)
-        case money(Bool?)
+        case money(canView: Bool?, foundingText: String?)
     }
 
     private func loadAdditionalContent(generation: Int, includesFoundingOffer: Bool) async {
@@ -306,8 +326,9 @@ public final class BusinessOwnerViewModel {
                 guard case let .loaded(content) = await profile.state else { return .publicProfile(nil) }
                 return .publicProfile(content)
             }
+            // The strip says "this week": its numbers are the last 7 days.
             group.addTask { [client, businessId] in
-                await .insights(try? client.request(BusinessesEndpoints.insights(businessId: businessId)))
+                await .insights(try? client.request(BusinessesEndpoints.insights(businessId: businessId, period: "7d")))
             }
             group.addTask { [client, businessId] in
                 let response: BusinessOwnerReviewsResponse? = try? await client.request(
@@ -317,7 +338,8 @@ public final class BusinessOwnerViewModel {
             }
             // The Money hub's switches: whether this member sees the business's money at all.
             group.addTask { [client, businessId] in
-                await .money(BusinessMoneyViewModel.canView(businessId: businessId, client: client))
+                let read = await BusinessMoneyViewModel.canView(businessId: businessId, client: client)
+                return .money(canView: read.canView, foundingText: read.foundingText)
             }
             // Only the owner sees and can claim the banner (the claim route refuses everyone else).
             if includesFoundingOffer {
@@ -335,13 +357,18 @@ public final class BusinessOwnerViewModel {
                 case let .publicProfile(publicProfile):
                     state = .loaded(current.withAdditionalContent(publicProfile: publicProfile))
                 case let .insights(insights):
-                    state = .loaded(current.withAdditionalContent(insights: insightTiles(from: insights)))
+                    guard current.allows("insights.view"), let insights else { continue }
+                    state = .loaded(current.withAdditionalContent(
+                        insights: insightTiles(from: insights),
+                        liveInsights: .some(insights)
+                    ))
                 case let .reviews(reviews):
-                    state = .loaded(current.withAdditionalContent(reviews: reviews.map(ownerReview)))
+                    state = .loaded(current.withAdditionalContent(reviews: reviews.map { Self.ownerReview($0) }))
                 case let .founding(offer):
                     state = .loaded(current.withFoundingOffer(defaults.bool(forKey: foundingDismissedKey) ? nil : offer))
-                case let .money(canView):
+                case let .money(canView, foundingText):
                     if let canView { canViewMoney = canView }
+                    if canView != nil { foundingMoneyText = foundingText }
                 }
             }
         }
@@ -362,7 +389,7 @@ extension BusinessOwnerViewModel {
         foundingOffer: OwnerFoundingOffer? = nil
     ) -> BusinessOwnerContent {
         let isLive = dashboard.profile?.isPublished ?? false
-        let mappedReviews = reviews.map(ownerReview)
+        let mappedReviews = reviews.map { Self.ownerReview($0) }
         let pending = mappedReviews.filter { $0.reply == nil }.count
         return BusinessOwnerContent(
             businessId: businessId,
@@ -384,35 +411,15 @@ extension BusinessOwnerViewModel {
                 isOwner: dashboard.access?.isOwner,
                 roleBase: dashboard.access?.roleBase,
                 permissions: dashboard.access?.permissions ?? []
-            )
+            ),
+            liveInsights: insights,
+            insightsV2: dashboard.features?.insightsV2,
+            pendingOrders: dashboard.pendingOrders,
+            refundAsks: dashboard.refundAsks,
+            tableRequests: dashboard.tableRequests,
+            crewDayRequests: dashboard.crewDayRequests,
+            pickupLine: dashboard.pickupWaiting.flatMap { $0.count >= 1 ? $0.line : nil }
         )
-    }
-
-    private func insightTiles(from insights: BusinessInsightsResponse?) -> [OwnerInsightTile] {
-        guard let insights else { return [] }
-        return [
-            OwnerInsightTile(
-                id: "views",
-                icon: .eye,
-                value: formatCount(insights.views.total),
-                label: "Views",
-                delta: trendLabel(insights.views.trend)
-            ),
-            OwnerInsightTile(
-                id: "followers",
-                icon: .users,
-                value: formatCount(insights.followers.total),
-                label: "Followers",
-                delta: trendLabel(insights.followers.trend)
-            ),
-            OwnerInsightTile(
-                id: "reviews",
-                icon: .star,
-                value: formatCount(insights.reviews.count),
-                label: "Reviews",
-                delta: trendLabel(insights.reviews.trend)
-            )
-        ]
     }
 
     private func profileStrength(from onboarding: BusinessOnboardingDTO?) -> OwnerProfileStrength {
@@ -432,7 +439,8 @@ extension BusinessOwnerViewModel {
         return OwnerProfileStrength(percent: percent, caption: caption, steps: steps)
     }
 
-    private func ownerReview(_ dto: BusinessOwnerReviewDTO) -> OwnerReviewItem {
+    /// Also Business Mode's Reviews tab's.
+    static func ownerReview(_ dto: BusinessOwnerReviewDTO) -> OwnerReviewItem {
         let meta = [relativeTimestamp(dto.createdAt), dto.gigTitle]
             .compactMap { $0?.isEmpty == false ? $0 : nil }
             .joined(separator: " · ")
@@ -443,37 +451,26 @@ extension BusinessOwnerViewModel {
             meta: meta,
             rating: dto.rating,
             body: dto.comment ?? "",
-            reply: nonEmpty(dto.ownerResponse)
+            reply: nonEmpty(dto.ownerResponse),
+            paidCustomer: dto.paidCustomer ?? false
         )
     }
 
     // MARK: - Formatting
 
     private func editedMeta(updatedAt: String?, isLive: Bool) -> String {
-        if let relative = relativeTimestamp(updatedAt), !relative.isEmpty {
+        if let relative = Self.relativeTimestamp(updatedAt), !relative.isEmpty {
             return "Edited \(relative)"
         }
         return isLive ? "Live" : "Draft"
     }
 
-    /// `1234 → "1.2k"`, `84 → "84"`.
-    private func formatCount(_ value: Int) -> String {
-        guard value >= 1000 else { return "\(value)" }
-        let truncated = Double(value) / 1000
-        return String(format: "%.1fk", truncated).replacingOccurrences(of: ".0k", with: "k")
-    }
-
-    /// Only positive trends render a pill — the tile draws a fixed up-arrow.
-    private func trendLabel(_ trend: Int) -> String? {
-        trend > 0 ? "\(trend)%" : nil
-    }
-
-    private func nonEmpty(_ value: String?) -> String? {
+    private static func nonEmpty(_ value: String?) -> String? {
         guard let value, !value.isEmpty else { return nil }
         return value
     }
 
-    private func relativeTimestamp(_ iso: String?) -> String? {
+    private static func relativeTimestamp(_ iso: String?) -> String? {
         guard let iso, !iso.isEmpty else { return nil }
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

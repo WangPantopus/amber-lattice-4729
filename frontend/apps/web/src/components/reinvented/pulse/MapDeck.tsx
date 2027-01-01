@@ -1,14 +1,14 @@
 'use client';
 
-// Under the one map (phase 1, board B4): the time row (back: All time, This week, Today; Live; forward: Tonight, This
-// weekend) and, at the Map height, the peek deck: one card per pin, swiped with one thumb while the map glides from pin
-// to pin.
+// Under the one map (phase 1, board B4): the time row (founder, 2026-12-03: All time first, then Live, Today, This week;
+// forward: Tonight, This weekend) and, at the Map height, the peek deck: one card per pin, swiped with one thumb while the
+// map glides from pin to pin.
 
 import { useEffect, useRef } from 'react';
 import { useMouseDragScroll } from './mouseDragScroll';
 import { MomentFace } from '@/components/moments/MomentFace';
 import { colors } from '@/components/moments/momentState';
-import { statusLine } from './PostRow';
+import { kindLine } from './kindNames';
 import { MAP_TIMES, MAP_TIME_WORDS, ticketWhen, type MapTime } from './listApi';
 import type { Pin } from './pins';
 
@@ -28,7 +28,7 @@ export function TimeRow({ time, onTime }: { time: MapTime; onTime(t: MapTime): v
     r.addEventListener('wheel', wheel, { passive: false });
     return () => r.removeEventListener('wheel', wheel);
   }, [row]);
-  // The chosen time stays in sight on a narrow row (Live sits in the middle of it).
+  // The chosen time stays in sight on a narrow row.
   useEffect(() => {
     const r = row.current, on = r?.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (!r || !on || r.scrollWidth <= r.clientWidth) return;
@@ -93,15 +93,13 @@ function Card({ pin, now }: { pin: Pin; now: number }) {
   }
   if (pin.type === 'mark') {
     const post = pin.mark.post;
-    const status = pin.mark.heads_up ? { words: 'Heads-up', tone: 'alert' } : statusLine(post);
+    const status = kindLine(post);
     const words = (post.title || post.content || '').trim();
     return (
       <span className="rp-card-words rp-card-wide">
-        {status && (
-          <span className="rp-status" data-tone={status.tone}>
-            {status.words}
-          </span>
-        )}
+        <span className="rp-status" data-tone={status.tone}>
+          {status.words}
+        </span>
         <strong className="rp-card-clamp">{words || 'Post'}</strong>
         {post.location_name && <span className="rp-card-line">{post.location_name}</span>}
       </span>

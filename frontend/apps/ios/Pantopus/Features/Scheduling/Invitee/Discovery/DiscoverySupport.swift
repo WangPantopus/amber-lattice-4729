@@ -158,7 +158,8 @@ enum DiscoveryCalendar {
             .sorted { $0.start < $1.start }
     }
 
-    /// `from`/`to` ISO day strings (in `tz`) covering the visible month, clamped to today.
+    /// When the visible month begins and ends in `tz`, clamped to today. Instants, not days: a day's end means the same to
+    /// every server.
     static func monthRange(monthAnchor: Date, tz: String) -> (from: String, to: String) {
         let cal = calendar(tz: tz)
         let interval = cal.dateInterval(of: .month, for: monthAnchor)
@@ -168,17 +169,7 @@ enum DiscoveryCalendar {
         let from = max(start, today)
         // Defense-in-depth: never emit an inverted (from > to) range.
         let to = max(end, from)
-        return (isoDay(from, tz: tz), isoDay(to, tz: tz))
-    }
-
-    /// `yyyy-MM-dd` rendered in `tz` (the booking-page timezone), avoiding UTC skew.
-    static func isoDay(_ date: Date, tz: String) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .iso8601)
-        formatter.timeZone = TimeZone(identifier: tz) ?? .current
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        return (from.formatted(.iso8601), to.formatted(.iso8601))
     }
 
     /// A DST-transition hint for the visible month, or nil when none applies.

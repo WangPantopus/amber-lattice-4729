@@ -3,6 +3,13 @@
 import { type ReactNode } from 'react';
 import { Globe, Users, ShieldCheck, Lock } from 'lucide-react';
 
+const WHO: Record<string, string> = {
+  public: 'Anyone can see it',
+  members: 'Everyone in the household can see it',
+  managers: 'Owners, admins and managers can see it',
+  sensitive: 'Only owners and the people they let see sensitive things',
+};
+
 interface VisibilityChipProps {
   visibility: 'public' | 'members' | 'managers' | 'sensitive';
 }
@@ -19,6 +26,7 @@ export default function VisibilityChip({ visibility }: VisibilityChipProps) {
 
   return (
     <span
+      title={WHO[visibility] || WHO.members}
       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${config.bg} ${config.text}`}
     >
       {config.icon}

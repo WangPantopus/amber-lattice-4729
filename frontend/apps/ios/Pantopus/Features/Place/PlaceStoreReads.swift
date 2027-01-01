@@ -8,7 +8,7 @@
 //  window sends no request (Instant Screens contract sections 4 and 6).
 //
 
-import Foundation
+import SwiftUI
 
 @MainActor
 enum PlaceStoreReads {
@@ -42,9 +42,13 @@ enum PlaceStoreReads {
         return store.peek(endpoint(homeId: homeId, savedPlaceId: nil), as: PlaceIntelligence.self)?.checkingAlerts()
     }
 
+    /// Each Home is judged by its own entry. The list as a whole waits for the
+    /// server while one Home on it is a guest's or ends on a date; an owner's
+    /// other Home doesn't wait with it (`HouseholdHomes`).
     static func allowsCopy(homeId: String, savedPlaceId: String? = nil) -> Bool {
-        savedPlaceId != nil || HomesStoreReads.peekMyHomes()?.value.homes
-            .first { $0.id == homeId }?.showsCopyBeforeRecheck == true
+        if savedPlaceId != nil { return true }
+        guard let list = HomesStoreReads.peekMyHomes()?.value else { return HouseholdHomes.contains(homeId) }
+        return list.homes.first { $0.id == homeId }?.showsCopyBeforeRecheck == true
     }
 
     /// The shared copy if fresh, else one (shared) request. `force` for pull
@@ -59,17 +63,40 @@ enum PlaceStoreReads {
         // The intelligence's viewer role does not carry an access expiry.
         // My Homes supplies it; a temporary member must re-check even while
         // the Place copy is fresh, and cannot keep the Today subset either.
-        let household: Bool
-        if savedPlaceId == nil {
-            let homes = try await HomesStoreReads.myHomes(force: force).value
-            household = homes.homes.first { $0.id == homeId }?.showsCopyBeforeRecheck == true
-        } else {
-            household = false
+        var household = false
+        if savedPlaceId == nil, force, allowsCopy(homeId: homeId) {
+            // A household's own Home asks for its access and its place together. Where the
+            // access has changed, the place is asked for again below, as anyone else's is.
+            async let place = read(homeId: homeId, savedPlaceId: nil, sections: sections, kind: kind, force: true, household: true)
+            household = try await isHousehold(homeId, force: true)
+            let snapshot = try await place
+            if household { return snapshot }
+        } else if savedPlaceId == nil {
+            household = try await isHousehold(homeId, force: force)
         }
         // A fresh full copy (the dashboard's) serves a screen that wants only some sections.
         if !force, sections != nil, savedPlaceId == nil, let full = peek(homeId: homeId), full.isFresh {
             return full
         }
+        return try await read(
+            homeId: homeId, savedPlaceId: savedPlaceId, sections: sections, kind: kind, force: force, household: household
+        )
+    }
+
+    private static func isHousehold(_ homeId: String, force: Bool) async throws -> Bool {
+        let homes = try await HomesStoreReads.myHomes(force: force).value
+        return homes.homes.first { $0.id == homeId }?.showsCopyBeforeRecheck == true
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    private static func read(
+        homeId: String,
+        savedPlaceId: String?,
+        sections: [PlaceSectionID]?,
+        kind: ScreenDataKind,
+        force: Bool,
+        household: Bool
+    ) async throws -> ScreenSnapshot<PlaceIntelligence> {
         // A saved place is the account's own address: no household check.
         var gate: (@Sendable (PlaceIntelligence) -> Bool)?
         if savedPlaceId == nil {
@@ -127,6 +154,25 @@ enum PlaceStoreReads {
     }
 }
 
+/// The Homes the last home list called the person's own household, with no end
+/// date: their copies may show before the re-check even while the list may not.
+/// Kept in memory for this sign-in only.
+@MainActor
+enum HouseholdHomes {
+    private static var account: String?
+    private static var ids: Set<String> = []
+
+    static func note(_ list: MyHomesResponse) {
+        account = ScreenStore.account(of: .shared)
+        ids = Set(list.homes.filter(\.showsCopyBeforeRecheck).map(\.id))
+    }
+
+    static func contains(_ homeId: String) -> Bool {
+        guard let account, account == ScreenStore.account(of: .shared) else { return false }
+        return ids.contains(homeId)
+    }
+}
+
 extension ScreenSnapshot where Value == PlaceIntelligence {
     /// Weather alerts show for 30 minutes after the server checked them
     /// (Today alerts' max shown age); an older copy's empty check is not an
@@ -140,6 +186,29 @@ extension ScreenSnapshot where Value == PlaceIntelligence {
             refreshFailed: refreshFailed,
             kind: kind
         )
+    }
+}
+
+extension PlaceIntelligence {
+    /// What a page already shows, with `checkingAlerts()`'s rule: the page with its alerts said to be unavailable once
+    /// the check behind them is too old to say "none", else nil (nothing changes).
+    func markingAlerts(checkedAt: Date?, now: Date = Date()) -> PlaceIntelligence? {
+        guard let checkedAt, now.timeIntervalSince(checkedAt) > ScreenDataKind.todayAlerts.maxShownAge else { return nil }
+        let marked = markingUncheckedAlerts(tooOld: true)
+        return marked == self ? nil : marked
+    }
+}
+
+extension View {
+    /// A page of a Home's weather alerts that stays open runs `recheck` when the check behind them gets too old to say
+    /// "none". An older one is read again as the page shows.
+    func rechecksOldAlerts(checkedAt: Date?, recheck: @escaping @MainActor () async -> Void) -> some View {
+        task(id: checkedAt) {
+            let limit = checkedAt?.addingTimeInterval(ScreenDataKind.todayAlerts.maxShownAge)
+            guard let left = limit?.timeIntervalSinceNow, left > 0 else { return }
+            do { try await Task.sleep(for: .seconds(left + 1)) } catch { return }
+            await recheck()
+        }
     }
 }
 

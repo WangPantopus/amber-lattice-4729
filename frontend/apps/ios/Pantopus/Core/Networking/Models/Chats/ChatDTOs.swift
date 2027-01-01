@@ -32,10 +32,15 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     /// For `.room` rows: `group` | `home`. `nil` for `.conversation`.
     public let roomType: String?
+    /// For `.room` rows: false once a group or a plan's chat is closed.
+    public private(set) var isActive: Bool?
     /// For `.room` rows: associated gig id when the room is gig-typed.
     public let gigId: String?
     /// For `.room` rows: associated home id when the room is home-typed.
     public let homeId: String?
+    /// For `.conversation` rows: every room the two people share, a task's
+    /// among them. Empty for `.room`.
+    public let roomIds: [String]
     /// Display name. For `.conversation`, the other participant's name;
     /// for `.room`, the room name.
     public let name: String?
@@ -62,6 +67,8 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
     /// badge (hidden when the person turns the badge off); an explicit
     /// `verified` flag wins when present. `nil` for rooms.
     public let isVerified: Bool?
+    /// For `.conversation` rows: the other one is a business, which goes by its whole name.
+    public private(set) var isBusiness = false
     /// The last message replied to a Moment (Moments contract "Chat"): the
     /// row says "Replied to your Moment" or "Replied to their Moment".
     public let lastMessageMoment: ChatMomentRefDTO?
@@ -73,6 +80,8 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
         case otherParticipantName = "other_participant_name"
         case otherParticipantAvatar = "other_participant_avatar"
         case otherParticipantIdentity = "other_participant_identity"
+        case otherParticipantIsBusiness = "other_participant_is_business"
+        case roomIds = "room_ids"
         case totalUnread = "total_unread"
         case notificationsEnabled = "notifications_enabled"
         case unmutedUnread = "unmuted_unread"
@@ -86,6 +95,7 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
         case roomName = "room_name"
         case gigId = "gig_id"
         case homeId = "home_id"
+        case isActive = "is_active"
     }
 
     private enum TopicKeys: String, CodingKey {
@@ -130,6 +140,8 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
             roomType = nil
             gigId = nil
             homeId = nil
+            roomIds = (try? c.decodeIfPresent([String].self, forKey: .roomIds)) ?? []
+            isBusiness = try c.decodeIfPresent(Bool.self, forKey: .otherParticipantIsBusiness) ?? false
             // Identity is a nested object emitted by the local-identity
             // serializer. Decode only the keys we render.
             if let identityContainer = try? c.nestedContainer(
@@ -150,6 +162,8 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
             roomType = try c.decodeIfPresent(String.self, forKey: .roomType)
             gigId = try c.decodeIfPresent(String.self, forKey: .gigId)
             homeId = try c.decodeIfPresent(String.self, forKey: .homeId)
+            isActive = try c.decodeIfPresent(Bool.self, forKey: .isActive)
+            roomIds = []
             identityKind = nil
             isVerified = nil
         }
@@ -173,6 +187,8 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
             try c.encode(id, forKey: .otherParticipantId)
             try c.encodeIfPresent(name, forKey: .otherParticipantName)
             try c.encodeIfPresent(avatarURL, forKey: .otherParticipantAvatar)
+            try c.encode(roomIds, forKey: .roomIds)
+            if isBusiness { try c.encode(true, forKey: .otherParticipantIsBusiness) }
             var identity = c.nestedContainer(keyedBy: IdentityKeys.self, forKey: .otherParticipantIdentity)
             try identity.encodeIfPresent(identityKind, forKey: .identityKind)
             try identity.encodeIfPresent(isVerified, forKey: .verified)
@@ -182,6 +198,7 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
             try c.encodeIfPresent(roomType, forKey: .roomType)
             try c.encodeIfPresent(gigId, forKey: .gigId)
             try c.encodeIfPresent(homeId, forKey: .homeId)
+            try c.encodeIfPresent(isActive, forKey: .isActive)
         }
     }
 
@@ -200,15 +217,19 @@ public struct ChatRoomDetailResponse: Decodable, Sendable {
         public let name: String?
         public let isActive: Bool?
         public let participants: [Participant]?
+        /// What the reader may do in a group people started; nil in any other room.
+        public let group: GroupChatRights?
 
         private enum CodingKeys: String, CodingKey {
-            case type, name, participants
+            case type, name, participants, group
             case isActive = "is_active"
         }
     }
 
     public struct Participant: Decodable, Sendable {
         public let userId: String?
+        /// `owner`, `admin` or `member`.
+        public let role: String?
         public let isActive: Bool?
         public let leftAt: String?
         /// The local-identity projection (`serializeUserAsLocalIdentity`).
@@ -218,12 +239,14 @@ public struct ChatRoomDetailResponse: Decodable, Sendable {
             case userId = "user_id"
             case isActive = "is_active"
             case leftAt = "left_at"
-            case user
+            case user, role
         }
     }
 
     public struct Identity: Decodable, Sendable {
         public let displayName: String?
+        public let handle: String?
+        public let avatarUrl: String?
     }
 
     public let room: Room
@@ -372,7 +395,7 @@ public struct ChatMessageSender: Codable, Sendable, Hashable, Identifiable {
     /// The sender's public identity (`backend/serializers/identitySerializers.js`),
     /// which the messages routes send now; older servers send `name` and
     /// `username` instead.
-    public let displayName: String?
+    public internal(set) var displayName: String?
     public let handle: String?
     /// The identity's photo: the one the person shows neighbors, or a business's logo.
     public let avatarUrl: String?
@@ -399,7 +422,7 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
     public let userId: String?
     public private(set) var messageText: String?
     public let messageType: String
-    public let metadata: JSONValue?
+    public private(set) var metadata: JSONValue?
     public let replyToId: String?
     /// Conversation-topic the message was filed under (`topic_id`
     /// column — the serializer spreads all message columns). `nil` for
@@ -411,7 +434,7 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
     public let deletedAt: String?
     public let deliveredAt: String?
     public private(set) var readAt: String?
-    public let sender: ChatMessageSender?
+    public private(set) var sender: ChatMessageSender?
     public let reactions: [ChatReactionSummary]
     public let attachments: [ChatAttachmentDTO]
     /// The person who wrote a message sent as a business (`actor_user_id`). The
@@ -420,6 +443,16 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
     public let actorUserId: String?
     /// A reply to a Moment names it, for the quote above the text (Moments contract "Chat").
     public let moment: ChatMomentRefDTO?
+    /// An invoice's or a person's request's card, read live for the viewer: set only on a
+    /// server-written `system` message whose `metadata.kind` is `money_request` (money loop contract 1a).
+    public let moneyRequest: MoneyCardDTO?
+    /// A business's quote as its card, read live for the viewer: set only on a server-written
+    /// `system` message whose `metadata.kind` is `quote` (business Wave C).
+    public let quote: BusinessQuoteCardDTO?
+    /// Anything else in Pantopus this message is about, as this reader may see it (`backend/services/chatItems`).
+    public let item: ChatItemCardDTO?
+    /// It has a card this copy doesn't carry (one sent to the whole room): `ChatItemStore` asks for it.
+    public let hasItem: Bool
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -443,6 +476,10 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         case attachments
         case actorUserId = "actor_user_id"
         case moment
+        case moneyRequest = "money_request"
+        case quote
+        case item
+        case hasItem = "has_item"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -471,6 +508,10 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         attachments = try c.decodeIfPresent([ChatAttachmentDTO].self, forKey: .attachments) ?? []
         actorUserId = try c.decodeIfPresent(String.self, forKey: .actorUserId)
         moment = try? c.decodeIfPresent(ChatMomentRefDTO.self, forKey: .moment)
+        moneyRequest = try? c.decodeIfPresent(MoneyCardDTO.self, forKey: .moneyRequest)
+        quote = try? c.decodeIfPresent(BusinessQuoteCardDTO.self, forKey: .quote)
+        item = try? c.decodeIfPresent(ChatItemCardDTO.self, forKey: .item)
+        hasItem = (try? c.decodeIfPresent(Bool.self, forKey: .hasItem)) ?? false
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -494,6 +535,10 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         try c.encode(attachments, forKey: .attachments)
         try c.encodeIfPresent(actorUserId, forKey: .actorUserId)
         try c.encodeIfPresent(moment, forKey: .moment)
+        try c.encodeIfPresent(moneyRequest, forKey: .moneyRequest)
+        try c.encodeIfPresent(quote, forKey: .quote)
+        try c.encodeIfPresent(item, forKey: .item)
+        if hasItem { try c.encode(hasItem, forKey: .hasItem) }
     }
 
     /// Edit responses carry the changed text, not hydrated files or viewer reactions.
@@ -501,12 +546,21 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         var updated = self
         updated.messageText = edited.messageText
         updated.editedAt = edited.editedAt
+        // A line only the server writes, such as a voice call, says how it stands here.
+        if messageType == "system", let metadata = edited.metadata { updated.metadata = metadata }
         return updated
     }
 
     public func replacingReadAt(_ readAt: String?) -> ChatMessageDTO {
         var updated = self
         updated.readAt = readAt
+        return updated
+    }
+
+    /// Its sender under the name the reader may read now; a kept message has the one from when it was read.
+    func namingSender(_ name: String) -> ChatMessageDTO {
+        var updated = self
+        updated.sender?.displayName = name
         return updated
     }
 
@@ -530,7 +584,11 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
             reactions: reactions,
             attachments: attachments,
             actorUserId: actorUserId,
-            moment: moment
+            moment: moment,
+            moneyRequest: moneyRequest,
+            quote: quote,
+            item: item,
+            hasItem: hasItem
         )
     }
 
@@ -553,7 +611,11 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         reactions: [ChatReactionSummary] = [],
         attachments: [ChatAttachmentDTO] = [],
         actorUserId: String? = nil,
-        moment: ChatMomentRefDTO? = nil
+        moment: ChatMomentRefDTO? = nil,
+        moneyRequest: MoneyCardDTO? = nil,
+        quote: BusinessQuoteCardDTO? = nil,
+        item: ChatItemCardDTO? = nil,
+        hasItem: Bool = false
     ) {
         self.id = id
         self.roomId = roomId
@@ -574,6 +636,10 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
         self.attachments = attachments
         self.actorUserId = actorUserId
         self.moment = moment
+        self.moneyRequest = moneyRequest
+        self.quote = quote
+        self.item = item
+        self.hasItem = hasItem
     }
 }
 
@@ -655,8 +721,17 @@ public struct ChatAttachmentDTO: Codable, Sendable, Hashable, Identifiable {
     public let fileType: String?
     public let liveVideoFileId: String?
     public let livePhotoFileId: String?
+    /// Upright, in pixels; nil on older messages, like the two below.
+    public let width: Int?
+    public let height: Int?
+    public let durationMs: Int?
+    /// A small copy of a photo, or a video's first frame.
+    public let thumbnailURL: String?
 
     private enum CodingKeys: String, CodingKey {
+        case width, height
+        case durationMs = "duration_ms"
+        case thumbnailURL = "thumbnail_url"
         case id
         case fileURL = "file_url"
         case originalFilename = "original_filename"
@@ -800,6 +875,13 @@ public struct ChatChangesResponse: Decodable, Sendable {
     public let untilCursors: [String: Int64]
     public let readReceipts: [ChatRealtimeRead]?
     public let messageReadReceipts: [ChatMessageReadReceipt]?
+    /// A chat with one person: whether this person blocks the other one. Nil when the server couldn't tell.
+    public var block: ChatBlock?
+}
+
+/// What somebody who blocks the other person reads where the message box is; nil while they don't.
+public struct ChatBlock: Decodable, Sendable {
+    public let refusal: ChatSendRefusal?
 }
 
 public struct ChatMessageReadReceipt: Decodable, Sendable {

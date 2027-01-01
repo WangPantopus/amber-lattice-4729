@@ -283,17 +283,21 @@ public struct PaymentsTransaction: Identifiable, Sendable, Hashable {
         case payout
         case sent
         case received
+        /// Canceled, refused or not finished: no money moved, so the amount has no sign and no color.
+        case notCharged
     }
 
     public let id: String
     public let kind: Kind
     /// Gig title / description / humanised payment type.
     public let title: String
-    /// "Mar 4 · succeeded · to Ana Ruiz" — date, status and counterparty.
+    /// "Mar 4 · Paid · to Ana Ruiz" — date, status and counterparty.
     public let meta: String
     /// Signed, formatted amount — e.g. `"-$40.00"` / `"+$120.00"`.
     public let amount: String
     public let isOutgoing: Bool
+    /// What became of a refund their bank sent back.
+    public let refundNote: String?
 
     public init(
         id: String,
@@ -301,7 +305,8 @@ public struct PaymentsTransaction: Identifiable, Sendable, Hashable {
         title: String,
         meta: String,
         amount: String,
-        isOutgoing: Bool
+        isOutgoing: Bool,
+        refundNote: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -309,5 +314,6 @@ public struct PaymentsTransaction: Identifiable, Sendable, Hashable {
         self.meta = meta
         self.amount = amount
         self.isOutgoing = isOutgoing
+        self.refundNote = refundNote
     }
 }

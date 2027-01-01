@@ -15,31 +15,25 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CalendarClock,
   Check,
+  ChevronLeft,
   ChevronRight,
   Info,
   Link2Off,
   Lock,
   Mail,
-  MessageCircle,
   RotateCcw,
   XCircle,
   type LucideIcon,
 } from "lucide-react";
 import clsx from "clsx";
-import { publicBooking } from "@pantopus/api";
-import type {
-  BookingManageView,
-  CancellationPolicyValue,
-} from "@pantopus/types";
-import {
-  isNotesOnlyPolicy,
-  resolvePolicyValue,
-} from "@/components/scheduling/policyValue";
+import { getAuthToken, publicBooking } from "@pantopus/api";
+import type { BookingManageView } from "@pantopus/types";
+import { resolvePolicyValue } from "@/components/scheduling/policyValue";
 import {
   buildBookingManagePath,
   buildBookingPagePath,
@@ -55,43 +49,23 @@ import {
 } from "@/components/scheduling";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
+import { activityHref } from "@/lib/activityHub";
+import NewTime from "@/components/scheduling/NewTime";
+import { useSettling } from "@/components/takenCareOf/useSettling";
+import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
+import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
+import CancelJobButton from "@/components/quotes/CancelJobButton";
+import BookingAfterVisit from "@/components/scheduling/BookingAfterVisit";
 import BookingSummaryCard from "./BookingSummaryCard";
+import { confirmedPath } from "./bookingPayment";
+import MessageBusiness from "./MessageBusiness";
+import { renewSignIn } from "./renewSignIn";
 import { formatSlotRange, isPastBooking } from "./confirmUtils";
 import {
   PolicyCard as D10PolicyCard,
-  deriveReschedulePolicy,
   deriveCancelPolicy,
-  reschedulePolicyCopy,
   cancelPolicyCopy,
 } from "@/components/scheduling/public/edge/CutoffPolicyBlocked";
-
-// ─── Policy sentence helper ──────────────────────────────────────────────────
-
-// Tolerates the string wire shape (iOS preset name / free text).
-function plainPolicySentence(value: CancellationPolicyValue): string {
-  const p = resolvePolicyValue(value);
-  if (!p) return "You can manage or cancel this booking anytime.";
-  // Free-text policy → the host's own words.
-  if (isNotesOnlyPolicy(p)) return String(p.notes);
-  const min = p.cutoff_min;
-  const cutoff =
-    min == null
-      ? null
-      : min <= 0
-        ? "anytime"
-        : min % 1440 === 0
-          ? `${min / 1440} day${min / 1440 > 1 ? "s" : ""} before`
-          : min % 60 === 0
-            ? `${min / 60} hour${min / 60 > 1 ? "s" : ""} before`
-            : `${min} min before`;
-  if (p.refund_policy === "none")
-    return cutoff
-      ? `You can reschedule or cancel up to ${cutoff} the start time.`
-      : "This booking is non-refundable.";
-  return cutoff
-    ? `You can reschedule or cancel up to ${cutoff} the start time.`
-    : "You can manage or cancel this booking anytime.";
-}
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
 
@@ -302,6 +276,24 @@ export default function ManageBookingPanel({ token }: { token: string }) {
   // Any other failure is a read the visitor can retry, not an expired link.
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const answered = useRef(false);
+  // Once a new time is answered, what is below moves up into its place: the second click of a double click doesn't reach it.
+  const settling = useSettling(view?.booking.new_time?.start_at ?? "", answered);
+
+  // The newest read or answer wins: a read that was on its way when a new time was answered would bring the old one back.
+  const newest = useRef(0);
+  const read = useCallback(async (show: (now: BookingManageView) => void) => {
+    const mine = ++newest.current;
+    const put = (now: BookingManageView) => { if (mine === newest.current) show(now); };
+    const res = await publicBooking.getBookingByToken(token);
+    // The business to write to is only for who booked. A sign-in over an hour old was read as nobody's: renew it and look again.
+    const renews = getAuthToken() !== null && res.page?.owner_type === "business" && !res.business;
+    return { res, put, again: async () => {
+      const renewed = renews && await renewSignIn().catch(() => false);
+      return renewed ? publicBooking.getBookingByToken(token).catch(() => null) : null;
+    } };
+  }, [token]);
 
   useEffect(() => {
     let active = true;
@@ -310,8 +302,12 @@ export default function ManageBookingPanel({ token }: { token: string }) {
       setInvalid(false);
       setLoadFailed(false);
       try {
-        const res = await publicBooking.getBookingByToken(token);
-        if (active) setView(res);
+        const { res, put, again } = await read((now) => { if (active) setView(now); });
+        put(res);
+        if (active) setLoading(false);
+        // The signed-in answer has more than the business: their own address, and what is theirs to pay.
+        const signedInView = await again();
+        if (signedInView) put(signedInView);
       } catch (err) {
         const decoded = decodeError(err);
         if (active) {
@@ -326,7 +322,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
     return () => {
       active = false;
     };
-  }, [token, attempt]);
+  }, [read, attempt]);
 
   if (loading) return <ManageSkeleton />;
   if (loadFailed)
@@ -340,6 +336,26 @@ export default function ManageBookingPanel({ token }: { token: string }) {
   if (invalid || !view) return <ExpiredState hostEmail={null} />;
 
   const { booking, eventType, page, actions } = view;
+  const sendNewTime = async (startAt: string, accept: boolean) => {
+    answered.current = true;
+    newest.current += 1;
+    // How it stands now, also when the page can't be read again; a refusal says it too.
+    const show = (now?: Partial<BookingManageView["booking"]>) => now && setView((shown) => shown && { ...shown, booking: { ...shown.booking, ...now } });
+    try {
+      show((await publicBooking.answerNewTimeByToken(token, startAt, accept)).booking);
+    } catch (error) {
+      show((error as { data?: { booking?: Partial<BookingManageView["booking"]> } } | null)?.data?.booking);
+      throw error;
+    }
+  };
+  const afterNewTime = async () => {
+    const seen = await read(setView).then(async ({ res, put, again }) => { put((await again()) ?? res); return true; }, () => false);
+    // The card goes with its answer: the keyboard goes on from the top of the page, unless it is somewhere already.
+    setTimeout(() => {
+      if (!document.activeElement || document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
+    }, 60);
+    return seen;
+  };
   // The public manage payload carries no owner fields on the booking — the
   // page view is the only pillar source (personal fallback when hidden).
   const pillar = pillarForOwner(page?.owner_type);
@@ -352,12 +368,16 @@ export default function ManageBookingPanel({ token }: { token: string }) {
   const isPast = isPastBooking(status, booking.end_at);
   const isActive = !isCancelled && !isPast;
   const managePath = buildBookingManagePath(token);
+  // Nothing is drawn until the booking has loaded, so this is always the browser's answer.
+  const signedIn = getAuthToken() !== null;
 
   const canReschedule =
     isActive && actions.can_reschedule && actions.invitee_reschedule_allowed;
   const canCancel =
     isActive && actions.can_cancel && actions.invitee_cancel_allowed;
   const windowClosed = isActive && !canReschedule && !canCancel;
+  const hasPaid = view.money ? view.money.paid_cents > 0 : Boolean(view.payment);
+  const hostTerms = resolvePolicyValue(page?.cancellation_policy)?.notes || null;
 
   const icsEvent = {
     title: eventName,
@@ -367,14 +387,29 @@ export default function ManageBookingPanel({ token }: { token: string }) {
   };
 
   return (
-    <div className="mx-auto w-full max-w-md">
-      <div className="flex h-12 items-center justify-center border-b border-app-border bg-app-surface px-2">
-        <h1 className="text-[15px] font-semibold text-app-text">
+    <div className="mx-auto w-full max-w-md" {...(booking.new_time === undefined ? {} : settling)}>
+      <div className="flex h-12 items-center border-b border-app-border bg-app-surface px-2">
+        {signedIn ? (
+          <Link
+            href={activityHref("bookings")}
+            aria-label="Orders, bookings & rewards"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
+          >
+            <ChevronLeft className="h-5 w-5" aria-hidden />
+          </Link>
+        ) : (
+          <span className="h-9 w-9" aria-hidden />
+        )}
+        <h1 ref={heading} tabIndex={-1} className="flex-1 text-center text-[15px] font-semibold text-app-text outline-none">
           Your booking
         </h1>
+        <span className="h-9 w-9" aria-hidden />
       </div>
 
       <div className="flex flex-col gap-3.5 px-4 py-4">
+        {/* The business suggested another time: for a guest without an account, this page is the only place to answer. */}
+        {booking.new_time && <NewTime booking={booking} onAnswered={afterNewTime} send={sendNewTime} />}
+
         {isPast && !isCancelled ? (
           <PastBadge />
         ) : (
@@ -382,7 +417,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
         )}
 
         <BookingSummaryCard
-          hostName={hostName}
+          hostName={booking.selected_host_name ? `${booking.selected_host_name} at ${hostName}` : hostName}
           eventName={eventName}
           pillar={pillar}
           startISO={booking.start_at}
@@ -390,10 +425,27 @@ export default function ManageBookingPanel({ token }: { token: string }) {
           tz={tz}
           locationMode={eventType?.location_mode}
           locationDetail={eventType?.location_detail}
+          whereText={view.where_text}
           inviteeName={booking.invitee_name}
           dimmed={isPast || isCancelled}
           struck={isCancelled}
         />
+
+        {view.money && <BookingMoneyLine money={view.money} canPay />}
+
+        {view.money?.pay_now_text && (
+          <Link href={confirmedPath(token)} data-testid="finish-paying" className={clsx("flex h-12 w-full items-center justify-center rounded-xl text-[14px] font-bold shadow-sm hover:opacity-95", tk.bg, tk.textOn)}>
+            Pay {view.money.pay_now_text}
+          </Link>
+        )}
+
+        {view.business && <MessageBusiness business={view.business} pillar={pillar} />}
+
+        {/* Only who booked is told of the business here: the receipts and the review are theirs. */}
+        {view.business && (
+          <BookingAfterVisit bookingId={booking.id} businessId={view.business.id} businessName={view.business.name} money={view.money}
+            paidToBook={Boolean(view.payment)} past={isPast && !isCancelled} className="rounded-xl border border-app-border bg-app-surface px-3.5 py-3" />
+        )}
 
         {isCancelled ? (
           <div className="flex items-start gap-2.5 rounded-xl border border-app-error-light bg-app-error-bg px-3.5 py-3">
@@ -403,12 +455,20 @@ export default function ManageBookingPanel({ token }: { token: string }) {
             />
             <div className="min-w-0">
               <p className="text-[12px] font-bold text-app-error">
-                This booking was cancelled
+                {status === "declined" ? "This booking was declined" : "This booking was cancelled"}
               </p>
               <p className="mt-0.5 text-[11px] leading-[15px] text-app-error">
-                {view.cancellation_payment?.message ||
-                  "This time is no longer reserved."}
+                {view.cancellation_payment?.message
+                  ? <SupportLinkedText text={view.cancellation_payment.message} url={view.cancellation_payment.support_url} />
+                  : view.quote_job?.visit_text || "This time is no longer reserved."}
               </p>
+              {/* A quote's visit the business dropped: the job is still on, and its customer can call it off and get the
+                  deposit back at once (the server's words). */}
+              {view.quote_job?.cancel_job && (
+                <CancelJobButton quoteId={view.quote_job.quote_id} label={view.quote_job.cancel_job_text} cancelText={view.quote_job.cancel_text}
+                  otherSide={view.business?.name} onCard={() => setAttempt((n) => n + 1)}
+                  className="mt-2 inline-flex h-9 items-center rounded-lg border border-app-error px-3 text-[12px] font-bold text-app-error hover:bg-app-surface disabled:opacity-60" />
+              )}
               {view.cancellation_payment &&
                 !["succeeded", "not_required"].includes(
                   view.cancellation_payment.status,
@@ -417,10 +477,10 @@ export default function ManageBookingPanel({ token }: { token: string }) {
                     href={`${managePath}/cancel`}
                     className="mt-2 inline-flex text-[12px] font-bold underline"
                   >
-                    Check payment recovery
+                    Check again
                   </Link>
                 )}
-              {page?.slug && (
+              {page?.slug && !view.quote_job && (
                 <Link
                   href={buildBookingPagePath(page.slug)}
                   className={clsx(
@@ -445,117 +505,32 @@ export default function ManageBookingPanel({ token }: { token: string }) {
             </span>
           </div>
         ) : windowClosed ? (
-          // D10: window is closed — derive the policy state and show PolicyCard +
-          // state-specific dock CTAs. The disabled ActionRow fallback is replaced.
-          (() => {
-            const hasPaid = !!(booking as { payment_id?: string }).payment_id;
-            const currency =
-              (booking as { currency?: string }).currency ?? "usd";
-            const reschedulePolicy = deriveReschedulePolicy(actions);
-            const cancelPolicy = deriveCancelPolicy(actions, hasPaid);
-            const rCopy = reschedulePolicyCopy(reschedulePolicy, tz);
-            const cCopy = cancelPolicyCopy(cancelPolicy, currency, tz);
-            // Choose the most relevant policy card: cancel policy when it has
-            // its own message (not generic), otherwise reschedule policy.
-            const primaryCopy = cCopy ?? rCopy;
-            return (
-              <>
-                {primaryCopy && (
-                  <D10PolicyCard
-                    tone={primaryCopy.tone}
-                    icon={primaryCopy.icon}
-                    title={primaryCopy.title}
-                    body={primaryCopy.body}
-                    still={primaryCopy.still}
-                  />
-                )}
-                {/* State-specific dock CTAs (design policy-blocked-frames.jsx). */}
-                {cancelPolicy.kind === "open_partial" ? (
-                  // Partial-refund: destructive "Cancel and get a refund" + ghost "Keep my booking"
-                  <div className="space-y-2">
-                    <Link
-                      href={`${managePath}/cancel`}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-app-error-light bg-app-error-bg px-4 py-3 text-sm font-bold text-app-error hover:bg-app-hover"
-                    >
-                      <XCircle className="h-4 w-4" aria-hidden />
-                      Cancel and get a refund
-                    </Link>
-                    <Link
-                      href={managePath}
-                      className="flex w-full items-center justify-center rounded-xl border border-app-border bg-app-surface px-4 py-2.5 text-sm font-semibold text-app-text hover:bg-app-hover"
-                    >
-                      Keep my booking
-                    </Link>
-                  </div>
-                ) : reschedulePolicy.kind === "not_online" ||
-                  cancelPolicy.kind === "not_online" ? (
-                  // Not-online: primary "Message host" (pillar-tinted) + ghost "Keep my booking"
-                  <div className="space-y-2">
-                    <div
-                      className={clsx(
-                        "flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold",
-                        tk.bg,
-                        tk.textOn,
-                      )}
-                    >
-                      <MessageCircle className="h-4 w-4" aria-hidden />
-                      Contact {hostName} to change this
-                    </div>
-                    <Link
-                      href={managePath}
-                      className="flex w-full items-center justify-center rounded-xl border border-app-border bg-app-surface px-4 py-2.5 text-sm font-semibold text-app-text hover:bg-app-hover"
-                    >
-                      Keep my booking
-                    </Link>
-                  </div>
-                ) : (
-                  // Default closed window: ghost "Keep my booking" + host-ghost "Message host"
-                  // + inline "Cancel instead" link when reschedule-only is closed.
-                  <div className="space-y-2">
-                    <Link
-                      href={managePath}
-                      className="flex w-full items-center justify-center rounded-xl border border-app-border bg-app-surface px-4 py-3 text-sm font-bold text-app-text hover:bg-app-hover"
-                    >
-                      Keep my booking
-                    </Link>
-                    {reschedulePolicy.kind === "closed" && canCancel && (
-                      <p className="text-center text-[11px] text-app-text-muted">
-                        Or{" "}
-                        <Link
-                          href={`${managePath}/cancel`}
-                          className="font-bold text-app-error underline"
-                        >
-                          cancel instead
-                        </Link>
-                      </p>
-                    )}
-                  </div>
-                )}
-              </>
-            );
-          })()
+          // Neither can be done here any more: say so. Message is above, for whoever can use it.
+          <D10PolicyCard {...cancelPolicyCopy(deriveCancelPolicy(actions, hasPaid), "usd", tz, hasPaid)} />
         ) : (
           // Window is open — show standard ActionRows.
           <section>
             <Overline>Manage</Overline>
             <div className="space-y-2.5">
-              <ActionRow
-                icon={CalendarClock}
-                label="Reschedule"
-                sub="Pick a new time that works for you."
-                href={canReschedule ? `${managePath}/reschedule` : undefined}
-                disabled={!canReschedule}
-                pillarBg={tk.bgSoft}
-                pillarText={tk.text}
-              />
-              <ActionRow
-                icon={XCircle}
-                label="Cancel booking"
-                sub="Cancelling frees the slot for someone else."
-                tone="error"
-                href={canCancel ? `${managePath}/cancel` : undefined}
-                disabled={!canCancel}
-              />
+              {canReschedule && (
+                <ActionRow
+                  icon={CalendarClock}
+                  label="Reschedule"
+                  sub="Pick a new time that works for you."
+                  href={`${managePath}/reschedule`}
+                  pillarBg={tk.bgSoft}
+                  pillarText={tk.text}
+                />
+              )}
+              {canCancel && (
+                <ActionRow
+                  icon={XCircle}
+                  label="Cancel booking"
+                  sub="Cancelling frees the slot for someone else."
+                  tone="error"
+                  href={`${managePath}/cancel`}
+                />
+              )}
             </div>
           </section>
         )}
@@ -572,16 +547,15 @@ export default function ManageBookingPanel({ token }: { token: string }) {
           </section>
         )}
 
-        {/* PolicyCard replaces CancellationPolicy — matches design manage-booking-frames.jsx:222-237.
-            Also shown in 'past' state (Frame 2: "Booked a follow-up?"). */}
-        {isActive && page?.cancellation_policy && (
-          <PolicyCard pillarText={tk.text}>
-            {plainPolicySentence(page.cancellation_policy)}
-          </PolicyCard>
+        {/* What can be done, and what comes back, is the server's to say (above, and on Cancel): only the host's own words here. */}
+        {isActive && hasPaid && hostTerms && (
+          <PolicyCard pillarText={tk.text}>{hostTerms}</PolicyCard>
         )}
         {isPast && !isCancelled && (
           <PolicyCard pillarText={tk.text}>
-            Booked a follow-up? Manage it from the new confirmation email.
+            {signedIn
+              ? "Booked a follow-up? It's in Orders, bookings & rewards, under Bookings."
+              : "Booked a follow-up? Manage it from the new confirmation email."}
           </PolicyCard>
         )}
       </div>

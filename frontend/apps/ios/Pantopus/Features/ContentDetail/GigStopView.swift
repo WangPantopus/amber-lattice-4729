@@ -2,9 +2,14 @@ import SwiftUI
 
 struct GigStopView: View {
     @State var model: GigStopViewModel
-    @State private var reason = GigStopReason.changedPlans
+    /// The poster set this task's price, so there is no bidding to reopen.
+    var hasPostersPrice = false
     @State private var confirming = false
     @Environment(\.dismiss) private var dismiss
+
+    private var actionLabel: String {
+        hasPostersPrice && model.displayedAction == .reopenBidding ? "Replace worker" : model.displayedAction.label
+    }
 
     var body: some View {
         NavigationStack {
@@ -15,36 +20,42 @@ struct GigStopView: View {
                     Text(model.message).accessibilityIdentifier("gigStop.sessionChanged")
                 }
             }
-            .navigationTitle(model.displayedAction.label)
+            .tellsCardItsHeight()
+            .navigationTitle(actionLabel)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(model.completed ? "Done" : "Close") { model.retire()
-                        dismiss()
-                    }
+                    Button(model.completed ? "Done" : "Close", action: close)
                 }
             }
-            .task { await model.checkStatus() }
+            .task {
+                await model.checkStatus()
+                model.chooseOpening()
+            }
             .onDisappear { model.retire() }
             .onChange(of: model.maySubmit) { _, allowed in if !allowed { confirming = false } }
-            .confirmationDialog(model.displayedAction.label + "?", isPresented: $confirming, titleVisibility: .visible) {
-                Button(model.displayedAction.label, role: .destructive) { Task { await model.submit(reason: reason) } }
-                Button("Keep task", role: .cancel) {}
-            } message: { Text(model.message) }
         }
+        .closesOnEscape(model.completed ? "Done" : "Close", perform: close)
+    }
+
+    private func close() {
+        model.retire()
+        dismiss()
     }
 
     @ViewBuilder private var content: some View {
         if let terms = model.terms {
             Section("Task details") {
                 LabeledContent("Task amount", value: PaymentRefundRequestDTO.money(terms.amountCents))
-                if model.maySubmit {
+                if model.mayChoose {
                     LabeledContent("Cancellation fee", value: PaymentRefundRequestDTO.money(terms.policyFeeCents))
                 }
             }
         }
         Section {
-            Text(model.message).accessibilityIdentifier(model.completed ? "gigStop.completed" : "gigStop.status")
+            if !model.isSaidAtTheSwitch {
+                Text(model.consequence.dotsStay).accessibilityIdentifier(model.completed ? "gigStop.completed" : "gigStop.status")
+            }
             if let error = model.error { Text(error).foregroundStyle(Theme.Color.error).accessibilityIdentifier("gigStop.error") }
             if !model.completed {
                 Button(model.busy ? "Checking…" : "Check status") { Task { await model.checkStatus() } }
@@ -56,13 +67,17 @@ struct GigStopView: View {
                     .accessibilityIdentifier("gigStop.retry")
             }
         }
-        if model.maySubmit {
+        if model.mayChoose {
+            GigStopReasons(model: model, hasPostersPrice: hasPostersPrice)
             Section {
-                Picker("Reason", selection: $reason) {
-                    ForEach(GigStopReason.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                Button(model.displayedAction.label, role: .destructive) { confirming = true }
+                Button(actionLabel, role: .destructive) { confirming = true }
+                    .disabled(!model.maySubmit || model.choice == nil)
                     .accessibilityIdentifier("gigStop.submit")
+                    // On the button that asks: the bubble points at it.
+                    .confirmationDialog(actionLabel + "?", isPresented: $confirming, titleVisibility: .visible) {
+                        Button(actionLabel, role: .destructive) { Task { await model.submit() } }
+                        Button("Keep task", role: .cancel) {}
+                    } message: { Text(model.consequence) }
             }
         }
     }

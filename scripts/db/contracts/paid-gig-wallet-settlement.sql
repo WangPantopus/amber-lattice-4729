@@ -44,7 +44,7 @@ DO $$ DECLARE p uuid:='aaf50000-0000-4000-8000-000000000301'; r uuid:='aaf50000-
  PERFORM pg_temp.wallet_refund(p,'aaf50000-0000-4000-8000-000000000402',500,'re_full_after_settle');
  IF (SELECT balance FROM public."Wallet" WHERE user_id='aaf50000-0000-4000-8000-000000000002')<>0
  OR (SELECT recovered_amount FROM public."PaymentRefundRecovery" WHERE payment_id=p)<>595 THEN RAISE EXCEPTION 'Full recovery did not sum to original residual credit'; END IF;
- BEGIN UPDATE public."Payment" SET amount_to_payee=900 WHERE id=p; RAISE EXCEPTION 'Settled allocation changed'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN UPDATE public."Payment" SET amount_to_payee=900 WHERE id=p; RAISE EXCEPTION 'Settled allocation changed'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
 END $$;
 DO $$ DECLARE p uuid:='aaf50000-0000-4000-8000-000000000302'; x jsonb; BEGIN
  UPDATE public."Payment" SET cooling_off_ends_at=now()+interval '1 day' WHERE id=p;
@@ -98,7 +98,7 @@ END $$;
 DO $$ DECLARE p uuid:='aaf50000-0000-4000-8000-000000000304'; before_balance bigint; BEGIN
  SELECT balance INTO before_balance FROM public."Wallet" WHERE user_id='aaf50000-0000-4000-8000-000000000002';
  UPDATE public."Wallet" SET currency='EUR' WHERE user_id='aaf50000-0000-4000-8000-000000000002';
- BEGIN PERFORM pg_temp.wallet_settle(p); RAISE EXCEPTION 'EUR wallet credited'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN PERFORM pg_temp.wallet_settle(p); RAISE EXCEPTION 'EUR wallet credited'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  IF EXISTS(SELECT FROM public."WalletTransaction" WHERE payment_id=p)
  OR EXISTS(SELECT FROM public."PaymentWalletSettlement" WHERE payment_id=p)
  OR (SELECT balance FROM public."Wallet" WHERE user_id='aaf50000-0000-4000-8000-000000000002')<>before_balance THEN RAISE EXCEPTION 'Wrong wallet credit survived rollback'; END IF;
@@ -108,13 +108,13 @@ DO $$ DECLARE p uuid:='aaf50000-0000-4000-8000-000000000304'; before_balance big
  'aaf50000-0000-4000-8000-000000000104','aaf50000-0000-4000-8000-000000000001',NULL,'legacy-malformed-settle');
  SELECT balance INTO before_balance FROM public."Wallet" WHERE user_id='aaf50000-0000-4000-8000-000000000002';
  UPDATE public."WalletTransaction" SET counterparty_id='aaf50000-0000-4000-8000-000000000003' WHERE payment_id=p;
- BEGIN PERFORM pg_temp.wallet_refund(p,NULL,200,'re_malformed_legacy'); RAISE EXCEPTION 'Malformed credit authorized debit'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN PERFORM pg_temp.wallet_refund(p,NULL,200,'re_malformed_legacy'); RAISE EXCEPTION 'Malformed credit authorized debit'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  IF EXISTS(SELECT FROM public."PaymentRefundReceipt" WHERE payment_id=p)
  OR (SELECT balance FROM public."Wallet" WHERE user_id='aaf50000-0000-4000-8000-000000000002')<>before_balance THEN RAISE EXCEPTION 'Malformed legacy recovery committed'; END IF;
  UPDATE public."WalletTransaction" SET counterparty_id='aaf50000-0000-4000-8000-000000000001' WHERE payment_id=p;
  PERFORM public.wallet_credit_before_refund_fence('aaf50000-0000-4000-8000-000000000002',850,'gig_income',NULL,p,
  'aaf50000-0000-4000-8000-000000000104','aaf50000-0000-4000-8000-000000000001',NULL,'legacy-duplicate-settle');
- BEGIN PERFORM pg_temp.wallet_refund(p,NULL,200,'re_duplicate_legacy'); RAISE EXCEPTION 'Duplicate credit authorized debit'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN PERFORM pg_temp.wallet_refund(p,NULL,200,'re_duplicate_legacy'); RAISE EXCEPTION 'Duplicate credit authorized debit'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  IF EXISTS(SELECT FROM public."PaymentRefundReceipt" WHERE payment_id=p)
  OR EXISTS(SELECT FROM public."WalletTransaction" WHERE payment_id=p AND direction='debit') THEN RAISE EXCEPTION 'Duplicate legacy recovery committed'; END IF;
  -- Restore only the synthetic legacy rows so the next failure-injection case

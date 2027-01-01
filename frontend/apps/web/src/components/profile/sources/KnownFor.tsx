@@ -10,6 +10,7 @@ import { CircleFace } from './CircleView';
 import { InkGlyph, Opens, inkOf, type Target } from './ink';
 import { INK_WORD } from './inks';
 import { card, overline } from './blocks';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 /** The open screen's lines: shown lines for everyone; for the person, every line they have and which are on top. */
 export type KnownState =
@@ -66,7 +67,7 @@ export function TakeBack({ line, firstName, onDone }: { line: ProfileKnownForLin
   const [note, setNote] = useState<string | null>(null);
   if (!line.id || !line.mine?.take_back) return null;
   const go = async () => {
-    if (!window.confirm(`Take back your line about ${firstName}? It leaves ${firstName}’s page at once, and it still counts in your lines for this year.`)) return;
+    if (!(await askFirst({ title: `Take back your line about ${firstName}?`, description: `It leaves ${firstName}’s page at once, and it still counts in your lines for this year.`, confirmLabel: 'Take it back', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
     setBusy(true); setNote(null);
     try {
       await api.profilePage.takeBackLine(line.id!);

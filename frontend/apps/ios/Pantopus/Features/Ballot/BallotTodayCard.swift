@@ -43,7 +43,7 @@ struct BallotTodayCard: View {
             horizontalPadding: 14
         )
         if let url = mover.url.flatMap({ URL(string: $0) }) {
-            Button { openURL(url) } label: { well }
+            Button { openURL(url) } label: { well.pointerCardHover(cornerRadius: Radii.xl) }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("today.ballot.mover")
         } else {

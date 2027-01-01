@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
-import app.pantopus.android.data.api.models.mail_compose.MailHomeContextResponse
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTheme
@@ -19,7 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * Paparazzi snapshots for the four design moments of the
+ * Paparazzi snapshots for the three steps of the
  * Ceremonial Mail Compose wizard.
  */
 class CeremonialMailSnapshotTest {
@@ -44,19 +43,6 @@ class CeremonialMailSnapshotTest {
                     onQuery = {},
                     onSelectRecipient = {},
                     onSelectIntent = {},
-                )
-            }
-        }
-    }
-
-    @Test fun ceremonial_verify_step() {
-        paparazzi.snapshot {
-            Frame {
-                VerifyStep(
-                    form = CeremonialMailFormState(step = CeremonialMailStep.Verify, addressConfirmed = true),
-                    selected = sampleRecipient(),
-                    homeContext = sampleHomeContext(),
-                    onAddressConfirmed = {},
                 )
             }
         }
@@ -116,15 +102,6 @@ class CeremonialMailSnapshotTest {
             isVerified = true,
             homeMediaUrl = null,
             isOnPantopus = true,
-        )
-
-    private fun sampleHomeContext(): MailHomeContextResponse =
-        MailHomeContextResponse(
-            homeId = "home_demo",
-            addressDisplay = "412 Elm St, Portland, OR",
-            memberCount = 2,
-            privateDeliveryAvailable = true,
-            members = emptyList(),
         )
 
     @Composable

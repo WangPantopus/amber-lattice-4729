@@ -158,7 +158,7 @@ final class PollsListViewModel: ListOfRowsDataSource {
 
     private var polls: [PollDTO]?
 
-    private let homeId: String
+    let homeId: String
     private let viewerId: String?
     private let api: APIClient
     private let onOpenPoll: @Sendable (String) -> Void

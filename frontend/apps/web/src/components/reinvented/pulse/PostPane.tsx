@@ -89,10 +89,25 @@ export default function PostPane({
     );
   if (!post) return <p className="rp-postpane-note">{unavailable ? 'This post isn’t available.' : 'Opening the post…'}</p>;
 
-  const add = async ({ text, parentId, files = [], clientRequestId, postAs }: { text: string; parentId?: string; files?: File[]; clientRequestId: string; postAs?: 'pen_name' }) => {
+  const add = async ({ text, parentId, files = [], clientRequestId, postAs, businessId, attachment }: {
+    text: string;
+    parentId?: string;
+    files?: File[];
+    clientRequestId: string;
+    postAs?: 'pen_name' | 'business';
+    businessId?: string;
+    attachment?: api.posts.BusinessReplyAttachmentInput | null;
+  }) => {
     setPosting(true);
     try {
-      const res = await api.posts.addComment(id, { comment: text, parentCommentId: parentId, clientRequestId, ...(postAs ? { postAs } : {}) });
+      const res = await api.posts.addComment(id, {
+        comment: text,
+        parentCommentId: parentId,
+        clientRequestId,
+        ...(postAs ? { postAs } : {}),
+        ...(businessId ? { businessId } : {}),
+        ...(attachment ? { attachment } : {}),
+      });
       let next = res.comment;
       let uploadFailed = false;
       if (files.length > 0) {

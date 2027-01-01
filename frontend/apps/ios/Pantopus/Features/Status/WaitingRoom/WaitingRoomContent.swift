@@ -77,17 +77,31 @@ public struct WaitingRoomNotice: Sendable, Hashable {
     public let ctaLabel: String
     /// `true` → the CTA retries the fetch; `false` → it leaves the room.
     public let isRetry: Bool
+    /// The CTA opens My homes, wherever the room was opened from.
+    public let opensMyHomes: Bool
 
-    public init(headline: String, body: String, ctaLabel: String, isRetry: Bool) {
+    public init(headline: String, body: String, ctaLabel: String, isRetry: Bool, opensMyHomes: Bool = false) {
         self.headline = headline
         self.body = body
         self.ctaLabel = ctaLabel
         self.isRetry = isRetry
+        self.opensMyHomes = opensMyHomes
     }
 
     public func leavingToMyHomes() -> WaitingRoomNotice {
         guard !isRetry else { return self }
-        return WaitingRoomNotice(headline: headline, body: body, ctaLabel: "Back to My homes", isRetry: false)
+        return WaitingRoomNotice(headline: headline, body: body, ctaLabel: "Back to My homes", isRetry: false, opensMyHomes: true)
+    }
+
+    /// Pantopus turned the claim down: why, and from when another document can be sent. My homes has the way to send it.
+    static func refused(_ claim: RefusedClaimDTO) -> WaitingRoomNotice {
+        WaitingRoomNotice(
+            headline: "\(claim.home?.street ?? "Your home"): not approved",
+            body: [claim.words, claim.quotedReason, claim.waits()].compactMap { $0 }.joined(separator: " "),
+            ctaLabel: "Back to My homes",
+            isRetry: false,
+            opensMyHomes: true
+        )
     }
 
     /// `GET /api/homes/my-ownership-claims` failed — never fall back to the
@@ -174,6 +188,8 @@ public struct WaitingRoomContent: Sendable, Hashable {
     /// Why the claim isn't approved yet and what to do (identity check, document);
     /// empty when the server didn't say.
     public let approvalSteps: [WaitingRoomApprovalStep]
+    /// VERIFY2: an owner confirming with their ID. Its card takes the checklist's and the timeline's place.
+    public let ownerCard: WaitingRoomOwnerCard?
 
     public init(
         title: String,
@@ -190,7 +206,8 @@ public struct WaitingRoomContent: Sendable, Hashable {
         inlineActions: [WaitingRoomInlineAction],
         primaryCta: StatusCTA,
         secondaryCta: StatusCTA,
-        approvalSteps: [WaitingRoomApprovalStep] = []
+        approvalSteps: [WaitingRoomApprovalStep] = [],
+        ownerCard: WaitingRoomOwnerCard? = nil
     ) {
         self.title = title
         self.halo = halo
@@ -207,6 +224,7 @@ public struct WaitingRoomContent: Sendable, Hashable {
         self.primaryCta = primaryCta
         self.secondaryCta = secondaryCta
         self.approvalSteps = approvalSteps
+        self.ownerCard = ownerCard
     }
 }
 

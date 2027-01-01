@@ -65,13 +65,13 @@ final class SetNewPasswordViewModelTests: XCTestCase {
 
     func test_strength_hint_switches_from_rule_to_praise_when_strong() {
         let vm = SetNewPasswordViewModel(token: "tok")
-        XCTAssertEqual(vm.strengthHint, "Use 12+ characters with a number and a symbol.")
-        vm.password = "strongpass12" // 12 chars, no symbol → fair, still the rule
-        XCTAssertEqual(vm.strengthHint, "Use 12+ characters with a number and a symbol.")
-        vm.password = "river-otter-92!" // 15 chars + number + symbol → strong
+        XCTAssertEqual(vm.strengthHint, "Use at least 12 characters. A few words together are a strong choice.")
+        vm.password = "strongpass12" // 12 characters → fair
+        XCTAssertEqual(vm.strengthHint, "Good start. Longer is even better.")
+        vm.password = "river otter lamp" // 16 characters, no number → strong
         XCTAssertEqual(vm.passwordStrength, 3)
         XCTAssertEqual(vm.passwordStrengthLabel, "Strong")
-        XCTAssertEqual(vm.strengthHint, "Great — long, with a number and a symbol.")
+        XCTAssertEqual(vm.strengthHint, "Strong password length.")
     }
 
     func test_confirm_match_state_tracks_input() {

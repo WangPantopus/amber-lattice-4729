@@ -1,0 +1,227 @@
+'use strict';
+
+/**
+ * Pantopus's side of Crew Days: days that wait for a look, days it sets up for a verified crew, problems it owns, requests
+ * that name no crew, and the pilot's own numbers. It sees every address and household, for support; opening a day is
+ * recorded on its timeline.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const rules = require('./rules');
+const again = require('./again');
+const store = require('./store');
+const words = require('./words');
+const money = require('./money');
+const reads = require('./reads');
+const photos = require('./photos');
+const photoOut = require('./photoOut');
+const problems = require('./problems');
+const bookings = require('./bookings');
+const cases = require('./cases');
+
+const caseFile = require('./caseFile');
+const proof = require('./proof');
+const lostHolds = require('./lostHolds');
+
+function pilotNotesForStaff({ explicit_rain_places: _internal, ...notes }) {
+  return notes;
+}
+
+const { CrewDayError } = rules;
+const TABS = ['waiting', 'problems', 'payments', 'open', 'requests', 'done'];
+
+/** When the hold of an unpaid visit ends, for whoever answers its case: { at, text, ended, before_due }. After it the household has to approve its payment anew. */
+function holdEnds(b, day, now = Date.now()) {
+  const at = b.problem_status === 'open' ? again.endsAt(b) : null;
+  if (!at) return null;
+  const ended = Date.parse(at) <= now;
+  return { at, ended, before_due: Boolean(b.problem_due_at) && Date.parse(at) < Date.parse(b.problem_due_at), text: ended ? `The hold ended ${rules.formatDeadline(at, day.timezone)}` : `The hold ends ${rules.formatDeadline(at, day.timezone)}` };
+}
+/** A payment that waits for its household: { text, since_text, unanswered }. */
+function paymentWaits(b, day, now = Date.now()) {
+  if (!again.waits(b) || b.problem_status === 'open') return null;
+  const { asked_at: asked } = again.payOf(b);
+  const unanswered = now - Date.parse(asked) >= 24 * 60 * 60 * 1000;
+  const due = `${rules.formatReceipt(rules.dueCents(b))} is due.`;
+  return { unanswered, text: unanswered ? `${b.charge_failure === again.WHY.ended ? 'Hold ended, not' : 'Not'} paid for 24 hours. ${due}` : `The household was asked. ${due}`, since_text: `Asked ${rules.formatDeadline(asked, day.timezone)}` };
+}
+
+async function households(rows) {
+  const ids = [...new Set(rows.map((b) => b.household_user_id).filter(Boolean).map(String))];
+  if (!ids.length) return new Map();
+  const { data, error } = await supabaseAdmin.from('User').select('id, name, email').in('id', ids);
+  if (error) throw store.unavailable('admin_households', error);
+  return new Map((data || []).map((u) => [String(u.id), u]));
+}
+
+/** A visit as support sees it: everything but the access instructions, which are the crew's alone. */
+function visit(b, day, person) {
+  return {
+    id: b.id, crew_day_id: b.crew_day_id, day_title: day.title, who: person ? { name: person.name, email: person.email, account: true } : { name: b.contact_name, email: b.contact_email, account: false },
+    address: [b.address_line, b.address_city, b.address_state, b.address_zip].filter(Boolean).join(', ') || null, status: b.status,
+    state: words.crewHome(b, day, {}), details: b.option_id ? bookings.detailsLabel(b) : null, price_cents: b.price_cents, refunded_cents: b.refunded_cents,
+    visit_text: words.visitText(b), hold_state: b.hold_state, charge_due_at: b.charge_due_at,
+    charge_due_text: b.status === 'done' && b.charge_due_at && !again.chargesItself(b) ? 'Nothing is charged by itself. The household approves the payment.' : b.status === 'done' && Date.parse(b.charge_due_at) > Date.now() ? `Close and charge ${rules.formatDeadline(b.charge_due_at, day.timezone)}` : null, paid_at: b.paid_at, invoice_id: b.invoice_id, done_note: b.done_note, refund_text: require('./giveBack').text(b, 'operator'),
+    problem: b.problem_kind || b.problem_resolution ? { status: b.problem_status, kind_label: problems.labelOf(b) || 'Support refund', note: b.problem_note, opened_at: b.problem_opened_at,
+      due_at: b.problem_due_at, due_text: b.problem_due_at ? rules.formatDeadline(b.problem_due_at, day.timezone) : null, resolution: b.problem_resolution } : null,
+    can_refund: (['done', 'payment_failed', 'paid'].includes(b.status) || (rules.stopped(b) && Boolean(b.started_at))) && b.price_cents > b.refunded_cents,
+  };
+}
+
+/** Everything both sides said and offered about a report, for whoever at Pantopus decides it. */
+const caseFor = async (b, day) => (b.problem_kind ? cases.view(b, day, 'operator', await store.eventsFor(day.id, 'operator', { bookingId: b.id, limit: 300 })) : null);
+
+async function read(query, where) {
+  const { data, error } = await query;
+  if (error) throw store.unavailable(where, error);
+  return data || [];
+}
+const offers = (statuses) => read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').in('status', statuses).order('service_date').limit(300), 'admin_days');
+
+async function dayCards(days) {
+  const [rowsOf, facts] = await Promise.all([store.bookingsByDay(days.map((d) => d.id)), store.crewFacts(days.map((d) => d.business_user_id))]);
+  return days.map((day) => ({ ...reads.dayCard(day, rowsOf.get(String(day.id))), submitted_at: day.submitted_at, crew: facts.get(String(day.business_user_id)) || null, still_working: require('./pilot').stillWorking(day, rowsOf.get(String(day.id))) }));
+}
+
+async function caseWhole(b, day, userId, staff) {
+  const [both, own, returning] = await Promise.all([caseFor(b, day), caseFile.forStaff(b, day, userId, staff), require('./insured').returnLine(b, day)]);
+  return { ...both, ...own, return_insurance: returning, can: { ...both.can, ...own.can } };
+}
+
+/** A visit with its stop and its case: the same in the queue, on the day's page and in the answer to a decision. */
+async function whole(b, day, person, { userId, staff }) {
+  const stops = require('./stops');
+  const late = (await stops.lateOpen(b.id)).get(String(b.id));
+  require('./people').handedOver(day, b, { userId, role: 'staff', reason: 'staff' }, { address: Boolean(b.address_line) });
+  return { ...visit(b, day, person), urgent: stops.urgent(b) || Boolean(late), hold_ends: holdEnds(b, day), payment_waits: paymentWaits(b, day), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case_no: caseFile.numberOf(b), case: b.problem_kind ? await caseWhole(b, day, userId, staff) : null };
+}
+
+/** GET /?tab=, and `find`: the visit with this number, with its case or none, a closed one too. */
+async function list(tab, { userId, find = null } = {}) {
+  const [waiting, open, done, troubled, unpaid, asked, risky, lost] = await Promise.all([
+    offers(['pending_review', 'awaiting_crew']), offers(['open', 'in_progress']), offers(['done', 'cancelled']),
+    read(supabaseAdmin.from('CrewDayBooking').select('*').eq('problem_status', 'open').order('problem_due_at').limit(200), 'admin_problems'),
+    read(supabaseAdmin.from('CrewDayBooking').select('*').eq('status', 'payment_failed').in('charge_failure', Object.values(again.WHY)).or('problem_status.is.null,problem_status.neq.open').order('proposal->pay->>asked_at').limit(200), 'admin_payments'),
+    read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').is('business_user_id', null).order('created_at', { ascending: false }).limit(200), 'admin_requests'),
+    proof.queue(), lostHolds.unsettled(),
+  ]);
+  // Urgent stops that arrived when their visit couldn't be stopped any more wait here too, whatever became of the visit.
+  const lateStops = await require('./stops').lateOpen();
+  const missing = [...lateStops.keys()].filter((id) => !troubled.some((b) => String(b.id) === id));
+  for (let i = 0; i < missing.length; i += 100) troubled.push(...await read(supabaseAdmin.from('CrewDayBooking').select('*').in('id', missing.slice(i, i + 100)), 'admin_late_stops')); // eslint-disable-line no-await-in-loop
+  const chosen = TABS.includes(tab) ? tab : 'waiting';
+  const reader = { userId, staff: ['problems', 'payments'].includes(chosen) ? await caseFile.staff() : [] };
+  const found = find !== null && chosen === 'problems' ? await caseFile.find(find) : null;
+  const items = {
+    waiting: () => dayCards(waiting), open: async () => (await dayCards(open)).sort((a, b) => Number(Boolean(b.still_working)) - Number(Boolean(a.still_working))), done: () => dayCards(done.reverse().slice(0, 100)),
+    problems: async () => {
+      const cases = found || troubled;
+      const [dayOf, people] = await Promise.all([store.daysById(cases.map((b) => b.crew_day_id)), households(cases)]);
+      const stops = require('./stops');
+      // The urgent ones before all others, then by what comes first: the end of a hold, or the time support answers by.
+      const next = (b) => Math.min(...[b.problem_due_at, again.endsAt(b)].map((at) => Date.parse(at) || Infinity));
+      const now = (b) => Number(stops.urgent(b) || lateStops.has(String(b.id)));
+      const queue = [...cases].sort((a, b) => now(b) - now(a) || next(a) - next(b));
+      return Promise.all(queue.map(async (b) => { const day = dayOf.get(String(b.crew_day_id)); return whole(b, day, people.get(String(b.household_user_id)), reader); }));
+    },
+    // First what can still be saved: work whose home wasn't told and holds with little to spare, the least time first (./proof.js).
+    payments: async () => {
+      const [dayOf, people] = await Promise.all([store.daysById([...unpaid, ...lost.map((one) => one.booking)].map((b) => b.crew_day_id)), households([...risky.map((one) => one.booking), ...unpaid, ...lost.map((one) => one.booking)])]);
+      const item = async (b, day, sum) => ({ ...await whole(b, day, people.get(String(b.household_user_id)), reader), proof: sum });
+      // Money the bank took, or doesn't speak about, before all the rest; each visit once.
+      const first = new Set(lost.map((one) => String(one.booking.id)));
+      const rest = (b) => !first.has(String(b.id));
+      return Promise.all([...lost.map(async (one) => { const day = dayOf.get(String(one.booking.crew_day_id)); return { ...await item(one.booking, day, null), payment_waits: lostHolds.line(one, day) }; }),
+        ...risky.filter((one) => rest(one.booking)).map((one) => item(one.booking, one.day, one.proof)), ...unpaid.filter(rest).map((b) => item(b, dayOf.get(String(b.crew_day_id)), null))]);
+    },
+    requests: async () => {
+      const stories = await require('./requests').storiesOf(asked.map((r) => r.id));
+      const next = await require('./matching').nextUpdates(asked.filter((r) => r.status === 'requested'), stories);
+      const [told, passed, started] = ['told', 'passed', 'started'].map((key) => (r) => stories.get(String(r.id))[key].size);
+      return asked.map((r) => ({ crews_told: told(r), crews_passed: passed(r), crews_started: started(r), id: r.id, title: r.title, city: r.city, state: r.state, months: r.request_months, note: r.request_note, status: r.status, created_at: r.created_at, next_update: next.get(String(r.id)) || null }));
+    },
+  };
+  // Season reminders nobody can say arrived (./season.js). They hold nothing else on this page back.
+  const seasons = await require('./season').notKnown().catch((err) => {
+    logger.warn('crewDay.seasons_unread', { error: err.message });
+    return { count: null, text: 'Season reminders that may not have arrived can\'t be read right now.', visits: [] };
+  });
+  // Stored photos that nothing names (./photoList.js). To be read, nothing more.
+  const unnamed = await require('./photoList').page().catch((err) => {
+    logger.warn('crewDay.photo_list_unread', { error: err.message });
+    return { count: null, text: 'The list of unused photos can\'t be read right now.', checked_at: null, photos: [] };
+  });
+  return { duty: await require('./duty').list(), seasons_not_known: seasons, photos_not_named: unnamed, tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, payments: new Set([...risky.map((one) => one.booking), ...unpaid, ...lost.map((one) => one.booking)].map((b) => String(b.id))).size, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), staff: reader.staff, summary: await pilot() };
+}
+
+/** What the pilot is judged by, over every day so far. */
+async function pilot() {
+  const days = await read(supabaseAdmin.from('CrewDay').select('id, status, pilot').eq('kind', 'offer').limit(1000), 'pilot_days');
+  const count = async (query) => {
+    const { count: n, error } = await query;
+    if (error) throw store.unavailable('pilot_count', error);
+    return n || 0;
+  };
+  const events = (kind) => count(supabaseAdmin.from('CrewDayEvent').select('id', { count: 'exact', head: true }).eq('kind', kind));
+  const homes = (statuses) => count(supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true }).in('status', statuses));
+  const [opened, quotes, reserved, finished, problemsSeen, payments] = await Promise.all([
+    events('invitation_opened'), events('quote_sent'), events('quote_accepted'), homes(rules.WORK_DONE), count(supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true }).not('problem_kind', 'is', null)),
+    read(supabaseAdmin.from('Payment').select('amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, payment_status').not('metadata->>crew_day_booking_id', 'is', null).not('captured_at', 'is', null).limit(1000), 'pilot_payments')]);
+  const sum = (key) => days.reduce((total, d) => total + (Number(d.pilot?.[key]) || 0), 0);
+  const kept = payments.filter((p) => p.payment_status !== 'refunded_full');
+  return { days_held: days.filter((d) => d.status === 'done').length, invitations_opened: opened, quotes_sent: quotes, reserved, jobs_done: finished, problems: problemsSeen,
+    collected_cents: payments.reduce((t, p) => t + p.amount_total - (p.refunded_amount || 0), 0), fee_cents: kept.reduce((t, p) => t + (p.amount_platform_fee || 0), 0),
+    card_fees_cents: kept.reduce((t, p) => t + (p.amount_processing_fee || 0), 0),
+    travel_minutes_saved: sum('travel_minutes_saved'), support_minutes: sum('support_minutes'), outreach_minutes: sum('outreach_minutes') };
+}
+
+/** GET /:id: everything about one day. The access is recorded, once in ten minutes. */
+async function detail(dayId, operatorId) {
+  const day = await store.getDay(dayId, { kind: 'offer' });
+  if (!day) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that Crew Day.");
+  const recent = await read(supabaseAdmin.from('CrewDayEvent').select('id').eq('crew_day_id', day.id).eq('kind', 'operator_viewed').eq('actor_user_id', operatorId)
+    .gte('created_at', new Date(Date.now() - 10 * 60 * 1000).toISOString()).limit(1), 'admin_viewed');
+  if (!recent.length) await store.addEvent({ day, actorUserId: operatorId, actorRole: 'operator', kind: 'operator_viewed', visibleTo: 'operator' });
+  const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
+  const [facts, people, totals, staff] = await Promise.all([store.crewFacts([day.business_user_id]), households(rows), money.summary(day, rows), caseFile.staff()]);
+  const broughtBy = await require('./brought').of(rows);
+  const rated = await require('./guestRating').forStaff(rows).catch(() => new Map());
+  const out = await photoOut.forStaff(rows).catch((err) => { logger.warn('crewDay.photos_out_unread', { crewDayId: day.id, error: err.message }); return null; });
+  const visits = await Promise.all(rows.map(async (b) => ({ photo_out: photoOut.view(b), photos_out: out && (out.get(String(b.id)) || []), guest_rating: rated.get(String(b.id)) || null, brought_by: broughtBy.get(String(b.id)) || null, ...await whole(b, day, people.get(String(b.household_user_id)), { userId: operatorId, staff }), photos: await photos.signedUrls(b.photo_paths), problem_photos: await photos.signedUrls(b.problem_photo_paths) })));
+  const gates = ['draft', 'pending_review', 'open', 'in_progress'].includes(day.status) ? await require('./paidRoutes').gatesFor(day).catch(() => null) : [];
+  // Null when it can't be read: the rest of the day's page comes all the same.
+  const line = await require('./line').forStaff(day).catch((err) => { logger.warn('crewDay.line_unread', { crewDayId: day.id, error: err.message }); return null; });
+  return { duty: await require('./duty').forDay(day), gates, line, day: { ...reads.offer(day), ...reads.dayCard(day, rows), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: pilotNotesForStaff(day.pilot) }, money: totals, visits, staff };
+}
+
+/** PATCH /:id/pilot: the minutes a person has to write down. */
+async function notePilot(dayId, body = {}) {
+  const day = await store.getDay(dayId, { kind: 'offer' });
+  if (!day) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that Crew Day.");
+  const pilotNotes = { ...day.pilot };
+  for (const key of ['travel_minutes_saved', 'support_minutes', 'outreach_minutes']) {
+    if (body[key] === undefined) continue;
+    const n = Number(body[key] || 0);
+    if (!Number.isInteger(n) || n < 0 || n > 100000) throw new CrewDayError(422, 'VALIDATION', 'Enter whole minutes.', { field: key });
+    pilotNotes[key] = n;
+  }
+  if (body.note !== undefined) pilotNotes.note = bookings.text(body.note, 1000);
+  await require('./days').update(day, { pilot: pilotNotes });
+  return pilotNotesForStaff(pilotNotes);
+}
+
+/** POST / { crew, …the form }: a day set up for a crew by its business username. The crew approves it before it opens. */
+async function prepare(operatorId, body = {}) {
+  const username = String(body.crew || '').trim().replace(/^@/, '');
+  const { data: crew } = username ? await supabaseAdmin.from('User').select('id').eq('account_type', 'business').ilike('username', username.replace(/[\\%_]/g, '\\$&')).maybeSingle() : { data: null };
+  if (!crew) throw new CrewDayError(422, 'VALIDATION', "We couldn't find a business with that username.", { field: 'crew' });
+  const ready = await store.readiness(crew.id);
+  if (!ready.documents_verified) throw new CrewDayError(409, 'CREW_NOT_VERIFIED', "Verify this crew's documents before setting up a day for it.");
+  if (!ready.ready) throw new CrewDayError(409, 'BUSINESS_NOT_READY', 'This crew still has to publish its page and set up payouts.', { missing: ready.missing });
+  // For a street that asked: what the work is and where come from its request, and the day answers it once the crew opens it.
+  const place = body.request_id ? await require('./matching').forDay(body.request_id, String(crew.id), body) : {};
+  return require('./days').create(operatorId, { ...body, ...place, business_id: crew.id }, { operatorId });
+}
+
+module.exports = { list, detail, whole, households, notePilot, prepare };

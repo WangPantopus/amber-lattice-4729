@@ -4,12 +4,29 @@
 
 import Link from 'next/link';
 import type { TopicPage } from '@/lib/site/topics';
-import { AppButtons, Breadcrumb, Close, Deeper, Kicker, MorePillars, OnThisPage, PillarLookup, Questions, Section } from '../_components/parts';
+import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from '@/lib/site/jsonLd';
+import { AppButtons, Breadcrumb, Close, Deeper, JsonLd, Kicker, MorePillars, OnThisPage, PillarLookup, Questions, Section } from '../_components/parts';
 import styles from '../_components/public.module.css';
 import { pageMetadata } from '../_lib/seo';
 import { liveHref, linkCards } from './links';
 import { anchorOf, Blocks, Em, unstar } from './Prose';
 import r from './reading.module.css';
+
+function topicWebPageLd(t: TopicPage) {
+  const url = `${SITE_URL}${t.path}`;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    '@id': `${url}#webpage`,
+    url,
+    name: t.title,
+    description: t.description,
+    inLanguage: 'en-US',
+    isPartOf: { '@id': WEBSITE_ID },
+    publisher: { '@id': ORGANIZATION_ID },
+    speakable: { '@type': 'SpeakableSpecification', cssSelector: ['h1', 'header p'] },
+  };
+}
 
 /** A topic page's tags: its title with " | Pantopus", description and canonical. */
 export function topicMetadata(t: TopicPage) {
@@ -82,6 +99,7 @@ export default function TopicArticle({ t }: { t: TopicPage }) {
       </Section>
 
       <Close title={<Em text={t.close.title} />} text={t.close.line} route={t.route} />
+      <JsonLd data={topicWebPageLd(t)} />
     </>
   );
 }

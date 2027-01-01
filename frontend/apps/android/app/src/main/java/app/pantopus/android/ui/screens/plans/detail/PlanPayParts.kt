@@ -45,6 +45,7 @@ import app.pantopus.android.data.plans.PlanViewerStanding
 import app.pantopus.android.data.plans.planKind
 import app.pantopus.android.data.plans.standing
 import app.pantopus.android.ui.components.PrimaryButton
+import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.screens.plans.components.PlanChoice
 import app.pantopus.android.ui.screens.plans.components.PlanChoiceGroup
 import app.pantopus.android.ui.screens.plans.components.PlanDealTag
@@ -351,12 +352,14 @@ internal fun PlanPaidRow(plan: PlanDto) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        Text(
-            text = paid.text.orEmpty(),
-            style = PantopusTextStyle.body.copy(fontWeight = FontWeight.SemiBold),
-            color = PantopusColors.appText,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+            Text(
+                text = paid.text.orEmpty(),
+                style = PantopusTextStyle.body.copy(fontWeight = FontWeight.SemiBold),
+                color = PantopusColors.appText,
+            )
+            paid.refundNote?.let { RefundNote(it) }
+        }
         if (receipt != null) {
             PlanTextButton(
                 title = "Receipt",

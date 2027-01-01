@@ -45,6 +45,7 @@ describe('invoice send retry identity', () => {
   beforeEach(() => {
     resetTables();
     notifications.createNotification.mockClear();
+    seedTable('User', [{ id: owner, account_type: 'business' }]); // a business account that signs in itself
     seedTable('BusinessInvoice', ['invoice-1', 'invoice-2'].map(id => ({
       id, business_user_id: owner, recipient_user_id: recipient, total_cents: 2500, currency: 'usd', status: 'sent',
     })));

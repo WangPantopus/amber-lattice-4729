@@ -21,10 +21,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.listings.ListingCategory
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -50,7 +52,8 @@ internal fun ChatLocationCardView(
                 .clip(shape)
                 .border(1.dp, if (isOutgoing) PantopusColors.primary500 else PantopusColors.appBorder, shape)
                 .background(if (isOutgoing) PantopusColors.primary600 else PantopusColors.appSurface)
-                .clickable(onClick = onOpen),
+                .clickable(enabled = card.hasPoint, onClickLabel = "Open the map", onClick = onOpen)
+                .testTag("chatLocationCard"),
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalAlignment = Alignment.CenterVertically) {
@@ -70,6 +73,7 @@ internal fun ChatLocationCardView(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (!card.hasPoint) return@Column
         HorizontalDivider(color = if (isOutgoing) PantopusColors.primary500.copy(alpha = 0.5f) else PantopusColors.appBorder)
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -78,7 +82,7 @@ internal fun ChatLocationCardView(
         ) {
             Text("🧭", fontSize = 12.sp)
             Text(
-                text = "Open in Maps",
+                text = "View on map",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = if (isOutgoing) PantopusColors.appTextInverse else PantopusColors.primary600,
@@ -263,35 +267,11 @@ private fun secondaryText(isOutgoing: Boolean) =
         PantopusColors.appTextSecondary
     }
 
-// Listing category keys and names from the marketplace contract
-// (`packages/ui-utils/src/marketplace-contract.ts`).
-private val LISTING_CATEGORY_LABELS =
-    mapOf(
-        "furniture" to "Furniture",
-        "electronics" to "Electronics",
-        "clothing" to "Clothing",
-        "kids_baby" to "Kids & Baby",
-        "tools" to "Tools",
-        "home_garden" to "Home & Garden",
-        "sports_outdoors" to "Sports & Outdoors",
-        "vehicles" to "Vehicles",
-        "books_media" to "Books & Media",
-        "collectibles" to "Collectibles",
-        "appliances" to "Appliances",
-        "free_stuff" to "Free Stuff",
-        "food_baked_goods" to "Food & Baked Goods",
-        "plants_garden" to "Plants & Garden",
-        "pet_supplies" to "Pet Supplies",
-        "arts_crafts" to "Arts & Crafts",
-        "tickets_events" to "Tickets & Events",
-        "other" to "Other",
-    )
-
 // "in_progress" → "In Progress", as web (CSS capitalize) and iOS (`capitalized`) show it.
 private fun statusLabel(raw: String): String = raw.split('_', ' ').joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
 
-private fun listingCategoryLabel(raw: String): String =
-    LISTING_CATEGORY_LABELS[raw] ?: raw.replace('_', ' ').replaceFirstChar { it.uppercase() }
+internal fun listingCategoryLabel(raw: String): String =
+    ListingCategory.from(raw)?.label ?: raw.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
 private fun conditionLabel(raw: String): String =
     when (raw) {

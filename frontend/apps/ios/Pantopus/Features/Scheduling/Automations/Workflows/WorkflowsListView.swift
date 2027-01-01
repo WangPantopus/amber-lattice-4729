@@ -34,6 +34,8 @@ struct WorkflowsListView: View {
                 trailing: AnyView(
                     Button { model.createWorkflow() } label: {
                         Icon(.plus, size: 19, strokeWidth: 2.2, color: Theme.Color.primaryInk)
+                            .pointerHighlight(outset: Spacing.s2)
+                            .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
                     }
                     .accessibilityLabel("New workflow")
                 )
@@ -45,10 +47,12 @@ struct WorkflowsListView: View {
             ) { model.selectScope($0) }
             content
         }
+        // The tabs and the loading rows have the window's width from the start, as the list does.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .bottomTrailing) { fab }
-        .overlay(alignment: .bottom) { actionToast }
+        .overlay(alignment: .bottom) { actionToast.besideFold() }
         .task { await model.load() }
         .task(id: model.actionError) {
             // Android-parity auto-dismiss (2.2s warning AutoToast).
@@ -58,10 +62,10 @@ struct WorkflowsListView: View {
         }
         .onAppear { if case .loaded = model.phase { Task { await model.refresh() } } }
         .refreshable { await model.refresh() }
+        .offersKeys(create: AppCommandAction(title: "New Workflow") { model.createWorkflow() })
         .sheet(isPresented: $model.showRemindersSheet, onDismiss: { model.remindersSheetDismissed() }, content: {
             DefaultRemindersView(owner: model.owner) { model.showRemindersSheet = false }
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         })
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.workflows.list")
@@ -117,6 +121,8 @@ struct WorkflowsListView: View {
                         .padding(.horizontal, 18)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.lg)
+                        .hitAreaOnBigScreens(vertical: 3)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("automationsRetry")
@@ -130,8 +136,9 @@ struct WorkflowsListView: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .pantopusShadow(.sm)
+            .readableWidth()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s5)
         .accessibilityIdentifier("scheduling.workflows.error")
     }
@@ -142,12 +149,29 @@ struct WorkflowsListView: View {
         ScrollView {
             // JSX `Scroll` sets a 12px gap between overline-groups.
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                if model.isGated { gatedBanner }
-                if !model.isGated { remindersGroup }
-                workflowsGroup
+                // The reminders (or why they can't be changed), with when they go out, beside the workflows where the
+                // window holds two phone-wide columns.
+                WideColumns {
+                    if model.isGated {
+                        gatedBanner.schedulingSection(.leading, order: 0)
+                    } else {
+                        remindersGroup.schedulingSection(.leading, order: 0)
+                    }
+                    if !model.reminderMinutes.isEmpty {
+                        SchedulingSplitOnly {
+                            ReminderTimeline(
+                                minutes: model.reminderMinutes.sorted(by: >),
+                                accent: model.accent,
+                                accentBg: model.accentBg
+                            )
+                        }
+                        .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    }
+                    workflowsGroup.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+                }
                 Color.clear.frame(height: 80)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
     }
@@ -170,6 +194,7 @@ struct WorkflowsListView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .cardRowKeysAndPointer(inset: 13)
                 .accessibilityIdentifier("workflows.defaultRemindersCard")
             }
         }
@@ -260,6 +285,7 @@ struct WorkflowsListView: View {
             }
         }
         .padding(.vertical, 11)
+        .cardRowKeysAndPointer(inset: 13)
         .opacity(model.isGated ? 0.5 : 1)
         .accessibilityIdentifier("workflows.row.\(workflow.id)")
     }
@@ -304,7 +330,8 @@ struct WorkflowsListView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // The workflows in the column they come in, beside a card for the reminders where there are two.
+            WideColumns {
                 AutoCard {
                     VStack(spacing: Spacing.s0) {
                         ForEach(0..<4, id: \.self) { idx in
@@ -313,8 +340,13 @@ struct WorkflowsListView: View {
                         }
                     }
                 }
+                .schedulingSection(.trailing, order: 0)
+                SchedulingSplitOnly {
+                    AutoCard { AutoSkeletonRow(showTrailingPill: false) }
+                }
+                .schedulingSection(.leading, order: 1, isFirst: true)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
     }

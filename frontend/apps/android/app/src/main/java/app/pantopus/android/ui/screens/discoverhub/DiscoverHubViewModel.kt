@@ -15,6 +15,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.hub.DiscoveryItem
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.hub.HubRepository
+import app.pantopus.android.ui.screens.inbox.conversation.listingCategoryLabel
 import app.pantopus.android.ui.screens.shared.list_of_rows.AvatarBackground
 import app.pantopus.android.ui.screens.shared.list_of_rows.AvatarBadgeSize
 import app.pantopus.android.ui.screens.shared.list_of_rows.ChipStripConfig
@@ -204,7 +205,8 @@ class DiscoverHubViewModel
 
         fun loadMagazine(scenario: DiscoverHubMagazineScenario? = null) {
             val generation = ++magazineGeneration
-            _magazineState.value = DiscoverHubMagazineUiState.Loading
+            // Coming back reads again under what stands there: the page keeps its place.
+            if (_magazineState.value !is DiscoverHubMagazineUiState.Populated) _magazineState.value = DiscoverHubMagazineUiState.Loading
             if (scenario != null) {
                 _magazineState.value =
                     when (scenario) {
@@ -240,7 +242,7 @@ class DiscoverHubViewModel
                                         it.id,
                                         it.title,
                                         it.price ?: "See details",
-                                        it.category.orEmpty(),
+                                        it.category?.let(::listingCategoryLabel).orEmpty(),
                                         iconForListingCategory(it.category),
                                     )
                                 },

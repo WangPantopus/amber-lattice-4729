@@ -23,8 +23,9 @@ const Joi = require('joi');
 const logger = require('../utils/logger');
 const notificationService = require('../services/notificationService');
 const blockService = require('../services/blockService');
-const { pendingReceived } = require('../services/connectionRequests');
-const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { pendingReceived, notesOf } = require('../services/connectionRequests');
+const { loadChatPeople, chatPersonRow, nameFor } = require('../services/chatPeople');
+const { forgetKnown } = require('../utils/shownNames');
 const { isBlocked, getRelationshipStatus } = require('../utils/visibilityPolicy');
 const { invalidateFilterCache } = require('../services/feedService');
 const marketplaceService = require('../services/marketplace/marketplaceService');
@@ -71,6 +72,7 @@ function connectionReadUnavailable(res) {
 async function blockSomeoneWhoBlockedYou(req, res, userId, otherUserId, reason) {
   // Follows go before and after the block is recorded, as on every block route (blockService.removeFollowsBetween).
   await blockService.removeFollowsBetween(userId, otherUserId);
+  await require('../services/mailVacation').settleForBlock(userId, otherUserId);
   const { error } = await supabaseAdmin
     .from('UserBlock')
     .upsert(
@@ -82,6 +84,7 @@ async function blockSomeoneWhoBlockedYou(req, res, userId, otherUserId, reason) 
     return res.status(500).json({ error: 'Failed to block user' });
   }
   blockService.invalidateBlockCache(userId, otherUserId);
+  await require('../services/marketplace/listingOfferService').letGoBetween(userId, otherUserId).catch((err) => logger.error('block.held_card_not_let_go', { error: err.message }));
   invalidateBlockFilters(userId, otherUserId);
   await blockService.removeFollowsBetween(userId, otherUserId);
   // Same personal-block cascade as POST /api/users/:userId/block (P1.14).
@@ -209,17 +212,9 @@ function listedPerson(user, { people, areas }) {
 function invalidateBlockFilters(userId, otherUserId) {
   for (const id of [userId, otherUserId]) {
     invalidateFilterCache(id);
+    forgetKnown(id); // whose whole name they read (utils/shownNames.js)
     marketplaceService.invalidateFilterCache(id);
   }
-}
-
-/**
- * The name a connection notice gives the person who acted, as neighbors see them on posts and in chats: a person by
- * their Local Profile's name, a business (or anyone without a Local Profile) by the account. The metadata keeps the
- * account id.
- */
-async function getUserDisplayName(userId) {
-  return (await loadChatPeople([userId])).get(String(userId))?.displayName || 'Someone';
 }
 
 // ============ ROUTES ============
@@ -302,6 +297,7 @@ router.post('/requests', verifyToken, connectionRequestLimiter, validate(request
             logger.error('Error auto-accepting relationship', { error: error.message });
             return res.status(500).json({ error: 'Failed to accept connection' });
           }
+          forgetKnown(requesterId, addressee_id);
           const updated = acceptedRows?.[0];
           if (!updated) {
             const { data: current } = await supabaseAdmin.from('Relationship').select('*').eq('id', existing.id).maybeSingle();
@@ -329,7 +325,7 @@ router.post('/requests', verifyToken, connectionRequestLimiter, validate(request
           ]);
 
           // Notify both parties
-          const requesterName = await getUserDisplayName(requesterId);
+          const requesterName = await nameFor(addressee_id, requesterId);
           // Opens their profile, or Connections when that profile won't open for the other person.
           notificationService.notifyConnectionAccepted({
             requesterUserId: addressee_id,
@@ -379,7 +375,7 @@ router.post('/requests', verifyToken, connectionRequestLimiter, validate(request
     }
 
     // Notify addressee
-    const requesterName = await getUserDisplayName(requesterId);
+    const requesterName = await nameFor(addressee_id, requesterId);
     notificationService.createNotification({
       userId: addressee_id,
       type: 'connection_request',
@@ -464,6 +460,7 @@ router.post('/:id/accept', verifyToken, async (req, res) => {
       logger.error('Error accepting relationship', { error: error.message });
       return res.status(500).json({ error: 'Failed to accept connection' });
     }
+    forgetKnown(rel.requester_id, rel.addressee_id);
     const updated = acceptedRows?.[0];
     if (!updated) {
       const { data: current } = await supabaseAdmin.from('Relationship').select('*').eq('id', relationshipId).maybeSingle();
@@ -488,7 +485,7 @@ router.post('/:id/accept', verifyToken, async (req, res) => {
     ]);
 
     // Notify the requester
-    const accepterName = await getUserDisplayName(userId);
+    const accepterName = await nameFor(rel.requester_id, userId);
     // Opens the accepter's profile, or Connections when that profile won't open for the requester.
     notificationService.notifyConnectionAccepted({
       requesterUserId: rel.requester_id,
@@ -615,6 +612,7 @@ router.post('/:id/block', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to block user' });
     }
 
+    await require('../services/marketplace/listingOfferService').letGoBetween(userId, otherUserId).catch((err) => logger.error('block.held_card_not_let_go', { error: err.message }));
     invalidateBlockFilters(userId, otherUserId);
     await writeIdentityAuditLog({
       req,
@@ -702,6 +700,7 @@ router.post('/block-user', verifyToken, async (req, res) => {
         return res.status(500).json({ error: 'Failed to block user' });
       }
 
+      await require('../services/marketplace/listingOfferService').letGoBetween(userId, targetId).catch((err) => logger.error('block.held_card_not_let_go', { error: err.message }));
       invalidateBlockFilters(userId, targetId);
       await writeIdentityAuditLog({
         req,
@@ -742,6 +741,7 @@ router.post('/block-user', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to block user' });
     }
 
+    await require('../services/marketplace/listingOfferService').letGoBetween(userId, targetId).catch((err) => logger.error('block.held_card_not_let_go', { error: err.message }));
     invalidateBlockFilters(userId, targetId);
     await writeIdentityAuditLog({
       req,
@@ -855,6 +855,7 @@ router.delete('/:id', verifyToken, async (req, res) => {
       logger.error('Error disconnecting', { error: error.message });
       return res.status(500).json({ error: 'Failed to disconnect' });
     }
+    forgetKnown(rel.requester_id, rel.addressee_id);
 
     res.json({ message: 'Disconnected successfully' });
   } catch (err) {
@@ -941,8 +942,10 @@ router.get('/requests/pending', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch pending requests' });
     }
 
-    const listed = await loadListedPeople(requests.map(r => r.requester?.id));
-    res.json({ requests: requests.map(r => ({ ...r, requester: listedPerson(r.requester, listed) })) });
+    const [listed, notes] = await Promise.all([
+      loadListedPeople(requests.map(r => r.requester?.id)), notesOf(req.user.id, requests.map(r => r.id)),
+    ]);
+    res.json({ requests: requests.map(r => ({ ...r, note: notes.get(r.id) || null, requester: listedPerson(r.requester, listed) })) });
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return connectionReadUnavailable(res);
     logger.error('Pending requests error', { error: err.message });

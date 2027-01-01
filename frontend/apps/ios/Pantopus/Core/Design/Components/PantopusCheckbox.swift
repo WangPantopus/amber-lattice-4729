@@ -52,6 +52,7 @@ public struct PantopusCheckbox: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)

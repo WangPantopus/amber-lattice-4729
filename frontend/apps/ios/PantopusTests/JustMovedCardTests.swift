@@ -33,8 +33,8 @@ final class JustMovedCardTests: XCTestCase {
         let b = JustMovedStore(homeId: "h2", defaults: defaults)
 
         XCTAssertTrue(a.done.isEmpty)
-        a.setDone([.mail, .block])
-        XCTAssertEqual(a.done, [.mail, .block])
+        a.setDone([.pickup, .block])
+        XCTAssertEqual(a.done, [.pickup, .block])
         XCTAssertTrue(b.done.isEmpty, "ticks are per home")
 
         XCTAssertFalse(a.isDismissed)

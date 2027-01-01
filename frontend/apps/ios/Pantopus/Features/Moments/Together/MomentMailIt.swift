@@ -85,6 +85,18 @@ enum MomentMailIt {
         }
     }
 
+    /// The letter's own words, as the morning postcards are written (CONTRACT 8j): "A postcard from <first name>".
+    fileprivate static func subject(_ moment: MomentDTO) -> String {
+        let first = (moment.author.firstName ?? moment.author.name).split(separator: " ").first.map(String.init) ?? "me"
+        return "A postcard from \(first)"
+    }
+
+    /// Its last line: "<place> · <day>".
+    fileprivate static func footer(_ moment: MomentDTO, place: String?) -> String {
+        let day = moment.createdAtDate?.formatted(.dateTime.month(.abbreviated).day())
+        return [place, day].compactMap { $0 }.joined(separator: " · ")
+    }
+
     fileprivate static func enclosure(_ id: String) -> Endpoint {
         Endpoint(
             method: .post,
@@ -110,13 +122,14 @@ final class MomentMailItPrompt {
 /// The new Pulse hosts the form (`ReinventedPulseView`).
 struct MomentMailItHost: ViewModifier {
     @State private var prompt = MomentMailItPrompt.shared
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        content.sheet(item: $prompt.moment) { moment in
+        content.sheet(item: AppScenes.shared.oneWindow($prompt.moment, "moments.mailIt", in: sceneID)) { moment in
             // Closes its own form only: "Mailed" closes it a moment later, and by then another Moment's form may be open.
             MomentMailItForm(moment: moment) { if prompt.moment?.id == moment.id { prompt.moment = nil } }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                // Page-wide on an iPad, where the letter as it will read stands beside the form.
+                .presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)
         }
     }
 }
@@ -131,14 +144,56 @@ struct MomentMailItForm: View {
     @State private var error: String?
     @State private var sent: String?
     @State private var people = MomentsStudioConnections.shared
+    /// The sheet's own width, read on a big screen (an iPad window, the open Duo) only.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(moment: MomentDTO, onDone: @escaping () -> Void) {
         self.moment = moment
         self.onDone = onDone
-        _words = State(initialValue: (moment.caption ?? moment.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+        _words = State(initialValue: Self.firstWords(of: moment))
+    }
+
+    /// The words the form opens with: the Moment's own.
+    private static func firstWords(of moment: MomentDTO) -> String {
+        (moment.caption ?? moment.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Something was written, or someone chosen, that isn't mailed yet.
+    private var holdsWords: Bool {
+        sent == nil && (to != nil || words != Self.firstWords(of: moment))
+    }
+
+    /// The postcard's width beside the form: what a phone-wide column for the form leaves of the sheet. nil on phones, in
+    /// a sheet without that room, and at accessibility text sizes.
+    private var postcardWidth: CGFloat? {
+        guard WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize else { return nil }
+        let room = width - 2 * Spacing.s4 - WideLayout.gap - WideLayout.minimumColumn
+        return room >= MomentMailItPostcard.narrowest ? min(room, MomentMailItPostcard.widest) : nil
     }
 
     var body: some View {
+        // On a big screen the letter as it will read stands beside the form, its words following what is typed.
+        HStack(alignment: .top, spacing: WideLayout.gap) {
+            if let postcardWidth {
+                MomentMailItPostcard(moment: moment, words: words, width: postcardWidth)
+            }
+            letter
+        }
+        .frame(maxWidth: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
+        .padding(Spacing.s4)
+        .background(Theme.Color.appBg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .task { if LaunchFeatures.mailExtras { await people.readIfNeeded() } }
+        // On a big screen a tap beside the sheet doesn't drop changed words; Cancel does. While the letter is being mailed the
+        // sheet stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(sent == nil && words != Self.firstWords(of: moment), isBusy: busy)
+        .onAppear { MomentMailItPrompt.shared.shown = true }
+        .mailClosesOnEscape("Cancel", dropsWords: busy || holdsWords, perform: onDone)
+        .accessibilityIdentifier("together.mailIt")
+    }
+
+    private var letter: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Label { Text("Mail it") } icon: { Icon(.mail, size: 16, strokeWidth: 2.2, color: Theme.Color.primaryTint) }
                 .font(.system(size: 18, weight: .bold))
@@ -154,11 +209,6 @@ struct MomentMailItForm: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(Spacing.s4)
-        .background(Theme.Color.appBg)
-        .task { if LaunchFeatures.mailExtras { await people.readIfNeeded() } }
-        .onAppear { MomentMailItPrompt.shared.shown = true }
-        .accessibilityIdentifier("together.mailIt")
     }
 
     @ViewBuilder
@@ -221,11 +271,9 @@ struct MomentMailItForm: View {
         defer { busy = false }
         do {
             let kept: MailItEnclosed = try await MomentsAPI.send(MomentMailIt.enclosure(moment.id))
-            // Written as the morning postcards are (CONTRACT 8j): "A postcard from <first name>", the words, "<place> · <day>".
-            let first = (moment.author.firstName ?? moment.author.name).split(separator: " ").first.map(String.init) ?? "me"
-            let subject = "A postcard from \(first)"
-            let day = moment.createdAtDate?.formatted(.dateTime.month(.abbreviated).day())
-            let footer = [kept.place, day].compactMap { $0 }.joined(separator: " · ")
+            // Written as the morning postcards are (CONTRACT 8j): the subject, the words, the place and day.
+            let subject = MomentMailIt.subject(moment)
+            let footer = MomentMailIt.footer(moment, place: kept.place)
             let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
             let content = [trimmed.isEmpty ? nil : trimmed, footer.isEmpty ? nil : footer].compactMap { $0 }.joined(separator: "\n\n")
             let letter = MailItLetter(
@@ -245,5 +293,61 @@ struct MomentMailItForm: View {
         } catch {
             self.error = "Couldn’t mail it. Try again."
         }
+    }
+}
+
+/// The letter as it will read: the Moment's picture, "A postcard from Ivy", the words as they are typed, and
+/// "<place> · <day>".
+private struct MomentMailItPostcard: View {
+    /// Narrower than this the picture says too little; wider, it stops growing.
+    static let narrowest: CGFloat = 160
+    static let widest: CGFloat = 320
+
+    let moment: MomentDTO
+    let words: String
+    let width: CGFloat
+
+    /// The picture's own shape, so none of it is cut; 3:4 for one that doesn't say.
+    private var shape: CGFloat {
+        guard let across = moment.width, let down = moment.height, across > 0, down > 0 else { return 3 / 4 }
+        return across / down
+    }
+
+    /// As tall as its shape makes it at the postcard's width; a tall one stops where the form beside it would look short.
+    private var pictureHeight: CGFloat {
+        min((width - 2 * Spacing.s3) / shape, 320)
+    }
+
+    private var typed: String {
+        words.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            ReinventedAtlasPicture(moment: moment)
+                .aspectRatio(shape, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                // Shorter where the sheet is: at half height on the open Duo, the picture gives way to the words.
+                .frame(maxWidth: .infinity, idealHeight: pictureHeight, maxHeight: pictureHeight)
+                .accessibilityHidden(true)
+            Text(MomentMailIt.subject(moment))
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.Color.appText)
+            if !typed.isEmpty {
+                Text(typed)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Theme.Color.appText)
+                    .lineLimit(5)
+            }
+            Text(MomentMailIt.footer(moment, place: moment.placeLabel.isEmpty ? nil : moment.placeLabel))
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+        .padding(Spacing.s3)
+        .frame(width: width, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(Theme.Color.appSurface))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("together.mailIt.postcard")
     }
 }

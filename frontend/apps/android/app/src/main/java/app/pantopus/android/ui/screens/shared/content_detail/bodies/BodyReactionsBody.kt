@@ -7,6 +7,7 @@
 package app.pantopus.android.ui.screens.shared.content_detail.bodies
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -62,8 +64,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.posts.PostCommentBusinessAttachmentDto
 import app.pantopus.android.data.api.models.posts.PostReactionEmoji
 import app.pantopus.android.data.api.models.posts.PostReactionKind
 import app.pantopus.android.data.api.models.posts.PostReactionSummary
@@ -113,6 +117,10 @@ data class PostCommentRow(
     val isMadeUp: Boolean = false,
     /** The signed-in person wrote it under their made-up name: "Night Gardener (you)". */
     val isMadeUpByYou: Boolean = false,
+    /** Wave B: a business's reply: its "Verified business" badge, the page its name opens, and its action chip. */
+    val isVerifiedBusiness: Boolean = false,
+    val businessPageId: String? = null,
+    val businessAttachment: PostCommentBusinessAttachmentDto? = null,
 )
 
 /** Quick-reply prompt rendered in the empty thread state. */
@@ -208,6 +216,8 @@ fun BodyReactionsBody(
      * moderator removed); null keeps the composer and the empty-thread prompts.
      */
     repliesClosedNote: String? = null,
+    /** The reader wrote this post: nobody is asked to be the first to answer themself. */
+    isOwnPost: Boolean = false,
     /**
      * Instant Screens: the post shows from its feed card while its comments load. The bar counts the card's
      * [loadingCommentCount], and placeholder rows stand where the comments will be.
@@ -229,6 +239,10 @@ fun BodyReactionsBody(
     aboveComposer: (@Composable () -> Unit)? = null,
     /** A reply under a made-up name: its photo and name open the name's small card, with the name's id. */
     onMadeUpAuthorTap: (String) -> Unit = {},
+    /** Wave B: tap a verified business reply's avatar/name (carries business username or id). */
+    onCommentBusinessTap: ((String) -> Unit)? = null,
+    /** Wave B: tap a business reply's attached action chip. */
+    onCommentActionTap: ((PostCommentRow, PostCommentBusinessAttachmentDto) -> Unit)? = null,
 ) {
     val placeholders = commentsLoading && comments.isEmpty() && loadingCommentCount > 0
     Column(
@@ -356,7 +370,7 @@ fun BodyReactionsBody(
                     when {
                         replyingToName != null -> "Reply to $replyingToName..."
                         composerPlaceholder != null -> composerPlaceholder
-                        comments.isEmpty() && !placeholders -> "Be the first to reply..."
+                        comments.isEmpty() && !placeholders && !isOwnPost -> "Be the first to reply..."
                         else -> "Add a comment"
                     },
                 requestFocus = focusComposer,
@@ -375,8 +389,16 @@ fun BodyReactionsBody(
                     CommentRow(
                         row = row,
                         onAvatarTap = {
-                            row.authorUserId?.let(if (row.isMadeUp) onMadeUpAuthorTap else onCommentAvatarTap)
+                            when {
+                                row.isMadeUp -> row.authorUserId?.let(onMadeUpAuthorTap)
+                                row.businessPageId != null && onCommentBusinessTap != null -> onCommentBusinessTap(row.businessPageId)
+                                else -> row.authorUserId?.let(onCommentAvatarTap)
+                            }
                         },
+                        onActionTap =
+                            onCommentActionTap?.let { handler ->
+                                row.businessAttachment?.let { att -> { handler(row, att) } }
+                            },
                         onReply = onCommentReply?.let { handler -> { handler(row) } },
                         onToggleLike = onCommentLike?.let { handler -> { handler(row) } },
                         onDelete = if (row.isOwn) onCommentDelete?.let { handler -> { handler(row) } } else null,
@@ -404,8 +426,8 @@ fun BodyReactionsBody(
             CommentPlaceholders(count = loadingCommentCount, modifier = Modifier.padding(horizontal = Spacing.s4))
         } else if (repliesClosedNote == null) {
             EmptyThreadState(
-                intent = intent,
-                prompts = intent.quickReplyPrompts,
+                subcopy = if (isOwnPost) "You’ll get a notice when somebody replies." else emptySubcopy(intent),
+                prompts = if (isOwnPost) emptyList() else intent.quickReplyPrompts,
                 onPromptTap = { onComposerTextChange(it.label) },
                 modifier = Modifier.padding(horizontal = Spacing.s4),
             )
@@ -714,6 +736,7 @@ private fun CommentComposer(
 private fun CommentRow(
     row: PostCommentRow,
     onAvatarTap: () -> Unit,
+    onActionTap: (() -> Unit)? = null,
     onReply: (() -> Unit)? = null,
     onToggleLike: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
@@ -781,12 +804,39 @@ private fun CommentRow(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = PantopusColors.appText,
+                        maxLines = if (row.businessPageId != null) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
+                        // A business's name opens its page, and gives way to the badge beside it when it is long.
+                        modifier =
+                            if (row.businessPageId != null) {
+                                Modifier.weight(1f, fill = false).clickable(onClickLabel = "Open its page", onClick = onAvatarTap)
+                            } else {
+                                Modifier
+                            },
                     )
+                    if (row.isVerifiedBusiness) {
+                        Text(
+                            text = "Verified business",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PantopusColors.business,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(Radii.pill))
+                                    .background(PantopusColors.businessBg)
+                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                                    .testTag("pulsePostDetail-commentVerifiedBusiness-${row.id}"),
+                        )
+                    }
                     Text("·", fontSize = 10.sp, color = PantopusColors.appTextMuted)
                     Text(
                         text = row.timestamp,
                         fontSize = 10.sp,
                         color = PantopusColors.appTextMuted,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 if (row.isMadeUp) {
@@ -799,6 +849,49 @@ private fun CommentRow(
                     color = PantopusColors.appTextStrong,
                     lineHeight = 16.sp,
                 )
+                row.businessAttachment?.let { attachment ->
+                    val ended = attachment.isInactive
+                    val chipShape = RoundedCornerShape(Radii.md)
+                    Row(
+                        modifier =
+                            Modifier
+                                .padding(top = Spacing.s2)
+                                .clip(chipShape)
+                                .background(if (ended) PantopusColors.appSurfaceSunken else PantopusColors.businessBg)
+                                .border(
+                                    1.dp,
+                                    if (ended) PantopusColors.appBorder else PantopusColors.business,
+                                    chipShape,
+                                )
+                                .then(
+                                    if (!ended && onActionTap != null) {
+                                        Modifier.clickable(role = Role.Button, onClick = onActionTap)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(horizontal = Spacing.s3, vertical = 6.dp)
+                                .testTag("pulsePostDetail-commentAttachment-${row.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = if (ended) "${attachment.label} · ${attachment.endedWord}" else attachment.label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (ended) PantopusColors.appTextMuted else PantopusColors.business,
+                            )
+                            attachment.sublabel?.takeIf { it.isNotBlank() && !ended }?.let { sub ->
+                                Text(
+                                    text = sub,
+                                    fontSize = 11.sp,
+                                    color = PantopusColors.appTextSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
             }
             Row(
                 modifier = Modifier.padding(start = Spacing.s1),
@@ -890,7 +983,7 @@ private fun CommentRow(
 
 @Composable
 private fun EmptyThreadState(
-    intent: PostIntent,
+    subcopy: String,
     prompts: List<PostQuickReplyPrompt>,
     onPromptTap: (PostQuickReplyPrompt) -> Unit,
     modifier: Modifier = Modifier,
@@ -937,13 +1030,13 @@ private fun EmptyThreadState(
             verticalArrangement = Arrangement.spacedBy(Spacing.s1),
         ) {
             Text(
-                text = "Be the first to reply",
+                text = if (prompts.isEmpty()) "No replies yet" else "Be the first to reply",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = PantopusColors.appText,
             )
             Text(
-                text = emptySubcopy(intent),
+                text = subcopy,
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,
                 color = PantopusColors.appTextSecondary,

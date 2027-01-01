@@ -14,6 +14,10 @@
 //  primary surface, so it carries no empty/error state of its own
 //  (matching RN's silent-catch behaviour).
 //
+//  On an iPad and the open iPhone Duo the helpers are rows under each other
+//  (`RebookRows`): in a list with a task beside it a strip would show two
+//  cards and hide the rest.
+//
 
 import Foundation
 import Observation
@@ -155,7 +159,10 @@ public final class RebookRailViewModel {
 /// Horizontal rail of rebookable tasks. Collapses to nothing while
 /// loading, on failure, and when the list is empty.
 public struct RebookRailView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: RebookRailViewModel
+    /// A big screen's rows: all of them, not the first few.
+    @State private var showsAll = false
     private let onRebook: @MainActor (RebookableGigDTO) -> Void
 
     /// Not `public`: the default argument constructs a `RebookRailViewModel`,
@@ -174,16 +181,18 @@ public struct RebookRailView: View {
         VStack(spacing: Spacing.s0) {
             // Launch cut #4 (Open gigs): "Rebook" opens the open-task composer,
             // the rail's only action, so the rail is hidden for the first launch.
-            if LaunchFeatures.openGigs, viewModel.isVisible {
+            if scenePhase == .active, LaunchFeatures.openGigs, viewModel.isVisible {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
-                    header
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: Spacing.s2) {
-                            ForEach(viewModel.items) { gig in
-                                card(gig)
-                            }
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                        header
+                        if WideLayout.isBigScreen {
+                            RebookShowAll(count: viewModel.items.count, showsAll: $showsAll)
                         }
-                        .padding(.horizontal, Spacing.s4)
+                    }
+                    if WideLayout.isBigScreen {
+                        RebookRows(viewModel: viewModel, showsAll: showsAll, onRebook: onRebook)
+                    } else {
+                        strip
                     }
                 }
                 .padding(.top, Spacing.s3)
@@ -191,13 +200,28 @@ public struct RebookRailView: View {
                 .accessibilityIdentifier("rebookRail")
             }
         }
-        .task {
-            guard LaunchFeatures.openGigs else { return }
+        .task(id: scenePhase) {
+            guard scenePhase == .active, LaunchFeatures.openGigs else { return }
             await viewModel.load()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // A block or profile change on another device can hide a past helper.
+            if phase != .active { viewModel.retire() }
         }
         .onDisappear { viewModel.retire() }
         .onChange(of: viewModel.isCurrentAccount) { _, current in
             if !current { viewModel.retire() }
+        }
+    }
+
+    private var strip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Spacing.s2) {
+                ForEach(viewModel.items) { gig in
+                    card(gig)
+                }
+            }
+            .padding(.horizontal, Spacing.s4)
         }
     }
 
@@ -232,20 +256,7 @@ public struct RebookRailView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextMuted)
             }
-            Button(action: viewModel.rebookAction(gig, onRebook: onRebook)) {
-                HStack(spacing: 4) {
-                    Icon(.arrowsRepeat, size: 13, strokeWidth: 2.2, color: Theme.Color.appTextInverse)
-                    Text("Rebook")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appTextInverse)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 34)
-                .background(Theme.Color.primarySolid)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("rebookRail.\(gig.id).rebook")
+            RebookButton(gig: gig, fillsWidth: true, action: viewModel.rebookAction(gig, onRebook: onRebook))
         }
         .padding(Spacing.s3)
         .frame(width: 152, alignment: .leading)
@@ -260,35 +271,11 @@ public struct RebookRailView: View {
 
     private func workerRow(_ gig: RebookableGigDTO) -> some View {
         HStack(spacing: Spacing.s2) {
-            avatar(gig.worker)
+            RebookHelperAvatar(worker: gig.worker)
             Text(gig.worker?.displayName ?? "Helper")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
                 .lineLimit(1)
         }
-    }
-
-    @ViewBuilder private func avatar(_ worker: RebookableWorkerDTO?) -> some View {
-        if let raw = worker?.avatarUrl, let url = URL(string: raw) {
-            CachedAsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                initialsAvatar(worker)
-            }
-            .frame(width: 40, height: 40)
-            .clipShape(Circle())
-        } else {
-            initialsAvatar(worker)
-        }
-    }
-
-    private func initialsAvatar(_ worker: RebookableWorkerDTO?) -> some View {
-        ZStack {
-            Circle().fill(Theme.Color.personalBg)
-            Text(worker?.initials ?? "?")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Theme.Color.primaryInk)
-        }
-        .frame(width: 40, height: 40)
     }
 }

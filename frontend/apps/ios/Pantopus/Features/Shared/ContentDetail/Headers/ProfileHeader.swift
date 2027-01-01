@@ -150,6 +150,7 @@ public struct ProfileHeader: View {
                                     variant: badge.chipVariant,
                                     icon: badge.leadingIcon
                                 )
+                                .pointerLift(cornerRadius: Radii.pill)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(

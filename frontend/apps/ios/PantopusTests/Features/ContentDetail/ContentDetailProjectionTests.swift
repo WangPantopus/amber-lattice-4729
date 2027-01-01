@@ -122,7 +122,7 @@ final class ContentDetailProjectionTests: XCTestCase {
         let content = GigDetailViewModel.project(gig: gig, bids: [], canMarkDelivered: true)
         XCTAssertEqual(content.statusPill?.label, "In progress")
         XCTAssertEqual(content.statusPill?.tone, .warning)
-        XCTAssertEqual(content.dock.primary.label, "Mark as delivered")
+        XCTAssertEqual(content.dock.primary.label, "Mark as done")
         XCTAssertEqual(content.dock.primary.icon, .checkCheck)
         XCTAssertTrue(content.dock.primary.enabled)
         XCTAssertEqual(content.dock.secondary?.label, "Message")

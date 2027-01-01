@@ -12,6 +12,7 @@ import app.pantopus.android.ui.screens.businesses.create_business.CreateBusiness
  */
 data class ProfileStepCallbacks(
     val onAddressChange: (String) -> Unit,
+    val onSuiteChange: (String) -> Unit,
     val onCityChange: (String) -> Unit,
     val onStateChange: (String) -> Unit,
     val onZipChange: (String) -> Unit,

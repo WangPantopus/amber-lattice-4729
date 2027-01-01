@@ -17,6 +17,9 @@ import SwiftUI
 // swiftlint:disable type_body_length
 /// The booker's date + time picker. Stateless: the parent supplies the month,
 /// selected day, the day's `slots`, the load `state`, and reacts to callbacks.
+/// Its parts are sections of the screen's `WideColumns`, after the `firstOrder` ones the screen puts there itself.
+/// Where the screen holds two phone-wide columns, the month is on the left and the day's times on the right, so
+/// picking a day shows its times without scrolling; elsewhere, one column in this order.
 public struct SlotPicker: View {
     /// What the slot column renders. The calendar stays visible across all.
     public enum LoadState: Equatable, Sendable {
@@ -46,6 +49,7 @@ public struct SlotPicker: View {
         case composedEmpty
     }
 
+    private let firstOrder: Int
     private let state: LoadState
     private let slots: [SlotDTO]
     private let timeZoneIdentifier: String
@@ -56,6 +60,9 @@ public struct SlotPicker: View {
     private let availableDays: Set<Date>?
     private let selectedSlotStart: String?
     private let dstHint: String?
+    /// A coming day with no times can be tapped too, and says so. Off, only the days with times can.
+    private let opensDaysWithNoTimes: Bool
+    private let showsFinishTimes: Bool
     private let onSelectDate: (Date) -> Void
     private let onSelectSlot: (SlotDTO) -> Void
     private let onChangeMonth: (Int) -> Void
@@ -67,6 +74,7 @@ public struct SlotPicker: View {
     private let onJoinWaitlist: (() -> Void)?
 
     public init(
+        firstOrder: Int = 0,
         state: LoadState,
         slots: [SlotDTO],
         timeZoneIdentifier: String,
@@ -77,6 +85,8 @@ public struct SlotPicker: View {
         availableDays: Set<Date>? = nil,
         selectedSlotStart: String? = nil,
         dstHint: String? = nil,
+        opensDaysWithNoTimes: Bool = false,
+        showsFinishTimes: Bool = false,
         members: [SchedulingMemberFreeBusy] = [],
         waitlistCount: Int? = nil,
         onSelectDate: @escaping (Date) -> Void,
@@ -87,6 +97,7 @@ public struct SlotPicker: View {
         onNotifyMe: (() -> Void)? = nil,
         onJoinWaitlist: (() -> Void)? = nil
     ) {
+        self.firstOrder = firstOrder
         self.state = state
         self.slots = slots
         self.timeZoneIdentifier = timeZoneIdentifier
@@ -97,6 +108,8 @@ public struct SlotPicker: View {
         self.availableDays = availableDays
         self.selectedSlotStart = selectedSlotStart
         self.dstHint = dstHint
+        self.opensDaysWithNoTimes = opensDaysWithNoTimes
+        self.showsFinishTimes = showsFinishTimes
         self.members = members
         self.waitlistCount = waitlistCount
         self.onSelectDate = onSelectDate
@@ -115,33 +128,40 @@ public struct SlotPicker: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            timeZoneChip
-            if let dstHint {
-                infoCaption(dstHint)
-            }
-            SlotPickerCalendar(
-                monthAnchor: monthAnchor,
-                selectedDate: selectedDate,
-                availableDays: availableDays,
-                accent: accent,
-                calendar: calendar,
-                onSelectDate: onSelectDate,
-                onChangeMonth: onChangeMonth,
-                onJumpNextAvailable: onJumpNextAvailable
-            )
-            Divider().background(Theme.Color.appBorderSubtle)
-            // Frames 3 & 4 (no-times-in-range / anywhere) drop the day heading —
-            // they speak to the whole month/everywhere, not a single day. The
-            // composing / composed-empty frames keep it (a day IS selected).
-            if state != .noAvailability && state != .noAvailabilityAnywhere {
-                Text(dayHeading)
-                    .pantopusTextStyle(.small)
-                    .fontWeight(.bold)
-                    .foregroundStyle(Theme.Color.appText)
-            }
-            slotColumn
+        timeZoneChip.schedulingSection(.leading, order: firstOrder)
+        if let dstHint {
+            infoCaption(dstHint).schedulingSection(.leading, order: firstOrder + 1)
         }
+        SlotPickerCalendar(
+            monthAnchor: monthAnchor,
+            selectedDate: selectedDate,
+            availableDays: availableDays,
+            opensDaysWithNoTimes: opensDaysWithNoTimes,
+            accent: accent,
+            calendar: calendar,
+            onSelectDate: onSelectDate,
+            onChangeMonth: onChangeMonth,
+            onJumpNextAvailable: onJumpNextAvailable
+        )
+        .schedulingSection(.leading, order: firstOrder + 2)
+        SlotPickerDivider().placeColumn(.leading, order: firstOrder + 3)
+        // Frames 3 & 4 (no-times-in-range / anywhere) drop the day heading —
+        // they speak to the whole month/everywhere, not a single day. The
+        // composing / composed-empty frames keep it (a day IS selected).
+        if state != .noAvailability && state != .noAvailabilityAnywhere {
+            Text(dayHeading)
+                .pantopusTextStyle(.small)
+                .fontWeight(.bold)
+                .foregroundStyle(Theme.Color.appText)
+                .schedulingSection(.trailing, order: firstOrder + 4)
+        }
+        slotColumn.schedulingSection(.trailing, order: firstOrder + 5)
+    }
+
+    /// The day's times: one under another on a phone; on a big screen as many across as fit, so a whole day shows
+    /// without scrolling and no time is a line across the column.
+    private func timesGrid(@ViewBuilder rows: @escaping () -> some View) -> some View {
+        SchedulingCardGrid(spacing: Spacing.s2, gap: Spacing.s2, minimum: 160, fillsRow: false, content: rows)
     }
 
     private var dayHeading: String {
@@ -172,6 +192,8 @@ public struct SlotPicker: View {
                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Time zone, \(timeZoneLabel). Tap to change.")
@@ -203,7 +225,7 @@ public struct SlotPicker: View {
     private var slotColumn: some View {
         switch state {
         case .loading:
-            VStack(spacing: Spacing.s2) {
+            timesGrid {
                 ForEach(0..<6, id: \.self) { _ in SchedulingSlotRowSkeleton() }
             }
             .accessibilityLabel("Loading times")
@@ -233,7 +255,7 @@ public struct SlotPicker: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Color.appTextStrong)
             }
-            VStack(spacing: Spacing.s2) {
+            timesGrid {
                 ForEach(0..<4, id: \.self) { _ in SchedulingSlotRowSkeleton() }
             }
             composedExplainerPill
@@ -270,14 +292,16 @@ public struct SlotPicker: View {
                     VStack(alignment: .leading, spacing: Spacing.s2) {
                         Text(group.title, style: .overline)
                             .foregroundStyle(Theme.Color.appTextSecondary)
-                        ForEach(groupSlots, id: \.self) { slot in
-                            SchedulingSlotRow(
-                                time: timeLabel(for: slot),
-                                detail: nil,
-                                accent: accent,
-                                isSelected: slot.start == selectedSlotStart
-                            ) {
-                                onSelectSlot(slot)
+                        timesGrid {
+                            ForEach(groupSlots, id: \.self) { slot in
+                                SchedulingSlotRow(
+                                    time: timeLabel(for: slot),
+                                    detail: finishLabel(for: slot),
+                                    accent: accent,
+                                    isSelected: slot.start == selectedSlotStart
+                                ) {
+                                    onSelectSlot(slot)
+                                }
                             }
                         }
                     }
@@ -313,6 +337,8 @@ public struct SlotPicker: View {
                         Icon(.arrowRight, size: 13, color: accent)
                     }
                     .foregroundStyle(accent)
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s1)
@@ -407,10 +433,29 @@ public struct SlotPicker: View {
         return fmt.string(from: next)
     }
 
+    private func finishLabel(for slot: SlotDTO) -> String? {
+        guard showsFinishTimes else { return nil }
+        guard let start = SchedulingTime.parseUTC(slot.start), let end = SchedulingTime.parseUTC(slot.end),
+              let time = clockTime(slot.end) else { return nil }
+        if !calendar.isDate(start, inSameDayAs: end), let day = ConfirmFormat.dayLine(startUTC: slot.end, tz: timeZoneIdentifier) {
+            return "Done \(day) at \(time)"
+        }
+        return "Done \(time)"
+    }
+
     private func timeLabel(for slot: SlotDTO) -> String {
-        SchedulingTime.localString(
-            utcISO: slot.start, tz: timeZoneIdentifier, dateStyle: .none, timeStyle: .short
-        ) ?? slot.startLocal ?? slot.start
+        clockTime(slot.start) ?? slot.startLocal ?? slot.start
+    }
+
+    private func clockTime(_ iso: String) -> String? {
+        guard let date = SchedulingTime.parseUTC(iso),
+              let time = SchedulingTime.localString(date: date, tz: timeZoneIdentifier, dateStyle: .none, timeStyle: .short)
+        else { return nil }
+        // A repeated hour can have two real slots. Label both sides of the clock change.
+        let zone = calendar.timeZone
+        guard showsFinishTimes, zone.secondsFromGMT(for: date.addingTimeInterval(-86400)) !=
+            zone.secondsFromGMT(for: date.addingTimeInterval(86400)) else { return time }
+        return "\(time) \(DiscoveryTimeZone.abbreviation(for: timeZoneIdentifier, at: date))"
     }
 
     private func slotGroup(for slot: SlotDTO) -> SlotGroup {
@@ -439,10 +484,23 @@ public struct SlotPicker: View {
 
 // MARK: - Month calendar strip
 
+/// The line between the month and the times in one column; none beside each other, where the times have a column.
+private struct SlotPickerDivider: View {
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        if !split {
+            Divider().background(Theme.Color.appBorderSubtle)
+                .padding(.top, Spacing.s4)
+        }
+    }
+}
+
 private struct SlotPickerCalendar: View {
     let monthAnchor: Date
     let selectedDate: Date
     let availableDays: Set<Date>?
+    let opensDaysWithNoTimes: Bool
     let accent: Color
     let calendar: Calendar
     let onSelectDate: (Date) -> Void
@@ -450,6 +508,16 @@ private struct SlotPickerCalendar: View {
     let onJumpNextAvailable: (() -> Void)?
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.s1), count: 7)
+    @State private var width: CGFloat = 0
+
+    /// The month has more than a phone's width: its days are larger, instead of a phone's drawn far apart.
+    private var isRoomy: Bool {
+        WideLayout.isBigScreen && width >= 440
+    }
+
+    private var dayHeight: CGFloat {
+        isRoomy ? 52 : 40
+    }
 
     var body: some View {
         VStack(spacing: Spacing.s3) {
@@ -460,11 +528,12 @@ private struct SlotPickerCalendar: View {
                     if let day {
                         dayCell(day)
                     } else {
-                        Color.clear.frame(height: 40)
+                        Color.clear.frame(height: dayHeight)
                     }
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
     private var header: some View {
@@ -475,21 +544,34 @@ private struct SlotPickerCalendar: View {
                 .foregroundStyle(Theme.Color.appText)
             Spacer()
             if let onJumpNextAvailable {
-                Button("Next available", action: onJumpNextAvailable)
-                    .font(Theme.Font.caption)
-                    .fontWeight(.bold)
-                    .foregroundStyle(accent)
+                Button(action: onJumpNextAvailable) {
+                    Text("Next available")
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
+                }
+                .font(Theme.Font.caption)
+                .fontWeight(.bold)
+                .foregroundStyle(accent)
+                // Clear of the arrow's tap area.
+                .padding(.trailing, WideLayout.isBigScreen ? 5 : 0)
             }
-            Button { onChangeMonth(-1) } label: {
-                Icon(.chevronLeft, size: 18, color: Theme.Color.appTextSecondary)
+            // On a big screen the two are far enough apart for a full tap area each.
+            HStack(spacing: WideLayout.isBigScreen ? 26 : nil) {
+                Button { onChangeMonth(-1) } label: {
+                    Icon(.chevronLeft, size: 18, color: Theme.Color.appTextSecondary)
+                        .iconPointer()
+                        .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Previous month")
+                Button { onChangeMonth(1) } label: {
+                    Icon(.chevronRight, size: 18, color: Theme.Color.appTextSecondary)
+                        .iconPointer()
+                        .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Next month")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Previous month")
-            Button { onChangeMonth(1) } label: {
-                Icon(.chevronRight, size: 18, color: Theme.Color.appTextSecondary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Next month")
         }
     }
 
@@ -510,25 +592,26 @@ private struct SlotPickerCalendar: View {
         let isToday = calendar.isDateInToday(day)
         let enabled = isDayEnabled(day)
         let isAvailable = enabled && !isSelected && !isToday
+        let asks = !enabled && canAsk(for: day)
+        let disc: CGFloat = isRoomy ? 44 : 36
         Button {
-            if enabled { onSelectDate(day) }
+            if enabled || asks { onSelectDate(day) }
         } label: {
-            Text("\(calendar.component(.day, from: day))")
-                .pantopusTextStyle(.small)
+            Text("\(calendar.component(.day, from: day))", style: isRoomy ? .body : .small)
                 .fontWeight(isSelected || isToday ? .bold : (isAvailable ? .semibold : .regular))
                 .monospacedDigit()
                 .foregroundStyle(dayForeground(isSelected: isSelected, enabled: enabled))
                 .frame(maxWidth: .infinity)
-                .frame(height: 40)
+                .frame(height: dayHeight)
                 .background(
                     Circle()
                         .fill(isSelected ? accent : Color.clear)
-                        .frame(width: 36, height: 36)
+                        .frame(width: disc, height: disc)
                 )
                 .overlay(
                     Circle()
                         .stroke(isToday && !isSelected ? accent : Color.clear, lineWidth: 1.5)
-                        .frame(width: 36, height: 36)
+                        .frame(width: disc, height: disc)
                 )
                 .overlay(alignment: .bottom) {
                     if isAvailable {
@@ -538,9 +621,10 @@ private struct SlotPickerCalendar: View {
                             .padding(.bottom, Spacing.s1)
                     }
                 }
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
-        .disabled(!enabled)
+        .disabled(!enabled && !asks)
         .accessibilityLabel(accessibilityLabel(for: day, enabled: enabled, isToday: isToday))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
@@ -548,6 +632,11 @@ private struct SlotPickerCalendar: View {
     private func dayForeground(isSelected: Bool, enabled: Bool) -> Color {
         if isSelected { return Theme.Color.appTextInverse }
         return enabled ? Theme.Color.appText : Theme.Color.appTextMuted
+    }
+
+    /// A coming day with no times, in a month that has some elsewhere.
+    private func canAsk(for day: Date) -> Bool {
+        opensDaysWithNoTimes && availableDays?.isEmpty == false && calendar.startOfDay(for: day) >= calendar.startOfDay(for: Date())
     }
 
     private func isDayEnabled(_ day: Date) -> Bool {
@@ -669,6 +758,8 @@ private struct SlotPickerEmptyCard: View {
                         .background(accent)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                         .shadow(color: accent.opacity(0.24), radius: 6, y: 4)
+                        .pointerLift(cornerRadius: Radii.lg)
+                        .hitAreaOnBigScreens(vertical: 1)
                     }
                     .buttonStyle(.plain)
                 }
@@ -697,10 +788,14 @@ private struct SlotPickerEmptyCard: View {
                                 .stroke(Theme.Color.appBorder, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.lg)
+                        .hitAreaOnBigScreens(vertical: 2)
                     }
                     .buttonStyle(.plain)
                 }
             }
+            // Under the words, not across a wide column.
+            .frame(maxWidth: WideLayout.isBigScreen ? 320 : .infinity)
             .padding(.top, Spacing.s1)
         }
         .frame(maxWidth: .infinity)
@@ -816,23 +911,25 @@ private struct SchedulingMemberFreeBusyCluster: View {
 #if DEBUG
 #Preview("Loaded") {
     ScrollView {
-        SlotPicker(
-            state: .loaded,
-            slots: [
-                SlotDTO(start: "2026-07-01T16:00:00Z", end: "2026-07-01T16:30:00Z", startLocal: nil),
-                SlotDTO(start: "2026-07-01T20:30:00Z", end: "2026-07-01T21:00:00Z", startLocal: nil)
-            ],
-            timeZoneIdentifier: "America/Los_Angeles",
-            timeZoneLabel: "Pacific Time",
-            accent: Theme.Color.primary600,
-            monthAnchor: Date(),
-            selectedDate: Date(),
-            onSelectDate: { _ in },
-            onSelectSlot: { _ in },
-            onChangeMonth: { _ in },
-            onTapTimeZone: {},
-            onJumpNextAvailable: {}
-        )
+        WideColumns {
+            SlotPicker(
+                state: .loaded,
+                slots: [
+                    SlotDTO(start: "2026-07-01T16:00:00Z", end: "2026-07-01T16:30:00Z", startLocal: nil),
+                    SlotDTO(start: "2026-07-01T20:30:00Z", end: "2026-07-01T21:00:00Z", startLocal: nil)
+                ],
+                timeZoneIdentifier: "America/Los_Angeles",
+                timeZoneLabel: "Pacific Time",
+                accent: Theme.Color.primary600,
+                monthAnchor: Date(),
+                selectedDate: Date(),
+                onSelectDate: { _ in },
+                onSelectSlot: { _ in },
+                onChangeMonth: { _ in },
+                onTapTimeZone: {},
+                onJumpNextAvailable: {}
+            )
+        }
         .padding()
     }
     .background(Theme.Color.appBg)
@@ -840,21 +937,23 @@ private struct SchedulingMemberFreeBusyCluster: View {
 
 #Preview("No availability") {
     ScrollView {
-        SlotPicker(
-            state: .noAvailability,
-            slots: [],
-            timeZoneIdentifier: "America/Los_Angeles",
-            timeZoneLabel: "Pacific Time",
-            accent: Theme.Color.home,
-            monthAnchor: Date(),
-            selectedDate: Date(),
-            onSelectDate: { _ in },
-            onSelectSlot: { _ in },
-            onChangeMonth: { _ in },
-            onTapTimeZone: {},
-            onJumpNextAvailable: {},
-            onNotifyMe: {}
-        )
+        WideColumns {
+            SlotPicker(
+                state: .noAvailability,
+                slots: [],
+                timeZoneIdentifier: "America/Los_Angeles",
+                timeZoneLabel: "Pacific Time",
+                accent: Theme.Color.home,
+                monthAnchor: Date(),
+                selectedDate: Date(),
+                onSelectDate: { _ in },
+                onSelectSlot: { _ in },
+                onChangeMonth: { _ in },
+                onTapTimeZone: {},
+                onJumpNextAvailable: {},
+                onNotifyMe: {}
+            )
+        }
         .padding()
     }
     .background(Theme.Color.appBg)
@@ -868,20 +967,22 @@ private let previewMembers: [SchedulingMemberFreeBusy] = [
 
 #Preview("Composing (team intersect)") {
     ScrollView {
-        SlotPicker(
-            state: .composing,
-            slots: [],
-            timeZoneIdentifier: "America/Los_Angeles",
-            timeZoneLabel: "Pacific Time",
-            accent: Theme.Color.business,
-            monthAnchor: Date(),
-            selectedDate: Date(),
-            members: previewMembers,
-            onSelectDate: { _ in },
-            onSelectSlot: { _ in },
-            onChangeMonth: { _ in },
-            onTapTimeZone: {}
-        )
+        WideColumns {
+            SlotPicker(
+                state: .composing,
+                slots: [],
+                timeZoneIdentifier: "America/Los_Angeles",
+                timeZoneLabel: "Pacific Time",
+                accent: Theme.Color.business,
+                monthAnchor: Date(),
+                selectedDate: Date(),
+                members: previewMembers,
+                onSelectDate: { _ in },
+                onSelectSlot: { _ in },
+                onChangeMonth: { _ in },
+                onTapTimeZone: {}
+            )
+        }
         .padding()
     }
     .background(Theme.Color.appBg)
@@ -889,22 +990,24 @@ private let previewMembers: [SchedulingMemberFreeBusy] = [
 
 #Preview("No times anywhere") {
     ScrollView {
-        SlotPicker(
-            state: .noAvailabilityAnywhere,
-            slots: [],
-            timeZoneIdentifier: "America/Los_Angeles",
-            timeZoneLabel: "Pacific Time",
-            accent: Theme.Color.primary600,
-            monthAnchor: Date(),
-            selectedDate: Date(),
-            waitlistCount: 3,
-            onSelectDate: { _ in },
-            onSelectSlot: { _ in },
-            onChangeMonth: { _ in },
-            onTapTimeZone: {},
-            onNotifyMe: {},
-            onJoinWaitlist: {}
-        )
+        WideColumns {
+            SlotPicker(
+                state: .noAvailabilityAnywhere,
+                slots: [],
+                timeZoneIdentifier: "America/Los_Angeles",
+                timeZoneLabel: "Pacific Time",
+                accent: Theme.Color.primary600,
+                monthAnchor: Date(),
+                selectedDate: Date(),
+                waitlistCount: 3,
+                onSelectDate: { _ in },
+                onSelectSlot: { _ in },
+                onChangeMonth: { _ in },
+                onTapTimeZone: {},
+                onNotifyMe: {},
+                onJoinWaitlist: {}
+            )
+        }
         .padding()
     }
     .background(Theme.Color.appBg)
@@ -912,22 +1015,24 @@ private let previewMembers: [SchedulingMemberFreeBusy] = [
 
 #Preview("Composed empty (home intersect)") {
     ScrollView {
-        SlotPicker(
-            state: .composedEmpty,
-            slots: [],
-            timeZoneIdentifier: "America/Los_Angeles",
-            timeZoneLabel: "Pacific Time",
-            accent: Theme.Color.home,
-            monthAnchor: Date(),
-            selectedDate: Date(),
-            members: previewMembers,
-            onSelectDate: { _ in },
-            onSelectSlot: { _ in },
-            onChangeMonth: { _ in },
-            onTapTimeZone: {},
-            onJumpNextAvailable: {},
-            onNotifyMe: {}
-        )
+        WideColumns {
+            SlotPicker(
+                state: .composedEmpty,
+                slots: [],
+                timeZoneIdentifier: "America/Los_Angeles",
+                timeZoneLabel: "Pacific Time",
+                accent: Theme.Color.home,
+                monthAnchor: Date(),
+                selectedDate: Date(),
+                members: previewMembers,
+                onSelectDate: { _ in },
+                onSelectSlot: { _ in },
+                onChangeMonth: { _ in },
+                onTapTimeZone: {},
+                onJumpNextAvailable: {},
+                onNotifyMe: {}
+            )
+        }
         .padding()
     }
     .background(Theme.Color.appBg)

@@ -305,6 +305,9 @@ export async function createListing(data: {
   isAddressAttached?: boolean;
   isWanted?: boolean;
   budgetMax?: number;
+  // An offer of Food & Baked Goods needs both (a Wanted request doesn't); bestByDate is YYYY-MM-DD
+  ingredients?: string[];
+  bestByDate?: string;
 }): Promise<{ message: string; listing: Listing }> {
   return post('/api/listings', data);
 }
@@ -331,12 +334,18 @@ export async function updateListing(listingId: string, data: {
   visibilityScope?: VisibilityScope;
   radiusMiles?: number;
   tags?: string[];
+  ingredients?: string[];
+  bestByDate?: string;
 }): Promise<{ message: string; listing: Listing }> {
   return patch(`/api/listings/${listingId}`, data);
 }
 
-export async function updateListingStatus(listingId: string, status: ListingStatus): Promise<{ message: string; listing: Listing }> {
-  return patch(`/api/listings/${listingId}/status`, { status });
+/**
+ * `paidAnotherWay`: marked sold while a buyer's card is held for it, whether the seller was paid outside Pantopus (true:
+ * nobody is charged) or sells it to that buyer (false: their card is). Not said, it answers 409 BUYER_CARD_HELD.
+ */
+export async function updateListingStatus(listingId: string, status: ListingStatus, paidAnotherWay?: boolean): Promise<{ message: string; listing: Listing }> {
+  return patch(`/api/listings/${listingId}/status`, { status, ...(paidAnotherWay === undefined ? {} : { paid_another_way: paidAnotherWay }) });
 }
 
 export async function deleteListing(listingId: string): Promise<{ message: string }> {
@@ -345,8 +354,9 @@ export async function deleteListing(listingId: string): Promise<{ message: strin
 
 // ============ SAVE / UNSAVE ============
 
-export async function toggleSave(listingId: string): Promise<{ saved: boolean; saveCount: number }> {
-  return post(`/api/listings/${listingId}/save`);
+/** `saved` asks for that state, so a request sent twice changes nothing; without it the server toggles. */
+export async function toggleSave(listingId: string, saved?: boolean): Promise<{ saved: boolean; saveCount: number }> {
+  return post(`/api/listings/${listingId}/save`, typeof saved === 'boolean' ? { saved } : undefined);
 }
 
 export async function getSavedListings(params?: {
@@ -483,6 +493,10 @@ export interface ListingOffer {
   updated_at: string;
   buyer?: ListingCreator;
   seller?: ListingCreator;
+  /** Of a sale that is done: whether this person said already how it was. Left out when that couldn't be read. */
+  review_left?: boolean;
+  /** The buyer's own, once it is accepted: where paying by card stands. `confirm`: their card is held and waits for their yes. */
+  checkout?: { state: string; can_continue: boolean; confirm?: CardConfirm | null };
 }
 
 export async function createOffer(
@@ -490,6 +504,13 @@ export async function createOffer(
   params: { amount?: number | null; message?: string },
 ): Promise<{ offer: ListingOffer }> {
   return post(`/api/listings/${listingId}/offers`, params);
+}
+
+/** Something of the Marketplace that the signed-in person's own card is held for, as their payment. */
+export interface HeldItem { id: string; payer_id: string; listing_id: string; offer_id: string; amount_total: number; description: string | null; created_at: string }
+/** All of them, newest first. */
+export async function getHeldItems(): Promise<{ held: HeldItem[] }> {
+  return get('/api/listings/offers/held');
 }
 
 export async function getListingOffers(listingId: string): Promise<{ offers: ListingOffer[] }> {
@@ -504,8 +525,9 @@ export async function counterOffer(
   return post(`/api/listings/${listingId}/offers/${offerId}/counter`, params);
 }
 
-export async function acceptOffer(listingId: string, offerId: string): Promise<{ offer: ListingOffer }> {
-  return post(`/api/listings/${listingId}/offers/${offerId}/accept`);
+/** `termsKey`: the offer that was read (`view.terms_key`); another one by now answers 409 OFFER_CHANGED, and nothing is sold. `overLimit`: a buyer's second yes to a price over what they told Pantopus they'd pay (409 OVER_LIMIT asks for it). */
+export async function acceptOffer(listingId: string, offerId: string, { overLimit = false, termsKey = null }: { overLimit?: boolean; termsKey?: string | null } = {}): Promise<{ offer: ListingOffer }> {
+  return post(`/api/listings/${listingId}/offers/${offerId}/accept`, overLimit || termsKey ? { ...(overLimit ? { over_limit: true } : {}), ...(termsKey ? { terms_key: termsKey } : {}) } : undefined);
 }
 
 export async function declineOffer(listingId: string, offerId: string): Promise<{ offer: ListingOffer }> {
@@ -516,8 +538,18 @@ export async function withdrawOffer(listingId: string, offerId: string): Promise
   return post(`/api/listings/${listingId}/offers/${offerId}/withdraw`);
 }
 
-export async function completeTransaction(listingId: string, offerId: string): Promise<{ offer: ListingOffer }> {
-  return post(`/api/listings/${listingId}/offers/${offerId}/complete`);
+/** What the server asks a buyer whose card is held, once: only their yes charges it, for exactly this total. */
+export interface CardConfirm { total_cents: number; /** The terms they looked at: sent back with the yes. */ terms_key?: string; title: string; body: string; yes: string; no: string;
+  /** With `deal_reserve`: from when it can be pressed, and what to look at first. The button works once each is ticked. */
+  opens_at?: string | null; enabled?: boolean; checks?: { key: string; label: string }[] }
+/**
+ * Handed over. `confirm`: the buyer's yes to being charged, as `checkout.confirm` had it: this total, for these terms. `paidAnotherWay`: the
+ * seller's word that they were paid outside Pantopus, and nobody is charged. A seller whose buyer's card is held sends
+ * neither: it answers 409 BUYER_CONFIRMS, and the buyer is asked.
+ */
+export async function completeTransaction(listingId: string, offerId: string, answer: { confirm?: Pick<CardConfirm, 'total_cents' | 'terms_key'> | null; paidAnotherWay?: boolean } = {}): Promise<{ offer: ListingOffer; payment?: { state: string; amount_cents: number } | null }> {
+  const body = { ...(answer.confirm ? { total_cents: answer.confirm.total_cents, ...(answer.confirm.terms_key ? { terms_key: answer.confirm.terms_key } : {}) } : {}), ...(answer.paidAnotherWay ? { paid_another_way: true } : {}) };
+  return post(`/api/listings/${listingId}/offers/${offerId}/complete`, Object.keys(body).length ? body : undefined);
 }
 
 // ============ LISTING TRADES ============
@@ -542,15 +574,76 @@ export interface ListingTrade {
   proposer?: ListingCreator;
 }
 
+/** What a saved search for items is narrowed by; only what is set. */
+export interface ItemSearchFilters {
+  category?: string;
+  layer?: string;
+  is_free?: boolean;
+  is_wanted?: boolean;
+  min_price?: number;
+  max_price?: number;
+  /** "Watch for this": what shops sell too. It ends 30 days after `created_at`. */
+  shops?: boolean;
+}
+
 export interface SavedSearch {
   id: string;
   user_id: string;
-  label?: string;
-  query?: string;
-  filters: Record<string, any>;
+  label?: string | null;
+  query?: string | null;
+  filters: ItemSearchFilters;
   notify_new_matches: boolean;
-  last_matched_at?: string;
+  /** The point it was saved around and how far from it to look. */
+  latitude: number | null;
+  longitude: number | null;
+  radius_miles: number | null;
+  last_matched_at?: string | null;
   created_at: string;
+  /** Of a shop watch: when it ends. */
+  ends_at?: string;
+}
+
+/** What a watch on one exact item waits for: it is back, one comes to a price or less, or a pickup time opens on a day. */
+export type ShopWatchWish = 'stock' | 'price' | 'pickup';
+
+/** A shop watch as its owner sees it (backend/services/marketplace/watchDesk.js): for words, or for one exact item. */
+export interface ShopWatch {
+  id: string;
+  kind: 'words' | 'item';
+  title: string;
+  /** `told`: it told what it was for, and is over. */
+  state: 'running' | 'paused' | 'told' | 'ended';
+  /** It runs, but its owner has paused everything ("Taken care of"). */
+  resting?: boolean;
+  days: number;
+  started_at: string;
+  ends_at: string;
+  /** The last check that worked, and whether that is too long ago. */
+  checked_at: string | null;
+  check_late: boolean;
+  link: string | null;
+  radius_miles?: number | null;
+  wish?: ShopWatchWish;
+  wish_text?: string;
+  max_total_cents?: number | null;
+  pickup_day?: string | null;
+  item_id?: string;
+  option_ids?: string[];
+  options_text?: string | null;
+  location_id?: string | null;
+  /** Which of the shop's places, where it has several. */
+  location_name?: string | null;
+  business_id?: string;
+  business_name?: string | null;
+  told_at?: string | null;
+  /** It was so already when it went on after a pause: the next time is told of. */
+  so_already?: boolean;
+}
+
+export interface ShopWatchList {
+  watches: ShopWatch[];
+  places: number;
+  places_taken: number;
 }
 
 export interface SellerAnalytics {
@@ -604,18 +697,46 @@ export async function cancelTrade(tradeId: string): Promise<{ trade: ListingTrad
 
 // ============ SAVED SEARCHES ============
 
+/** The same words and filters again change that search's distance and alerts (`updated`). */
 export async function createSavedSearch(
-  params: { query?: string; filters: Record<string, any>; label?: string },
-): Promise<{ search: SavedSearch }> {
+  params: { query?: string; filters: ItemSearchFilters; latitude: number; longitude: number; radius_miles: number; notify?: boolean; label?: string },
+): Promise<{ search: SavedSearch; updated: boolean }> {
   return post('/api/marketplace/saved-searches', params);
 }
 
-export async function getSavedSearches(): Promise<{ searches: SavedSearch[] }> {
-  return get('/api/marketplace/saved-searches');
+/** The searches for items; with `shops`, the shop watches instead. */
+export async function getSavedSearches(params?: { shops: 1 }): Promise<{ searches: SavedSearch[] }> {
+  return get('/api/marketplace/saved-searches', params);
 }
 
 export async function deleteSavedSearch(id: string): Promise<{ deleted: boolean }> {
   return del(`/api/marketplace/saved-searches/${id}`);
+}
+
+/** Every shop watch of the person, newest first. */
+export async function getShopWatches(): Promise<ShopWatchList> {
+  return get('/api/marketplace/watches');
+}
+
+/** Watches one exact item. 400 `WATCH_MET` when it is so already, `WATCH_LIMIT` when all places are taken. */
+export async function startShopWatch(params: {
+  item_id: string; option_ids: string[]; location_id?: string; wish: ShopWatchWish; max_total_cents?: number; pickup_day?: string; days?: number;
+}): Promise<{ watch: ShopWatch; updated: boolean }> {
+  return post('/api/marketplace/watches', params);
+}
+
+export async function pauseShopWatch(id: string, paused: boolean): Promise<{ watch: ShopWatch }> {
+  return patch(`/api/marketplace/watches/${id}`, { paused });
+}
+
+/** Starts it again, for so many days from now. */
+export async function renewShopWatch(id: string, days: number): Promise<{ watch: ShopWatch }> {
+  return patch(`/api/marketplace/watches/${id}`, { days });
+}
+
+/** Pauses all of them, or lets all go on. */
+export async function pauseShopWatches(paused: boolean): Promise<ShopWatchList> {
+  return post('/api/marketplace/watches/pause', { paused });
 }
 
 // ============ SELLER ANALYTICS ============

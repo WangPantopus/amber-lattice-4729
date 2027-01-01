@@ -43,9 +43,14 @@ final class PlaceDashboardViewModel {
     /// The person's claim in review on a Home they can't open yet: the server
     /// sends its public view, and its status leads the dashboard (`refreshClaim`).
     private(set) var claim: OwnershipClaimDTO?
+    /// Somebody at Pantopus is reading the bill or lease the person sent for this Home, which they can open already.
+    private(set) var isReadingDocument = false
     /// The household's tasks this viewer may read, for "Worth a look"'s overdue
     /// ones. Household roles only; a refusal leaves none and shows no error.
     private(set) var tasks: [HomeTaskDTO] = []
+    /// The open ones due before today and due today at the home, soonest first (`sortTasks`).
+    private(set) var overdueTasks: [HomeTaskDTO] = []
+    private(set) var tasksDueToday: [HomeTaskDTO] = []
     /// The tasks list answered and this viewer may add a task (Today's radon
     /// question needs both); a refusal or a guest leaves it false.
     private(set) var canAddTasks = false
@@ -57,6 +62,8 @@ final class PlaceDashboardViewModel {
     /// A mailed card is waiting for its code (FASTVERIFY): Place offers "Enter mailed code", as the card says.
     private(set) var hasPendingPostcard = false
     private var taskAccess: HomeTaskAccess?
+    /// When the server last confirmed what shows, its weather alerts check included.
+    private(set) var checkedAt: Date?
     /// What changed since the last visit, newest first, and how many in all.
     private(set) var changes: [PlaceChange] = []
     private(set) var changesTotal = 0
@@ -66,11 +73,16 @@ final class PlaceDashboardViewModel {
     /// (a pull to refresh reads them again from the same time).
     private var visitSince: String?
     private var visitStartedAt: Date?
+    /// The reads the store doesn't keep, and when each was last asked with an answer (`stands`).
+    private enum OwnRead { case access, options, tasks }
+    @ObservationIgnored private var answered: [OwnRead: Date] = [:]
 
     private let api: APIClient
     private var reloadPending = false
     private var copyRevision = 0
     let onOpenDetail: (PlaceDetailGroup) -> Void
+    /// "Tax appeal" for this Home.
+    let onOpenTaxAppeal: () -> Void
     /// Open the full Today's Pulse stream (the hero taps here).
     let onOpenPulse: () -> Void
     /// Switch the dashboard to another of the user's homes.
@@ -94,18 +106,21 @@ final class PlaceDashboardViewModel {
     let onOpenVerifiedHomes: () -> Void
     /// Wedge v2 §2 — the privacy mirror ("see what others see").
     let onOpenPrivacyMirror: () -> Void
-    /// Movers first (Wedge v2 D5): "Send back the previous resident's mail" opens Mail Day.
-    let onOpenMailDay: () -> Void
     let onOpenHubHome: () -> Void
     /// A household shortcut under Home tools opens its screen.
     let onOpenHomeShortcut: (PlaceHomeShortcut) -> Void
     /// The header bell opens the notifications list.
     let onOpenNotifications: () -> Void
+    /// "I moved out", after a recorded sale: the existing leave-this-home step.
+    let onMovedOut: () -> Void
+    /// "Do you still live here?" after the county recorded a sale (VERIFY2).
+    let sale: SaleQuestionModel
 
     init(
         homeId: String,
         api: APIClient = .shared,
         onOpenDetail: @escaping (PlaceDetailGroup) -> Void = { _ in },
+        onOpenTaxAppeal: @escaping () -> Void = {},
         onOpenPulse: @escaping () -> Void = {},
         onSelectHome: @escaping (String) -> Void = { _ in },
         onAddPlace: @escaping () -> Void = {},
@@ -117,14 +132,15 @@ final class PlaceDashboardViewModel {
         onOpenInbox: @escaping () -> Void = {},
         onOpenVerifiedHomes: @escaping () -> Void = {},
         onOpenPrivacyMirror: @escaping () -> Void = {},
-        onOpenMailDay: @escaping () -> Void = {},
         onOpenHubHome: @escaping () -> Void = {},
         onOpenHomeShortcut: @escaping (PlaceHomeShortcut) -> Void = { _ in },
-        onOpenNotifications: @escaping () -> Void = {}
+        onOpenNotifications: @escaping () -> Void = {},
+        onMovedOut: @escaping () -> Void = {}
     ) {
         self.homeId = homeId
         self.api = api
         self.onOpenDetail = onOpenDetail
+        self.onOpenTaxAppeal = onOpenTaxAppeal
         self.onOpenPulse = onOpenPulse
         self.onSelectHome = onSelectHome
         self.onAddPlace = onAddPlace
@@ -136,15 +152,17 @@ final class PlaceDashboardViewModel {
         self.onOpenInbox = onOpenInbox
         self.onOpenVerifiedHomes = onOpenVerifiedHomes
         self.onOpenPrivacyMirror = onOpenPrivacyMirror
-        self.onOpenMailDay = onOpenMailDay
         self.onOpenHubHome = onOpenHubHome
         self.onOpenHomeShortcut = onOpenHomeShortcut
         self.onOpenNotifications = onOpenNotifications
+        self.onMovedOut = onMovedOut
+        sale = SaleQuestionModel(homeId: homeId, api: api)
         verifyOptions = HomeVerifyOptionsStore.shared.cached(homeId: homeId)
+        sale.follow(verifyOptions)
         // An owner's or household member's last copy is the first frame, as a
         // Home's is; `load()` re-checks it when the screen activates.
         if let copy = PlaceStoreReads.peek(homeId: homeId) {
-            apply(copy.value)
+            apply(copy)
             showKeptShortcuts()
         }
     }
@@ -152,23 +170,37 @@ final class PlaceDashboardViewModel {
     /// Showing the dashboard: the store's copy at once (another screen may
     /// have loaded it), then a quiet refresh only when it is out of date.
     func load() async {
-        if case .loaded = state {} else if let copy = PlaceStoreReads.peek(homeId: homeId) {
-            apply(copy.value)
+        if case .loaded = state {
+            markOldAlerts()
+            sortTasks()
+        } else if let copy = PlaceStoreReads.peek(homeId: homeId) {
+            apply(copy)
         }
         let force = reloadPending
         reloadPending = false
         async let claimRead: Void = refreshClaim()
-        async let shortcuts: Void = refreshHomeShortcuts()
-        async let options: Void = refreshVerifyOptions()
+        async let shortcuts: Void = refreshHomeShortcuts(force: force)
+        async let options: Void = refreshVerifyOptions(force: force)
         await fetch(force: force)
         await claimRead
-        await shortcuts
-        await options
-        // Tasks and changes don't depend on each other.
-        async let tasksRead: Void = refreshTasks()
+        // Tasks and changes need the place and the claim, not each other nor the reads still running.
+        async let tasksRead: Void = refreshTasks(force: force)
         async let changesRead: Void = refreshChanges(again: false)
+        async let documentRead: Void = refreshDocument(force: force)
         await tasksRead
         await changesRead
+        await documentRead
+        await shortcuts
+        await options
+    }
+
+    /// Coming back within two minutes asks for none of these again, as for the store's copies of a Home, unless a
+    /// change signal has named this Home since. Anyone whose access must be checked first is asked about each time.
+    private func stands(_ read: OwnRead) -> Bool {
+        guard PlaceStoreReads.allowsCopy(homeId: homeId), let asked = answered[read],
+              Date().timeIntervalSince(asked) < ScreenDataKind.homes.freshFor else { return false }
+        let topics: Set<String> = [ScreenTopic.homes, ScreenTopic.home(homeId), ScreenTopic.place(homeId)]
+        return !ScreenStore.store(for: api).wasMarked(topics: topics, kind: .homes, since: asked)
     }
 
     /// Home tools can change the privacy projection while this view is
@@ -182,17 +214,19 @@ final class PlaceDashboardViewModel {
         defer { isRefreshing = false }
         async let unread: Void = refreshUnread()
         async let claimRead: Void = refreshClaim(force: true)
-        async let shortcuts: Void = refreshHomeShortcuts()
-        async let options: Void = refreshVerifyOptions()
+        async let shortcuts: Void = refreshHomeShortcuts(force: true)
+        async let options: Void = refreshVerifyOptions(force: true)
         await fetch(force: true)
-        await unread
         await claimRead
-        await shortcuts
-        await options
-        async let tasksRead: Void = refreshTasks()
+        async let tasksRead: Void = refreshTasks(force: true)
         async let changesRead: Void = refreshChanges(again: true)
+        async let documentRead: Void = refreshDocument(force: true)
         await tasksRead
         await changesRead
+        await documentRead
+        await unread
+        await shortcuts
+        await options
     }
 
     /// A visit is this dashboard showing loaded data, coming back within the
@@ -232,46 +266,27 @@ final class PlaceDashboardViewModel {
     }
 
     /// The tasks list, as Home tools reads it (`GET /api/homes/:id/tasks`).
-    private func refreshTasks() async {
+    private func refreshTasks(force: Bool) async {
         guard case let .loaded(intel) = state, claim == nil,
               ["owner", "renter", "member"].contains(intel.viewer?.role ?? "owner") else {
-            tasks = []
-            canAddTasks = false
+            keepTasks([], canAdd: false)
             return
         }
-        if taskAccess?.isCurrent != true { taskAccess = HomeTaskAccess(homeId: homeId, api: api) }
-        guard let taskAccess else { return }
+        if taskAccess?.isCurrent != true {
+            taskAccess = HomeTaskAccess(homeId: homeId, api: api)
+            answered[.tasks] = nil
+        }
+        guard let taskAccess, force || !stands(.tasks) else { return }
+        let asked = Date()
         do {
             let response = try await taskAccess.list()
-            tasks = response.tasks
-            canAddTasks = response.collectionCapabilities?.canCreate == true
+            answered[.tasks] = asked
+            keepTasks(response.tasks, canAdd: response.collectionCapabilities?.canCreate == true)
         } catch is CancellationError {
             return
         } catch {
-            if case .forbidden = error as? APIError {
-                tasks = []
-                canAddTasks = false
-            }
+            if case .forbidden = error as? APIError { keepTasks([], canAdd: false) }
         }
-    }
-
-    /// Open tasks due before today at the home, soonest first.
-    func overdueTasks(calendar: Calendar, now: Date = Date()) -> [HomeTaskDTO] {
-        let today = calendar.startOfDay(for: now)
-        let due = { (task: HomeTaskDTO) in PlacePresentation.parseISO(task.dueAt) ?? RadonToday.date(task.dueAt) }
-        return tasks
-            .filter { ["open", "in_progress"].contains($0.status) && (due($0).map { $0 < today } ?? false) }
-            .sorted { (due($0) ?? .distantPast) < (due($1) ?? .distantPast) }
-    }
-
-    /// Open tasks due today at the home, soonest first.
-    func tasksDueToday(calendar: Calendar, now: Date = Date()) -> [HomeTaskDTO] {
-        let today = calendar.startOfDay(for: now)
-        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) else { return [] }
-        let due = { (task: HomeTaskDTO) in PlacePresentation.parseISO(task.dueAt) ?? RadonToday.date(task.dueAt) }
-        return tasks
-            .filter { ["open", "in_progress"].contains($0.status) && (due($0).map { $0 >= today && $0 < tomorrow } ?? false) }
-            .sorted { (due($0) ?? .distantPast) < (due($1) ?? .distantPast) }
     }
 
     /// The claim in review on this Home while the person can't open it (My
@@ -288,25 +303,28 @@ final class PlaceDashboardViewModel {
         claim = claims.claims.first { $0.homeId == homeId && $0.isInReview }
     }
 
+    /// Asked once the page shows, so nothing waits for it, and only where a verify step can show. A failed read
+    /// keeps what shows.
+    private func refreshDocument(force: Bool) async {
+        guard case let .loaded(intel) = state, intel.tier != .t4,
+              let claims = try? await HomesStoreReads.myClaims(force: force).value, !Task.isCancelled else { return }
+        isReadingDocument = claims.claims.contains { $0.homeId == homeId && $0.isDocumentBeingRead }
+    }
+
     /// The shortcuts follow the person's access at this Home, read the way
     /// Home tools reads it (`GET /api/homes/:id/dashboard-access`) and gated
     /// on the same permissions. The access copy kept for an owner or household
     /// member shows them at once. A refusal leaves none; a failed read keeps
     /// what shows.
-    private func refreshHomeShortcuts() async {
+    private func refreshHomeShortcuts(force: Bool) async {
         showKeptShortcuts()
+        guard force || !stands(.access) else { return }
+        let asked = Date()
         guard let snapshot = try? await HomeDashboardAccess(homeId: homeId, api: api).read(),
               !Task.isCancelled else { return }
+        answered[.access] = asked
         homeShortcuts = PlaceHomeShortcut.allowed(by: snapshot.access)
         keepAccess(snapshot)
-    }
-
-    private func showKeptShortcuts() {
-        guard homeShortcuts.isEmpty, let copy = ScreenStore.store(for: api).peek(
-            HomeDashboardAccess.endpoint(homeId: homeId),
-            as: HomeAccessDTO.self
-        ) else { return }
-        homeShortcuts = PlaceHomeShortcut.allowed(by: copy.value)
     }
 
     /// The access copy Home tools keeps, kept from here too so the next launch
@@ -345,31 +363,9 @@ final class PlaceDashboardViewModel {
         guard !PlaceStoreReads.allowsCopy(homeId: homeId) else { return false }
         copyRevision += 1
         state = .loading
+        checkedAt = nil
         moveInDate = nil
         return true
-    }
-
-    /// The server's verify-options answer (FASTVERIFY); the verify sheet reads the same copy.
-    private func refreshVerifyOptions() async {
-        verifyOptions = await HomeVerifyOptionsStore.shared.load(homeId: homeId)
-        // A location check waiting for its second day is checked again quietly, when location is already allowed.
-        if let options = verifyOptions {
-            let id = homeId
-            Task { [weak self] in
-                guard await LocationRecheck.runIfDue(options, homeId: id) else { return }
-                self?.verifyOptions = await HomeVerifyOptionsStore.shared.load(homeId: id)
-            }
-        }
-        guard verifyOptions != nil else {
-            hasPendingPostcard = false
-            return
-        }
-        // Only while the switch is on: today's Place never reads the card's status.
-        if let raw: JSONValue = try? await api.request(Endpoint(
-            method: .get, path: "/api/homes/\(homeId)/postcard-status", cachePolicy: .reloadIgnoringLocalCacheData
-        )) {
-            hasPendingPostcard = HomePostalStatus(value: raw).canVerify
-        }
     }
 
     private func fetch(force: Bool) async {
@@ -378,7 +374,7 @@ final class PlaceDashboardViewModel {
         do {
             let snapshot = try await PlaceStoreReads.load(homeId: homeId, kind: .place, force: force)
             guard revision == copyRevision, !Task.isCancelled else { return }
-            apply(snapshot.value)
+            apply(snapshot)
         } catch is CancellationError {
             return
         } catch {
@@ -402,7 +398,9 @@ final class PlaceDashboardViewModel {
         }
     }
 
-    private func apply(_ intelligence: PlaceIntelligence) {
+    private func apply(_ copy: ScreenSnapshot<PlaceIntelligence>) {
+        checkedAt = copy.fetchedAt
+        let intelligence = copy.value
         if case let .loaded(shown) = state, shown == intelligence { return }
         // The move-in date rides on the intelligence (it used to need the
         // whole Home detail, a 403 for a private setup). A failed refresh
@@ -410,5 +408,78 @@ final class PlaceDashboardViewModel {
         moveInDate = intelligence.moveInDate
         accessDenied = false
         state = .loaded(intelligence)
+        sortTasks()
+    }
+}
+
+// MARK: - What is kept, old or due
+
+private extension PlaceDashboardViewModel {
+    func showKeptShortcuts() {
+        guard homeShortcuts.isEmpty, let copy = ScreenStore.store(for: api).peek(
+            HomeDashboardAccess.endpoint(homeId: homeId),
+            as: HomeAccessDTO.self
+        ) else { return }
+        homeShortcuts = PlaceHomeShortcut.allowed(by: copy.value)
+    }
+
+    /// An alerts check that found none says so for 30 minutes, on a dashboard that stays open too.
+    func markOldAlerts() {
+        guard case let .loaded(shown) = state, let marked = shown.markingAlerts(checkedAt: checkedAt) else { return }
+        state = .loaded(marked)
+    }
+
+    func keepTasks(_ read: [HomeTaskDTO], canAdd: Bool) {
+        tasks = read
+        canAddTasks = canAdd
+        sortTasks()
+    }
+
+    /// Works out what is overdue and due today, on the home's calendar: when the tasks or the place are read and each
+    /// time the dashboard shows, never while it draws.
+    func sortTasks(now: Date = Date()) {
+        guard case let .loaded(intel) = state else { return }
+        let calendar = PlacePresentation.placeCalendar(intel.timeZone.flatMap(TimeZone.init(identifier:)))
+        let today = calendar.startOfDay(for: now)
+        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) else { return }
+        let dated = tasks
+            .filter { ["open", "in_progress"].contains($0.status) }
+            .compactMap { task in
+                (PlacePresentation.parseISO(task.dueAt) ?? RadonToday.date(task.dueAt)).map { (task: task, due: $0) }
+            }
+            .sorted { $0.due < $1.due }
+        overdueTasks = dated.filter { $0.due < today }.map(\.task)
+        tasksDueToday = dated.filter { $0.due >= today && $0.due < tomorrow }.map(\.task)
+    }
+}
+
+// MARK: - The ways to verify
+
+private extension PlaceDashboardViewModel {
+    /// The server's verify-options answer (FASTVERIFY); the verify sheet reads the same copy.
+    func refreshVerifyOptions(force: Bool) async {
+        guard force || !stands(.options) else { return }
+        answered[.options] = Date()
+        verifyOptions = await HomeVerifyOptionsStore.shared.load(homeId: homeId)
+        sale.follow(verifyOptions)
+        // A location check waiting for its second day is checked again quietly, when location is already allowed.
+        if let options = verifyOptions {
+            let id = homeId
+            Task { [weak self] in
+                guard await LocationRecheck.runIfDue(options, homeId: id) else { return }
+                self?.verifyOptions = await HomeVerifyOptionsStore.shared.load(homeId: id)
+                self?.sale.follow(self?.verifyOptions)
+            }
+        }
+        guard verifyOptions != nil else {
+            hasPendingPostcard = false
+            return
+        }
+        // Only while the switch is on: today's Place never reads the card's status.
+        if let raw: JSONValue = try? await api.request(Endpoint(
+            method: .get, path: "/api/homes/\(homeId)/postcard-status", cachePolicy: .reloadIgnoringLocalCacheData
+        )) {
+            hasPendingPostcard = HomePostalStatus(value: raw).canVerify
+        }
     }
 }

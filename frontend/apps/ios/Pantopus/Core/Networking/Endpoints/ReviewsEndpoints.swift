@@ -25,6 +25,36 @@ public enum ReviewsEndpoints {
     public static func myPending() -> Endpoint {
         Endpoint(method: .get, path: "/api/reviews/my-pending")
     }
+
+    // MARK: - Businesses (business Wave C)
+
+    /// `GET /api/reviews/eligible?business_id=` — what the caller can review at
+    /// this business now. Route `backend/routes/reviews.js` (`GET /eligible`).
+    public static func eligible(businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/reviews/eligible", query: ["business_id": businessId])
+    }
+
+    /// `POST /api/reviews` — a review of a business the caller paid or visited.
+    /// Route `backend/routes/reviews.js` (`POST /`).
+    public static func createForBusiness(_ body: CreateBusinessReviewBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/reviews", body: body)
+    }
+
+    /// `GET /api/reviews/user/:businessId?page=&limit=` — a business's reviews,
+    /// with how many are from paid customers. Route `backend/routes/reviews.js`
+    /// (`GET /user/:userId`).
+    public static func forBusiness(businessId: String, page: Int, limit: Int = 20) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/reviews/user/\(businessId)",
+            query: ["page": String(page), "limit": String(limit)]
+        )
+    }
+
+    /// `POST /api/reviews/:reviewId/report` — route `backend/routes/reviews.js`.
+    public static func report(reviewId: String, body: UserReportBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/reviews/\(reviewId)/report", body: body)
+    }
 }
 
 /// Envelope from `GET /api/reviews/my-pending`.

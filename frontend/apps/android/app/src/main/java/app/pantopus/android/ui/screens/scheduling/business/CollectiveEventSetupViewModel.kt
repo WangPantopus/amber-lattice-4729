@@ -16,6 +16,7 @@ import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.businessOwner
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,7 +46,7 @@ class CollectiveEventSetupViewModel
         private val businessTeam: BusinessTeamRepository,
         private val auth: AuthRepository,
         private val errors: SchedulingErrorDecoder,
-        savedStateHandle: SavedStateHandle,
+        private val savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         enum class SelectionMode { Specific, AnyN }
 
@@ -186,8 +187,10 @@ class CollectiveEventSetupViewModel
 
         // ─── Helpers ────────────────────────────────────────────────────────────
 
+        /** The business this was opened for; a person signed in as the business itself has no other. */
         private fun businessOwner(): SchedulingOwner.Business? =
-            (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id?.let { SchedulingOwner.Business(it) }
+            savedStateHandle.businessOwner()
+                ?: (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id?.let { SchedulingOwner.Business(it) }
 
         private fun assigneeErrorMessage(error: SchedulingError): String =
             when {

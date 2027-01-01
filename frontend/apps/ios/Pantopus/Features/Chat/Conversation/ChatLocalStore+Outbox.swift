@@ -2,7 +2,11 @@ import CryptoKit
 import Foundation
 
 extension ChatLocalStore {
-    static let outboxLimit = 100 * 1024 * 1024
+    /// One message may hold what the server takes at once (250 MB).
+    static let outboxLimit = 260 * 1024 * 1024
+    /// A message sent just before the phone locks still has to finish: its upload is open by then, and its progress is a
+    /// new file. Everything else stays unreadable while the phone is locked, and is sealed with the account's key besides.
+    static let queueProtection: Data.WritingOptions = .completeFileProtectionUnlessOpen
     static let chunkSize = 1024 * 1024
 
     func pendingBytes() -> Int {
@@ -27,17 +31,24 @@ extension ChatLocalStore {
                 // never reused after launch. The sealed original remains intact.
                 try? FileManager.default.removeItem(at: self.root.appendingPathComponent("uploads"))
                 return try files.compactMap { folder in
-                    if folder.lastPathComponent.hasPrefix(".") {
+                    let envelope = folder.appendingPathComponent("message.sealed")
+                    // A folder without its message is one that was being removed when the app ended.
+                    guard !folder.lastPathComponent.hasPrefix("."), FileManager.default.fileExists(atPath: envelope.path) else {
                         try? FileManager.default.removeItem(at: folder)
                         return nil
                     }
-                    let sealed = try Data(contentsOf: folder.appendingPathComponent("message.sealed"))
-                    let bytes = try AES.GCM.open(
-                        AES.GCM.SealedBox(combined: sealed),
-                        using: key,
-                        authenticating: Data("\(scope)|\(folder.lastPathComponent)".utf8)
-                    )
-                    return try JSONDecoder().decode(ChatOutboxMessage.self, from: bytes)
+                    // Can't be read at all: the phone is locked. The whole queue waits (`enteredForeground`).
+                    let sealed = try Data(contentsOf: envelope)
+                    // Read but damaged: that one message is lost, and must not stop every other from being sent.
+                    guard let box = try? AES.GCM.SealedBox(combined: sealed),
+                          let bytes = try? AES.GCM.open(
+                              box, using: key, authenticating: Data("\(scope)|\(folder.lastPathComponent)".utf8)
+                          ),
+                          let message = try? JSONDecoder().decode(ChatOutboxMessage.self, from: bytes) else {
+                        try? FileManager.default.removeItem(at: folder)
+                        return nil
+                    }
+                    return message
                 }
                 .sorted { $0.queuedAt < $1.queuedAt }
             }
@@ -60,30 +71,17 @@ extension ChatLocalStore {
             let (key, staging) = try self.lock.withLock {
                 try self.requireSession(version)
                 let key = try self.prepare(scope: scope, generation: self.generation)
-                let size = attachments.reduce(0) { $0 + ($1.data?.count ?? 0) + ($1.liveVideo?.count ?? 0) }
+                let size = attachments.flatMap { ChatOutboxAttachment($0).parts(of: $0) }.reduce(0) { $0 + $1.bytes.count }
                 guard size + self.outboxBytes() + 4096 < Self.outboxLimit else { throw ChatLocalStorageError.quota }
                 let staging = self.root.appendingPathComponent("outbox/.\(UUID().uuidString)", isDirectory: true)
                 try Self.createProtectedDirectory(staging)
                 return (key, staging)
             }
             defer { try? FileManager.default.removeItem(at: staging) }
-            for attachment in attachments {
-                guard let bytes = attachment.data else { continue }
-                let saved = ChatOutboxAttachment(attachment)
+            for part in attachments.flatMap({ ChatOutboxAttachment($0).parts(of: $0) }) {
                 try Self.sealChunks(
-                    bytes,
-                    to: staging.appendingPathComponent(saved.file),
-                    key: key,
-                    context: "\(scope)|\(message.id)|\(saved.file)"
+                    part.bytes, to: staging.appendingPathComponent(part.file), key: key, context: "\(scope)|\(message.id)|\(part.file)"
                 )
-                if let video = attachment.liveVideo {
-                    try Self.sealChunks(
-                        video,
-                        to: staging.appendingPathComponent(saved.liveVideoFile),
-                        key: key,
-                        context: "\(scope)|\(message.id)|\(saved.liveVideoFile)"
-                    )
-                }
             }
             try self.lock.withLock {
                 try self.requireSession(version)
@@ -123,7 +121,11 @@ extension ChatLocalStore {
         _ = try? await onQueue {
             try self.lock.withLock {
                 try self.requireSession(version)
-                try? FileManager.default.removeItem(at: self.outboxURL(id))
+                let folder = self.outboxURL(id)
+                // Out of the queue in one step: ended halfway through a removal, the app would find half a message.
+                let retired = folder.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString)")
+                try FileManager.default.moveItem(at: folder, to: retired)
+                try? FileManager.default.removeItem(at: retired)
             }
         }
     }
@@ -144,7 +146,7 @@ extension ChatLocalStore {
                 ))
             }
             do {
-                try Data().write(to: upload.url, options: .completeFileProtection)
+                try Data().write(to: upload.url, options: Self.queueProtection)
                 let output = try FileHandle(forWritingTo: upload.url)
                 defer { try? output.close() }
                 try self.writeUpload(message, upload: upload, output: output, key: key, scope: scope)
@@ -174,6 +176,15 @@ extension ChatLocalStore {
                 slot["liveVideoIndex"] = index
                 try writeUploadFile(
                     UploadPart(name: attachment.liveVideoFile, filename: "live-\(attachment.id).mp4", mime: "video/mp4", size: size),
+                    context: context
+                )
+                index += 1
+            }
+            // A video's still, for the others to see before it plays. Stored with it, so a retry sends the same bytes.
+            if let size = attachment.posterSize {
+                slot["posterIndex"] = index
+                try writeUploadFile(
+                    UploadPart(name: attachment.posterFile, filename: "poster-\(attachment.id).jpg", mime: "image/jpeg", size: size),
                     context: context
                 )
                 index += 1
@@ -233,7 +244,7 @@ extension ChatLocalStore {
         let context = "\(scope)|\(ScreenStoreDisk.hashed(message.id))"
         let encrypted = try AES.GCM.seal(bytes, using: key, authenticating: Data(context.utf8))
         guard let combined = encrypted.combined else { throw ChatLocalStorageError.damagedAttachment }
-        try combined.write(to: folder.appendingPathComponent("message.sealed"), options: [.atomic, .completeFileProtection])
+        try combined.write(to: folder.appendingPathComponent("message.sealed"), options: [.atomic, Self.queueProtection])
     }
 
     func outboxBytes() -> Int {
@@ -262,7 +273,7 @@ extension ChatLocalStore {
     }
 
     static func sealChunks(_ bytes: Data, to url: URL, key: SymmetricKey, context: String) throws {
-        try Data().write(to: url, options: .completeFileProtection)
+        try Data().write(to: url, options: queueProtection)
         let output = try FileHandle(forWritingTo: url)
         defer { try? output.close() }
         for offset in stride(from: 0, to: bytes.count, by: chunkSize) {

@@ -108,7 +108,6 @@ class ChatConversationSnapshotTest {
             Frame {
                 EmptyFrame(
                     counterparty = personCounterparty,
-                    aiPrompts = emptyList(),
                     emptyChips =
                         listOf(
                             ChatPromptChip("intro", "Introduce yourself", PantopusIcon.Hand),
@@ -127,13 +126,6 @@ class ChatConversationSnapshotTest {
             Frame {
                 EmptyFrame(
                     counterparty = aiCounterparty,
-                    aiPrompts =
-                        listOf(
-                            ChatPromptChip("price", "Price a task", PantopusIcon.Hammer),
-                            ChatPromptChip("draft", "Draft a Pulse post", PantopusIcon.Pencil),
-                            ChatPromptChip("mail", "Summarize mail", PantopusIcon.Mailbox),
-                            ChatPromptChip("neighbor", "Find a neighbor", PantopusIcon.Search),
-                        ),
                     emptyChips = emptyList(),
                     onChipTap = {},
                     conversationMode = ChatConversationMode.AiAssistant,
@@ -149,7 +141,6 @@ class ChatConversationSnapshotTest {
             Frame {
                 EmptyFrame(
                     counterparty = ChatConversationSampleData.fanCounterparty,
-                    aiPrompts = emptyList(),
                     emptyChips = emptyList(),
                     onChipTap = {},
                     conversationMode = ChatConversationMode.FanThread,

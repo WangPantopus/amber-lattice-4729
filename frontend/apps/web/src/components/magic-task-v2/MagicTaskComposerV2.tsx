@@ -1,9 +1,13 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { X } from 'lucide-react';
+import { Building2, X } from 'lucide-react';
+import { clinicalDirectoryMessage } from '@/lib/clinicalDirectory';
 import * as api from '@pantopus/api';
+import { codeOf, isRefusal, wordsIn } from '@/components/deals/words';
+import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
+import { askingAdult } from '@/lib/askingAdult';
 import { toast } from '@/components/ui/toast-store';
 import type {
   MagicDraftResponse,
@@ -17,7 +21,10 @@ import QuickModifiers, { type SelectedLocation } from './QuickModifiers';
 import InspirationPrompts from './InspirationPrompts';
 import PostConfirmation from './PostConfirmation';
 
-type ComposerPhase = 'compose' | 'posted';
+const REMOTE_LOCATION: SelectedLocation = { mode: 'remote' };
+
+// No ID means the request may have gone through but we haven't received a usable receipt.
+type Receipt = { gig: MagicPostResponse['gig'] | null; sentAt: number };
 
 interface MagicTaskComposerV2Props {
   isOpen: boolean;
@@ -29,21 +36,38 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
 
   // ── Core state ──────────────────────────────────────────
   const [text, setText] = useState('');
-  const [phase, setPhase] = useState<ComposerPhase>('compose');
-  const [draft, setDraft] = useState<MagicDraftResponse | null>(null);
-  const [postResult, setPostResult] = useState<MagicPostResponse | null>(null);
-  const [isPosting, setIsPosting] = useState(false);
+  const [preview, setPreview] = useState<{ source: string; response: MagicDraftResponse } | null>(null);
+  // A new suggestion must never silently undo someone's edits to public wording.
+  const [wording, setWording] = useState<{ title?: string; description?: string }>({});
+  const draft = preview?.source === text.trim()
+    ? { ...preview.response, draft: { ...preview.response.draft, ...wording } }
+    : null;
+  // Check locally before mounting the preview, including any corrected public wording.
+  const title = draft?.draft.title ?? wording.title;
+  const description = draft?.draft.description ?? wording.description;
+  const notice = clinicalDirectoryMessage(text) ?? clinicalDirectoryMessage(title, description)
+    ?? clinicalDirectoryMessage(title) ?? clinicalDirectoryMessage(description);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const close = () => { if (!busy && !sending.current) onClose(); };
+  const dialog = useDialogFocusTrap<HTMLDivElement>(close, null, isOpen);
 
   // ── Modifier state ──────────────────────────────────────
   const [scheduleType, setScheduleType] = useState<ScheduleType>('asap');
-  const [selectedLocation, setSelectedLocation] = useState<SelectedLocation | null>(null);
+  // An explicit choice, even a location still being resolved, takes precedence over the preview.
+  const [chosenLocation, setSelectedLocation] = useState<SelectedLocation | null>();
+  const selectedLocation: SelectedLocation | null = chosenLocation !== undefined
+    ? chosenLocation
+    : draft?.draft.task_archetype === 'remote_task' ? REMOTE_LOCATION : null;
   const [priceOption, setPriceOption] = useState<'ai' | 'custom'>('ai');
   const [customPrice, setCustomPrice] = useState('');
   const [scheduledDate, setScheduledDate] = useState('');
 
   // ── Derived state ───────────────────────────────────────
   const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
-  const canPost = wordCount >= 3 && !isPosting && !!selectedLocation;
+  const canPost = !notice && wordCount >= 3 && !!draft?.draft.title?.trim() && !!draft.draft.description?.trim()
+    && !!selectedLocation && !busy && !receipt;
   const showInspiration = text.trim().length === 0;
 
   // ── Reset on close ──────────────────────────────────────
@@ -52,12 +76,12 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
       // Delay reset so animation completes
       const t = setTimeout(() => {
         setText('');
-        setPhase('compose');
-        setDraft(null);
-        setPostResult(null);
-        setIsPosting(false);
+        setPreview(null);
+        setWording({});
+        setReceipt(null);
+        setBusy(false);
         setScheduleType('asap');
-        setSelectedLocation(null);
+        setSelectedLocation(undefined);
         setPriceOption('ai');
         setCustomPrice('');
         setScheduledDate('');
@@ -66,41 +90,13 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     }
   }, [isOpen]);
 
-  // ── Escape key closes modal ─────────────────────────────
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
-
-  // ── Auto-select Remote for remote-task archetypes ───────
-  // When the AI classifies the task as remote_task and the user hasn't picked a location
-  // themselves, default the Where group to "Remote" so the Post button is enabled without
-  // making them click through.
-  useEffect(() => {
-    if (!draft) return;
-    if (selectedLocation) return; // user already picked something
-    if (draft.draft.task_archetype === 'remote_task') {
-      setSelectedLocation({ mode: 'remote' });
-    }
-  }, [draft, selectedLocation]);
-
   // ── Handlers ────────────────────────────────────────────
-  const handleDraftReady = useCallback((response: MagicDraftResponse) => {
-    setDraft(response);
+  const handleDraftReady = useCallback((source: string, response: MagicDraftResponse) => {
+    setPreview({ source, response });
   }, []);
 
-  const handlePost = useCallback(async () => {
-    if (!draft || isPosting) return;
-    if (!selectedLocation) {
-      // Should be unreachable because the Post button is gated on canPost which requires a location
-      // (or the Remote sentinel), but guard anyway.
-      return;
-    }
-    setIsPosting(true);
+  const handlePost = async () => {
+    if (!draft || !selectedLocation || !canPost || sending.current) return;
 
     // Build location payload. Remote tasks have no physical location, so we send null and the
     // backend skips all geo processing. For physical tasks, backend's normalizeMagicPostLocation()
@@ -123,109 +119,62 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     // Apply modifier overrides to draft
     const finalDraft = { ...draft.draft };
     finalDraft.schedule_type = scheduleType;
+    if (finalDraft.privacy_level === 'exact_immediately') finalDraft.privacy_level = 'exact_after_accept';
     // Only attach a specific time window when the user actually picked a scheduled slot.
     // Otherwise, 'asap'/'today' should leave time_window_start empty.
-    if (scheduleType === 'scheduled' && scheduledDate) {
-      finalDraft.time_window_start = new Date(scheduledDate).toISOString();
+    if (scheduleType === 'scheduled') {
+      const start = new Date(scheduledDate);
+      if (!Number.isFinite(start.getTime()) || start.getTime() <= Date.now()) {
+        toast.error('Check the day and time before posting.');
+        return;
+      }
+      finalDraft.time_window_start = start.toISOString();
     } else {
       finalDraft.time_window_start = null;
     }
-    if (priceOption === 'custom' && customPrice) {
-      finalDraft.pay_type = 'fixed';
-      finalDraft.budget_fixed = parseFloat(customPrice);
-    }
-
-    try {
-      const result = await api.magicTask.magicPost({
-        text: text.trim(),
-        draft: finalDraft,
-        location,
-        // A Remote task has no place; say so, as the iOS and Android composers do.
-        ...(selectedLocation.mode === 'remote' ? { task_format: 'remote' as const } : {}),
-        source_flow: 'magic',
-        ai_confidence: draft.confidence,
-        ai_draft_json: draft.draft as unknown as Record<string, any>,
-      });
-      setPostResult(result);
-      setPhase('posted');
-    } catch (err: unknown) {
-      // Keep the compose phase so the user can retry, and say why the post failed.
-      toast.error((err as { message?: string } | null)?.message || 'Failed to post task. Please try again.');
-      setIsPosting(false);
-    }
-  }, [draft, text, isPosting, scheduleType, selectedLocation, priceOption, customPrice, scheduledDate]);
-
-  const handleEditDetails = useCallback(() => {
-    if (!draft) return;
-
-    // Resolve the price the user effectively chose:
-    //   1. Custom override → that value
-    //   2. AI's fixed budget → use it
-    //   3. AI's suggested range → midpoint
-    //   4. otherwise → leave empty (destination form will validate)
-    let resolvedPrice: number | null = null;
-    if (priceOption === 'custom' && customPrice) {
-      const n = parseFloat(customPrice);
-      if (Number.isFinite(n) && n > 0) resolvedPrice = n;
-    }
-    if (resolvedPrice == null && draft.draft.budget_fixed) {
-      resolvedPrice = draft.draft.budget_fixed;
-    }
-    if (resolvedPrice == null && draft.draft.budget_range) {
-      const min = Number(draft.draft.budget_range.min);
-      const max = Number(draft.draft.budget_range.max);
-      if (Number.isFinite(min) && Number.isFinite(max) && max >= min && max > 0) {
-        resolvedPrice = Math.round((min + max) / 2);
+    if (priceOption === 'custom') {
+      if (!customPrice.trim() || !Number.isFinite(Number(customPrice)) || Number(customPrice) <= 0) {
+        toast.error('Enter your price before posting.');
+        return;
       }
+      finalDraft.pay_type = 'fixed';
+      finalDraft.budget_fixed = Number(customPrice);
     }
 
-    // Resolve deadline from the user's schedule choice. Only set it for explicit
-    // 'scheduled' picks — 'asap'/'today' don't imply a hard deadline.
-    let deadlineIso: string | null = null;
-    if (scheduleType === 'scheduled' && scheduledDate) {
-      const d = new Date(scheduledDate);
-      if (!isNaN(d.getTime())) deadlineIso = d.toISOString();
+    sending.current = true;
+    setBusy(true);
+    let sentAt = 0;
+    try {
+      const result = await askingAdult(() => {
+        // The age confirmation can delay the actual submission.
+        sentAt = Date.now();
+        return api.magicTask.magicPost({
+          text: text.trim(),
+          draft: finalDraft,
+          location,
+          ...(selectedLocation.mode === 'remote' ? { task_format: 'remote' as const } : {}),
+          source_flow: 'magic',
+          ai_confidence: draft.confidence,
+          ...(draft.draft.budget_range ? { ai_draft_json: { budget_range: draft.draft.budget_range } } : {}),
+        });
+      });
+      const gig = result?.gig;
+      setReceipt({ gig: typeof gig?.id === 'string' && gig.id.trim() ? gig : null, sentAt });
+    } catch (err: unknown) {
+      if (codeOf(err) === 'AUTH_SESSION_CHANGED') onClose();
+      else if (isRefusal(err)) toast.error(wordsIn(err));
+      else setReceipt({ gig: null, sentAt });
+    } finally {
+      sending.current = false;
+      setBusy(false);
     }
+  };
 
-    // Resolve physical location (Remote sentinel intentionally omitted — the
-    // destination form requires an address, so leaving it blank surfaces the
-    // validation error and lets the user pick).
-    const physical = selectedLocation && selectedLocation.mode !== 'remote' ? selectedLocation : null;
-
-    // The destination page reads a single `prefill` query param containing JSON.
-    const prefill: Record<string, any> = {
-      title: draft.draft.title,
-      description: draft.draft.description,
-      category: draft.draft.category,
-      tags: Array.isArray(draft.draft.tags) ? draft.draft.tags : [],
-      is_urgent: !!draft.draft.is_urgent,
-      cancellation_policy: draft.draft.cancellation_policy || 'standard',
-    };
-    if (resolvedPrice != null) prefill.price = resolvedPrice;
-    if (draft.draft.estimated_hours != null) prefill.estimated_duration = draft.draft.estimated_hours;
-    if (deadlineIso) prefill.deadline = deadlineIso;
-    if (physical) {
-      prefill.latitude = physical.latitude;
-      prefill.longitude = physical.longitude;
-      prefill.address = physical.address;
-      prefill.city = physical.city ?? null;
-      prefill.state = physical.state ?? null;
-      prefill.zip = physical.zip ?? null;
-      prefill.mode = physical.mode;
-      prefill.homeId = physical.homeId ?? null;
-      prefill.place_id = physical.place_id ?? null;
-    }
-
-    const params = new URLSearchParams({ prefill: JSON.stringify(prefill) });
-    router.push(`/app/gigs/new?${params.toString()}`);
+  const startManually = () => {
+    if (sending.current || text.trim()) return;
+    router.push('/app/gigs/new');
     onClose();
-  }, [draft, router, onClose, priceOption, customPrice, scheduleType, scheduledDate, selectedLocation]);
-
-  const handleUndo = useCallback(() => {
-    setPostResult(null);
-    setPhase('compose');
-    setIsPosting(false);
-  }, []);
+  };
 
   const handleInspirationSelect = useCallback((prompt: string) => {
     setText(prompt);
@@ -234,35 +183,41 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
   if (!isOpen) return null;
 
   return (
-    <div className="v2-overlay" onClick={onClose}>
-      <div className="v2-modal" onClick={(e) => e.stopPropagation()}>
-        {/* Close button */}
-        <button className="v2-close" onClick={onClose}>
-          <X size={20} />
+    <div className="v2-overlay" onClick={close}>
+      <div ref={dialog} className="v2-modal" data-receipt={!!receipt} role="dialog" aria-modal="true" aria-label={receipt ? 'Your task' : 'Post a task'}
+        aria-busy={busy} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+        <button type="button" aria-label="Close" className="v2-close" disabled={busy} onClick={close}>
+          <X size={20} aria-hidden />
         </button>
 
-        {phase === 'compose' && (
+        {/* Keep the preview mounted so editing after Undo does not generate a different draft. */}
+        <div hidden={!!receipt} className="h-full" inert={busy || !!receipt}>
           <div className="v2-compose-layout">
             {/* Left side — input area */}
             <div className="v2-left">
               <HeroInput
                 value={text}
-                onChange={setText}
-                disabled={isPosting}
+                onChange={(value) => {
+                  setText(value);
+                  if (!value.trim()) setWording({});
+                }}
+                disabled={busy}
               />
 
-              <QuickModifiers
-                scheduleType={scheduleType}
-                onScheduleChange={setScheduleType}
-                selectedLocation={selectedLocation}
-                onSelectedLocationChange={setSelectedLocation}
-                priceOption={priceOption}
-                onPriceChange={setPriceOption}
-                customPrice={customPrice}
-                onCustomPriceChange={setCustomPrice}
-                scheduledDate={scheduledDate}
-                onScheduledDateChange={setScheduledDate}
-              />
+              {!notice && (
+                <QuickModifiers
+                  scheduleType={scheduleType}
+                  onScheduleChange={setScheduleType}
+                  selectedLocation={selectedLocation}
+                  onSelectedLocationChange={setSelectedLocation}
+                  priceOption={priceOption}
+                  onPriceChange={setPriceOption}
+                  customPrice={customPrice}
+                  onCustomPriceChange={setCustomPrice}
+                  scheduledDate={scheduledDate}
+                  onScheduledDateChange={setScheduledDate}
+                />
+              )}
 
               <InspirationPrompts
                 visible={showInspiration}
@@ -272,24 +227,43 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
 
             {/* Right side — AI panel */}
             <div className="v2-right">
-              <LiveAIPanel
-                text={text}
-                onDraftReady={handleDraftReady}
-                onPost={handlePost}
-                onEditDetails={handleEditDetails}
-                draft={draft}
-                isPosting={isPosting}
-                canPost={canPost}
-              />
+              {notice ? (
+                <section role="status" className="m-5 rounded-2xl border border-app-border bg-app-surface p-5 text-app-text">
+                  <Building2 className="mb-3 h-7 w-7 text-app-link" aria-hidden />
+                  <h3 className="text-xl font-semibold">Health care</h3>
+                  <p className="mt-3 text-base">{notice}</p>
+                  <p className="mt-3 text-sm text-app-text-secondary">This request stays out of Tasks.</p>
+                  {Object.keys(wording).length > 0 && (
+                    <button type="button" className="mt-3 min-h-11 font-semibold underline"
+                      onClick={() => setWording({})}>Discard wording edits</button>
+                  )}
+                </section>
+              ) : (
+                <LiveAIPanel
+                  text={text}
+                  onDraftReady={handleDraftReady}
+                  onWordingChange={(field, value) => setWording((kept) => ({ ...kept, [field]: value }))}
+                  hasEdits={Object.keys(wording).length > 0}
+                  customPrice={priceOption === 'custom' ? customPrice : null}
+                  onPost={handlePost}
+                  onStartManually={startManually}
+                  draft={draft}
+                  isPosting={busy}
+                  canPost={canPost}
+                />
+              )}
             </div>
           </div>
-        )}
+        </div>
 
-        {phase === 'posted' && postResult && (
+        {receipt && (
           <PostConfirmation
-            result={postResult}
+            gig={receipt.gig}
+            sentAt={receipt.sentAt}
+            draftTitle={draft?.draft.title}
             onClose={onClose}
-            onUndo={handleUndo}
+            onEdit={() => setReceipt(null)}
+            onUndoingChange={setBusy}
           />
         )}
       </div>
@@ -323,6 +297,14 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
           box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35);
           animation: modalIn 0.3s ease;
         }
+        @media (min-width: 769px) {
+          .v2-modal[data-receipt='true'] {
+            height: auto;
+            max-width: 820px;
+            display: flex;
+            flex-direction: column;
+          }
+        }
         @keyframes modalIn {
           from { opacity: 0; transform: translateY(20px) scale(0.97); }
           to { opacity: 1; transform: translateY(0) scale(1); }
@@ -332,8 +314,8 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
           top: 16px;
           right: 16px;
           z-index: 10;
-          width: 36px;
-          height: 36px;
+          width: 44px;
+          height: 44px;
           display: flex;
           align-items: center;
           justify-content: center;
@@ -372,16 +354,18 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
           .v2-modal {
             width: 100vw;
             height: 100vh;
+            height: 100dvh;
             max-width: none;
             max-height: none;
             border-radius: 0;
           }
           .v2-compose-layout {
             flex-direction: column;
+            overflow-y: auto;
           }
           .v2-left {
             flex: none;
-            padding: 32px 20px 16px;
+            padding: 64px 20px 16px;
           }
           .v2-right {
             flex: 1;

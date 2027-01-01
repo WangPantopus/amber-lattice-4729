@@ -72,11 +72,9 @@ fun PackageEditorScreen(
             onBack = onBack,
             onSave = { viewModel.save(onDone = onBack) },
             onName = viewModel::onName,
-            onDescription = viewModel::onDescription,
             onSessions = viewModel::onSessions,
             onPrice = viewModel::onPrice,
             onSelectEventType = viewModel::selectEventType,
-            onExpiry = viewModel::onExpiry,
             onActive = viewModel::onActive,
             onRetry = viewModel::load,
         )
@@ -102,11 +100,9 @@ internal fun PackageEditorContent(
     onBack: () -> Unit,
     onSave: () -> Unit,
     onName: (String) -> Unit,
-    onDescription: (String) -> Unit,
     onSessions: (Int) -> Unit,
     onPrice: (String) -> Unit,
     onSelectEventType: (String?) -> Unit,
-    onExpiry: (PackageExpiry) -> Unit,
     onActive: (Boolean) -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -135,11 +131,9 @@ internal fun PackageEditorContent(
                 EditorCards(
                     state = state,
                     onName = onName,
-                    onDescription = onDescription,
                     onSessions = onSessions,
                     onPrice = onPrice,
                     onSelectEventType = onSelectEventType,
-                    onExpiry = onExpiry,
                     onActive = onActive,
                 )
             }
@@ -162,11 +156,9 @@ private fun GatedChrome(
 private fun EditorCards(
     state: PackageEditorUiState.Content,
     onName: (String) -> Unit,
-    onDescription: (String) -> Unit,
     onSessions: (Int) -> Unit,
     onPrice: (String) -> Unit,
     onSelectEventType: (String?) -> Unit,
-    onExpiry: (PackageExpiry) -> Unit,
     onActive: (Boolean) -> Unit,
 ) {
     val form = state.form
@@ -192,12 +184,6 @@ private fun EditorCards(
                 error = form.nameError,
                 helper = if (form.nameError) "Give your package a name" else null,
             )
-            PkgMultilineField(
-                value = form.description,
-                onValueChange = onDescription,
-                label = "Description",
-                placeholder = "What's included",
-            )
         }
         // Locked-state warning (design Frame 4 — has active buyers)
         if (state.locked) {
@@ -208,7 +194,7 @@ private fun EditorCards(
             )
         }
         // Redeems against
-        PkgCard(overline = "Redeems against") {
+        PkgCard(overline = "What it's good for") {
             RedeemTiles(
                 state.eventTypes,
                 form.selectedEventTypeId,
@@ -242,6 +228,9 @@ private fun EditorCards(
                     onValueChange = onPrice,
                     placeholder = "$0.00",
                     keyboardType = KeyboardType.Decimal,
+                    error = form.priceError,
+                    helper = if (form.priceError) "Enter a price above $0." else null,
+                    spoken = "Price",
                     modifier = Modifier.weight(1f),
                 )
                 Box(
@@ -275,16 +264,7 @@ private fun EditorCards(
             PkgNote(
                 tone = PkgNoteTone.Info,
                 icon = PantopusIcon.Info,
-                text = "Changing the price creates a new Stripe price. Current buyers keep their terms.",
-            )
-        }
-        // Expiry (view-only — functional sky, not the pillar accent)
-        PkgCard(overline = "Expiry") {
-            PkgSegmented(
-                options = PackageExpiry.entries.map { it.label },
-                selectedIndex = form.expiry.ordinal,
-                onSelect = { onExpiry(PackageExpiry.entries[it]) },
-                accent = PantopusColors.primary700,
+                text = "A new price is for new buyers. Those who bought already keep theirs.",
             )
         }
         // Active (functional sky switch)

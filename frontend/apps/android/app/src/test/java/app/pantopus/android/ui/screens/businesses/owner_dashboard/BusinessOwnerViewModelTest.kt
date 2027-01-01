@@ -185,7 +185,7 @@ class BusinessOwnerViewModelTest {
 
     private fun stubLiveLoad() {
         coEvery { businesses.business("marlow") } returns NetworkResult.Success(detail())
-        coEvery { businesses.publicBusiness("marlow-co") } returns NetworkResult.Success(BusinessPublicResponse())
+        coEvery { businesses.publicBusiness("marlow-co", any(), any()) } returns NetworkResult.Success(BusinessPublicResponse())
         coEvery { profiles.publicProfile("marlow") } returns NetworkResult.Success(publicProfile())
         coEvery { businesses.dashboard("marlow") } returns NetworkResult.Success(dashboard())
         coEvery { businesses.insights("marlow", any()) } returns NetworkResult.Success(insights())
@@ -206,7 +206,8 @@ class BusinessOwnerViewModelTest {
             assertEquals(3, content.insights.size)
             assertEquals(listOf("Views", "Followers", "Reviews"), content.insights.map { it.label })
             assertEquals("1.2k", content.insights[0].value)
-            assertEquals("18%", content.insights[0].delta)
+            // An older server's trends aren't drawn (Wave F): its formula says +100% when the week before had none.
+            assertNull(content.insights[0].delta)
             assertNull(content.insights[1].delta)
             assertNull(content.insights[2].delta)
             assertEquals(75, content.profileStrength.percent)
@@ -228,7 +229,7 @@ class BusinessOwnerViewModelTest {
     @Test fun load_dashboardForbiddenEmitsError() =
         runTest {
             coEvery { businesses.business("marlow") } returns NetworkResult.Success(detail())
-            coEvery { businesses.publicBusiness("marlow-co") } returns NetworkResult.Success(BusinessPublicResponse())
+            coEvery { businesses.publicBusiness("marlow-co", any(), any()) } returns NetworkResult.Success(BusinessPublicResponse())
             coEvery { profiles.publicProfile("marlow") } returns NetworkResult.Success(publicProfile())
             coEvery { businesses.dashboard("marlow") } returns NetworkResult.Failure(NetworkError.Forbidden)
             val vm = makeVm()

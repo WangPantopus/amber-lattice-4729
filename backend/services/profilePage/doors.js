@@ -11,6 +11,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { namingFor } = require('../../utils/shownNames');
 const { namesOf } = require('./sources');
 const { readShare } = require('./parts');
 const { firstWord, localDate, PACIFIC } = require('./compose');
@@ -141,7 +142,7 @@ async function leaveCard(visitorId, personId, body) {
   if (error) throw error;
   try {
     const { createNotification } = require('../notificationService');
-    const visitor = namesOf([f.visitor]).get(String(visitorId))?.name || 'Someone';
+    const visitor = await namingFor(personId, visitorId, () => namesOf([f.visitor]).get(String(visitorId))?.name || 'Someone');
     await createNotification({
       userId: personId, type: 'profile_card_left', title: `${visitor} left you their card`, body: note || null, icon: '👋',
       link: `/u/${personId}?tab=person`, metadata: { tie_id: data.id, from_user_id: visitorId }, idempotencyKey: `profile-card:${data.id}`,

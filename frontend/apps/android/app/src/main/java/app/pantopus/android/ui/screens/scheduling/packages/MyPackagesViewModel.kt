@@ -104,6 +104,10 @@ class MyPackagesViewModel
 
         // ─── Actions ─────────────────────────────────────────────────────────────
 
+        /** Where a session of [credit] is booked: the review step there offers it. Null when the server names no page. */
+        fun bookRoute(credit: PackageCreditDto): String? =
+            credit.pageSlug?.takeIf { it.isNotBlank() }?.let { SchedulingRoutes.publicBooking(it, credit.eventTypeSlug) }
+
         fun useCredit(credit: PackageCreditDto) {
             _creditForUse.value = credit
         }
@@ -123,7 +127,7 @@ class MyPackagesViewModel
         fun buyAgainRoute(credit: PackageCreditDto): String? {
             val packageId = credit.packageId ?: return null
             ownerRelay.pending = ownerFor(credit.bookingPackage)
-            return SchedulingRoutes.buyPackage(packageId)
+            return SchedulingRoutes.buyPackage(packageId, credit.pageSlug)
         }
 
         private fun ownerFor(meta: CreditPackageMeta?): SchedulingOwner {

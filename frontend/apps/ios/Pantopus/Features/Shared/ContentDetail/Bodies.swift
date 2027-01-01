@@ -124,9 +124,12 @@ public struct GridTabsBody<Overview: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             // At accessibility text sizes three tiles share a row (as on Android),
-            // so one-word labels stay whole.
-            let perRow = dynamicTypeSize.isAccessibilitySize ? 3 : 4
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s3), count: perRow), spacing: Spacing.s3) {
+            // so one-word labels stay whole, on every screen. Otherwise phones keep
+            // their four across and a big screen fits as many as there is room for.
+            let columns = dynamicTypeSize.isAccessibilitySize
+                ? Array(repeating: GridItem(.flexible(), spacing: Spacing.s3), count: 3)
+                : WideLayout.gridColumns(phone: 4, minimum: 76, spacing: Spacing.s3)
+            LazyVGrid(columns: columns, spacing: Spacing.s3) {
                 ForEach(quickActions) { action in
                     Button { onQuickAction(action.id) } label: {
                         ZStack(alignment: .topTrailing) {
@@ -174,6 +177,7 @@ public struct GridTabsBody<Overview: View>: View {
                                     .padding(.trailing, Spacing.s1)
                             }
                         }
+                        .pointerLift(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                     .frame(minHeight: 76)
@@ -200,6 +204,7 @@ public struct GridTabsBody<Overview: View>: View {
                                     .frame(height: 2)
                             }
                             .frame(minHeight: 44)
+                            .pointerHighlightsWords()
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(tab.label)

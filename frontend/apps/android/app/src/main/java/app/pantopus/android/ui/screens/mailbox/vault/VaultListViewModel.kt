@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.mailbox.vault
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.mailbox.vault.VaultFolderDto
 import app.pantopus.android.data.api.models.mailbox.vault.VaultMailItemDto
 import app.pantopus.android.data.api.models.mailbox.vault.VaultSearchResultDto
@@ -426,15 +427,8 @@ class VaultListViewModel
                 rows: List<VaultListRow>,
                 query: String,
             ): List<VaultListRow> {
-                val needle = query.trim().lowercase(Locale.ROOT)
-                if (needle.isEmpty()) return rows
-                return rows.filter { row ->
-                    val haystack =
-                        listOfNotNull(row.title, row.subtitle, row.folder?.label)
-                            .joinToString(separator = " ")
-                            .lowercase(Locale.ROOT)
-                    haystack.contains(needle)
-                }
+                val typed = TypedWords(query)
+                return rows.filter { typed.foundIn(it.title, it.subtitle, it.folder?.label) }
             }
         }
     }

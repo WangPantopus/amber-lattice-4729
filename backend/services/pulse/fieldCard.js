@@ -289,12 +289,14 @@ async function makeCard(target, dot, viewerId) {
 async function authorAiOn(target) {
   const row = target.moment || target.row;
   if (!row || !row.user_id) return true;
+  // Theirs may be read: it is on and, where their app asks first, they said yes. Unreadable throws.
+  const open = async (id) => !(await aiSetting.closedToAi([id])).size;
   if (row.identity_context_type === 'pen_name') {
     // eslint-disable-next-line global-require
     const writer = await require('../penName').owner.ownerOf('post', row.id);
-    return writer ? aiSetting.aiOnOrThrow(writer) : true;
+    return writer ? open(writer) : true;
   }
-  return aiSetting.aiOnOrThrow(row.user_id);
+  return open(row.user_id);
 }
 
 function thingOf(target, dotId) {

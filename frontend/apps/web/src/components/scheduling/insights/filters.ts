@@ -4,8 +4,10 @@
 //   • GET /bookings/insights/no-shows · /team  → take a `days` window
 //     (backend default 90, max 365).
 //   • GET /bookings (cancellation + per-type aggregation) → take an inclusive
-//     {from,to} YYYY-MM-DD range.
+//     {from,to} pair of instants.
 // Per the wiring contract every read also carries `tz` (IANA), stored here.
+
+import { instantOf } from "../bookings-extras/filters";
 
 export type InsightsPreset = "7d" | "30d" | "90d" | "12m" | "custom";
 
@@ -128,11 +130,12 @@ export function insightsParams(filters: InsightsFilters): { days: number } {
 export function bookingListParams(
   filters: InsightsFilters,
   now: Date = new Date(),
-): { from: string; to: string; event_type_id?: string } {
+): { from: string; to: string; event_type_id?: string; report: "1" } {
   const { from, to } = bookingRange(filters, now);
-  const out: { from: string; to: string; event_type_id?: string } = {
-    from,
-    to,
+  const out: { from: string; to: string; event_type_id?: string; report: "1" } = {
+    report: "1",
+    from: instantOf(from) ?? from,
+    to: instantOf(to, true) ?? to,
   };
   if (filters.eventTypeId) out.event_type_id = filters.eventTypeId;
   return out;

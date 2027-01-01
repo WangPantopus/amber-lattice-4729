@@ -11,6 +11,8 @@ interface HomeHeaderProps {
   isOwner?: boolean;
   homeId: string;
   activeTab: string;
+  /** Tabs this person has nothing in. The open one always shows, so a link that names it still has its place. */
+  hiddenTabs?: string[];
   onTabChange: (tab: string) => void;
 }
 
@@ -38,6 +40,7 @@ export default function HomeHeader({
   isOwner,
   homeId: _homeId,
   activeTab,
+  hiddenTabs = [],
   onTabChange,
 }: HomeHeaderProps) {
   const router = useRouter();
@@ -81,7 +84,7 @@ export default function HomeHeader({
 
       {/* High-level tab bar */}
       <div className="flex gap-1 overflow-x-auto pb-1">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t.key === activeTab || !hiddenTabs.includes(t.key)).map((t) => (
           <button
             key={t.key}
             onClick={() => onTabChange(t.key)}

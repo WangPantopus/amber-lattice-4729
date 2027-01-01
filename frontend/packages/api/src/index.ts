@@ -53,10 +53,12 @@ export type {
 } from './endpoints/authDevices';
 export * as users from './endpoints/users';
 export type { UsernameAvailability } from './endpoints/users';
+export * as accountPhone from './endpoints/accountPhone'; // Proving your own phone number with a code (Phase C1)
 export * as gigs from './endpoints/gigs';
 export * as homes from './endpoints/homes';
 export type { MyHome, MyHomeOccupancy } from './endpoints/homes';
 export * as chat from './endpoints/chat';
+export * as calls from './endpoints/calls'; // Voice calls between two people
 export * as files from './endpoints/files';
 export * as mailbox from './endpoints/mailbox';
 export * as mailboxV2 from './endpoints/mailboxV2';
@@ -67,6 +69,7 @@ export * as geo from './endpoints/geo';
 export type { GeoSuggestion } from './endpoints/geo';
 export * as bids from './endpoints/bids';
 export * as homeProfile from './endpoints/homeProfile';
+export * as taxAppeal from './endpoints/taxAppeal';
 export * as notifications from './endpoints/notifications';
 export * as homeIam from './endpoints/homeIam';
 export * as upload from './endpoints/upload';       // NEW
@@ -76,10 +79,33 @@ export * as penNames from './endpoints/penNames';       // Made-up names for Pul
 export type { PenNameMe, OwnPenName, PenNameCard as PenNameCardData, PenNameCheck, PenNameRefusal } from './endpoints/penNames';
 export * as posts from './endpoints/posts';                 // Scoped feeds & posts
 export * as plans from './endpoints/plans';
+export * as tableRequests from './endpoints/tableRequests'; // Asking a café for a table, and its answers (contract 15; off unless the server says)
+export * as homeAway from './endpoints/homeAway'; // Home while you're away (contract 16; off unless the server says)
+export * as planMessages from './endpoints/planMessages'; // Telling a plan's group about the forecast (contract 15; off unless the server says)
+export * as support from './endpoints/support'; // Writing to the team
 export * as businesses from './endpoints/businesses';       // Business profiles
+export * as storefrontOrders from './endpoints/storefrontOrders'; // Ordering from a business's page, and its order queue (Wave D)
+export * as loyalty from './endpoints/loyalty'; // A business's punch card, and the cards a person has (Phase C1)
+export * as giftCards from './endpoints/giftCards'; // Gift cards for one business: buy, claim, list (Phase C1; off unless the server says)
+export * as catalogImport from './endpoints/catalogImport'; // Bringing a catalog in: website, photos or PDF, CSV, starter lists (Wave D)
+export * as posSync from './endpoints/posSync'; // Square, Shopify and Stripe Products kept in step (Wave D)
 export * as businessMoney from './endpoints/businessMoney'; // Invoices, pay-links, counter QR, refunds, statement, customers (Wave A)
+export * as mailCoupons from './endpoints/mailCoupons'; // Local Offers: timed reads, coupons, the in-store QR, the staff scanner (Wave E)
+export * as mailCampaigns from './endpoints/mailCampaigns'; // Mail campaign drafts and reach, the Local Offers shelf, household offer settings (Wave E)
+export type { MailCampaign, MailCampaignInput, MailCampaignPatch, ReachEstimate, LocalOffersShelf, LocalOfferItem, HomeMailPreferences, HomeMailPreferencesPatch, DismissOfferResult } from './endpoints/mailCampaigns';
+export * as mailCampaignMoney from './endpoints/mailCampaignMoney'; // Wave E: fund, pause, end and metrics of a mail campaign; the Earn summary
+export * as money from './endpoints/money'; // The request card in a chat, "To pay", money between two people (money loop)
+export * as businessQuotes from './endpoints/businessQuotes'; // A business's quotes in chat (Wave C)
+export * as dispatch from './endpoints/dispatch'; // "What do you need?": private quotes from 2–3 businesses, rebook, approve, confirm (Track A; off unless the server says)
+export * as crewDays from './endpoints/crewDays'; // Crew Day: a street's invitation, private bookings with or without an account, the crew's route
+export * as dispatchGoods from './endpoints/dispatchGoods'; // Selling, lending, giving away and renting things nearby, Demand Watch (Track A 2C; off unless the server says)
+export * as businessReviews from './endpoints/businessReviews'; // Reviews of a business by people who paid it (Wave C)
 export * as businessIam from './endpoints/businessIam';     // Business IAM
+export * as guestCheckout from './endpoints/guestCheckout'; // Paying a business without an account, and saving it to one later (Phase A)
+export * as customerTransactions from './endpoints/customerTransactions'; // Everything someone has with businesses, and its receipts (Phase A)
+export * as publicBusinesses from './endpoints/publicBusinesses'; // The public directory (Phase A; launch key business_directory)
 export * as wallet from './endpoints/wallet';               // Wallet/balance
+export * as insights from './endpoints/insights';           // A person's own insights: money, posts, Moments, plans, listings, tasks
 export * as relationships from './endpoints/relationships'; // Trust graph (connections)
 export * as blocks from './endpoints/blocks';               // N04 — personal blocks (UserBlock), the DM admission contract
 export type { BlockedUser } from './endpoints/blocks';
@@ -88,21 +114,26 @@ export * as hub from './endpoints/hub';                     // Hub (Mission Cont
 export * as location from './endpoints/location';           // Viewing Location
 export * as listings from './endpoints/listings';           // Marketplace Listings
 export * as savedPlaces from './endpoints/savedPlaces';    // Saved Places
+export * as saved from './endpoints/saved';                // Everything a person saved, in one list
+export * as goTo from './endpoints/goTo';                  // The screens a search asks for
 export * as aroundYou from './endpoints/aroundYou';        // Around you Magazine, Story Reader, topic mutes
 export type {
   StoryTopicId, MagazineTopicId, StoryGeoTier, StoryRightsTier, StoryBriefStatus, StorySourceAccess, StoryHero,
   StoryMediaVideo, StoryActionItem, StoryReaction, StoryCard, MagazineTopic, MagazineAlert, MagazineUpcoming,
   AroundYouMagazine, StoryBrief, StoryTimelineEntry, StorySource, StoryDetail, AroundYouPreferences,
-  SourceFeedbackReason, LocalBrief, PublicStoryComment, PublicNewsStory, PublicNewsHub, PublicNewsSitemap, StoryThumbnail,
+  SourceFeedbackReason, LocalBrief, PublicStoryComment, PublicNewsStory, PublicNewsHub, PublicNewsSitemap,
+  PublicNewsSitemapStory, PublicNewsSitemapHub, StoryThumbnail,
 } from './endpoints/aroundYou';
 export type {
   AreaToday, TodayArea, AroundYou, AroundYouSection, AroundYouItem, AroundYouList, AroundYouListPage, AroundYouListQuery,
 } from './endpoints/savedPlaces';
+export type { GoToPlace } from './endpoints/goTo';
 export type { RelationshipAction, RelationshipCommand, RelationshipReceipt, RelationshipReview, RelationshipResponse } from './endpoints/homeOwnership';
 export type { ResidencyReviewAction, ResidencyReviewRole, ResidencyReviewCommand, ResidencyReviewReceipt, ResidencyReview, ResidencyReviewResponse } from './endpoints/homes';
 export * as homeOwnership from './endpoints/homeOwnership'; // Home Ownership (claims, owners, quorum, disputes)
 export * as homeGuest from './endpoints/homeGuest';         // Public guest pass & shared resource views
 export * as admin from './endpoints/admin';                 // Platform admin
+export * as planComparison from './endpoints/planComparison'; // Admins: Core, Growth and Pro beside a business's month
 export * as addressValidation from './endpoints/addressValidation'; // Address validation pipeline
 export * as landlord from './endpoints/landlord';                  // Landlord portal
 export * as tenant from './endpoints/tenant';                      // Tenant landlord verification flow
@@ -129,13 +160,21 @@ export * as identitySearch from './endpoints/identitySearch';      // Identity F
 export * as broadcast from './endpoints/broadcast';                // Identity Firewall — Broadcast
 export * as identityCenter from './endpoints/identityCenter';      // Identity Firewall — Identity Center
 export * as featureFlags from './endpoints/featureFlags';          // P0.8 — Feature flag visibility
+export * as deals from './endpoints/deals';                        // The deal agent: what a job includes, Compare bids, instructions (off unless the server says)
+export * as homeSearches from './endpoints/homeSearches';          // A search for an item shared with the people one lives with (off unless the server says)
+export * as privateItems from './endpoints/privateItems';          // Private matches beside public listings: one inbox, who can see it (off unless the server says)
+export * as dealItems from './endpoints/dealItems';                // The deal agent for buying and selling: facts, offers with a day and an hour, one question for everyone (off unless the server says)
+export * as dealHolds from './endpoints/dealHolds';              // The deal agent, phase 5C: one automatic hold for one search (off unless the server says)
+export * as dealLearning from './endpoints/dealLearning';        // The deal agent, phase 6: what Pantopus may learn from, a suggestion, one preference (off unless the server says)
 export * as magicTask from './endpoints/magicTask';                // Magic Task — AI-powered task posting
 export * as ai from './endpoints/ai';                              // AI Agent — chat, drafts, place brief
 export * as mailCompose from './endpoints/mailCompose';            // Mail Compose — four-moment flow
+export * as chatItems from './endpoints/chatItems';                // Anything Pantopus in a chat
 export * as linkPreview from './endpoints/linkPreview';            // Link preview (OG metadata)
 export * as supportTrains from './endpoints/supportTrains';        // Support Train (activities)
 export * as scheduling from './endpoints/scheduling';              // Calendarly scheduling (host)
 export * as publicBooking from './endpoints/publicBooking';        // Calendarly public booking flow
+export * as serviceBooking from './endpoints/serviceBooking';      // "Book online" on a business's service (Wave C)
 export type { BookingListParams } from './endpoints/scheduling';
 
 // Also export individual endpoint functions for convenience
@@ -146,7 +185,7 @@ export { getHomes, attachToHome, detachFromHome } from './endpoints/homes';
 export { getChatRooms, getBusinessChatRooms, sendMessage, markMessagesAsRead, markMessagesAsReadForIdentity, getConversationMessages, markConversationAsRead } from './endpoints/chat';
 export { uploadProfilePicture, uploadPortfolio, getPortfolio } from './endpoints/files';
 export { getMailbox, markMailAsRead, createAdCampaign } from './endpoints/mailbox';
-export type { DeletedMail, CardSignature, CardMediaRef, CardPhoto, CardVoice, CardExchange, CardExchangePage, CardReplySummary, CardReplyBody, HolidayCards, CardFrame, CardShape, HolidayCardDesign, HolidayCardCollection, HolidayCardArrival, HolidayCardArrivalsFor, HolidayCardNoteIdea, HolidayCardPreview, HolidayCardList, HolidayCardListLine, HolidayCardListPreview, HolidayCardListResult, SentHolidayCard, SentPiece, SentPieceDetail, SentTrailStep, WaitingHolidayCard, CardTravel, CardTravelPostmark, CardTown, PassOnBody, PassOnPreview, CardJourney, CardJourneyStop, CardJourneyGoal } from './endpoints/mailbox';
+export type { DeletedMail, CardSignature, CardMediaRef, CardPhoto, CardVoice, CardExchange, CardExchangePage, CardReplySummary, CardReplyBody, HolidayCards, CardEnvelope, CardFrame, CardKind, CardSheetList, CardShape, SheetKind, SheetLater, HolidayCardDesign, HolidayCardCollection, HolidayCardArrival, HolidayCardArrivalsFor, HolidayCardNoteIdea, HolidayCardPreview, HolidayCardList, HolidayCardListLine, HolidayCardListPreview, HolidayCardListResult, SentHolidayCard, SentPiece, SentPieceDetail, SentTrailStep, WaitingHolidayCard, CardTravel, CardTravelPostmark, CardTown, PassOnBody, PassOnPreview, CardJourney, CardJourneyStop, CardJourneyGoal } from './endpoints/mailbox';
 export { getBalance, createPaymentIntent, requestPayout } from './endpoints/payments';
 export {
   uploadGigMedia,
@@ -204,6 +243,7 @@ export {
   acceptOwnershipClaimMerge,
   challengeOwnershipClaim,
 } from './endpoints/homeOwnership';
+export type { RefusedClaim } from './endpoints/homeOwnership';
 export { getLinkPreview } from './endpoints/linkPreview';
 export type { LinkPreviewData } from './endpoints/linkPreview';
 
@@ -211,13 +251,14 @@ export type { LinkPreviewData } from './endpoints/linkPreview';
 export type { Post, PostType, PostVisibility, PostFormat, FeedSurface, PostComment, PostCreator, PostingIdentity, MapMarker, MatchedBusiness, FeedResponseV2, CursorPagination, SafetyAlertKind, LocationPrecision, VisibilityScope, PostAs, PersonalPostAs, PersonaPostAudience, Audience, DistributionTarget, FeedScope, PrecheckResult, FeedPreferences, ActiveSportsEvent, ActiveSportsEventsResponse } from './endpoints/posts';
 export type { ProfessionalCategory, ProfessionalProfile } from './endpoints/professional';
 export type { GigBid, GigCluster, GigStack, BrowseSections, BrowseResponse } from '@pantopus/types';
-export type { PriceBenchmark, RebookableGig } from './endpoints/gigs';
+export type { PriceBenchmark, RebookableGig, SavedTaskSearch } from './endpoints/gigs';
 
 // Types from listings (marketplace redesign)
-export type { Listing, ListingLayer, ListingType, ListingCategory, ListingCondition, ListingStatus, ListingCreator, MarketplaceBrowseParams, MarketplaceBrowseResponse, MarketplaceDiscoverResponse, MarketplaceAutocompleteResponse, ListingCategoryCluster, ListingOffer, ListingOfferStatus, ReputationScore, PriceSuggestion, TransactionReview } from './endpoints/listings';
+export type { Listing, ListingLayer, ListingType, ListingCategory, ListingCondition, ListingStatus, ListingCreator, MarketplaceBrowseParams, MarketplaceBrowseResponse, MarketplaceDiscoverResponse, MarketplaceAutocompleteResponse, ListingCategoryCluster, ListingOffer, ListingOfferStatus, CardConfirm, ReputationScore, PriceSuggestion, TransactionReview, SavedSearch, ItemSearchFilters, ShopWatch, ShopWatchList, ShopWatchWish } from './endpoints/listings';
 
 // Types from businesses
-export type { BusinessUser, BusinessProfile, BusinessLocation, BusinessDiscoverItem, MapBusinessMarker, BusinessInsights, DiscoverySearchResult, DiscoverySearchResponse, CatalogCategory, CatalogItem, CatalogPreviewItem, DiscoverySort, EndorsementInfo, OnboardingChecklistItem, OnboardingStatus, VerificationEvidence, VerificationStatus, FoundingOfferStatus, FoundingSlotClaim, BusinessDashboardResponse, BusinessInvoice, InvoiceLineItem, InvoiceRecipient, BusinessPage, BusinessMembership, BusinessReview, BusinessHours, BusinessSpecialHours } from './endpoints/businesses';
+export type { BusinessUser, BusinessProfile, BusinessLocation, BusinessDiscoverItem, MapBusinessMarker, BusinessInsights, DiscoverySearchResult, DiscoverySearchResponse, CatalogCategory, CatalogItem, CatalogPreviewItem, MatchedItem, NearbyShop, ItemSearchResult, DiscoverySort, EndorsementInfo, OnboardingChecklistItem, OnboardingStatus, VerificationEvidence, VerificationStatus, FoundingOfferStatus, FoundingSlotClaim, BusinessDashboardResponse, BusinessInvoice, InvoiceLineItem, InvoiceRecipient, BusinessPage, BusinessMembership, BusinessReview, BusinessHours, BusinessSpecialHours, MapBusinessesResponse, BusinessMapGroup, MapListing, MapListingCell, ListingOfficialLine, BusinessListing, SearchListing, ListingReportKind, BusinessMapSearchResponse, BusinessSuggestKind, BusinessSuggestion, BusinessSuggestResponse, PublicCatalogItem, PublicBusinessBooking, BusinessLiveMoment, MapLatestMoment, InsightsPeriod, InsightsTrend, InsightsCapabilities, InsightsViewSource, InsightsPage, InsightsCard, InsightsBlock, InsightsRow, InsightsTile, InsightsAction,
+  InsightsActionTaps, InsightsFunnel, InsightsTopMoment, InsightsPresence, InsightsServices, InsightsCustomers, InsightsRevenue, InsightsActionQueue, LocalPotential, LocalPotentialRadius, LocalPotentialTier, BusinessPublicEvent, BusinessPublicEventSource, BusinessPageSource, InquirySource } from './endpoints/businesses';
 
 // Types from homeOwnership
 export type {
@@ -376,7 +417,7 @@ export type {
 
 // Funnel — pre-account instrumentation beacons (wedge Phase 1)
 export * as funnel from './endpoints/funnel';
-export { recordFunnelEvent, rememberFunnelRoute, getFunnelRoute, getFunnelAnonId } from './endpoints/funnel';
+export { recordFunnelEvent, recordCardWanted, rememberFunnelRoute, getFunnelRoute, getFunnelAnonId } from './endpoints/funnel';
 export type { FunnelLayout } from './endpoints/funnel';
 export type { ClientFunnelEventType } from './endpoints/funnel';
 
@@ -432,13 +473,13 @@ export type {
   ProfilePage, ProfilePageHeader, ProfilePageSummary, ProfilePageTab, ProfilePageAction, ProfileBlock, ProfileKnownBlock,
   ProfileLine, ProfileBadgeLine, ProfileInk, ProfileLane, ProfileView, ProfilePreviewView, ProfileLink, ProfileMore,
   ProfileRings, ProfilePlace, ProfileShare, ProfileSharePart, ProfileSharePartKey, ProfilePartSetting,
-  ProfileLinesBlock, ProfileSaysBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileLinesForYouBlock, ProfileKnownForRead, ProfileKnownForSheet, ProfileOpenDoorsBlock, ProfileLeaveCard, ProfileCardSheet, ProfileCard, ProfileCardsBlock, ProfileDoorSetting, ProfileInCommonBlock, ProfileDoorsBlock,
+  ProfileLinesBlock, ProfileSaysBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileKnownForHiddenBlock, ProfileLinesForYouBlock, ProfileKnownForRead, ProfileKnownForSheet, ProfileOpenDoorsBlock, ProfileLeaveCard, ProfileCardSheet, ProfileCard, ProfileCardsBlock, ProfileDoorSetting, ProfileInCommonBlock, ProfileDoorsBlock,
   ProfileDoor, ProfileShelfBlock, ProfileNoticeBlock, ProfilePromptsBlock, ProfilePinnedPostsBlock, ProfileRowsBlock, ProfileCanDoBlock,
   ProfileSkill, ProfilePiecesBlock, ProfilePiece, ProfileWorkRingsBlock, ProfileCircleBlock, ProfileCirclePerson,
-  ProfileOwnsBlock, ProfileRecordChartBlock, ProfileMoreCloserBlock, ProfilePieceRead, ProfileMonthRead, ProfileShareLink, ProfileMark,
-  ProfileLinkCard, ProfileCredit, ProfileAttachment, ProfilePieceOffer, ProfilePieceFields, ProfileMyPieces,
+  ProfileOwnsBlock, ProfileRecordChartBlock, ProfileMoreCloserBlock, ProfilePieceRead, ProfileMonthRead, ProfileLinkPiece, ProfileShareLink, ProfileMark,
+  ProfileLinkCard, ProfileLinkSignIn, ProfileCredit, ProfileAttachment, ProfilePieceOffer, ProfilePieceFields, ProfileMyPieces,
   ProfileAsk, ProfileSuggestedCredit, ProfileRoleLine, ProfileRoleFields,
-  ProfileCircleRead, ProfileCircleGroup, ProfileShelfObject,
+  ProfileCircleRead, ProfileCircleGroup, ProfileCover, ProfileCoverFrame, ProfileShelfObject, ProfileWallBlock, ProfileWallFrame,
   ProfileMet, ProfileHandshakeThem, ProfileDistance, ProfileAskBox, ProfileAskAnswer,
 } from './endpoints/profilePage';
 export type { RecordWatch, RecordWatchEvaluation } from './endpoints/recordWatch';
@@ -453,7 +494,10 @@ export type { RentReport } from './endpoints/realRent';
 
 // Faster home verification (FASTVERIFY): the verify sheet's choices and the fast checks, behind database flags.
 export * as homeVerify from './endpoints/homeVerify';
-export type { VerifyOptions, VerifyOption, VerifyOptionId, VerifyLevel, FastCheckKind } from './endpoints/homeVerify';
+export type {
+  VerifyOptions, VerifyOption, VerifyOptionId, VerifyLevel, FastCheckKind, OwnerCheck, SaleQuestion, IdCheckState,
+  OwnerNoticeState, OwnerObjectionReason,
+} from './endpoints/homeVerify';
 
 // Place — Unlisted: the address-removal surface (Wave 4)
 export * as unlisted from './endpoints/unlisted';

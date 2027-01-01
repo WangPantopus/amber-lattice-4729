@@ -7,8 +7,9 @@
 const { tie, normalizePhone, namesAgree } = require('../../utils/businessTieRule');
 const sources = require('./sources');
 const { recordIdOf, catalogRefOf } = require('./link');
-const { domainOf, displayPhone, isoDay, httpsUrl, categoryOfRecord } = require('./proofs');
+const { domainOf, displayPhone, isoDay, httpsUrl, categoryOfRecord, recordFromCatalog } = require('./proofs');
 const { osmHoursNear, osmHoursFor } = require('./osmHours');
+const { websiteOfCandidate } = require('./fromWebsite');
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const CACHE_MAX = 500;
@@ -46,6 +47,8 @@ const LISTING_SOURCES = { overture: 'overture', foursquare: 'foursquare', allthe
 // can be anywhere (an Oregon licence held by a contractor in Missouri).
 const ISSUING_STATES = {
   wa: 'Washington', or: 'Oregon', ny: 'New York', co: 'Colorado', ct: 'Connecticut', fl: 'Florida', ca: 'California',
+  pa: 'Pennsylvania', tx: 'Texas', de: 'Delaware', mo: 'Missouri', la: 'Louisiana', dc: 'District of Columbia',
+  md: 'Maryland', ma: 'Massachusetts',
 };
 function issuingState(source) {
   return ISSUING_STATES[String(source || '').split('_')[0]] || null;
@@ -70,7 +73,7 @@ async function officialLines(record) {
     const since = yearOf(licence?.since || record.valid_from);
     lines.push({
       kind: 'licence',
-      text: `${issuingState(record.source) ? `${issuingState(record.source)} ` : ''}contractor licence ${licence?.number || record.identifiers.licence}`
+      text: `${issuingState(record.source) ? `${issuingState(record.source)} ` : ''}contractor license ${licence?.number || record.identifiers.licence}`
         + `${status ? ` · ${status[0].toUpperCase()}${status.slice(1)}` : ''}${since ? ` since ${since}` : ''}`,
       state: status === 'active' ? 'good' : 'warn',
       source_label: label,
@@ -147,9 +150,14 @@ async function listingsForRecord(record) {
   const recordTie = { name: record.name, phone_e164: record.phone_e164, street: record.address, zipcode: record.zipcode };
   const seen = new Set();
   return found.filter((p) => {
-    if (!p || seen.has(p.pantopus_id)) return false;
+    if (!p || p.has_place_listing === false || seen.has(p.pantopus_id)) return false;
     seen.add(p.pantopus_id);
-    const byPhone = tie(recordTie, { name: p.name, phone_e164: p.phone_e164, street: p.street, zipcode: p.zipcode });
+    const byPhone = tie(recordTie, {
+      name: p.name,
+      phone_e164: p.phone_e164 || p.registry?.phone_e164 || null,
+      street: p.street,
+      zipcode: p.zipcode,
+    });
     const byDomain = record.website_domain && p.website_domain === record.website_domain && namesAgree(record.name, p.name);
     return byPhone === 'tied' || byDomain;
   }).sort((a, b) => String(b.source_date || '').localeCompare(String(a.source_date || '')));
@@ -157,14 +165,14 @@ async function listingsForRecord(record) {
 
 /** The records tied to a listing by its phone. */
 async function recordsForPlace(place) {
-  const phone = normalizePhone(place.phone_e164);
+  const phone = normalizePhone(place.phone_e164 || place.registry?.phone_e164);
   if (!phone) return [];
   const { value } = await sources.call('records', 'searchRecords', [{ phone, limit: 5 }], []);
   const ids = (value || []).map((c) => c.id).filter(Boolean);
   const full = await Promise.all(ids.map((id) => sources.call('records', 'getRecord', [id], null)));
   return full.map((r) => r.value).filter((r) => r && tie(
     { name: r.name, phone_e164: r.phone_e164, street: r.address, zipcode: r.zipcode },
-    { name: place.name, phone_e164: place.phone_e164, street: place.street, zipcode: place.zipcode },
+    { name: place.name, phone_e164: phone, street: place.street, zipcode: place.zipcode },
   ) === 'tied');
 }
 
@@ -186,7 +194,9 @@ async function websitePart(url, userId, known, requestSignal) {
  */
 async function enrichPreview(body, { userId, signal }) {
   const candidateId = String(body.candidate_id || '');
-  const websiteInput = body.website_url ? String(body.website_url).slice(0, 2048) : '';
+  // A business known only from the website its owner pasted (fromWebsite.js).
+  const ownSite = websiteOfCandidate(candidateId);
+  const websiteInput = ownSite || (body.website_url ? String(body.website_url).slice(0, 2048) : '');
   const key = `${userId}|${candidateId}|${websiteInput}`;
   const hit = cached(key);
   if (hit) return hit;
@@ -194,7 +204,9 @@ async function enrichPreview(body, { userId, signal }) {
   let record = null;
   let place = null;
   let osmRef = null;
-  if (candidateId.startsWith('rec:')) {
+  if (ownSite) {
+    // Nothing to look up: the site is all there is.
+  } else if (candidateId.startsWith('rec:')) {
     const id = recordIdOf(candidateId);
     const { ok, value } = id ? await sources.call('records', 'getRecord', [id], null) : { ok: true, value: null };
     if (!ok) return { unavailable: true };
@@ -202,20 +214,37 @@ async function enrichPreview(body, { userId, signal }) {
   } else {
     const ref = catalogRefOf(candidateId);
     if (ref?.pantopusId) {
-      const { ok, value } = await sources.call('catalog', 'byId', [ref.pantopusId], null);
-      if (!ok) return { unavailable: true };
-      place = value;
+      if (/^biz_sub_[a-z0-9]{1,32}$/.test(ref.pantopusId)) {
+        // eslint-disable-next-line global-require
+        const submissions = require('../businessMap/submissions');
+        const sub = await submissions.getApprovedSubmission(ref.pantopusId);
+        place = sub ? submissions.submissionToCatalogPlace(sub) : null;
+      } else {
+        const { ok, value } = await sources.call('catalog', 'byId', [ref.pantopusId], null);
+        if (!ok) return { unavailable: true };
+        place = value;
+      }
+      if (place) {
+        try {
+          const exclusions = require('../businessMap/exclusions');
+          const ex = await exclusions.current();
+          const ov = ex?.overrides?.get(place.pantopus_id);
+          if (ov) place = exclusions.applyOverrideToPlace(place, ov);
+        } catch {
+          // Best-effort overlay: never block claim prefill if exclusions are unavailable.
+        }
+      }
     } else if (ref?.osmRef) {
       osmRef = ref.osmRef;
     }
   }
-  if (!record && !place && !osmRef) return null;
+  if (!record && !place && !osmRef && !ownSite) return null;
 
   const [listings, records] = await Promise.all([
-    record ? listingsForRecord(record) : Promise.resolve(place ? [place] : []),
+    record ? listingsForRecord(record) : Promise.resolve(place && place.has_place_listing !== false ? [place] : []),
     place ? recordsForPlace(place) : Promise.resolve(record ? [record] : []),
   ]);
-  const officialRecord = records[0] || null;
+  const officialRecord = records[0] || (place ? recordFromCatalog(place) : null);
   const listing = listings[0] || null;
 
   // Hours: the listing's (AllThePlaces), else a map place's opening_hours (the one chosen, or one by the listing).
@@ -270,10 +299,14 @@ async function enrichPreview(body, { userId, signal }) {
       checked_on: null, official: false }] : []),
     ...websiteFields,
     ...osmFields,
+    ...(ownSite && site.website?.fetched ? [{ key: 'website', value: httpsUrl(site.website.final_url) || ownSite, source: 'website',
+      source_label: 'Your website', checked_on: null, official: false }] : []),
   ];
+  // The address a site gives for itself, when nothing else says where the business is.
+  const siteAddress = ownSite ? websiteFields.find((f) => f.key === 'address')?.value || null : null;
 
   const homeLike = Boolean(officialRecord?.is_home_like || officialRecord?.is_individual || listing?.home_like);
-  const street = homeLike ? null : (listing?.street || officialRecord?.address || null);
+  const street = homeLike ? null : (listing?.street || officialRecord?.address || siteAddress?.street || null);
   const answer = {
     candidate_id: candidateId,
     fields,
@@ -286,9 +319,9 @@ async function enrichPreview(body, { userId, signal }) {
     suggested_entity_type: entityTypeOf(officialRecord) || site.suggested_entity_type || null,
     location: {
       street,
-      city: listing?.city || officialRecord?.city || null,
-      state: listing?.state || officialRecord?.state || null,
-      zipcode: listing?.zipcode || officialRecord?.zipcode || null,
+      city: listing?.city || officialRecord?.city || siteAddress?.city || null,
+      state: listing?.state || officialRecord?.state || siteAddress?.state || null,
+      zipcode: listing?.zipcode || officialRecord?.zipcode || siteAddress?.zipcode || null,
       lat: Number.isFinite(listing?.lat) ? listing.lat : (osm?.lat ?? null),
       lng: Number.isFinite(listing?.lng) ? listing.lng : (osm?.lng ?? null),
       home_like: homeLike,
@@ -299,7 +332,8 @@ async function enrichPreview(body, { userId, signal }) {
   };
   if (!domainOf(answer.website.url)) answer.website.url = websiteUrl;
   // Not kept while OSM hasn't answered yet: its answer lands in its own cache, so the next ask has the hours.
-  if (!osmAsked || osm) remember(key, answer);
+  // Nor a pasted site that couldn't be opened: its owner tries again.
+  if ((!osmAsked || osm) && !(ownSite && !answer.website.fetched)) remember(key, answer);
   return answer;
 }
 

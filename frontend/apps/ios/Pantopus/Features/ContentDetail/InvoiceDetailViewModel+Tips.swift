@@ -29,6 +29,13 @@ public extension InvoiceDetailViewModel {
         let reference = Self.reference(for: invoiceId)
         guard let invoice else { return "Invoice \(reference) via Pantopus" }
         let total = Self.money(invoice.totalCents)
+        if invoice.refundNote != nil, invoice.refundedCents == 0 {
+            return "Invoice \(reference) · Paid \(total) via Pantopus. The refund came back."
+        }
+        if invoice.refundNote == nil, invoice.isRefunded { return "Invoice \(reference) · \(total) refunded in full via Pantopus" }
+        if invoice.refund != nil {
+            return "Invoice \(reference) · Paid \(total), \(Self.money(invoice.refundedCents)) refunded via Pantopus"
+        }
         return invoice.status == "paid"
             ? "Invoice \(reference) · Paid \(total) via Pantopus"
             : "Invoice \(reference) · \(total) due via Pantopus"
@@ -44,16 +51,30 @@ public extension InvoiceDetailViewModel {
     internal func finishCheckout(_ outcome: CheckoutOutcome) async {
         switch outcome {
         case .paid:
-            // The charge succeeded — tell the server so the invoice flips to
-            // `paid`. A failure here is not a payment failure (the Stripe
-            // webhook also reconciles), so we still report success and let the
-            // re-read decide what the screen shows.
-            _ = try? await api.request(
-                BusinessInvoicesEndpoints.confirmInvoicePayment(id: invoiceId),
-                as: BusinessInvoiceResponse.self
-            )
-            paymentStatus = .paid
+            // The card was accepted — tell the server so the invoice flips to
+            // `paid`. The server may refuse at this moment (a total for money
+            // between people would be passed, the request was cancelled):
+            // nothing was taken then, and its sentence says so. Any other
+            // failure leaves the answer open (the Stripe webhook also
+            // reconciles): it reads as paid only if the re-read says `paid`.
+            var isUnheard = false
+            do {
+                _ = try await api.request(
+                    BusinessInvoicesEndpoints.confirmInvoicePayment(id: invoiceId),
+                    as: BusinessInvoiceResponse.self
+                )
+                paymentStatus = .paid
+            } catch {
+                if case let .refused(message) = MoneyErrorBody.confirmAnswer(for: error) {
+                    paymentStatus = .declined(message: message)
+                } else {
+                    isUnheard = true
+                }
+            }
             await fetch(showLoading: false)
+            if isUnheard { paymentStatus = invoice?.status == "paid" ? .paid : .unconfirmed }
+            // "To pay" and the chat's card for it follow at once.
+            if api === APIClient.shared { ToPayCountStore.shared.moneyChanged() }
         case .canceled:
             paymentStatus = .canceled
         case let .declined(message), let .failed(message):

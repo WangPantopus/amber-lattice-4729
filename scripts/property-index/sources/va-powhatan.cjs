@@ -40,7 +40,7 @@ const said = (value) => (/[A-Z]{2}/i.test(String(value ?? '')) ? word(value) : n
 // The county's use codes: 200 single family suburban, 500 and 600 agricultural and undeveloped land (20-99 and 100+ acres), 300 multi-family,
 // 400 commercial and industrial, 7xx public and exempt; the letter says R with a residence, V vacant, C commercial, U a condominium. A farm
 // with a residence is a home. The building's style says when a home is a manufactured home ("Double Wide", "Single Wide") or a townhouse.
-function useOf(code, style) {
+function useOf(code, style, bedrooms) {
   const c = String(code || '').trim().toUpperCase();
   if (/^[256]00R$/.test(c)) {
     if (/wide/i.test(style || '')) return ['property', 'mobile_home'];
@@ -48,6 +48,8 @@ function useOf(code, style) {
     return ['property', 'house'];
   }
   if (c === '300R' || c === '300C') return ['building', 'multi_unit'];
+  // A residence (R) on a business's or an exempt owner's parcel, or bedrooms in a building with a value on any other: a home, of a kind the code doesn't say.
+  if (/R$/.test(c) || bedrooms) return ['property', /wide/i.test(style || '') ? 'mobile_home' : null];
   if (/^[256]00V$/.test(c)) return ['parcel', null];
   return ['other', null];
 }
@@ -102,7 +104,8 @@ async function* build({ work, today }) {
     const residence = residences.get(pid);
     const key = residence ? `${pid}:${residence.CNS_BID}` : null;
     const style = key ? styles.get(key)?.CNS_STYLE_DESC : null;
-    const [kind, homeType] = useOf(row.REM_USE_CODE, style);
+    const parcel = parcels.get(pid);
+    const [kind, homeType] = useOf(row.REM_USE_CODE, style, (positive(parcel?.PRC_TTL_ASSESS_IMPROVEMENTS) || positive(parcel?.PRC_TTL_ASSESS_BLDG)) && positive(residence?.CNS_NUM_BEDRM));
     const zip = zipCode(row.REM_PRCL_LOCN_ZIP);
     const city = String(word(row.REM_PRCL_LOCN_CITY) || '').toUpperCase();
     const where = { ...address, city: zip && zipSet.has(zip) && (cityCounts.get(city) || 0) >= 50 ? city : '', zip: zip && zipSet.has(zip) ? zip : '' };
@@ -138,7 +141,6 @@ async function* build({ work, today }) {
     // Acres", PRC_TTL_LND_AREA_ACRES); never the parcel map's area (PRC_GIS_AREA, which the county leaves empty anyway). A lot the county
     // prices as one "Buildable Lot" carries 0.000023 acres (one square foot) there, a placeholder, not a size: an acreage under 0.01 acre is
     // no lot, and the other field is used only when it holds a real area.
-    const parcel = parcels.get(pid);
     put(facts, 'lot_acres', acresOf(row.REM_LEGAL_AREA) || acresOf(parcel?.PRC_TTL_LND_AREA_ACRES));
     if (parcel) {
       put(facts, 'market_value', positive(parcel.PRC_TTL_ASSESS));

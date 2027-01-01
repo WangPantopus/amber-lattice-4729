@@ -51,16 +51,25 @@ struct ProfileHandshakeScanner: View {
                 } else {
                     unavailable
                 }
-                VStack {
-                    Spacer()
-                    Text(model.problem ?? "Point your camera at the code on their phone.")
-                        .scaledFont(14)
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(Theme.Color.appTextInverse)
-                        .padding(Spacing.s3)
-                        .frame(maxWidth: .infinity)
-                        .background(Color.black.opacity(0.6))
-                        .accessibilityIdentifier("profileHandshakeScanHint")
+                if WideLayout.isBigScreen, authorization == .authorized, !isSimulator {
+                    // Across a big picture: a frame in the middle to hold the code in, the words right under it.
+                    VStack(spacing: Spacing.s4) {
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .strokeBorder(Theme.Color.appTextInverse, lineWidth: 4)
+                            .frame(maxWidth: 300, maxHeight: 300)
+                            .aspectRatio(1, contentMode: .fit)
+                            .accessibilityHidden(true)
+                        hint
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .frame(maxWidth: 420)
+                    }
+                    .padding(Spacing.s4)
+                    .centeredClearOfFold()
+                } else {
+                    VStack {
+                        Spacer()
+                        hint
+                    }
                 }
             }
             #if DEBUG
@@ -74,6 +83,17 @@ struct ProfileHandshakeScanner: View {
             authorization = await AVCaptureDevice.requestAccess(for: .video) ? .authorized : .denied
         }
         .accessibilityIdentifier("profileHandshakeScanner")
+    }
+
+    private var hint: some View {
+        Text(model.problem ?? "Point your camera at the code on their phone.")
+            .scaledFont(14)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(Theme.Color.appTextInverse)
+            .padding(Spacing.s3)
+            .frame(maxWidth: .infinity)
+            .background(Color.black.opacity(0.6))
+            .accessibilityIdentifier("profileHandshakeScanHint")
     }
 
     private var unavailable: some View {
@@ -109,6 +129,7 @@ struct ProfileHandshakeScanner: View {
                 Task { await model.read(code: code) }
             }
             .frame(minWidth: 44, minHeight: 44)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("profileHandshakePasteRead")
         }
         .padding(Spacing.s4)

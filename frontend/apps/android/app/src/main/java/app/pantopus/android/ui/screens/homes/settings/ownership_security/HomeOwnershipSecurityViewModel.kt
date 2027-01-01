@@ -255,6 +255,7 @@ class HomeOwnershipSecurityViewModel
                                     claimWindowActive =
                                         body.security.claimWindowActive ?: current.claimWindowActive,
                                     ownerCount = body.security.ownerCount ?: current.ownerCount,
+                                    canChangeOwnerClaims = body.security.canChangeOwnerClaims ?: current.canChangeOwnerClaims,
                                 )
                             policy = merged
                             _footerCaption.value = footerFor(merged)
@@ -307,7 +308,7 @@ class HomeOwnershipSecurityViewModel
         // Group projection — mirror of iOS `groups(_:)`.
 
         private fun groups(dto: HomeOwnershipSecurityDto): List<GroupedListGroup> =
-            listOf(
+            listOfNotNull(
                 GroupedListGroup(
                     id = GROUP_MASK,
                     overline = "Privacy & Discoverability",
@@ -348,7 +349,8 @@ class HomeOwnershipSecurityViewModel
                                     ),
                             )
                         },
-                ),
+                    // Who may claim to own the home is the owners' to decide; an admin has the rest of this screen.
+                ).takeIf { dto.canChangeOwnerClaims != false },
             )
 
         /**
@@ -417,12 +419,12 @@ class HomeOwnershipSecurityViewModel
                         val date = formattedDate(dto.claimWindowEndsAt)
                         GroupedListBanner(
                             icon = PantopusIcon.Clock,
-                            title = "Claim Window Active",
+                            title = "A co-owner can still confirm this home",
                             subtitle =
                                 if (date != null) {
-                                    "Co-owners can verify ownership until $date."
+                                    "Somebody who owns it too can show that here until $date."
                                 } else {
-                                    "Co-owners can verify ownership while the window is open."
+                                    "Somebody who owns it too can show that here."
                                 },
                             style = GroupedListBanner.Style.Stealth,
                         )
@@ -430,8 +432,8 @@ class HomeOwnershipSecurityViewModel
                     "review_required" ->
                         GroupedListBanner(
                             icon = PantopusIcon.Shield,
-                            title = "Review Required",
-                            subtitle = "New owner claims require manual review.",
+                            title = "A person checks who owns this home",
+                            subtitle = "If somebody says that they own it, a reviewer looks at it first.",
                             style = GroupedListBanner.Style.Stealth,
                         )
                     "disputed" ->
@@ -445,7 +447,7 @@ class HomeOwnershipSecurityViewModel
                         GroupedListBanner(
                             icon = PantopusIcon.Lock,
                             title = "Home protections enabled",
-                            subtitle = "Some actions require support.",
+                            subtitle = "For some changes, write to support.",
                             style = GroupedListBanner.Style.Stealth,
                         )
                     else -> null

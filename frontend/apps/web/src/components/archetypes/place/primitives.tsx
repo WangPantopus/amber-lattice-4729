@@ -9,10 +9,11 @@
 
 'use client';
 
-import { useId, type KeyboardEvent } from 'react';
+import type { KeyboardEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ArrowRight, Check, ChevronRight, Home, User } from 'lucide-react';
+import { HIT_AREA } from './hitArea';
 
 // ── Icon tone tile ──────────────────────────────────────────
 // Rounded square that carries the section's lucide glyph. `home` is
@@ -63,7 +64,7 @@ export function TextButton({ children, onClick, arrow = true, type = 'button', c
     <button
       type={type}
       onClick={onClick}
-      className={`inline-flex items-center gap-1 bg-transparent p-0 text-sm font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300 transition-colors ${className}`}
+      className={`inline-flex items-center gap-1 bg-transparent p-0 text-sm font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300 transition-colors ${HIT_AREA.text} ${className}`}
     >
       {children}
       {arrow ? <ArrowRight size={15} strokeWidth={2.25} className="shrink-0" /> : null}
@@ -83,33 +84,6 @@ const DOT_TONE: Record<StatusDotTone, string> = {
 
 export function StatusDot({ tone = 'success' }: { tone?: StatusDotTone }) {
   return <span className={`inline-block w-2 h-2 rounded-full shrink-0 ${DOT_TONE[tone]}`} />;
-}
-
-// ── Qualitative value sparkline (home-green trend) ──────────
-// Shape is illustrative, not data-bound — a calm upward trend in the
-// Place accent. currentColor keeps it token-driven (text-app-home).
-export function Sparkline({ className = '' }: { className?: string }) {
-  const gid = `place-spark-${useId().replace(/:/g, '')}`;
-  const pts = '0,26 14,24 28,25 42,20 56,21 70,15 84,13 98,8 112,9 126,4';
-  return (
-    <svg
-      width="118"
-      height="34"
-      viewBox="0 0 126 30"
-      className={`shrink-0 overflow-visible text-app-home ${className}`}
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="currentColor" stopOpacity="0.16" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <polygon points={`0,30 ${pts} 126,30`} fill={`url(#${gid})`} />
-      <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="126" cy="4" r="2.6" fill="currentColor" />
-    </svg>
-  );
 }
 
 // ── Verified / claimed avatar ───────────────────────────────
@@ -187,14 +161,6 @@ export function PlaceAvatar({ initials = 'RC', status = 'verified', size = 40, l
   );
 }
 
-// ── Card shell — white, bordered, rounded-2xl, shadow-sm ─────
-// The one card frame for the whole archetype. No left-border accents.
-export interface PlaceCardProps {
-  children: ReactNode;
-  onClick?: () => void;
-  className?: string;
-}
-
 /**
  * Keyboard and screen-reader access for a clickable card that has no controls
  * of its own: it acts as one button (Tab reaches it; Enter or Space opens it).
@@ -210,15 +176,4 @@ export function cardButtonProps(onClick?: () => void) {
       onClick();
     },
   };
-}
-
-export function PlaceCard({ children, onClick, className = '' }: PlaceCardProps) {
-  return (
-    <div
-      onClick={onClick}
-      className={`bg-app-surface border border-app-border rounded-2xl shadow-sm ${onClick ? 'cursor-pointer' : ''} ${className}`}
-    >
-      {children}
-    </div>
-  );
 }

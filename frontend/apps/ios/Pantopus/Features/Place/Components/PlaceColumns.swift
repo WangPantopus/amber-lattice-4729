@@ -36,11 +36,38 @@ extension View {
     /// read across both columns line by line). `trimsTop`: how much of its top padding to leave out when it starts
     /// its column, so the two columns start level.
     func placeColumn(_ column: PlaceColumn, order: Int, trimsTop: CGFloat = 0) -> some View {
-        // A container, so the priority orders the section as a whole and its rows keep their own frames (a priority
-        // on a single row's wrapper would stretch the row's VoiceOver frame to the wrapper).
-        accessibilityElement(children: .contain)
-            .accessibilitySortPriority(-Double(order))
+        modifier(PlaceSectionReadingOrder(order: order))
             .layoutValue(key: PlaceColumnKey.self, value: PlaceColumnPlacement(column: column, trimsTop: trimsTop))
+    }
+}
+
+/// Where two columns may come, a section is read whole, in the written order. A phone's one column reads in that order
+/// by itself, so its rows stay as they were before the columns.
+private struct PlaceSectionReadingOrder: ViewModifier {
+    let order: Int
+    @Environment(\.placeSectionsGroupOnPhones) private var groupsOnPhones
+
+    func body(content: Content) -> some View {
+        if groupsOnPhones || WideLayout.mayBeBigScreen {
+            // A container, so the priority orders the section as a whole and its rows keep their own frames (a priority
+            // on a single row's wrapper would stretch the row's VoiceOver frame to the wrapper).
+            content
+                .accessibilityElement(children: .contain)
+                .accessibilitySortPriority(-Double(order))
+        } else {
+            content
+        }
+    }
+}
+
+private struct PlaceSectionsGroupOnPhonesKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var placeSectionsGroupOnPhones: Bool {
+        get { self[PlaceSectionsGroupOnPhonesKey.self] }
+        set { self[PlaceSectionsGroupOnPhonesKey.self] = newValue }
     }
 }
 
@@ -58,6 +85,14 @@ extension EnvironmentValues {
 
 /// Sections in two columns where both fit beside each other, else in one.
 struct PlaceColumns<Content: View>: View {
+    /// Each section goes in whichever column is shorter so far, in the written order, instead of the column it names
+    /// (a Place section page, whose sections come and go with the home and the viewer): neither column is left empty.
+    var balanced = false
+    /// One column in the written order while a side has nothing to show (`PlaceColumnsLayout.oneColumnWhenOneSided`).
+    /// `placeColumnsSplit` still says whether two columns fit, so a section that reads it should not rely on it then.
+    var oneColumnWhenOneSided = false
+    /// VoiceOver takes each section as a group on a phone too, as Your Place and Today have had it.
+    var groupsOnPhones = false
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var hinge: PlaceHinge?
@@ -65,10 +100,26 @@ struct PlaceColumns<Content: View>: View {
 
     var body: some View {
         let splits = !dynamicTypeSize.isAccessibilitySize
-        PlaceColumnsLayout(splits: splits, hinge: hinge) { content() }
-            .environment(\.placeColumnsSplit, splits && PlaceColumnsSplit(width: width, hinge: hinge) != nil)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .readsPlaceHinge($hinge)
+        PlaceColumnsLayout(splits: splits, hinge: hinge, balanced: balanced, oneColumnWhenOneSided: oneColumnWhenOneSided) {
+            content()
+        }
+        .modifier(PlaceSectionsReadTogether())
+        .environment(\.placeSectionsGroupOnPhones, groupsOnPhones)
+        .environment(\.placeColumnsSplit, splits && PlaceColumnsSplit(width: width, hinge: hinge) != nil)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
+    }
+}
+
+/// The sections' reading order stays among themselves: a bar above and a button below keep their places. Only where
+/// two columns may come, as the order itself (`PlaceSectionReadingOrder`).
+struct PlaceSectionsReadTogether: ViewModifier {
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            content.accessibilityElement(children: .contain)
+        } else {
+            content
+        }
     }
 }
 
@@ -126,38 +177,193 @@ struct PlaceColumnsLayout: Layout {
     var gap = PlaceColumnsSplit.gap
     /// The narrowest a column gets.
     var minimumColumn = PlaceColumnsSplit.minimumColumn
+    /// Each section in the column that is shorter so far, instead of the one it names (`PlaceColumns(balanced:)`).
+    var balanced = false
+    /// When one of the two columns would have nothing in it (every section of that side absent), one column in the
+    /// written order instead of the other side squeezed beside a blank half. Off for Your Place and At home, as before.
+    var oneColumnWhenOneSided = false
+    /// The widest that one column gets, centred (`oneColumnWhenOneSided`): a reading width on a screen that took the
+    /// window's width for its two columns. A screen no wider than its reading column (`oneSidedWidth` and its margins,
+    /// `oneSidedMargins`) keeps its width, so the column's edges stay in line with what stands around it.
+    var oneSidedWidth: CGFloat = .infinity
+    var oneSidedMargins: CGFloat = 0
+    /// While the Duo is half folded like a book, that one column takes the larger side beside the fold, as a bar's
+    /// button does (`besideFold()`), instead of lying across it. Off for Your Place and Today, as before.
+    var oneSidedKeepsOffFold = false
 
     private func split(width: CGFloat) -> PlaceColumnsSplit? {
         PlaceColumnsSplit(width: width, hinge: hinge, gap: gap, minimumColumn: minimumColumn)
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+    /// Where the one column goes in a screen this wide, and its width: centred, or beside the fold.
+    private func oneSidedColumn(in width: CGFloat) -> (x: CGFloat, width: CGFloat) {
+        if oneSidedKeepsOffFold, let hinge, hinge.isHalfFolded, hinge.minX > 0, hinge.maxX < width {
+            let trailing = width - hinge.maxX
+            return hinge.minX >= trailing ? (0, hinge.minX) : (hinge.maxX, trailing)
+        }
+        let column = width > oneSidedWidth + oneSidedMargins ? oneSidedWidth : width
+        return (((width - column) / 2).rounded(.down), column)
+    }
+
+    /// Where everything goes in one column as wide as the screen: the largest text sizes' (`splits` false) takes one side
+    /// of the half-folded Duo's crease too, instead of running across it.
+    private func wholeColumn(in width: CGFloat) -> (x: CGFloat, width: CGFloat) {
+        guard !splits, oneSidedKeepsOffFold, hinge?.isHalfFolded == true else { return (0, width) }
+        return oneSidedColumn(in: width)
+    }
+
+    /// Which column each balanced section went in, kept while the columns and the sections stay, so a section that
+    /// grows or shrinks in use (a toast, a part that loads) doesn't send the ones after it to the other column.
+    struct Cache {
+        /// The columns they were balanced for: the width, and where the Duo's fold put them.
+        var split: PlaceColumnsSplit?
+        var inLeading: [Bool] = []
+        /// Each balanced section's height in either column, measured once for the size and the placing of a pass.
+        var measured: (split: PlaceColumnsSplit, heights: [(leading: CGFloat, trailing: CGFloat)])?
+    }
+
+    func makeCache(subviews _: Subviews) -> Cache {
+        Cache()
+    }
+
+    /// A section came, went or changed, so the heights are measured again. The columns are kept:
+    /// `columns(_:split:width:cache:)` decides when the sections go in them anew.
+    func updateCache(_ cache: inout Cache, subviews _: Subviews) {
+        cache.measured = nil
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width ?? PlaceColumnsSplit.minimumColumn
         guard splits, let split = split(width: width) else {
-            return CGSize(width: width, height: Self.frames(subviews[...], width: width, trims: false).height)
+            return CGSize(width: width, height: Self.frames(subviews[...], width: wholeColumn(in: width).width, trims: false).height)
         }
-        let leading = Self.frames(subviews.filter { $0[PlaceColumnKey.self].column == .leading }, width: split.leadingWidth, trims: true)
-        let trailing = Self.frames(subviews.filter { $0[PlaceColumnKey.self].column == .trailing }, width: split.trailingWidth, trims: true)
+        let columns = columns(subviews, split: split, width: width, cache: &cache)
+        if oneSided(columns, split: split) {
+            return CGSize(width: width, height: Self.frames(subviews[...], width: oneSidedColumn(in: width).width, trims: false).height)
+        }
+        let leading = Self.frames(columns.leading, width: split.leadingWidth, trims: true)
+        let trailing = Self.frames(columns.trailing, width: split.trailingWidth, trims: true)
         return CGSize(width: width, height: max(leading.height, trailing.height))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         guard splits, let split = split(width: bounds.width) else {
-            Self.place(subviews[...], at: bounds.origin, width: bounds.width, trims: false)
+            let column = wholeColumn(in: bounds.width)
+            Self.place(subviews[...], at: CGPoint(x: bounds.minX + column.x, y: bounds.minY), width: column.width, trims: false)
             return
         }
+        let columns = columns(subviews, split: split, width: bounds.width, cache: &cache)
+        if oneSided(columns, split: split) {
+            let column = oneSidedColumn(in: bounds.width)
+            Self.place(
+                subviews[...],
+                at: CGPoint(x: bounds.minX + column.x, y: bounds.minY),
+                width: column.width,
+                trims: false
+            )
+            return
+        }
+        Self.place(columns.leading, at: bounds.origin, width: split.leadingWidth, trims: true)
         Self.place(
-            subviews.filter { $0[PlaceColumnKey.self].column == .leading },
-            at: bounds.origin,
-            width: split.leadingWidth,
-            trims: true
-        )
-        Self.place(
-            subviews.filter { $0[PlaceColumnKey.self].column == .trailing },
+            columns.trailing,
             at: CGPoint(x: bounds.minX + split.trailingX, y: bounds.minY),
             width: split.trailingWidth,
             trims: true
         )
+    }
+
+    /// The sections of each column, in the written order: the ones each names, or, balanced, each in the column that
+    /// is shorter when it comes (the leading one on a tie). A balanced page keeps its columns while its columns and
+    /// sections stay and the two columns stay within a screenful-ish of each other.
+    private func columns(
+        _ subviews: Subviews,
+        split: PlaceColumnsSplit,
+        width: CGFloat,
+        cache: inout Cache
+    ) -> (leading: [LayoutSubview], trailing: [LayoutSubview]) {
+        guard balanced else {
+            return (
+                subviews.filter { $0[PlaceColumnKey.self].column == .leading },
+                subviews.filter { $0[PlaceColumnKey.self].column == .trailing }
+            )
+        }
+        let heights = heights(subviews, split: split, cache: &cache)
+        let inLeading: [Bool]
+        if !width.isFinite {
+            // A stack asking how wide this could grow: answer it without forgetting the columns kept for the screen.
+            inLeading = Self.balance(heights)
+        } else {
+            if cache.split != split || cache.inLeading.count != subviews.count || Self.unbalanced(cache.inLeading, heights) {
+                cache.split = split
+                cache.inLeading = Self.balance(heights)
+            }
+            inLeading = cache.inLeading
+        }
+        var leading: [LayoutSubview] = []
+        var trailing: [LayoutSubview] = []
+        for (subview, inLeading) in zip(subviews, inLeading) {
+            if inLeading { leading.append(subview) } else { trailing.append(subview) }
+        }
+        return (leading, trailing)
+    }
+
+    private func heights(
+        _ subviews: Subviews,
+        split: PlaceColumnsSplit,
+        cache: inout Cache
+    ) -> [(leading: CGFloat, trailing: CGFloat)] {
+        if let measured = cache.measured, measured.split == split, measured.heights.count == subviews.count {
+            return measured.heights
+        }
+        let heights = subviews.map { subview in
+            (
+                leading: subview.sizeThatFits(ProposedViewSize(width: split.leadingWidth, height: nil)).height,
+                trailing: subview.sizeThatFits(ProposedViewSize(width: split.trailingWidth, height: nil)).height
+            )
+        }
+        cache.measured = (split, heights)
+        return heights
+    }
+
+    /// `oneColumnWhenOneSided` and a column with nothing in it: no section taller than the gap it keeps above itself.
+    private func oneSided(_ columns: (leading: [LayoutSubview], trailing: [LayoutSubview]), split: PlaceColumnsSplit) -> Bool {
+        guard oneColumnWhenOneSided else { return false }
+        func empty(_ column: [LayoutSubview], width: CGFloat) -> Bool {
+            !column.contains {
+                $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height > $0[PlaceColumnKey.self].trimsTop
+            }
+        }
+        return empty(columns.leading, width: split.leadingWidth) || empty(columns.trailing, width: split.trailingWidth)
+    }
+
+    /// Each section in the column that is shorter when it comes, the leading one on a tie.
+    private static func balance(_ heights: [(leading: CGFloat, trailing: CGFloat)]) -> [Bool] {
+        var leadingHeight: CGFloat = 0
+        var trailingHeight: CGFloat = 0
+        return heights.map { height in
+            if leadingHeight <= trailingHeight {
+                leadingHeight += height.leading
+                return true
+            }
+            trailingHeight += height.trailing
+            return false
+        }
+    }
+
+    /// The kept columns have drifted far apart (a part loaded much taller): more than a third of the taller column and
+    /// more than 320 pt. Or one has nothing left in it while the other has sections to share. A toast or a line of
+    /// text never moves a section.
+    private static func unbalanced(_ inLeading: [Bool], _ heights: [(leading: CGFloat, trailing: CGFloat)]) -> Bool {
+        var leadingHeight: CGFloat = 0
+        var trailingHeight: CGFloat = 0
+        for (inLeading, height) in zip(inLeading, heights) {
+            if inLeading { leadingHeight += height.leading } else { trailingHeight += height.trailing }
+        }
+        if min(leadingHeight, trailingHeight) == 0 {
+            return heights.count { $0.leading > 0 } > 1
+        }
+        let gap = abs(leadingHeight - trailingHeight)
+        return gap > 320 && gap > max(leadingHeight, trailingHeight) / 3
     }
 
     /// Each section's top and height in a column of this width, and the column's height. The first section with
@@ -201,6 +407,8 @@ struct PlaceColumnsLayout: Layout {
 struct PlaceHinge: Equatable {
     let minX: CGFloat
     let maxX: CGFloat
+    /// The Duo is half folded like a book, not lying open.
+    var isHalfFolded = false
 }
 
 #if compiler(>=6.4)
@@ -214,7 +422,7 @@ private struct PlaceHingeReader: ViewModifier {
         content.onGeometryChange(for: PlaceHinge?.self) { proxy in
             proxy.reservedRegions(kind: .division, options: .includeInactive)
                 .first { $0.frame.height > $0.frame.width && $0.frame.minX > 0 && $0.frame.maxX < proxy.size.width }
-                .map { PlaceHinge(minX: $0.frame.minX, maxX: $0.frame.maxX) }
+                .map { PlaceHinge(minX: $0.frame.minX, maxX: $0.frame.maxX, isHalfFolded: $0.isActive) }
         } action: { hinge = $0 }
     }
 }
@@ -230,6 +438,42 @@ extension View {
         }
         #endif
         return AnyView(self)
+    }
+}
+
+extension View {
+    /// For a screen with something for both sides of the Duo's fold (`PlaceColumns`, `WideColumns`), which half folded
+    /// like a book uses both. At the accessibility text sizes its sections are one column: there it keeps to the
+    /// larger page beside the fold, as a screen of one column does (`readableColumnBesideFold()`).
+    func placeKeepsBesideFoldInOneColumn() -> some View {
+        modifier(PlaceOneColumnBesideFold())
+    }
+}
+
+extension View {
+    /// For a page of `PlaceColumns` inside `readableColumn()`: from the width where two columns fit, the reading column
+    /// leaves it the screen's. At the accessibility text sizes its sections are one column, which keeps the reading
+    /// column's width (it has grown with the text). `widens`: false while the page has nothing for a second column.
+    func placeColumnsWiden(_ widens: Bool = true) -> some View {
+        modifier(PlaceColumnsWiden(widens: widens))
+    }
+}
+
+private struct PlaceColumnsWiden: ViewModifier {
+    let widens: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        content.readableColumnWidens(from: widens && !typeSize.isAccessibilitySize ? PlaceColumnsSplit.minimumScreenWidth : .infinity)
+    }
+}
+
+private struct PlaceOneColumnBesideFold: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        // Asked from behind the screen, so a new text size doesn't make the screen anew.
+        content.background { if typeSize.isAccessibilitySize { Color.clear.readableColumnBesideFold() } }
     }
 }
 

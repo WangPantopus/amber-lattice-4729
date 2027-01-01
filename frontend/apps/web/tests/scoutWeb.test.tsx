@@ -28,6 +28,9 @@ import Scout from '@/components/place/scout/Scout';
 
 const push = jest.fn();
 const replace = jest.fn();
+// The side list's "Home tools" row asks for the person's home; these pages are about somebody else's address.
+jest.mock('@/lib/primaryHome', () => ({ usePrimaryHome: () => ({ data: undefined }) }));
+
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push, replace, prefetch: jest.fn() }),
   useParams: () => ({}),

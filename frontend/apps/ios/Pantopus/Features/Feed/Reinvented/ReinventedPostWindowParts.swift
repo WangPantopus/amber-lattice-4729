@@ -16,6 +16,7 @@ struct ReinventedPostWindowViewer: View, Equatable {
     /// The place under the name, tapped: the map behind flies to the Moment's pin; the window stays.
     let onShowPlace: @MainActor (MomentRingDTO) -> Void
     let onClose: @MainActor () -> Void
+    @Environment(\.appSceneID) private var sceneID
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.session === rhs.session && lhs.scheme == rhs.scheme
@@ -25,15 +26,35 @@ struct ReinventedPostWindowViewer: View, Equatable {
         MomentsViewer(
             session: session,
             systemScheme: scheme,
-            stopsOnDisappear: true,
             presentation: .card,
             onShowPlace: onShowPlace,
             onHideAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
             onShowAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
             onClose: onClose
         )
+        // + over the window: the Moment under the Studio waits, and plays on when it closes; so does one that takes its
+        // place meanwhile (a notification tapped).
+        .onChange(of: ReinventedStudioPresenter.shared.isOver(sceneID), initial: true) { _, isOver in
+            session.isUnderStudio = isOver
+        }
+        // It stops with its window, but not once the full screen has taken the same watching over (the Duo closed, turned or
+        // stood on a table; an iPad's window made narrow): it plays on there, with what is open over it.
+        .onDisappear { if ReinventedViewerPresenter.shared.watching !== session { session.end() } }
         // Another Moment opened in the window is a viewer of its own, started from its beginning.
         .id(session.id)
+    }
+}
+
+extension ReinventedPostWindowModel {
+    /// A Retake or a sky piece opened from a row, in a sheet over everything: a Moment that plays here makes way for it, as
+    /// for any other row, instead of playing on under it. A post being read stays.
+    func momentMakesWay() {
+        if watching != nil { close() }
+    }
+
+    /// One's own kept Moment, from My Atlas: in the window as anybody else's, or in a sheet on the phone's shape.
+    func open(own moment: MomentDTO, in atlas: ReinventedAtlasModel, orIn sheet: Binding<MomentDTO?>) {
+        if !open(kept: moment, in: atlas) { sheet.wrappedValue = moment }
     }
 }
 
@@ -54,6 +75,12 @@ struct ReinventedPostWindowChrome<Handle: View>: ViewModifier {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("reinventedPulse.window")
     }
+}
+
+extension EnvironmentValues {
+    /// A Moment's picture smaller than a phone's (the window on the open Duo) with its words and replies in the column under
+    /// it: the picture doesn't say them again, letter by letter over itself.
+    @Entry var momentWordsBeside = false
 }
 
 /// The map behind the window, dimmed 10% (it takes no touches: the map keeps every pan, pinch and turn).
@@ -92,34 +119,61 @@ extension CGPoint {
     }
 }
 
-/// The window's keys (an iPad with a keyboard).
 extension ReinventedPostWindowHost {
-    /// Escape closes a post's window.
-    var closeKey: some View {
-        Button("Close") { model.close() }
-            .keyboardShortcut(.escape, modifiers: [])
-            .opacity(0)
-            .frame(width: 1, height: 1)
-            .accessibilityHidden(true)
+    /// What shows decides: a Moment's window (a post with pictures has it too), a kept Moment's, or the page's.
+    var shownSize: CGSize {
+        if model.kept != nil { return keptLayout?.size ?? pageSize }
+        return model.watching == nil && model.postModel?.windowMedia == nil ? pageSize : layout.size
     }
 
-    /// Escape closes; ← and → go to the Moment before and after (an iPad with a keyboard).
-    func keys(_ session: MomentsWatchSession) -> some View {
-        ZStack {
-            Button("Close") { model.close() }
-                .keyboardShortcut(.escape, modifiers: [])
-            Button("Previous") { session.model.previous() }
-                .keyboardShortcut(.leftArrow, modifiers: [])
-            Button("Next") { session.model.next() }
-                .keyboardShortcut(.rightArrow, modifiers: [])
+    /// A post's window: 520 pt wide (less on a narrow room), as tall as a Moment's.
+    private var pageSize: CGSize {
+        let room = halves.window
+        let height = max(min(room.height - 2 * Self.margin, Self.tallest), 320)
+        return CGSize(width: min(Self.postWidth, room.width - 2 * Self.gap), height: height)
+    }
+
+    /// A kept Moment's window where the screen has no fold: its picture at 9:16, as large as fits, where a Moment that is
+    /// still up has its card, and who, when and the words where that has its column: beside the picture, or under it on an
+    /// iPad upright, where the window then leaves the list in view. Nil on the open Duo, whose half holds one column.
+    var keptLayout: Layout? {
+        guard fold == nil else { return nil }
+        let room = halves.window
+        let below: CGFloat = 260
+        let tall = room.height - 2 * Self.margin - Self.bar
+        let largest = min(tall, Self.tallest - Self.bar) * 9 / 16
+        let besideList = max(room.width - (besides?.width ?? 380) - 3 * Self.gap, Self.column)
+        let upright = min(largest, (tall - below) * 9 / 16, besideList)
+        let beside = room.width >= room.height || upright < Self.column
+        let width = (beside ? min(largest, room.width - Self.rail - Self.column - 2 * Self.gap) : upright).rounded(.down)
+        let card = CGSize(width: width, height: (width * 16 / 9).rounded(.down))
+        return Layout(
+            size: CGSize(width: beside ? width + Self.column : width, height: Self.bar + card.height + (beside ? 0 : below)),
+            card: card,
+            beside: beside,
+            column: beside ? 0 : below
+        )
+    }
+
+    /// A kept Moment: anybody else's, or one's own from My Atlas.
+    @ViewBuilder
+    func keptCard(_ moment: MomentDTO) -> some View {
+        if let atlas = model.atlas {
+            ReinventedAtlasItem(moment: moment, model: atlas, inWindow: true, laid: keptLayout) {
+                // Deleted once another was opened from the list beside it: that one stays.
+                if model.kept?.id == moment.id { model.close() }
+            }
+        } else {
+            ReinventedKeptItem(
+                moment: moment,
+                onClose: { model.close() },
+                onAuthor: keptAuthor(moment),
+                inWindow: true,
+                laid: keptLayout
+            )
         }
-        .opacity(0)
-        .frame(width: 1, height: 1)
-        .accessibilityHidden(true)
     }
-}
 
-extension ReinventedPostWindowHost {
     /// A kept Moment's name in the window: the window closes and the profile opens on the Pulse tab's stack, as a post's
     /// author does from here (a business's page by its link). None for the Pantopus account or a made-up name.
     func keptAuthor(_ moment: MomentDTO) -> (() -> Void)? {
@@ -133,5 +187,18 @@ extension ReinventedPostWindowHost {
                 DeepLinkRouter.shared.handle(path: "/business/\(businessId)")
             }
         }
+    }
+}
+
+extension ReinventedPostWindowHost {
+    /// The open Duo held upright, or an iPad window made narrower: what was open in the window goes on as that shape shows
+    /// it, a post on its page with the words typed under it, a board or a kept Moment in its sheet.
+    func became(wide: Bool) {
+        let (post, board, kept, own) = (model.post, model.board, model.kept, model.atlas != nil)
+        model.became(wide: wide)
+        guard !wide else { return }
+        if let post { onOpenPost(post) }
+        if let board { PinboardPrompt.shared.fromList = .init(id: board) }
+        if let kept { onKept(kept, own) }
     }
 }

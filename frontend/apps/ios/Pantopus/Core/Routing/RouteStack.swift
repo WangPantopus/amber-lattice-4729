@@ -47,6 +47,11 @@ struct RouteStack<Route: Hashable> {
         rebuildNavigationPath()
     }
 
+    /// Takes the last routes off while they match.
+    mutating func removeTail(while matches: (Route) -> Bool) {
+        removeLast(routes.reversed().prefix(while: matches).count)
+    }
+
     /// Puts these routes in place of the ones there.
     mutating func replace(with newRoutes: [Route]) {
         routes = newRoutes

@@ -18,7 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,7 +74,7 @@ private fun scopeLabel(scope: ResidencyClaimScope): Pair<String, String> =
     }
 
 private val DURATION_CHOICES = listOf(1, 7, 30, 90)
-private const val DEFAULT_CLAIM_DAYS = 30
+internal const val DEFAULT_CLAIM_DAYS = 30
 
 @Composable
 fun PlaceResidencyPassSection(
@@ -96,7 +95,7 @@ fun PlaceResidencyPassSection(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (canIssue) ResidencyPassComposer(viewModel)
-        PlaceActionToastLine(viewModel)
+        PlaceActionToastLine(viewModel, PlacePanel.PASSES)
         when (val current = state) {
             is ResidencyClaimsUiState.Loading -> Unit
             // A failed read offers its retry in place, as the rate watch does.
@@ -121,8 +120,7 @@ fun PlaceResidencyPassSection(
 
 @Composable
 private fun ResidencyPassComposer(viewModel: PlaceDetailViewModel) {
-    var scope by remember { mutableStateOf(ResidencyClaimScope.CITY) }
-    var days by remember { mutableIntStateOf(DEFAULT_CLAIM_DAYS) }
+    val drafts = viewModel.drafts
     val isIssuing by viewModel.isIssuingClaim.collectAsStateWithLifecycle()
 
     PlaceDetailCard {
@@ -140,12 +138,12 @@ private fun ResidencyPassComposer(viewModel: PlaceDetailViewModel) {
                 lineHeight = 17.sp,
                 color = PantopusColors.appTextSecondary,
             )
-            ScopePicker(selected = scope, onSelect = { scope = it })
-            DurationPicker(selected = days, onSelect = { days = it })
+            ScopePicker(selected = drafts.passScope, onSelect = { drafts.passScope = it })
+            DurationPicker(selected = drafts.passDays, onSelect = { drafts.passDays = it })
             PrimaryButton(
                 title = if (isIssuing) "Issuing…" else "Issue claim & copy link",
                 isLoading = isIssuing,
-                onClick = { viewModel.issueClaim(scope.raw, days) },
+                onClick = { viewModel.issueClaim(drafts.passScope.raw, drafts.passDays) },
             )
         }
     }

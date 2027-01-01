@@ -26,9 +26,15 @@ public struct PublicProfileReview: Decodable, Sendable, Hashable, Identifiable {
     public let reviewerUsername: String?
     /// The reviewed business's published reply (the Review row's `owner_response`); nil until it answers.
     public let ownerResponse: String?
+    /// From someone who paid the business through Pantopus (business Wave C).
+    public let paidCustomer: Bool?
+    /// The reviewer's photos.
+    public let mediaUrls: [String]?
 
     private enum CodingKeys: String, CodingKey {
         case id
+        case mediaUrls = "media_urls"
+        case paidCustomer = "paid_customer"
         case reviewerId = "reviewer_id"
         case revieweeId = "reviewee_id"
         case rating, comment, content

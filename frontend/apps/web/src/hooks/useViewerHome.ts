@@ -49,5 +49,6 @@ export default function useViewerHome({ enabled = true }: { enabled?: boolean } 
   }, [home]);
 
   // Non-critical: a failed read just means no neighbor trust data.
-  return { viewerHome, loading: !mounted || (signedIn && query.isPending), hasHome: viewerHome !== null };
+  // A read that is held isn't one being waited for.
+  return { viewerHome, loading: !mounted || (signedIn && enabled && query.isPending), hasHome: viewerHome !== null };
 }

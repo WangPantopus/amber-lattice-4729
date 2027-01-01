@@ -79,8 +79,16 @@ final class AddHomeWizardViewModel: WizardModel {
     private var prefilledSearchQuery: String?
     /// Candidate id selected from nearby results or autocomplete.
     private(set) var selectedHomeID: String?
+    /// The address found last, with its point: picked, located, or chosen under the typed street.
+    private(set) var foundAddress: NormalizedAddress?
     private(set) var searchResults: [GeoSuggestion] = []
     private(set) var isFindingAddress = false
+    /// What is being found is the next suggestions, with the last ones still listed: nothing to say meanwhile.
+    private var isListingMore = false
+    var saysFindingAddress: Bool {
+        isFindingAddress && !isListingMore
+    }
+
     private(set) var addressSearchError: String?
     private(set) var canOpenLocationSettings = false
     private(set) var isManualEntry = false
@@ -181,7 +189,7 @@ final class AddHomeWizardViewModel: WizardModel {
     /// Rico address still types in full: picking is never required.
     let manualStreetSuggestions: AddressSuggestions
     /// Nearby first: the person's own home's point, when they have one.
-    private var searchArea: (latitude: Double, longitude: Double)?
+    private(set) var searchArea: (latitude: Double, longitude: Double)?
 
     // MARK: - Two steps (FASTVERIFY, `home_short_add`)
 
@@ -200,8 +208,11 @@ final class AddHomeWizardViewModel: WizardModel {
     /// two-step confirm modal instead of advancing. Mirrors RN
     /// `useHomeForm.ts:611`.
     private(set) var showsClaimedModal: Bool = false
-    /// Second page of that modal ("Confirm this is your address").
-    var showsConfirmAddressSheet: Bool = false
+    /// Asking the people at a home to join it; an owner goes on to show that they own it.
+    var asksToJoin: Bool {
+        isClaimingExistingHome && form.role != .owner
+    }
+
     /// Once the user confirms, submit resolves against the existing
     /// home instead of `POST /api/homes`.
     private(set) var isClaimingExistingHome: Bool = false
@@ -332,6 +343,7 @@ final class AddHomeWizardViewModel: WizardModel {
             state: address.state ?? form.address.state,
             zipCode: address.zipcode ?? form.address.zipCode
         )
+        foundAddress = address
         selectedHomeID = nil
         homeSearchQuery = form.address.street
         isManualEntry = true
@@ -490,9 +502,9 @@ final class AddHomeWizardViewModel: WizardModel {
         existingHomeId = nil
         isClaimingExistingHome = false
         showsClaimedModal = false
-        showsConfirmAddressSheet = false
         isCheckingAddress = false
         isFindingAddress = false
+        isListingMore = false
         propertySuggestions = nil
         floorPlanAnswer = nil
         propertyLookupComplete = false
@@ -516,18 +528,23 @@ final class AddHomeWizardViewModel: WizardModel {
         homeSearchQuery = query
         selectedHomeID = nil
         form.address = .init()
-        searchResults = []
         isManualEntry = false
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.count >= 3, isCurrent else { return }
+        guard text.count >= 3, isCurrent else {
+            searchResults = []
+            return
+        }
         let revision = addressRevision
         isFindingAddress = true
+        isListingMore = !searchResults.isEmpty
         addressTask = Task {
             defer { if addressRevision == revision { isFindingAddress = false } }
             do {
                 try await Task.sleep(for: .milliseconds(300))
                 try scope.requireCurrent()
-                let response: GeoAutocompleteResponse = try await api.request(GeoEndpoints.autocomplete(query: text, near: searchArea))
+                let response: GeoAutocompleteResponse = try await api.request(
+                    GeoEndpoints.autocomplete(query: text, near: searchArea ?? AddressSuggestions.knownPoint, streetOnly: true)
+                )
                 guard addressIsCurrent(revision) else { return }
                 guard response.suggestions.allSatisfy({ !$0.suggestionId.isEmpty && !$0.label.isEmpty }),
                       Set(response.suggestions.map(\.suggestionId)).count == response.suggestions.count else {
@@ -539,9 +556,18 @@ final class AddHomeWizardViewModel: WizardModel {
                 return
             } catch {
                 guard addressIsCurrent(revision) else { return }
-                addressSearchError = "Address search is unavailable. Try again or enter your address manually."
+                searchResults = []
+                addressSearchError = SearchFailure.words(
+                    for: error,
+                    or: "Address search is unavailable. Try again or enter your address manually."
+                )
             }
         }
+    }
+
+    /// Return: the suggestion the words name, as on a tap on it.
+    func pickNamedResult() {
+        if let named = searchResults.first(where: { $0.isNamed(by: homeSearchQuery) }) { selectSearchResult(named) }
     }
 
     func retryAddressSearch() {
@@ -619,6 +645,7 @@ final class AddHomeWizardViewModel: WizardModel {
         )
         guard fields.isComplete else { throw APIError.invalidResponse }
         form.address = fields
+        foundAddress = address
         homeSearchQuery = fields.street
         searchResults = []
         isManualEntry = true
@@ -1090,7 +1117,7 @@ final class AddHomeWizardViewModel: WizardModel {
         case "BUSINESS": "This appears to be a business address. Check your residential address."
         case "MULTIPLE_MATCHES": "More than one address matched. Enter the complete street and unit."
         case "UNDELIVERABLE", "LOW_CONFIDENCE": "We could not verify this address. Check the details and try again."
-        default: "Address verification is unavailable. Try again."
+        default: "We can't check addresses right now. This is on our side, not your address. Please try again later."
         }
     }
 
@@ -1264,19 +1291,12 @@ final class AddHomeWizardViewModel: WizardModel {
     /// address step so the user can correct their input.
     func dismissClaimedModal() {
         showsClaimedModal = false
-        showsConfirmAddressSheet = false
         isClaimingExistingHome = false
         existingHomeId = nil
         transition(to: .address)
     }
 
-    /// "This address is correct" → show the confirm page of the modal.
-    func showConfirmAddressStep() {
-        guard isCurrent, validatedAddressId != nil, existingHomeId != nil else { return }
-        showsConfirmAddressSheet = true
-    }
-
-    /// "Confirm address" — commit to joining the existing home. RN skips
+    /// "Ask to join" — commit to joining the existing home. RN skips
     /// the details step and lands on role selection
     /// (`useHomeForm.ts:700-705`).
     func confirmClaimedAddress() {
@@ -1290,7 +1310,6 @@ final class AddHomeWizardViewModel: WizardModel {
             zipCode: address.postalCode
         )
         showsClaimedModal = false
-        showsConfirmAddressSheet = false
         isClaimingExistingHome = true
         transition(to: .role)
     }
@@ -1307,7 +1326,6 @@ final class AddHomeWizardViewModel: WizardModel {
         existingHomeId = nil
         isClaimingExistingHome = false
         showsClaimedModal = false
-        showsConfirmAddressSheet = false
         errorMessage = "This address does not match the Home you opened. Check its street and apartment, "
             + "or return to My Homes to choose a different Home."
     }
@@ -1590,18 +1608,24 @@ final class AddHomeWizardViewModel: WizardModel {
         }
     }
 
+    /// Null while a new Home is being made.
+    private var existingHomeCTA: String? {
+        guard isClaimingExistingHome else { return nil }
+        return asksToJoin ? "Send request" : "Continue"
+    }
+
     private func primaryCTALabel(for step: AddHomeStep) -> String {
         if isShortAdd {
             switch step {
             // One name through "1 of 2": finding the address, then its check.
             case .address, .confirm: return "This is my home"
-            case .role, .review: return isClaimingExistingHome ? "Submit claim" : "Add home"
+            case .role, .review: return existingHomeCTA ?? "Add home"
             case .success: break
             }
         }
         return switch step {
         case .address, .confirm, .role: "Continue"
-        case .review: isClaimingExistingHome ? "Submit claim" : "Submit"
+        case .review: existingHomeCTA ?? "Submit"
         case .success: completionOpensYourPlace ? "Open Your Place" : "Open My Homes"
         }
     }
@@ -1646,4 +1670,17 @@ public enum AddressField: String, Sendable, CaseIterable {
     case city
     case state
     case zip
+}
+
+// MARK: - Steps listed beside the wizard on a big screen
+
+extension AddHomeWizardViewModel: WizardStepNaming {
+    /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
+    /// The short add's two follow its readout once the switch is known, as the readout's count does.
+    var stepNames: [String] {
+        isShortAdd ? Self.shortStepNames : Self.fullStepNames
+    }
+
+    private static let shortStepNames = ["Find your home", "How you live there"]
+    private static let fullStepNames = ["Find the address", "Confirm it", "Your role", "Review"]
 }

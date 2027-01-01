@@ -72,6 +72,7 @@ struct CardTableBesideActions: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, minHeight: 40)
                         .contentShape(Rectangle())
+                        .pointerRowHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.spoken ?? item.title)
@@ -100,8 +101,30 @@ struct CardTableBesideActions: View {
                     }
                 }
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// A round glass button at the top.
+struct CardTableRoundButton: View {
+    let icon: PantopusIcon
+    let label: String
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Icon(icon, size: 18, strokeWidth: 1.8, color: MailPaper.tableCream)
+                .frame(width: 40, height: 40)
+                .background { CardTableGlass(shape: Circle()) }
+                .contentShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
         .accessibilityIdentifier(identifier)
     }
 }

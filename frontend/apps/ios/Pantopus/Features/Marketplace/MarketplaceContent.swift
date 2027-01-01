@@ -61,7 +61,7 @@ public struct MarketplaceCardContent: Identifiable, Sendable, Hashable {
     public let imageUrl: URL?
     public let placeholderGradient: ListingGradient
     public let placeholderIcon: PantopusIcon
-    /// Free-form price string ("$320", "$45 / wk").
+    /// Free-form price string ("$320", "$45.50").
     public let price: String
     public let isFree: Bool
     public let metaLine: String
@@ -69,6 +69,8 @@ public struct MarketplaceCardContent: Identifiable, Sendable, Hashable {
     /// (rentals / free) or when the listing has no condition set.
     public let conditionBadge: String?
     public let category: MarketplaceCategory
+    /// The price as it is read out, where that isn't what is written ("Wanted, budget up to 300 dollars").
+    public var priceSpoken: String?
 
     public init(
         id: String,
@@ -136,8 +138,11 @@ public enum MarketplaceState: Sendable {
 /// ("Showing within 2 mi · widen in filter").
 public struct MarketplaceEmpty: Sendable, Hashable {
     public let radiusMiles: Double
+    /// What was searched for, when that is why there is nothing.
+    public let words: String?
 
-    public init(radiusMiles: Double = 2) {
+    public init(radiusMiles: Double = 2, words: String? = nil) {
         self.radiusMiles = radiusMiles
+        self.words = words
     }
 }

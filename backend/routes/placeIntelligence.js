@@ -21,6 +21,7 @@ const router = express.Router();
 
 const verifyToken = require('../middleware/verifyToken');
 const { checkHomePermission } = require('../utils/homePermissions');
+const { clientSurface } = require('../utils/clientSurface');
 const placeIntelligenceService = require('../services/placeIntelligenceService');
 const { wantsRecordVocabulary } = require('../services/recordVocabulary');
 const featureFlagService = require('../services/featureFlagService');
@@ -76,6 +77,7 @@ router.get('/:id/intelligence', verifyToken, async (req, res) => {
     // The Home row is read alongside the access check and used only once access holds,
     // with the property record's columns when a requested section reads them.
     const homeRead = placeIntelligenceService.readHome(id, { sectionIds });
+    const ownershipPendingRead = placeIntelligenceService.hasPendingOwnership(id, userId);
     const reader = await placeIntelligenceService.readAccess(id, userId);
     if (!reader) {
       return res.status(403).json({ error: 'You do not have access to this place.' });
@@ -93,6 +95,8 @@ router.get('/:id/intelligence', verifyToken, async (req, res) => {
       wantsRecordVocabulary: wantsRecordVocabulary(req),
       homeRead,
       claimant,
+      ownershipPendingRead,
+      surface: clientSurface(req),
     });
     if (privateSetup && JSON.stringify(await homeListService.readAccessState(id, userId)) !== JSON.stringify(privateSetup)) {
       throw Object.assign(new Error('Home access changed while loading. Please retry.'), { code: 'HOME_LIST_ACCESS_CHANGED', statusCode: 503 });
@@ -152,7 +156,8 @@ router.get('/:id/changes', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'You do not have access to this place.' });
     }
     const { data: home, error } = await homeRead;
-    if (error || !home) return res.status(404).json({ error: 'Home not found' });
+    if (error) throw error;
+    if (!home) return res.status(404).json({ error: 'Home not found' });
     const changes = await homeChanges.changesSince({ home, userId: req.user.id, reader, since: req.query.since });
     res.setHeader('Cache-Control', 'private, no-store');
     return res.json(changes);

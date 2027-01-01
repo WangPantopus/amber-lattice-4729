@@ -36,7 +36,7 @@ public final class GigDetailViewModel {
     /// True when the signed-in viewer is the gig's assigned worker and the
     /// task is `in_progress` — the only state in which the worker can mark
     /// delivery (mirrors the backend `mark-completed` precondition and
-    /// MyBids' "Mark complete" gate). Drives the dock's "Mark as delivered"
+    /// MyBids' "Mark complete" gate). Drives the dock's "Mark as done"
     /// affordance + which sheet the host presents.
     public private(set) var canMarkDelivered: Bool = false
 
@@ -70,10 +70,29 @@ public final class GigDetailViewModel {
     /// `GET /api/gigs/:id/my-bid`. `nil` for the poster, for signed-out
     /// viewers, and for anyone who has not bid.
     public private(set) var viewerBid: BidDTO?
+    /// A helper's own discussion of the terms, and whether one can begin (`GigDetailViewModel+Scope`).
+    var talkList: GigTalkList?
 
     /// True while an update / withdraw / counter-response is in flight —
     /// debounces the "Your bid" panel buttons.
     public private(set) var viewerBidActionInFlight = false
+
+    /// The viewer already named another price on this task: one suggestion each.
+    private var viewerHasSuggested = false
+    /// Pantopus reserved them for this task's poster, who hasn't paid yet.
+    private(set) var viewerReservation: GigReservedForYou?
+    /// The bid that was reserved while this page was open, and isn't any more.
+    private(set) var endedReservation: String?
+    /// The same in the server's words, for a day, also for whoever opens the page only then.
+    private(set) var endedWords: GigEndedReservation?
+
+    /// `paymentHeld` from the viewer's own Need now accept, for a refresh that
+    /// didn't arrive.
+    private(set) var paymentHeldOnAccept: Bool?
+
+    /// False once the screen has closed: a price the poster agreed to then waits
+    /// in the list instead of opening the payment sheet over another screen.
+    private var isOnScreen = true
 
     /// Bid id with an owner action (accept / counter / reject) in flight.
     public private(set) var bidActionInFlight: String?
@@ -89,6 +108,15 @@ public final class GigDetailViewModel {
     /// worker reports an unresponsive owner), gated by
     /// `GET /:gigId/no-show-check`.
     public private(set) var noShowEligible: Bool = false
+
+    /// What a no-show report leads to in this case, in the server's words.
+    private(set) var noShowConsequences: [String] = []
+
+    /// What the helper reads about the money for the task: what they get, and whether it is held.
+    private(set) var helperPayment: GigPaymentDTO?
+
+    /// Why the chat didn't open, when the server or the network said.
+    private(set) var chatFailureMessage: String?
 
     // MARK: - Urgent live fulfillment (RN `ActiveTaskPanel`)
 
@@ -113,10 +141,12 @@ public final class GigDetailViewModel {
 
     var canOpenAssignedAuthorization: Bool {
         guard mayManagePayment, bidAcceptance.isCurrentAccount, let gig = rawGig,
-              gig.status == "assigned", let payment, let worker = gig.acceptedBy,
+              let payment, let worker = gig.acceptedBy,
               payment.id == gig.paymentId, let price = gig.price, price.isFinite,
               let amount = payment.amountTotal, abs(price * 100 - amount) < 0.001,
-              ["authorization_failed", "authorize_pending", "ready_to_authorize", "canceled"].contains(payment.paymentStatus ?? ""),
+              // Before the start, or whenever the server says that the amount can be held again.
+              payment.holdAgain != nil || (gig.status == "assigned"
+                  && ["authorization_failed", "authorize_pending", "ready_to_authorize", "canceled"].contains(payment.paymentStatus ?? "")),
               GigAssignedAuthorizationTerms(payment: payment, gigId: gigId, payeeId: worker) != nil else { return false }
         return true
     }
@@ -125,7 +155,12 @@ public final class GigDetailViewModel {
         guard canOpenAssignedAuthorization, let actor = currentUserId, let payment,
               let worker = rawGig?.acceptedBy,
               let terms = GigAssignedAuthorizationTerms(payment: payment, gigId: gigId, payeeId: worker) else { return nil }
-        return GigAssignedAuthorizationViewModel(gigId: gigId, actor: actor, terms: terms, api: api, checkout: checkout)
+        let purpose: GigAssignedAuthorizationViewModel.Purpose = switch payment.holdAgain {
+        case "renew": .renew
+        case "again": .again(done: rawGig?.status == "completed")
+        default: .first
+        }
+        return GigAssignedAuthorizationViewModel(gigId: gigId, actor: actor, terms: terms, api: api, checkout: checkout, purpose: purpose)
     }
 
     var canOpenRefunds: Bool {
@@ -163,6 +198,9 @@ public final class GigDetailViewModel {
 
     /// Change orders on an assigned / in-progress gig (newest first).
     public private(set) var changeOrders: [GigChangeOrderDTO] = []
+
+    /// The change orders have been read, so none listed means none were made.
+    private(set) var changeOrdersAreKnown = false
 
     /// Change-order id with an approve / reject / withdraw in flight.
     public private(set) var changeOrderActionInFlight: String?
@@ -243,25 +281,27 @@ public final class GigDetailViewModel {
     }
 
     /// The state the shell renders. While a tip original is kept and not settled, the tip dock
-    /// reads "Check tip status", as on Android and web; everything else is `state` unchanged.
+    /// reads "Check tip status", as on Android and web, and Start waits for a new price the helper
+    /// asked for; everything else is `state` unchanged.
     public var displayState: ContentDetailState {
         let state = Self.launchScoped(state, gig: rawGig, viewerUserId: currentUserId)
-        guard hasTipOriginal, case let .loaded(content) = state,
-              content.dock.primary == Self.tipDock.primary else { return state }
-        return .loaded(ContentDetailContent(
-            kind: content.kind,
-            cover: content.cover,
-            statusPill: content.statusPill,
-            hero: content.hero,
-            statStrip: content.statStrip,
-            counterparty: content.counterparty,
-            modules: content.modules,
-            trustCapsules: content.trustCapsules,
-            dock: ContentDetailDock(
+        guard case let .loaded(plain) = state else { return state }
+        let content = plain.topped(by: standing)
+        if viewerIsWorker, newPriceIsOpen {
+            return .loaded(content.replacing(dock: ContentDetailDock(
                 secondary: content.dock.secondary,
-                primary: ContentDetailDockButton(label: "Check tip status", icon: .handCoins)
-            )
-        ))
+                primary: ContentDetailDockButton(label: "Start task", icon: .lock, enabled: false)
+            )))
+        }
+        if let waitingButton {
+            return .loaded(content.replacing(dock: ContentDetailDock(secondary: content.dock.secondary, primary: waitingButton)))
+        }
+        if let dock = reservedDock(content.dock) ?? talkDock(content.dock) { return .loaded(content.replacing(dock: dock)) }
+        guard hasTipOriginal, content.dock.primary == Self.tipDock.primary else { return .loaded(content) }
+        return .loaded(content.replacing(dock: ContentDetailDock(
+            secondary: content.dock.secondary,
+            primary: ContentDetailDockButton(label: "Check tip status", icon: .handCoins)
+        )))
     }
 
     private var tipScope: String {
@@ -277,6 +317,11 @@ public final class GigDetailViewModel {
     public var newQuestionText = ""
     public var answeringQuestionId: String?
     public var answerDraftText = ""
+    /// A question or an answer is typed and not sent.
+    var holdsUnsentWords: Bool {
+        [newQuestionText, answerDraftText].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     public private(set) var questionSubmitting = false
     public private(set) var answerSubmitting = false
     /// Id of the question whose upvote / pin / delete round-trip is in
@@ -317,13 +362,20 @@ public final class GigDetailViewModel {
         viewerIsOwner && question.isAnswered
     }
 
+    /// Your own insights for this task: one you posted has its page; one you did is among the tasks you did.
+    var insightsPath: String? {
+        guard let me = currentUserId, !me.isEmpty, let gig = rawGig else { return nil }
+        if gig.userId == me { return "task/\(gigId)" }
+        return gig.acceptedBy == me ? "tasks?view=did" : nil
+    }
+
     /// Upvote gate — any signed-in viewer.
     public var canUpvoteQuestion: Bool {
         currentUserId != nil
     }
 
-    private let gigId: String
-    private let api: APIClient
+    let gigId: String
+    let api: APIClient
     private let uploader: MultipartUploader
     private let checkout: CheckoutCoordinator
     let stopRecovery: GigStopRecoveryEntry
@@ -349,9 +401,7 @@ public final class GigDetailViewModel {
         roomEvents: @escaping @MainActor (String) -> AsyncStream<GigRoomEvent> = { name in
             SocketClient.shared.events(named: name, as: GigRoomEvent.self)
         },
-        emitRoom: @escaping @MainActor (String, String) -> Void = { event, gigId in
-            SocketClient.shared.emit(event, payload: ["gigId": gigId])
-        },
+        emitRoom: @escaping @MainActor (String, String) -> Void = GigRoomPlace().say,
         roomConnection: @escaping @MainActor () -> AsyncStream<SocketClient.ConnectionState> = {
             SocketClient.shared.connectionStates()
         }
@@ -383,6 +433,94 @@ public final class GigDetailViewModel {
         return nil
     }
 
+    private var readID = UUID()
+    private var foregroundID = UUID()
+    private var away = false
+    private(set) var assignmentPending = false
+    private(set) var proofSession = UUID().uuidString
+
+    /// Keep the picker draft while the assignment is unknown, but hide the worker's
+    /// private details and invalidate reads and upload callbacks from before the pause.
+    func suspendAssignment() {
+        guard !away, viewerIsWorker || rawGig == nil else { return }
+        startAttempt = nil
+        away = true
+        foregroundID = UUID()
+        ownerBidsRefreshing = false
+        readID = UUID()
+        assignmentPending = true
+        state = .loading
+        fulfillment = nil
+        canMarkDelivered = false
+    }
+
+    func resumeAssignment() -> Bool {
+        guard away else { return false }
+        away = false
+        return true
+    }
+
+    private func endAssignment() {
+        retireDeliveryProof()
+        proofSession = UUID().uuidString
+        fulfillment = nil
+        noShowEligible = false
+        noShowConsequences = []
+        canMarkDelivered = false
+    }
+
+    var assignmentIdentityChanged: Bool {
+        (viewerIsWorker || assignmentPending) && tipOpeningIdentity != nil && !writeIdentityIsCurrent
+    }
+
+    func retireAssignment() {
+        readID = UUID()
+        ownerBidsRefreshing = false
+        startAttempt = nil
+        endAssignment()
+        rawGig = nil
+        viewerIsWorker = false
+        assignmentPending = true
+        state = .error(message: "Your account changed. Reopen the task to continue.")
+    }
+
+    private func checkAssignment(_ gig: GigDTO) throws {
+        guard gig.id == gigId else { throw APIError.invalidResponse }
+        if assignmentIdentityChanged { throw APIError.unauthorized }
+        if viewerIsWorker, let previous = rawGig,
+           !Self.matchesStartAssignment(gig, previous)
+           || (assignmentPending && previous.acceptedAt == nil)
+           || (previous.status == "assigned" && previous.scheduledStart != gig.scheduledStart)
+           || (previous.status == "in_progress" && gig.status == "assigned")
+           || (previous.startedAt != nil && gig.startedAt != previous.startedAt)
+           || gig.words?.photoRequired != previous.words?.photoRequired
+           || !["assigned", "in_progress", "completed"].contains(gig.status ?? "") {
+            endAssignment()
+            state = .loading
+        }
+        if let original = startAttempt?.gig,
+           !Self.matchesStartAssignment(gig, original)
+           || !["assigned", "in_progress"].contains(gig.status ?? "") {
+            startAttempt = nil
+        }
+        assignmentPending = false
+    }
+
+    private func shouldShow(_ error: any Error, silently: Bool) -> Bool {
+        if viewerIsWorker, let refusal = error as? APIError {
+            switch refusal {
+            case .forbidden, .notFound, .unauthorized:
+                endAssignment()
+                rawGig = nil
+                viewerIsWorker = false
+                assignmentPending = true
+            default: break
+            }
+        }
+        if case .loading = state { return true }
+        return !silently || assignmentPending
+    }
+
     public func load() async {
         stopRecovery.refresh()
         state = .loading
@@ -402,17 +540,28 @@ public final class GigDetailViewModel {
         await refreshSilently()
     }
 
-    private func fetch(silently: Bool, whileCurrent: () -> Bool = { true }) async {
-        guard whileCurrent() else { return }
+    private func finishRead(_ request: UUID) {
+        if readID == request { ownerBidsRefreshing = false }
+    }
+
+    private func fetch(silently: Bool, whileCurrent permitted: () -> Bool = { true }) async {
+        guard permitted(), !away else { return }
+        let request = UUID()
+        readID = request
+        func whileCurrent() -> Bool {
+            readID == request && permitted()
+        }
         ownerBidsRefreshing = true
-        defer { ownerBidsRefreshing = false }
+        defer { finishRead(request) }
         do {
             let detail: GigDetailResponse = try await api.request(GigsEndpoints.detail(id: gigId))
             guard whileCurrent() else { return }
-            if let original = startAttempt?.gig,
-               !Self.matchesStartAssignment(detail.gig, original)
-               || !["assigned", "in_progress"].contains(detail.gig.status ?? "") {
-                startAttempt = nil
+            try checkAssignment(detail.gig)
+            // Replacing an assignment retires its pending Start. Finish with a
+            // fresh read independent of that action, even when it can no longer report success.
+            guard permitted() else {
+                await load()
+                return
             }
             rawGig = detail.gig
             isSaved = detail.gig.savedByUser ?? false
@@ -449,44 +598,43 @@ public final class GigDetailViewModel {
                 isParticipant: viewerIsOwner || viewerIsWorker,
                 workerName: bids.first { $0.userId == detail.gig.acceptedBy }?.bidder?.resolvedDisplayName
             )
-            state = .loaded(Self.project(
-                gig: detail.gig,
-                bids: bids,
-                canMarkDelivered: canMarkDelivered,
-                canTip: canTip,
-                viewerUserId: currentUserId,
-                canInstantAccept: canInstantAccept,
-                suppressBidsModule: Self.ownerPanelHandlesBids(gig: detail.gig, viewerIsOwner: viewerIsOwner),
-                viewerCanUpdateBid: viewerCanEditBid,
-                ownerBidsUnavailable: viewerIsOwner && ownerBidsReadError != nil && bids.isEmpty
-            ))
+            state = .loaded(projection(gig: detail.gig, bids: bids))
             await loadQuestions(whileCurrent: whileCurrent)
             guard whileCurrent() else { return }
             // Bidder side — does the viewer already have a bid here? A
-            // best-effort follow-up like the lifecycle extras below; when
-            // one lands it re-projects so the dock flips "Place bid" →
-            // "Update bid" and the "Your bid" panel appears.
+            // best-effort follow-up like the lifecycle extras below; it
+            // re-projects so the dock flips "Place bid" → "Update bid" and
+            // the "Your bid" panel appears, and back once the poster passed.
             await loadViewerBid(whileCurrent: whileCurrent)
+            await loadTalks(whileCurrent: whileCurrent)
             guard whileCurrent() else { return }
-            if viewerHasActiveBid {
-                state = .loaded(Self.project(
-                    gig: detail.gig,
-                    bids: bids,
-                    canMarkDelivered: canMarkDelivered,
-                    canTip: canTip,
-                    viewerUserId: currentUserId,
-                    canInstantAccept: canInstantAccept,
-                    suppressBidsModule: Self.ownerPanelHandlesBids(gig: detail.gig, viewerIsOwner: viewerIsOwner),
-                    viewerCanUpdateBid: viewerCanEditBid,
-                    ownerBidsUnavailable: viewerIsOwner && ownerBidsReadError != nil && bids.isEmpty
-                ))
+            if !viewerIsOwner {
+                state = .loaded(projection(gig: detail.gig, bids: bids))
             }
             await loadLifecycleExtras(gig: detail.gig, whileCurrent: whileCurrent)
         } catch {
-            guard whileCurrent(), !silently else { return }
+            guard whileCurrent(), shouldShow(error, silently: silently) else { return }
             let message = (error as? APIError)?.errorDescription ?? "Couldn't load gig."
             state = .error(message: message)
         }
+    }
+
+    /// The page for this gig as the viewer stands to it now.
+    private func projection(gig: GigDTO, bids: [GigBidDTO]) -> ContentDetailContent {
+        Self.project(
+            gig: gig,
+            bids: bids,
+            canMarkDelivered: canMarkDelivered,
+            canTip: canTip,
+            viewerUserId: currentUserId,
+            canInstantAccept: canInstantAccept,
+            suppressBidsModule: Self.ownerPanelHandlesBids(gig: gig, viewerIsOwner: viewerIsOwner),
+            viewerCanUpdateBid: viewerCanEditBid,
+            ownerBidsUnavailable: viewerIsOwner && ownerBidsReadError != nil && bids.isEmpty,
+            // `pending_payment`: the poster picked it and is on the payment step.
+            viewerOffer: viewerHasActiveBid || viewerBid?.status == "pending_payment" ? viewerBid : nil,
+            viewerHasSuggested: viewerHasSuggested
+        )
     }
 
     // MARK: - Owner bids (v2 scored offers, with a `/bids` fallback)
@@ -496,9 +644,10 @@ public final class GigDetailViewModel {
     /// (`gig-v2/[id].tsx:105`).
     static let scoredOfferModes: Set<String> = ["curated_offers", "quotes"]
 
-    /// True when this gig's owner surface should ask for ranked offers.
+    /// True when this gig's owner surface should ask for ranked offers. On a set price the plain list
+    /// comes in the same order and also carries each helper's distance.
     static func usesScoredOffers(gig: GigDTO) -> Bool {
-        scoredOfferModes.contains((gig.engagementMode ?? "").lowercased())
+        gig.priceStyle != .setPrice && scoredOfferModes.contains((gig.engagementMode ?? "").lowercased())
     }
 
     /// Owner bid list. For `curated_offers` / `quotes` gigs this first
@@ -530,7 +679,9 @@ public final class GigDetailViewModel {
             return scored.offers.map(\.asBid)
         }
         guard let bidsResponse: GigBidsResponse = try? await api.request(GigsEndpoints.bids(gigId: gigId)) else {
-            ownerBidsReadError = "Couldn't load bids. Please try again."
+            ownerBidsReadError = gig.priceStyle == .setPrice
+                ? "Couldn't load offers. Please try again."
+                : "Couldn't load bids. Please try again."
             return ownerBids
         }
         offerRankings = [:]
@@ -591,13 +742,19 @@ public final class GigDetailViewModel {
         guard whileCurrent() else { return }
         guard currentUserId != nil, !viewerIsOwner else {
             viewerBid = nil
+            viewerHasSuggested = false
+            (viewerReservation, endedWords) = (nil, nil)
             return
         }
         var bid: BidDTO?
+        var suggested = false
+        var (reservation, ended): (GigReservedForYou?, GigEndedReservation?)
         var resolved = false
         do {
             let response: GigMyBidResponse = try await api.request(GigViewerBidEndpoints.myBid(gigId: gigId))
             bid = response.bid
+            (reservation, ended) = (response.reservation, response.endedReservation)
+            suggested = response.priceSuggested ?? (bid?.isSuggestedPrice == true)
             resolved = true
         } catch {
             resolved = false
@@ -607,11 +764,18 @@ public final class GigDetailViewModel {
         if !resolved || needsCounterFields {
             if let mine: MyBidsResponse = try? await api.request(OffersEndpoints.myBids(limit: Self.myBidsLookupLimit)),
                let match = mine.bids.first(where: { $0.gigId == gigId }) {
-                bid = match
+                // The list doesn't say what the bid covers or what a counter also asks for: the first answer does.
+                bid = match.withScope(of: bid)
+                suggested = suggested || match.isSuggestedPrice
             }
         }
         guard whileCurrent() else { return }
         viewerBid = bid
+        viewerHasSuggested = suggested
+        // Unread, what was said of it stays until the next answer.
+        guard resolved else { return }
+        if viewerReservation != nil, reservation == nil { endedReservation = bid?.id }
+        (viewerReservation, endedWords) = (reservation, ended)
     }
 
     /// Page size for the `/my-bids` enrichment fallback. Mirrors RN's
@@ -649,7 +813,7 @@ public final class GigDetailViewModel {
     /// the active-task panel owns that surface (mirrors RN's `!isWorker`
     /// guard, BidPanel.tsx:540).
     public var showViewerBidPanel: Bool {
-        !viewerIsOwner && !viewerIsWorker && viewerHasActiveBid
+        !viewerIsOwner && !viewerIsWorker && (viewerHasActiveBid || viewerIsBeingPaidFor)
     }
 
     /// Conditional follow-up fetches: either party's no-show eligibility
@@ -666,6 +830,7 @@ public final class GigDetailViewModel {
             let check: NoShowCheckResponse? = try? await api.request(GigsEndpoints.noShowCheck(gigId: gigId))
             guard whileCurrent() else { return }
             noShowEligible = check?.canReport ?? false
+            noShowConsequences = check?.consequences ?? []
         } else {
             noShowEligible = false
         }
@@ -717,6 +882,8 @@ public final class GigDetailViewModel {
         let assignedPlus = ["assigned", "in_progress", "completed"].contains(status)
             || !(gig.acceptedBy ?? "").isEmpty
         mayManagePayment = false
+        await loadHelperPayment(gig: gig, status: status, whileCurrent: whileCurrent)
+        guard whileCurrent() else { return }
         // The endpoint verifies current poster/business-manager access. A
         // worker's redacted response never grants authorization controls.
         guard currentUserId != nil, !viewerIsWorker, assignedPlus, bidAcceptance.isCurrentAccount else {
@@ -736,17 +903,36 @@ public final class GigDetailViewModel {
             && payment?.payeeId != currentUserId && payment != nil
     }
 
+    /// The helper reads the same receipt without its payment controls: what they get, and whether the money is held.
+    private func loadHelperPayment(gig: GigDTO, status: String, whileCurrent: () -> Bool) async {
+        guard viewerIsWorker, gig.paymentId != nil, ["assigned", "in_progress", "completed"].contains(status) else {
+            helperPayment = nil
+            return
+        }
+        let response: GigPaymentResponse? = try? await api.request(GigsEndpoints.payment(gigId: gigId))
+        guard whileCurrent() else { return }
+        helperPayment = response?.payment.flatMap { $0.gigId == gigId && $0.gigFee == nil ? $0 : nil }
+    }
+
     /// Change orders — both roles, while the gig is assigned /
     /// in_progress (the create route's precondition, gigs.js:6691).
     private func loadChangeOrders(status: String, whileCurrent: () -> Bool = { true }) async {
         guard whileCurrent() else { return }
         guard viewerIsOwner || viewerIsWorker, ["assigned", "in_progress"].contains(status) else {
             changeOrders = []
+            changeOrdersAreKnown = false
             return
         }
         let response: GigChangeOrdersResponse? = try? await api.request(GigsEndpoints.changeOrders(gigId: gigId))
         guard whileCurrent() else { return }
-        changeOrders = response?.changeOrders ?? []
+        // A new time has its own card.
+        changeOrders = (response?.changeOrders ?? []).filter { $0.type != "new_time" }
+        changeOrdersAreKnown = response != nil
+    }
+
+    /// Saved or taken off in the list beside this page.
+    func heard(_ change: SavedChange) {
+        if change.kind == "task", change.id == gigId, !isSaveInFlight { isSaved = change.saved }
     }
 
     /// Bookmark toggle (work item C). Optimistic: flip `isSaved`
@@ -766,6 +952,7 @@ public final class GigDetailViewModel {
                 ? GigsEndpoints.save(id: gig.id)
                 : GigsEndpoints.unsave(id: gig.id)
             _ = try await api.request(endpoint, as: EmptyResponse.self)
+            SavedChange.tell("task", gigId, saved: target)
             return true
         } catch {
             isSaved = !target
@@ -975,10 +1162,12 @@ public final class GigDetailViewModel {
         return ["assigned", "in_progress"].contains((gig.status ?? "").lowercased())
     }
 
-    /// Why a price change can't be proposed or approved on this task. The server refuses every price
-    /// change for now (`PAID_PRICE_CHANGE_UNAVAILABLE`); the sentence says whether the task has a live
-    /// payment hold (a payment that isn't canceled or fully refunded).
+    /// Why a price change can't be proposed or approved among the task's changes. The server takes only
+    /// the helper's one ask for a new price, which has its own card (`newPriceStage`), so nothing is said
+    /// here on a price the poster set; elsewhere the sentence says whether the task has a live payment
+    /// hold (a payment that isn't canceled or fully refunded).
     public var priceChangeUnavailableReason: String {
+        if hasPostersPrice { return "" }
         let held = rawGig.map { gig in
             gig.paymentId != nil && !["canceled", "refunded_full"].contains((gig.paymentStatus ?? "").lowercased())
         } ?? false
@@ -995,8 +1184,9 @@ public final class GigDetailViewModel {
 
     /// "Start task" gate — the **assigned worker** transitions
     /// assigned → in_progress (`/start`, gigs.js:5503).
+    /// Waits while a new price the worker asked for is open (409 `NEW_PRICE_WAITING`).
     public var canStartTask: Bool {
-        guard viewerIsWorker, let gig = rawGig else { return false }
+        guard viewerIsWorker, let gig = rawGig, !newPriceIsOpen else { return false }
         return (gig.status ?? "").lowercased() == "assigned"
     }
 
@@ -1138,6 +1328,16 @@ public final class GigDetailViewModel {
         return pendingReview != nil || reviewSubmitted
     }
 
+    /// Wave 4 (Step 6b): true when the work is confirmed and the viewer was the assigned worker.
+    public var isCompletedWorker: Bool {
+        (rawGig?.status ?? "").lowercased() == "completed" && rawGig?.ownerConfirmedAt != nil && viewerIsWorker
+    }
+
+    /// Wave 4 (Step 6b): true when the work is confirmed and the viewer posted the gig.
+    public var isCompletedOwner: Bool {
+        (rawGig?.status ?? "").lowercased() == "completed" && rawGig?.ownerConfirmedAt != nil && viewerIsOwner
+    }
+
     /// Reopen the existing picker by reading this actor's protected original first.
     /// A missing server row retains the same UUID; only explicit continuation sends.
     func prepareTip() async {
@@ -1175,7 +1375,7 @@ public final class GigDetailViewModel {
                 // Reopening helps only when the task changed; say a lasting reason plainly.
                 tipMessage = switch next.unavailableReason {
                 case "TIP_LIMIT": "You've reached the 3-tip limit for this task."
-                case "CONNECT_REQUIRED": "Your helper can't receive tips yet because they haven't set up payouts."
+                case "CONNECT_REQUIRED": "A tip isn't possible yet. Your helper gets what you agreed on, as usual."
                 default: "This task is not currently available for a tip. Reopen its details before continuing."
                 }
             }
@@ -1405,17 +1605,20 @@ public final class GigDetailViewModel {
             retireDeliveryProof()
             return false
         }
-        guard let gig = rawGig, gig.acceptedBy == currentUserId, !photos.isEmpty,
+        guard !assignmentPending, let gig = rawGig, gig.acceptedBy == currentUserId, !photos.isEmpty || gig.words?.photoRequired != true,
               completionAttempt == nil, ["in_progress", "completed"].contains(gig.status?.lowercased() ?? "")
         else { return false }
         if gig.status?.lowercased() == "completed", photos.contains(where: { completionUploads[$0] == nil }) { return false }
         let attempt = UUID()
         completionAttempt = attempt
+        let session = proofSession
+        let foreground = foregroundID
         let selected = Set(photos)
         completionUploads = completionUploads.filter { selected.contains($0.key) }
         func current() -> Bool {
             completionAttempt == attempt && writeIdentityIsCurrent && !Task.isCancelled
-                && rawGig?.id == gig.id && rawGig?.acceptedBy == currentUserId
+                && !assignmentPending && proofSession == session && foregroundID == foreground
+                && rawGig?.id == gig.id && rawGig?.acceptedBy == currentUserId && rawGig?.acceptedAt == gig.acceptedAt
                 && api.apiBaseURL == uploader.apiBaseURL
         }
         defer {
@@ -1461,9 +1664,13 @@ public final class GigDetailViewModel {
             await load()
             return current()
         } catch {
-            deliveryProofFailureMessage = (error as? LocalizedError)?.errorDescription
+            recordProofFailure(error, ifCurrent: current())
             return false
         }
+    }
+
+    private func recordProofFailure(_ error: any Error, ifCurrent current: Bool) {
+        if current { deliveryProofFailureMessage = (error as? any LocalizedError)?.errorDescription }
     }
 
     /// Why the last delivery proof send failed, when the server or network said; the sheet shows it.
@@ -1485,9 +1692,9 @@ public final class GigDetailViewModel {
         proposedTime: String? = nil,
         failure: EditBidFailure? = nil
     ) async -> Bool {
-        guard rawGig?.status?.lowercased() == "open", !viewerIsOwner, !viewerHasActiveBid else { return false }
+        guard rawGig?.status?.lowercased() == "open", !viewerIsOwner, !viewerHasActiveBid, !viewerIsBeingPaidFor else { return false }
         do {
-            let _: PlaceBidResponse = try await api.request(
+            let _: PlaceBidResponse = try await GigAdultAsk.send(
                 GigsEndpoints.placeBid(
                     gigId: gigId,
                     body: PlaceBidBody(
@@ -1495,7 +1702,8 @@ public final class GigDetailViewModel {
                         message: message,
                         proposedTime: proposedTime
                     )
-                )
+                ),
+                api: api
             )
             await load()
             return true
@@ -1561,10 +1769,13 @@ public final class GigDetailViewModel {
     /// Accept the poster's counter-offer —
     /// `POST .../bids/:bidId/counter/accept` (gigs.js:5191). The bid amount
     /// becomes the counter amount and the bid reverts to `pending`.
+    /// A counter that also asks for more work is answered with that work named, as it was on the screen.
     @discardableResult
     public func acceptViewerCounter() async -> String? {
-        await respondToViewerCounter(
-            endpointFor: { GigsEndpoints.acceptCounter(gigId: self.gigId, bidId: $0) },
+        let asked = viewerBid?.counterInclude ?? []
+        let include = asked.isEmpty ? nil : asked.map(\.key)
+        return await respondToViewerCounter(
+            endpointFor: { GigsEndpoints.acceptCounter(gigId: self.gigId, bidId: $0, include: include) },
             failure: "Couldn't accept the counter-offer."
         )
     }
@@ -1734,21 +1945,26 @@ public final class GigDetailViewModel {
     /// headed by the worker (the task before anyone is assigned).
     public func resolveChatDestination() async -> InboxConversationDestination? {
         guard let gig = rawGig else { return nil }
+        chatFailureMessage = nil
         do {
             let response: GigChatRoomResponse = try await api.request(GigsEndpoints.chatRoom(gigId: gigId))
             let asBusinessUserId = response.asBusinessUserId.flatMap { $0.isEmpty ? nil : $0 }
-            let name = asBusinessUserId == nil
-                ? gig.creator?.resolvedDisplayName ?? gig.title
-                : response.workerName ?? gig.title
+            // The poster writes to the helper they picked, everybody else to the poster.
+            let helper = ownerBids.first { $0.userId == gig.acceptedBy }?.bidder?.resolvedDisplayName
+            let other = viewerIsOwner ? helper : gig.creator?.resolvedDisplayName
+            let name = (asBusinessUserId == nil ? other : response.workerName) ?? gig.title
             return InboxConversationDestination(
                 mode: .room(id: response.roomId),
                 displayName: name,
                 initials: Self.initialsFromName(name),
                 identityKind: nil,
-                verified: asBusinessUserId == nil && gig.creator?.resolvedVerified == true,
-                asBusinessUserId: asBusinessUserId
+                verified: asBusinessUserId == nil && !viewerIsOwner && gig.creator?.resolvedVerified == true,
+                asBusinessUserId: asBusinessUserId,
+                personUserId: asBusinessUserId == nil ? (viewerIsOwner ? gig.acceptedBy : gig.userId) : nil
             )
         } catch {
+            // A blocked person, or no connection: the button says why nothing opens.
+            chatFailureMessage = (error as? APIError)?.errorDescription ?? "Couldn't open the chat. Please try again."
             return nil
         }
     }
@@ -1794,7 +2010,7 @@ public extension GigDetailViewModel {
         guard bidActionInFlight == nil else { return .failed(message: "A payment action is already in progress.") }
         bidActionInFlight = bidId
         defer { bidActionInFlight = nil }
-        let result = await bidAcceptance.accept(gigId: gigId, bidId: bidId)
+        let result = await bidAcceptance.accept(gigId: gigId, bidId: bidId, expected: expectedBid(bidId))
         if bidAcceptance.isCurrentAccount { await refreshSilently() }
         guard bidAcceptance.isCurrentAccount else { return .failed(message: "Sign in to check this payment.") }
         switch result {
@@ -1862,7 +2078,17 @@ public extension GigDetailViewModel {
     /// rung. Returns `nil` on success.
     @discardableResult
     func advanceFulfillment(to status: GigFulfillmentStatus) async -> String? {
-        guard !fulfillmentActionInFlight else { return nil }
+        let changed = "Reopen the task to check its current status."
+        guard !fulfillmentActionInFlight, !assignmentPending, !assignmentIdentityChanged,
+              let original = rawGig, viewerIsWorker || viewerIsOwner else { return changed }
+        let foreground = foregroundID
+        let session = proofSession
+        let read = readID
+        func current() -> Bool {
+            foregroundID == foreground && proofSession == session
+                && !assignmentPending && !assignmentIdentityChanged && !Task.isCancelled
+                && rawGig.map { Self.matchesStartAssignment($0, original) } == true
+        }
         fulfillmentActionInFlight = true
         defer { fulfillmentActionInFlight = false }
         do {
@@ -1872,16 +2098,21 @@ public extension GigDetailViewModel {
                     body: GigFulfillmentStatusBody(status: status)
                 )
             )
+            guard current() else { return changed }
+            guard response.fulfillmentStatus == status.rawValue else { return changed }
+            // A newer detail read owns the display. The request still succeeded.
+            guard readID == read else { return nil }
             fulfillment = GigActiveStatusResponse(
                 gigId: gigId,
                 gigStatus: rawGig?.status,
-                fulfillmentStatus: response.fulfillmentStatus ?? status.rawValue,
+                fulfillmentStatus: status.rawValue,
                 fulfillmentStatusUpdatedAt: fulfillment?.fulfillmentStatusUpdatedAt,
                 helperEtaMinutes: fulfillment?.helperEtaMinutes,
                 helperLocation: fulfillment?.helperLocation
             )
             return nil
         } catch {
+            guard current() else { return changed }
             return (error as? APIError)?.errorDescription ?? "Failed to update status"
         }
     }
@@ -1910,14 +2141,15 @@ public extension GigDetailViewModel {
         }
     }
 
-    /// Helper instantly claims an `instant_accept` task. The backend
-    /// assigns atomically; any payment authorization happens on the
-    /// poster's side, so we just refresh to the assigned state.
+    /// Helper instantly claims an `instant_accept` (Need now) task. The
+    /// backend assigns atomically and holds the price on the poster's saved
+    /// card; `needNowNote` then says whether it is held.
     @discardableResult
     func instantAccept() async -> String? {
         guard canInstantAccept else { return "This task can't be instantly accepted." }
         do {
-            let _: GigInstantAcceptResponse = try await api.request(GigsEndpoints.instantAccept(gigId: gigId))
+            let reply: GigInstantAcceptResponse = try await GigAdultAsk.send(GigsEndpoints.instantAccept(gigId: gigId), api: api)
+            paymentHeldOnAccept = reply.paymentHeld
             await refreshSilently()
             return nil
         } catch {
@@ -1925,37 +2157,107 @@ public extension GigDetailViewModel {
         }
     }
 
-    /// Worker's "I'm on it" — `worker-ack` with `starting_now`.
+    struct WorkerAckTarget: Identifiable, Equatable {
+        public let id: String
+        let assignment: WorkerAckBody.Assignment
+    }
+
+    /// Capture what the worker saw, including when they first opened the delay sheet.
+    var workerAckTarget: WorkerAckTarget? {
+        guard !assignmentPending, writeIdentityIsCurrent, canReportRunningLate || showWorkerAck,
+              let gig = rawGig, gig.id == gigId, gig.acceptedBy == currentUserId else { return nil }
+        return WorkerAckTarget(id: proofSession, assignment: .init(gig))
+    }
+
+    /// Both "I'm on it" and "Running late" can race a new assignment or another device's update.
     @discardableResult
-    func sendWorkerAck() async -> String? {
-        guard showWorkerAck else { return nil }
+    func sendWorkerAck(_ target: WorkerAckTarget, etaMinutes: Int? = nil, note: String? = nil) async -> String? {
+        let changed = "Reopen the task to check your update."
+        guard target == workerAckTarget, etaMinutes == nil ? showWorkerAck : canReportRunningLate,
+              !Task.isCancelled, let original = rawGig else { return changed }
+        let foreground = foregroundID
+        func current() -> Bool {
+            foregroundID == foreground && proofSession == target.id
+                && !assignmentPending && writeIdentityIsCurrent && !Task.isCancelled
+                && rawGig.map { Self.matchesStartAssignment($0, original) } == true
+        }
+        let status = etaMinutes == nil ? "starting_now" : "running_late"
+        let body = WorkerAckBody(status: status, etaMinutes: etaMinutes, note: note, expectedAssignment: target.assignment)
         do {
-            let _: WorkerAckResponse = try await api.request(
-                GigsEndpoints.workerAck(gigId: gigId, body: WorkerAckBody(status: "starting_now"))
-            )
-            await refreshSilently()
+            let request = GigsEndpoints.workerAck(gigId: gigId, body: body) { [weak self] in
+                guard self?.foregroundID == foreground, self?.workerAckTarget == target, !Task.isCancelled else {
+                    throw CancellationError()
+                }
+            }
+            let response: WorkerAckResponse = try await api.request(request)
+            guard current(), response.success == true, response.workerAckStatus == status else { return changed }
+            await refreshSilently(whileCurrent: current)
+            guard current(), rawGig?.workerAckStatus == status,
+                  etaMinutes == nil || rawGig?.workerAckEtaMinutes == etaMinutes else { return changed }
             return nil
         } catch {
+            guard current() else { return changed }
+            if case APIError.clientError(status: 409, message: _) = error {
+                // The displayed assignment is stale. Hide its actions until another read succeeds.
+                endAssignment()
+                assignmentPending = true
+                await load()
+                return changed
+            }
+            if shouldShow(error, silently: true) {
+                state = .error(message: changed)
+                return changed
+            }
             return (error as? APIError)?.errorDescription ?? "Couldn't send the update."
         }
     }
 
-    /// Worker's "Running late" — `worker-ack` with `running_late` plus
-    /// an ETA (1–480 min) and optional note (gigs.js:5838).
-    @discardableResult
-    func sendRunningLate(etaMinutes: Int, note: String?) async -> String? {
-        guard canReportRunningLate else { return nil }
+    // MARK: - Set prices (docs/product/gigs-set-prices)
+
+    /// "I'll do it for $40", or the one other price a helper may suggest,
+    /// with the reason. The server's refusal is kept in `failure`.
+    func makeOffer(suggesting amount: Double? = nil, reason: String? = nil, failure: EditBidFailure) async -> Bool {
+        guard priceStyle == .setPrice, rawGig?.status?.lowercased() == "open", let price = rawGig?.price,
+              !viewerIsOwner, !viewerHasActiveBid, !viewerIsBeingPaidFor, !viewerBidActionInFlight else { return false }
+        viewerBidActionInFlight = true
+        defer { viewerBidActionInFlight = false }
+        let body = PlaceBidBody(bidAmount: amount ?? price, message: reason, atPostedPrice: amount == nil ? true : nil)
         do {
-            let _: WorkerAckResponse = try await api.request(
-                GigsEndpoints.workerAck(
-                    gigId: gigId,
-                    body: WorkerAckBody(status: "running_late", etaMinutes: etaMinutes, note: note)
-                )
-            )
+            let _: PlaceBidResponse = try await GigAdultAsk.send(GigsEndpoints.placeBid(gigId: gigId, body: body), api: api)
             await refreshSilently()
-            return nil
+            return true
         } catch {
-            return (error as? APIError)?.errorDescription ?? "Couldn't send the update."
+            failure.record(error)
+            // A 409 is about a price or a task that has changed: show it as it is now.
+            if case APIError.clientError(status: 409, message: _) = error { await refreshSilently() }
+            return false
+        }
+    }
+
+    /// The poster agrees to the new price the helper asked for: the first
+    /// amount is released (202 while the bank lets go: ask again), then the
+    /// helper's offer is accepted at the new price, with its payment step.
+    /// Nil when the task has moved on and there is nothing left to accept.
+    func agreeToNewPrice(orderId: String, askAgainAfter pause: Duration = .seconds(2)) async -> BidAcceptOutcome? {
+        guard changeOrderActionInFlight == nil else { return nil }
+        changeOrderActionInFlight = orderId
+        defer { changeOrderActionInFlight = nil }
+        let endpoint = GigsEndpoints.approveChangeOrder(gigId: gigId, orderId: orderId)
+        do {
+            var reply: GigChangeOrderMutationResponse = try await api.request(endpoint)
+            for _ in 0..<10 where reply.code == "HOLD_RELEASING" {
+                try await Task.sleep(for: pause)
+                reply = try await api.request(endpoint)
+            }
+            await refreshSilently()
+            if reply.code == "HOLD_RELEASING" {
+                return .failed(message: reply.message ?? "The first amount is being released. Try again in a moment.")
+            }
+            guard let bidId = reply.next?.bidId, isOnScreen else { return nil }
+            return await acceptBid(bidId: bidId)
+        } catch {
+            await refreshSilently()
+            return .failed(message: (error as? APIError)?.errorDescription ?? "Couldn't agree to the new price.")
         }
     }
 
@@ -2144,7 +2446,10 @@ public extension GigDetailViewModel {
             return current() ? .confirmed : .ignored
         } catch {
             guard current() else { return .ignored }
-            return .failed((error as? APIError)?.errorDescription ?? "Couldn't confirm completion.")
+            let message = (error as? APIError)?.errorDescription ?? "Couldn't confirm completion."
+            // The bank may have ended the hold: the page then says how to hold the amount again.
+            await refreshSilently()
+            return .failed(message)
         }
     }
 
@@ -2214,39 +2519,16 @@ public extension GigDetailViewModel {
         }
     }
 
-    // MARK: - Phase 6b — reschedule
+    // MARK: - Phase 6b — a new time
 
-    /// Reschedule gate — poster on an `assigned` gig (the `/reschedule`
-    /// route's preconditions, gigs.js:6405). The cancel sheet additionally
-    /// requires the preview's `can_reschedule` (zone <= 1) before showing
-    /// the affordance.
-    var canRescheduleTask: Bool {
-        guard viewerIsOwner, let gig = rawGig else { return false }
-        return (gig.status ?? "").lowercased() == "assigned"
+    /// The poster of a booked task, until the start; the server says when.
+    var canSuggestNewTime: Bool {
+        rawGig?.words?.newTime?.allows("suggest") == true
     }
 
-    /// Poster moves the assigned gig to a new future start instead of
-    /// cancelling. The backend resets the worker's on-my-way ack, notifies
-    /// them, and fires `gig:rescheduled`; we refresh silently for the new
-    /// `scheduled_start`.
-    @discardableResult
-    func rescheduleTask(scheduledStart: Date, note: String?) async -> String? {
-        guard canRescheduleTask else { return nil }
-        do {
-            let _: GigRescheduleResponse = try await api.request(
-                GigsEndpoints.reschedule(
-                    gigId: gigId,
-                    body: RescheduleGigBody(
-                        scheduledStart: ISO8601DateFormatter().string(from: scheduledStart),
-                        note: note
-                    )
-                )
-            )
-            await refreshSilently()
-            return nil
-        } catch {
-            return (error as? APIError)?.errorDescription ?? "Couldn't reschedule the task."
-        }
+    /// Where another suggestion begins: at the one that is open, else at the time they agreed on.
+    var newTimeToBeginWith: Date? {
+        DealTimes.date(rawGig?.words?.newTime?.start ?? rawGig?.words?.newTime?.oldStart)
     }
 
     // MARK: - Realtime (gig:<eventType> room)
@@ -2276,6 +2558,7 @@ public extension GigDetailViewModel {
     /// a token rotation), so each reconnect joins again, as Android does, and
     /// refetches what the room said meanwhile.
     func startRealtime() {
+        isOnScreen = true
         guard realtimeTasks.isEmpty else { return }
         emitRoom("gig:join", gigId)
         for name in Self.roomEventNames {
@@ -2307,6 +2590,7 @@ public extension GigDetailViewModel {
 
     /// Leave the room and tear down the listeners.
     func stopRealtime() {
+        isOnScreen = false
         startAttempt = nil
         guard !realtimeTasks.isEmpty else { return }
         for task in realtimeTasks {
@@ -2336,7 +2620,13 @@ public extension GigDetailViewModel {
             bidder: bid.bidder,
             counterAmount: clearCounter ? nil : (counterAmount ?? bid.counterAmount),
             counterStatus: clearCounter ? nil : (counterAmount != nil ? "pending" : bid.counterStatus),
-            gigId: bid.gigId
+            gigId: bid.gigId,
+            expiresAt: bid.expiresAt,
+            postedPrice: bid.postedPrice,
+            isSuggestedPrice: bid.isSuggestedPrice,
+            bidderVerifiedHome: bid.bidderVerifiedHome,
+            bidderIsNew: bid.bidderIsNew,
+            bidderDistanceMiles: bid.bidderDistanceMiles
         )
     }
 }
@@ -2356,7 +2646,9 @@ extension GigDetailViewModel {
         canInstantAccept: Bool = false,
         suppressBidsModule: Bool = false,
         viewerCanUpdateBid: Bool = false,
-        ownerBidsUnavailable: Bool = false
+        ownerBidsUnavailable: Bool = false,
+        viewerOffer: BidDTO? = nil,
+        viewerHasSuggested: Bool = false
     ) -> ContentDetailContent {
         let content = shouldProjectTaskV2(gig: gig)
             ? projectTaskV2(
@@ -2383,7 +2675,11 @@ extension GigDetailViewModel {
             statusPill: currentStatus(
                 gig,
                 fallback: ownerBidsUnavailable
-                    ? ContentDetailPill(label: "Open · Bids unavailable", icon: .circle, tone: .warning)
+                    ? ContentDetailPill(
+                        label: gig.priceStyle == .setPrice ? "Open · Offers unavailable" : "Open · Bids unavailable",
+                        icon: .circle,
+                        tone: .warning
+                    )
                     : content.statusPill
             ),
             hero: content.hero,
@@ -2391,8 +2687,51 @@ extension GigDetailViewModel {
             counterparty: content.counterparty,
             modules: content.modules,
             trustCapsules: content.trustCapsules,
-            dock: currentDock(gig, content.dock, viewer: viewerUserId, canTip: canTip, canDeliver: canMarkDelivered)
+            dock: currentDock(
+                gig,
+                priceDock(gig, offer: viewerOffer, hasSuggested: viewerHasSuggested) ?? content.dock,
+                viewer: viewerUserId,
+                canTip: canTip,
+                canDeliver: canMarkDelivered
+            )
         )
+    }
+
+    /// The helper's dock on an open task whose price isn't bid on (docs/product/gigs-set-prices): a yes to the
+    /// poster's price with a quiet way to suggest another, the one accept of Need now, or a quote. Nil keeps today's.
+    private static func priceDock(_ gig: GigDTO, offer: BidDTO?, hasSuggested: Bool) -> ContentDetailDock? {
+        guard let style = gig.priceStyle, gig.status?.lowercased() == "open" else { return nil }
+        let message = ContentDetailDockButton(label: "Message", icon: .send)
+        let price = GigOwnerBidsPanel.amountLabel(gig.price ?? 0)
+        switch style {
+        case .setPrice:
+            if let offer {
+                let mine = GigOwnerBidsPanel.amountLabel(offer.bidAmount ?? 0)
+                let yes = offer.byLine == nil ? "You said yes to \(mine)" : "Yes to \(mine) sent"
+                let said = offer.isSuggestedPrice ? "You suggested \(mine)" : yes
+                return ContentDetailDock(
+                    secondary: message,
+                    primary: ContentDetailDockButton(label: said, icon: .check, enabled: false)
+                )
+            }
+            return ContentDetailDock(
+                secondary: message,
+                primary: ContentDetailDockButton(label: "I'll do it for \(price)"),
+                quiet: hasSuggested ? nil : ContentDetailDockButton(label: "Suggest a different price")
+            )
+        case .needNow:
+            guard (gig.price ?? 0) > 0 else { return nil }
+            return ContentDetailDock(
+                secondary: message,
+                primary: ContentDetailDockButton(label: "Accept for \(price)", icon: .zap)
+            )
+        case .quotes:
+            guard offer == nil else { return nil }
+            let label = getsBids(gig) ? "Send a bid" : "Send a quote"
+            return ContentDetailDock(secondary: message, primary: ContentDetailDockButton(label: label))
+        case .openBids:
+            return nil
+        }
     }
 
     /// Both detail layouts must render the current lifecycle, including unawarded
@@ -2421,7 +2760,7 @@ extension GigDetailViewModel {
         if status == "in_progress", canDeliver {
             return ContentDetailDock(
                 secondary: secondary,
-                primary: ContentDetailDockButton(label: "Mark as delivered", icon: .checkCheck)
+                primary: ContentDetailDockButton(label: "Mark as done", icon: .checkCheck)
             )
         }
         // The assigned worker's next step, as in the Task progress panel.
@@ -2549,7 +2888,7 @@ extension GigDetailViewModel {
         if canMarkDelivered {
             return ContentDetailDock(
                 secondary: ContentDetailDockButton(label: "Message", icon: .send),
-                primary: ContentDetailDockButton(label: "Mark as delivered", icon: .checkCheck)
+                primary: ContentDetailDockButton(label: "Mark as done", icon: .checkCheck)
             )
         }
         if canInstantAccept {
@@ -2593,17 +2932,21 @@ extension GigDetailViewModel {
             ),
             meta: metaPieces.isEmpty ? nil : metaPieces.joined(separator: " · "),
             priceLine: priceLine,
-            priceCaption: gig.price != nil && !openToOffers ? "budget" : nil
+            // The poster's own price is the price, not a budget to bid against.
+            priceCaption: gig.price != nil && !openToOffers && gig.priceStyle?.hasPostersPrice != true ? "budget" : nil
         )
-        var modules: [ContentDetailModule] = []
+        var modules = isForViewer(gig, viewerUserId) ? [awardedModule(gig: gig, bids: bids, viewer: viewerUserId)] : []
         if let body = gig.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(title: "What needs doing", icon: .clipboardList, body: body)))
         }
+        modules.append(contentsOf: [includedModule(gig), factsModule(gig, viewerUserId: viewerUserId)].compactMap(\.self))
         modules.append(contentsOf: locationModules(gig))
         if let mapModule = locationMapModule(for: gig) {
             modules.append(mapModule)
         }
-        if let scheduledStart = gig.scheduledStart, !scheduledStart.isEmpty {
+        if let window = windowModule(gig) {
+            modules.append(window)
+        } else if let scheduledStart = gig.scheduledStart, !scheduledStart.isEmpty {
             modules.append(.captionedText(ContentDetailCaptionedText(
                 title: "When", icon: .calendar, label: formatScheduledStart(scheduledStart)
             )))
@@ -2621,11 +2964,12 @@ extension GigDetailViewModel {
             // no-op — `gigDetail.bids` renders below the modules.
         } else if bidCount > 0, !bids.isEmpty {
             modules.append(.bids(ContentDetailBidsModule(
-                title: "\(bidCount) \(bidCount == 1 ? "bid" : "bids")",
+                title: offerCount(bidCount, gig),
                 sub: bidRangeSub(bids),
-                bids: bids.map { projectBid($0) }
+                bids: bids.map { projectBid($0, acceptedBy: (gig.acceptedBy ?? "").isEmpty ? nil : gig.acceptedBy) }
             )))
-        } else if bidCount == 0, gig.status?.lowercased() == "open", viewerUserId == nil || viewerUserId != gig.userId {
+        } else if bidCount == 0, gig.status?.lowercased() == "open", viewerUserId == nil || viewerUserId != gig.userId,
+                  gig.priceStyle?.hasPostersPrice != true {
             // Only an open task nobody has bid on yet; a non-owner can't list the
             // bids, so the count (not the empty list) decides.
             modules.append(.callout(ContentDetailCallout(
@@ -2641,7 +2985,7 @@ extension GigDetailViewModel {
         // The assigned worker viewing an in-progress task gets the
         // completion affordance (→ Delivery Proof sheet) instead of the
         // bidder dock; everyone else sees the standard "Place bid" path.
-        let statusLabel = bidCount > 0 ? "Open · \(bidCount) \(bidCount == 1 ? "bid" : "bids")" : "Open · No bids yet"
+        let statusLabel = openLabel(bidCount, gig)
         let statusPill = canMarkDelivered
             ? ContentDetailPill(label: "In progress", icon: .circle, tone: .warning)
             : ContentDetailPill(label: statusLabel, icon: .circle, tone: .warning)
@@ -2661,6 +3005,19 @@ extension GigDetailViewModel {
             trustCapsules: [],
             dock: dock
         )
+    }
+
+    /// "3 offers" on a price the poster set, "3 bids" elsewhere.
+    private static func offerCount(_ count: Int, _ gig: GigDTO) -> String {
+        let one = gig.priceStyle?.hasPostersPrice == true ? "offer" : "bid"
+        return "\(count) \(count == 1 ? one : one + "s")"
+    }
+
+    /// The open pill. Nobody makes offers on a Need now task, so it counts none.
+    private static func openLabel(_ count: Int, _ gig: GigDTO) -> String {
+        if gig.priceStyle == .needNow { return "Open" }
+        if count > 0 { return "Open · \(offerCount(count, gig))" }
+        return gig.priceStyle == .setPrice ? "Open · No offers yet" : "Open · No bids yet"
     }
 
     /// A09.1 "Photos · N" strip when the gig carries uploaded attachments.
@@ -2715,11 +3072,32 @@ extension GigDetailViewModel {
                 sectionIcon: .mapPin,
                 rowIcon: .mapPin,
                 label: pickup,
-                trailing: distanceLabel(gig.distanceMiles)
+                trailing: distanceLabel(gig.distanceMiles),
+                mapsAddress: pickup
+            )
+            return [.detailRow(row)]
+        }
+        if let address = unlockedAddress(gig) {
+            let row = ContentDetailDetailRow(
+                title: "Where",
+                sectionIcon: .mapPin,
+                rowIcon: .mapPin,
+                label: address,
+                trailing: nil,
+                mapsAddress: [address, gig.exactState ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
             )
             return [.detailRow(row)]
         }
         return []
+    }
+
+    /// The task's address in words, for its poster and the helper they picked: the server sends it to nobody else.
+    private static func unlockedAddress(_ gig: GigDTO) -> String? {
+        guard gig.locationUnlocked == true,
+              let street = gig.exactAddress?.trimmingCharacters(in: .whitespacesAndNewlines), !street.isEmpty
+        else { return nil }
+        let city = gig.exactCity?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return city.isEmpty || street.localizedCaseInsensitiveContains(city) ? street : "\(street), \(city)"
     }
 
     /// Privacy-aware mini map when coordinates are available.
@@ -2771,33 +3149,24 @@ extension GigDetailViewModel {
             categoryChip: nil,
             meta: metaPieces.isEmpty ? nil : metaPieces.joined(separator: " · "),
             priceLine: priceLine,
-            priceCaption: gig.price == nil || openToOffers ? nil : (awarded ? "winning bid" : "budget")
+            priceCaption: gig.price == nil || openToOffers || gig.priceStyle?.hasPostersPrice == true
+                ? nil : (awarded ? "winning bid" : "budget")
         )
         var modules: [ContentDetailModule] = []
-        if awarded {
-            let awardTitle = awardWinnerName(gig: gig, bids: bids).map { "Awarded to \($0)" } ?? "Awarded"
-            let awardSubtitle = [relativeAge(gig.acceptedAt).map { $0 == "now" ? "just now" : "\($0) ago" }, "bidding now closed"]
-                .compactMap { $0 }
-                .joined(separator: " · ")
-            modules.append(.callout(ContentDetailCallout(
-                identifier: "awarded",
-                style: .banner,
-                tone: .success,
-                icon: .check,
-                iconTone: .success,
-                title: awardTitle,
-                subtitle: awardSubtitle
-            )))
+        if awarded || isForViewer(gig, viewerUserId) {
+            modules.append(awardedModule(gig: gig, bids: bids, viewer: viewerUserId))
         }
         if let body = gig.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(title: "Description", icon: nil, body: body)))
         }
+        modules.append(contentsOf: [includedModule(gig), factsModule(gig, viewerUserId: viewerUserId)].compactMap(\.self))
+        modules.append(contentsOf: locationModules(gig))
         if let mapModule = locationMapModule(for: gig) {
             modules.append(mapModule)
         }
         if !bids.isEmpty, !suppressBidsModule {
             modules.append(.bids(ContentDetailBidsModule(
-                title: "\(bidCount) \(bidCount == 1 ? "bid" : "bids")",
+                title: offerCount(bidCount, gig),
                 sub: awarded ? "closed" : nil,
                 bids: bids.map { projectBid($0, acceptedBy: awarded ? gig.acceptedBy : nil) }
             )))
@@ -2814,6 +3183,36 @@ extension GigDetailViewModel {
             trustCapsules: [],
             dock: gigV1Dock(canTip: canTip, awarded: awarded, viewerCanUpdateBid: viewerCanUpdateBid)
         )
+    }
+
+    /// Somebody was picked, and the viewer is one of the two.
+    private static func isForViewer(_ gig: GigDTO, _ viewer: String?) -> Bool {
+        guard let viewer, let helper = gig.acceptedBy, !helper.isEmpty else { return false }
+        return gig.status?.lowercased() != "cancelled" && [helper, gig.userId].contains(viewer)
+    }
+
+    private static func awardedModule(gig: GigDTO, bids: [GigBidDTO], viewer: String?) -> ContentDetailModule {
+        let words = awardedWords(gig: gig, name: awardWinnerName(gig: gig, bids: bids), viewer: viewer)
+        return .callout(ContentDetailCallout(
+            identifier: "awarded",
+            style: .banner,
+            tone: .success,
+            icon: .check,
+            iconTone: .success,
+            title: words.title,
+            subtitle: words.line
+        ))
+    }
+
+    /// The two who have the task read whose it is; everybody else, that it is taken.
+    private static func awardedWords(gig: GigDTO, name: String?, viewer: String?) -> (title: String, line: String) {
+        let ago = relativeAge(gig.acceptedAt).map { $0 == "now" ? "just now" : "\($0) ago" }
+        let picked = ago.map { "Picked \($0)" } ?? ""
+        if let viewer, viewer == gig.acceptedBy { return ("You’re the helper", picked) }
+        // The name comes with the offers, a moment after the page.
+        if let viewer, viewer == gig.userId { return ("You picked \(name ?? "a helper")", picked) }
+        let closed = gig.priceStyle?.hasPostersPrice == true ? "no longer open" : "bidding now closed"
+        return (name.map { "Awarded to \($0)" } ?? "Awarded", [ago, closed].compactMap { $0 }.joined(separator: " · "))
     }
 
     /// V1 dock: tip → bidding-closed (awarded) → update-bid (viewer already
@@ -2862,7 +3261,13 @@ extension GigDetailViewModel {
         }
         // Launch cut #4 (Open gigs): the bidding format (instant / offers / quotes) isn't shown.
         if let engagement = gig.engagementMode, !engagement.isEmpty, LaunchFeatures.openGigs {
-            out.append(ContentDetailStat(top: engagement.replacingOccurrences(of: "_", with: " ").capitalized, bottom: "mode"))
+            let mode = switch gig.priceStyle {
+            case .setPrice: "Set price"
+            case .needNow: "Need now"
+            case .quotes where getsBids(gig): "Bids"
+            default: engagement.replacingOccurrences(of: "_", with: " ").capitalized
+            }
+            out.append(ContentDetailStat(top: mode, bottom: "mode"))
         }
         return Array(out.prefix(3))
     }
@@ -2879,20 +3284,20 @@ extension GigDetailViewModel {
             initials: initials.isEmpty ? "?" : initials,
             displayName: name,
             avatarColor: "primary",
-            ratingLine: bidderTrustLine(bid.bidder),
+            ratingLine: bidderTrustLine(bid),
             amount: amountLabel,
-            verified: bid.bidder?.resolvedVerified ?? false,
+            verified: bid.hasVerifiedHome,
             won: won,
-            dimmed: dimmed
+            dimmed: dimmed,
+            userId: bid.userId
         )
     }
 
-    /// A bid row's trust line, from the bid payload only: "Verified neighbor" when the bidder is
-    /// verified, else their rating ("4.8 · 12 jobs"), else no line.
-    static func bidderTrustLine(_ bidder: GigCreator?) -> String? {
-        guard let bidder else { return nil }
-        if bidder.resolvedVerified { return "Verified home" }
-        guard let rating = bidder.averageRating, rating > 0 else { return nil }
+    /// A bid row's trust line, from the bid payload only: "Verified home" when the bidder has one,
+    /// else their rating ("4.8 · 12 jobs"), else no line.
+    static func bidderTrustLine(_ bid: GigBidDTO) -> String? {
+        if bid.hasVerifiedHome { return "Verified home" }
+        guard let bidder = bid.bidder, let rating = bidder.averageRating, rating > 0 else { return nil }
         let base = String(format: "%.1f", rating)
         guard let jobs = bidder.gigsCompleted, jobs > 0 else { return base }
         return "\(base) · \(jobs) \(jobs == 1 ? "job" : "jobs")"
@@ -2909,7 +3314,7 @@ extension GigDetailViewModel {
         }
     }
 
-    private static func distanceLabel(_ miles: Double?) -> String? {
+    static func distanceLabel(_ miles: Double?) -> String? {
         guard let miles else { return nil }
         if miles < 0.1 { return "< 0.1 mi" }
         if miles < 10 { return String(format: "%.1f mi", miles) }

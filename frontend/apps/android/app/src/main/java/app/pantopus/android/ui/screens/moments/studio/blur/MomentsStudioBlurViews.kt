@@ -340,7 +340,7 @@ private fun StudioBlurSheet(
                 modifier = Modifier.semantics { heading() },
             )
             Text(
-                "Faces of people who didn't ask to be in it, licence plates, house numbers and mail labels. Found on your " +
+                "Faces of people who didn't ask to be in it, license plates, house numbers and mail labels. Found on your " +
                     "phone. The blur is drawn into the photo, so nobody can take it off.",
                 color = Color.White.copy(alpha = 0.75f),
                 fontSize = 12.sp,

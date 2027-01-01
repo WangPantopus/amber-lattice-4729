@@ -61,10 +61,14 @@ struct PlanPaySpotSheet: View {
             .padding(.bottom, Spacing.s6)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
-        .presentationDetents(contentHeight > 0 ? [.height(contentHeight), .large] : [.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(
+            contentHeight > 0 ? [.height(contentHeight), .large] : [.large],
+            dragIndicator: .visible
+        )
         .presentationCornerRadius(26)
         .presentationBackground(Theme.Color.appSurface)
+        // While the payment runs it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(false, isBusy: isPaying)
         .task(id: "\(partySize) \(forLink) \(linkSpots)") { await requote() }
         .onChange(of: forLink) { _, link in if link { linkSpots = max(partySize, 2) } }
         .accessibilityElement(children: .contain)
@@ -91,10 +95,14 @@ struct PlanPaySpotSheet: View {
                 Icon(.x, size: 16, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .disabled(isPaying)
             .accessibilityLabel("Close")
+            // Not while the payment runs: its answer would never be seen.
+            .closesOnEscape(enabled: !isPaying) { dismiss() }
         }
     }
 
@@ -321,10 +329,18 @@ extension PlanScreenViewModel {
             } catch {
                 payHoldExpires = nil
                 await load()
-                return .problem(PlanErrors.sentence(for: error))
+                return .problem(Self.notInWords(for: error))
             }
         }
         return .problem("This payment hasn't gone through yet.")
+    }
+
+    /// Not in after paying: the server's whole sentence, which says whether the card was charged ("That plan just
+    /// filled up." is for someone who hasn't paid).
+    private static func notInWords(for error: any Error) -> String {
+        if case let APIError.clientError(_, body) = error, PlanErrors.code(in: body) == "full",
+           let words = (error as? APIError)?.errorDescription { return words }
+        return PlanErrors.sentence(for: error)
     }
 }
 
@@ -351,20 +367,23 @@ struct PlanPaidLine: View {
     let paid: PlanPaidDTO
 
     var body: some View {
-        HStack(spacing: Spacing.s3) {
-            Icon(.checkCircle, size: 16, color: Theme.Color.success)
-            Text(paid.text)
-                .planFont(.smallStrong)
-                .monospacedDigit()
-                .foregroundStyle(Theme.Color.appText)
-                .accessibilityIdentifier("planPaid")
-            Spacer(minLength: Spacing.s2)
-            if let link = paid.receipt?.link, !link.isEmpty {
-                Button("Receipt") { DeepLinkRouter.shared.handle(path: link) }
-                    .planButton(.text, size: .extraSmall)
-                    .fixedSize()
-                    .accessibilityIdentifier("planReceipt")
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            HStack(spacing: Spacing.s3) {
+                Icon(.checkCircle, size: 16, color: Theme.Color.success)
+                Text(paid.text)
+                    .planFont(.smallStrong)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityIdentifier("planPaid")
+                Spacer(minLength: Spacing.s2)
+                if let link = paid.receipt?.link, !link.isEmpty {
+                    Button("Receipt") { DeepLinkRouter.shared.handle(path: link) }
+                        .planButton(.text, size: .extraSmall)
+                        .fixedSize()
+                        .accessibilityIdentifier("planReceipt")
+                }
             }
+            RefundNote(paid.refundNote)
         }
         .accessibilityElement(children: .contain)
     }

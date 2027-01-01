@@ -59,6 +59,8 @@ data class GigOpenChatEvent(
     val verified: Boolean,
     /** Open the room as this business (its owner and staff answer its task's room as the business). */
     val asBusinessUserId: String? = null,
+    /** "Ask for a quote" (Wave C): words for the message box, unsent. */
+    val draftText: String? = null,
 )
 
 /**
@@ -71,6 +73,9 @@ sealed interface GigLifecycleEvent {
     data class PresentPaymentSheet(val params: PaymentIntentSheetParamsDto) : GigLifecycleEvent
 
     data class Toast(val text: String, val isError: Boolean = false) : GigLifecycleEvent
+
+    /** A helper has to set up how they get paid before they can take this task. */
+    data object SetUpPayouts : GigLifecycleEvent
 }
 
 /** Review affordance state on a completed gig (Phase 5, work item 5). */
@@ -174,7 +179,7 @@ class GigTipRecovery(
                                 when (next.unavailableReason) {
                                     "TIP_LIMIT" -> "You've reached the 3-tip limit for this task."
                                     "CONNECT_REQUIRED" ->
-                                        "Your helper can't receive tips yet because they haven't set up payouts."
+                                        "A tip isn't possible yet. Your helper gets what you agreed on, as usual."
                                     else -> "This task is not currently available for a tip. Reopen its details before continuing."
                                 }
                     }

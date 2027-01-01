@@ -30,7 +30,7 @@ internal object GigAssignedAuthorizationProof {
         payment: GigPaymentDto,
         actor: String?,
     ): AssignedAuthorizationTarget? {
-        if (!assignedViewer(gig, actor)) return null
+        if (!assignedViewer(gig, payment, actor)) return null
         val paymentId = payment.id?.takeIf(String::isNotBlank) ?: return null
         val payer = gig.userId?.takeIf(String::isNotBlank) ?: return null
         val payee = gig.acceptedBy?.takeIf(String::isNotBlank) ?: return null
@@ -39,10 +39,12 @@ internal object GigAssignedAuthorizationProof {
         return AssignedAuthorizationTarget(gig.id, paymentId, payer, payee, amount)
     }
 
+    /** Before the start, or whenever the server says that the amount can be held again. */
     private fun assignedViewer(
         gig: GigDto,
+        payment: GigPaymentDto,
         actor: String?,
-    ): Boolean = !actor.isNullOrBlank() && actor != gig.acceptedBy && gig.status == "assigned"
+    ): Boolean = !actor.isNullOrBlank() && actor != gig.acceptedBy && (gig.status == "assigned" || payment.holdAgain != null)
 
     private fun samePayment(
         gig: GigDto,

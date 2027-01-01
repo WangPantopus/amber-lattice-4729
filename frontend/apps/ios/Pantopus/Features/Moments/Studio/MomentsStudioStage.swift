@@ -22,6 +22,8 @@ struct MomentsStudioStage: View {
     let model: MomentsComposerModel
     let onPosted: () -> Void
     @State private var showsDrawer = false
+    /// The business picked in the drawer, until the drawer has closed.
+    @State private var pickedBusiness: String?
     @FocusState private var writing: Bool
     /// This account was told once why a Moment at home shows only its area (`MomentsStudioBar`).
     @AppStorage private var homeAreaExplained: Bool
@@ -42,6 +44,8 @@ struct MomentsStudioStage: View {
     @State private var showsSound = false
     /// Loop (phase 0 step 5): a short piece of the video, over and over.
     @State private var showsLoop = false
+    /// Trim (phase 5 A2): held here, not in the rail, so its panel on a big screen lies over the controls.
+    @State private var showsTrim = false
     /// The room the canvas is fitted in, above the bottom bar (PHASE-6 K).
     @State private var room = MomentsStudioRoom()
 
@@ -69,7 +73,8 @@ struct MomentsStudioStage: View {
                     openIlluminate: openIlluminate,
                     openBlur: openBlur,
                     openLoop: openLoop,
-                    openSound: openSound
+                    openSound: openSound,
+                    openTrim: openTrim
                 )
                 // Drawing blur boxes by hand: the rail steps aside for the bar with Done; typing, it gives up its room too.
                 .studioRailAside(hidden: blurByHand || writing, collapsed: writing)
@@ -154,39 +159,27 @@ struct MomentsStudioStage: View {
             .ignoresSafeArea()
         }
         .studioItemsOnTop(model: model, stamps: stamps, picture: stampPicture, room: room)
-        .sheet(isPresented: $showsDrawer) {
-            MomentsStudioDrawer(model: model) { showsDrawer = false }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-                .environment(\.colorScheme, .dark)
+        // Each tool is a sheet on phones and a panel beside the canvas on big screens (`MomentsStudioToolPanel`).
+        .studioToolSheet(isPresented: $showsDrawer, closeButton: false, onDismiss: handToBusiness) {
+            MomentsStudioDrawer(model: model, onBusiness: pickBusiness) { showsDrawer = false }
         }
-        .sheet(isPresented: $showsIlluminate) {
+        .studioToolSheet(isPresented: $showsIlluminate, onDismiss: model.studioToolClosed) {
             MomentsStudioIlluminate(model: model) { showsIlluminate = false }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-                .environment(\.colorScheme, .dark)
         }
-        .sheet(isPresented: $showsSound) {
+        .studioToolSheet(isPresented: $showsSound, onDismiss: model.studioToolClosed) {
             MomentsStudioSoundSheet(model: model) { showsSound = false }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-                .environment(\.colorScheme, .dark)
         }
         .studioLoopSheet(model: model, isPresented: $showsLoop)
+        .studioToolSheet(isPresented: $showsTrim, detents: [.medium]) {
+            MomentsStudioTrimSheet(model: model, pick: Bindable(model.marking).begun.trim) { showsTrim = false }
+        }
         .modifier(MomentsStudioBlurSheetHost(model: model, shows: $showsBlur, byHand: $blurByHand))
         // A video's size, read as soon as it's in the Studio: its dots, stamps and items sit on the frame readers see.
         .studioReadsVideoSize(model)
         // The photo is looked at for what to blur as soon as it's in the Studio, on the phone itself.
         .task(id: model.blurKey) { await model.findBlurSpots() }
-        .sheet(isPresented: $showsTray) {
+        .studioToolSheet(isPresented: $showsTray, onDismiss: model.studioToolClosed) {
             MomentsStudioTray(model: model, stamps: stamps) { showsTray = false }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-                .environment(\.colorScheme, .dark)
         }
         // A new spot (a picked place moves no pin; another photo's own place does): the tray reads it again.
         .task(id: StampSpotKey(pin: model.basePin)) {
@@ -209,6 +202,12 @@ struct MomentsStudioStage: View {
             explainedNow = true
             homeAreaExplained = true
         }
+        .modifier(MomentsStudioStageKeys(
+            model: model,
+            showsTool: showsDrawer || showsTray || showsIlluminate || showsSound || showsLoop || showsTrim,
+            showsBlur: $showsBlur,
+            byHand: $blurByHand
+        ))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.studio")
     }
@@ -219,9 +218,15 @@ struct MomentsStudioStage: View {
         showsSound = true
     }
 
+    private func openTrim() {
+        model.marking.begun.trim = MomentsStudioTrimPick()
+        showsTrim = true
+    }
+
     private func openLoop() {
         writing = false
         Keyboard.close()
+        model.marking.begun.loop = MomentsStudioLoopPick()
         showsLoop = true
     }
 
@@ -247,6 +252,18 @@ struct MomentsStudioStage: View {
         model.studioStampPicture
     }
 
+    private func pickBusiness(_ id: String) {
+        pickedBusiness = id
+        showsDrawer = false
+    }
+
+    /// "As Wave B Cafe": the same draft goes to today's Post sheet, which makes a business's Moment (`MomentsComposerChoice`).
+    private func handToBusiness() {
+        guard let business = pickedBusiness else { return }
+        pickedBusiness = nil
+        Task { await model.selectBusiness(business) }
+    }
+
     private func openDrawer() {
         writing = false
         Keyboard.close()
@@ -259,6 +276,7 @@ struct MomentsStudioStage: View {
             Icon(.x, size: 18, strokeWidth: 2.4, color: .white)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Color.black.opacity(0.42)).padding(4))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

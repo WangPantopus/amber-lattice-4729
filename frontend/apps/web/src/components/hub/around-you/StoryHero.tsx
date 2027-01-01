@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BarChart3, Camera, ChevronLeft, ChevronRight, ExternalLink, MapPin, Maximize2, Navigation, Play, ZoomIn, ZoomOut } from 'lucide-react';
 import type { StoryHero as Hero, StoryCard, StoryMediaVideo, StorySource } from '@pantopus/api';
 import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
+import MapsButton, { MapsMenu } from '@/components/map/MapsMenu';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { GlyphTile, PictureBox, TILE, pictureBroke, storyPicture, topicGlyph } from './StoryPicture';
 import type { Paper } from './readerSettings';
@@ -54,10 +55,6 @@ const ACCENT: Record<string, { bg: string; fg: string; border: string }> = {
   red: { bg: 'var(--p-red-tint)', fg: 'var(--p-red)', border: 'var(--p-red-border)' },
 };
 
-export function directionsUrl(lat: number, lng: number): string {
-  return `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(5)},${lng.toFixed(5)}`;
-}
-
 /**
  * A plain drawn map under the tiles, and in their place when they can't load (or there is no map key): a schematic
  * street grid with blocks and parks (never a real place's features), and the pin. The drawing is a picture, one per
@@ -97,7 +94,8 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
   const [drawn, setDrawn] = useState(!MAP_PUBLIC_TOKEN);
   const tone = (hero.tone in TONE ? hero.tone : 'primary') as keyof typeof TONE;
   const distance = distanceLabel ?? hero.distance_label ?? null;
-  const directions = directionsUrl(hero.lat, hero.lng);
+  const directions = { latitude: hero.lat, longitude: hero.lng, name: hero.label };
+  const [asksAt, setAsksAt] = useState<{ x: number; y: number } | null>(null);
   const map = (
     <>
       <DrawnMap tone={tone} />
@@ -131,10 +129,11 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
           className="absolute inset-0 cursor-pointer"
           onClick={(event) => {
             if ((event.target as HTMLElement).closest('.leaflet-control')) return;
-            window.open(directions, '_blank', 'noopener,noreferrer');
+            setAsksAt({ x: event.clientX, y: event.clientY });
           }}
         >
           {map}
+          {asksAt ? <MapsMenu place={directions} at={asksAt} onClose={() => setAsksAt(null)} /> : null}
         </div>
       )}
       {drawn && hero.attribution ? (
@@ -167,15 +166,13 @@ function MapHero({ hero, compact, paper, distanceLabel }: {
               <span className="aym-map-label">{zoomed ? 'Zoom out' : 'Zoom in'}</span>
             </button>
           ) : null}
-          <a
-            href={directions}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`Directions to ${hero.label}, opens in a new tab`}
+          <MapsButton
+            place={directions}
+            label={`Directions to ${hero.label}`}
             className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--p-border)] bg-[var(--p-surface)] px-2.5 text-[11px] font-semibold text-[var(--p-primary)] shadow-sm hover:bg-[var(--p-surface-raised)]"
           >
             <Navigation className="h-3.5 w-3.5" aria-hidden="true" /> <span className="aym-map-label">Directions</span>
-          </a>
+          </MapsButton>
         </div>
       ) : null}
     </div>

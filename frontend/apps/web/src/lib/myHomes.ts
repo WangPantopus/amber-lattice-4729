@@ -86,6 +86,12 @@ export function claimsInReview(reply: MyClaimsReply | undefined): MyClaim[] {
   return (reply?.claims ?? []).filter((claim) => claim.status === 'under_review' && !!claim.home_id);
 }
 
+/** The document that proves you live at this Home, sent and not answered yet; not one Pantopus asked more about. */
+export function billInReview(reply: MyClaimsReply | undefined, homeId: string): MyClaim | null {
+  return claimsInReview(reply).find((claim) => claim.home_id?.toLowerCase() === homeId.toLowerCase() && claim.claim_type === 'resident'
+    && claim.has_evidence === true && !(claim.info_request && !claim.info_request.responded_at)) ?? null;
+}
+
 function claimedParts(claim: Pick<MyClaim, 'home'>): { line: string; city: string } {
   const line = [claim.home?.address, claim.home?.address2].map((part) => part?.trim()).filter(Boolean).join(' ');
   const city = [claim.home?.city, claim.home?.state].map((part) => part?.trim()).filter(Boolean).join(', ');

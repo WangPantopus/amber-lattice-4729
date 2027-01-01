@@ -13,6 +13,7 @@ const {
   getBridgeSetting,
   ownLocalProfileView,
   localProfileVisibilityFor,
+  withAccountNames,
 } = require('../utils/identityProfiles');
 const {
   serializeLocalProfileForViewer,
@@ -20,11 +21,14 @@ const {
   serializePostAuthorForViewer,
 } = require('../serializers/identitySerializers');
 const { applyLocationPrecision, leastPrecise } = require('../utils/locationPrivacy');
+const { applyLocationPrivacy } = require('../services/marketplace/locationPrivacy');
+const { smallOnes } = require('../services/marketplace/listingPhotos');
 const { requireIdentityFirewallEnabled } = require('../utils/featureFlags');
 const { isSearchable, isScopedBlocked, isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 const { hasBlocked } = require('../services/blockService');
 const { writeIdentityAuditLog } = require('../utils/identityAudit');
 const { isKnownMadeUpUsername } = require('../utils/personalUsername');
+const { withBudget } = require('../utils/wantedBudget');
 const { readablePosts, postScopeAccess } = require('../services/pulse/readAccess');
 
 router.use(requireIdentityFirewallEnabled);
@@ -163,6 +167,14 @@ const PRIVATE_LOCATION_RECORD_FIELDS = [
 
 const FORBIDDEN_PUBLIC_METADATA_KEY = /(^|_)(user|author|actor|owner|email|phone|address|home|legal|private|token|session|ip)(_|$)/i;
 
+// What a task shows on a person's profile: named one by one, so that a new column on the table is never public by itself.
+const PROFILE_GIG_FIELDS = 'id, user_id, title, description, price, category, status, deadline, estimated_duration, created_at, attachments, is_urgent, tags, '
+  + 'engagement_mode, schedule_type, pay_type, task_archetype, starts_asap, requires_license, scope_description, location_precision';
+// And a listing: what its card shows, with what its place is decided from. The address is only read for that (applyLocationPrivacy) and never sent.
+const PROFILE_LISTING_FIELDS = 'id, user_id, title, description, price, is_free, category, subcategory, condition, quantity, status, media_urls, media_types, media_thumbnails, tags, '
+  + 'layer, listing_type, is_wanted, budget_max, open_to_trades, meetup_preference, delivery_available, available_from, available_until, created_at, updated_at, expires_at, '
+  + 'latitude, longitude, location_name, location_address, location_precision, reveal_policy';
+
 function parseLimit(value, fallback = 20, max = 50) {
   const parsed = Number(value);
   if (!Number.isSafeInteger(parsed) || parsed <= 0) return fallback;
@@ -238,7 +250,7 @@ async function resolveViewableLocalProfile(handle, viewerId) {
     if (!(await canViewLocalProfile(profile, viewerContext))) {
       return { errorStatus: 404, error: 'Local profile not found' };
     }
-    return { profile, viewerContext };
+    return { profile: await withAccountNames(profile), viewerContext };
   } catch (err) {
     logger.warn('localProfiles.resolve_unavailable', { errorCode: err.code || null, error: err.message });
     return { errorStatus: 503, error: 'This profile can\'t be loaded right now. Please try again.' };
@@ -363,6 +375,14 @@ function serializeLocalOwnedRecord(record, profile, authorField = 'author', view
     local_profile_id: profile.id,
     [authorField]: author,
   };
+}
+
+/** A listing's place is shown here as on the Marketplace: the same blurred point, or none for one whose seller shows only its area. */
+function serializeProfileListing(listing, profile, viewerUserId) {
+  const safe = serializeLocalOwnedRecord(listing, profile, 'author', viewerUserId);
+  const place = applyLocationPrivacy({ ...listing, location_precision: safe.location_precision }, viewerUserId);
+  const { reveal_policy: _policy, ...shown } = safe;
+  return { ...withBudget(shown), media_thumbnails: smallOnes(shown.media_urls, shown.media_thumbnails), latitude: place.latitude, longitude: place.longitude, location_name: place.location_name, locationUnlocked: place.locationUnlocked };
 }
 
 // How neighbors see you: the name and photo a person shows on posts, comments, chats, tasks and notices. The rest of
@@ -505,7 +525,7 @@ router.get('/:handle/gigs', optionalAuth, async (req, res) => {
 
     const { data, error } = await supabaseAdmin
       .from('Gig')
-      .select('*')
+      .select(PROFILE_GIG_FIELDS)
       .eq('user_id', profile.user_id)
       .order('created_at', { ascending: false })
       .limit(parseLimit(req.query.limit));
@@ -525,14 +545,14 @@ router.get('/:handle/listings', optionalAuth, async (req, res) => {
 
     const { data, error } = await supabaseAdmin
       .from('Listing')
-      .select('*')
+      .select(PROFILE_LISTING_FIELDS)
       .eq('user_id', profile.user_id)
       .eq('status', 'active')
       .order('created_at', { ascending: false })
       .limit(parseLimit(req.query.limit));
 
     if (error) return res.status(500).json({ error: 'Failed to load local listings' });
-    res.json({ listings: (data || []).map((listing) => serializeLocalOwnedRecord(listing, profile, 'author', req.user?.id || null)) });
+    res.json({ listings: (data || []).map((listing) => serializeProfileListing(listing, profile, req.user?.id || null)) });
   } catch (err) {
     logger.error('localProfiles.listings.error', { error: err.message, handle: req.params.handle });
     res.status(500).json({ error: 'Failed to load local listings' });

@@ -48,7 +48,7 @@ public enum SchedulingEndpoints {
 
     /// `GET /booking-page` — auto-creates if missing. Returns `{ page }`.
     public static func getBookingPage(owner: SchedulingOwner) -> Endpoint {
-        Endpoint(method: .get, path: "\(owner.pathPrefix)/booking-page", query: query(owner))
+        Endpoint(method: .get, path: "\(owner.pathPrefix)/booking-page", query: query(owner, ["tz": TimeZone.current.identifier]))
     }
 
     /// `PUT /booking-page` — partial update (owner fields stripped server-side).
@@ -219,7 +219,13 @@ public enum SchedulingEndpoints {
 
     /// `GET /availability` — schedules + rules + overrides.
     public static func getAvailability() -> Endpoint {
-        Endpoint(method: .get, path: "/api/scheduling/availability")
+        // This phone's zone: where the first hours start when the server doesn't know the person's own.
+        Endpoint(method: .get, path: "/api/scheduling/availability", query: ["tz": TimeZone.current.identifier])
+    }
+
+    /// `POST /availability/:id/zone-seen` — they have read that their hours moved to their home's time zone.
+    public static func markScheduleZoneSeen(id: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/scheduling/availability/\(id)/zone-seen")
     }
 
     /// `POST /availability` — `{ schedule }`.
@@ -379,14 +385,16 @@ public enum SchedulingEndpoints {
 
     // MARK: - Bookings (list + lifecycle)
 
-    /// `GET /bookings` — filters: status / event_type_id / from / to / q.
+    /// `GET /bookings` — filters: status / event_type_id / from / to / q. `isReport` (`report=1`): every booking of the window,
+    /// never the newest 200, with only when, what and how it ended.
     public static func getBookings(
         owner: SchedulingOwner,
         status: String? = nil,
         eventTypeId: String? = nil,
         from: String? = nil,
         to: String? = nil,
-        search: String? = nil
+        search: String? = nil,
+        isReport: Bool = false
     ) -> Endpoint {
         Endpoint(
             method: .get,
@@ -396,7 +404,8 @@ public enum SchedulingEndpoints {
                 "event_type_id": eventTypeId,
                 "from": from,
                 "to": to,
-                "q": search
+                "q": search,
+                "report": isReport ? "1" : nil
             ])
         )
     }
@@ -657,13 +666,21 @@ public enum SchedulingEndpoints {
 
     /// `POST /packages/:id/buy` — customer purchase. `{ credit, clientSecret }`.
     /// Not owner-gated. A retry with the same `clientRequestId` answers with
-    /// the first attempt's credit.
-    public static func buyPackage(id: String, clientRequestId: String? = nil) -> Endpoint {
+    /// the first attempt's credit. 409 `PRICE_CHANGED` when it no longer costs
+    /// `expectedPriceCents`: nothing was started.
+    public static func buyPackage(id: String, clientRequestId: String, expectedPriceCents: Int?) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/scheduling/packages/\(id)/buy",
-            body: clientRequestId.map { BuyPackageRequest(clientRequestId: $0) }
+            body: BuyPackageRequest(clientRequestId: clientRequestId, expectedPriceCents: expectedPriceCents)
         )
+    }
+
+    /// `POST /packages/credits/:creditId/confirm` — the buyer's payment sheet
+    /// closed: the sessions can be used once the server has seen the payment.
+    /// 409 `PAYMENT_NOT_COMPLETE` while it hasn't. Route `backend/routes/scheduling.js:1684`.
+    public static func confirmPackage(creditId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/scheduling/packages/credits/\(creditId)/confirm")
     }
 
     /// `GET /my-packages` — credits owned by the signed-in user. Not

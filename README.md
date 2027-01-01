@@ -3,14 +3,16 @@
 **Continuing development?** Read the [project handoff](docs/PROJECT_HANDOFF.md)
 for current release status, completed work, next steps and evidence locations.
 
-Pantopus is a platform for people who live in the same area to connect, trade, and manage day-to-day life around their home and neighborhood. Everything is tied to **verified addresses**, so you know who you're dealing with and can build trust with real neighbors. This repo contains the backend API, the web app, the native iOS app (Swift / SwiftUI), and the native Android app (Kotlin / Jetpack Compose), plus shared packages used by the web app.
+Pantopus is one app for the place where your life actually happens. It starts with your home: the public record of any U.S. address, the people you live with, your mail, your plans and what's going on around you. Every account starts at a real home, so the people, the mail and the news around you are real. Free on iPhone, Android and the web at [pantopus.com](https://pantopus.com).
+
+This repo contains the backend API, the web app, the native iOS app (Swift / SwiftUI), and the native Android app (Kotlin / Jetpack Compose), plus shared packages used by the web app.
 
 ## What the app does
 
-- **Verified addresses** — Each home has a persistent digital identity. Users link to an address (verified by landlord/escrow or mail), which underpins trust and reduces fraud in the neighborhood.
+- **Verified addresses** — Each home has a persistent digital identity. Users link to an address (verified by landlord/escrow or mail), which underpins trust and reduces fraud.
 - **Gig marketplace** — Post and complete local tasks, get matched by skills, pay and get paid via Stripe Connect, with ratings and reviews.
-- **Digital mailbox** — Receive mail at your verified address; ad-supported delivery lets users earn per ad view and cuts down physical junk mail.
-- **Neighborhood social** — Feeds and post types for selling, hiring, sharing, and more, with verified identity so interactions feel safer.
+- **Digital mailbox** — A mailbox for your home, on your phone: mail for your verified address arrives once each morning. Zero ads.
+- **Pulse** — What's going on around you: feeds and post types for selling, hiring, sharing, and more, with verified identity so interactions feel safer.
 - **Home management** — Shared household info, maintenance logs, guest Wi‑Fi, family calendar.
 - **Real-time chat** — Direct and group messaging, gig coordination, typing indicators and read receipts (Socket.IO).
 - **Business & trust** — Business profiles, verification, discovery, public pages, wallet, trust graph, professional mode, hub, and listings.
@@ -62,7 +64,7 @@ pantopus/
 ├── frontend/
 │   ├── apps/
 │   │   ├── web/                  # Next.js web app
-│   │   │   ├── src/app/          # App Router (Next.js 15)
+│   │   │   ├── src/app/          # App Router (Next.js 16)
 │   │   │   └── package.json
 │   │   │
 │   │   ├── ios/                  # Native iOS app (Swift, SwiftUI, iOS 17+)
@@ -78,7 +80,10 @@ pantopus/
 │   │       ├── build.gradle.kts
 │   │       ├── gradle/
 │   │       │   └── libs.versions.toml  # Version catalog
-│   │       ├── app/
+│   │       ├── app/              # Screens, navigation, notifications, widgets
+│   │       │   ├── build.gradle.kts
+│   │       │   └── src/main/java/app/pantopus/android/
+│   │       ├── data/             # Data layer: API, repositories, sign-in
 │   │       │   ├── build.gradle.kts
 │   │       │   └── src/main/java/app/pantopus/android/
 │   │       └── gradlew
@@ -204,7 +209,7 @@ pnpm android:install:debug
 
 | App       | Platform              | Stack                                                          |
 |-----------|-----------------------|----------------------------------------------------------------|
-| **Web**   | http://localhost:3000 | Next.js 15 (App Router), React 19, Tailwind CSS                |
+| **Web**   | http://localhost:3000 | Next.js 16 (App Router), React 19, Tailwind CSS                |
 | **iOS**   | iOS 17+               | Swift 5.10, SwiftUI, `@Observable`, async/await, SwiftPM       |
 | **Android** | Android 8.0+ (API 26+) | Kotlin 2.0, Jetpack Compose, Material 3, Hilt, Coroutines/Flow |
 | **Backend** | http://localhost:8000 | Express 5, PostgreSQL (Supabase), Socket.IO                    |
@@ -240,7 +245,7 @@ Native-project-specific commands (lint, format, release builds, store submission
 
 | Layer       | Technologies                                                                                        |
 |-------------|-----------------------------------------------------------------------------------------------------|
-| **Web**     | Next.js 15, React 19, Tailwind CSS, TypeScript, TanStack Query, Socket.IO client, Stripe.js, Leaflet |
+| **Web**     | Next.js 16, React 19, Tailwind CSS, TypeScript, TanStack Query, Socket.IO client, Stripe.js, Leaflet |
 | **iOS**     | Swift 5.10, SwiftUI, Observation, URLSession + async/await, Stripe iOS SDK, Socket.IO-Client-Swift, MapKit, KeychainAccess, swift-log |
 | **Android** | Kotlin 2.0, Jetpack Compose, Material 3, Hilt, Retrofit + OkHttp + Moshi, Kotlinx Coroutines/Flow, Navigation Compose, DataStore, Coil, Stripe Android SDK, Google Maps Compose, Socket.IO Java client |
 | **Backend** | Express 5, Node 18+, PostgreSQL (Supabase + PostGIS), Socket.IO, Supabase Auth, Stripe Connect, Twilio, Anthropic Claude, Winston, Helmet |
@@ -352,7 +357,7 @@ See `frontend/apps/android/README.md` for signing config and Play Console setup.
 This monorepo previously had a React Native / Expo app at `frontend/apps/mobile/`. It was replaced by the two native projects described above. A few things you should know when picking this up:
 
 - **Push notifications:** the backend's `backend/services/pushService.js` still uses `expo-server-sdk` because the old Expo app relied on Expo's push infrastructure (which in turn forwards to APNs / FCM). For the native apps, you'll want to migrate this service to use **APNs directly** (e.g. the [`apn`](https://www.npmjs.com/package/apn) or `@parse/node-apn` package, or HTTP/2 directly) for iOS and **FCM** (via `firebase-admin`) for Android. The device-token storage schema will also need an additional `platform` column (`ios` / `android`) and the token column is no longer an Expo push token. Tracking issue: `docs/push-native-migration.md` (to be written).
-- **Shared TS packages:** the native apps do not consume `@pantopus/api`, `@pantopus/types`, etc. Contracts are defined by the REST API. If you change a backend type, you need to manually reflect it in `frontend/apps/ios/Pantopus/Core/Networking/Models/` and `frontend/apps/android/app/src/main/java/app/pantopus/android/data/api/models/`. Consider generating these from the backend's OpenAPI spec (there's a tool stub noted in each app's README).
+- **Shared TS packages:** the native apps do not consume `@pantopus/api`, `@pantopus/types`, etc. Contracts are defined by the REST API. If you change a backend type, you need to manually reflect it in `frontend/apps/ios/Pantopus/Core/Networking/Models/` and `frontend/apps/android/data/src/main/java/app/pantopus/android/data/api/models/`. Consider generating these from the backend's OpenAPI spec (there's a tool stub noted in each app's README).
 - **Feature parity:** The native apps ship with skeletons for auth, home/feed, and a wired-up API + Socket.IO client. Feature screens from the old mobile app (gigs, mailbox, chat, etc.) need to be re-implemented per platform. Use the existing backend routes and the web app at `frontend/apps/web/` as reference for UX and data flow.
 - **EAS / app.json / Metro / Babel:** all gone. Don't re-introduce them.
 
@@ -392,4 +397,4 @@ This is a solo founder project (YP). For major changes, open an issue first.
 
 ---
 
-*Built with care by Yingpeng — transforming neighborhoods, one address at a time.*
+*Built with care by Yingpeng — real life, connected.*

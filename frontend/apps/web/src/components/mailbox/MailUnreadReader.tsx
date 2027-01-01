@@ -16,13 +16,16 @@ import { useMailUnread } from '@/lib/mailbox-queries';
 
 const MAIL_POLL_MS = 60_000;
 
-export default function MailUnreadReader({ onCount }: { onCount: (count: number) => void }) {
-  const { data: unreadMail = 0 } = useMailUnread({
+export default function MailUnreadReader({ onCount }: {
+  /** `known`: it was read, and the last read didn't fail. */
+  onCount: (count: number, known: boolean) => void;
+}) {
+  const { data: unreadMail = 0, isSuccess: known } = useMailUnread({
     enabled: !!getAuthToken(),
     refetchInterval: MAIL_POLL_MS,
     refetchOnWindowFocus: true,
   });
-  useEffect(() => { onCount(unreadMail); }, [onCount, unreadMail]);
-  useEffect(() => () => onCount(0), [onCount]);
+  useEffect(() => { onCount(unreadMail, known); }, [onCount, unreadMail, known]);
+  useEffect(() => () => onCount(0, false), [onCount]);
   return null;
 }

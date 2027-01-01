@@ -17,9 +17,9 @@ import org.junit.Test
  */
 class LegalDocsTest {
     @Test
-    fun privacyHasTenSectionsMatchingTheToc() {
+    fun privacyHasElevenSectionsMatchingTheToc() {
         val doc = LegalDocs.model(LegalDocument.Privacy)
-        assertEquals("October 1, 2025", doc.lastUpdated)
+        assertEquals("December 25, 2026", doc.lastUpdated)
         assertEquals("3.2", doc.version)
         assertEquals("privacy@pantopus.com", doc.contactEmail)
         assertEquals("Questions about this policy?", doc.contactLabel)
@@ -30,6 +30,7 @@ class LegalDocsTest {
                 "How we use it",
                 "Identity pillars & privacy",
                 "Sharing & disclosure",
+                "AI features",
                 "Your rights & controls",
                 "Data retention",
                 "Children & teens",

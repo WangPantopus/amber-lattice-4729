@@ -13,6 +13,7 @@ import {
   forgetPendingSignIn,
   listenForEmailConfirmed,
   pendingSignInFor,
+  returnToSignUp,
 } from '@/lib/pending-sign-in';
 import WithSearchParams, { type SearchParamsProps } from '@/components/auth/WithSearchParams';
 
@@ -80,7 +81,7 @@ function VerifyEmailSentPageContent({ searchParams }: SearchParamsProps) {
     setStatus('');
     try {
       const res = await api.auth.resendVerification(email, redirectTo);
-      setStatus(res?.message || 'If that email needs verification, we will attempt to send a new link.');
+      setStatus(res?.message || 'If this address still needs confirming, a new link is on its way.');
       setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err: unknown) {
       setStatus(extractApiError(err, 'Could not resend verification email.'));
@@ -129,6 +130,7 @@ function VerifyEmailSentPageContent({ searchParams }: SearchParamsProps) {
             </button>
             <Link
               href={authPageHref('/register', redirectTo, email ? { email } : {})}
+              onClick={() => { if (email) returnToSignUp(email); }}
               className="w-full inline-flex justify-center py-2 text-sm font-medium text-primary-700 dark:text-primary-300 hover:opacity-90"
             >
               Use a different email

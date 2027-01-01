@@ -25,6 +25,7 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), prefetch: jest.fn() }),
   usePathname: () => '/app/place',
   useParams: () => ({}),
+  useSearchParams: () => jest.requireActual('./addressParams').useAddressParams(),
 }));
 // getPlaceIntelligence itself (not the app-wide mock) is exercised below.
 jest.mock('../../../packages/api/src/client', () => ({ get: jest.fn(), put: jest.fn() }));
@@ -591,17 +592,20 @@ describe('Today', () => {
         await waitFor(() => expect(flag).toHaveBeenCalledWith('ballot_p0'));
         expect(briefing).toHaveBeenCalledTimes(1);
         await settle();
-        expect(flag).toHaveBeenCalledTimes(1);
+        // Its own flag once; Today also reads `taken_care_of`.
+        expect(flag.mock.calls.filter(([name]) => name === 'ballot_p0')).toHaveLength(1);
         expect(primaryHome).not.toHaveBeenCalled();
         expect(intel).not.toHaveBeenCalled();
       });
 
-      it('a viewer with ballot_p0 has the home and election reads under way before the briefing arrives', async () => {
+      it('a viewer with ballot_p0 has the home read under way before the briefing arrives; the election waits for it', async () => {
         flag.mockResolvedValue({ flagName: 'ballot_p0', enabled: true });
         primaryHome.mockResolvedValue({ home: { id: 'home-1' } });
-        intel.mockResolvedValue(intelligence(WEEK));
         renderWithClient(<HubTodayPage />);
-        await waitFor(() => expect(intel).toHaveBeenCalledWith('home-1', ['civic_election']));
+        await waitFor(() => expect(primaryHome).toHaveBeenCalled());
+        await settle();
+        // The briefing says whether Today reads the home whole, which has the election in it.
+        expect(intel).not.toHaveBeenCalled();
         expect(briefing).toHaveBeenCalledTimes(1);
       });
     });
@@ -647,13 +651,13 @@ function intelligence(electionData: unknown): PlaceIntelligence {
 describe('placement', () => {
   beforeEach(() => window.localStorage.clear());
 
-  it('leads the dashboard with "This season" and drops the duplicate election row', () => {
+  it('leads the dashboard with "This season" and drops the duplicate election row', async () => {
     render(<PlaceDashboardView intelligence={intelligence(IN_SEASON)} homeId="home-1" />);
     expect(screen.getByText('This season')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Your ballot' })).toBeInTheDocument();
     expect(screen.queryByText('Next election')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'See your governments' }));
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
   it('keeps the existing election row while the flag is off', () => {

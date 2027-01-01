@@ -6,6 +6,7 @@ import { AUTH_SESSION_CHANGE_KEY, getApiBaseUrl, getAuthToken, onTokenChange, pa
 import type { GigTipTerms, GigTipPreview, GigTipRequest, GigTipProgress, GigTipCheckout } from '@pantopus/api';
 import { ProtectedRecoverySlot, type ProtectedRecoverySnapshot } from '../home/tasks/TaskRecoveryStorage';
 import StripeProvider from './StripeProvider';
+import { parseDollars } from '@/components/money/money';
 import GigPaymentSetup from './GigPaymentSetup';
 
 function sessionMarker() {
@@ -143,7 +144,7 @@ export default function TipModal({ actorId, workerId, recoveryRequestId, gigId, 
     && getAuthToken() === opening.current.token && getApiBaseUrl() === opening.current.origin && sessionMarker() === opening.current.marker
     && latest.current.actorId === opening.current.actorId && latest.current.gigId === opening.current.gigId && latest.current.workerId === opening.current.workerId;
   const retired = invalidated.current || actorId !== opening.current.actorId || gigId !== opening.current.gigId || workerId !== opening.current.workerId;
-  const tipAmount = saved?.value.amountCents ?? selectedPreset ?? (customAmount ? Math.round(parseFloat(customAmount) * 100) : 0);
+  const tipAmount = saved?.value.amountCents ?? selectedPreset ?? (customAmount ? parseDollars(customAmount) ?? 0 : 0);
   const isValid = Number.isSafeInteger(tipAmount) && tipAmount >= 50 && tipAmount <= 99999999;
   const attempted = saved !== null;
   const createdTip = saved ? { paymentId: saved.value.paymentId, amount: saved.value.amountCents } : null;
@@ -251,7 +252,7 @@ export default function TipModal({ actorId, workerId, recoveryRequestId, gigId, 
       // Reopening helps only when the task's terms changed; a server reason that
       // reopening can't change is said plainly (the apps word it the same way).
       const reason = next.terms.payeeId === workerId ? next.unavailableReason : null;
-      setError(reason === 'CONNECT_REQUIRED' ? "The worker can't receive tips yet because they haven't set up payouts."
+      setError(reason === 'CONNECT_REQUIRED' ? "A tip isn't possible yet. Your helper gets what you agreed on, as usual."
         : reason === 'TIP_LIMIT' ? "You've reached the 3-tip limit for this task."
         : 'The current task is not available for this tip. Reopen its details before continuing.');
     }

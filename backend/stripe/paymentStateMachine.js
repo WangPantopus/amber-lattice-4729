@@ -94,6 +94,8 @@ const VALID_TRANSITIONS = {
     PAYMENT_STATES.REFUND_PENDING,
     PAYMENT_STATES.CAPTURED_HOLD,
     PAYMENT_STATES.TRANSFERRED,
+    PAYMENT_STATES.REFUNDED_PARTIAL,  // a won dispute on a payment already refunded, in part or in full
+    PAYMENT_STATES.REFUNDED_FULL,
   ],
   [PAYMENT_STATES.CANCELED]: [],
 };
@@ -114,6 +116,16 @@ function matchPaymentSnapshot(query, payment) {
     'stripe_customer_id', 'stripe_payment_intent_id', 'amount_total', 'amount_subtotal',
     'amount_platform_fee', 'amount_to_payee', 'amount_processing_fee', 'tip_amount', 'currency']) {
     query = payment[field] == null ? query.is(field, null) : query.eq(field, payment[field]);
+  }
+  if (payment.payment_type === 'booking_payment' && payment.metadata?.offer_redemption_id) {
+    // A pending coupon checkout can be replaced without changing the amount.
+    // Bind the same links and funds state on the final conditional write too.
+    for (const field of ['booking_id', 'sold_type', 'sold_id', 'dispute_id', 'captured_at', 'held_at',
+      'payment_succeeded_at', 'stripe_charge_id', 'stripe_transfer_id', 'refunded_amount', 'updated_at']) {
+      query = payment[field] == null ? query.is(field, null) : query.eq(field, payment[field]);
+    }
+    const { kind, booking_id, business_user_id, offer_redemption_id, coupon_discount_cents } = payment.metadata;
+    query = query.contains('metadata', { kind, booking_id, business_user_id, offer_redemption_id, coupon_discount_cents });
   }
   return query;
 }

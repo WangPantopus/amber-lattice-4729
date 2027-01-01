@@ -173,10 +173,10 @@ export const PLACE: PillarContent = {
         Who sees <em>your address?</em>
       </>
     ),
-    quote: 'Only you see the address you type, others see your first name, never your address',
+    quote: 'Only you see the address you type, others see your first name and last initial, never your address',
     items: [
       { title: 'Never sold, never used for ads.', text: 'Your address stays yours.' },
-      { title: 'Nobody sees your house number or unit.', text: 'A first name and a street, at most.' },
+      { title: 'Nobody sees your house number or unit.', text: 'A first name, a last initial and a street, at most.' },
       { title: 'Verified homes are counted in ranges,', text: 'never shown as dots on a map.' },
       { title: 'See your home the way an outsider sees it,', text: 'before anyone else does.' },
       { title: 'Take your address off data-broker sites,', text: 'from the same place you look it up.' },
@@ -239,6 +239,8 @@ export const PLACE: PillarContent = {
         listed: true,
       },
       { href: '/home-safety', label: 'How safe is your address?', text: 'Flood, wildfire, earthquake, radon and more, for any U.S. address.', listed: true },
+      { href: '/verify-claim', label: 'Verify a residency claim', text: 'Check a Residency Pass code live to confirm one scoped residency fact without exposing a street address.' },
+      { href: '/verify-residency', label: 'Verify a residency letter', text: 'Enter the 16-character code on a Pantopus residency letter to confirm it is genuine and active.' },
     ],
   },
   questions: {

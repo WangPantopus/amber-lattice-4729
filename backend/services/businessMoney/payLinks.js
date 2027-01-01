@@ -11,6 +11,10 @@
  *    go through is captured (if its card was approved) or cancelled at Stripe before anyone else may pay.
  *  - The counter QR (https://pantopus.com/pay/b/<username>) never writes a shared row: each signed-in customer who scans
  *    it starts a fresh invoice of their own for the amount they type, so two customers paying at once never meet.
+ *  - Both can be paid without an account (services/guestCheckout.js): the same checkout and the same one payer at a time,
+ *    with the guest known by their receipt token instead of an account.
+ *  - A Crew Day's link (crewDayLinks) is at a pay-link's address and is paid as the counter is: by many, each in a row
+ *    of their own.
  */
 
 const crypto = require('crypto');
@@ -19,6 +23,7 @@ const logger = require('../../utils/logger');
 const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const shared = require('./shared');
 const invoicePayments = require('./invoicePayments');
+const guestCheckout = require('../guestCheckout');
 
 const stripeService = () => require('../../stripe/stripeService');
 
@@ -96,8 +101,8 @@ function publicStatus(invoice) {
  * it takes a tip, the due date and its status. With a signed-in viewer, also whether they can pay it now (and, if they
  * paid it, their paid screen). Never the staff's label, the address it was emailed to, or who else is paying it.
  */
-async function preview(invoice, viewer = null) {
-  const business = await publicBusiness(invoice.business_user_id);
+async function preview(invoice, viewer = null, known = null) {
+  const business = known || await publicBusiness(invoice.business_user_id);
   if (!business) return null;
   const status = publicStatus(invoice);
   const out = {
@@ -117,15 +122,22 @@ async function preview(invoice, viewer = null) {
     memo: invoice.memo || null,
     due_date: invoice.due_date ? String(invoice.due_date).slice(0, 10) : null,
     status,
+    // Void because what was paid went back, not because it was called off.
+    ...(status === 'void' && invoicePayments.wasPaid(invoice) ? { refunded: true } : {}),
   };
-  if (!viewer) return { ...out, sign_in_required: status === 'open' };
-  if (status === 'paid') {
+  if (!viewer) {
+    // `sign_in_required` is what pages made before guest checkout read; `guest_checkout` says whether it is still so.
+    return { ...out, sign_in_required: status === 'open', ...(status === 'open' ? {
+      guest_checkout: { available: guestCheckout.available() && !invoice.recipient_user_id }, pay: invoicePayments.quote(invoice, business.name),
+    } : {}) };
+  }
+  if (invoicePayments.wasPaid(invoice)) {
     if (invoice.recipient_user_id === viewer.id) out.paid_screen = await paidScreen(invoice, business);
     return out;
   }
   if (status !== 'open') return out;
   out.pay = invoicePayments.quote(invoice, business.name);
-  const heldByOther = invoice.checkout_payer_id && invoice.checkout_payer_id !== viewer.id
+  const heldByOther = (invoice.checkout_payer_id || invoice.guest_token_hash) && invoice.checkout_payer_id !== viewer.id
     && Date.parse(invoice.checkout_hold_until) > Date.now();
   out.checkout = heldByOther
     ? { state: 'held_by_someone_else', text: 'Someone else is completing this payment right now. Try again in a few minutes.' }
@@ -134,6 +146,61 @@ async function preview(invoice, viewer = null) {
     out.checkout = { state: 'own_business', text: shared.OWN_BUSINESS.error };
   }
   return out;
+}
+
+/**
+ * What the payer of a paid invoice can do about a review of the business (Growth G2.3): `eligible` with the `post` to
+ * send back to POST /api/reviews, or `already_reviewed`. Null when there is nothing to say, or it couldn't be read.
+ * The paid screen and the payer's own invoice read (the apps) carry it.
+ */
+async function reviewFor(invoice, businessName = null) {
+  let review = null;
+  if (!invoice?.recipient_user_id || !invoice.id) return review;
+  try {
+    const businessReviews = require('../businessReviews');
+    const elig = await businessReviews.eligible({
+      userId: invoice.recipient_user_id,
+      businessUserId: invoice.business_user_id,
+    });
+    if (elig?.status === 200 && elig.body) {
+      const openings = elig.body.eligible || [];
+      const opening = openings.find((item) => item?.post?.invoice_id === String(invoice.id))
+        || (invoice.quote_id ? openings.find((item) => item?.post?.quote_id === String(invoice.quote_id)) : null);
+      if (opening && opening.post) {
+        review = {
+          eligible: true,
+          post: opening.post,
+          invoice_id: String(invoice.id),
+          prompt: opening.prompt || `How was ${businessName || 'this business'}?`,
+          detail_text: opening.detail_text || null,
+          paid_customer: Boolean(opening.paid_customer),
+          already_reviewed: false,
+        };
+      } else if (elig.body.my_review?.paid_customer) {
+        // Only a review marked as a paying customer's: the screens say "Your verified paying-customer review is live".
+        review = {
+          eligible: false,
+          post: null,
+          invoice_id: String(invoice.id),
+          prompt: null,
+          detail_text: null,
+          paid_customer: true,
+          already_reviewed: true,
+        };
+      }
+    }
+  } catch (err) {
+    logger.warn('payLinks.review_check_failed', { invoiceId: invoice.id, error: err.message });
+  }
+  return review;
+}
+
+/** Where a guest writes when something is wrong: the business's own public email, or Pantopus support when it has none. */
+async function problemMailto(businessUserId, businessName, reference) {
+  const { data } = await supabaseAdmin.from('BusinessProfile').select('public_email').eq('business_user_id', businessUserId).maybeSingle();
+  const { businessContactEmail } = require('../businessClaim/internalEmail');
+  const to = businessContactEmail(null, data?.public_email) || process.env.SUPPORT_EMAIL || 'support@pantopus.com';
+  return `mailto:${to}?subject=${encodeURIComponent(`Payment to ${businessName || 'your business'}, reference ${reference}`)}`;
 }
 
 /** C2, the green paid screen: what was paid, by whom (first name and initial), when, and the receipt. */
@@ -152,29 +219,42 @@ async function paidScreen(invoice, business = null) {
   } catch (_) {
     paidText = when.toISOString().slice(0, 16).replace('T', ' ');
   }
-  const refunded = payment?.refunded_amount || 0;
+  const returnedRefunds = require('../returnedRefunds');
+  // What reached them, when their bank sent a refund back.
+  const back = returnedRefunds.payerReads(payment?.refunded_amount, payment?.refunded_amount > 0 ? (await returnedRefunds.shownFor([invoice.payment_id])).get(invoice.payment_id) : null);
+  const state = payment?.payment_status === 'refunded_full' ? 'refunded' : 'paid';
   const priced = invoicePayments.quote(invoice, biz?.name);
   const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
   const receiptId = payment?.metadata?.receipt_mail_id || null;
+  const review = state === 'paid' ? await reviewFor(invoice, biz?.name) : null;
+  const reference = String(invoice.id).slice(0, 8).toUpperCase();
+  // A guest has no account to file a receipt in, review from or chat with: theirs says who paid, and writes by email.
+  const guest = !invoice.recipient_user_id && Boolean(invoice.guest_token_hash);
+  const payer = guest ? guestCheckout.guestShortName(invoice.guest_name).replace(/^A guest$/, 'Guest') : await shared.payerShortName(invoice.recipient_user_id);
   return {
-    state: payment?.payment_status === 'refunded_full' ? 'refunded' : 'paid',
+    state,
     amount_cents: invoice.total_cents,
     amount_text: `Paid ${shared.money(invoice.total_cents)}`,
-    payer: await shared.payerShortName(invoice.recipient_user_id),
+    payer: shared.withHouse(invoice, payer),
     paid_text: paidText,
     business_name: biz?.name || 'the business',
     method_text: payment?.metadata?.method_text || 'Card',
     lines: priced.lines,
-    show_staff_text: 'Show this to your staff',
-    receipt: isLaunchFeatureEnabled('mailbox') ? { text: 'Receipt saved in Pantopus Mail', link: receiptId ? `/app/mailbox/${receiptId}` : null } : null,
-    ...(refunded ? { refunded_cents: refunded, refunded_text: `${biz?.name || 'The business'} refunded ${shared.money(refunded)}` } : {}),
+    show_staff_text: invoicePayments.isCrewDay(invoice) ? 'Show this to the crew' : 'Show this to the staff',
+    receipt: isLaunchFeatureEnabled('mailbox') && !guest ? { text: 'Receipt saved in Pantopus Mail', link: receiptId ? `/app/mailbox/${receiptId}` : null } : null,
+    ...(review ? { review } : {}),
+    ...(back.cents || back.note ? { refunded_cents: back.cents,
+      refunded_text: [back.cents ? `${biz?.name || 'The business'} refunded ${shared.money(back.cents)}` : null, back.note].filter(Boolean).join('. ') } : {}),
     problem: {
       text: "Something's wrong with this payment",
       business_user_id: invoice.business_user_id,
       business_username: biz?.username || null,
-      prefill: `Hi, about my payment of ${shared.money(invoice.total_cents)} on ${paidText} (reference ${String(invoice.id).slice(0, 8).toUpperCase()}): `,
+      ...(guest ? { mailto: await problemMailto(invoice.business_user_id, biz?.name, reference) } : {}),
+      prefill: `Hi, about my payment of ${shared.money(invoice.total_cents)} on ${paidText} (reference ${reference}): `,
     },
-    reference: String(invoice.id).slice(0, 8).toUpperCase(),
+    reference,
+    // What the signed-in payer opens its receipt with.
+    ...(guest ? {} : { invoice_id: invoice.id }),
   };
 }
 
@@ -209,7 +289,9 @@ const CLAIM_REFUSALS = {
  */
 async function claim(invoiceId, viewer) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const { data, error } = await supabaseAdmin.rpc('claim_pay_link_invoice', {
+    const { data, error } = viewer.guest ? await supabaseAdmin.rpc('claim_pay_link_invoice_guest', {
+      p_invoice_id: invoiceId, p_token_hash: viewer.guest.hash, p_email: viewer.guest.email, p_name: viewer.guest.name, p_hold_minutes: HOLD_MINUTES,
+    }) : await supabaseAdmin.rpc('claim_pay_link_invoice', {
       p_invoice_id: invoiceId, p_payer_id: viewer.id, p_hold_minutes: HOLD_MINUTES,
     });
     if (error || !data) throw fail(503, 'PAY_LINK_UNAVAILABLE', "We couldn't start this payment. Please try again.");
@@ -262,9 +344,11 @@ async function emailHeld(email, businessId) {
 /**
  * Makes a single-use pay-link for the business (the route has checked the switch, the staff member's finance.manage
  * and that the business is verified with a published page). Answers { invoice, email: { sent, reason? } }.
+ * @param {{ id: string, onMade: (invoice: object) => Promise<void> }} [bill]  the link is a booking's bill
+ *   (scheduling/bookingMoney.payLinkBill): made with its id, so two taps make one, and put on its booking before it is sent
  */
 async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tipsOn = false, memo = null, dueDate = null,
-  customerLabel = null, recipientEmail = null, clientRequestId = null }) {
+  customerLabel = null, recipientEmail = null, clientRequestId = null, bill = null }) {
   const subtotal = lineItems.reduce((sum, item) => sum + item.amount_cents * (item.quantity || 1), 0);
   const total = subtotal + taxCents;
   if (total < PAY_LINK_MIN || total > PAY_LINK_MAX) {
@@ -274,13 +358,13 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
     throw fail(409, 'PAYOUTS_NOT_READY', 'Set up payouts for this business before sending payment links.');
   }
   const email = recipientEmail ? normalizeEmail(recipientEmail) : null;
-  const id = clientRequestId ? crypto.createHash('sha256')
+  const id = bill ? bill.id : clientRequestId ? crypto.createHash('sha256')
     .update(`pantopus:business-pay-link:v1:${String(businessId).toLowerCase()}:${String(actorId).toLowerCase()}:${String(clientRequestId).toLowerCase()}`)
     .digest('hex').slice(0, 32) : null;
   const itemsKey = (items) => JSON.stringify((items || []).map((item) => [item.description, item.amount_cents, item.quantity || 1]));
   const sameRequest = (row) => itemsKey(row.line_items) === itemsKey(lineItems) && (row.tax_cents || 0) === taxCents
     && Boolean(row.tips_on) === Boolean(tipsOn) && (row.recipient_email || null) === email && (row.memo || null) === (memo || null);
-  if (id) {
+  if (id && !bill) {
     const { data: existing } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle();
     if (existing) {
       if (!sameRequest(existing)) throw fail(409, 'PAY_LINK_REQUEST_REUSED', 'This request was already used for a different payment link.');
@@ -316,8 +400,22 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
   if (error) throw new Error(`Failed to make the payment link: ${error.message}`);
   if (!invoice) {
     const { data: raced } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle();
+    if (bill && raced && raced.status !== 'void') {
+      await bill.onMade(raced);
+      return { invoice: raced, email: { sent: Boolean(raced.recipient_email), repeated: true } };
+    }
+    if (bill) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
     if (raced && sameRequest(raced)) return { invoice: raced, email: { sent: Boolean(raced.recipient_email), repeated: true } };
     throw fail(409, 'PAY_LINK_REQUEST_REUSED', 'This request was already used for a different payment link.');
+  }
+  if (bill) {
+    try {
+      await bill.onMade(invoice);
+    } catch (err) {
+      const { error: voidError } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void' }).eq('id', invoice.id).in('status', ['sent', 'viewed', 'overdue']);
+      if (voidError) logger.error('payLinks.unsent_not_voided', { invoiceId: invoice.id, error: voidError.message });
+      throw err;
+    }
   }
   let emailResult = { sent: false };
   if (email) {
@@ -332,7 +430,7 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
   return { invoice, email: emailResult };
 }
 
-async function sendPayLinkEmail(invoice) {
+async function sendPayLinkEmail(invoice, { isReminder = false } = {}) {
   try {
     const business = await publicBusiness(invoice.business_user_id);
     const link = payLinkUrl(invoice.pay_link_token);
@@ -343,6 +441,7 @@ async function sendPayLinkEmail(invoice) {
       amountText: shared.money(invoice.total_cents),
       memo: invoice.memo,
       dueText: invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : null,
+      isReminder,
       link,
       stopLink: `${link}?stop_emails=1`,
       oneClickStopLink: `${webBase()}/api/pay-links/${invoice.pay_link_token}/stop-emails`,
@@ -385,6 +484,22 @@ async function counterOpen(businessId, business) {
   return Boolean(await shared.payoutAccountReady(businessId));
 }
 
+/** Of these published, verified businesses, which take counter payments now: counterOpen for a page of them, in a few reads. */
+async function countersOpen(businessIds) {
+  const open = new Set();
+  if (!businessIds.length) return open;
+  const { getFlag, isFeatureEnabled } = require('../featureFlagService');
+  const flag = await getFlag('business_pay_links');
+  if (!flag) return open;
+  const accounts = await shared.readByIds(businessIds, (ids) => supabaseAdmin.from('StripeAccount').select('user_id, stripe_account_id')
+    .in('user_id', ids).eq('charges_enabled', true).eq('payouts_enabled', true));
+  const ready = accounts.filter((account) => account.stripe_account_id).map((account) => account.user_id);
+  if (flag.enabled_globally) return new Set(ready);
+  const users = await shared.readByIds(ready, (ids) => supabaseAdmin.from('User').select('id, role').in('id', ids));
+  for (const user of users) if (await isFeatureEnabled('business_pay_links', user)) open.add(user.id);
+  return open;
+}
+
 async function counterTipsOn(businessId, business) {
   if (!business?.counter_qr_tips_on) return false;
   const { isFeatureEnabled } = require('../featureFlagService');
@@ -397,6 +512,20 @@ function counterAmount(value) {
     throw fail(422, 'VALIDATION', `Enter ${shared.money(COUNTER_MIN)} to ${shared.money(COUNTER_MAX)}.`, { field: 'amount_cents' });
   }
   return cents;
+}
+
+/**
+ * Whether a published business takes counter payments now, for its public page: the page can then show Pay without asking
+ * for the counter. Null when it can't be read, so a page can still ask. Never throws.
+ * @param {{ verification_status?: string, is_published?: boolean }} profile  its BusinessProfile row
+ */
+async function takesPayments(businessId, profile) {
+  try {
+    return await counterOpen(businessId, { verified: PANTOPUS_VERIFIED_STATUSES.has(profile?.verification_status), published: profile?.is_published === true });
+  } catch (err) {
+    logger.warn('payLinks.counter_unread', { businessId, error: err.message });
+    return null;
+  }
 }
 
 /** The counter page: the business, whether it takes payments now, its limits and whether it asks for a tip. */
@@ -412,6 +541,7 @@ async function counterPage(username, viewer = null) {
     max_cents: COUNTER_MAX,
     tips_on: open ? await counterTipsOn(businessId, business) : false,
     sign_in_required: open && !viewer,
+    ...(viewer ? {} : { guest_checkout: { available: open && guestCheckout.available() } }),
   };
   if (open && viewer && await shared.isBusinessInsider(businessId, viewer.id)) {
     out.checkout = { state: 'own_business', text: shared.OWN_BUSINESS.error };
@@ -420,63 +550,90 @@ async function counterPage(username, viewer = null) {
 }
 
 /** The counter's quote for an amount the customer typed (nothing saved): the server's lines and tip choices. */
-async function counterQuote(businessId, { amountCents, tipCents = 0 }) {
+async function counterQuote(businessId, { amountCents, tipCents = 0, offerRedemptionId = null, viewerId = null }) {
   const business = await publicBusiness(businessId);
   if (!business || !(await counterOpen(businessId, business))) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   const amount = counterAmount(amountCents);
   const draft = { subtotal_cents: amount, tax_cents: 0, discount_cents: 0, tips_on: await counterTipsOn(businessId, business), status: 'sent' };
-  const tip = invoicePayments.checkedTip(draft, tipCents);
-  return invoicePayments.quote(draft, business.name, { tipCents: tip });
+  // A mail coupon the customer brought (Wave E): priced as the payment will be, nothing held yet.
+  const coupon = offerRedemptionId && viewerId ? await invoicePayments.couponFor({
+    ...draft, business_user_id: businessId, way_in: 'counter_qr', line_items: [{ description: 'Payment', amount_cents: amount, quantity: 1 }],
+  }, viewerId, offerRedemptionId) : null;
+  const tip = invoicePayments.checkedTip(invoicePayments.withCoupon(draft, coupon), tipCents);
+  return invoicePayments.quote(draft, business.name, { tipCents: tip, coupon });
 }
 
 /**
- * A signed-in customer pays the business at its counter: a fresh invoice of their own (never a shared row), then the
- * payment sheet. A retry with the same client_request_id answers the same invoice.
+ * Pays a row of the customer's own, made once for its id: the counter's, or a house's on a Crew Day's link
+ * (crewDayLinks). Answers the payment sheet. `viewer` is their account, or a guest (guestCheckout.guestPayer), whose
+ * invoice names nobody's account and is theirs by their receipt token. `reused` says whether the row already there is for
+ * another payment; `corrected` is what they may put right by going back before they have paid.
  */
-async function startCounter({ businessId, viewer, amountCents, memo = null, tipCents = 0, expectedTotalCents = null, clientRequestId }) {
+async function payOwnRow(row, viewer, { reused = () => false, corrected = {}, ...payment }) {
+  const read = async () => (await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', row.id).maybeSingle()).data;
+  let invoice = await read();
+  if (invoice && reused(invoice)) {
+    throw fail(409, 'COUNTER_REQUEST_REUSED', 'This payment was already started for another amount. Start again.');
+  }
+  if (!invoice) {
+    const { data, error } = await supabaseAdmin.from('BusinessInvoice').upsert({
+      ...row,
+      recipient_user_id: viewer.id,
+      ...(viewer.guest ? { guest_email: viewer.guest.email, guest_name: viewer.guest.name, guest_token_hash: viewer.guest.hash } : {}),
+      currency: 'usd',
+      status: 'viewed',
+      way_in: 'counter_qr',
+      started_by: 'customer',
+    }, { onConflict: 'id', ignoreDuplicates: true }).select().maybeSingle();
+    if (error) throw new Error(`Failed to start the counter payment: ${error.message}`);
+    invoice = data || await read();
+  }
+  if (invoice.status === 'paid') throw fail(409, 'ALREADY_PAID', 'This payment already went through.', { invoice_id: invoice.id });
+  const sheet = await invoicePayments.startPayment(invoice, viewer, payment);
+  // They went back to correct their email: the receipt, and the link that saves it, go to the new one.
+  const now = { ...corrected, ...(viewer.guest ? { guest_email: viewer.guest.email, guest_name: viewer.guest.name } : {}) };
+  if (Object.keys(now).some((key) => (invoice[key] || null) !== (now[key] || null))) {
+    let save = supabaseAdmin.from('BusinessInvoice').update(now).eq('id', invoice.id).is('paid_at', null);
+    save = viewer.guest ? save.eq('guest_token_hash', viewer.guest.hash) : save.eq('recipient_user_id', viewer.id);
+    const { error } = await save;
+    if (error) throw new Error(`Failed to save the payer's details: ${error.message}`);
+  }
+  return { ...sheet, invoice_id: invoice.id };
+}
+
+/**
+ * A customer pays the business at its counter: a fresh invoice of their own (never a shared row), then the payment sheet.
+ * A retry with the same client_request_id answers the same invoice.
+ */
+async function startCounter({ businessId, viewer, amountCents, memo = null, tipCents = 0, expectedTotalCents = null, clientRequestId, offerRedemptionId = null }) {
   const business = await publicBusiness(businessId);
   if (!business || !(await counterOpen(businessId, business))) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   if (await shared.isBusinessInsider(businessId, viewer.id)) throw fail(400, shared.OWN_BUSINESS.code, shared.OWN_BUSINESS.error);
   const { isBlocked } = require('../blockService');
-  if (await isBlocked(viewer.id, businessId)) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
+  if (viewer.id && await isBlocked(viewer.id, businessId)) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   const amount = counterAmount(amountCents);
   const note = memo ? String(memo).trim().slice(0, 60) : '';
   const id = crypto.createHash('sha256')
-    .update(`pantopus:counter-pay:v1:${String(businessId).toLowerCase()}:${String(viewer.id).toLowerCase()}:${String(clientRequestId).toLowerCase()}`)
+    .update(`pantopus:counter-pay:v1:${String(businessId).toLowerCase()}:${viewer.guest ? `guest-${viewer.guest.ref}` : String(viewer.id).toLowerCase()}:${String(clientRequestId).toLowerCase()}`)
     .digest('hex').slice(0, 32);
-  let { data: invoice } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle();
-  if (invoice && (invoice.subtotal_cents !== amount || (invoice.memo || '') !== note)) {
-    throw fail(409, 'COUNTER_REQUEST_REUSED', 'This payment was already started for another amount. Start again.');
-  }
-  if (!invoice) {
-    const row = {
-      id,
-      business_user_id: businessId,
-      recipient_user_id: viewer.id,
-      line_items: [{ description: note || 'Payment', amount_cents: amount, quantity: 1 }],
-      subtotal_cents: amount,
-      tax_cents: 0,
-      tips_on: await counterTipsOn(businessId, business),
-      fee_cents: 0,
-      fee_basis: 'own',
-      total_cents: amount,
-      currency: 'usd',
-      status: 'viewed',
-      memo: note || null,
-      way_in: 'counter_qr',
-      started_by: 'customer',
-    };
-    const { data, error } = await supabaseAdmin.from('BusinessInvoice').upsert(row, { onConflict: 'id', ignoreDuplicates: true }).select().maybeSingle();
-    if (error) throw new Error(`Failed to start the counter payment: ${error.message}`);
-    invoice = data || (await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle()).data;
-  }
-  if (invoice.status === 'paid') throw fail(409, 'ALREADY_PAID', 'This payment already went through.', { invoice_id: invoice.id });
-  const sheet = await invoicePayments.startPayment(invoice, viewer, { tipCents, expectedTotalCents });
-  return { ...sheet, invoice_id: invoice.id };
+  return payOwnRow({
+    id,
+    business_user_id: businessId,
+    line_items: [{ description: note || 'Payment', amount_cents: amount, quantity: 1 }],
+    subtotal_cents: amount,
+    tax_cents: 0,
+    tips_on: await counterTipsOn(businessId, business),
+    fee_cents: 0,
+    fee_basis: 'own',
+    total_cents: amount,
+    memo: note || null,
+  }, viewer, {
+    tipCents, expectedTotalCents, offerRedemptionId, reused: (invoice) => invoice.subtotal_cents !== amount || (invoice.memo || '') !== note,
+  });
 }
 
 module.exports = {
-  PAY_LINK_MIN, PAY_LINK_MAX, COUNTER_MIN, COUNTER_MAX, HOLD_MINUTES,
-  payLinkUrl, counterUrl, publicBusiness, preview, paidScreen, byToken, claim, createPayLink, stopEmails,
-  counterPage, counterQuote, startCounter, businessByUsername, emailHeld,
+  PAY_LINK_MIN, PAY_LINK_MAX, COUNTER_MIN, COUNTER_MAX, HOLD_MINUTES, takesPayments,
+  payLinkUrl, counterUrl, newToken, publicBusiness, preview, paidScreen, problemMailto, reviewFor, byToken, claim, createPayLink, sendPayLinkEmail, stopEmails,
+  counterPage, counterOpen, countersOpen, counterQuote, startCounter, payOwnRow, businessByUsername, emailHeld,
 };

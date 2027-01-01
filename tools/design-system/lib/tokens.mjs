@@ -272,6 +272,7 @@ export function buildTokens(info) {
           'frontend/apps/ios/Pantopus/Core/Design/*.swift',
           'frontend/apps/ios/Pantopus/Resources/Assets.xcassets/Colors/**',
           'frontend/apps/android/app/src/main/java/app/pantopus/android/ui/theme/*.kt',
+          'frontend/apps/android/data/src/main/java/app/pantopus/android/ui/theme/Color.kt',
         ],
         assets: ['frontend/apps/web/src/components/brand/PantopusMark.tsx', 'frontend/apps/web/public/favicon.svg', 'frontend/apps/web/src/lib/icons.ts'],
         docs: ['tools/design-system/content/README.md', 'tools/design-system/content/components/*.md'],

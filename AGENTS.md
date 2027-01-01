@@ -6,7 +6,9 @@ says what to build. [The project handoff](docs/PROJECT_HANDOFF.md) and older
 dated reports are background, not the current backlog. Check the current
 branch, worktree status and remote PR/CI state before relying on any recorded
 Git state. Follow the founder's current direction; documents supply context,
-not new authorization.
+not new authorization. The [iOS guide](frontend/apps/ios/CLAUDE.md) and the
+[Android guide](frontend/apps/android/CLAUDE.md) are for every AI tool, whatever
+their file name; read the one for the app you are changing.
 
 The repository is public. Keep credentials, keys, env files, raw device tokens,
 database archives, operator logs and real people's personal data out of Git,
@@ -21,72 +23,75 @@ PRs, screenshots and chat. Preserve unrelated local work.
   is missing.
 - Keep working screens' layouts, styling and navigation. Improve the experience
   inside the existing design language; don't redesign a working screen
-  wholesale or change the tabs without the founder's approval. The founder
-  approved the five-tab bar (Place · Today · Pulse · Plans · Messages) on
-  October 13 for the Pulse build, then paused that build on October 15: the
-  redesign, five tabs included, is behind the launch-cut key `pulse_redesign`,
-  and the apps keep the October 13 bar (Place · Today · Nearby · Messages) and
-  the October 13 Pulse; see
-  [docs/product/pulse-build](docs/product/pulse-build/README.md). On October 17
-  the founder approved adding Plans to that bar while the `plans` flag is on
-  (Place · Today · Nearby · Plans · Messages), with Nearby no longer opening on
-  the Plans map. On October 20 the founder removed the Nearby door page and
-  moved Connections to the side menu. On November 7 the founder renamed the
-  Nearby tab Pulse (Place · Today · Pulse · Plans · Messages, with Mail before
-  Messages while the Mailbox is on) and removed its Pulse | Neighborhood
-  switch: the tab is the October 13 feed under a big List | Map switch beside
-  the side menu, and the density map, the meter and "Invite your neighbors"
-  are "Verified homes nearby", opened from Place's Verified neighbors rows.
-  On November 13 the founder moved Mail to third while the Mailbox is on:
-  Place · Today · Mail · Pulse · Moments · Plans on iOS and Android (Moments
-  and Plans while their switches are on) and Place · Today · Mail · Pulse on
-  phone-width web; the desktop web sidebar keeps its order, and the apps still
-  open on Place.
-  On November 14 the founder took the curator account's news posts out of
-  Pulse and gave Today two halves under a big At home | Around you switch
-  (drawn as Pulse's List | Map): At home is Today as it was, and Around you
-  lists local headlines that open at their outlets. Since that evening each
-  headline is a post by the curator account, drawn with the Pulse card
-  (reactions, reply threads, Repost); those posts list only on Today, and a
-  person's repost may show one to their connections in Pulse. The switch shows only
-  where there is something to list, and all of it is behind the backend's
-  `AROUND_YOU` switch (on for staging, off in production until set).
-  On November 24 the founder asked for topics and scrolling back: a row of
-  chips over Around you (All, Talked about, Events, Kids & schools, Sports,
-  Government, Business, Roads & safety; the server says which a place has), each
-  a list that keeps loading for as long as there are stories, and a card shows
-  who replied and the latest reply.
-  On November 21 the founder put Today first for a person with a home: the
-  bar starts Today · Place on iOS, Android and phone-width web, and the iOS
-  and Android apps open on Today. Until a person has a home it stays
-  Place · Today and the apps open on Place. Each app reads the order once,
-  when it opens, from what it kept on the device the last time it read the
-  person's homes, so the bar never moves while the app is in use; the desktop
-  web sidebar keeps its order, and the web still opens on Place.
-  On November 30 the founder put Pulse first for a person with no home while
-  `pulse_reinvented` is on for them: Pulse · Place · Today on iOS, Android and
-  phone-width web, the apps open on Pulse and web sign-in lands on it; a new
-  account's first launch waits up to two seconds for the switch so the bar is
-  right from the start. Homeowners keep Today · Place. Pulse never opens empty
-  for them (the server follows a thin Around me with "Alive elsewhere ·
-  Explore", and "See what's near me" asks for the location only on a tap), and
-  Place asks for the home at the payoff: once, after a post near where they
-  posted before, "Set your Home once…".
-  On November 26 the founder approved "Pulse, reinvented" behind one server switch, `pulse_reinvented` (a
-  `FeatureFlag` row: off, chosen accounts, or everyone; never a build key or a launch-cut key), and on November 27
-  asked for every phase of it to be built. While the switch is on for a person, Moments joins Pulse: the bar is
-  Today · Place · Mail · Pulse · Plans (Today or Place first by the November 21 rule, Mail while the Mailbox is on,
-  Plans while Plans is on), the Moments tab is not drawn, and Pulse is a list laid over a live map under a
-  List | Map | Atlas switch; the desktop web sidebar keeps its order and drops only Moments. While the switch is off,
-  the bar, Pulse and the Moments tab are exactly as the paragraphs above say. Nothing of today's is deleted: both sets
-  of screens ship in every build and the switch picks, so switching back is immediate. The side menu button stays on
-  the top screen of every tab. The switch is on for staging and off in production until the founder turns it on, and
-  only the founder removes today's screens.
-  The founder doesn't want "Neighborhood" as a name in the app. The side menu
-  (☰) is on the top screen of every tab on iOS and Android; web keeps its
-  sidebar and menu. New tabs and redesigned tab screens keep the menu button,
-  and nothing brings the door page back. Rebase onto `dev` before changing
-  those screens.
+  wholesale or change the tabs without the founder's approval. The rules now
+  in force are below; read the
+  [dated decisions](docs/product/navigation-decisions.md) behind them before
+  changing the tab bar, the side menu, Today or Pulse, and rebase onto `dev`
+  first.
+  - **Bottom bar** (iOS, Android, phone-width web), with `pulse_reinvented` on,
+    as it is for everyone: Today · Place · Mail · Pulse · Plans · Profile for a
+    person with a home, Pulse · Place · Today first for a person without one.
+    Mail shows while the Mailbox is on and Plans while Plans is on. The apps
+    open on the first tab and read the order once, when they open. The web
+    opens on Place, except that sign-in lands a person with no home on Pulse.
+    The desktop web sidebar keeps its own order.
+  - **Pulse** is a list over a live map under a List | Map | Atlas switch, with
+    Moments inside it. With the switch off, the older bar, Pulse and Moments
+    tab come back: both sets of screens ship in every build, and only the
+    founder removes the older ones. `pulse_redesign` stays off.
+    Each kind of post has one name in the new Pulse; a new place that names a
+    kind uses it. For a person with no home it never opens empty, and it asks
+    for their location only on a tap.
+  - **Pulse, made simple:** steps 1 and 2 are approved. Post opens on the words
+    as an Update, with the whole form behind "More options" (step 2, December 25).
+    A friend's question pinned on top, fewer reactions and changes to who Connections
+    shows (called Close circle until December 26) each need the founder's yes.
+  - **Today** has At home | Around you behind the backend's `AROUND_YOU`
+    switch, and on iOS and Android the bell between `+` and the chat button.
+    Right under "What would make today better?" stand "Buy something", "Sell something", "Find help" and "Find work",
+    for everybody while the Marketplace and Tasks are on; "Buy something" and "Find work" open the Marketplace and the
+    list of tasks for who can't start Pantopus's own search yet (it needs a home).
+  - **Chats:** Back from anything a card or a link in a chat opened returns to that chat. Opened from anywhere else, the
+    same thing goes to its own tab.
+  - **Maps outside Pantopus:** a location sent in a chat opens on Pantopus's own map. Every button that leaves for a map
+    asks which app, each time, and none is the default: `MapsAsk` (iOS), `MapsButton` (web), `openInMapsApp` (Android,
+    which lists the phone's own maps apps, and opens the only one at once).
+  - **Cards:** "Send a card" is under `+`, and a day's cards come down when the
+    day is over.
+  - **Side menu:** its button is on the top screen of every tab on iOS and
+    Android; web keeps its sidebar and menu. A new row goes into Do, Activity,
+    My places or More, never above Active now. In Do, "Marketplace" and "Tasks" follow "Order, book & shop", each while its
+    launch key is on. "Order, book & shop" with no business nearby shows the way to the Marketplace and never says that
+    something is for sale. To pay, My orders, Rewards,
+    Orders & receipts and My bookings stay segments of Orders, bookings &
+    rewards and of Pay & Wallet, not rows. A home's menu starts with `← Back to
+    Personal`, as a business's does. On the phones it opens from the home's own
+    page, which has the button while that home is chosen, and is Personal again
+    once its pages are left; on the web the person's own tabs stay above a home's rows.
+  - **Tax appeal:** one page (`backend/services/taxAppeal.js` writes it), opened from Do in the side menu, from a button on Place and from
+    Money signals. It never promises a saving, and sets a home beside only what its state's boards count.
+  - **Saved:** everything a person saved is one list, by category and newest first, opened from the Record tab of their
+    own profile; only they see it. Anything new that can be saved joins it (`backend/services/saved/savedList.js`).
+  - **Buying from a shop:** the shop page, item, bag, pay, order status and the shop owner's delivery settings are drawn for every
+    size in [docs/product/buying-journey](docs/product/buying-journey/README.md), in the look the founder approved on December 28.
+    Build those screens from it, with its one list for all platforms and its [pricing rule](docs/product/buying-journey/pricing.md):
+    free delivery and shipping look at prices after specials and before coupons. For pickup, build the bag, paying, the order and
+    the shop's pickup orders and handover from its [pickup folder](docs/product/buying-journey/pickup/README.md), which says which
+    drawing decides and which rules win over a drawing. One bag and one order page for every way to get an order.
+  - **Business Mode** has Home · Orders · Catalog · Money · Customers, and a tab
+    shows only to someone who may open it. A new business screen goes inside one
+    of those or into setup. A personal link or notification leaves Business Mode
+    first, a business one opens in it, and a chat opens over the business tab.
+  - **Big screens:** a new or changed iOS screen is made for iPad windows and
+    the open iPhone Duo in the same PR, with the shared helpers and no device
+    check of its own ([iOS guide](frontend/apps/ios/CLAUDE.md), "Big screens"),
+    and is looked at on an iPad, the open Duo and an iPhone. iPhones and the
+    closed Duo stay upright and look as before. From 1,024 pt the side menu is a
+    sidebar; the bottom bar keeps its tabs and their order at every size.
+  - Nothing existing is removed; entries move. Older addresses, `?tab=` links
+    and notifications keep opening the matching screen.
+  - Don't use "Neighborhood" as a name in the app or bring back the Nearby door
+    page.
 - Keep privacy and functional repairs separate from presentation changes. Never
   restore private fields to reproduce an old screenshot.
 - Migrations are additive and backward compatible. Never edit an applied

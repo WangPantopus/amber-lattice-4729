@@ -34,7 +34,9 @@ function useOf(row, unit) {
   if (group === '08' || code === '5002') return ['building', 'multi_unit'];
   if (group === '03') return ['building', 'apartment'];
   if (group === '00') return ['parcel', null];
-  return ['other', null];
+  // Bedrooms on a farm, over a shop or in another use, but not a hotel's (39), a hospital's (73) or a care home's (74, 78): a home, of a kind the use doesn't say. 12 is homes and a shop.
+  if (positive(row.BEDROOM_COUNT) && (unit || !/^(?:39|73|74|78)$/.test(group))) return [unit ? 'unit' : 'property', null];
+  return group === '12' ? ['building', null] : ['other', null];
 }
 
 const inRange = (value, most) => {

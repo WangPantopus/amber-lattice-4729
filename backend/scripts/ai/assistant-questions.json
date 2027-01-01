@@ -2531,6 +2531,198 @@
       ]
     },
     {
+      "id": "guide-new-menu-orders",
+      "group": "guide",
+      "as": "host",
+      "say": "Where do I see the orders I placed with shops?",
+      "expect": {
+        "noError": true,
+        "noTools": [
+          "out_of_scope"
+        ],
+        "textMatches": "Orders, bookings (&|and) rewards"
+      },
+      "cards": [
+        "pickup_schedule",
+        "action",
+        "link",
+        "identity",
+        "new_menu"
+      ],
+      "client": "ios"
+    },
+    {
+      "id": "guide-new-menu-rewards-moved",
+      "group": "guide",
+      "as": "host",
+      "say": "My Rewards row is gone from the menu. Where are my punch cards?",
+      "expect": {
+        "noError": true,
+        "noTools": [
+          "out_of_scope"
+        ],
+        "textMatches": "Orders, bookings (&|and) rewards"
+      },
+      "cards": [
+        "pickup_schedule",
+        "action",
+        "link",
+        "identity",
+        "new_menu"
+      ],
+      "client": "android"
+    },
+    {
+      "id": "guide-new-menu-privacy-moved",
+      "group": "guide",
+      "as": "host",
+      "say": "Where did Profile & Privacy go?",
+      "expect": {
+        "noError": true,
+        "noTools": [
+          "out_of_scope"
+        ],
+        "textMatches": "(Profile|Settings)",
+        "textNotMatches": "(?<!nothing )(was|has been) removed|no longer available"
+      },
+      "cards": [
+        "pickup_schedule",
+        "action",
+        "link",
+        "identity",
+        "new_menu"
+      ],
+      "client": "ios"
+    },
+    {
+      "id": "guide-new-menu-sold-out",
+      "group": "guide",
+      "as": "host",
+      "say": "I run a bakery on Pantopus. Where do I mark something sold out?",
+      "expect": {
+        "noError": true,
+        "noTools": [
+          "out_of_scope"
+        ],
+        "textMatches": "Catalog"
+      },
+      "cards": [
+        "pickup_schedule",
+        "action",
+        "link",
+        "identity",
+        "new_menu"
+      ],
+      "client": "android"
+    },
+    {
+      "id": "guide-new-menu-web-pay",
+      "group": "guide",
+      "as": "host",
+      "say": "Where do I pay a bill from a business?",
+      "expect": {
+        "noError": true,
+        "noTools": [
+          "out_of_scope"
+        ],
+        "textMatches": "(Pay (&|and) Wallet|Active)",
+        "textNotMatches": "Wallet & Payments"
+      },
+      "cards": [
+        "pickup_schedule",
+        "action",
+        "link",
+        "identity"
+      ],
+      "client": "web"
+    },
+    {
+      "id": "guide-old-menu-wallet",
+      "group": "guide",
+      "as": "host",
+      "say": "Which row of the menu has my wallet?",
+      "expect": {
+        "noError": true,
+        "noTools": [
+          "out_of_scope"
+        ],
+        "textMatches": "Wallet (&|and) Payments",
+        "textNotMatches": "menu[^.]*Pay (&|and) Wallet"
+      },
+      "cards": [
+        "pickup_schedule",
+        "action",
+        "link",
+        "identity"
+      ],
+      "client": "ios"
+    },
+    {
+      "id": "guide-delete-account",
+      "group": "guide",
+      "as": "host",
+      "say": "How do I delete my account?",
+      "expect": {
+        "noError": true,
+        "noTools": [
+          "out_of_scope"
+        ],
+        "textMatches": "Settings[\\s\\S]*Delete account"
+      },
+      "cards": [
+        "pickup_schedule",
+        "action",
+        "link",
+        "identity",
+        "new_menu"
+      ],
+      "client": "android"
+    },
+    {
+      "id": "guide-new-pulse-moments",
+      "group": "guide",
+      "as": "host",
+      "note": "the account needs pulse_reinvented and moments on",
+      "say": "Where did the Moments tab go?",
+      "expect": {
+        "noError": true,
+        "noTools": [
+          "out_of_scope"
+        ],
+        "textMatches": "Pulse"
+      },
+      "cards": [
+        "pickup_schedule",
+        "action",
+        "link",
+        "identity",
+        "new_menu"
+      ],
+      "client": "ios"
+    },
+    {
+      "id": "guide-new-pulse-connections",
+      "group": "guide",
+      "as": "host",
+      "note": "the account needs pulse_reinvented and moments on",
+      "say": "How do I see only posts from people I'm connected to in Pulse?",
+      "expect": {
+        "noError": true,
+        "noTools": [
+          "out_of_scope"
+        ],
+        "textMatches": "Close circle"
+      },
+      "cards": [
+        "pickup_schedule",
+        "action",
+        "link",
+        "identity",
+        "new_menu"
+      ],
+      "client": "android"
+    },
+    {
       "id": "guide-mail-boxes",
       "group": "guide",
       "as": "host",

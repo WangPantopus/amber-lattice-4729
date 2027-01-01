@@ -48,6 +48,9 @@ function fromRow(row, fips, county) {
     if (/CONDO/.test(description) || /^C/i.test(qualifier || '')) [kind, homeType] = ['unit', 'condo'];
     else if (dwellings > 1) [kind, homeType] = ['building', 'multi_unit'];
     else [kind, homeType] = /TOWN ?H/.test(description) ? ['property', 'townhouse'] : ['property', 'house'];
+  } else if (positive(row.IMPRVT_VAL) >= 20000 && (klass === '3A' || (dwellings && (klass === '15F' || /DWELL|RESID|PARSON|RECTORY|\bAPT|APART/.test(description))))) {
+    // 3A is a farm's house and yard, 15F mostly homes that pay no tax, and a shop's or church's description can name its flat or parsonage. The count alone doesn't: plain shops have one.
+    kind = 'property';
   }
   const parsed = parse(row.PROP_LOC);
   if (!parsed || !word(row.PAMS_PIN)) return null;
@@ -59,7 +62,8 @@ function fromRow(row, fips, county) {
   if (kind === 'building') put(facts, 'units', dwellings);
   if (kind !== 'unit') put(facts, 'lot_acres', positive(row.CALC_ACRE));
   put(facts, 'land_use', USE_WORDS[klass] || null);
-  put(facts, 'county_use_code', klass);
+  // 15F is, on a home, a totally disabled veteran's: that's about the person.
+  put(facts, 'county_use_code', klass === '15F' ? null : klass);
   // LAST_YR_TX is last year's tax in dollars, not a year. The file gives no year for its assessments.
   put(facts, 'tax_amount', positive(row.LAST_YR_TX));
   put(facts, 'assessed_value', positive(row.NET_VALUE));

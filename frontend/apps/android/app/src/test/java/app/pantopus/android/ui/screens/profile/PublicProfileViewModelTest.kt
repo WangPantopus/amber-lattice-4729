@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.models.relationships.PendingRequestDto
 import app.pantopus.android.data.api.models.relationships.PendingRequestsResponse
 import app.pantopus.android.data.api.models.relationships.RelationshipActionEcho
 import app.pantopus.android.data.api.models.relationships.RelationshipUserDto
+import app.pantopus.android.data.api.models.settings.BlockUserResponse
 import app.pantopus.android.data.api.models.users.FollowActionResponse
 import app.pantopus.android.data.api.models.users.UserDto
 import app.pantopus.android.data.api.models.users.UserRelationshipDto
@@ -325,7 +326,7 @@ class PublicProfileViewModelTest {
             coEvery { repo.publicProfile(ROUTE_ID, any()) } returns NetworkResult.Success(profile())
             coEvery { social.relationship("u1") } returns
                 NetworkResult.Success(UserRelationshipDto(relationship = "none", following = false))
-            coEvery { blocks.block("u1") } returns NetworkResult.Success(Unit)
+            coEvery { blocks.block("u1") } returns NetworkResult.Success(BlockUserResponse(success = true))
             val vm = makeVm()
             vm.load()
             assertTrue(vm.showsConnectAction())
@@ -337,7 +338,7 @@ class PublicProfileViewModelTest {
     @Test fun block_succeeds_and_emits_toast() =
         runTest {
             coEvery { repo.publicProfile(ROUTE_ID, any()) } returns NetworkResult.Success(profile())
-            coEvery { blocks.block("u1") } returns NetworkResult.Success(Unit)
+            coEvery { blocks.block("u1") } returns NetworkResult.Success(BlockUserResponse(success = true))
             val vm = makeVm()
             vm.load()
             vm.block()

@@ -193,6 +193,63 @@ enum class PreviewAudience(
         "Previewing as your connections",
         "What your connections see.",
     ),
+
+    // Phase 5 (board 15): how far each part travels decides what a signed-in person sees, so the profile with sources
+    // has a preview at each distance from your home (the page's `?as=` is the distance itself).
+    World(
+        "world",
+        "Someone far away",
+        "Signed in, in another country or without a verified home.",
+        "Previewing as someone far away",
+        "Signed in, in another country or without a verified home.",
+    ),
+    Country(
+        "country",
+        "Someone in your country",
+        "Signed in, more than 150 miles from your home.",
+        "Previewing as someone in your country",
+        "Signed in, more than 150 miles from your home.",
+    ),
+    Region(
+        "region",
+        "Someone in your region",
+        "Signed in, within 150 miles of your home.",
+        "Previewing as someone in your region",
+        "Signed in, within 150 miles of your home.",
+    ),
+    City(
+        "city",
+        "Someone in your city",
+        "Signed in, within 25 miles of your home.",
+        "Previewing as someone in your city",
+        "Signed in, within 25 miles of your home.",
+    ),
+    Town(
+        "town",
+        "Someone in your town",
+        "Signed in, within 5 miles of your home.",
+        "Previewing as someone in your town",
+        "Signed in, within 5 miles of your home.",
+    ),
+    Nearby(
+        "nearby",
+        "Someone nearby",
+        "Signed in, within a mile of your home.",
+        "Previewing as someone nearby",
+        "Signed in, within a mile of your home.",
+    ),
+    ;
+
+    /** Today's reads (the old profile read, posts, pinned posts) know three audiences: a distance reads as people on Pantopus. */
+    val classic: PreviewAudience get() = if (this in CLASSIC) this else Neighbors
+
+    companion object {
+        /** Today's Preview as. */
+        val CLASSIC = listOf(Anyone, Neighbors, Connections)
+
+        /** The profile with sources while its `preview_as` names the distances: the link, far to near, connections. */
+        val WITH_DISTANCES = listOf(Anyone, World, Country, Region, City, Town, Nearby, Connections)
+    }
 }
 
 /** The page as one audience sees it, built from the server's `?as=` answers. */
@@ -237,7 +294,7 @@ class ProfilePreviewLoader(
         _state.value = ProfilePreviewState.Loading(audience)
         scope.launch {
             val next =
-                when (val profile = profiles.previewProfile(userId, audience.apiValue)) {
+                when (val profile = profiles.previewProfile(userId, audience.classic.apiValue)) {
                     is NetworkResult.Failure ->
                         if (profile.error == NetworkError.Forbidden) {
                             ProfilePreviewState.Closed(audience)
@@ -245,9 +302,9 @@ class ProfilePreviewLoader(
                             ProfilePreviewState.Failed(audience)
                         }
                     is NetworkResult.Success -> {
-                        val rows = (posts.previewProfilePosts(userId, audience.apiValue) as? NetworkResult.Success)?.data
+                        val rows = (posts.previewProfilePosts(userId, audience.classic.apiValue) as? NetworkResult.Success)?.data
                         val shown = rows?.posts.orEmpty()
-                        val pinned = (posts.previewPinnedPosts(userId, audience.apiValue) as? NetworkResult.Success)?.data?.posts
+                        val pinned = (posts.previewPinnedPosts(userId, audience.classic.apiValue) as? NetworkResult.Success)?.data?.posts
                         ProfilePreviewState.Loaded(
                             pinned = pinned.orEmpty(),
                             audience = audience,
@@ -274,6 +331,8 @@ data class OwnerNavigation(
     val onOpenSupportTrains: () -> Unit = {},
     val onOpenSavedPlaces: () -> Unit = {},
     val onOpenSettings: () -> Unit = {},
+    /** Edit profile's "Who sees your city", from Who sees what's city note ("Change it"). */
+    val onOpenCitySetting: () -> Unit = {},
     val onOpenHelp: () -> Unit = {},
     /** Signs out; the page asks first. */
     val onLogOut: () -> Unit = {},

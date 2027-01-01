@@ -8,12 +8,29 @@ fails the aggregate. Path filtering happens at the job level: a PR runs the
 surfaces it changes (a workflow change counts for iOS, Android and the seeder only when it is `ci.yml` or
 that surface's own workflow), and a push to `master` or `dev` runs the surfaces changed
 since that branch's last successful CI run (not just its previous commit: GitHub drops
-pending runs, and their merges must still be tested). A manual run validates every surface. A PR's
+pending runs, and their merges must still be tested). A manual run validates every surface (on `dev`
+and `master` all but iOS, see below). A PR's
 newer push cancels its older run, which ends at once (`CI OK` is skipped for a
 cancelled run rather than waiting for a runner). On `master` a running build is never cancelled:
 a newer merge waits as the single pending run (GitHub drops older pending ones), so
 the latest commit always gets a complete run. Database replay joins the aggregate
 only after the verified baseline is adopted.
+
+**On `dev` and `master` the iPhone jobs run beside CI, not inside it** (the founder's decision, December 22,
+2026). A server release waits for the whole CI run on those branches, and GitHub can leave an iPhone job
+without a Mac for hours and then drop it. That kept every server change off staging for most of a day: 14
+runs on `dev` finished, and in all 14 everything except iPhone jobs was green.
+
+- A CI run on `dev` or `master`, one started by hand too, covers every surface except iOS. Its aggregate is
+  called `Release checks OK`, and a server release needs it.
+- `ios-push.yml` (**iOS CI on dev and master**) runs the iPhone jobs for the same merges and shows their
+  result on the commit. No release waits for it. As in CI, one run goes at a time per branch and is never
+  cancelled. It tests when the iPhone app or its workflows changed since its own last green run on the
+  branch, so what a failed or dropped run left open is tested again with the next merge. To run the jobs by
+  hand, start **iOS CI**.
+- A pull request still needs the iPhone jobs for its `CI OK`, and so does the `dev` → `master` one. That
+  pull request reports on the same commit as `dev`'s own run, so the two results have different names: only
+  a run that includes the iPhone jobs says `CI OK`.
 
 The backend job also checks Following activity against disposable PostgreSQL
 and PostgREST containers with synthetic fixtures. This tests real filtering,
@@ -32,13 +49,13 @@ the diff; do not increase tolerance to hide a failure.
 
 iOS builds the test bundle once for the runner's architecture, preserves symlinks in a tar artifact, then runs
 that same bundle on iOS 18.5 simulators: iPhone 16 for pull requests (to spare the
-shared macOS runners), and iPhone 16, iPhone 16 Pro and iPhone SE on `master` and
+shared macOS runners), and iPhone 16, iPhone 16 Pro and iPhone SE on `dev`, `master` and
 manual runs. Swift packages (about 3.7 GB) are cached from `master` only; pull
 requests restore that copy but never save their own, which no other pull request
 could use and which evicted the other caches. The build skips the index store and
 code coverage, which nothing in CI reads. Build and test timeouts are
 separate, and cancellation preserves diagnostics. Xcode 16.4/iOS 18.5 retain the
-existing snapshot contract. TestFlight archives use Xcode 26.2 to meet Apple's
+existing snapshot contract. TestFlight archives use Xcode 27.1 to meet Apple's
 current SDK upload requirement. UI tests are compiled but not executed on hosted
 simulators because the existing XCUITest injection issue is still unresolved;
 run them locally with `make test`. The pre-existing token-literal backlog is also
@@ -47,6 +64,72 @@ pinned SwiftLint and SwiftFormat binaries are cached from `master` the same way;
 the lint job downloads them only when no copy is saved, through GitHub's releases
 API first and then the github.com download link, retrying both, since that link
 sometimes answers 504 for half an hour at a time.
+
+The lint job runs on Linux, so it never waits for a Mac. It uses SwiftLint's
+regular Linux build with the SourceKit of the runner's own Swift; the static build
+in the same zip can't use SourceKit and leaves out five of our rules, two of them
+without a warning. SwiftFormat takes one file per process, because its Linux build
+is slow and ran out of its own time limit when given the whole folder. One rule
+differs from a Mac: `line_length` ignores links, and only a Mac counts an email
+address or a bare `pantopus.com` as one, so a line over 140 characters that passes
+`make lint` because of an address fails in CI. Split it.
+
+## How long an iPhone release takes
+
+`ios-beta.yml`, measured from its logs (minutes, on GitHub's `xcode-27` runner: 3 cores, 7 GB):
+
+| Part | 2.2.0 | 2.3.0 | 3.0.0, December 27 |
+|---|---|---|---|
+| Swift files in the app | 2,653 | 2,902 | 3,843 |
+| Tools and signing files | 2 | 3 | 2 |
+| Fetching Swift packages | 5 | 7 | 5 |
+| Compiling | 38 | 49 | 66 |
+| Symbols, signing, export | 3 | 3 | hung at signing |
+| Sending to Apple | 1.5 | 11.5 | |
+| Apple's processing | 4 | 4 | |
+| Whole job | 53 | 77 | about 90, had it finished |
+
+The compile grows with the number of files, roughly a minute for every 60. No file is compiled twice: the compiler works
+in batches, and a warning can be printed by more than one of them. The batches are 50 files (`project.yml`), which is
+less work than Xcode's 25 and takes little more memory.
+
+Each limit, beside the longest that part has been measured at:
+
+| Limit | Set to | Longest measured |
+|---|---|---|
+| Whole job | 350 min (GitHub allows 360) | about 90 |
+| Build and sign | 210 min | 75 |
+| Build prints nothing | 15 min | 4 |
+| Upload to TestFlight, with one more try | 75 min | 16 |
+| Upload prints nothing | 30 min | 11.5 |
+| Signing keychain | never locks | it locked after 60 min until 3.0.0 |
+| Apple's API token | 20 min at most (Apple's rule) | made again for the upload; fastlane renews it when it runs out |
+
+When the build passes 100 minutes, look at this table again before the next release needs it.
+
+**What runs out next is memory, not time.** One compiler process (`SwiftEmitModule`) reads the declarations of the
+whole app and needs 6.4 GB, on a runner with 7 GB. Two thirds of a sample of its work was the compiler sorting its list of files
+again after each expanded macro (`@Observable`), so it grows faster than the app. No setting turns only that off. When
+it no longer fits, build on the founder's Mac, or split the app into modules.
+
+**The founder's decision, December 27, 2026:** releases stay on GitHub's free Mac, and nothing is paid for a bigger one.
+When GitHub isn't available, the founder's own Mac builds the release with `scripts/local-release.sh`. It is not
+connected to GitHub as a runner: the repository is public.
+
+- **It hangs.** `scripts/run-watched.rb` stops a build or upload that has gone quiet, names the program it was in, and
+  the run shows the end of Xcode's own log.
+- **The upload fails.** The finished `.ipa` is kept first, for 7 days. "Re-run failed jobs" uploads it without
+  compiling. The repository is public, and anybody signed in to GitHub can download a public repository's artifacts,
+  so the file is locked (`scripts/seal-build.rb`, AES-256 with a key made from the App Store Connect API key). Never add
+  the plain `.ipa`, its symbols or `gym`'s log file as an artifact.
+- **It says TestFlight already has the build number.** An earlier try got through, or another build took the number.
+  In the second case start a new run: re-running keeps the old number.
+- **It gets no Mac.** `ios-beta-wait.yml` turns red after 30 minutes, and GitHub emails whoever pushed the tag. The
+  release itself keeps waiting.
+- **GitHub can't do it.** Build on the founder's Mac: [the iOS guide](../frontend/apps/ios/CLAUDE.md), "Releases".
+
+Swift packages aren't cached for releases: the copy is about 3.7 GB, the repository is already at GitHub's 10 GB cache
+limit, and it would save 5 minutes. Compiled files aren't cached either: a store build starts clean.
 
 ## Deployment sequence
 
@@ -95,7 +178,7 @@ together when deciding compute size. Swap occupancy alone does not establish
 memory exhaustion, and the provider's disk-credit balance is not exposed by
 this scrape endpoint.
 
-1. CI succeeds on a `master` (production) or `dev` (staging) commit.
+1. CI succeeds on a `master` (production) or `dev` (staging) commit. The iPhone jobs aren't part of that run.
 2. Deploy Backend verifies the exact commit against the latest CI run and branch
    head (or the overdue rule below). A manual dispatch has the same requirement;
    PR/fork runs cannot deploy.
@@ -120,7 +203,10 @@ this scrape endpoint.
    before cutover, and keeps every other gate: green CI on that exact commit, the
    unchanged-backend skip, the shared concurrency group, migrations before rollout.
    Nothing starts a run on a timer: the next CI run to go green after the 2 hours
-   is the one that releases. What follows from the rule:
+   is the one that releases. So on a busy day merges go out in batches, about one
+   release every 2 hours, each with everything merged up to its commit. A green
+   commit that is still the head goes out at once: on a quiet evening no later run
+   might come along to carry it. What follows from the rule:
 
    - Production can run a green commit that is older than the head, so it can carry
      a bug a newer merge already fixes or reverts until the next release. To keep a
@@ -128,13 +214,22 @@ this scrape endpoint.
      green.
    - A release never goes backwards. A rerun of an old run, or of old CI, whose
      commit is no longer the head skips when that commit is the one released or older.
-   - The rule stays off while the last release is unknown: after a rollback or a
-     failed or cancelled rollout, or when about the last 10 release jobs have no
-     rollout. A superseded commit then skips as it did before the rule, and only a
-     green head releases. On a busy night that takes a merge gap longer than a CI
-     run. So rerunning a failed rollout releases only if its commit is still the
-     head; otherwise the run goes green with "Skipped: … last rollout: unknown" and
-     nothing ships.
+   - **After a failed rollout staging keeps the rule**, since December 26, 2026: the
+     host puts the old release back, so what is running is known. The 2 hours then
+     count from the failed attempt, and only a commit newer than the one that failed
+     releases, whether or not it changes the backend. Production doesn't: there a
+     person looks first.
+   - The rule stays off while the last release is unknown: after a rollback to
+     another digest, a cancelled rollout or, in production, a failed one, or when
+     about the last 10 release jobs have no successful rollout. A superseded commit
+     then skips as it did before the rule, and only a green head releases. On a busy
+     night that takes a merge gap longer than a CI run. So rerunning a failed rollout releases only if its
+     commit is still the head; otherwise the run goes green with "Skipped: … last
+     rollout: unknown" and nothing ships.
+   - A rollback that puts back the digest already running is only a restart: the
+     rule stays on and counts from the release that is running. The script reads the
+     digests from the two jobs' logs, and takes a log it can't read for a rollback
+     to another digest.
    - A release that fails before its rollout (a failed migration, say) leaves the
      last rollout as it was, so each later green commit tries again and fails
      visibly, until about 10 such jobs turn the rule off.
@@ -148,9 +243,9 @@ this scrape endpoint.
    serve: they hold the default branch head instead of the released `dev` commit,
    they include jobs that stopped before the rollout (disabled, failed migration,
    superseded), and Vercel's web deployments land in `Production`, which GitHub
-   treats as `production`. After a rollback, a failed rollout, or a release whose
-   run predates these names, the next automatic run whose commit is still the head
-   deploys.
+   treats as `production`. After a rollback to another digest, a failed rollout, or
+   a release whose run predates these names, the next automatic run whose commit is
+   still the head deploys.
 3. The environment must explicitly enable deployment and provide all secrets.
    The release job also reads the environment's Supabase sign-in settings
    (`scripts/deploy/check-signin-settings.cjs`, read-only, with the same
@@ -277,6 +372,11 @@ Rollback uses the same candidate/readiness/recovery script and restores both API
 and worker. It does not undo database migrations; use backward-compatible
 expand/contract schema changes so the previous application remains usable.
 
+Supplying the digest that is already running restarts the API and worker without
+changing the release, for example after an env file change on the host. Overdue
+releases carry on after that. After a rollback to an older digest they stop until
+a green commit that is still the branch head releases (see "Deployment sequence").
+
 If automatic recovery itself fails, the workflow reports a critical error.
 Inspect retained `*-previous` containers on the host and recover service before
 retrying. A failed first deployment has no prior service to restore.
@@ -345,6 +445,8 @@ read-only repository permissions and keep deployment secrets out of PR jobs.
   TestFlight's newest build of X.Y.Z, with the metadata and screenshots under
   `fastlane/`, without rebuilding; a CI run on an `ios-vX.Y.Z` tag would take the
   version from the tag.
+  How long it takes, what stops it and what to do when it fails:
+  [How long an iPhone release takes](#how-long-an-iphone-release-takes).
 - Android: `android-v*` tags or manual dispatch use `android-release`. Configure
   `ANDROID_KEYSTORE_BASE64`, `PANTOPUS_KEYSTORE_PASSWORD`, `PANTOPUS_KEY_ALIAS`,
   `PANTOPUS_KEY_PASSWORD`, `PLAY_STORE_SERVICE_ACCOUNT_JSON`,

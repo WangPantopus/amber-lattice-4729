@@ -458,7 +458,11 @@ router.post('/:businessId/verify/review', verifyToken, requireAdmin, async (req,
         currentVerificationStatus = (await upgradeStatus(businessId, 'document_verified', userId)).verification_status;
       } catch (profileErr) {
         logger.error('Error updating profile verification after review', { error: profileErr.message, businessId });
-        currentVerificationStatus = 'document_verified';
+        // Nobody is told "approved" while the business isn't: the review goes back to waiting, to be made again.
+        const { error: backErr } = await supabaseAdmin.from('BusinessVerificationEvidence')
+          .update({ status: 'pending', reviewed_at: null, reviewed_by: null, reviewer_notes: null }).eq('id', evidence_id);
+        if (backErr) logger.error('Review not put back', { error: backErr.message, evidence_id });
+        return res.status(503).json({ error: "The approval couldn't be saved just now. Please try again." });
       }
 
       // Verified as the type it has: one that earns a reduced rate gets it.

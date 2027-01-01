@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { useRouter, useParams } from 'next/navigation';
+import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import type { CertifiedMail, BookletItem, AuditEvent, PartyParticipant, MailboxHome } from '@/types/mailbox';
 import * as api from '@pantopus/api';
 import {
@@ -57,6 +57,8 @@ function ItemDetailPage() {
   const params = useParams<{ drawer: string; item_id: string }>();
   const drawer = params.drawer;
   const itemId = params.item_id;
+  // Sent here from a coupon that can no longer be opened (it ended, or offers are off): no link back to it.
+  const offerGone = useSearchParams().get('offer') === 'gone';
 
   // ── Data fetching ─────────────────────────────────────────
   const { data: detail, isLoading, error, refetch } = useItemDetail(itemId);
@@ -360,6 +362,25 @@ function ItemDetailPage() {
             </button>
           </div>
         )}
+
+        {/* A coupon saved from Local Offers, or the receipt of an order paid with one (Wave E): the way to the offer */}
+        {detail.piece.local_offer && !removed && !offerGone ? (
+          <div className="mx-auto mt-3 flex w-full max-w-2xl items-center gap-3 px-4" data-testid="local-offer-copy">
+            <div className="flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-800 dark:bg-amber-950/30">
+              <span className="rounded-md px-2 py-0.5 text-xs font-extrabold" style={{ background: '#fef3c7', color: '#b45309' }}>{detail.piece.local_offer.label}</span>
+              <p className="min-w-0 flex-1 text-sm text-amber-900 dark:text-amber-100">
+                {detail.piece.local_offer.kind === 'coupon' ? 'Your saved copy. The coupon itself has the QR and the order button.' : 'Paid with a coupon from your Local Offers.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => router.push(`/app/mailbox/home/offers/${detail.piece.local_offer?.delivery_id}?saved=${itemId}`)}
+                className="min-h-[44px] flex-shrink-0 px-1 text-sm font-semibold text-amber-900 hover:underline dark:text-amber-100"
+              >
+                {detail.piece.local_offer.kind === 'coupon' ? 'Open the coupon' : 'See the offer'}
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {/* Family Mail Party banner — home drawer + presence detected */}
         {/* Launch cut #8 (Mail extras): the Family Mail Party and certified mail are hidden. */}

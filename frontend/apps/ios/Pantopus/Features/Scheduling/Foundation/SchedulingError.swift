@@ -128,9 +128,9 @@ public enum SchedulingError: Error, Sendable, Equatable {
         switch apiError {
         case .unauthorized:
             return .unauthorized
-        case .forbidden:
+        case let .forbidden(message):
             let parsed = decodeBody(data)
-            return .forbidden(code: parsed?.error, message: parsed?.message)
+            return .forbidden(code: parsed?.error, message: parsed?.message ?? message)
         case .notFound:
             let parsed = decodeBody(data)
             return .notFound(code: parsed?.error, message: parsed?.message)

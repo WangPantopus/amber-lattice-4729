@@ -56,10 +56,12 @@ import app.pantopus.android.data.api.models.businesses.BusinessRolePresetDto
 import app.pantopus.android.data.api.models.businesses.BusinessSeatDto
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.OfflineBannerHost
+import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.components.closesKeyboardOnTapOrScroll
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.screens.shared.list_of_rows.GradientPair
 import app.pantopus.android.ui.theme.PantopusColors
@@ -112,6 +114,8 @@ fun BusinessTeamScreen(
     var sheet by remember { mutableStateOf<TeamSheet?>(null) }
     var removeTarget by remember { mutableStateOf<BusinessTeamMemberRow?>(null) }
     var cancelTarget by remember { mutableStateOf<BusinessTeamPendingRow?>(null) }
+    var transferTarget by remember { mutableStateOf<BusinessTeamMemberRow?>(null) }
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val inviteLink = remember(context) { InviteLinkHandoff(context) }
 
@@ -141,6 +145,7 @@ fun BusinessTeamScreen(
                             onOverflowChangeRole = { sheet = TeamSheet.ChangeRole(it) },
                             onOverflowPermissions = { sheet = TeamSheet.Permissions(it) },
                             onOverflowRemove = { removeTarget = it },
+                            onOverflowTransfer = { transferTarget = it },
                             onCancelPending = { cancelTarget = it },
                             onOpenProfile = onOpenProfile,
                         )
@@ -179,6 +184,11 @@ fun BusinessTeamScreen(
 
         InviteLinkToast(
             handoff = inviteLink,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+        )
+        TeamNotice(
+            message = notice,
+            onShown = viewModel::noticeShown,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
         )
     }
@@ -234,6 +244,15 @@ fun BusinessTeamScreen(
         )
     }
 
+    TransferOwnershipDialog(
+        row = transferTarget,
+        onConfirm = { row ->
+            transferTarget = null
+            viewModel.transferOwnership(row)
+        },
+        onDismiss = { transferTarget = null },
+    )
+
     cancelTarget?.takeIf { manageEnabled }?.let { row ->
         AlertDialog(
             onDismissRequest = { cancelTarget = null },
@@ -260,6 +279,63 @@ fun BusinessTeamScreen(
             confirmButton = { TextButton(onClick = viewModel::mutationErrorShown) { Text("OK") } },
         )
     }
+}
+
+/** Says what went through, for a few seconds. */
+@Composable
+private fun TeamNotice(
+    message: String?,
+    onShown: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (message == null) return
+    LaunchedEffect(message) {
+        delay(4_000)
+        onShown()
+    }
+    Toast(message = ToastMessage(text = message, kind = ToastKind.Success), modifier = modifier.testTag("businessTeam.notice"))
+}
+
+/** The word that has to be typed before a business changes hands. */
+private const val TRANSFER_WORD = "transfer"
+
+/** Handing the business over can't be undone by the person who does it, so it takes a typed word. */
+@Composable
+private fun TransferOwnershipDialog(
+    /** Who it goes to; null while nobody was picked. */
+    row: BusinessTeamMemberRow?,
+    onConfirm: (BusinessTeamMemberRow) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (row == null) return
+    var typed by remember { mutableStateOf("") }
+    AlertDialog(
+        modifier = Modifier.closesKeyboardOnTapOrScroll(),
+        onDismissRequest = onDismiss,
+        title = { Text("Make ${row.name} the owner?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+                Text(
+                    "${row.name} will own this business: its payouts, its team and closing it. " +
+                        "You stay as an admin, and only they can give it back.",
+                )
+                PantopusTextField(
+                    label = "Type $TRANSFER_WORD to go ahead",
+                    value = typed,
+                    onValueChange = { typed = it },
+                    fieldTestTag = "businessTeam.transfer.word",
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(row) },
+                enabled = typed.trim().equals(TRANSFER_WORD, ignoreCase = true),
+                modifier = Modifier.testTag("businessTeam.transfer.confirm"),
+            ) { Text("Transfer") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /**
@@ -319,6 +395,7 @@ private fun TeamLoaded(
     onOverflowRemove: (BusinessTeamMemberRow) -> Unit,
     onCancelPending: (BusinessTeamPendingRow) -> Unit,
     onOpenProfile: ((String) -> Unit)? = null,
+    onOverflowTransfer: ((BusinessTeamMemberRow) -> Unit)? = null,
 ) {
     Column(
         modifier =
@@ -341,6 +418,7 @@ private fun TeamLoaded(
                         onPermissions = onOverflowPermissions,
                         onRemove = onOverflowRemove,
                         onOpenProfile = onOpenProfile,
+                        onTransfer = onOverflowTransfer.takeIf { content.canTransfer },
                     )
                 }
             }
@@ -393,6 +471,7 @@ private fun MemberRowCard(
     onPermissions: (BusinessTeamMemberRow) -> Unit,
     onRemove: (BusinessTeamMemberRow) -> Unit,
     onOpenProfile: ((String) -> Unit)? = null,
+    onTransfer: ((BusinessTeamMemberRow) -> Unit)? = null,
 ) {
     Row(
         modifier =
@@ -432,6 +511,7 @@ private fun MemberRowCard(
                 onChangeRole = onChangeRole,
                 onPermissions = onPermissions,
                 onRemove = onRemove,
+                onTransfer = onTransfer,
             )
         }
     }
@@ -483,6 +563,7 @@ private fun OverflowButton(
     onChangeRole: (BusinessTeamMemberRow) -> Unit,
     onPermissions: (BusinessTeamMemberRow) -> Unit,
     onRemove: (BusinessTeamMemberRow) -> Unit,
+    onTransfer: ((BusinessTeamMemberRow) -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -520,6 +601,16 @@ private fun OverflowButton(
                 },
                 modifier = Modifier.testTag("businessTeam.managePermissions"),
             )
+            onTransfer?.let { transfer ->
+                DropdownMenuItem(
+                    text = { Text("Make owner") },
+                    onClick = {
+                        expanded = false
+                        transfer(row)
+                    },
+                    modifier = Modifier.testTag("businessTeam.transfer"),
+                )
+            }
             DropdownMenuItem(
                 text = { Text("Remove from team", color = PantopusColors.error) },
                 onClick = {

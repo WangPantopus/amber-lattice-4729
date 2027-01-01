@@ -40,4 +40,21 @@ async function trainToday(train, activityTimezone = undefined) {
   return todayIn(await resolveTrainTimezone(train, activityTimezone));
 }
 
-module.exports = { homeTimezone, resolveTrainTimezone, todayIn, trainToday };
+/** The clock (HH:MM) in `timezone`, as todayIn reads the day. */
+function clockIn(timezone, now = new Date()) {
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: validTimezone(timezone) || 'UTC', hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
+  } catch {
+    return now.toISOString().slice(11, 16);
+  }
+}
+
+/** Whether a day can't be taken any more where the train is: before today, or today once its hours are over. */
+function slotOverIn(timezone, slot, now = new Date()) {
+  const today = todayIn(timezone, now);
+  const day = String(slot?.slot_date || '');
+  if (day !== today) return day < today;
+  return Boolean(slot.end_time) && String(slot.end_time).slice(0, 5) <= clockIn(timezone, now);
+}
+
+module.exports = { homeTimezone, resolveTrainTimezone, todayIn, trainToday, slotOverIn };

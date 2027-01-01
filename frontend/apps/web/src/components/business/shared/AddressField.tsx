@@ -14,6 +14,8 @@ interface AddressFieldProps {
   onPick: (picked: Picked) => void;
   labelClassName?: string;
   inputClassName?: string;
+  /** The field opens with a saved address: no suggestions until the person types. */
+  quietUntilTyped?: boolean;
 }
 
 /** The street address of a business location, with address suggestions; looks like `Field`. */
@@ -24,6 +26,7 @@ export default function AddressField({
   onPick,
   labelClassName = 'block text-sm font-medium text-app-strong mb-1',
   inputClassName = 'w-full rounded-lg border border-app-strong px-3 py-2 text-sm focus:ring-2 focus:ring-violet-500 focus:border-violet-500',
+  quietUntilTyped = false,
 }: AddressFieldProps) {
   const id = useId();
   const labelId = `${id}-label`;
@@ -42,6 +45,7 @@ export default function AddressField({
         hintText={null}
         inputClassName={inputClassName}
         streetOnly
+        quietUntilTyped={quietUntilTyped}
         near={near}
       />
     </div>

@@ -17,14 +17,18 @@ const { closedGigRoomIds, gigRoomRecipients, isGigRoomClosedTo, isRoomClosedForW
 const { chatAccessUnavailable, actingBusinessInRoom, UNPUBLISHED_BUSINESS_REFUSAL } = require('../services/chatBusinessAccess');
 const { unpublishedBusinessIds } = require('../utils/visibilityPolicy');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { lookAs } = require('../utils/shownNames');
+const chatItems = require('../services/chatItems');
 const { markChatRead } = require('../services/chatReadState');
 const { buildReactionSummary } = require('../services/chatSync');
+const { react } = require('../services/chatReactions');
 const { setGauge } = require('../services/chatMetrics');
 // Persistent login (design §6.4): the same JWT decode helper verifyToken
 // exposes as `decodeSessionClaims` (verifyToken.js delegates to it), the 15-s
 // session-state cache and the `session_revoked` event that kicks sockets.
 const authSessionService = require('../services/authSessionService');
 const { verifyAccessToken } = require('../services/accessTokenVerifier');
+const livePass = require('../services/livePass');
 
 // Store connected users: { userId: Set<socketId> }
 const connectedUsers = new Map();
@@ -38,8 +42,16 @@ let activeRoomJoins = 0;
 async function emitPrivateGigUpdate(io, gig, event, payload) {
   if (!io?.sockets?.sockets || !gig?.id) return;
   try {
-    const { data: current, error } = await supabaseAdmin.from('Gig')
-      .select('id, user_id, accepted_by').eq('id', gig.id).maybeSingle();
+    let query = supabaseAdmin.from('Gig').select('id, user_id, accepted_by').eq('id', gig.id);
+    if (event === 'gig:eta-update') {
+      // The same helper can already be on another leg by the time the write returns.
+      query = query.eq('status', gig.status).eq('urgent_details', JSON.stringify(gig.urgent_details))
+        .eq('helper_location_updated_at', gig.helper_location_updated_at);
+      for (const field of ['accepted_at', 'started_at']) {
+        query = gig[field] == null ? query.is(field, null) : query.eq(field, gig[field]);
+      }
+    }
+    const { data: current, error } = await query.maybeSingle();
     if (error || !current || current.user_id !== gig.user_id
       || current.accepted_by !== gig.accepted_by) return;
     const room = `gig:${gig.id}`;
@@ -265,11 +277,6 @@ function emitSocketGauges() {
   setGauge('chat.socket.total_connections', total);
 }
 
-// REST, reconnect backfill and socket acknowledgements use one complete summary.
-async function buildSocketReactionSummary(messageId, requestingUserId) {
-  return (await buildReactionSummary([messageId], requestingUserId)).get(messageId) || [];
-}
-
 const buildSocketReactionSummaryMap = buildReactionSummary;
 
 // Store user rooms: { userId: Set([roomId1, roomId2]) }
@@ -328,7 +335,8 @@ async function emitTyping(io, change) {
   }
 }
 
-module.exports = (io) => {
+/** `isWebOrigin(origin)`: whether a browser's Origin is one of our own web addresses (app.js). */
+module.exports = (io, { isWebOrigin = () => false } = {}) => {
   // Initialize badge + notification services with io + connectedUsers references
   badgeService.init(io, connectedUsers);
   notificationService.init(io, connectedUsers);
@@ -337,6 +345,10 @@ module.exports = (io) => {
   chatRealtime.setTypingHandler(emitTyping);
   chatRealtime.init(io);
   chatPresence.init(io, emitTyping);
+  // Storefront orders (Wave D): a business's open order screens, and each buyer's own order updates
+  require('../services/businessCommerce/orderEvents').init(io, connectedUsers);
+  // Voice calls: who is on one, and what their devices say to each other to connect
+  require('../services/calls/calls').init(io, connectedUsers);
   syncChangedService.start();
   // Persistent login: disconnect sockets of revoked sessions
   subscribeSessionRevocation(io);
@@ -348,9 +360,14 @@ module.exports = (io) => {
     try {
       let token = socket.handshake.auth.token;
 
-      // Web clients using httpOnly cookies may not have a real token.
-      // Fall back to the pantopus_access cookie from the handshake headers.
-      if (!token || token === '__session__') {
+      if (socket.handshake.auth.pass !== undefined) {
+        // The web, connected straight to this server. The pass stands for the token it was made with, which is checked
+        // below like any other; it is used up here whatever comes next, and nothing else is tried in its place.
+        token = livePass.redeem(socket.handshake.auth.pass);
+        if (!token || !isWebOrigin(socket.handshake.headers.origin)) return next(new Error('Live pass refused'));
+      } else if (!token || token === '__session__') {
+        // Web clients using httpOnly cookies may not have a real token.
+        // Fall back to the pantopus_access cookie from the handshake headers.
         const cookieHeader = socket.handshake.headers.cookie || '';
         const match = cookieHeader.match(/(?:^|;\s*)pantopus_access=([^;]+)/);
         if (match) token = match[1];
@@ -463,7 +480,7 @@ module.exports = (io) => {
         if (!socket.connected) return;
         const entries = page.entries;
         const { data: previews, error: previewError } = entries.length
-          ? await supabaseAdmin.rpc('get_room_previews', { p_room_ids: entries.map((entry) => entry.id) })
+          ? await supabaseAdmin.rpc('get_room_previews', { p_room_ids: entries.map((entry) => entry.id), p_user_id: userId })
           : { data: [] };
         if (previewError) throw chatAccessUnavailable();
         const previewByRoom = new Map((previews || []).map((preview) => [String(preview.room_id), preview]));
@@ -531,6 +548,14 @@ module.exports = (io) => {
       return checkConnectedSession(socket).then(allowed => allowed ? handler(payload, ack) : undefined)
         .catch((err) => logger.error('Socket event failed', { sessionId, userId, event, error: err?.message }));
     });
+
+    // ============ A BUSINESS'S ORDER QUEUE (Wave D) ============
+    // business:orders:join / :leave, for staff with orders.manage (checked on join).
+    require('../services/businessCommerce/orderEvents').registerSocketHandlers(socket, on, userId);
+
+    // ============ VOICE CALLS ============
+    // call:attach and call:signal, from a device on a call of this person's.
+    require('../services/calls/calls').registerSocketHandlers(socket, on, userId);
 
     // ============ GIG DETAIL ROOMS ============
 
@@ -648,10 +673,12 @@ module.exports = (io) => {
 
         logger.info('User joined room', { sessionId, userId, roomId, forBusiness: Boolean(actingFor) });
         
+        // Someone added to a group later reads from then on.
+        const fromJoining = (query) => (participant?.history_from ? query.gte('created_at', participant.history_from) : query);
         // Clients recovering through canonical REST can skip unused legacy
         // backfill. Omission preserves the existing ACK contract for older apps.
         const { data: messages, error: historyError } = includeBackfill === false
-          ? { data: [], error: null } : await supabaseAdmin
+          ? { data: [], error: null } : await fromJoining(supabaseAdmin
           .from('ChatMessage')
           .select(`
             *,
@@ -666,13 +693,14 @@ module.exports = (io) => {
           .eq('deleted', false)
           .order('created_at', { ascending: false })
           .order('id', { ascending: false })
-          .limit(50);
+          .limit(50));
         if (historyError) throw chatAccessUnavailable();
         const backfill = (messages || []).reverse();
-        const [reactionMap, people] = await Promise.all([
+        // Named as this person reads them (utils/shownNames.js).
+        const [reactionMap, people] = await lookAs(userId, () => Promise.all([
           buildSocketReactionSummaryMap(backfill.map((message) => message.id), userId),
-          loadChatPeople(backfill.map((message) => message.sender?.id || message.user_id)),
-        ]);
+          loadChatPeople(backfill.map((message) => message.sender?.id || message.user_id), { required: true }),
+        ]));
 
         if (cancelled()) return cancelledAck();
 
@@ -685,6 +713,7 @@ module.exports = (io) => {
             ...message,
             sender: chatPersonRow(message.sender, people),
             reactions: reactionMap.get(String(message.id)) || [],
+            ...(chatItems.hasCard(message) ? { has_item: true } : {}),
           })),
           roomId
         });
@@ -802,84 +831,9 @@ module.exports = (io) => {
           return callback({ error: 'Invalid reaction' });
         }
 
-        // Verify message exists and is not deleted
-        const { data: message, error: msgErr } = await supabaseAdmin
-          .from('ChatMessage')
-          .select('id, room_id')
-          .eq('id', messageId)
-          .eq('deleted', false)
-          .maybeSingle();
-
-        if (msgErr || !message) {
-          return callback({ error: 'Message not found' });
-        }
-
-        // Verify user is an active participant of the room. The room and its other members are read alongside: in a
-        // direct chat, a block either way stops reactions as it stops messages, whether or not the other person is
-        // still active in it (as POST /api/chat/messages/:id/react).
-        const [{ data: participant }, { data: room, error: roomError }, { data: others, error: othersError }] = await Promise.all([
-          supabaseAdmin
-            .from('ChatParticipant')
-            .select('id')
-            .eq('room_id', message.room_id)
-            .eq('user_id', userId)
-            .eq('is_active', true)
-            .maybeSingle(),
-          supabaseAdmin.from('ChatRoom').select('type, is_active').eq('id', message.room_id).maybeSingle(),
-          supabaseAdmin.from('ChatParticipant').select('user_id')
-            .eq('room_id', message.room_id).neq('user_id', userId).limit(2),
-        ]);
-
-        if (!participant) {
-          return callback({ error: 'Not authorized' });
-        }
-        if (await isGigRoomClosedTo(message.room_id, userId)) {
-          return callback({ error: 'Not authorized' });
-        }
-        if (roomError) throw blockCheckUnavailable();
-        if (await isRoomClosedForWrites(message.room_id, room)) {
-          return callback({ error: 'This chat has closed.', code: 'ROOM_INACTIVE' });
-        }
-        if (room?.type === 'direct') {
-          if (othersError || !Array.isArray(others)) throw blockCheckUnavailable();
-          for (const other of others) {
-            if (await isBlocked(userId, other.user_id)) return callback({ error: 'Unable to message this user' });
-          }
-        }
-
-        const { data: existing, error: existingError } = await supabaseAdmin
-          .from('MessageReaction')
-          .select('id')
-          .eq('message_id', messageId)
-          .eq('user_id', userId)
-          .eq('reaction', reaction)
-          .maybeSingle();
-        if (existingError) throw existingError;
-
-        // A repeat of the same request (a retry after a lost reply) leaves the asked-for state in place.
-        const wanted = typeof reacted === 'boolean' ? reacted : !existing;
-        if (existing && !wanted) {
-          const { error } = await supabaseAdmin
-            .from('MessageReaction')
-            .delete()
-            .eq('id', existing.id);
-          if (error) throw error;
-        } else if (!existing && wanted) {
-          const { error: insertErr } = await supabaseAdmin
-            .from('MessageReaction')
-            .insert({ message_id: messageId, user_id: userId, reaction });
-          // 23505: the same reaction landed at the same moment (a concurrent repeat), which is the state asked for.
-          if (insertErr && insertErr.code !== '23505') {
-            logger.error('Insert reaction error', { sessionId, userId, messageId, error: insertErr.message });
-            return callback({ error: 'Failed to add reaction' });
-          }
-        }
-
-        // Build reaction summary (same format as REST endpoint)
-        const reactions = await buildSocketReactionSummary(messageId, userId);
-
-        const { data: current } = await supabaseAdmin.from('ChatMessage').select('sync_version').eq('id', messageId).maybeSingle();
-        if (current) chatRealtime.announce({ t: 'ChatMessage', r: message.room_id, m: messageId, op: 'UPDATE', v: current.sync_version });
+        // The REST route's rules and result (services/chatReactions).
+        const { refusal, reactions } = await react({ userId, messageId, reaction, reacted });
+        if (refusal) return callback({ error: refusal.error, ...(refusal.code ? { code: refusal.code } : {}) });
         callback({ success: true, reactions });
 
       } catch (err) {
@@ -951,7 +905,7 @@ module.exports = (io) => {
         if (room?.type === 'direct') {
           if (othersError || !Array.isArray(others)) throw blockCheckUnavailable();
           for (const other of others) {
-            if (await isBlocked(userId, other.user_id)) return callback({ error: 'Unable to message this user' });
+            if (await isBlocked(userId, other.user_id)) return callback({ error: "You can't message this person." });
           }
         }
 
@@ -989,7 +943,7 @@ module.exports = (io) => {
           unpublishedBusinessIds([userId, otherUserId]),
           supabaseAdmin.from('User').select('id, account_type').in('id', [userId, otherUserId]),
         ]);
-        if (blocked) return callback({ error: 'Unable to message this user' });
+        if (blocked) return callback({ error: "You can't message this person." });
         if (accountsError) return callback({ error: 'Failed to create chat' });
         const accountType = new Map((accounts || []).map((row) => [String(row.id), row.account_type]));
         if (accountType.get(String(userId)) === 'curator') return callback({ error: 'This account cannot send messages' });

@@ -46,6 +46,7 @@ const { isAssistantOff } = require('../assistantBudget');
 const { userTimeZone } = require('../chatContext');
 const { clip, isUuid } = require('../assistantKit');
 const agentRecord = require('../agentRecord');
+const pauses = require('../pauses');
 
 // ─── Kinds and limits ──────────────────────────────────────────────────────
 
@@ -154,7 +155,9 @@ function normalize(params) {
   // Phase 3 §7.4: the person asked for it (a follow-up). Suggestions, a mute and the day's cap don't stop it.
   const requested = params.requested === true;
   if (requested && target.kind !== 'follow_up') throw new TypeError('sendNudge: only follow-ups are requested');
-  return { ...target, title, body, message, expiresAt, cards, pickup, requested };
+  // Where the notification opens: the assistant's conversation, unless the caller names one of the apps' screens.
+  const link = typeof params.link === 'string' && params.link.startsWith('pantopus://') ? params.link : null;
+  return { ...target, title, body, message, expiresAt, cards, pickup, requested, link };
 }
 
 // ─── Checks ────────────────────────────────────────────────────────────────
@@ -419,15 +422,59 @@ async function pushNudge(row) {
 const MEMORY_REVIEW_TYPE = 'assistant_memory_review';
 const RULE_TYPE = 'assistant_rule';
 
+// What "Pause all" stops among the nudges: a check-back and a plan alert. Suggestions and the brief go on.
+const PAUSED_KINDS = new Set(['follow_up', 'plan_you_like']);
+
+/**
+ * Whether a held push is about something its owner has paused since. A pickup reminder goes to the member it is for, and
+ * it is the person who set it up whose pause stops it, never the member's own.
+ */
+async function pausedSince(row) {
+  if (row.type !== RULE_TYPE) return PAUSED_KINDS.has(row.metadata?.kind) && pauses.isPaused(row.user_id);
+  if (!isUuid(row.metadata?.rule_id)) return false;
+  const { data: rule, error } = await supabaseAdmin.from('AgentRule').select('user_id, enabled').eq('id', row.metadata.rule_id).maybeSingle();
+  if (error) throw new Error(`Rule read failed: ${error.message}`);
+  // A deal that was paused, stopped or deleted meanwhile says nothing more.
+  if (String(row.metadata?.kind || '').startsWith('deal_') && !rule?.enabled) return true;
+  // About a search of their home: not once they moved out, it isn't shared any more, or what was reserved fell through.
+  // It is no work of the reader's, so their own "Pause all" doesn't stop it.
+  if (row.metadata?.kind === 'deal_home_reserved') return !(await require('../../deals/household').stillTrue(row.metadata.rule_id));
+  return Boolean(rule) && pauses.isPaused(rule.user_id);
+}
+
 /** A held push goes only if the nudge is still current and wanted when quiet hours end. */
 async function heldPushDropped(row) {
   if (!(Date.parse(row.metadata?.expires_at) > Date.now())) return true;
+  if (await pausedSince(row)) return true;
   // About the person's own data, a rule they turned on, or asked for by them (a follow-up): neither Suggestions
   // nor a mute drops it, only its expiry.
   if (row.type === MEMORY_REVIEW_TYPE || row.type === RULE_TYPE || row.metadata?.requested === true) return false;
   if (isAssistantOff()) return true;
   const prefs = await suggestionPrefs(row.user_id);
   return !prefs.enabled || Boolean(prefs.muted[row.metadata?.kind]);
+}
+
+/**
+ * Resuming after a pause (pauses.js): what still waited for quiet hours to end, of the things the pause stopped, is dropped.
+ * It came before the pause and would arrive after the person was told that nothing comes late. The rows stay in the
+ * inbox. A pickup reminder is found by its rule's owner: it waits on the phone of the member it is for.
+ */
+async function dropHeldAfterPause(userId) {
+  const { data: rules, error: rulesError } = await supabaseAdmin.from('AgentRule').select('id, config').eq('user_id', userId).neq('kind', 'deal_home').limit(50);
+  if (rulesError) throw new Error(`Rules read failed: ${rulesError.message}`);
+  const held = (query) => query.not('metadata->>push_deferred_until', 'is', null).is('metadata->>push_sent_at', null).limit(500);
+  const rows = () => supabaseAdmin.from('Notification').select('id, user_id, type, metadata');
+  const people = [...new Set([userId, ...(rules || []).map((rule) => rule.config?.member_user_id).filter(isUuid)])];
+  const reads = await Promise.all([
+    held(rows().eq('user_id', userId).eq('type', TYPES.nudge).in('metadata->>kind', [...PAUSED_KINDS])),
+    held(rows().eq('user_id', userId).eq('type', 'plan_series')),
+    ...(rules || []).length ? [held(rows().in('user_id', people).eq('type', RULE_TYPE).in('metadata->>rule_id', rules.map((rule) => rule.id)))] : [],
+  ]);
+  const failed = reads.find((read) => read.error);
+  if (failed) throw new Error(`Held notices read failed: ${failed.error.message}`);
+  for (const row of reads.flatMap((read) => read.data || [])) {
+    if (await heldPushes.claim(row, { push_sent_at: new Date().toISOString(), push_skipped: true })) await recordReleased(row, { dropped: true });
+  }
 }
 
 /** A held push that went out or was dropped: the nudge's notify step says so (agentRecord.js). */
@@ -489,7 +536,7 @@ async function deliver(nudge, { window }) {
     title: nudge.title,
     body: nudge.body,
     icon: ICON,
-    link: `${linkFor('assistant')}?nudge=${notificationId}`,
+    link: nudge.link || `${linkFor('assistant')}?nudge=${notificationId}`,
     metadata: {
       kind,
       conversation_id: conversation.id,
@@ -582,21 +629,26 @@ async function sendNudge(params) {
 /**
  * Send the morning brief (§4): a nudge of kind "brief" about the person's day, at most one a
  * local day, with up to three cards. Its push is held only by quiet hours they set themselves.
- * @param {{userId: string, date: string, lines: string[], cards: object[], expiresAt: Date, title?: string}} p
- *   date: their local date (YYYY-MM-DD), the brief's checkpoint.
+ * @param {{userId: string, date: string, lines: string[], pushLines?: string[], cards: object[], expiresAt: Date, title?: string}} p
+ *   date: their local date (YYYY-MM-DD), the brief's checkpoint. pushLines: the lines the
+ *   notification may show, in order (all of them when left out).
  */
-async function sendBrief({ userId, date, lines, cards = [], expiresAt, title = 'Your Morning Briefing' }) {
+async function sendBrief({ userId, date, lines, pushLines = lines, cards = [], expiresAt, title = 'Your Morning Briefing' }) {
   return sendNudge({
     userId,
     kind: 'brief',
     subject: { type: 'person', id: userId },
     checkpoint: date,
     title,
-    // The notification shows the first line (two when they fit); the conversation keeps them all.
-    body: lines.length > 1 && `${lines[0]} ${lines[1]}`.length <= BODY_MAX ? `${lines[0]} ${lines[1]}` : lines[0],
+    // The notification shows the first line (two when they fit) of pushLines, the lines about
+    // today or tomorrow; the conversation keeps them all.
+    body: pushLines.length > 1 && `${pushLines[0]} ${pushLines[1]}`.length <= BODY_MAX ? `${pushLines[0]} ${pushLines[1]}` : pushLines[0],
     message: lines.join('\n'),
     card: cards,
     expiresAt,
+    // Today's At home, where the long brief is (founder, December 4): a brief with an action card opens the
+    // conversation instead, where its cards are.
+    ...(cards.length ? {} : { link: linkFor('today') }),
   });
 }
 
@@ -677,6 +729,7 @@ module.exports = {
   nudgeCard,
   fewerLikeThis,
   releaseHeldNudges,
+  dropHeldAfterPause,
   nudgesSentDuring,
   // The push a nudge sends, also for the memory review (memory.js).
   pushNudge,

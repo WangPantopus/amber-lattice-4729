@@ -246,6 +246,8 @@ struct PlansHostStart: Hashable {
     var samePeopleFrom: String?
     /// "Pulse, reinvented" "Want to come?": the person's own Moment the plan starts from (`MomentPlan.swift`).
     var fromMoment: PlanMomentSeed?
+    /// "Make it a plan": the time two people agreed on in their chat (`PlanFromAgreedTime.swift`).
+    var agreed: PlanAgreedTime?
 }
 
 /// The region that shows some points inside a window of the map (a rect in

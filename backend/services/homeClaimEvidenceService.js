@@ -14,7 +14,7 @@ const MESSAGES = {
   CLAIM_EVIDENCE_INSPECTION_REQUIRED: 'Open the current document before verifying it.',
   CLAIM_REVIEW_CHANGED: 'The claim or its evidence changed. Reopen it before reviewing.',
   CLAIM_NOT_ELIGIBLE: 'This claim can no longer be changed through this action.',
-  CLAIM_CHALLENGE_REVIEW_REQUIRED: 'This claim needs the dedicated dispute review flow.',
+  CLAIM_CHALLENGE_REVIEW_REQUIRED: 'Only Pantopus can review this claim, because this home already has an owner or the claim is disputed.',
   FILE_QUOTA_EXCEEDED: 'Your file storage limit has been reached.',
 };
 function unavailable() { return storage.failure('HOME_CLAIM_EVIDENCE_UNAVAILABLE', 'Could not complete the evidence file request. Please retry.'); }

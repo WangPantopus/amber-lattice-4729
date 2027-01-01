@@ -65,7 +65,7 @@ test.each([[true,true],[true,false],[false,true]])('durable Home notice honors a
   expect(emit.mock.calls.filter(([event])=>event==='notification:alert')).toEqual(atAssignment&&current?[['notification:alert',note]]:[]);
 });
 
-test.each(['persona_broadcast', 'gig_completed', 'home_update', 'mail_new'])('%s preference read failure cannot emit a browser alert', async (type) => {
+test.each(['persona_broadcast', 'gig_completed', 'home_update', 'mail_summary'])('%s preference read failure cannot emit a browser alert', async (type) => {
   const from = db.from.bind(db);
   jest.spyOn(db, 'from').mockImplementation((table) => {
     const query = from(table);

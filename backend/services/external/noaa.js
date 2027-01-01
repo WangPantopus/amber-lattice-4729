@@ -87,13 +87,14 @@ function normaliseFeature(feature) {
  *
  * @param {number} lat
  * @param {number} lng
+ * @param {{ keep?: boolean }} [options]  keep: false reads and writes no stored copy. The place never goes in the log.
  * @returns {Promise<{ alerts: WeatherAlert[], source: 'cache'|'live', fetchedAt: string }>}
  */
-async function fetchAlerts(lat, lng) {
+async function fetchAlerts(lat, lng, { keep = true } = {}) {
   const placeKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
 
   // 1. Check cache
-  const cached = await getCache(PROVIDER, placeKey);
+  const cached = keep ? await getCache(PROVIDER, placeKey) : null;
   if (cached) {
     // Normalised again from the raw answer, so a row cached by an older build carries today's fields.
     const raw = cached.payload.raw;
@@ -123,7 +124,7 @@ async function fetchAlerts(lat, lng) {
     });
 
     if (!res.ok) {
-      logger.warn('NOAA API error', { status: res.status, url });
+      logger.warn('NOAA API error', { status: res.status });
       return { alerts: [], source: 'error', fetchedAt: new Date().toISOString() };
     }
 
@@ -132,7 +133,7 @@ async function fetchAlerts(lat, lng) {
     const normalized = features.map(normaliseFeature);
 
     // 3. Cache the result
-    void setCache(PROVIDER, placeKey, { raw, normalized }, TTL_MINUTES); // in the background (setCache never rejects)
+    if (keep) void setCache(PROVIDER, placeKey, { raw, normalized }, TTL_MINUTES); // in the background (setCache never rejects)
 
     return {
       alerts: normalized,
@@ -142,9 +143,9 @@ async function fetchAlerts(lat, lng) {
   } catch (err) {
     if (err.name === 'AbortError') {
       timedOutUntil = Date.now() + TIMEOUT_COOLDOWN_MS;
-      logger.warn('NOAA fetch timeout', { lat, lng, cooldown_ms: TIMEOUT_COOLDOWN_MS });
+      logger.warn('NOAA fetch timeout', { cooldown_ms: TIMEOUT_COOLDOWN_MS });
     } else {
-      logger.error('NOAA fetch error', { lat, lng, error: err.message });
+      logger.error('NOAA fetch error', { error: err.message });
     }
     return { alerts: [], source: 'error', fetchedAt: new Date().toISOString() };
   } finally {

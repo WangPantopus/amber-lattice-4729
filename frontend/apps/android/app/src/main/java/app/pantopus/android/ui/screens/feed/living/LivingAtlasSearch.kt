@@ -18,6 +18,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.living.LivingAtlasResultDto
 import app.pantopus.android.data.living.LivingRepository
 import app.pantopus.android.data.living.searchRefusal
+import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.screens.feed.reinvented.MomentPicture
 import app.pantopus.android.ui.screens.moments.fieldcard.MomentsFieldGuideSheet
 import app.pantopus.android.ui.theme.PantopusColors
@@ -106,6 +108,13 @@ class LivingAtlasSearchViewModel
             read(q, cursor)
         }
 
+        /** Try again after a read that failed: the next page when some results are showing, else the search. */
+        fun retry() {
+            val now = _state.value
+            val q = now.q ?: return
+            if (!now.reading) read(q, now.cursor)
+        }
+
         fun clear() {
             reading?.cancel()
             _state.value = LivingAtlasSearchState()
@@ -150,6 +159,8 @@ internal fun LivingAtlasSearch(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var text by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
+    // Searched from the map's lens: the field says what these results are for.
+    LaunchedEffect(state.q) { state.q?.let { text = it } }
     // A collected card without an open ordinary post stays in the reader's field guide.
     var guide by remember { mutableStateOf(false) }
     if (guide) MomentsFieldGuideSheet(onDismiss = { guide = false })
@@ -171,13 +182,10 @@ internal fun LivingAtlasSearch(
                 viewModel.clear()
             },
         )
-        val error = state.error
         val q = state.q
         when {
-            error != null ->
-                Text(error, fontSize = 14.sp, color = PantopusColors.appText, modifier = Modifier.testTag("reinventedAtlas.search.error"))
             q != null ->
-                Results(q, state, viewModel::more) { result ->
+                Results(q, state, onMore = viewModel::more, onRetry = viewModel::retry) { result ->
                     open(result, onOpenOwn, onOpenMoment, onOpenPost) { guide = true }
                 }
             // While nothing is searched: what is near (CONTRACT 9c), then the person's cabinet (CONTRACT 9d) and Echoes (9e).
@@ -209,10 +217,13 @@ private fun Results(
     q: String,
     state: LivingAtlasSearchState,
     onMore: () -> Unit,
+    onRetry: () -> Unit,
     onOpen: (LivingAtlasResultDto) -> Unit,
 ) {
     if (state.results.isEmpty()) {
-        if (state.reading) {
+        if (state.error != null) {
+            AtlasSearchError(state.error, onRetry)
+        } else if (state.reading) {
             Box(Modifier.fillMaxWidth().height(60.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
             }
@@ -228,13 +239,29 @@ private fun Results(
     }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         state.results.forEach { result -> ResultRow(result) { onOpen(result) } }
-        if (state.cursor != null) {
+        // The next page didn't come: what was found stays.
+        if (state.error != null) {
+            AtlasSearchError(state.error, onRetry)
+        } else if (state.cursor != null) {
             TextButton(onClick = onMore, enabled = !state.reading, modifier = Modifier.testTag("reinventedAtlas.search.more")) {
                 Text(if (state.reading) "Loading…" else "Show more", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         HorizontalDivider(color = PantopusColors.appBorder, modifier = Modifier.padding(vertical = Spacing.s1))
     }
+}
+
+@Composable
+private fun AtlasSearchError(
+    words: String,
+    onRetry: () -> Unit,
+) {
+    SearchFailedLine(
+        onRetry = onRetry,
+        modifier = Modifier.testTag("reinventedAtlas.search.error"),
+        message = words,
+        retryTestTag = "reinventedAtlas.search.retry",
+    )
 }
 
 @Composable

@@ -45,6 +45,9 @@ const ALL_PERMS = [
   'finance.view', 'finance.manage',
   'insights.view', 'sensitive.view',
   'plans.post', 'plans.manage',
+  'pulse.reply', 'moments.post', 'inbox.reply',
+  'quotes.manage', 'bookings.manage',
+  'orders.manage',
 ];
 
 // ============================================================
@@ -266,11 +269,12 @@ async function checkSeatPermission(businessUserId, userId, permission = null) {
  * Returns seat data enriched with business info.
  *
  * @param {string} userId
+ * @param {Array<{seat_id: string}>|null} held - the person's SeatBinding rows, when the caller has just read them
  * @returns {Promise<object[]>}
  */
-async function getAllSeatsForUser(userId) {
+async function getAllSeatsForUser(userId, held = null) {
   // Step 1: Get all seat IDs for this user
-  const { data: bindings, error: bindErr } = await supabaseAdmin
+  const { data: bindings, error: bindErr } = held ? { data: held } : await supabaseAdmin
     .from('SeatBinding')
     .select('seat_id')
     .eq('user_id', userId);
@@ -556,12 +560,13 @@ function getRoleRank(roleBase) {
  * @param {string|null} targetType
  * @param {string|null} targetId
  * @param {object} metadata
+ * @param {string|null} knownUserId - The acting user, for a caller whose seat binding may already be gone
  */
-async function writeSeatAuditLog(businessUserId, actorSeatId, action, targetType, targetId, metadata = {}) {
+async function writeSeatAuditLog(businessUserId, actorSeatId, action, targetType, targetId, metadata = {}, knownUserId = null) {
   try {
     // Resolve actor_user_id from seat binding (for backward compat)
-    let actorUserId = null;
-    if (actorSeatId) {
+    let actorUserId = knownUserId;
+    if (!actorUserId && actorSeatId) {
       const { data: binding } = await supabaseAdmin
         .from('SeatBinding')
         .select('user_id')

@@ -132,7 +132,7 @@ describe('P0.4 — composed serializers inherit the no-aliases contract', () => 
       profile_picture_url: 'https://cdn.example/avatar.jpg',
     });
     expect(out.handle).toBe('cooluser');
-    expect(out.displayName).toBe('John Q. Public');
+    expect(out.displayName).toBe('John P.');
     expectNoLegacyKeys(out);
   });
 
@@ -170,16 +170,7 @@ describe('P0.4 — CI guard rejects re-introduction of the helper', () => {
   const guard = require('../../scripts/ci/check-legacy-identity-aliases');
 
   test('the current repo passes the guard', () => {
-    // Ignore the transient synthetic fixtures that tests/unit/privacy/
-    // privacyGates.test.js writes into the scanned roots to prove each gate
-    // fires (e.g. `__p07_legacy_alias_violation__.js`). Jest runs test files
-    // in parallel workers over one shared filesystem, so such a file can
-    // momentarily exist while this scan walks the tree; it is never real
-    // source, so a "the real repo is clean" assertion must exclude it to
-    // stay deterministic. A genuine violation still fails this test.
-    const SYNTHETIC_FIXTURE = /__\w*violation__\.[cm]?[jt]sx?$/;
-    const violations = guard.scan().filter((v) => !SYNTHETIC_FIXTURE.test(v.file));
-    expect(violations).toEqual([]);
+    expect(guard.scan()).toEqual([]);
   });
 
   test('rule registry includes the legacy helper + alias-injection patterns', () => {

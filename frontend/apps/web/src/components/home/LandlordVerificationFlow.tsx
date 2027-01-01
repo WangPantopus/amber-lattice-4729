@@ -31,6 +31,8 @@ const TIER_BADGE: Record<string, { label: string; bg: string; text: string }> = 
 
 type Props = {
   homeId: string;
+  /** Kept on the links to the other ways to verify: `?return=place` when this was opened from Place. */
+  returnQuery?: string;
   /** Called after the tenant is approved — parent should reload permissions */
   onApproved?: () => void;
   /** Called when user wants to navigate away */
@@ -39,7 +41,7 @@ type Props = {
 
 // ── Main component ──────────────────────────────────────────
 
-export default function LandlordVerificationFlow({ homeId, onApproved, onBack }: Props) {
+export default function LandlordVerificationFlow({ homeId, returnQuery = '', onApproved, onBack }: Props) {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -146,8 +148,8 @@ export default function LandlordVerificationFlow({ homeId, onApproved, onBack }:
         lease={lease.lease}
         homeId={homeId}
         onRetry={loadStatus}
-        onMailVerify={status.mail_available ? () => router.push(`/app/homes/${homeId}/verify-postcard`) : undefined}
-        onUploadLease={() => router.push(`/app/homes/${homeId}/verify-residency`)}
+        onMailVerify={status.mail_available ? () => router.push(`/app/homes/${homeId}/verify-postcard${returnQuery}`) : undefined}
+        onUploadLease={() => router.push(`/app/homes/${homeId}/verify-residency${returnQuery}`)}
       />
     );
   }
@@ -185,8 +187,8 @@ export default function LandlordVerificationFlow({ homeId, onApproved, onBack }:
   return (
     <NoLandlordState
       homeId={homeId}
-      onMailVerify={status.mail_available ? () => router.push(`/app/homes/${homeId}/verify-postcard`) : undefined}
-      onUploadLease={() => router.push(`/app/homes/${homeId}/verify-residency`)}
+      onMailVerify={status.mail_available ? () => router.push(`/app/homes/${homeId}/verify-postcard${returnQuery}`) : undefined}
+      onUploadLease={() => router.push(`/app/homes/${homeId}/verify-residency${returnQuery}`)}
       onBack={onBack}
     />
   );

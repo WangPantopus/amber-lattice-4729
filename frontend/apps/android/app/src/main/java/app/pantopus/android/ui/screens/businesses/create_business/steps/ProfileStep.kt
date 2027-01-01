@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import app.pantopus.android.ui.components.AddressSuggestionList
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.rememberAddressSuggestions
+import app.pantopus.android.ui.screens.business_profile.BusinessProfileMapper
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessHoursDay
 import app.pantopus.android.ui.screens.businesses.create_business.CreateBusinessLogoPick
 import app.pantopus.android.ui.screens.businesses.create_business.CreateBusinessUiState
@@ -286,6 +287,13 @@ private fun LocationSection(
             picked.zipcode?.takeIf { it.isNotBlank() }?.let(callbacks.onZipChange)
         }
         PantopusTextField(
+            label = "Suite or unit (optional)",
+            value = state.suite,
+            onValueChange = callbacks.onSuiteChange,
+            placeholder = "Suite 200",
+            fieldTestTag = "createBusiness_suite",
+        )
+        PantopusTextField(
             label = "City",
             value = state.city,
             onValueChange = callbacks.onCityChange,
@@ -488,7 +496,7 @@ private fun HoursRow(
             )
         } else {
             Text(
-                text = "${day.openTime} – ${day.closeTime}",
+                text = "${BusinessProfileMapper.formatTime(day.openTime)} – ${BusinessProfileMapper.formatTime(day.closeTime)}",
                 style = PantopusTextStyle.caption,
                 color = PantopusColors.appText,
             )

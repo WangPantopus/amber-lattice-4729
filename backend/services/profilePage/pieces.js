@@ -120,6 +120,7 @@ const KIND_HOSTS = [
 ];
 const linkInvalid = (message) => new PieceRefusal(400, 'LINK_INVALID', message);
 // A page anyone can edit (compose.provable's list) is never proven anyone's.
+const linkGone = () => new PieceRefusal(404, 'PIECE_NOT_FOUND', 'That link isn\'t on this piece.');
 const notProvable = () => new PieceRefusal(409, 'LINK_NOT_PROVABLE', 'This kind of page can\'t be proven as yours.');
 
 /** The link as kept: http(s) only, no credentials, tracking parts and the fragment cut. */
@@ -136,6 +137,11 @@ function cleanLink(value) {
 function kindOf(host) {
   const found = KIND_HOSTS.find(([, re]) => re.test(host));
   return found ? found[0] : 'site';
+}
+
+/** A card already on the piece, as it is kept: a sign-in that ran out leaves nothing behind (linkSignIn.js). */
+function keptCard({ sign_in: attempt, ...card }) {
+  return Date.parse(attempt?.until) > Date.now() ? { ...card, sign_in: attempt } : card;
 }
 
 /**
@@ -158,7 +164,7 @@ async function linkCards(userId, links, existing) {
   const words = await Promise.all(urls.map((url) => (byUrl.has(url) ? null
     : Promise.race([previewFor(url, userId).catch(() => null), deadline]))));
   return urls.map((url, i) => {
-    if (byUrl.has(url)) return byUrl.get(url);
+    if (byUrl.has(url)) return keptCard(byUrl.get(url));
     const host = new URL(url).hostname.replace(/^www\./, '');
     return { id: crypto.randomUUID(), url, site: host, kind: kindOf(host), title: words[i]?.title || null,
       description: words[i]?.description || null, proof_token: null, proven_at: null };
@@ -273,9 +279,10 @@ function namesList(names) {
 
 /**
  * What a piece will be on the page, worked out by the server (board 10's foot). `credits`: the owner's view of its
- * credits (compose.creditOf); a "Not me" is never counted here.
+ * credits (compose.creditOf); a "Not me" is never counted here. `onLinks`: how many links for one purpose it was chosen
+ * for, said when the piece is otherwise kept narrower than them.
  */
-function howItWillShow(row, workSetting, credits = []) {
+function howItWillShow(row, workSetting, credits = [], onLinks = 0) {
   const lines = [];
   // The one who hired first, as the piece's own words name them.
   const signed = [...credits.filter((c) => c.relation === 'for'), ...credits.filter((c) => c.relation !== 'for')]
@@ -299,6 +306,9 @@ function howItWillShow(row, workSetting, credits = []) {
     const reach = order[Math.min(order.indexOf(row.audience || 'anyone'), order.indexOf(workSetting || 'members'))];
     lines.push({ anyone: 'Shows to anyone with your link.', members: 'Shows to people on Pantopus.',
       connections: 'Shows to your connections.' }[reach]);
+    if (onLinks && reach !== 'anyone') {
+      lines.push(onLinks === 1 ? 'Also on a link you made for one purpose.' : `Also on ${onLinks} links you made for one purpose.`);
+    }
   }
   return lines;
 }
@@ -361,6 +371,15 @@ async function offeredFor(userId, rows) {
   ];
 }
 
+/** On how many of the person's links for one purpose a piece was chosen, as a function of its id. */
+async function chosenOnLinks(userId, rows) {
+  const { profileLinksEnabled } = require('../../utils/featureFlags');
+  if (!profileLinksEnabled()) return () => 0;
+  const links = require('./links');
+  const linkRows = await links.listRows(userId);
+  return (id) => links.linksChoosing(linkRows, id, readShare(rows.share).links_enabled);
+}
+
 /** GET /me/pieces: every piece (owner view), the offers and the share sheet's counts. */
 async function listMine(userId) {
   const rows = await ownRows(userId);
@@ -368,9 +387,10 @@ async function listMine(userId) {
   const workSetting = readShare(rows.share).parts.work;
   const all = [...(rows.pieces || []), ...(rows.owner_only_pieces || [])];
   const credits = creditsFrom(rows, { owner: true });
+  const onLinks = await chosenOnLinks(userId, rows);
   const pieces = all.map((row) => {
     const shown = creditsFor(credits, row.id, { view: 'owner', first });
-    return { ...pieceOf(row, first, true, shown).piece, how_it_will_show: howItWillShow(row, workSetting, shown.map((c) => c.credit)) };
+    return { ...pieceOf(row, first, true, shown).piece, how_it_will_show: howItWillShow(row, workSetting, shown.map((c) => c.credit), onLinks(row.id)) };
   });
   const live = all.filter((row) => !row.is_draft && row.is_visible !== false);
   const linkShown = (row) => reaches({ work: workSetting }, 'work', 'link') && reaches({ piece: row.audience || 'anyone' }, 'piece', 'link');
@@ -384,7 +404,8 @@ async function answerFor(userId, id) {
   const first = firstNameOf(rows);
   const shown = creditsFor(creditsFrom(rows, { owner: true }), row.id, { view: 'owner', first });
   const piece = pieceOf(row, first, true, shown).piece;
-  return { ...piece, how_it_will_show: howItWillShow(row, readShare(rows.share).parts.work, shown.map((c) => c.credit)) };
+  const onLinks = await chosenOnLinks(userId, rows);
+  return { ...piece, how_it_will_show: howItWillShow(row, readShare(rows.share).parts.work, shown.map((c) => c.credit), onLinks(row.id)) };
 }
 
 async function pinRoom(userId, exceptId) {
@@ -429,7 +450,7 @@ async function dropUnheldFiles(userId, fileIds) {
 }
 
 async function ownPiece(userId, id) {
-  const { data, error } = await supabaseAdmin.from('UserPortfolio').select('id, is_featured, file_ids, media_urls, links').eq('id', id).eq('user_id', userId).maybeSingle();
+  const { data, error } = await supabaseAdmin.from('UserPortfolio').select('id, is_featured, file_ids, media_urls, links, updated_at').eq('id', id).eq('user_id', userId).maybeSingle();
   if (error) {
     if (error.code === '22P02') throw notFound();
     throw error;
@@ -438,17 +459,70 @@ async function ownPiece(userId, id) {
   return data;
 }
 
+const SAVE_TURNS = 4;
+/** A save's time: later than the one it read, even within the same millisecond. */
+const savedStamp = (read) => new Date(Math.max(Date.now(), (Date.parse(read) || 0) + 1)).toISOString();
+
+/**
+ * Writes `columns` to the piece `match` picks, only if nobody saved it since it was read with `read` as its
+ * `updated_at`. A piece's links are one list, written whole, so every write of them goes through here and moves
+ * `updated_at` (no trigger does): of two at once, the later finds it moved and reads again, and neither writes its
+ * list over the other's. True when written.
+ */
+async function saveSince(match, read, columns) {
+  const write = match(supabaseAdmin.from('UserPortfolio').update({ ...columns, updated_at: savedStamp(read) }));
+  const { data, error } = await (read ? write.eq('updated_at', read) : write.is('updated_at', null)).select('id');
+  if (error) throw error;
+  return Boolean(data?.length);
+}
+
+/**
+ * Puts `change` on one link, only while its sign-in attempt is still `attempt` (a hash only one caller can match;
+ * null: whatever it is). Answers the card as written; null when the link is gone or the attempt is no longer that one.
+ */
+async function changeLink(pieceId, linkId, attempt, change) {
+  const guard = JSON.stringify([{ id: linkId, ...(attempt ? { sign_in: attempt } : {}) }]);
+  for (let turn = 0; turn < SAVE_TURNS; turn += 1) {
+    const { data, error } = await supabaseAdmin.from('UserPortfolio').select('links, updated_at').eq('id', pieceId)
+      .contains('links', guard).maybeSingle();
+    if (error) throw error;
+    const card = (data?.links || []).find((c) => c.id === linkId);
+    if (!card) return null;
+    change(card);
+    if (await saveSince((q) => q.eq('id', pieceId).contains('links', guard), data.updated_at, { links: data.links })) return card;
+  }
+  return null;
+}
+
+/**
+ * Saves a piece with its links. Reading a new link's page can take seconds, so a card that changed meanwhile (proven
+ * by signing in, in another tab) is kept as it is at the moment of the write, not as it was when this save began.
+ */
+async function saveWithLinks(userId, id, columns, cards) {
+  for (let turn = 0; turn < SAVE_TURNS; turn += 1) {
+    const now = await ownPiece(userId, id);
+    const kept = new Map((now.links || []).map((card) => [card.id, card]));
+    const links = cards.map((card) => (kept.has(card.id) ? keptCard(kept.get(card.id)) : card));
+    if (await saveSince((q) => q.eq('id', id).eq('user_id', userId), now.updated_at, { ...columns, links })) return;
+  }
+  throw new PieceRefusal(409, 'PIECE_SAVED_ELSEWHERE', 'This piece was being saved somewhere else at the same moment. Try again.');
+}
+
 async function updatePiece(userId, id, body) {
   const before = await ownPiece(userId, id);
   const { links, ...rest } = body || {};
   const { _count: attached, ...columns } = await columnsFrom(userId, rest, { create: false, before });
-  if (links !== undefined) columns.links = await linkCards(userId, links, before.links || []);
-  checkTwelve(attached ?? await attachmentCount(before), columns.links ?? before.links);
+  const cards = links === undefined ? null : await linkCards(userId, links, before.links || []);
+  checkTwelve(attached ?? await attachmentCount(before), cards ?? before.links);
   if (columns.is_featured === true) await pinRoom(userId, id);
-  if (Object.keys(columns).length) {
-    const { error } = await supabaseAdmin.from('UserPortfolio').update({ ...columns, updated_at: new Date().toISOString() })
-      .eq('id', id).eq('user_id', userId);
-    if (error) throw error;
+  if (cards || Object.keys(columns).length) {
+    if (cards) {
+      await saveWithLinks(userId, id, columns, cards);
+    } else {
+      const { error } = await supabaseAdmin.from('UserPortfolio').update({ ...columns, updated_at: new Date().toISOString() })
+        .eq('id', id).eq('user_id', userId);
+      if (error) throw error;
+    }
     // Attachments taken off the piece go, unless another piece holds them.
     if (columns.file_ids) {
       const kept = new Set(columns.file_ids.map(String));
@@ -469,17 +543,16 @@ async function deletePiece(userId, id) {
 /** POST /me/pieces/:id/links/:linkId/proof: the short line to put on the page (made once, kept). */
 async function proofLine(userId, id, linkId) {
   const piece = await ownPiece(userId, id);
-  const links = piece.links || [];
-  const card = links.find((c) => c.id === linkId);
-  if (!card) throw new PieceRefusal(404, 'PIECE_NOT_FOUND', 'That link isn\'t on this piece.');
+  let card = (piece.links || []).find((c) => c.id === linkId);
+  if (!card) throw linkGone();
   if (!provable(card)) throw notProvable();
   if (!card.proof_token) {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const bytes = require('crypto').randomBytes(8);
     const token = [...bytes].map((b) => alphabet[b % alphabet.length]).join('');
-    card.proof_token = `${token.slice(0, 4)}-${token.slice(4)}`;
-    const { error } = await supabaseAdmin.from('UserPortfolio').update({ links }).eq('id', id).eq('user_id', userId);
-    if (error) throw error;
+    // Made once: asked for twice at the same moment, both get the line that was kept.
+    card = await changeLink(id, linkId, null, (c) => { c.proof_token = c.proof_token || `${token.slice(0, 4)}-${token.slice(4)}`; });
+    if (!card) throw linkGone();
   }
   return {
     line: `pantopus-proof: ${card.proof_token}`,
@@ -491,9 +564,8 @@ async function proofLine(userId, id, linkId) {
 /** POST …/check: reads the page through the same guarded fetch; Seen once the line is there. */
 async function checkProof(userId, id, linkId) {
   const piece = await ownPiece(userId, id);
-  const links = piece.links || [];
-  const card = links.find((c) => c.id === linkId);
-  if (!card) throw new PieceRefusal(404, 'PIECE_NOT_FOUND', 'That link isn\'t on this piece.');
+  const card = (piece.links || []).find((c) => c.id === linkId);
+  if (!card) throw linkGone();
   if (!provable(card)) throw notProvable();
   if (!card.proof_token) throw new PieceRefusal(409, 'PROOF_NOT_FOUND', 'Get your line first, then put it in the page\'s title or description.');
   const { headCarries } = require('../../routes/linkPreview').linkCards;
@@ -502,11 +574,18 @@ async function checkProof(userId, id, linkId) {
     throw new PieceRefusal(409, 'LINK_UNREADABLE', 'That page can\'t be read right now. Try again later.');
   }
   if (!found) throw new PieceRefusal(409, 'PROOF_NOT_FOUND', 'Your line isn\'t in the page\'s title or description yet.');
-  card.proven_at = card.proven_at || new Date().toISOString();
-  const { error } = await supabaseAdmin.from('UserPortfolio').update({ links }).eq('id', id).eq('user_id', userId);
-  if (error) throw error;
-  const rows = await ownRows(userId);
-  return require('./compose').cardOf(card, firstNameOf(rows), true);
+  // Reading the page can take seconds: only this link is changed, on the list as it is now.
+  const seen = await changeLink(id, linkId, null, (c) => {
+    c.proven_at = c.proven_at || new Date().toISOString();
+    delete c.sign_in;
+  });
+  if (!seen) throw linkGone();
+  return cardFor(userId, seen);
+}
+
+/** A link's card as its owner reads it. */
+async function cardFor(userId, card) {
+  return require('./compose').cardOf(card, firstNameOf(await ownRows(userId)), true);
 }
 
 /** POST /me/pieces/preview: how a piece with these fields would show; nothing saved. */
@@ -592,6 +671,6 @@ async function attachmentsOf(row) {
 }
 
 module.exports = {
-  PieceRefusal, listMine, saveWork, publicGridFilter, proofLine, checkProof, createPiece, updatePiece, deletePiece, previewPiece, attachmentsOf, howItWillShow, monthLabel,
+  PieceRefusal, ownPiece, changeLink, cardFor, listMine, saveWork, publicGridFilter, proofLine, checkProof, createPiece, updatePiece, deletePiece, previewPiece, attachmentsOf, howItWillShow, monthLabel,
   localDate,
 };

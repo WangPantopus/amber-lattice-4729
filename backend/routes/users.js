@@ -19,6 +19,7 @@ const { isConnected, isSearchable, loadUserSearchAccess, isScopedBlocked, isUnpu
 const affinityService = require('../services/gig/affinityService');
 const inviteRewardService = require('../services/inviteRewardService');
 const emailService = require('../services/emailService');
+const accountPhone = require('../services/accountPhone');
 const { recordFunnelEvent } = require('../services/funnelEvents');
 const {
   buildGeneratedUsername,
@@ -53,10 +54,23 @@ async function getOrCreateMailPreferences(userId) {
       .select('*')
       .single();
 
-    if (createError) {
+    if (!createError) {
+      return created;
+    }
+    // A first sign-in reads the profile several times at once: another of those reads made the row between this
+    // one's look and its insert (23505 is the primary key refusing the second row). Answer with that row.
+    if (createError.code !== '23505') {
       throw createError;
     }
-    prefs = created;
+    const { data: existing, error: readError } = await supabaseAdmin
+      .from('MailPreferences')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (readError || !existing) {
+      throw readError || createError;
+    }
+    prefs = existing;
   }
 
   return prefs;
@@ -311,7 +325,7 @@ function serializeCompatibilitySearchUser(profile, user = {}) {
     id: profile.user_id,
     username: profile.handle,
     // A made-up username is never shown as the person's name (utils/personalUsername.js).
-    name: (isKnownMadeUpUsername(profile.display_name) ? null : profile.display_name)
+    name: (isKnownMadeUpUsername(profile.display_name) ? null : searchedName(profile, user))
       || chosenUsernameOrNull(profile.handle) || 'Pantopus member',
     profilePicture: profile.avatar_url || null,
     city: showLocality ? (profile.public_city || null) : null,
@@ -322,6 +336,11 @@ function serializeCompatibilitySearchUser(profile, user = {}) {
     localProfileId: profile.id,
     href: profile.handle ? `/${profile.handle}` : null,
   };
+}
+
+// The name by which the person searching reads this profile: whole, or "Lena H." (utils/shownNames.js).
+function searchedName(profile, user) {
+  return require('../serializers/identitySerializers').serializeLocalProfileForViewer({ ...profile, user }).displayName;
 }
 
 // The profile routes (GET /id/:id, /username/:username and /:username) refuse when a profile, block or privacy read
@@ -393,8 +412,8 @@ function applyLocalProfilePublicOverlay(userData, localProfile) {
 // Someone else sees a person by their Local Profile, as on the person's posts, comments, tasks and chats
 // (services/chatPeople.js): its name, handle and photo, and no first, middle or last name, which belong to the
 // private account (identity firewall §2.1). The owner, a business and a person without a Local Profile see the account
-// as before, and `id` stays the account id that Follow and Connect use. `routeLocalProfile` is the Local Profile the
-// route was looked up by, if any. An unreadable Local Profile fails the request rather than show the account's name.
+// as before (its name "Lena H." for somebody they don't know: utils/shownNames.js), and `id` stays the account id that
+// Follow and Connect use. `routeLocalProfile` is the Local Profile the route was looked up by, if any. An unreadable Local Profile fails the request rather than show the account's name.
 async function withLocalProfileNameForViewer(shown, userData, viewerId, routeLocalProfile = null) {
   if (viewerId === userData.id || userData.account_type === 'business') return shown;
   let localProfile = routeLocalProfile;
@@ -407,7 +426,12 @@ async function withLocalProfileNameForViewer(shown, userData, viewerId, routeLoc
     if (error) throw error;
     localProfile = data;
   }
-  if (!localProfile) return shown;
+  if (!localProfile) {
+    const { seesWhole, shownName } = require('../utils/shownNames');
+    if (seesWhole(userData.id)) return shown;
+    const whole = shown.name || [shown.first_name, shown.last_name].filter(Boolean).join(' ');
+    return { ...shown, name: whole ? shownName(userData.id, whole) : shown.name, middle_name: null, last_name: null };
+  }
   const { handle, displayName, avatarUrl } = require('../serializers/identitySerializers')
     .serializeLocalProfileForViewer({ ...localProfile, user: userData });
   return {
@@ -451,6 +475,8 @@ const PUBLIC_USER_PROFILE_SELECT = [
   'show_phone',
   'created_at',
   'average_rating',
+  // Beside the average it goes with (update_user_rating keeps both): the profile's count when its reviews can't be read.
+  'review_count',
   'followers_count',
   'social_links',
   // Worker history, already public through GET /api/gigs/reliability/:userId.
@@ -652,7 +678,8 @@ function authRouteDpop(getOpts, { nativeOnly = false } = {}) {
       }
       return next();
     } catch (err) {
-      logger.error('auth.dpop.middleware_error', { error: err.message, path: req.originalUrl });
+      // Without its query, as in middleware/dpop.js.
+      logger.error('auth.dpop.middleware_error', { error: err.message, path: String(req.originalUrl || '').split('?')[0] });
       return res.status(401).json({ error: 'Invalid DPoP proof', code: 'DPOP_INVALID' });
     }
   };
@@ -1742,6 +1769,37 @@ const sendSignupVerification = async (req, email, hashedToken, userId) => {
   }
 };
 
+/**
+ * Emails a new confirmation link to an account that waits to be confirmed; true when it went out. A magiclink token: it
+ * needs no password, and confirms the address when it is opened.
+ */
+const sendNewConfirmation = async (req, email, userId) => {
+  const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
+    type: 'magiclink',
+    email,
+    options: { redirectTo: `${getAuthRedirectBaseUrl(req)}/verify-email` },
+  });
+  if (linkError) {
+    // Most common causes: no such user, or user already confirmed.
+    logger.warn('New verification link: generateLink failed', { userId, error: linkError.message });
+    return false;
+  }
+  const hashedToken = linkData?.properties?.hashed_token;
+  if (!hashedToken) {
+    logger.error('New verification link: generateLink returned no hashed_token', { userId });
+    return false;
+  }
+  const sendResult = await emailService.sendVerificationEmail({
+    toEmail: email,
+    verifyLink: buildVerifyEmailUrl(req, hashedToken, email, 'magiclink'),
+    isResend: true,
+    linkExpiresIn: '1 hour',
+  });
+  if (sendResult?.success) logger.info('Verification email resent via app SMTP', { userId });
+  else logger.error('New verification link: email send failed', { userId, error: sendResult?.error });
+  return sendResult?.success === true;
+};
+
 const VERIFICATION_EMAIL_UNAVAILABLE_REPLY = {
   code: 'VERIFICATION_EMAIL_UNAVAILABLE',
   accountCreated: true,
@@ -1839,6 +1897,11 @@ router.post(
       if (!emailAvailable) {
         const repeat = await findRepeatSignup(email, password, res);
         if (repeat) {
+          // The page they land on says a link was sent. A retry within moments has the first one; anybody later gets a
+          // new one, since the first may have run out.
+          if (!(await authLinkSentRecently(email, { signUp: true })) && !(await sendNewConfirmation(req, email, repeat.id))) {
+            return res.status(503).json(VERIFICATION_EMAIL_UNAVAILABLE_REPLY);
+          }
           logger.info('Registration repeated - answering as the first', { userId: repeat.id });
           return res.status(201).json(registrationReply(req.body, repeat));
         }
@@ -1863,10 +1926,10 @@ router.post(
       }
 
       // Check phone number availability
-      logger.info('Checking phone availability', { phoneNumber });
+      logger.info('Checking phone availability');
       const phoneAvailable = await isPhoneAvailable(phoneNumber);
       if (!phoneAvailable) {
-        logger.warn('Registration rejected - phone in use', { phoneNumber });
+        logger.warn('Registration rejected - phone in use');
         return res.status(400).json({ error: 'Phone number already in use' });
       }
 
@@ -2893,6 +2956,8 @@ router.post('/refresh', refreshLimiter, refreshDpop, async (req, res) => {
 // ============ OWN PROFILE ============
 // Required here, not at the top (scripts/ci/check-legacy-identity-aliases.js allowlists a line number further up).
 const directDb = require('../config/directDb');
+const { onlyHousehold } = require('../utils/homeMailAccess');
+const { CURRENT_COLUMNS } = require('../utils/homeAccessPolicy');
 
 // The profile's parts through the Data API: read alongside the User row. Mail preferences a person doesn't have yet
 // are created only once the row is known to exist (by the route, after this).
@@ -2930,12 +2995,13 @@ select
   (select to_json(m) from "MailPreferences" m where m.user_id = $1) as mail,
   (select count(*) from "UserReferral" r where r.referrer_id = $1) as invited,
   (select count(*) from "UserReferral" r where r.referrer_id = $1 and r.referred_user_id is not null) as converted,
-  (select coalesce(json_agg(json_build_object('home_id', o.home_id, 'user_id', o.user_id, 'is_active', o.is_active,
+  (select coalesce(json_agg(json_build_object('home_id', o.home_id, 'user_id', o.user_id, ${CURRENT_COLUMNS.split(', ').map((column) => `'${column}', o.${column}`).join(', ')},
        'verification_status', o.verification_status, 'verification_source', o.verification_source,
        'verified_at', o.verified_at, 'fast_check_kind', o.fast_check_kind, 'fast_check_at', o.fast_check_at,
        'fast_check_expires_at', o.fast_check_expires_at, 'fast_check_recheck_due_at', o.fast_check_recheck_due_at,
        'fast_check_confirmed_at', o.fast_check_confirmed_at, 'created_at', o.created_at,
-       'home', case when h.id is null then null else json_build_object('id', h.id, 'city', h.city, 'state', h.state) end)
+       'home', case when h.id is null then null else json_build_object('id', h.id, 'city', h.city, 'state', h.state,
+         'created_by_user_id', h.created_by_user_id) end)
      order by o.created_at), '[]')
    from "HomeOccupancy" o left join "Home" h on h.id = o.home_id
    where o.user_id = $1 and o.is_active = true) as occupancies,
@@ -3033,6 +3099,7 @@ router.get('/profile', verifyToken, async (req, res) => {
         lastName: userData.last_name,
         name: userData.name,
         phoneNumber: userData.phone_number,
+        ...accountPhone.ownFields(userData),
         dateOfBirth: userData.date_of_birth,
         address: userData.address,
         city: userData.city,
@@ -3077,6 +3144,9 @@ router.get('/profile', verifyToken, async (req, res) => {
       today_house: todayHouseEnabled(),
       // A profile with sources (utils/featureFlags.js `profileSourcesEnabled`): the apps treat a missing key as off.
       profile_sources: profileSourcesEnabled(),
+      // Real-World Dispatch (the switch `real_world_dispatch`, read per person): the key is only there while it is on
+      // for them, and the apps treat a missing key as off.
+      ...(await require('../services/dispatch').profileKey(req.user)),
     });
   } catch (err) {
     logger.error('Profile fetch error', { error: err.message, userId: req.user.id });
@@ -3268,6 +3338,7 @@ router.patch('/profile', verifyToken, validate(updateProfileSchema), async (req,
     if (req.body.lastName !== undefined) updates.last_name = req.body.lastName;
     if (req.body.dateOfBirth !== undefined) updates.date_of_birth = req.body.dateOfBirth || null;
 
+    // Another number drops the proof of the old one in the same write (user_phone_change_clears_proof on "User").
     if (req.body.phoneNumber !== undefined) updates.phone_number = req.body.phoneNumber;
 
     if (req.body.address !== undefined) updates.address = req.body.address;
@@ -3489,6 +3560,7 @@ router.patch('/profile', verifyToken, validate(updateProfileSchema), async (req,
         lastName: userData.last_name,
         name: userData.name,
         phoneNumber: userData.phone_number,
+        ...accountPhone.ownFields(userData),
         address: userData.address,
         city: userData.city,
         state: userData.state,
@@ -3538,7 +3610,7 @@ router.patch('/profile', verifyToken, validate(updateProfileSchema), async (req,
 /**
  * PUT /api/users/skills
  * Bulk-update the authenticated user's skills (sync from edit-profile form).
- * Accepts { skills: string[] } — replaces the full list in UserSkill.
+ * Accepts { skills: string[] }: the full list, in order. Skills left out are taken off; the ones that stay keep their row.
  */
 router.put('/skills', verifyToken, async (req, res) => {
   try {
@@ -3560,34 +3632,27 @@ router.put('/skills', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Maximum 50 skills allowed' });
     }
 
-    // Delete existing skills for this user
-    const { error: delError } = await supabaseAdmin
-      .from('UserSkill')
-      .delete()
-      .eq('user_id', userId);
-
-    if (delError) {
-      logger.error('Failed to delete existing skills', { error: delError.message, userId });
-      return res.status(500).json({ error: 'Failed to update skills' });
-    }
-
-    // Insert new skills (if any)
+    // A skill that stays keeps its row: when it was added, and whether it was verified, count on the profile's record.
+    // The list is written before anything is taken off, so a save that stops halfway loses none.
     if (cleaned.length > 0) {
-      const rows = cleaned.map((name, idx) => ({
-        user_id: userId,
-        skill_name: name,
-        display_order: idx,
-        show_on_profile: true,
-      }));
-
-      const { error: insertError } = await supabaseAdmin
+      const { error: saveError } = await supabaseAdmin
         .from('UserSkill')
-        .insert(rows);
-
-      if (insertError) {
-        logger.error('Failed to insert skills', { error: insertError.message, userId });
+        .upsert(cleaned.map((name, idx) => ({ user_id: userId, skill_name: name, display_order: idx, show_on_profile: true })),
+          { onConflict: 'user_id,skill_name' });
+      if (saveError) {
+        logger.error('Failed to save skills', { error: saveError.message, userId });
         return res.status(500).json({ error: 'Failed to update skills' });
       }
+    }
+    const { data: stored, error: readError } = await supabaseAdmin.from('UserSkill').select('id, skill_name').eq('user_id', userId);
+    const kept = new Set(cleaned);
+    const gone = (stored || []).filter((row) => !kept.has(row.skill_name)).map((row) => row.id);
+    const { error: goneError } = gone.length
+      ? await supabaseAdmin.from('UserSkill').delete().eq('user_id', userId).in('id', gone)
+      : { error: null };
+    if (readError || goneError) {
+      logger.error('Failed to take skills off', { error: (readError || goneError).message, userId });
+      return res.status(500).json({ error: 'Failed to update skills' });
     }
 
     logger.info('Skills updated', { userId, count: cleaned.length });
@@ -3746,7 +3811,7 @@ async function getAccountOnlySearchCandidates({ tokens, viewerId, candidateLimit
     if (!shown || !tokens.every((token) => shown.includes(token))) continue;
     candidates.push({
       profile: localProfileFromAccount(user),
-      account: { id: user.id, account_type: user.account_type, profile_visibility: user.profile_visibility },
+      account: user,
       nameSearchText: shown,
     });
   }
@@ -3815,7 +3880,7 @@ router.get('/search', verifyToken, peopleSearchLimiter, async (req, res) => {
     const profileUserIds = [...new Set(data.map((profile) => profile.user_id))];
     for (let offset = 0; offset < profileUserIds.length; offset += 100) {
       const { data: accounts, error: accountError } = await supabaseAdmin.from('User')
-        .select('id, account_type, profile_visibility').in('id', profileUserIds.slice(offset, offset + 100));
+        .select(SEARCH_ACCOUNT_SELECT).in('id', profileUserIds.slice(offset, offset + 100));
       if (accountError) throw accountError;
       for (const account of accounts || []) accountById.set(account.id, account);
     }
@@ -3868,6 +3933,7 @@ router.get('/search', verifyToken, peopleSearchLimiter, async (req, res) => {
       // The batched read covers every candidate's blocks and settings; one it didn't cover is left out.
       const access = accessById.get(profile.user_id);
       if (!access) continue;
+      if (!require('../utils/shownNames').mayFind(profile.user_id, queryText, { account, profile })) continue;
       if (!(await canDiscoverLocalProfileForUserSearch(profile, userId, account, access))) continue;
       visibleCandidates.push({ profile, account, nameSearchText: candidate.nameSearchText || '' });
     }
@@ -4063,35 +4129,8 @@ router.post('/me/signals', verifyToken, async (req, res) => {
   }
 });
 
-// Preview as (utils/profilePreview.js): whether that audience could open the profile and see where its owner lives,
-// decided from the owner's settings the way canAccessPublicUserProfile and canSeeProfileArea decide for a real viewer.
-// A failed settings read throws, like theirs.
-async function previewProfileAccess(audience, userData, localProfileRouteMatch) {
-  const { PREVIEW_VIEWER_ID } = require('../utils/profilePreview');
-  const viewerId = audience === 'anyone' ? null : PREVIEW_VIEWER_ID;
-  const { data: settings, error } = await supabaseAdmin
-    .from('UserPrivacySettings')
-    .select('search_visibility, show_neighborhood')
-    .eq('user_id', userData.id)
-    .maybeSingle();
-  if (error) throw error;
-  // "Who can find you" (isSearchable): everyone, only connections, or nobody.
-  const findable = (setting) => setting !== 'nobody' && (setting !== 'mutuals' || audience === 'connections');
-  let canOpen = canViewProfile(viewerId, userData.id, userData.profile_visibility || 'public')
-    && findable(settings?.search_visibility || 'everyone');
-  if (canOpen && localProfileRouteMatch) {
-    const visibility = await require('../utils/identityProfiles')
-      .localProfileVisibilityFor(localProfileRouteMatch, viewerId, userData);
-    canOpen = findable(localProfileRouteMatch.search_visibility || 'everyone') && visibility !== 'private'
-      && (!['connections', 'followers'].includes(visibility) || audience === 'connections');
-  }
-  // "Who sees your city" (canViewProfileField 'neighborhood'): everyone, connections and household (the default), or
-  // only the owner. A previewed audience never lives with the owner.
-  const area = settings?.show_neighborhood || 'followers';
-  const seesArea = userData.account_type === 'business' || area === 'public'
-    || (['followers', 'connections'].includes(area) && audience === 'connections');
-  return { canOpen, seesArea };
-}
+// Preview as: whether that audience could open the profile and see where its owner lives.
+const { previewProfileAccess, namesAsPreviewed } = require('../utils/profilePreview');
 
 // GET /id/:id and /username/:username once the person is found: the profile as this viewer may see it, or, for the
 // owner's `?as=`, as that audience would (PRF CONTRACT.md SRV-1).
@@ -4133,17 +4172,28 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
   const profileSkills = skillsRes.status === 'fulfilled' ? (skillsRes.value.data || []) : [];
 
   // Fetch reviews for this user
+  // The average is the account's own, over all its reviews (update_user_rating), not over the few listed here.
   let reviews = [];
-  let averageRating = 0;
   let reviewCount = 0;
 
   try {
-    const { data: reviewData, count: revCount } = await supabaseAdmin
+    const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
+    // Nobody reads the reviews of someone they blocked, or who blocked them. Read beside the reviews; awaited below.
+    const blockedRead = audience ? Promise.resolve(new Set()) : require('../services/blockService').blockedUserIds(viewerId);
+    blockedRead.catch(() => {});
+    const { data: reviewRows, count: revCount, error: reviewsError } = await supabaseAdmin
       .from('Review')
-      .select('*', { count: 'exact' })
+      .select(REVIEW_COLUMNS, { count: 'exact' })
       .eq('reviewee_id', userData.id)
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(20);
+    // The count is the account's own, whoever reads: it stands when the blocks can't be read and no review is listed.
+    // When the reviews themselves can't be read it is the count the account carries (update_user_rating keeps it).
+    reviewCount = reviewsError ? (Number(publicUserData.review_count) || 0) : (revCount || 0);
+    if (reviewsError) throw new Error(reviewsError.message);
+    const blocked = await blockedRead;
+    const reviewData = (reviewRows || []).filter((r) => !blocked.has(r.reviewer_id));
 
     if (reviewData && reviewData.length > 0) {
       const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
@@ -4168,10 +4218,6 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
         reviewer_avatar: reviewerMap[r.reviewer_id]?.profile_picture_url || null,
         reviewer_username: chosenUsernameOrNull(reviewerMap[r.reviewer_id]?.username),
       }));
-
-      const totalRating = reviews.reduce((sum, r) => sum + r.rating, 0);
-      averageRating = Math.round((totalRating / reviews.length) * 100) / 100;
-      reviewCount = revCount || reviews.length;
     }
   } catch (reviewErr) {
     logger.warn('Could not fetch reviews', { error: reviewErr.message });
@@ -4223,7 +4269,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
     no_show_count: publicUserData.no_show_count || 0,
     late_cancel_count: publicUserData.late_cancel_count || 0,
     reliability_score: publicUserData.reliability_score ?? null,
-    average_rating: averageRating || publicUserData.average_rating || 0,
+    average_rating: Number(publicUserData.average_rating) || 0,
     review_count: reviewCount,
     followers_count: publicUserData.followers_count || 0,
     reviews: reviews,
@@ -4245,7 +4291,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
  * GET /api/users/id/:id
  * Get full public profile by user UUID
  */
-router.get('/id/:id', optionalAuth, async (req, res) => {
+router.get('/id/:id', optionalAuth, namesAsPreviewed, async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -4534,6 +4580,7 @@ router.get('/me/invite-code', verifyToken, async (req, res) => {
 // ============================================================
 // GET /api/users/me/monthly-receipt
 // Returns the stored receipt, or computes on-demand mid-month
+// (and again for one stored before it counted every kind of payment)
 // MUST be registered before the catch-all /:username route
 // ============================================================
 router.get('/me/monthly-receipt', verifyToken, async (req, res) => {
@@ -4555,12 +4602,12 @@ router.get('/me/monthly-receipt', verifyToken, async (req, res) => {
       .eq('month', month)
       .maybeSingle();
 
-    if (stored) {
+    const { computeMonthlyReceipt, VERSION } = require('../services/monthlyReceiptService');
+    if (stored?.receipt?.version === VERSION) {
       return res.json(stored.receipt);
     }
 
     // Not stored yet — compute on-demand (e.g. mid-month or job hasn't run)
-    const { computeMonthlyReceipt } = require('../services/monthlyReceiptService');
     const receipt = await computeMonthlyReceipt(userId, year, month);
     res.json(receipt);
   } catch (err) {
@@ -4620,7 +4667,7 @@ router.get('/public/join/:code', async (req, res) => {
  * GET /api/users/:username
  * Get public profile by username
  */
-router.get('/:username', optionalAuth, async (req, res) => {
+router.get('/:username', optionalAuth, namesAsPreviewed, async (req, res) => {
   try {
     const { username } = req.params;
 
@@ -4687,6 +4734,28 @@ router.get('/:username', optionalAuth, async (req, res) => {
   }
 });
 
+// The same words whether or not the address has an account, or is confirmed already.
+const RESEND_VERIFICATION_REPLY = {
+  message: 'If this address still needs confirming, a new link is on its way. Already confirmed? Just sign in.',
+};
+
+/** A confirmation link as its account's record keeps it once used: enough to know it again, never the link itself. */
+const usedLinkMark = (tokenHash) => crypto.createHash('sha256').update(`email-link:${tokenHash}`).digest('hex').slice(0, 32);
+
+/**
+ * True when this very link already confirmed an address: pressed twice, or opened by a mail program first. Known by the
+ * link alone, since the phones send nothing else; whoever has it is the one it was sent to.
+ */
+async function linkAlreadyConfirmed(email, tokenHash) {
+  if (!tokenHash) return false;
+  const { data: used } = await supabaseAdmin.from('AuthSecurityEvent').select('user_id')
+    .eq('type', 'email_link_used').eq('meta->>link', usedLinkMark(tokenHash))
+    .gte('created_at', new Date(Date.now() - 30 * 86400000).toISOString()).limit(1);
+  if (!used?.[0]?.user_id) return false;
+  const { data: account } = await supabaseAdmin.from('User').select('email').eq('id', used[0].user_id).eq('verified', true).maybeSingle();
+  return Boolean(account) && (!email || String(account.email).toLowerCase() === String(email).trim().toLowerCase());
+}
+
 /**
  * POST /api/users/resend-verification
  * Resend an email-verification link via our own SMTP. Uses a magiclink token
@@ -4710,7 +4779,7 @@ router.post('/resend-verification', resendVerificationLimiters.network, validate
 
     if (lookupError) {
       logger.warn('Resend verification: user lookup failed', { email, error: lookupError.message });
-      return res.json({ message: 'If that email needs verification, we will attempt to send a new link.' });
+      return res.json(RESEND_VERIFICATION_REPLY);
     }
 
     if (!existingUser || existingUser.verified === true) {
@@ -4719,49 +4788,21 @@ router.post('/resend-verification', resendVerificationLimiters.network, validate
         found: Boolean(existingUser),
         verified: existingUser?.verified === true,
       });
-      return res.json({ message: 'If that email needs verification, we will attempt to send a new link.' });
+      return res.json(RESEND_VERIFICATION_REPLY);
     }
 
     if (await authLinkSentRecently(email)) {
       logger.info('Resend verification: a link was just sent; not sending another', { userId: existingUser.id });
-      return res.json({ message: 'If that email needs verification, we will attempt to send a new link.' });
+      return res.json(RESEND_VERIFICATION_REPLY);
     }
 
-    const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-      type: 'magiclink',
-      email,
-      options: {
-        redirectTo: `${getAuthRedirectBaseUrl(req)}/verify-email`,
-      },
-    });
+    // Stays quiet either way: the answer never says whether the address has an account.
+    await sendNewConfirmation(req, email, existingUser.id);
 
-    if (linkError) {
-      // Most common causes: no such user, or user already confirmed. Stay quiet.
-      logger.warn('Resend verification: generateLink failed', { userId: existingUser.id, error: linkError.message });
-    } else {
-      const hashedToken = linkData?.properties?.hashed_token;
-      if (hashedToken) {
-        const verifyLink = buildVerifyEmailUrl(req, hashedToken, email, 'magiclink');
-        const sendResult = await emailService.sendVerificationEmail({
-          toEmail: email,
-          verifyLink,
-          isResend: true,
-          linkExpiresIn: '1 hour',
-        });
-        if (sendResult?.success) {
-          logger.info('Verification email resent via app SMTP', { userId: existingUser.id });
-        } else {
-          logger.error('Resend verification: email send failed', { userId: existingUser.id, error: sendResult?.error });
-        }
-      } else {
-        logger.error('Resend verification: generateLink returned no hashed_token', { userId: existingUser.id });
-      }
-    }
-
-    res.json({ message: 'If that email needs verification, we will attempt to send a new link.' });
+    res.json(RESEND_VERIFICATION_REPLY);
   } catch (err) {
     logger.error('Resend verification error', { error: err.message, email });
-    res.json({ message: 'If that email needs verification, we will attempt to send a new link.' });
+    res.json(RESEND_VERIFICATION_REPLY);
   }
 });
 
@@ -4829,6 +4870,10 @@ router.post('/verify-email', verifyEmailNetworkLimiter, validate(verifyEmailSche
         code: 'AUTH_BUSY',
       });
     }
+    // Pressed a second time: the address is confirmed, so nothing went wrong.
+    if (error && tokenHash && await linkAlreadyConfirmed(email, tokenHash)) {
+      return res.json({ message: 'Your email is already confirmed. You can sign in.', verified: true, alreadyVerified: true });
+    }
     if (error) {
       logger.warn('Email verification failed', {
         error: error.message,
@@ -4838,7 +4883,12 @@ router.post('/verify-email', verifyEmailNetworkLimiter, validate(verifyEmailSche
       });
       // Only a refused link or code counts toward the limits above.
       res.locals.verifyEmailRefused = true;
-      return res.status(400).json({ error: 'Invalid or expired verification link/code' });
+      return res.status(400).json({
+        error: tokenHash
+          ? "This link was used already, is too old, or a newer one took its place. If you've confirmed your address, just sign in."
+          : "That code isn't right, or it is too old. Ask for a new one.",
+        code: tokenHash ? 'LINK_NOT_GOOD' : 'CODE_NOT_GOOD',
+      });
     }
 
     const verifiedUserId = data?.user?.id || null;
@@ -4856,6 +4906,9 @@ router.post('/verify-email', verifyEmailNetworkLimiter, validate(verifyEmailSche
           userId: verifiedUserId,
           error: syncErr.message,
         });
+      }
+      if (tokenHash) {
+        await authSessionService.recordSecurityEvent({ userId: verifiedUserId, type: 'email_link_used', req, meta: { link: usedLinkMark(tokenHash) } });
       }
     }
 
@@ -5011,17 +5064,29 @@ const AUTH_LINK_RESEND_COOLDOWN_MS = 60 * 1000;
  * would replace that one (GoTrue keeps one link token), so the email just sent would stop
  * working; a repeat (a re-sent request or a second tap) sends nothing new instead.
  */
-async function authLinkSentRecently(email) {
+async function authLinkSentRecently(email, { signUp = false } = {}) {
   try {
     const { data: account } = await supabaseAdmin.from('User').select('id').eq('email', email).maybeSingle();
     if (!account?.id) return false;
     const { data } = await supabaseAdmin.auth.admin.getUserById(account.id);
-    const sentAt = Date.parse(data?.user?.recovery_sent_at || '');
-    return Number.isFinite(sentAt) && Date.now() - sentAt < AUTH_LINK_RESEND_COOLDOWN_MS;
+    // signUp: the link the sign-up itself sent counts too.
+    return [data?.user?.recovery_sent_at, signUp ? data?.user?.confirmation_sent_at : null].some((at) => {
+      const sentAt = Date.parse(at || '');
+      return Number.isFinite(sentAt) && Date.now() - sentAt < AUTH_LINK_RESEND_COOLDOWN_MS;
+    });
   } catch {
     return false;
   }
 }
+
+// The same words whether or not the address has an account.
+const FORGOT_PASSWORD_REPLY = {
+  message: 'Check your email. If this address has an account, a link to set a new password is on its way.',
+};
+const RESET_LINK_NOT_GOOD_REPLY = {
+  error: 'This link was used already, or is too old. Ask for a new one.',
+  code: 'RESET_LINK_NOT_GOOD',
+};
 
 /**
  * POST /api/users/forgot-password
@@ -5046,9 +5111,7 @@ router.post('/forgot-password', forgotPasswordLimiters.network, validate(forgotP
 
     if (await authLinkSentRecently(email)) {
       logger.info('Forgot password: a reset link was just sent; not sending another', { email });
-      return res.json({
-        message: 'If that email is eligible, we will attempt to send a password reset link.',
-      });
+      return res.json(FORGOT_PASSWORD_REPLY);
     }
 
     const redirectTo = `${getAuthRedirectBaseUrl(req)}/reset-password`;
@@ -5078,14 +5141,10 @@ router.post('/forgot-password', forgotPasswordLimiters.network, validate(forgotP
     }
 
     // Always return same message to prevent email enumeration
-    res.json({
-      message: 'If that email is eligible, we will attempt to send a password reset link.',
-    });
+    res.json(FORGOT_PASSWORD_REPLY);
   } catch (err) {
     logger.error('Password reset error', { error: err.message });
-    res.json({
-      message: 'If that email is eligible, we will attempt to send a password reset link.',
-    });
+    res.json(FORGOT_PASSWORD_REPLY);
   }
 });
 
@@ -5115,7 +5174,7 @@ router.post('/reset-password', resetPasswordLimiter, validate(resetPasswordSchem
       }
       if (userError || !userData?.user?.id) {
         logger.warn('Reset password failed - invalid access token', { error: userError?.message });
-        return res.status(400).json({ error: 'Invalid or expired reset token' });
+        return res.status(400).json(RESET_LINK_NOT_GOOD_REPLY);
       }
 
       // SECURITY: this branch exists for the JWT a recovery link mints. It must
@@ -5131,7 +5190,7 @@ router.post('/reset-password', resetPasswordLimiter, validate(resetPasswordSchem
           reason: recovery.reason,
           ip: req.ip,
         });
-        return res.status(400).json({ error: 'Invalid or expired reset token' });
+        return res.status(400).json(RESET_LINK_NOT_GOOD_REPLY);
       }
 
       const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
@@ -5176,7 +5235,7 @@ router.post('/reset-password', resetPasswordLimiter, validate(resetPasswordSchem
       }
       if (verifyError || !session?.access_token || !session?.refresh_token) {
         logger.warn('Reset password failed - verify otp failed', { error: verifyError?.message });
-        return res.status(400).json({ error: 'Invalid or expired reset token' });
+        return res.status(400).json(RESET_LINK_NOT_GOOD_REPLY);
       }
 
       const scopedClient = createAuthClient();
@@ -5293,7 +5352,7 @@ router.delete('/cleanup/:email', verifyToken, verifyToken.requireAdmin, async (r
  * GET /api/users/username/:username
  * Get user profile by username (for public profiles)
  */
-router.get('/username/:username', optionalAuth, async (req, res) => {
+router.get('/username/:username', optionalAuth, namesAsPreviewed, async (req, res) => {
   try {
     const { username } = req.params;
 
@@ -5402,10 +5461,9 @@ router.post('/:id/follow', verifyToken, async (req, res) => {
     }
 
     const notificationService = require('../services/notificationService');
-    const { loadChatPeople } = require('../services/chatPeople');
     // The notice names the follower as their posts and chats do: a person by their Local Profile's name, a business
     // (or anyone without one) by the account (services/chatPeople.js).
-    const followerName = (await loadChatPeople([followerId])).get(String(followerId))?.displayName || 'Someone';
+    const followerName = await require('../services/chatPeople').nameFor(followingId, followerId);
     notificationService.createNotification({
       userId: followingId,
       type: 'new_follower',
@@ -6240,6 +6298,20 @@ const ACCOUNT_DELETE_NULLIFY = [
   { table: 'VacationHold', column: 'forward_user_id' },
 ];
 
+// Notices other people got that are about one person ("Dot Marsh wants to connect with you"), and where each keeps that
+// person's id. They name somebody who is gone and lead nowhere, so they go with the account.
+const NOTICES_ABOUT_ONE_PERSON = {
+  connection_request: 'requester_id',
+  connection_accepted: 'user_id',
+  post_reposted: 'user_id',
+  profile_card_left: 'from_user_id',
+  holiday_card_claimed: 'claimer_id',
+  residency_claim: 'claimant_id',
+  member_moved_out: 'moved_out_user_id',
+  home_invite_accepted: 'accepter_id',
+  home_invite_declined: 'decliner_id',
+};
+
 // NOT NULL references whose rows belong to the person and go with the account:
 // their own upvotes, endorsements and reactions, and the stop notices addressed
 // to them (like their Notification rows, which cascade).
@@ -6363,6 +6435,22 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       return res.status(409).json({
         error: 'Cannot delete account while you are assigned to active gigs. Please complete them first.',
         assignedGigCount: assignedGigs.length,
+      });
+    }
+
+    // Block while a storefront order of theirs is still on its way (Wave D): a business must never be left making
+    // an order for nobody. A card order's money is also caught below; one to be paid at pickup has no payment at all.
+    const { count: openOrders, error: openOrdersError } = await supabaseAdmin
+      .from('BusinessOrder')
+      .select('id', { count: 'exact', head: true })
+      .eq('customer_user_id', userId)
+      .in('status', ['pending_payment', 'placed', 'accepted', 'preparing', 'ready']);
+    if (openOrdersError) throw openOrdersError;
+    if (openOrders > 0) {
+      return res.status(409).json({
+        error: 'Cannot delete account while you have an order in progress. Please pick it up or cancel it first.',
+        code: 'ORDER_IN_PROGRESS',
+        openOrderCount: openOrders,
       });
     }
 
@@ -6493,6 +6581,9 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       });
     }
 
+    // Street visits they reserved: the crew hears, and their address and gate code go before the account does.
+    await require('../services/crewDay/bookings').forgetHousehold(userId);
+
     // ── 1c. Homes the person created or lives in ────────────────
     // retireHomeForDeletedAccount (Stream 3) decides for each one:
     //   - 'deleted': it goes through the product's "delete my home" (a home still in
@@ -6505,7 +6596,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // stops the deletion here, before the person's other data changes.
     const [createdHomes, occupiedHomes] = await Promise.all([
       supabaseAdmin.from('Home').select('id').eq('created_by_user_id', userId),
-      supabaseAdmin.from('HomeOccupancy').select('home_id').eq('user_id', userId).eq('is_active', true),
+      // A home they only asked to join isn't theirs to retire: its records belong to the people there.
+      onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('home_id').eq('user_id', userId)),
     ]);
     if (createdHomes.error) throw createdHomes.error;
     if (occupiedHomes.error) throw occupiedHomes.error;
@@ -6558,6 +6650,39 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.warn('Account deletion stopped: a write failed', { userId, step, table, errorCode: error?.code || null });
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     };
+
+    // The notes they wrote on past storefront orders are their own words: blanked before the account goes. The order
+    // rows stay for the businesses, naming nobody (their customer column empties itself when the account is deleted).
+    const { error: orderNotesError } = await supabaseAdmin.from('BusinessOrder').update({ customer_note: null })
+      .eq('customer_user_id', userId).not('customer_note', 'is', null);
+    if (orderNotesError) {
+      logger.error('Account deletion: order notes not cleared', { userId, error: orderNotesError.message });
+      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+    }
+    // So are the words, the name and the address on gift cards they bought or hold (Phase C1). The card and its balance
+    // stay good for whoever has its code; one whose email has not gone yet is marked first so giftCards.sendCode erases
+    // them the moment its code goes (even if the email finishes in between the two updates).
+    const { error: giftMarkError } = await supabaseAdmin.from('BusinessGiftCard').update({ erase_words_after_send: true })
+      .or(`purchaser_user_id.eq.${userId},recipient_user_id.eq.${userId}`).not('code_sealed', 'is', null);
+    if (giftMarkError) {
+      logger.error('Account deletion: unsent gift cards not marked', { userId, error: giftMarkError.message });
+      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+    }
+    const { error: giftWordsError } = await supabaseAdmin.from('BusinessGiftCard')
+      .update({ personal_note: null, recipient_name: null, recipient_email: null, erase_words_after_send: false })
+      .or(`purchaser_user_id.eq.${userId},recipient_user_id.eq.${userId}`).is('code_sealed', null);
+    if (giftWordsError) {
+      logger.error('Account deletion: gift card notes not cleared', { userId, error: giftWordsError.message });
+      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+    }
+
+    // And their email address on the household invitations they used, or that are over: the row stays in the home's
+    // record without it. One still waiting stays as the person who sent it wrote it.
+    for (const theirs of ['accepted_by_user_id', 'invitee_user_id']) {
+      const { error } = await supabaseAdmin.from('HomeInvite').update({ invitee_email: null })
+        .eq(theirs, userId).neq('status', 'pending').not('invitee_email', 'is', null);
+      if (error) return stopDeletion('invitations', 'HomeInvite', error);
+    }
 
     // ── 2. Nullify bare FK columns (NO ON DELETE clause) ─────────
     // These columns reference User(id) without an ON DELETE rule,
@@ -6668,6 +6793,25 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.warn('Account deletion could not read circles', { userId, error: err.message });
     }
 
+    // ── 3f. Bookings: the address a business was to come to ──────
+    // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so the address
+    // the person gave for one done at theirs is cleared while the booking still names them; nothing would find it after.
+    // One booked with no account is theirs by their email, and only once they have confirmed it: an address typed at
+    // sign-up may be someone else's, whose bookings keep where to go.
+    let restoreBookingAddresses = null;
+    try {
+      const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
+      const forgotten = await require('../services/scheduling/bookingPlace').forgetAddresses(userId, email);
+      restoreBookingAddresses = forgotten.restore;
+      if (forgotten.count) logger.info('Account deletion cleared the address on bookings', { userId, count: forgotten.count });
+    } catch (err) {
+      return stopDeletion('booking_addresses', 'Booking', err);
+    }
+
+    // Whom the last email goes to, once the account is gone (4c).
+    const authNotify = require('../services/authNotifyService');
+    const lastRecipient = await authNotify.loadRecipient(userId);
+
     // ── 4. Delete User row ───────────────────────────────────────
     // This triggers ON DELETE CASCADE for ~70+ tables (Posts, Gigs,
     // Wallet, Listings, Notifications, Chat participants, etc.)
@@ -6682,6 +6826,10 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     if (deleteError) {
       logger.error('User row deletion failed', { userId, error: deleteError.message, errorCode: deleteError.code || null });
+      // The account stays, so the addresses its bookings had (3f) go back: a business still has to find its way there.
+      if (restoreBookingAddresses) {
+        await restoreBookingAddresses().catch((err) => logger.error('Booking addresses not put back after a failed account deletion', { userId, error: err.message }));
+      }
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 
@@ -6699,6 +6847,17 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       accessToken: accessTokenFromRequest(req),
       req,
     }));
+
+    // ── 4d. Notices other people got about them ──────────────────
+    // One read of the notices, after the account is gone; a failure is logged and never undoes the deletion.
+    const { error: noticesError } = await supabaseAdmin.from('Notification').delete()
+      .in('type', Object.keys(NOTICES_ABOUT_ONE_PERSON))
+      .or([...new Set(Object.values(NOTICES_ABOUT_ONE_PERSON))].map((key) => `metadata->>${key}.eq.${userId}`).join(','));
+    if (noticesError) logger.warn('Account deletion: notices about them not cleared', { userId, errorCode: noticesError.code || null });
+
+    // ── 4c. The last email: the account was deleted ──────────────
+    // For whoever didn't do this themselves. The answer doesn't wait for it, and it never fails the deletion.
+    authNotify.accountDeleted({ recipient: lastRecipient }).catch(() => {});
 
     // ── 5. Delete Supabase Auth user ─────────────────────────────
     try {
@@ -6819,6 +6978,9 @@ router.post('/:userId/report', verifyToken, validate(reportUserSchema), async (r
       .select('id')
       .eq('reported_user_id', targetUser.id)
       .eq('reported_by', reporterId)
+      // One about a review or a Support Train of theirs isn't one about the person.
+      .is('review_id', null)
+      .is('support_train_id', null)
       .limit(1);
     const existingReport = existingReports?.[0] || null;
 

@@ -2,13 +2,45 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.customer
 
+import app.pantopus.android.data.api.models.reviews.ReviewableDto
+import app.pantopus.android.data.api.models.scheduling.MyWaitlistEntryDto
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
-/** The Upcoming / Past segment on D11. */
+/** Waiting is only available to a signed-in customer. */
 enum class MyBookingsTab {
     Upcoming,
+    Waiting,
     Past,
 }
+
+internal data class MyWaitlistState(
+    val rows: List<MyWaitlistEntryDto> = emptyList(),
+    val selected: MyWaitlistEntryDto? = null,
+    val loading: Boolean = false,
+    val leaving: Boolean = false,
+    val message: String? = null,
+    val needsRefresh: Boolean = false,
+)
+
+/** The API returns instants. Include the date and zone at both ends for overnight or clock-change windows. */
+internal fun MyWaitlistEntryDto.detail(): String {
+    val clock = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy · h:mm a z").withZone(ZoneId.systemDefault())
+
+    fun label(value: String) = runCatching { clock.format(OffsetDateTime.parse(value)) }.getOrDefault("Time unavailable")
+
+    return buildList {
+        businessName?.takeIf { it.isNotBlank() }?.let { add(it) }
+        desiredFrom?.let { add("From " + label(it)) }
+        desiredTo?.let { add("Finish by " + label(it)) }
+        if (desiredFrom == null && desiredTo == null) add("Any time")
+        if (serviceName.isNullOrBlank() || businessName.isNullOrBlank()) add("Joined " + label(createdAt))
+    }.joinToString("\n")
+}
+
+internal fun MyWaitlistEntryDto.label(): String = serviceName?.takeIf { it.isNotBlank() } ?: "Service name unavailable"
 
 /** Status-pill kind for a booking row (mirrors the A09 status styling). */
 enum class BookingPillKind {
@@ -16,21 +48,27 @@ enum class BookingPillKind {
     Pending,
     Past,
     Cancelled,
+    Declined,
+    NoShow,
     Balance,
     Approve,
 }
 
 /**
  * Optional footer affordance on a row (design frames: Past = "Book again",
- * Action-needed = "Pay {balance}"). The lean /my-bookings payload doesn't carry
- * a balance, so the VM never builds [Pay] today.
+ * Action-needed = "Pay {balance}" once the business has billed what's left).
  */
 sealed interface BookingRowFooter {
     /** Past-row "Book again" link to the booking page [slug] (rotate-ccw + accent label). */
     data class BookAgain(val slug: String) : BookingRowFooter
 
-    /** Action-needed "Pay {balance}" affordance with a "{balance} due at confirm" caption. */
-    data class Pay(val balance: String) : BookingRowFooter
+    /** The bill of what's left, or a booking left unpaid (Wave C): what it is in the server's words, and "Pay {amount}". */
+    data class Pay(
+        val text: String,
+        val label: String,
+        /** Null: what's paid is the booking itself. */
+        val bill: String?,
+    ) : BookingRowFooter
 }
 
 /** One booking the signed-in user made, projected for the list row. */
@@ -44,6 +82,14 @@ data class MyBookingRow(
     val dimmed: Boolean = false,
     val manageable: Boolean = true,
     val footer: BookingRowFooter? = null,
+    /** The visit is done and the server takes a review of it: "Write a review". */
+    val review: BookingReview? = null,
+)
+
+/** A finished visit this person can review now, as the server offered it. */
+data class BookingReview(
+    val businessId: String,
+    val about: ReviewableDto,
 )
 
 /** A titled group of rows ("This week", "Needs attention", …). */
@@ -62,6 +108,10 @@ sealed interface MyBookingsUiState {
     data class Loaded(
         val tab: MyBookingsTab,
         val groups: List<MyBookingGroup>,
+        /** A bill, or the booking itself, waits to be paid: above both tabs, wherever the visit is. */
+        val toPay: List<MyBookingRow> = emptyList(),
+        /** The groups are what a search found, in both tabs at once. */
+        val searching: Boolean = false,
     ) : MyBookingsUiState
 
     data class Error(val message: String) : MyBookingsUiState

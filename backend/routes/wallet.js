@@ -14,6 +14,7 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const Joi = require('joi');
 const walletService = require('../services/walletService');
+const payoutSetup = require('../services/payoutSetup');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
@@ -41,7 +42,7 @@ const withdrawSchema = Joi.object({
 
 const transactionFilterSchema = Joi.object({
   type: Joi.string().valid(
-    'withdrawal', 'gig_income', 'tip_income',
+    'withdrawal', 'gig_income', 'tip_income', 'earn_ad_income',
     'refund', 'adjustment', 'cancellation_fee'
   ).when('unsettledWithdrawal', { is: true, then: Joi.valid(Joi.override, 'withdrawal').required() }).optional(),
   unsettledWithdrawal: Joi.boolean().default(false),
@@ -68,11 +69,18 @@ router.get('/', verifyToken, async (req, res) => {
       walletService.getDisputeHold(userId),
       walletService.getOpenDebt(userId),
     ]);
+    const balance = Math.max(0, wallet.balance - hold.cents - owedCents);
+    // With money waiting or a paid task ahead and no bank account yet: what to do, in one sentence and a button. The
+    // wallet opens without it when it can't be read.
+    const setup = await payoutSetup.forWallet(userId, balance).catch((err) => {
+      logger.warn('The wallet is shown without the payout setup', { userId, error: err.message });
+      return undefined;
+    });
 
     res.json({
       wallet: {
         id: wallet.id,
-        balance: Math.max(0, wallet.balance - hold.cents - owedCents),
+        balance,
         held_by_dispute: hold.cents,
         owed_cents: owedCents,
         currency: wallet.currency,
@@ -80,6 +88,7 @@ router.get('/', verifyToken, async (req, res) => {
         lifetime_withdrawals: wallet.lifetime_withdrawals,
         lifetime_received: wallet.lifetime_received,
       },
+      ...(setup === undefined ? {} : { payout_setup: setup }),
     });
   } catch (err) {
     logger.error('Get wallet error', { error: err.message });
@@ -98,6 +107,10 @@ router.post('/withdraw', verifyToken, validate(withdrawSchema), async (req, res)
   try {
     const userId = req.user.id;
     const { amount, idempotencyKey } = req.body;
+
+    // Wave E Earn: past $600 of mail rewards in a year, a withdrawal waits for a tax ID on the payout account.
+    const taxHold = await require('../services/campaignMoney/earn').withdrawalHold(userId);
+    if (taxHold) return res.status(400).json(taxHold);
 
     const tx = await walletService.withdraw(userId, amount, { idempotencyKey });
 
@@ -134,7 +147,10 @@ router.post('/withdraw', verifyToken, validate(withdrawSchema), async (req, res)
         code: 'insufficient_balance',
       });
     }
-    if (err.message?.includes('payout account') || err.message?.includes('onboarding')) {
+    if (err.code === 'PAYOUT_SETUP') {
+      return res.status(400).json({ error: err.message, code: 'payout_setup_needed', payout_setup: err.setup });
+    }
+    if (err.message?.includes('payout account')) {
       return res.status(400).json({ error: err.message });
     }
     if (err.message?.includes('frozen')) {

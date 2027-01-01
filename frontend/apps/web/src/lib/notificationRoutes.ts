@@ -1,18 +1,30 @@
 import { isLaunchCutNotification } from '@/lib/featureFlags';
+import { webPathForAppLink } from '@/lib/appLinks';
+import { takenCareOfOn } from '@/lib/takenCareOf';
+import { handoverPath } from '@/components/deals/items/paths';
 
 type NotificationTarget = { type?: string; metadata?: Record<string, unknown> | null };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 // The assistant's brief and nudges open the apps' assistant thread
-// (pantopus://assistant?nudge=<id>), its yearly memory review the apps'
-// memory list (pantopus://settings/memory), and a standing rule's notices the
-// apps' rules list (pantopus://settings/rules); the web has none of them. The
-// server leaves them out of the web's lists and counts; this catches live ones.
-const APP_ONLY_TYPES = new Set(['assistant_brief', 'assistant_nudge', 'assistant_memory_review', 'assistant_rule']);
+// (pantopus://assistant?nudge=<id>), which the web doesn't have. Its yearly
+// memory review (pantopus://settings/memory) and a standing rule's notices
+// (pantopus://settings/rules, a plan or Today) have their pages here while
+// `taken_care_of` is on: What Pantopus remembers and Taken care of. The server
+// leaves the same ones out of the web's lists and counts; this catches live ones.
+const APP_ONLY_TYPES = new Set(['assistant_brief', 'assistant_nudge']);
+const TAKEN_CARE_OF_TYPES = new Set(['assistant_memory_review', 'assistant_rule']);
+// A table at a café (contract 15): the same address opens it on the phones and here.
+const TABLE_TYPES = new Set(['table_request', 'table_answer', 'table_let_go']);
+// About a refund (contract 14): the order, for whoever asked and for the shop's team.
+const REFUND_TYPES = new Set(['order_refund_answer', 'order_refund_asked']);
+// About a reservation (docs/product/deal-agent/09-commitment-contract.md, section 7): the bids for the poster, the task for the helper.
+const RESERVED_TYPES = new Set(['bid_reserved']);
 
 /** True when the web leaves a notification out: one only the apps open, or one of a feature hidden for the launch. */
 export function isHiddenOnWeb(notification: NotificationTarget & { link?: string | null; context?: string | null }): boolean {
   if (notification.type && APP_ONLY_TYPES.has(notification.type)) return true;
+  if (notification.type && TAKEN_CARE_OF_TYPES.has(notification.type) && !takenCareOfOn()) return true;
   return isLaunchCutNotification(notification, resolveWebNotificationPath(notification.link, notification));
 }
 
@@ -38,6 +50,15 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
     }
     return '/app/homes';
   }
+  // A person is looking at an owner's claim (VERIFY2): the claim's own page says where it stands. The link's dashboard is closed to a
+  // claimant who has no way into the home yet.
+  if (notification?.type === 'home_owner_check_person') {
+    const home = notification.metadata?.home_id;
+    const claim = notification.metadata?.claim_id;
+    if (typeof home === 'string' && uuid.test(home) && typeof claim === 'string' && uuid.test(claim)) {
+      return `/app/homes/${home.toLowerCase()}/claim-owner/evidence?claimId=${claim.toLowerCase()}`;
+    }
+  }
   // A claim that was not approved grants no Home access, so its dashboard
   // link (kept for the native routers) can't show it. My Homes lists the
   // claim with its next step.
@@ -50,6 +71,12 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
     const business = notification.metadata?.business_user_id;
     if (typeof business === 'string' && uuid.test(business)) return `/app/business/${business.toLowerCase()}/settings/legal`;
   }
+  // About a held card, while the Marketplace is closed: it goes out as a payment's, and opens what it is about (its two people alone can).
+  if (notification?.type === 'payment' && link?.trim() === '/app/wallet') {
+    const listing = notification.metadata?.listingId;
+    const offer = notification.metadata?.offerId;
+    if (typeof listing === 'string' && uuid.test(listing) && typeof offer === 'string' && uuid.test(offer)) return handoverPath(listing.toLowerCase(), offer.toLowerCase());
+  }
   if (!link) return null;
   const trimmed = link.trim();
   if (!trimmed) return null;
@@ -58,6 +85,12 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   // Keep all other non-web schemes rejected.
   const legacySupport = trimmed.match(/^pantopus:\/\/activities\/support-trains\/([^/?#]+)$/i);
   if (legacySupport && uuid.test(legacySupport[1])) return `/app/support-trains/${legacySupport[1]}`;
+
+  // A rule's or the memory review's notice carries an address from the assistant's own catalog.
+  if (notification?.type && TAKEN_CARE_OF_TYPES.has(notification.type)) return webPathForAppLink(trimmed);
+
+  // These come with either address: the app's own, or the website's, which goes on below.
+  if (notification?.type && (REFUND_TYPES.has(notification.type) || TABLE_TYPES.has(notification.type) || RESERVED_TYPES.has(notification.type)) && webPathForAppLink(trimmed)) return webPathForAppLink(trimmed);
 
   const path = extractPath(trimmed);
   if (!path || !safeInternalPath(path)) return null;
@@ -81,6 +114,18 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
     return `/app/mailbox/home/${letterMatch[1].toLowerCase()}`;
   }
 
+  // An offer for discussion on a task, for its two people (docs/product/deal-agent/05-negotiation-contract.md, section 12).
+  const talkMatch = path.match(/^\/gigs\/([^/?#]+)\/talks\/([^/?#]+)\/?$/i);
+  if (talkMatch && uuid.test(talkMatch[1]) && uuid.test(talkMatch[2])) return `/app/gigs/${talkMatch[1].toLowerCase()}/talks/${talkMatch[2].toLowerCase()}`;
+
+  // An order's own page for whoever placed it, and the business's queue at that order for its team (Wave D).
+  const orderMatch = path.match(/^\/order\/([^/?#]+)/i);
+  if (orderMatch && uuid.test(orderMatch[1])) return `/app/orders/${orderMatch[1].toLowerCase()}`;
+  const queueMatch = path.match(/^\/app\/businesses\/([^/?#]+)\/orders\/([^/?#]+)/i);
+  if (queueMatch && uuid.test(queueMatch[1]) && uuid.test(queueMatch[2])) {
+    return `/app/businesses/${queueMatch[1].toLowerCase()}/dashboard?tab=orders&order=${queueMatch[2].toLowerCase()}`;
+  }
+
   // The apps' Pulse is /app/pulse; the web's is the Nearby tab's feed.
   const pulse = path.match(/^\/app\/pulse(?=$|[?#])/i);
   if (pulse) return `/app/feed${path.slice(pulse[0].length)}`;
@@ -93,6 +138,10 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
     return `/app/feed/post/${postMatch[1]}${suffix}`;
   }
 
+  // A conversation in the apps' vocabulary (a person was paid or declined a request: money loop) opens it on the web.
+  const chatMatch = path.match(/^\/chat\/([^/?#]+)/i);
+  if (chatMatch && uuid.test(chatMatch[1])) return `/app/chat/${chatMatch[1].toLowerCase()}${path.slice(chatMatch[0].length)}`;
+
   const listingMatch = path.match(/^\/(?:listings?|marketplace)\/([^/?#]+)/i);
   if (listingMatch && uuid.test(listingMatch[1])) {
     const suffix = path.slice(listingMatch[0].length);
@@ -102,7 +151,9 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   // Plain plan notices open the member view. Invitation tokens and payment links
   // keep their existing public handlers. The host's request list is in the plan.
   const plan = path.match(/^\/plans\/([^/?#]+)(\/requests)?\/?$/i);
-  if (plan && uuid.test(plan[1])) return `/app/plans/${plan[1]}${plan[2] ? '#requests' : ''}`;
+  // Somebody who asks through the shared link waits there too (the phones open Who's coming by the same link).
+  const asks = plan?.[2] || notification?.type === 'plan_guest_waiting';
+  if (plan && uuid.test(plan[1])) return `/app/plans/${plan[1]}${asks ? '#requests' : ''}`;
 
   // Older Home notices linked to pages the web never had: /homes/:id/ownership
   // (the Owners page) and /homes/:id/occupants (the Members page).
@@ -119,6 +170,9 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   if (path === '/mailbox' || path.startsWith('/mailbox/') || path.startsWith('/mailbox?')) {
     return `/app${path}`;
   }
+  // Tax appeal of one home: '/tax-appeal' by itself is the website's own free page.
+  const taxAppeal = path.match(/^\/tax-appeal\?home=([0-9a-f-]+)$/i);
+  if (taxAppeal && uuid.test(taxAppeal[1])) return `/app/tax-appeal?home=${taxAppeal[1].toLowerCase()}`;
   // Place: '/place?section=money' → the web group-detail route.
   // Today's section is the Today tab (one Today, 2026-12-03).
   if (path === '/place' || path.startsWith('/place?')) {

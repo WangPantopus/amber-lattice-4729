@@ -13,7 +13,7 @@
 import { useState, useEffect } from 'react';
 import * as api from '@pantopus/api';
 import type { EndorsementInfo } from '@pantopus/api';
-import { CATEGORY_MAP } from '@/components/discover/constants';
+import { categoryLabel } from '@/components/discover/constants';
 import EndorsementButton from './EndorsementButton';
 
 interface EndorsementSummaryProps {
@@ -111,7 +111,7 @@ export default function EndorsementSummary({
         <div className="space-y-2">
           {byCategory.map(({ category, count: catCount }) => {
             const pct = Math.round((catCount / maxCatCount) * 100);
-            const label = CATEGORY_MAP[category] || category;
+            const label = categoryLabel(category);
             return (
               <div key={category}>
                 <div className="flex items-center justify-between mb-0.5">

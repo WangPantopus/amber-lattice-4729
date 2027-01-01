@@ -112,6 +112,7 @@ struct TodayAirTile: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -182,6 +183,7 @@ struct TodayGoodDayList: View {
                 }
                 .padding(.vertical, 12)
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)

@@ -25,7 +25,7 @@ export const metadata: Metadata = {
   title: `${TITLE} | Pantopus`,
   description: DESCRIPTION,
   alternates: { canonical: '/property-records' },
-  robots: { index: true, follow: true },
+  robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } },
   openGraph: { type: 'website', url: '/property-records', siteName: 'Pantopus', title: TITLE, description: DESCRIPTION, images: [OG_IMAGE] },
   twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION, images: [OG_IMAGE.url] },
 };

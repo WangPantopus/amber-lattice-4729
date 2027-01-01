@@ -209,7 +209,7 @@ Design tokens exported via `@pantopus/theme/tailwind`:
 ```
 src/app/
 ├─ layout.tsx                      ← Root: QueryProvider, Toast, ConfirmDialog
-├─ middleware.ts                   ← Cookie-based auth checks
+├─ proxy.ts                        ← Cookie-based auth checks
 │
 ├─ (auth)/                         ← Public auth group
 │  ├─ login/page.tsx
@@ -288,7 +288,7 @@ src/app/
 
 ### Middleware Route Protection
 
-**File**: `src/middleware.ts`
+**File**: `src/proxy.ts` (Next.js 16's name for the middleware)
 
 The middleware runs on every request matching `['/', '/app/:path*', '/login', '/register']` and enforces auth routing rules:
 
@@ -323,6 +323,14 @@ Request
 | `pantopus_session` | Session presence flag (`"1"`) | Non-httpOnly (JS-visible) |
 | `pantopus_refresh` | Refresh token | httpOnly, path: `/api/users/refresh` |
 | `pantopus_csrf` | CSRF token | Non-httpOnly (read by JS for headers) |
+
+### Opening Pages
+
+- The menus and the bottom bar load a page before it's opened with `router.prefetch(path, { kind: 'full' })`. Without
+  `kind`, Next.js 16 loads only the page's frame, up to its first loading screen, and opening it waits for the server.
+- Opening the page you're already on goes back to its top (`src/instrumentation-client.ts`). On its own, Next.js 16
+  refreshes the page and leaves it where it was scrolled.
+
 
 ---
 
@@ -515,16 +523,16 @@ Lightweight zustand-style stores for ephemeral UI state:
 
 | Setting | Value |
 |---------|-------|
-| **Server URL** | `API_BASE_URL` (same-origin on web) |
-| **Auth** | `{ token: authToken }` in handshake |
-| **Transports** | `['websocket', 'polling']` (WebSocket first, polling fallback) |
-| **withCredentials** | `true` (send cookies as fallback auth) |
+| **Server URL** | `API_BASE_URL`, straight to the API; the site's own address when that way is closed (`src/lib/liveConnection.ts`) |
+| **Auth** | Direct: a one-time pass from `POST /api/auth/live-pass`, new for every connection. Through the site: the httpOnly cookie |
+| **Transports** | Direct: `['websocket']`. Through the site: `['polling', 'websocket']` |
+| **Falls back to the site** | At once when a first connection fails, after 5 s without an answer, 15 s after a working one is lost; then for 10 minutes |
 | **Reconnection attempts** | `Infinity` |
-| **Reconnection delay** | 2 s initial, 30 s max (exponential backoff) |
+| **Reconnection delay** | About 0.5 s, then a second or more as an outage lasts, 30 s at most |
 
 ### Token Synchronization
 
-The SocketProvider polls `getAuthToken()` from the API package every 1 second. If the token changes (e.g., after a refresh), the socket disconnects and reconnects with the new token. If the token is cleared (logout), the socket disconnects entirely.
+The SocketProvider listens for session changes in this tab (`onTokenChange`) and in others (the `storage` event). A new session gets a new connection. When the session is cleared (logout), the socket disconnects entirely. The server ends a connection when the sign-in behind it runs out or is revoked; the page then renews the sign-in and connects again.
 
 ### Socket Events Catalog
 
@@ -881,6 +889,20 @@ The home/household system manages physical addresses and their occupants:
 - Utility-first approach across all components
 - Responsive breakpoints: `sm:`, `md:`, `lg:`, `xl:`
 - Dark mode via `dark:` prefix classes
+
+### What Turbopack does differently
+
+Next.js 16 builds and serves the site with Turbopack, which reads three things differently from webpack without a
+warning, so they are written one way here:
+
+- `composes` in a CSS module is followed one step: a class built on `.btnLight`, itself built on `.btn`, names both
+  (`composes: btn btnLight`).
+- `-webkit-backdrop-filter` goes before `backdrop-filter`; the other way round, only the prefixed line is kept and
+  Chrome and Firefox draw no blur.
+- `next/font/local` names the font family after its constant; a `font-family` in `declarations` doesn't reach the
+  class or the CSS variable, and the text falls back.
+
+`.browserslistrc` holds the oldest browsers the site is built for.
 
 ### Color System
 

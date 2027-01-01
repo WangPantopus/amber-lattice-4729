@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.homes.members
 
+import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.ui.theme.PantopusIcon
 
 /**
@@ -24,21 +25,55 @@ import app.pantopus.android.ui.theme.PantopusIcon
  *      – an owner may not demote themselves (transfer instead)
  *      – the new role must itself pass `assertCanMutateTarget`
  *
- * Deliberately narrower than [MemberRole]: `lease_resident` is an
- * occupancy *label*, not a `ROLE_RANK` key, so it is not assignable.
+ * Narrower than [MemberRole]: a service provider isn't made one here.
  */
 enum class HomeAssignableRole(
     /** Wire value sent in the `role_base` field. */
     val wire: String,
     /** Rank from `backend/utils/homePermissions.js:31`. */
     val rank: Int,
-    /** Short description shown under the label in the picker. */
+    /** Short description shown under the label in the picker; the bills and the calendar only where the app has them. */
     val summary: String,
 ) {
     Owner(wire = "owner", rank = 60, summary = "Full control, including deleting the home."),
-    Admin(wire = "admin", rank = 50, summary = "Manages members, access, bills, and tasks."),
-    Manager(wire = "manager", rank = 40, summary = "Runs day-to-day tasks and access for the home."),
-    Member(wire = "member", rank = 30, summary = "A regular household member."),
+    Admin(
+        wire = "admin",
+        rank = 50,
+        summary =
+            withExtras(
+                "Everything except ownership: settings, members, door codes, repairs, bills.",
+                "Everything except ownership: settings, members, door codes, repairs.",
+            ),
+    ),
+    Manager(
+        wire = "manager",
+        rank = 40,
+        summary =
+            withExtras(
+                "Repairs, bills and the calendar, and what a member sees.",
+                "Repairs, and what a member sees.",
+            ),
+    ),
+
+    /** Somebody who rents the home from its owner: without the household's documents. */
+    LeaseResident(
+        wire = "lease_resident",
+        rank = 35,
+        summary =
+            withExtras(
+                "Rents the home. Tasks. Sees members, Wi-Fi, the calendar, packages and emergency info, not documents.",
+                "Rents the home. Tasks. Sees members, Wi-Fi and emergency info, not documents.",
+            ),
+    ),
+    Member(
+        wire = "member",
+        rank = 30,
+        summary =
+            withExtras(
+                "Tasks. Sees members, documents, emergency info and the calendar.",
+                "Tasks. Sees members, documents and emergency info.",
+            ),
+    ),
     RestrictedMember(
         wire = "restricted_member",
         rank = 20,
@@ -51,15 +86,16 @@ enum class HomeAssignableRole(
     val displayRole: MemberRole
         get() = MemberRole.parse(wire)
 
+    /** Beside "Member" the word "Resident" alone doesn't say what sets the two apart. */
     val label: String
-        get() = displayRole.label
+        get() = if (this == LeaseResident) "Resident (tenant)" else displayRole.label
 
     val icon: PantopusIcon
         get() = displayRole.icon
 
     companion object {
         /**
-         * Parse a wire `role_base`. Unknown values (e.g. `lease_resident`)
+         * Parse a wire `role_base`. Unknown values (e.g. `service_provider`)
          * return null — they exist as occupancy roles but can't be assigned.
          */
         fun parse(raw: String?): HomeAssignableRole? {
@@ -67,6 +103,39 @@ enum class HomeAssignableRole(
             val lower = raw.lowercase()
             return entries.firstOrNull { it.wire == lower }
         }
+    }
+}
+
+/** Launch cut #7 (Household extras): bills and the calendar are named only where the app shows them. */
+private fun withExtras(
+    all: String,
+    launch: String,
+): String = if (LaunchFeatures.householdExtras) all else launch
+
+/**
+ * The answer to "Invited as tenant or roommate. Which is it?"
+ * (`OccupantDto.roleQuestion`): a role given on Members, the member's
+ * again for a roommate. The words are the website's.
+ */
+enum class TenantOrRoommate(
+    val role: HomeAssignableRole,
+    val title: String,
+    val confirm: String,
+) {
+    Roommate(HomeAssignableRole.Member, "Roommate", "Yes, a roommate"),
+    Tenant(HomeAssignableRole.LeaseResident, "Tenant", "Yes, a tenant"),
+    ;
+
+    fun body(name: String): String =
+        when (this) {
+            Roommate -> "Does $name share this home with the household? They can then also open the documents marked for members."
+            Tenant ->
+                "Does $name rent this home? They become a resident: tasks, who lives here, the Wi-Fi and the emergency " +
+                    "information, without the documents."
+        }
+
+    companion object {
+        const val QUESTION = "Invited as tenant or roommate. Which is it? Until you say so, the documents stay closed to them."
     }
 }
 

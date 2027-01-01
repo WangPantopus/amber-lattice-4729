@@ -60,6 +60,9 @@ struct AutoTopBar: View {
             Button { onLeading?() } label: {
                 Icon(leading == .back ? .chevronLeft : .x, size: 21, color: Theme.Color.appText)
                     .frame(width: 40, height: 40)
+                    .clickTakesAll()
+                    .pointerHighlight()
+                    .hitAreaOnBigScreens(horizontal: 2, vertical: 2)
             }
             .accessibilityIdentifier(leading == .back ? "automationsTopBarBack" : "automationsTopBarClose")
             .accessibilityLabel(leading == .back ? "Back" : "Close")
@@ -80,6 +83,8 @@ struct AutoTopBarTextButton: View {
                 if let icon { Icon(icon, size: 16, color: color) }
                 Text(title).font(.system(size: 13.5, weight: .bold)).foregroundStyle(color)
             }
+            .pointerHighlight(outset: Spacing.s2)
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
         }
         .disabled(!isEnabled)
         .accessibilityIdentifier("automationsTopBarAction")
@@ -229,7 +234,7 @@ struct AutoChannelChip: View {
     var body: some View {
         Group {
             if let onTap, !isComingSoon {
-                Button(action: onTap) { chip }
+                Button(action: onTap) { chip.pointerLift(cornerRadius: Radii.pill).hitAreaOnBigScreens(vertical: 10) }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isOn ? [.isSelected, .isButton] : .isButton)
             } else {
@@ -291,16 +296,23 @@ struct AutoUnderlineTabs: View {
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 11)
+                        // The bar stands right above and the page right below, so a tap can't reach past the strip.
+                        .frame(minHeight: WideLayout.isBigScreen ? 44 : nil)
                         .overlay(alignment: .bottom) {
                             Rectangle()
                                 .fill(on ? accent : Color.clear)
                                 .frame(height: 2)
                         }
+                        .clickTakesAll()
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
             }
         }
+        // On a big screen the tabs keep a phone's width, from the leading edge; the strip runs across the page.
+        .frame(maxWidth: WideLayout.isBigScreen ? 180 * CGFloat(tabs.count) : .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
@@ -332,6 +344,9 @@ struct AutoSegmented: View {
                         .background(on ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .pantopusShadow(on ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
+                        .clickTakesAll()
+                        .pointerCardHover(cornerRadius: 7)
+                        .hitAreaOnBigScreens(vertical: 6)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
@@ -382,6 +397,7 @@ struct AutoRadioRow: View {
             .padding(.vertical, 11)
             .frame(minHeight: 48)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
@@ -422,6 +438,8 @@ struct AutoStepper: View {
             }
             .frame(width: 28, height: 28)
             .background(Theme.Color.appSurface, in: Circle())
+            .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -435,6 +453,14 @@ struct AutoSheetHeader: View {
     let title: String
     var subhead: String?
     var trailing: AnyView?
+    /// A screen that is pushed as well as shown in a sheet (Default reminders): pushed, the bar spans the window on
+    /// iPad so Close sits in its top-right corner, as the other Automations bars do. Sheet-only screens keep the bar
+    /// at the sheet's width.
+    var spansWindow = false
+    /// False while the sheet holds changes that would go with it: Esc rests then, the ✕ still closes.
+    var escCloses = true
+    /// Something only this sheet can tell the end of is on its way: the ✕ waits for it.
+    var closeWaits = false
     let onClose: () -> Void
 
     var body: some View {
@@ -459,25 +485,46 @@ struct AutoSheetHeader: View {
                     Icon(.x, size: 16, color: Theme.Color.appTextStrong)
                 }
                 .frame(width: 28, height: 28)
+                .pointerLift(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
             }
             .buttonStyle(.plain)
+            .disabled(closeWaits)
             .accessibilityLabel("Close")
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s2)
+        .modifier(AutoSheetHeaderSpan(spans: spansWindow))
+        // Esc on an iPad's keyboard does what Close does.
+        .closesOnEscape(enabled: escCloses) { onClose() }
+    }
+}
+
+/// `topBarSpansWindow()` for an `AutoSheetHeader` that asks for it.
+private struct AutoSheetHeaderSpan: ViewModifier {
+    let spans: Bool
+
+    func body(content: Content) -> some View {
+        if spans {
+            content.topBarSpansWindow()
+        } else {
+            content
+        }
     }
 }
 
 /// Sticky footer container above the home indicator.
 struct AutoSheetFooter<Content: View>: View {
+    /// Where the page is in two columns, the button sits under the right-hand one, the message it saves.
+    var underTrailingColumn = false
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
             content
-                .padding(.horizontal, Spacing.s4)
+                .dockedAction(margin: Spacing.s4, underTrailingColumn: underTrailingColumn, pageMargin: Spacing.s3)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s5)
         }
@@ -510,6 +557,7 @@ struct AutoPrimaryButton: View {
             .background(Theme.Color.primary600.opacity(isDisabled ? 0.45 : 1))
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(isDisabled ? .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0) : .primary)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled || isSaving)
@@ -534,6 +582,8 @@ struct AutoGhostButton: View {
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.lg)
+            .hitAreaOnBigScreens(vertical: 2)
         }
         .buttonStyle(.plain)
     }
@@ -574,6 +624,7 @@ struct AutoFAB: View {
             }
             .frame(width: 52, height: 52)
             .pantopusShadow(shadow)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
@@ -650,11 +701,14 @@ struct AutoErrorView: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(vertical: Spacing.s1)
             }
             .accessibilityIdentifier("automationsRetry")
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
     }

@@ -187,7 +187,6 @@ fun PlaceHeroCard(
     nudgeText: String,
     modifier: Modifier = Modifier,
     variant: PlaceHeroVariant = PlaceHeroVariant.ALL_CLEAR,
-    onNudgeTap: (() -> Unit)? = null,
     onTap: (() -> Unit)? = null,
 ) {
     val isAlert = variant == PlaceHeroVariant.ALERT
@@ -205,7 +204,7 @@ fun PlaceHeroCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "TODAY'S PULSE",
+                text = "YOUR ADDRESS TODAY",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.77.sp,
@@ -266,7 +265,6 @@ fun PlaceHeroCard(
                             if (isAlert) PantopusColors.warningLight else PantopusColors.appBorderSubtle,
                             RoundedCornerShape(12.dp),
                         )
-                        .let { m -> onNudgeTap?.let { m.clickable(onClick = it) } ?: m }
                         .padding(vertical = 11.dp, horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,

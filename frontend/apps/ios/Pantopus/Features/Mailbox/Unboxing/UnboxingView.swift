@@ -33,9 +33,6 @@ import UIKit
 
 public struct UnboxingView: View {
     @State private var viewModel: UnboxingViewModel
-    @State private var showsPhotoSourcePicker = false
-    @State private var showsCamera = false
-    @State private var showsLibrary = false
     @State private var pickerItem: PhotosPickerItem?
     private let reduceMotionOverride: Bool?
     private let onBack: @MainActor () -> Void
@@ -75,13 +72,16 @@ public struct UnboxingView: View {
                 UnboxNav(accent: accent, onBack: onBack)
                 ScrollView {
                     scrollBody
+                        .marksReadingPiece()
                         .padding(.horizontal, Spacing.s4)
                         .padding(.top, Spacing.s3)
                         .padding(.bottom, 150)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .background(Theme.Color.appBg)
+                .keepsReadingPlace()
             }
+            .mailReadingPlace(viewModel.readingPlace)
             actionShelf
         }
         .background(Theme.Color.appBg)
@@ -97,25 +97,25 @@ public struct UnboxingView: View {
         .pantopusAnimation(.componentState, value: viewModel.toast)
         .confirmationDialog(
             "Add a condition photo",
-            isPresented: $showsPhotoSourcePicker,
+            isPresented: $viewModel.showsPhotoSourcePicker,
             titleVisibility: .visible
         ) {
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button("Take photo") { showsCamera = true }
+                Button("Take photo") { viewModel.showsCamera = true }
                     .accessibilityIdentifier("unboxing_photo_camera")
             }
-            Button("Choose from library") { showsLibrary = true }
+            Button("Choose from library") { viewModel.showsLibrary = true }
                 .accessibilityIdentifier("unboxing_photo_library")
             Button("Cancel", role: .cancel) {}
         }
-        .fullScreenCover(isPresented: $showsCamera) {
-            SystemCameraPicker(isPresented: $showsCamera) { image in
+        .fullScreenCover(isPresented: $viewModel.showsCamera) {
+            SystemCameraPicker(isPresented: $viewModel.showsCamera) { image in
                 guard let data = image.jpegData(compressionQuality: 0.85) else { return }
                 Task { await viewModel.capture(photo: data) }
             }
             .ignoresSafeArea()
         }
-        .photosPicker(isPresented: $showsLibrary, selection: $pickerItem, matching: .images)
+        .photosPicker(isPresented: $viewModel.showsLibrary, selection: $pickerItem, matching: .images)
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
             Task {
@@ -125,6 +125,16 @@ public struct UnboxingView: View {
                 pickerItem = nil
             }
         }
+        .acceptsDroppedPhotos(limit: 1, enabled: takesDrops) { photos in
+            guard let photo = photos.first else { return }
+            Task { await viewModel.capture(dropped: photo.data) }
+        }
+    }
+
+    /// A photo can be dropped here while the shutter would take one.
+    private var takesDrops: Bool {
+        guard case .capture = viewModel.state else { return false }
+        return viewModel.mailId != nil && !viewModel.isBusy
     }
 
     /// The shutter and the filmstrip "+" tile both request a photo. In the
@@ -134,7 +144,7 @@ public struct UnboxingView: View {
         if viewModel.mailId == nil {
             viewModel.capture()
         } else {
-            showsPhotoSourcePicker = true
+            viewModel.showsPhotoSourcePicker = true
         }
     }
 
@@ -173,34 +183,49 @@ public struct UnboxingView: View {
                 Spacer()
                 Shimmer(width: 64, height: 14)
             }
-            Shimmer(height: 220, cornerRadius: Radii.xl)
-            Shimmer(height: 132, cornerRadius: Radii.xl)
-            Shimmer(height: 150, cornerRadius: Radii.xl)
+            MailLoadingColumns {
+                Shimmer(height: 220, cornerRadius: Radii.xl)
+            } trailing: {
+                Shimmer(height: 132, cornerRadius: Radii.xl)
+                Shimmer(height: 150, cornerRadius: Radii.xl)
+            }
         }
         .accessibilityIdentifier("unboxing_loading")
     }
 
     @ViewBuilder
     private func captureBody(_ content: UnboxingContent) -> some View {
-        if WideLayout.isPad {
-            // The photos in one column, what Pantopus read from them in the other, where the window holds two.
+        if WideLayout.mayBeBigScreen {
+            // The photos and what was read from them in one column, where it goes in the other, where the window holds two.
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 headerRow(content: content, filed: false)
                 WideColumns {
                     captureFilmstrip
                         .placeColumn(.leading, order: 0)
                     VStack(alignment: .leading, spacing: Spacing.s4) {
-                        captureDetails(content)
+                        captureSuggestion(content)
                     }
                     .padding(.top, Spacing.s4)
                     .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                    if !content.facts.isEmpty {
+                        packageFacts(content, saved: false)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.leading, order: 2)
+                    }
+                    if PackageGigAvailability.isAvailable {
+                        assemblyGigCard
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 3)
+                    }
                 }
             }
         } else {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 headerRow(content: content, filed: false)
                 captureFilmstrip
-                captureDetails(content)
+                captureSuggestion(content)
+                if !content.facts.isEmpty { packageFacts(content, saved: false) }
+                if PackageGigAvailability.isAvailable { assemblyGigCard }
             }
         }
     }
@@ -215,8 +240,8 @@ public struct UnboxingView: View {
         )
     }
 
-    /// Under the photos on a phone; beside them on an iPad.
-    private func captureDetails(_ content: UnboxingContent) -> some View {
+    /// What it is and which drawer it goes into: under the photos on a phone, beside them on an iPad.
+    private func captureSuggestion(_ content: UnboxingContent) -> some View {
         Group {
             AIElfStripView(content: content.classifyElf)
                 .accessibilityIdentifier("unboxing_elf")
@@ -229,16 +254,19 @@ public struct UnboxingView: View {
                 onSelectAlternate: { _ in },
                 onChooseAnother: {}
             )
-            if !content.facts.isEmpty {
-                OcrFactsList(
-                    title: "On this package",
-                    status: OcrFactsStatus(icon: .package, text: "From the carrier", tone: .neutral),
-                    facts: content.facts
-                )
-                .accessibilityIdentifier("unboxing_facts")
-            }
-            if PackageGigAvailability.isAvailable { assemblyGigCard }
         }
+    }
+
+    /// What the label and the receipt say, under the photos in two columns.
+    private func packageFacts(_ content: UnboxingContent, saved: Bool) -> some View {
+        OcrFactsList(
+            title: "On this package",
+            status: saved
+                ? OcrFactsStatus(icon: .lock, text: "Saved", tone: .success)
+                : OcrFactsStatus(icon: .package, text: "From the carrier", tone: .neutral),
+            facts: content.facts
+        )
+        .accessibilityIdentifier("unboxing_facts")
     }
 
     /// "Need help assembling?" — RN's package gig card
@@ -264,6 +292,7 @@ public struct UnboxingView: View {
                 .frame(height: 44)
                 .background(Theme.Color.businessSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
             })
             .buttonStyle(.plain)
             .disabled(viewModel.isBusy)
@@ -278,25 +307,36 @@ public struct UnboxingView: View {
 
     @ViewBuilder
     private func filedBody(_ content: UnboxingContent) -> some View {
-        if WideLayout.isPad {
-            // Where it was filed in one column, what was saved and what's next in the other, where the window holds two.
+        if WideLayout.mayBeBigScreen {
+            // Where it was filed and what it is in one column, what was set up and what's next in the other, where the
+            // window holds two.
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 headerRow(content: content, filed: true)
                 WideColumns {
                     filedSummary(content)
                         .placeColumn(.leading, order: 0)
+                    filedElf(content)
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                    if !content.facts.isEmpty {
+                        packageFacts(content, saved: true)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.leading, order: 2)
+                    }
                     VStack(alignment: .leading, spacing: Spacing.s4) {
-                        filedDetails(content)
+                        filedNext
                     }
                     .padding(.top, Spacing.s4)
-                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                    .placeColumn(.trailing, order: 3)
                 }
             }
         } else {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 headerRow(content: content, filed: true)
                 filedSummary(content)
-                filedDetails(content)
+                filedElf(content)
+                if !content.facts.isEmpty { packageFacts(content, saved: true) }
+                filedNext
             }
         }
     }
@@ -312,20 +352,14 @@ public struct UnboxingView: View {
         )
     }
 
-    /// Under the filed summary on a phone; beside it on an iPad.
-    private func filedDetails(_ content: UnboxingContent) -> some View {
+    private func filedElf(_ content: UnboxingContent) -> some View {
+        AIElfStripView(content: content.filedElf)
+            .accessibilityIdentifier("unboxing_elf")
+    }
+
+    private var filedNext: some View {
         Group {
-            AIElfStripView(content: content.filedElf)
-                .accessibilityIdentifier("unboxing_elf")
-            if !content.facts.isEmpty {
-                OcrFactsList(
-                    title: "On this package",
-                    status: OcrFactsStatus(icon: .lock, text: "Saved", tone: .success),
-                    facts: content.facts
-                )
-                .accessibilityIdentifier("unboxing_facts")
-            }
-            assemblyGigCard
+            if PackageGigAvailability.isAvailable { assemblyGigCard }
             ScanNextCard(
                 accent: accent,
                 accentDark: accentDark,
@@ -393,6 +427,8 @@ public struct UnboxingView: View {
         body()
             // Not stretched across an iPad window.
             .mailPadBarWidth()
+            // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s4)
@@ -421,6 +457,8 @@ public struct UnboxingView: View {
                 // Dark under white words in dark mode too (appText is near white there).
                 .environment(\.colorScheme, .light)
                 .padding(.bottom, 160)
+                // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                .besideFoldKeepingSize()
                 .transition(.opacity)
                 .task {
                     try? await Task.sleep(nanoseconds: 1_800_000_000)
@@ -450,6 +488,8 @@ private struct UnboxNav: View {
                 }
                 .padding(.horizontal, Spacing.s1)
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Mailbox")
@@ -585,6 +625,7 @@ private struct PrimaryActionButton: View {
             .background(background)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: background.opacity(0.22), radius: 12, x: 0, y: 6)
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -614,6 +655,7 @@ private struct UbChip: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

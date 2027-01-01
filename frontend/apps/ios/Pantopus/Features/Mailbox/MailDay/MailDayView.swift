@@ -29,6 +29,9 @@ public struct MailDayView: View {
     @State private var otherChoicesItemId: String?
     /// Christmas cards' paper sounds (plan 8.3), kept on this phone.
     @State private var cardSounds = CardTableSounds.isOn
+    /// The settings' width, for keeping one column at a form's width where two don't fit.
+    @State private var settingsWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let onClose: @MainActor () -> Void
     /// Nil while there is no history screen or setup flow to open: the
     /// "See full history" link and the setup nudges are then hidden instead
@@ -57,10 +60,6 @@ public struct MailDayView: View {
             }
         }
         .background(Theme.Color.appBg)
-        // The day's sections lie in two columns across an iPad window wide enough; its settings keep a form's width.
-        .readableColumnWidens(
-            from: WideLayout.isPad && !viewModel.isShowingSettings ? WideLayout.minimumScreenWidth : .infinity
-        )
         .overlay(alignment: .bottom) { settingsToastOverlay }
         .task { await viewModel.load() }
         .task {
@@ -75,8 +74,8 @@ public struct MailDayView: View {
         .accessibilityIdentifier("mailDay")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         // Settings draw over the day, and their Back returns to it; a swipe from
-        // the edge would close Mail Day too.
-        .swipeBackDisabled(viewModel.isShowingSettings)
+        // the edge would close Mail Day too. They save as they change.
+        .swipeBackDisabled(viewModel.isShowingSettings, onlyStepsBack: true)
     }
 
     @ViewBuilder
@@ -102,6 +101,9 @@ public struct MailDayView: View {
                             returned: viewModel.returnedCount,
                             remaining: viewModel.remaining
                         ) { Task { await viewModel.finishDay() } }
+                            .sendsOnCommandReturn("Finish day", enabled: viewModel.canFinishDay) {
+                                Task { await viewModel.finishDay() }
+                            }
                     )
                 }
             )
@@ -151,7 +153,7 @@ public struct MailDayView: View {
 
     @ViewBuilder
     private func populatedBody(content: MailDayContent) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             // The day and the pieces that need a call in one column, what's been reviewed in the other, where the
             // window holds two.
             WideColumns {
@@ -182,6 +184,7 @@ public struct MailDayView: View {
             }
             .wideColumnsMargins(Spacing.s4)
             .padding(.bottom, 120)
+            .wideColumnsScreen()
         } else {
             phonePopulatedBody(content: content)
         }
@@ -219,17 +222,19 @@ public struct MailDayView: View {
                     UnreviewedItem(
                         item: item,
                         onRoute: { Task { await viewModel.acceptSuggestion(for: item.id) } },
-                        onSecondary: { otherChoicesItemId = item.id }
+                        onSecondary: { otherChoicesItemId = item.id },
+                        secondaryDialogs: AnyView(otherChoices(ofItem: item.id))
                     )
                 }
             }
         }
-        .confirmationDialog(
+    }
+
+    /// Asked at the piece's own second button.
+    private func otherChoices(ofItem id: String) -> some View {
+        Color.clear.confirmationDialog(
             "Where should this piece go?",
-            isPresented: Binding(
-                get: { otherChoicesItemId != nil },
-                set: { if !$0 { otherChoicesItemId = nil } }
-            ),
+            isPresented: DialogPlace.button(id).isPresented(otherChoicesItemId) { otherChoicesItemId = nil },
             titleVisibility: .visible,
             presenting: otherChoicesItemId
         ) { itemId in
@@ -275,6 +280,8 @@ public struct MailDayView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
+                .pointerHighlight()
+                .mailTapReach(vertical: 9)
             }
         )
         .buttonStyle(.plain)
@@ -300,8 +307,10 @@ public struct MailDayView: View {
 
     @ViewBuilder
     private func emptyBody(content: MailDayContent) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             // The empty mailbox in one column, yesterday and the setup nudges in the other, where the window holds two.
+            // With neither, the second column is left without padding, so it counts as empty.
+            let hasMore = content.yesterdayRecap != nil || (onOpenNudge != nil && !content.setupNudges.isEmpty)
             WideColumns {
                 MailboxEmptyHero(
                     streakDays: content.streakDays,
@@ -320,11 +329,12 @@ public struct MailDayView: View {
                         SetupNudgeStack(nudges: content.setupNudges, onTap: onOpenNudge)
                     }
                 }
-                .padding(.top, Spacing.s4)
-                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                .padding(.top, hasMore ? Spacing.s4 : 0)
+                .placeColumn(.trailing, order: 1, trimsTop: hasMore ? Spacing.s4 : 0)
             }
             .wideColumnsMargins(Spacing.s4)
             .padding(.bottom, Spacing.s5)
+            .wideColumnsScreen()
         } else {
             phoneEmptyBody(content: content)
         }
@@ -376,25 +386,48 @@ public struct MailDayView: View {
     private var settingsBody: some View {
         switch viewModel.settings {
         case .loading:
-            VStack(spacing: Spacing.s3) {
-                Shimmer(width: nil, height: 120, cornerRadius: Radii.lg)
-                Shimmer(width: nil, height: 210, cornerRadius: Radii.lg)
-                Shimmer(width: nil, height: 150, cornerRadius: Radii.lg)
-                Shimmer(width: nil, height: 120, cornerRadius: Radii.lg)
+            Group {
+                if WideLayout.mayBeBigScreen, LaunchFeatures.cardTable {
+                    settingsRoom(MailLoadingColumns(spacing: Spacing.s3) {
+                        Shimmer(width: nil, height: 170, cornerRadius: Radii.lg)
+                    } trailing: {
+                        Shimmer(width: nil, height: 130, cornerRadius: Radii.lg)
+                    })
+                } else {
+                    VStack(spacing: Spacing.s3) {
+                        Shimmer(width: nil, height: 120, cornerRadius: Radii.lg)
+                        Shimmer(width: nil, height: 210, cornerRadius: Radii.lg)
+                        Shimmer(width: nil, height: 150, cornerRadius: Radii.lg)
+                        Shimmer(width: nil, height: 120, cornerRadius: Radii.lg)
+                    }
+                    .padding(.horizontal, Spacing.s4)
+                }
             }
-            .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s4)
             .accessibilityIdentifier("mailDaySettingsLoading")
         case let .loaded(form):
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                deliveryTimeCard(form)
-                if LaunchFeatures.cardTable {
-                    cardSoundsCard
+            Group {
+                if WideLayout.mayBeBigScreen, LaunchFeatures.cardTable {
+                    // The two cards side by side where a big screen holds two columns.
+                    settingsRoom(WideColumns {
+                        deliveryTimeCard(form)
+                            .placeColumn(.leading, order: 0)
+                        cardSoundsCard
+                            .padding(.top, Spacing.s3)
+                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+                    })
+                } else {
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        deliveryTimeCard(form)
+                        if LaunchFeatures.cardTable {
+                            cardSoundsCard
+                        }
+                    }
+                    // A form's width on an iPad, centered.
+                    .mailPadFormWidth()
+                    .padding(.horizontal, Spacing.s4)
                 }
             }
-            // A form's width on an iPad, centered.
-            .mailPadFormWidth()
-            .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s10)
             .accessibilityIdentifier("mailDaySettingsLoaded")
@@ -405,6 +438,17 @@ public struct MailDayView: View {
             .frame(maxWidth: .infinity, minHeight: 320)
             .accessibilityIdentifier("mailDaySettingsError")
         }
+    }
+
+    /// The two cards in the reading column; one under the other (a narrow window, the largest text sizes) they keep a
+    /// form's width.
+    private func settingsRoom(_ cards: some View) -> some View {
+        cards
+            .mailPadFormWidth(
+                WideLayout.splits(width: settingsWidth, dynamicTypeSize: dynamicTypeSize) ? .infinity : MailPadLayout.formWidth
+            )
+            .wideColumnsMargins(Spacing.s4)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { settingsWidth = $0 }
     }
 
     private func deliveryTimeCard(_ form: MailDaySettingsForm) -> some View {
@@ -494,6 +538,8 @@ public struct MailDayView: View {
                             .padding(.vertical, 9)
                             .background(active ? Theme.Color.appText : Theme.Color.appSurfaceSunken)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.md)
+                            .mailTapReach(vertical: 6)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(active ? [.isSelected] : [])
@@ -541,6 +587,8 @@ public struct MailDayView: View {
                 // Dark under white words in dark mode too (appText is near white there).
                 .environment(\.colorScheme, .light)
                 .padding(.bottom, Spacing.s10)
+                // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                .besideFoldKeepingSize()
                 .accessibilityIdentifier("mailDaySettingsToast")
                 .task {
                     try? await Task.sleep(nanoseconds: 2_200_000_000)
@@ -552,14 +600,16 @@ public struct MailDayView: View {
     // MARK: - Loading / error bodies
 
     private var loadingBody: some View {
-        VStack(spacing: Spacing.s4) {
+        MailLoadingColumns {
             Shimmer(width: nil, height: 80, cornerRadius: Radii.lg)
             Shimmer(width: nil, height: 64, cornerRadius: Radii.lg)
             Shimmer(width: nil, height: 160, cornerRadius: Radii.lg)
+        } trailing: {
             Shimmer(width: nil, height: 240, cornerRadius: Radii.lg)
         }
-        .padding(.horizontal, Spacing.s4)
+        .wideColumnsMargins(Spacing.s4)
         .padding(.top, Spacing.s4)
+        .wideColumnsScreen()
         .accessibilityIdentifier("mailDayLoading")
     }
 
@@ -583,6 +633,7 @@ public struct MailDayView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailDayRetry")
@@ -643,6 +694,8 @@ struct FinishDayBar: View {
         }
         // Not stretched across an iPad window.
         .mailPadBarWidth()
+        // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, 10)
         .padding(.bottom, Spacing.s6)
@@ -719,6 +772,7 @@ struct FinishDayBar: View {
                     x: 0,
                     y: isEnabled ? 6 : 0
                 )
+                .pointerLift()
             }
         )
         .buttonStyle(.plain)

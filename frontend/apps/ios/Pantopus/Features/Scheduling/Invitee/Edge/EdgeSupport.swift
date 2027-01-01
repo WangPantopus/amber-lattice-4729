@@ -82,6 +82,16 @@ enum EdgeFormat {
         return "\(day) · \(clock)"
     }
 
+    /// When a booking is, by the clock it was booked with. Where that isn't the phone's clock now, it says whose:
+    /// "Tue, Dec 29 · 1:00 PM EST".
+    static func whenBooked(_ booking: BookingDTO) -> String? {
+        let own = booking.inviteeTimezone.flatMap { TimeZone(identifier: $0) } ?? .current
+        guard let said = dayTime(booking.startAt, tz: own.identifier) else { return nil }
+        guard let start = booking.startAt.flatMap(SchedulingTime.parseUTC),
+              own.secondsFromGMT(for: start) != TimeZone.current.secondsFromGMT(for: start) else { return said }
+        return "\(said) \(DiscoveryTimeZone.abbreviation(for: own.identifier, at: start))"
+    }
+
     private static func meridiem(of clock: String) -> String? {
         if clock.hasSuffix("AM") { return "AM" }
         if clock.hasSuffix("PM") { return "PM" }
@@ -164,16 +174,13 @@ enum EdgeShare {
     }
 
     private static func present(items: [Any]) {
-        guard let scene = UIApplication.shared.connectedScenes
-            .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene,
-            let root = scene.keyWindow?.rootViewController
-        else { return }
-        var top = root
+        // The window the person is using: an iPad can show more than one.
+        guard var top = AppScenes.currentWindow?.rootViewController else { return }
         while let presented = top.presentedViewController {
             top = presented
         }
         let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        activity.popoverPresentationController?.sourceView = top.view
+        BookingLinkActions.centerPopover(of: activity, on: top.view)
         top.present(activity, animated: true)
     }
 }

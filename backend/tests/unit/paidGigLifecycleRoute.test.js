@@ -28,7 +28,7 @@ const post = (path, user = 'payer') => request(app).post(`/api/gigs/${path}`).se
 beforeEach(() => {
   jest.restoreAllMocks(); jest.clearAllMocks(); resetTables();
   mockS3Head.mockResolvedValue({ ContentLength: 32, ContentType: 'image/jpeg' });
-  seedTable('User', [{ id: 'payer', account_type: 'personal' }, { id: 'worker', account_type: 'personal' }]);
+  seedTable('User', [{ id: 'payer', account_type: 'personal' }, { id: 'worker', account_type: 'personal', adult_attested_at: '2026-01-01T00:00:00Z' }]);
   seedTable('Gig', [{ id: 'gig', user_id: 'payer', title: 'Synthetic gig', price: 20, status: 'open',
     accepted_by: null, payment_id: null, owner_confirmed_at: null }]);
   seedTable('GigBid', [{ id: 'bid', gig_id: 'gig', user_id: 'worker', bid_amount: 12.5, status: 'pending_payment', pending_payment_intent_id: 'pay' }]);
@@ -396,6 +396,7 @@ describe('stale bid mutations cannot overtake checkout reservation', () => {
   ])('%s %s preserves frozen terms after a concurrent reservation', async (method, path, user, body, status) => {
     Object.assign(getTable('GigBid')[0], { status, counter_status: 'pending', counter_amount: 99 });
     if (path.endsWith('/counter')) getTable('GigBid')[0].counter_status = null;
+    getTable('Gig')[0].pay_type = 'offers'; // counter-offers and changed amounts belong to the older bidding
     const from = db.from.bind(db);
     jest.spyOn(db, 'from').mockImplementation((table) => {
       const query = from(table);
@@ -1017,13 +1018,14 @@ describe('owner confirmation binds the loaded review before capture', () => {
 
 
 describe('general gig responses do not disclose share credentials or helper coordinates', () => {
-  const privateLocation = { latitude: 40.7128, longitude: -74.006, updated_at: '2026-09-15T12:00:00Z' };
+  const privateLocation = { latitude: 40.7128, longitude: -74.006, updated_at: new Date(Date.now() - 1000).toISOString() };
   function withLocation(share = false) {
     assigned('in_progress');
     Object.assign(getTable('Gig')[0], { status_share_token: 'abcdef1234567890abcdef1234567890',
       status_share_expires_at: '2099-01-01T00:00:00Z', helper_last_location: 'SRID=4326;POINT(-74.006 40.7128)',
       helper_location_updated_at: privateLocation.updated_at, helper_eta_minutes: 12, is_urgent: true,
-      urgent_details: { shareLocationDuringTask: share, helper_last_location: privateLocation, helper_eta_minutes: 9, current_fulfillment_status: 'on_the_way' } });
+      urgent_details: { shareLocationDuringTask: share, helper_last_location: privateLocation, helper_eta_minutes: 9,
+        fulfillment_status_updated_at: new Date(Date.parse(privateLocation.updated_at) - 4000).toISOString(), current_fulfillment_status: 'on_the_way' } });
   }
   const read = actor => {
     // GET /api/gigs/:id resolves the viewer through optionalAuth, which caches each token's user for 15 s.
@@ -1060,12 +1062,12 @@ describe('general gig responses do not disclose share credentials or helper coor
     expect(result.status).toBe(200); expect(result.headers['cache-control']).toContain('no-store'); expect(result.body.gigs).toHaveLength(1);
     expect(result.body.gigs[0].urgent_details).not.toHaveProperty('helper_last_location');
     if (actor !== 'payer') expect(result.body.gigs[0].urgent_details).not.toHaveProperty('helper_eta_minutes');
-    else expect(result.body.gigs[0].urgent_details.helper_eta_minutes).toBe(9);
+    else expect(result.body.gigs[0].urgent_details.helper_eta_minutes).toBe(12);
     expect(getTable('Gig')[0].urgent_details.helper_last_location).toEqual(privateLocation);
   });
   test.each(['payer', 'worker'])('%s retains ETA and the existing consent-gated location reader', async actor => {
     withLocation(false); const result = await read(actor); expect(result.status).toBe(200);
-    expect(result.body.gig.helper_eta_minutes).toBe(12); expect(result.body.gig.urgent_details.helper_eta_minutes).toBe(9);
+    expect(result.body.gig.helper_eta_minutes).toBe(12); expect(result.body.gig.urgent_details.helper_eta_minutes).toBe(12);
     let active = await request(app).get('/api/gigs/gig/active-status').set('x-test-user-id', actor);
     expect(active.status).toBe(200); expect(active.body.helper_location).toBeNull();
     getTable('Gig')[0].urgent_details.shareLocationDuringTask = true;
@@ -1086,7 +1088,7 @@ describe('existing urgent task writer boundaries', () => {
   beforeEach(() => Object.assign(getTable('Gig')[0], {
     user_id: 'payer', accepted_by: 'worker', status: 'assigned', is_urgent: true, starts_asap: false,
     accepted_at: '2026-09-01T00:00:00Z', started_at: null, updated_at: '2026-09-01T00:00:00Z',
-    urgent_details: { shareLocationDuringTask: false, helper_eta_minutes: 9,
+    urgent_details: { shareLocationDuringTask: false, helper_eta_minutes: 9, fulfillment_status_updated_at: new Date(Date.now() - 2000).toISOString(),
       helper_last_location: { latitude: 40.72, longitude: -74 }, current_fulfillment_status: 'on_the_way' },
   }));
   const status = (body = { status: 'arrived' }, actor = 'worker') => request(app)
@@ -1142,7 +1144,7 @@ describe('existing urgent task writer boundaries', () => {
     const response = await status(); expect(response.status).toBe(200);
     expect(Object.keys(response.body.gig).sort()).toEqual(['id', 'is_urgent', 'status', 'urgent_details']);
     expect(response.body.gig.urgent_details).not.toHaveProperty('helper_last_location');
-    expect(getTable('Gig')[0].urgent_details.helper_last_location).toEqual({ latitude: 40.72, longitude: -74 });
+    expect(getTable('Gig')[0].urgent_details).not.toHaveProperty('helper_last_location');
   });
   test.each(['asap', 'legacy-json', 'poster-null-eta'])('preserves the existing %s caller contract', async variant => {
     if (variant === 'asap') Object.assign(getTable('Gig')[0], { is_urgent: false, starts_asap: true });
@@ -1151,7 +1153,7 @@ describe('existing urgent task writer boundaries', () => {
       ? await status({ status: 'in_progress', helper_eta_minutes: null }, 'payer') : await status();
     expect(response.status).toBe(200);
     expect(response.body.fulfillment_status).toBe(variant === 'poster-null-eta' ? 'in_progress' : 'arrived');
-    expect(getTable('Gig')[0].urgent_details.helper_eta_minutes).toBe(9);
+    expect(getTable('Gig')[0].urgent_details).not.toHaveProperty('helper_eta_minutes');
     expect(notifications.createNotification).toHaveBeenCalledTimes(1);
   });
   test('preserves a zero-minute ETA in the active reader', async () => {

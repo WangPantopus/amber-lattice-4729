@@ -17,16 +17,19 @@ import SwiftUI
 final class BookingLimitsStubViewModel {
     let owner: SchedulingOwner
     let eventTypeId: String
+    let fromWorkingHours: Bool
     /// Pushes a deeper scheduling route onto the host navigation stack.
     let push: @MainActor (SchedulingRoute) -> Void
 
     init(
         owner: SchedulingOwner,
         eventTypeId: String,
+        fromWorkingHours: Bool = false,
         push: @escaping @MainActor (SchedulingRoute) -> Void
     ) {
         self.owner = owner
         self.eventTypeId = eventTypeId
+        self.fromWorkingHours = fromWorkingHours
         self.push = push
     }
 }
@@ -40,7 +43,11 @@ struct BookingLimitsStubView: View {
 
     var body: some View {
         BookingLimitsView(
-            viewModel: BookingLimitsViewModel(owner: viewModel.owner, eventTypeId: viewModel.eventTypeId)
+            viewModel: BookingLimitsViewModel(
+                owner: viewModel.owner,
+                eventTypeId: viewModel.eventTypeId,
+                fromWorkingHours: viewModel.fromWorkingHours
+            )
         )
     }
 }

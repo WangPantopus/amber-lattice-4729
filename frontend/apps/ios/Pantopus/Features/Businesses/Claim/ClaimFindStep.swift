@@ -2,7 +2,8 @@
 //  ClaimFindStep.swift
 //  Pantopus
 //
-//  K1 Find your business: one box (name, phone or licence number), results
+//  K1 Find your business: one box (name, phone or licence number), or the
+//  business's own website when it is on no list; results
 //  from state records, business listings and the map in one list, each row
 //  saying where it came from. Picking a row claims nothing.
 //
@@ -12,12 +13,13 @@ import SwiftUI
 struct ClaimFindStep: View {
     @Bindable var model: BusinessClaimModel
     @FocusState private var focused: Bool
+    @FocusState private var websiteFocused: Bool
 
     var body: some View {
         ClaimIdentityChip(mode: model.mode)
         HeadlineBlock(
             "Find your business",
-            subtitle: "Type its name, phone or licence number. If it's in public records, we fill in the rest for you."
+            subtitle: "Type its name, phone or license number. If it's in public records, we fill in the rest for you."
         )
         if let postcard = model.pendingPostcard {
             ClaimNotice(
@@ -32,6 +34,7 @@ struct ClaimFindStep: View {
         }
         searchField
         resultsSection
+        if model.mode == .create { websiteCard }
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.info, size: 14, color: Theme.Color.appTextSecondary)
                 .accessibilityHidden(true)
@@ -43,9 +46,65 @@ struct ClaimFindStep: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// For a business on no list: its website fills in the page.
+    private var websiteCard: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Text("Not on the list? Paste your website")
+                    .scaledFont(16, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                Text("We read it and fill in your page. You check it before anyone sees it.")
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Spacing.s2) {
+                Icon(.globe, size: 16, color: Theme.Color.appTextSecondary)
+                    .allowsHitTesting(false)
+                TextField("yourbusiness.com", text: $model.website)
+                    .scaledFont(16)
+                    .foregroundStyle(Theme.Color.appText)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .focused($websiteFocused)
+                    .onSubmit { Task { await model.readWebsite() } }
+                    .accessibilityLabel("Your website")
+                    .accessibilityIdentifier("businessClaim.website.field")
+            }
+            .padding(.horizontal, Spacing.s3)
+            .frame(minHeight: 48)
+            .typesInFieldOnTap($websiteFocused)
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .strokeBorder(websiteFocused ? Theme.Color.business : Theme.Color.appBorder, lineWidth: websiteFocused ? 2 : 1)
+            )
+            if let failure = model.websiteFailure {
+                ClaimNotice(tone: .warning, text: failure)
+                    .accessibilityIdentifier("businessClaim.website.failure")
+            }
+            ClaimOutlineButton(title: model.isReadingWebsite ? "Reading your website\u{2026}" : "Fill in my page") {
+                websiteFocused = false
+                Task { await model.readWebsite() }
+            }
+            .disabled(model.isReadingWebsite || model.website.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityIdentifier("businessClaim.website.read")
+        }
+        .padding(Spacing.s4)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+        )
+    }
+
     private var searchField: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            Text("Business name, phone or licence")
+            Text("Business name, phone or license")
                 .scaledFont(12)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .accessibilityHidden(true)
@@ -59,7 +118,7 @@ struct ClaimFindStep: View {
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($focused)
-                    .accessibilityLabel("Business name, phone or licence")
+                    .accessibilityLabel("Business name, phone or license")
                     .accessibilityIdentifier("businessClaim.find.field")
                 if !model.query.isEmpty {
                     Button {
@@ -68,6 +127,7 @@ struct ClaimFindStep: View {
                         Icon(.x, size: 14, color: Theme.Color.appTextSecondary)
                             .frame(width: 32, height: 32)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")
@@ -99,16 +159,17 @@ struct ClaimFindStep: View {
             .accessibilityLabel("Searching")
         } else if let failure = model.searchFailure {
             ClaimNotice(tone: .warning, text: failure) {
-                Button("Try again") { model.retrySearch() }
-                    .scaledFont(14, weight: .semibold)
-                    .foregroundStyle(Theme.Color.business)
-                    .frame(minHeight: 44)
+                Button { model.retrySearch() } label: {
+                    Text("Try again").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+                }
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(Theme.Color.business)
             }
         } else if let searched = model.searchedQuery, model.results.isEmpty {
             ClaimNotice(
                 tone: .info,
-                text: "Nothing found for \u{201C}\(searched)\u{201D}. Try its name another way, its phone or its licence "
-                    + "number, or enter it yourself below."
+                text: "Nothing found for \u{201C}\(searched)\u{201D}. Try its name another way, its phone or its license "
+                    + "number, or paste its website below."
             )
         } else if !model.results.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -172,6 +233,7 @@ private struct ClaimResultRow: View {
             }
             .padding(Spacing.s3)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -212,7 +274,7 @@ struct ClaimSourceBadge: View {
     }
 
     private var foreground: Color {
-        candidate.isPublicRecord ? Theme.Color.businessDark : Theme.Color.appTextStrong
+        candidate.isPublicRecord ? Theme.Color.businessInk : Theme.Color.appTextStrong
     }
 }
 

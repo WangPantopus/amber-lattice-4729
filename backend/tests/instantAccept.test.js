@@ -23,6 +23,12 @@ jest.mock('../stripe/stripeService', () => ({
   })),
 }));
 
+// Need now goes to people with a verified home (services/gigPriceRules.js); the helper here has one.
+jest.mock('../services/dispatch/homes', () => ({
+  verifiedHomeIds: jest.fn(async () => ['home-1']),
+  listedAsMinor: jest.fn(async () => false),
+}));
+
 const { resetTables, seedTable, getTable, setRpcMock } = require('./__mocks__/supabaseAdmin');
 const { createNotification } = require('../services/notificationService');
 const stripeService = require('../stripe/stripeService');
@@ -67,6 +73,8 @@ function mockRes() {
 
 beforeEach(() => {
   resetTables();
+  // Taking a task is for adults (services/gigEligibility.js).
+  seedTable('User', [{ id: 'helper-1', adult_attested_at: '2026-01-01T00:00:00Z' }]);
   setRpcMock(async (name, args) => {
     if (name !== 'reserve_instant_gig') return { data: null, error: { message: 'Unexpected RPC' } };
     const gig = getTable('Gig').find(row => row.id === args.p_gig_id);
@@ -204,7 +212,7 @@ describe('POST /:gigId/instant-accept', () => {
     expect(res._json.error).toMatch(/already.*assigned/i);
   });
 
-  test('should reject helper missing payout setup', async () => {
+  test('should let a helper without a payout setup take a paid task', async () => {
     seedOpenInstantGig();
     // No StripeAccount seeded
 
@@ -212,25 +220,8 @@ describe('POST /:gigId/instant-accept', () => {
     const res = mockRes();
     await handler(req, res);
 
-    expect(res._status).toBe(403);
-    expect(res._json.error).toMatch(/payout/i);
-  });
-
-  test('should reject helper with incomplete payout setup', async () => {
-    seedOpenInstantGig();
-    seedTable('StripeAccount', [{
-      id: 'sa-1',
-      user_id: helperId,
-      details_submitted: false,
-      payouts_enabled: false,
-    }]);
-
-    const req = mockReq({ params: { gigId }, user: { id: helperId } });
-    const res = mockRes();
-    await handler(req, res);
-
-    expect(res._status).toBe(403);
-    expect(res._json.error).toMatch(/payout/i);
+    expect(res._status).toBe(200);
+    expect(res._json.gig.status).toBe('assigned');
   });
 
   test('should allow accept for free gig without payout setup', async () => {

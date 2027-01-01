@@ -13,9 +13,15 @@ const logger = require('../utils/logger');
 const { checkHomePermission } = require('../utils/homePermissions');
 const { createNotification, notifyAddressRevealed } = require('../services/notificationService');
 const blockService = require('../services/blockService');
+const { setListingSaved } = require('../services/saved/listingSaves');
 const savedSearchService = require('../services/marketplace/savedSearchService');
 const { assertListingInteractionAllowed } = require('../services/marketplace/listingBlocks');
+const listingOfferService = require('../services/marketplace/listingOfferService');
+const tradeService = require('../services/marketplace/tradeService');
+const listingPhotos = require('../services/marketplace/listingPhotos');
 const { LISTING_LIST } = require('../utils/columns');
+const { budgetOf, withBudget } = require('../utils/wantedBudget');
+const { typedWords, holdingWords } = require('../utils/typedWords');
 const { applyLocationPrecision } = require('../utils/locationPrivacy');
 const { haversineMiles } = require('../utils/geo');
 const { isIsoTime } = require('../utils/pagingValues');
@@ -25,6 +31,8 @@ const {
   hydrateTaskPeople,
   serializeTaskPerson,
 } = require('../utils/listingCreatorIdentity');
+const { namingFor } = require('../utils/shownNames');
+const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 const {
   AREA_SEARCH_CANDIDATE_LIMIT,
   applyMuteAndBlockFilters,
@@ -43,6 +51,10 @@ const {
   widenRadiusMeters,
 } = require('../services/marketplace/locationPrivacy');
 const { getReputation } = require('../services/marketplace/reputationService');
+const dealItems = require('../services/deals/items/listing');
+const { DealError } = require('../services/deals/switches');
+// Lazily: who can see a thing is asked only where that changes (08-private-matches-contract.md, section 7).
+const audience = () => require('../services/deals/items/private/audience');
 const discoveryCacheService = require('../services/marketplace/discoveryCacheService');
 const {
   SAFE_CREATOR_SELECT,
@@ -104,7 +116,8 @@ const LAYER_TYPE_DEFAULTS = {
   vehicles: 'vehicle_sale',
 };
 
-// Expiration rules per listing_type (hours)
+// Expiration rules per listing_type (hours). listing_comes_back() in the database has the same hours for a listing that
+// goes back on sale, in whichever way (20261229053221_listing_comes_back.sql). They belong together: change both.
 const EXPIRATION_RULES = {
   free_item: 48,          // 2 days
   sell_item: 720,         // 30 days
@@ -119,6 +132,9 @@ const EXPIRATION_RULES = {
   flash_sale: 4,          // 4 hours
 };
 
+/** When a listing of this kind ends, counted from now: a new one, and a refreshed one. */
+const endFor = (listingType) => new Date(Date.now() + (EXPIRATION_RULES[listingType] || 720) * 3600000).toISOString();
+
 // Inventory caps per layer (per address)
 const INVENTORY_CAPS = { goods: 10, vehicles: 3, rentals: 1, gigs: 20 };
 
@@ -127,7 +143,18 @@ const REFRESH_COOLDOWN_DAYS = 5;
 
 // ============ VALIDATION SCHEMAS ============
 
+// What a seller confirms and how it changes hands (docs/product/deal-agent/07-items-contract.md). Read only behind `deal_items`, where each
+// answer is checked against the list for its kind; without the switch they are left out, as any field this route doesn't know.
+const dealItemFields = {
+  item: Joi.object({ kind: Joi.string().max(40), facts: Joi.object().pattern(Joi.string().max(40), Joi.any()).max(20) }).allow(null),
+  handoff: Joi.object().unknown(true).allow(null),
+};
+
 const createListingSchema = Joi.object({
+  // Who can see it (17-founder-review.md, 1.1). Only public ones are written here: `private` is refused, never dropped and posted for everybody.
+  audience: Joi.string().valid('public', 'private'),
+  // The private match this takes the place of, as its owner reviewed what ends (docs/product/deal-agent/08-private-matches-contract.md, section 7).
+  replaces: Joi.object({ id: Joi.string().uuid().required(), review_key: Joi.string().max(64).required() }),
   title: Joi.string().min(3).max(255).required(),
   description: Joi.string().max(5000).optional(),
   price: Joi.number().min(0).allow(null).optional(),
@@ -166,6 +193,7 @@ const createListingSchema = Joi.object({
   isAddressAttached: Joi.boolean().default(false),
   isWanted: Joi.boolean().default(false),
   budgetMax: Joi.number().min(0).optional().allow(null),
+  isNegotiable: Joi.boolean().default(false),
   // Geocode provenance (optional, threaded from geo.resolve)
   geocodeProvider: Joi.string().max(50).allow('', null).optional(),
   geocodeAccuracy: Joi.string().max(50).allow('', null).optional(),
@@ -186,17 +214,19 @@ const createListingSchema = Joi.object({
   isPreorder: Joi.boolean().default(false),
   preorderDeadline: Joi.date().iso().allow(null),
   preorderFulfillmentDate: Joi.date().iso().allow(null),
+  ...dealItemFields,
 }).custom((value, helpers) => {
   if ((value.latitude != null) !== (value.longitude != null)) {
     return helpers.error('any.custom', { message: 'latitude and longitude must both be provided together' });
   }
-  // Food category validation: require ingredients and bestByDate
-  if (value.category === 'food_baked_goods') {
+  // Food category validation: require ingredients and bestByDate of whoever offers food, not of someone looking for it
+  const isWantedRequest = value.isWanted || value.listingType === 'wanted_request';
+  if (value.category === 'food_baked_goods' && !isWantedRequest) {
     if (!value.ingredients || value.ingredients.length === 0) {
-      return helpers.error('any.custom', { message: 'ingredients are required for food_baked_goods category' });
+      return helpers.message('Food needs a list of its ingredients.');
     }
     if (!value.bestByDate) {
-      return helpers.error('any.custom', { message: 'bestByDate is required for food_baked_goods category' });
+      return helpers.message('Food needs a best-by date.');
     }
   }
   // Auto-derive layer from category if not provided
@@ -223,9 +253,12 @@ const createListingSchema = Joi.object({
 });
 
 const updateListingSchema = Joi.object({
+  audience: Joi.string().valid('public', 'private'),
   title: Joi.string().min(3).max(255),
   description: Joi.string().max(5000).allow(null, ''),
   price: Joi.number().min(0).allow(null),
+  budgetMax: Joi.number().min(0).allow(null),
+  isNegotiable: Joi.boolean(),
   isFree: Joi.boolean(),
   category: Joi.string().valid(...LISTING_CATEGORIES),
   subcategory: Joi.string().max(100).allow(null, ''),
@@ -246,6 +279,9 @@ const updateListingSchema = Joi.object({
   availableFrom: Joi.date().iso().allow(null),
   availableUntil: Joi.date().iso().allow(null),
   tags: Joi.array().items(Joi.string().max(50)).max(3),
+  ingredients: Joi.array().items(Joi.string().max(200)).max(50).allow(null),
+  bestByDate: Joi.date().iso().allow(null),
+  ...dealItemFields,
 }).min(1);
 
 const reportListingSchema = Joi.object({
@@ -291,6 +327,7 @@ const FIELD_MAP = {
   isAddressAttached: 'is_address_attached',
   isWanted: 'is_wanted',
   budgetMax: 'budget_max',
+  isNegotiable: 'is_negotiable',
   geocodeProvider: 'geocode_provider',
   geocodeAccuracy: 'geocode_accuracy',
   geocodePlaceId: 'geocode_place_id',
@@ -311,6 +348,10 @@ const FIELD_MAP = {
   preorderDeadline: 'preorder_deadline',
   preorderFulfillmentDate: 'preorder_fulfillment_date',
 };
+
+// When it was sold, only while it is. The row keeps it after that (it says which offer's sale sold it), and an app that
+// is given it shows the item as sold, without its button to make an offer or to put it back on sale.
+const soldAtOf = (row) => (['sold', 'traded'].includes(row.status) ? row.sold_at : null);
 
 // A seller whose account can't be read is a Pantopus member. The nearby search's own seller columns (username, user_name,
 // user_profile_picture) are their account's and are never shown: a listing names its seller only as
@@ -349,7 +390,7 @@ function normalizeListing(row) {
     available_until: row.available_until,
     created_at: row.created_at,
     updated_at: row.updated_at,
-    sold_at: row.sold_at,
+    sold_at: soldAtOf(row),
     // An RPC's distance_meters is measured from the stored point; the radius
     // routes set it from the shown point (showPickedListings).
     distance_meters: null,
@@ -363,9 +404,14 @@ function normalizeListing(row) {
     risk_score: row.risk_score || 0,
     context_tags: row.context_tags || [],
     is_wanted: row.is_wanted || false,
-    budget_max: row.budget_max || null,
+    budget_max: (row.is_wanted ? budgetOf(row) : row.budget_max) || null,
+    // Only beside a price: something given away has none to talk about.
+    is_negotiable: Boolean(row.is_negotiable && !row.is_free && !row.is_wanted),
     expires_at: row.expires_at || null,
     carousel_score: row.carousel_score || null,
+    // What a seller of food has to give, for buyers to read. A listing moved out of food keeps them stored, not shown.
+    ingredients: (row.category === 'food_baked_goods' && row.ingredients) || null,
+    best_by_date: (row.category === 'food_baked_goods' && row.best_by_date) || null,
   };
 }
 
@@ -518,11 +564,18 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
     } = req.body;
 
     if (hasOutsideMedia(mediaUrls)) return res.status(400).json(OUTSIDE_MEDIA);
+    if (req.body.audience === 'private') return res.status(409).json(await audience().neverPublic(req.user, { category, free: isFree }));
+    // Only the same thing, for sale or given away, takes the place of a private match: anything else would end that for nothing.
+    if (req.body.replaces && (isWanted || (layer && layer !== 'goods') || (listingType && !['sell_item', 'free_item'].includes(listingType)))) {
+      return res.status(400).json({ error: 'Only something you sell or give away can take its place.', code: 'AUDIENCE_KIND' });
+    }
+    // Checked before anything is claimed or written.
+    const leaving = req.body.replaces ? await audience().leavingPrivate(req.user, req.body.replaces) : null;
+    const itemFields = await dealItems.fieldsFor(req.user, { item: req.body.item, handoff: req.body.handoff }, { row: { category, latitude, longitude, is_free: isFree, listing_type: listingType } });
 
     // Compute expiration from listing type
     const resolvedType = listingType || (isWanted ? 'wanted_request' : (isFree ? 'free_item' : LAYER_TYPE_DEFAULTS[layer || 'goods']));
-    const expirationHours = EXPIRATION_RULES[resolvedType] || 720;
-    const expiresAt = new Date(Date.now() + expirationHours * 3600000).toISOString();
+    const expiresAt = endFor(resolvedType);
 
     // Atomically claim an inventory slot BEFORE inserting the listing.
     // The RPC uses SELECT ... FOR UPDATE to prevent concurrent creates
@@ -589,6 +642,7 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
       is_address_attached: Boolean(homeId && isAddressAttached),
       is_wanted: isWanted || false,
       budget_max: budgetMax || null,
+      is_negotiable: Boolean(req.body.isNegotiable),
       expires_at: expiresAt,
       // Trade fields
       open_to_trades: openToTrades || false,
@@ -605,6 +659,7 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
       is_preorder: isPreorder || false,
       preorder_deadline: preorderDeadline || null,
       preorder_fulfillment_date: preorderFulfillmentDate || null,
+      ...itemFields,
     };
 
     // Geocode provenance (when coordinates are provided)
@@ -625,6 +680,8 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
 
     let listing;
     try {
+      // The private match comes down first: the two never stand side by side.
+      if (leaving) await leaving.end();
       const { data, error } = await supabaseAdmin
         .from('Listing')
         .insert(listingData)
@@ -634,7 +691,7 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
       if (error) throw error;
       listing = data;
     } catch (insertErr) {
-      logger.error('marketplace.create.error', { error: insertErr.message, userId });
+      if (!(insertErr instanceof DealError)) logger.error('marketplace.create.error', { error: insertErr.message, userId });
       // Release the inventory slot if we claimed one before the failed insert
       if (slotClaimed) {
         // Query builders are thenables without .catch: wrap the call so it is
@@ -645,8 +702,12 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
         })).catch(err => ({ error: err }));
         if (relErr) logger.warn('marketplace.create.slot_release_error', { error: relErr.message });
       }
+      if (insertErr instanceof DealError) throw insertErr;
+      if (leaving) await leaving.undo();
       return res.status(500).json({ error: 'Failed to create listing' });
     }
+
+    if (leaving) await leaving.into(listing.id);
 
     // Optionally create a feed reference post
     if (shareToFeed) {
@@ -698,9 +759,10 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
       layer: resolvedLayer, listingType: resolvedType,
       hasCoordinates: !!(latitude && longitude),
     });
-    const responseListing = applyLocationPrivacy(await normalizeListingWithHydratedCreator(listing), userId);
+    const responseListing = { ...applyLocationPrivacy(await normalizeListingWithHydratedCreator(listing), userId), ...await dealItems.onPage(listing, req.user) };
     res.status(201).json({ message: 'Listing created successfully', listing: responseListing });
   } catch (err) {
+    if (err instanceof DealError) return res.status(err.status).json({ error: err.message, code: err.code, ...err.more });
     logger.error('marketplace.create.error', { error: err.message, userId: req.user?.id });
     res.status(500).json({ error: 'Failed to create listing' });
   }
@@ -1120,11 +1182,10 @@ router.get('/search', optionalAuth, async (req, res) => {
     }
 
     // Fallback: no location OR location RPC failed/timed out
-    let query = supabaseAdmin
+    let query = holdingWords(supabaseAdmin
       .from('Listing')
       .select(`*, creator:user_id (${SAFE_CREATOR_SELECT})`)
-      .eq('status', 'active')
-      .textSearch('search_vector', q.trim(), { type: 'websearch' })
+      .eq('status', 'active'), typedWords(q), ['title', 'description'])
       .order('created_at', { ascending: false })
       .range(parseInt(offset), parseInt(offset) + parseInt(limit) - 1);
 
@@ -1191,7 +1252,7 @@ router.get('/me', verifyToken, async (req, res) => {
     const hasMore = typeof total === 'number' ? offsetNum + limitNum < total : false;
 
     res.json({
-      listings: await applyLocationPrivacyBatch(listings || [], userId),
+      listings: await applyLocationPrivacyBatch((listings || []).map(withBudget), userId),
       pagination: { limit: limitNum, offset: offsetNum, total, hasMore },
     });
   } catch (err) {
@@ -1231,7 +1292,7 @@ router.get('/saved', verifyToken, async (req, res) => {
     }
 
     // Filter out saves where listing was deleted
-    const validSaves = (saves || []).filter(s => s.listing);
+    const validSaves = (saves || []).filter(s => s.listing && s.listing.status !== 'draft');
 
     await hydrateListingCreatorIdentities(validSaves.map(s => s.listing));
     const savedListings = validSaves.map(s => ({ ...normalizeListing(s.listing), savedAt: s.created_at }));
@@ -1255,11 +1316,15 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
     const { userId } = req.params;
     const { limit = 50, offset = 0 } = req.query;
 
+    // As their profile and every single listing: across a block, in either direction, there is nothing to see.
+    if (req.user?.id && req.user.id !== userId && await blockService.isBlocked(userId, req.user.id)) return res.json({ listings: [] });
+
     const { data: listings, error } = await supabaseAdmin
       .from('Listing')
       .select(LISTING_LIST)
       .eq('user_id', userId)
       .eq('status', 'active')
+      .or('expires_at.is.null,expires_at.gt.' + new Date().toISOString())
       .order('created_at', { ascending: false })
       .range(parseInt(offset), parseInt(offset) + parseInt(limit) - 1);
 
@@ -1268,7 +1333,7 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch user listings' });
     }
 
-    res.json({ listings: await applyLocationPrivacyBatch(listings || [], req.user?.id || null) });
+    res.json({ listings: await applyLocationPrivacyBatch((listings || []).map(withBudget), req.user?.id || null) });
   } catch (err) {
     logger.error('User listings fetch error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch user listings' });
@@ -1369,15 +1434,14 @@ router.post('/:id/refresh', verifyToken, async (req, res) => {
       if (Date.now() - lastRefresh < cooldownMs) {
         const nextRefresh = new Date(lastRefresh + cooldownMs);
         return res.status(429).json({
-          error: `Refresh cooldown active. Try again after ${nextRefresh.toISOString()}`,
+          error: `You can refresh a listing once every ${REFRESH_COOLDOWN_DAYS} days.`,
           next_refresh_at: nextRefresh.toISOString(),
         });
       }
     }
 
     // Extend expiration based on listing type
-    const expirationHours = EXPIRATION_RULES[listing.listing_type] || 720;
-    const newExpiresAt = new Date(Date.now() + expirationHours * 3600000).toISOString();
+    const newExpiresAt = endFor(listing.listing_type);
 
     const { data: updated, error: updateErr } = await supabaseAdmin
       .from('Listing')
@@ -1421,11 +1485,11 @@ router.get('/:id/similar', optionalAuth, async (req, res) => {
     // Fetch the source listing's category and price
     const { data: listing, error: fetchErr } = await supabaseAdmin
       .from('Listing')
-      .select('id, category, condition, listing_type, price, latitude, longitude, location_precision, reveal_policy, visibility_scope')
+      .select('id, user_id, status, category, condition, listing_type, price, latitude, longitude, location_precision, reveal_policy, visibility_scope')
       .eq('id', id)
       .single();
 
-    if (fetchErr || !listing) {
+    if (fetchErr || !listing || (listing.status === 'draft' && listing.user_id !== viewerUserId)) {
       return res.status(404).json({ error: 'Listing not found' });
     }
 
@@ -1509,6 +1573,13 @@ router.get('/:id/similar', optionalAuth, async (req, res) => {
 });
 
 
+/** Whether this person's offer on it was accepted, or their purchase is done. Unread counts as no. */
+async function boughtBy(listingId, userId) {
+  if (!userId) return false;
+  const { data } = await supabaseAdmin.from('ListingOffer').select('id').eq('listing_id', listingId).eq('buyer_id', userId).in('status', ['accepted', 'completed']).limit(1);
+  return Boolean(data?.length);
+}
+
 // Common bot user-agent patterns
 // `(?<!ok)http`: the Android app's client is OkHttp ("okhttp/4.x"), a person, not a bot.
 const BOT_UA_PATTERN = /bot|crawl|spider|slurp|facebookexternal|whatsapp|telegram|preview|fetch|(?<!ok)http|curl|wget|python|java\/|go-http|axios|node-fetch|postman/i;
@@ -1534,6 +1605,12 @@ router.get('/:id', optionalAuth, async (req, res) => {
 
     const isOwner = viewerUserId && listing.user_id === viewerUserId;
 
+    // A draft is its seller's alone, also one that was public before and is a private match now.
+    if (listing.status === 'draft' && !isOwner) return res.status(404).json({ error: 'Listing not found' });
+
+    // Taken down after a report: its seller sees that, and whoever bought it still finds their sale. Nobody else opens it.
+    if (listing.taken_down_at && !isOwner && !(await boughtBy(id, viewerUserId))) return res.status(404).json({ error: 'Listing not found' });
+
     // Profile blocks (UserBlock) hide a listing in both directions, as browse does and as posts are hidden.
     if (viewerUserId && !isOwner && await blockService.isBlocked(listing.user_id, viewerUserId)) {
       return res.status(404).json({ error: 'Listing not found' });
@@ -1548,7 +1625,8 @@ router.get('/:id', optionalAuth, async (req, res) => {
         .eq('listing_id', id)
         .eq('grantee_user_id', viewerUserId)
         .maybeSingle();
-      if (grant) {
+      // It was given for this sale: it ends with it.
+      if (grant && await boughtBy(id, viewerUserId)) {
         grantedUserIds = new Set([String(viewerUserId)]);
       }
     }
@@ -1615,6 +1693,9 @@ router.get('/:id', optionalAuth, async (req, res) => {
     res.json({
       listing: {
         ...visibleListing,
+        ...await dealItems.onPage(listing, req.user),
+        ...(isOwner && listing.status === 'draft' ? await audience().movedOf(listing, req.user) : {}),
+        ...(isOwner && listing.taken_down_at ? { taken_down_at: listing.taken_down_at } : {}),
         userHasSaved,
         creator: visibleListing.creator ? { ...visibleListing.creator, reputation } : null,
       },
@@ -1637,13 +1718,14 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
     const { id } = req.params;
     const userId = req.user.id;
 
-    const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing').select('user_id, media_urls').eq('id', id).single();
+    const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing').select('user_id, status, layer, price, media_urls, media_types, media_thumbnails, title, category, condition, is_free, is_wanted, listing_type, latitude, longitude, item_facts, handoff, facts_version, facts_changed').eq('id', id).maybeSingle();
     if (fetchErr) {
       logger.error('Error fetching listing for edit', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
     }
     if (!existing) return res.status(404).json({ error: 'Listing not found' });
     if (existing.user_id !== userId) return res.status(403).json({ error: 'You can only edit your own listings' });
+    if (req.body.audience === 'private') return res.status(409).json(await audience().neverPublic(req.user, { category: req.body.category ?? existing.category, free: req.body.isFree ?? existing.is_free, editing: true }));
     if (hasOutsideMedia(req.body.mediaUrls, existing.media_urls || [])) {
       return res.status(400).json(OUTSIDE_MEDIA);
     }
@@ -1652,6 +1734,43 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
     for (const [camel, snake] of Object.entries(FIELD_MAP)) {
       if (req.body[camel] !== undefined) updates[snake] = req.body[camel];
     }
+    // A photo that was taken off leaves the listing with its small copy, and what each of the others is stays beside it.
+    const takenOff = updates.media_urls ? (existing.media_urls || []).filter((url) => !updates.media_urls.includes(url)) : [];
+    if (updates.media_urls) {
+      updates.media_types = updates.media_types?.length === updates.media_urls.length ? updates.media_types : listingPhotos.typesOf(updates.media_urls, existing);
+      updates.media_thumbnails = listingPhotos.smallOnes(updates.media_urls, existing.media_thumbnails);
+    } else delete updates.media_types;
+    if (updates.is_free === true && !existing.is_wanted) updates.price = 0;
+    // What is promised stays as it was promised: a thing somebody was given gets no price meanwhile, and one that somebody agreed to pay for
+    // isn't given away beside that.
+    if (!existing.is_wanted && updates.is_free !== undefined && updates.is_free !== Boolean(existing.is_free)) {
+      const name = await listingOfferService.promisedTo(id);
+      if (name) {
+        return res.status(409).json({
+          error: existing.is_free ? `You promised this to ${name} for free. End that first if you want to sell it.` : `${name} agreed on a price with you. End that first if you want to give it away.`,
+          code: 'PROMISED',
+        });
+      }
+    }
+    // Given away or sold is also what kind of listing it is: by that buyers say "I'm interested" or name a price, and it ends after two
+    // days or thirty. A thing that was free and is sold now is listed as sold from now on, and the other way around.
+    if (!existing.is_wanted && updates.is_free === false && existing.listing_type === 'free_item') {
+      updates.listing_type = LAYER_TYPE_DEFAULTS[existing.layer] || 'sell_item';
+      if (existing.status === 'active') updates.expires_at = endFor(updates.listing_type);
+      // It never had a price: none is said for it until its seller names one.
+      if (updates.price === undefined && !(existing.price > 0)) updates.price = null;
+    } else if (!existing.is_wanted && updates.is_free === true && existing.listing_type === 'sell_item') {
+      updates.listing_type = 'free_item';
+    }
+    // As a new listing keeps it: 0 is no budget.
+    if (updates.budget_max === 0) updates.budget_max = null;
+    // Somebody looking for something has one amount, and what was said last counts. An older price would come back as the
+    // budget that was just changed or emptied, and a form that only knows the price (the website's, and the phones' before
+    // they asked for a budget) means the budget by it.
+    if (existing.is_wanted) {
+      if (updates.budget_max !== undefined) updates.price = updates.price ?? null;
+      else if (updates.price > 0) updates.budget_max = updates.price;
+    }
 
     // Set geocode provenance timestamps when coordinates change
     if (req.body.latitude !== undefined || req.body.longitude !== undefined) {
@@ -1659,14 +1778,19 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
       updates.geocode_source_flow = 'listing_edit';
       updates.geocode_created_at = new Date().toISOString();
     }
+    const itemFields = await dealItems.fieldsFor(req.user, { item: req.body.item, handoff: req.body.handoff }, { row: { ...existing, ...updates }, before: existing });
 
-    const { data: listing, error } = await supabaseAdmin
+    let saving = supabaseAdmin
       .from('Listing')
-      .update(updates)
-      .eq('id', id)
+      .update({ ...updates, ...itemFields })
+      .eq('id', id);
+    // The facts are one column: saved only over what was read, so that two devices can't undo each other.
+    if (Object.keys(itemFields).length) saving = saving.eq('facts_version', existing.facts_version);
+    const { data: listing, error } = await saving
       .select(`*, creator:user_id (${SAFE_CREATOR_SELECT})`)
-      .single();
+      .maybeSingle();
 
+    if (!error && !listing) return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
     if (error) {
       logger.error('Error updating listing', { error: error.message, listingId: id });
       return res.status(500).json({ error: 'Failed to update listing' });
@@ -1674,12 +1798,19 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
 
     const fieldsUpdated = Object.keys(updates).filter(k => k !== 'updated_at');
     logger.info('marketplace.edit', { listingId: id, userId, fieldsUpdated });
+    if (takenOff.length) void listingPhotos.removeFiles(id, takenOff);
+    // Whoever made an offer on what isn't so any more is told.
+    await dealItems.changed(req.user, existing, listing);
+    // A card that Pantopus held by itself was held for what the page said before.
+    if (listing.facts_version !== existing.facts_version) require('../services/deals/spend/hold').afterCorrection(listing.id).catch((err) => logger.warn('deals.hold_correction_not_seen', { listingId: listing.id, error: err.message }));
 
     res.json({
       message: 'Listing updated successfully',
-      listing: applyLocationPrivacy(await normalizeListingWithHydratedCreator(listing), userId),
+      listing: { ...applyLocationPrivacy(await normalizeListingWithHydratedCreator(listing), userId), ...await dealItems.onPage(listing, req.user) },
     });
   } catch (err) {
+    if (err instanceof DealError) return res.status(err.status).json({ error: err.message, code: err.code, ...err.more });
+    if (err.status) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     logger.error('marketplace.edit.error', { error: err.message, listingId: req.params.id });
     res.status(500).json({ error: 'Failed to update listing' });
   }
@@ -1704,6 +1835,30 @@ async function releaseListingSlot(listing, context) {
   if (error) logger.warn('marketplace.slot_release_error', { error: error.message, listingId: listing.id, context });
 }
 
+/** Whether an item is on hold for an accepted offer or trade: then it still has its Home's slot. Unread counts as no: a slot is then claimed, as for any other. */
+async function heldForSomeone(listing) {
+  if (listing.status !== 'pending_pickup') return false;
+  const reads = await Promise.all([
+    supabaseAdmin.from('ListingOffer').select('id').eq('listing_id', listing.id).eq('status', 'accepted').limit(1),
+    supabaseAdmin.from('ListingTrade').select('id').eq('status', 'accepted').or(`target_listing_id.eq.${listing.id},offered_listing_ids.cs.{${listing.id}}`).limit(1),
+  ]);
+  for (const { error } of reads) if (error) logger.warn('marketplace.status.held_read_error', { error: error.message, listingId: listing.id });
+  return reads.some(({ data }) => data?.length);
+}
+/**
+ * takeListingBack, answered as the update beside it is: { data: listing or null when it changed meanwhile, error }. An `error` with a `status` is a
+ * refusal for the seller (a buyer's card is being charged for it): that is said, and nothing else happens.
+ */
+async function takeBack(existing, status) {
+  try {
+    await tradeService.endTradesOf(existing, status);
+    const done = await listingOfferService.takeListingBack({ listingId: existing.id, sellerId: existing.user_id, from: existing.status, to: status });
+    return { data: done?.listing || null, error: null };
+  } catch (error) {
+    return { data: null, error };
+  }
+}
+
 /**
  * PATCH /api/listings/:id/status
  * Change listing status (mark sold, archive, reactivate, etc.)
@@ -1713,13 +1868,17 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     const { id } = req.params;
     const userId = req.user.id;
     const { status } = req.body;
+    // Marked sold while a buyer's card is held for it: whether the seller was paid another way (true: the card isn't
+    // charged) or sells it to that buyer (false: the buyer is asked to confirm, 409 BUYER_CONFIRMS). Not said, the answer is
+    // 409 BUYER_CARD_HELD and nothing changes.
+    const paidAnotherWay = typeof req.body.paid_another_way === 'boolean' ? req.body.paid_another_way : undefined;
 
     if (!status || !LISTING_STATUSES.includes(status)) {
       return res.status(400).json({ error: `Invalid status. Must be one of: ${LISTING_STATUSES.join(', ')}` });
     }
 
     const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing')
-      .select('id, user_id, status, home_id, is_address_attached, layer').eq('id', id).single();
+      .select('id, user_id, title, status, sold_at, home_id, is_address_attached, layer, taken_down_at').eq('id', id).maybeSingle();
     if (fetchErr) {
       logger.error('Error fetching listing for status change', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1727,10 +1886,32 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Listing not found' });
     if (existing.user_id !== userId) return res.status(403).json({ error: 'You can only change status of your own listings' });
 
+    if (existing.taken_down_at && !['sold', 'archived'].includes(status)) {
+      return res.status(409).json({ error: 'Pantopus took this down after a report, so it can’t go back on sale. If you think that’s a mistake, contact support.', code: 'TAKEN_DOWN' });
+    }
+
+    // Sold, and its buyer's card payment may still be going through: that is settled before the listing is anything else
+    // (409 PAYMENT_PENDING while it can't be). Marked sold again, the answer is how that sale stands.
+    const alreadySold = existing.status === 'sold';
+    // Sold while they were tapping "back on sale": that tap was about an item that still was theirs to sell.
+    if (alreadySold && status !== 'sold' && Date.now() - Date.parse(existing.sold_at) < 60 * 1000 && await listingOfferService.soldByBuyer(id, existing.sold_at)) {
+      return res.status(409).json({ error: 'This was sold a moment ago. Reload it to see where it stands.', code: 'LISTING_CHANGED' });
+    }
+    if (alreadySold) await listingOfferService.settleListingSale(id, { paidAnotherWay: status === 'sold' && paidAnotherWay });
+
+    // It is a private match now: making it public again is a review of its own, with every switch on or off.
+    // Whatever it is set to but a draft, its old page would open again.
+    if (existing.status === 'draft' && status !== 'draft' && await audience().twinOf(existing)) {
+      return res.status(409).json({ error: 'This is a private match now. Change who can see it there.', code: 'PRIVATE_NOW' });
+    }
+
     // An address-attached listing holds one of its Home's inventory slots while
     // it is active: going back to active claims one (within the cap), and
     // leaving active gives it back, as the expiry job already does.
-    const reclaimsSlot = status === 'active' && existing.status !== 'active' && isAddressAttachedListing(existing);
+    // Held for an accepted offer or trade it never gave the slot back: there is none to claim, and it goes back once the item is put away or sold to
+    // somebody else.
+    const held = isAddressAttachedListing(existing) && await heldForSomeone(existing);
+    const reclaimsSlot = status === 'active' && existing.status !== 'active' && isAddressAttachedListing(existing) && !held;
     if (reclaimsSlot) {
       const maxCount = INVENTORY_CAPS[existing.layer] || 10;
       const { data: claimed, error: claimErr } = await supabaseAdmin.rpc(
@@ -1748,29 +1929,48 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
       }
     }
 
+    // Sold to the buyer whose card is held for it: their offer completes with it, and it is sold already.
+    const soldToBuyer = status === 'sold' && !alreadySold && await listingOfferService.sellToPayingBuyer(id, { paidAnotherWay });
+
+    // On sale again, others find it: listing_comes_back() in the database sees to its end, and that it isn't put away any more.
     const updates = { status, updated_at: new Date().toISOString() };
-    if (status === 'sold') updates.sold_at = new Date().toISOString();
+    // When it was sold stays: it is also what says which offer's sale sold it.
+    if (status === 'sold' && !alreadySold) updates.sold_at = new Date().toISOString();
     if (status === 'archived') updates.archived_at = new Date().toISOString();
 
-    const { data: listing, error } = await supabaseAdmin
+    // Back on sale, put away or sold to someone else: an offer that was accepted for it ends with that, or what its buyer had begun to pay, in one step.
+    const takenBack = status !== existing.status && !soldToBuyer && ['active', 'archived', 'draft', 'sold'].includes(status);
+    const { data: listing, error } = takenBack ? await takeBack(existing, status) : await supabaseAdmin
       .from('Listing')
-      .update(updates)
+      .update(soldToBuyer ? { updated_at: updates.updated_at } : updates)
       .eq('id', id)
+      // Sold or changed by someone else this moment: what they did stands.
+      .eq('status', soldToBuyer ? 'sold' : existing.status)
       .select('id, status, sold_at, archived_at')
-      .single();
+      .maybeSingle();
 
+    if (error?.status) {
+      if (reclaimsSlot) await releaseListingSlot(existing, 'status_refused');
+      throw error;
+    }
+    if (!error && !listing) {
+      if (reclaimsSlot) await releaseListingSlot(existing, 'status_changed_meanwhile');
+      return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
+    }
     if (error) {
       logger.error('Error updating listing status', { error: error.message, listingId: id });
       if (reclaimsSlot) await releaseListingSlot(existing, 'status_update_failed');
       return res.status(500).json({ error: 'Failed to update listing status' });
     }
-    if (existing.status === 'active' && status !== 'active' && isAddressAttachedListing(existing)) {
+    if ((existing.status === 'active' && status !== 'active' && isAddressAttachedListing(existing)) || (held && !soldToBuyer && !['active', 'pending_pickup'].includes(status))) {
       await releaseListingSlot(existing, 'status_change');
     }
+    if (status !== existing.status && status !== 'pending_pickup' && !soldToBuyer && !takenBack) await listingOfferService.releaseCheckouts(id);
 
-    res.json({ message: `Listing marked as ${status}`, listing });
+    res.json({ message: `Listing marked as ${status}`, listing: { ...listing, sold_at: soldAtOf(listing) } });
   } catch (err) {
     logger.error('Listing status update error', { error: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}), ...(err.details || {}) });
     res.status(500).json({ error: 'Failed to update listing status' });
   }
 });
@@ -1786,7 +1986,7 @@ router.delete('/:id', verifyToken, async (req, res) => {
     const userId = req.user.id;
 
     const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing')
-      .select('id, user_id, status, home_id, is_address_attached, layer').eq('id', id).single();
+      .select('id, user_id, status, home_id, is_address_attached, layer, media_urls').eq('id', id).maybeSingle();
     if (fetchErr) {
       logger.error('Error fetching listing for deletion', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1794,19 +1994,37 @@ router.delete('/:id', verifyToken, async (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Listing not found' });
     if (existing.user_id !== userId) return res.status(403).json({ error: 'You can only delete your own listings' });
 
-    const { error } = await supabaseAdmin.from('Listing').delete().eq('id', id);
+    // Deleting it deletes its offers. A sale that is being paid is settled first, and every offer that was accepted for it ends before it is gone, with
+    // what its buyer had begun to pay: it is put away in that step, so that nothing new begins meanwhile.
+    const held = isAddressAttachedListing(existing) && await heldForSomeone(existing);
+    await listingOfferService.keepSales(id);
+    if (existing.status !== 'sold') await tradeService.endTradesOf(existing, 'gone');
+    const closed = existing.status === 'sold' || await listingOfferService.takeListingBack({ listingId: id, sellerId: userId, from: existing.status, to: 'gone' });
+    // It is put away now, whatever comes of the delete below: one that was on sale or held gives its Home's inventory slot back here, as a second try finds it archived.
+    if (closed && (held || (existing.status === 'active' && isAddressAttachedListing(existing)))) {
+      await releaseListingSlot(existing, 'delete');
+    }
+    const { data: deleted, error } = closed ? await supabaseAdmin.from('Listing').delete().eq('id', id).eq('status', existing.status === 'sold' ? 'sold' : 'archived').select('id') : { data: [], error: null };
+    // Its buyer paid, or somebody reported it, in the same moment (keep_reported_sale): the reason is read again, and it stays.
+    if (error?.message?.includes('ITEM_SALE_OPEN')) {
+      await listingOfferService.keepSales(id);
+      return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
+    }
     if (error) {
       logger.error('Error deleting listing', { error: error.message, listingId: id });
       return res.status(500).json({ error: 'Failed to delete listing' });
     }
-    // A deleted active listing gives its Home's inventory slot back.
-    if (existing.status === 'active' && isAddressAttachedListing(existing)) {
-      await releaseListingSlot(existing, 'delete');
+    if (!deleted?.length) {
+      return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
     }
+
+    // Its photos go with it, as a post's do.
+    void listingPhotos.removeFiles(id, existing.media_urls);
 
     res.json({ message: 'Listing deleted successfully' });
   } catch (err) {
     logger.error('Listing delete error', { error: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     res.status(500).json({ error: 'Failed to delete listing' });
   }
 });
@@ -1814,19 +2032,23 @@ router.delete('/:id', verifyToken, async (req, res) => {
 
 /**
  * POST /api/listings/:id/save
- * Toggle save/bookmark on a listing
+ * { saved: true | false } sets it; with no body it toggles, as older apps send it.
  */
 router.post('/:id/save', verifyToken, async (req, res) => {
   try {
     const { id } = req.params;
     const userId = req.user.id;
 
-    // The function is SECURITY DEFINER and no longer executable by client roles; it takes the
-    // person from the verified token (userId), never from the request body.
-    const { data: saved, error } = await supabaseAdmin.rpc('toggle_listing_save', {
-      p_listing_id: id,
-      p_user_id: userId,
-    });
+    // The save state the client wants (a repeated request changes nothing), or the legacy toggle. The function is
+    // SECURITY DEFINER and no longer executable by client roles; it takes the person from the verified token (userId),
+    // never from the request body.
+    let saved;
+    let error;
+    if (typeof req.body?.saved === 'boolean') {
+      try { saved = await setListingSaved(id, userId, req.body.saved); } catch (err) { error = err; }
+    } else {
+      ({ data: saved, error } = await supabaseAdmin.rpc('toggle_listing_save', { p_listing_id: id, p_user_id: userId }));
+    }
 
     if (error) {
       logger.error('Error toggling listing save', { error: error.message, listingId: id });
@@ -1862,24 +2084,35 @@ router.post('/:id/report', verifyToken, validate(reportListingSchema), async (re
     const { reason, details } = req.body;
     const userId = req.user.id;
 
-    const { data: listing, error: fetchErr } = await supabaseAdmin.from('Listing').select('id').eq('id', listingId).single();
+    const { data: listing, error: fetchErr } = await supabaseAdmin.from('Listing').select('id').eq('id', listingId).maybeSingle();
     if (fetchErr) {
       logger.error('Error fetching listing for report', { error: fetchErr.message, listingId });
       return res.status(500).json({ error: 'Failed to fetch listing' });
     }
     if (!listing) return res.status(404).json({ error: 'Listing not found' });
 
-    const { error } = await supabaseAdmin.from('ListingReport').insert({
+    // One open report for each person and item, as a task's.
+    const { data: open, error: openErr } = await supabaseAdmin.from('ListingReport').select('id').eq('listing_id', listingId).eq('reported_by', userId)
+      .in('status', ['pending', 'reviewed']).limit(1);
+    if (openErr) {
+      logger.error('Error reading reports of a listing', { error: openErr.message, listingId });
+      return res.status(500).json({ error: 'Failed to report listing' });
+    }
+    if (open.length) return res.json({ message: 'You reported this already. We will review it shortly.', already_reported: true });
+
+    const { data: filed, error } = await supabaseAdmin.from('ListingReport').insert({
       listing_id: listingId,
       reported_by: userId,
       reason,
       details: details || null,
-    });
+    }).select('id').maybeSingle();
 
     if (error) {
       logger.error('Error reporting listing', { error: error.message, listingId, userId });
       return res.status(500).json({ error: 'Failed to report listing' });
     }
+
+    require('../services/adminAlerts').notifyReportToReview({ kind: 'listing', reason, reportId: filed?.id }).catch(() => {});
 
     res.json({ message: 'Listing reported successfully. We will review it shortly.' });
   } catch (err) {
@@ -2011,7 +2244,7 @@ router.post('/:id/share-to-feed', verifyToken, async (req, res) => {
 
     const { data: listing } = await supabaseAdmin
       .from('Listing')
-      .select('id, user_id, title, latitude, longitude, location_name, tags, status')
+      .select('id, user_id, title, latitude, longitude, location_name, location_address, location_precision, reveal_policy, tags, status')
       .eq('id', listingId)
       .single();
 
@@ -2043,7 +2276,8 @@ router.post('/:id/share-to-feed', verifyToken, async (req, res) => {
         ref_listing_id: listingId,
         latitude: listing.latitude || null,
         longitude: listing.longitude || null,
-        location_name: listing.location_name || null,
+        // As everyone reads it on the listing: never its street.
+        location_name: applyLocationPrivacy(listing, null).location_name || null,
         tags: listing.tags || [],
       })
       .select('id')
@@ -2071,7 +2305,7 @@ router.post('/:id/share-to-feed', verifyToken, async (req, res) => {
  * List all questions for a listing (public).
  * Pinned first, then by upvote_count desc, then newest.
  */
-router.get('/:listingId/questions', async (req, res) => {
+router.get('/:listingId/questions', optionalAuth, async (req, res) => {
   try {
     const { listingId } = req.params;
     const { data: listing } = await supabaseAdmin
@@ -2079,6 +2313,8 @@ router.get('/:listingId/questions', async (req, res) => {
       .select(`
         id,
         user_id,
+        status,
+        taken_down_at,
         owner:user_id (
           id,
           username,
@@ -2090,6 +2326,8 @@ router.get('/:listingId/questions', async (req, res) => {
       `)
       .eq('id', listingId)
       .maybeSingle();
+    // As the listing's own page: a draft is its seller's alone.
+    if ((listing?.status === 'draft' || listing?.taken_down_at) && listing.user_id !== req.user?.id) return res.status(404).json({ error: 'Listing not found' });
 
     const { data: questions, error } = await supabaseAdmin
       .from('ListingQuestion')
@@ -2099,6 +2337,8 @@ router.get('/:listingId/questions', async (req, res) => {
         answerer:answered_by ( id, username, name )
       `)
       .eq('listing_id', listingId)
+      // A question about a fact is between the seller and whoever wants to know (services/deals/items/questions.js).
+      .is('fact_key', null)
       .order('is_pinned', { ascending: false })
       .order('upvote_count', { ascending: false })
       .order('created_at', { ascending: true });
@@ -2161,7 +2401,7 @@ router.post('/:listingId/questions', verifyToken, async (req, res) => {
       .eq('id', listingId)
       .single();
 
-    if (listingErr || !listing) return res.status(404).json({ error: 'Listing not found' });
+    if (listingErr || !listing || (listing.status === 'draft' && listing.user_id !== userId)) return res.status(404).json({ error: 'Listing not found' });
     await assertListingInteractionAllowed(listing.user_id, userId);
 
     // Rate limit: max 5 questions per user per listing
@@ -2197,7 +2437,7 @@ router.post('/:listingId/questions', verifyToken, async (req, res) => {
     // Notify listing seller, naming the asker as the question does
     await hydrateTaskPeople([q], ['asker']);
     if (String(listing.user_id) !== String(userId)) {
-      const askerName = serializeTaskPerson(q.asker)?.displayName || 'Someone';
+      const askerName = await namingFor(listing.user_id, userId, () => serializeTaskPerson(q.asker)?.displayName || 'Someone');
 
       createNotification({
         userId: listing.user_id,
@@ -2257,6 +2497,7 @@ router.post('/:listingId/questions/:questionId/answer', verifyToken, async (req,
       .select('asked_by')
       .eq('id', questionId)
       .eq('listing_id', listingId)
+      .is('fact_key', null)
       .maybeSingle();
     if (askedErr) {
       logger.error('Error reading listing question', { error: askedErr.message });
@@ -2352,6 +2593,7 @@ router.post('/:listingId/questions/:questionId/pin', verifyToken, async (req, re
       .select('id, is_pinned')
       .eq('id', questionId)
       .eq('listing_id', listingId)
+      .is('fact_key', null)
       .single();
 
     if (!q) return res.status(404).json({ error: 'Question not found' });
@@ -2490,7 +2732,7 @@ router.delete('/:listingId/questions/:questionId', verifyToken, async (req, res)
 
 /**
  * POST /api/listings/:id/reveal-address
- * Listing author reveals exact address to a specific buyer.
+ * Listing author reveals the exact address to the buyer of an agreed sale.
  * Body: { userId: string }
  */
 router.post('/:id/reveal-address', verifyToken, async (req, res) => {
@@ -2510,7 +2752,7 @@ router.post('/:id/reveal-address', verifyToken, async (req, res) => {
     // Verify listing exists and requester is the author
     const { data: listing, error: listingErr } = await supabaseAdmin
       .from('Listing')
-      .select('id, user_id, title, location_address')
+      .select('id, user_id, title, location_address, location_name, location_precision')
       .eq('id', listingId)
       .single();
 
@@ -2520,6 +2762,15 @@ router.post('/:id/reveal-address', verifyToken, async (req, res) => {
 
     if (String(listing.user_id) !== String(authorId)) {
       return res.status(403).json({ error: 'Only the listing author can reveal the address' });
+    }
+    // One posted without an address has none to share: nobody is told that they have it.
+    if (!listing.location_address) {
+      return res.status(409).json({ error: 'This listing has no address. Add it under Edit, or write it here in the chat.', code: 'NO_ADDRESS' });
+    }
+
+    // Only to whom they agreed to sell it: where somebody lives is nothing to hand out to whoever writes.
+    if (!(await boughtBy(listingId, granteeUserId))) {
+      return res.status(409).json({ error: 'You can share the address once you’ve accepted their offer.', code: 'NOT_AGREED' });
     }
 
     const { data: existingGrant, error: existingGrantErr } = await supabaseAdmin
@@ -2570,7 +2821,7 @@ router.post('/:id/reveal-address', verifyToken, async (req, res) => {
       // Send system message in the seller and buyer's direct chat (the one only the two of them are in, opened
       // as a first message would open it), on the listing's topic when there is one.
       try {
-        const address = listing.location_address || 'the exact address';
+        const address = listing.location_address;
         const u1 = authorId < granteeUserId ? authorId : granteeUserId;
         const u2 = authorId < granteeUserId ? granteeUserId : authorId;
 
@@ -2652,10 +2903,7 @@ router.get('/:id/address-grants', verifyToken, async (req, res) => {
 
     const { data: grants, error: grantsErr } = await supabaseAdmin
       .from('ListingAddressGrant')
-      .select(`
-        id, grantee_user_id, granted_at,
-        grantee:grantee_user_id (id, username, name, profile_picture_url)
-      `)
+      .select('id, grantee_user_id, granted_at')
       .eq('listing_id', listingId)
       .order('granted_at', { ascending: false });
 
@@ -2664,7 +2912,9 @@ router.get('/:id/address-grants', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch address grants' });
     }
 
-    res.json({ grants: grants || [] });
+    // (Its key is to auth.users, so the person is read here and not joined.)
+    const people = await loadChatPeople((grants || []).map((grant) => grant.grantee_user_id));
+    res.json({ grants: (grants || []).map((grant) => ({ ...grant, grantee: chatPersonRow({ id: grant.grantee_user_id, username: null, name: null, profile_picture_url: null }, people) })) });
   } catch (err) {
     logger.error('Fetch address grants error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch address grants' });

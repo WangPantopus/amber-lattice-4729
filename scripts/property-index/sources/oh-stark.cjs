@@ -21,15 +21,17 @@ const BASE_COLUMNS = ['PARCEL_ID', 'TAX_YEAR', 'SITUS_ADDRESS', 'USE_CODE', 'USE
 const BUILDING_COLUMNS = ['PARCEL_ID', 'BLDG_TYPE', 'STORIES', 'LIVING_AREA_SQ_FT', 'BEDROOMS', 'FULL_BATHS', 'HALF_BATHS', 'ACT_YR_BUILT', 'EFF_YR_BUILT', 'CONDITION', 'CENTRAL_AIR', 'FIREPLACES', 'HEAT_TYPE'];
 const TRANSFER_COLUMNS = ['PARCEL_ID', 'TRANSFER_DATE', 'STATED_VALUE', 'NUMBER_OF_PARCELS'];
 
-// Ohio's land use codes: 510 a one-family dwelling, 550 a condominium unit, 560 a mobile home on its land, 520 and 530 two and three families,
-// 500 residential vacant land.
-function useOf(code, unit) {
+// Ohio's land use codes: 510 a one-family dwelling, 550 a condominium unit, 560 a mobile home on its land (560R too, unless another home's account has its address: then it's that
+// home's second), 520 and 530 two and three families, 590 other multi-family dwellings, 401-403 apartments, 500 residential vacant land.
+function useOf(code, unit, dwelling, second) {
   const c = String(code || '').trim();
   if (c === '510') return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === '550') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
-  if (c === '560') return ['property', 'mobile_home'];
-  if (c === '520' || c === '530') return ['building', 'multi_unit'];
-  if (/^4[0-9]1$/.test(c)) return ['building', 'apartment'];
+  if (c === '560' || (c === '560R' && !second)) return ['property', 'mobile_home'];
+  if (c === '520' || c === '530' || c === '590') return ['building', 'multi_unit'];
+  if (/^4[0-9]1$|^40[23]$/.test(c)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, or a farm's living area: a home, of a kind the class doesn't say. An abatement's account (7xx) repeats the dwelling of a home that has its own.
+  if (dwelling && !/^7|^560R$/.test(c)) return [unit ? 'unit' : 'property', null];
   if (c === '500') return ['parcel', null];
   return ['other', null];
 }
@@ -75,12 +77,12 @@ function splitLine(line, names) {
   return { street: city ? rest.slice(0, -city.length - 1) : rest, city: city || '', zip };
 }
 
-function fromRow(row, place, { building, transfer }) {
+function fromRow(row, place, { building, transfer, second }) {
   if (!place) return null;
   const address = parse(place.street);
   const parcel = word(row.PARCEL_ID);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.USE_CODE, address.unit);
+  const [kind, homeType] = useOf(row.USE_CODE, address.unit, positive(row.MKT_BLDG_VAL) && (positive(building?.BEDROOMS) || (/^1/.test(row.USE_CODE) && positive(building?.LIVING_AREA_SQ_FT))), second);
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(place.street, ''));
@@ -152,10 +154,11 @@ async function* build({ work }) {
   const names = cityNames(rows.map((row) => row.SITUS_ADDRESS));
   const asOf = zipDates(zip).get('SC_EXP_BASE.csv');
   if (!asOf) throw new Error('The CAMA zip no longer dates its base table');
+  const homes = new Set(rows.filter((row) => /^5[1-6]0$/.test(row.USE_CODE)).map((row) => row.SITUS_ADDRESS));
   const records = new Map();
   let noAddress = 0;
   for (const row of rows) {
-    const record = fromRow(row, splitLine(row.SITUS_ADDRESS, names), { building: buildings.get(row.PARCEL_ID), transfer: transfers.get(row.PARCEL_ID) });
+    const record = fromRow(row, splitLine(row.SITUS_ADDRESS, names), { building: buildings.get(row.PARCEL_ID), transfer: transfers.get(row.PARCEL_ID), second: homes.has(row.SITUS_ADDRESS) });
     if (!record) noAddress += 1;
     else if (!records.has(record.id)) records.set(record.id, record);
   }

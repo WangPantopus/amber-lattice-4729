@@ -8,7 +8,7 @@
 // disabled placeholder (as on native).
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import { AlertCircle, Minus, Plus, SlidersHorizontal } from "lucide-react";
 import clsx from "clsx";
 import * as api from "@pantopus/api";
@@ -22,6 +22,8 @@ import ErrorState from "@/components/ui/ErrorState";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import { toast } from "@/components/ui/toast-store";
 import { decodeError } from "@/components/scheduling/decodeError";
+import { PILLAR_LABEL } from "@/components/scheduling/hub/owners";
+import { pillarForOwner, pillarTokens } from "@/components/scheduling/pillarTokens";
 
 // ─── Primitives ─────────────────────────────────────────────────
 
@@ -265,7 +267,8 @@ export default function BookingLimitsForm({
 }: {
   owner: SchedulingOwnerRef;
 }) {
-  const router = useRouter();
+  const router = useOwnerRouter();
+  const pillar = pillarForOwner(owner.ownerType);
   const [phase, setPhase] = useState<"loading" | "error" | "empty" | "ready">(
     "loading",
   );
@@ -356,8 +359,9 @@ export default function BookingLimitsForm({
     <div
       className={clsx("space-y-3", saving && "pointer-events-none opacity-70")}
     >
-      <p className="px-0.5 text-[10px] font-bold uppercase tracking-widest text-app-personal">
-        Personal · {eventType.name}
+      {/* Whose service it is: hours are always the person's own, a service's limits are its owner's. */}
+      <p className={clsx("px-0.5 text-[10px] font-bold uppercase tracking-widest", pillarTokens(pillar).text)}>
+        {PILLAR_LABEL[pillar]} · {eventType.name}
       </p>
       <p className="px-0.5 text-[11.5px] leading-relaxed text-app-text-secondary">
         Sensible defaults are set, so you usually don&apos;t need to touch

@@ -5,7 +5,7 @@ import type { MetadataRoute } from 'next';
 // deployment is indexable; staging, previews and local builds stay out.
 // Signed-in pages and link-token pages (status, guest passes, invitations,
 // verification) are never crawled. A letter's claim page (/open/), a card's
-// journey (/cards/journey/) and a plan's guest pages (/plan-link/,
+// short link (/c/), its journey (/cards/journey/) and a plan's guest pages (/plan-link/,
 // /plan-invitation/) stay crawlable on purpose: they rely on noindex (the
 // X-Robots-Tag header in next.config.js), which a crawler only sees on a page
 // it may fetch, and link previews that obey robots.txt need them.
@@ -13,11 +13,16 @@ const PRIVATE_PATHS = [
   '/app/', '/api/', '/auth/', '/dev/', '/status/', '/guest/', '/invite/', '/join/',
   '/verify-claim/', '/verify-residency/', '/session/', '/shared/', '/unlisted/', '/book/o/',
   '/booking/', '/fridge-card/', '/no-mail/',
-  '/plans/unsubscribe', '/start/record', '/identity-check/', '/chat-offline',
+  '/plans/unsubscribe', '/start/record', '/identity-check/', '/payout-setup/', '/chat-offline',
   // Support Train link pages are for the people a train is shared with.
   '/support-trains/',
   // A business's payment link or counter QR (Wave A) is a private request.
   '/pay/',
+  // An order's page (Wave D): private to whoever placed it, and a guest's link is its key.
+  '/order/',
+  // One home's Crew Day visit: the link is its key. The invitation itself (/crew-day/<code>) is shared and needs its
+  // link preview, so it stays crawlable and says noindex.
+  '/crew-day/visit/',
 ];
 
 export default function robots(): MetadataRoute.Robots {
@@ -34,7 +39,10 @@ export default function robots(): MetadataRoute.Robots {
     // The share pictures (/api/og/home, /api/og/place, /api/og/page) live under /api/: the longer Allow wins over
     // Disallow: /api/, so link previews and image search may fetch them.
     rules: { userAgent: '*', allow: ['/', '/api/og/'], disallow: PRIVATE_PATHS },
-    // The public pages, county pages included (sitemap.ts), at the address their canonical links use.
-    sitemap: 'https://pantopus.com/sitemap.xml',
+    // The public pages, county pages, business pages and local news (sitemap.ts + Google News sitemap), at canonical URLs.
+    sitemap: [
+      'https://pantopus.com/sitemap.xml',
+      'https://pantopus.com/news-sitemap.xml',
+    ],
   };
 }

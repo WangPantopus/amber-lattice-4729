@@ -21,6 +21,7 @@ struct MomentsComposer: View {
     /// How the iPhone Duo is held, as this cover reads it; until then, as the Moments tab read it.
     @State private var ownScreen: MomentsDuoScreen?
     @Environment(\.momentsDuoScreen) private var openerScreen
+    @Environment(\.appSceneID) private var sceneID
 
     private var duo: MomentsDuoScreen {
         ownScreen ?? openerScreen
@@ -50,6 +51,7 @@ struct MomentsComposer: View {
                     case .text: MomentsTextCardEditor(model: model, onClose: close)
                     }
                 }
+                .takesDroppedPhoto(model)
                 .environment(\.colorScheme, .dark)
             }
         }
@@ -65,9 +67,13 @@ struct MomentsComposer: View {
                 model.camera.stop()
             }
         }
-        .sheet(isPresented: Binding(get: { model.asksAdult }, set: { model.asksAdult = $0 })) {
+        .sheet(isPresented: Binding(get: { model.asksAdult }, set: { asks in
+            // Gone with its window, it is asked again where the Moment goes on.
+            if ReinventedStudioPresenter.shared.goesOn(model, elsewhereThan: sceneID) { return }
+            model.asksAdult = asks
+        })) {
             MomentsAdultSheet(model: model, onDecline: close)
-                .presentationDetents([.height(300)])
+                .presentationDetentsFittingContentOnIPad([.height(300)])
                 .interactiveDismissDisabled()
         }
         .alert(
@@ -82,7 +88,7 @@ struct MomentsComposer: View {
             Button("Keep editing", role: .cancel) {}
                 .accessibilityIdentifier("moments.compose.keep")
         } message: {
-            Text("What you wrote won't be saved.")
+            Text(MomentsUnsent.shared.out == nil ? "What you wrote won't be saved." : MomentsUnsent.discardLoses)
         }
         // Retake on a photo with marks, or a placed one (`+Marks`): on the model, so a fold keeps the question.
         .alert(
@@ -94,7 +100,7 @@ struct MomentsComposer: View {
             Button("Keep editing", role: .cancel) {}
                 .accessibilityIdentifier("moments.post.retake.keep")
         } message: {
-            Text(model.marking.marks.isEmpty ? "How you resized it won't be saved." : "What you drew or wrote on it won't be saved.")
+            Text(model.retakeLoses)
         }
         // A fold or a turn switches layouts at once.
         .readsMomentsDuoScreen(Binding(get: { duo }, set: { screen in
@@ -106,9 +112,10 @@ struct MomentsComposer: View {
         .accessibilityIdentifier("moments.compose")
     }
 
-    /// Close asks first when a written card would be lost.
+    /// Close asks first when a written card would be lost, or a Moment that couldn't be sent.
     private func close() {
-        if model.draft == nil, !model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let written = model.draft == nil && !model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if written || MomentsUnsent.shared.out != nil {
             asksDiscard = true
         } else {
             leave()
@@ -135,6 +142,7 @@ struct MomentsComposerTopBar<Trailing: View>: View {
                 Icon(.x, size: 26, color: .white)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -184,16 +192,22 @@ struct MomentsPlaceChip: View {
 /// Library · Camera · Text, under the camera and the library.
 struct MomentsModeTabs: View {
     let model: MomentsComposerModel
+    @Environment(\.momentOrPostUnderTabs) private var offersPost
 
     var body: some View {
-        HStack(spacing: 26) {
-            tab(.library, "Library", id: "moments.compose.library")
-            tab(.camera, "Camera", id: "moments.compose.camera")
-            tab(.text, "Text", id: "moments.compose.text")
+        VStack(spacing: Spacing.s1) {
+            HStack(spacing: 26) {
+                tab(.library, "Library", id: "moments.compose.library")
+                tab(.camera, "Camera", id: "moments.compose.camera")
+                tab(.text, "Text", id: "moments.compose.text")
+            }
+            .frame(height: 44)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("What to post")
+            if offersPost {
+                ReinventedMomentPostCapsule { ReinventedCreateSwitch.shared.openPost(from: model) }
+            }
         }
-        .frame(height: 44)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("What to post")
     }
 
     private func tab(_ mode: MomentsComposerModel.Mode, _ title: String, id: String) -> some View {
@@ -207,6 +221,7 @@ struct MomentsModeTabs: View {
                 .padding(.horizontal, selected ? 14 : 4)
                 .frame(height: 44)
                 .background(Capsule().fill(Color.white.opacity(selected ? 0.18 : 0)))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -251,6 +266,7 @@ struct MomentsAdultSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(Capsule().fill(Theme.Color.primarySolid))
                     .contentShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .disabled(isSaving)
@@ -261,6 +277,7 @@ struct MomentsAdultSheet: View {
                     .foregroundStyle(Theme.Color.primaryTint)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("moments.adult.notNow")
@@ -268,6 +285,7 @@ struct MomentsAdultSheet: View {
         .padding(Spacing.s5)
         .padding(.top, Spacing.s2)
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Not now", perform: onDecline)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.adult")
     }
@@ -289,6 +307,7 @@ struct MomentsComposeGate: View {
                     Icon(.x, size: 26, color: .white)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
@@ -297,25 +316,66 @@ struct MomentsComposeGate: View {
             }
             .padding(.horizontal, Spacing.s2)
             .frame(height: 48)
-            Spacer(minLength: 0)
-            switch model.gate {
-            case .needsLocation:
-                locationCard
-            case .locating:
-                Text("Finding where you are…")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.8))
-            case .needsAdult, .open:
-                EmptyView()
+            // Centered below the Close row; half folded like a book, on the larger page beside the fold, not across it.
+            Group {
+                switch model.gate {
+                case .needsLocation:
+                    locationCard
+                case .locating:
+                    Text("Finding where you are…")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.8))
+                case .openingBusiness:
+                    Text("Getting your storefront ready…")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.8))
+                case .businessUnavailable:
+                    businessCard
+                case .needsAdult, .open:
+                    EmptyView()
+                }
             }
-            Spacer(minLength: 0)
+            .centeredClearOfFold()
+            // The rest of the screen under the Close row even with nothing in it (the 18+ question's step).
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         // Back from Settings with location allowed: carry on.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, model.gate == .needsLocation { Task { await model.recheckLocation() } }
         }
+        .closesOnEscape(perform: onClose)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.gate")
+    }
+
+    /// Opened for a business that can't post now: never a person's own Moment instead.
+    private var businessCard: some View {
+        VStack(spacing: Spacing.s3) {
+            Icon(.building2, size: 34, color: Color.white.opacity(0.85))
+            Text(model.businessError ?? "")
+                .font(.system(size: 15))
+                .foregroundStyle(Color.white.opacity(0.85))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                Task { await model.loadBusinessOptions() }
+            } label: {
+                Text("Try again")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(Capsule().fill(Theme.Color.primarySolid))
+                    .contentShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, Spacing.s2)
+            .accessibilityIdentifier("moments.gate.businessRetry")
+        }
+        .padding(.horizontal, Spacing.s8)
+        .readableWidth()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("moments.gate.business")
     }
 
     private var locationCard: some View {
@@ -347,6 +407,7 @@ struct MomentsComposeGate: View {
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(Capsule().fill(Theme.Color.primarySolid))
                     .contentShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .disabled(asking)
@@ -365,6 +426,7 @@ struct MomentsComposeGate: View {
                     .foregroundStyle(Color.white.opacity(0.85))
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(asking)

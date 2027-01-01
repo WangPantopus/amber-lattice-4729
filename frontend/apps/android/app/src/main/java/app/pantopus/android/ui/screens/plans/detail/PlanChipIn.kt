@@ -150,8 +150,8 @@ internal fun PlanChipInCard(
                 }
             }
             if (mine.paid) {
+                // "Pay" goes with it: once more would be paying twice.
                 ChippedInRow(busy = ui.busy, onUndo = { vm.mark(plan.id, paid = false) })
-                pay(Modifier.fillMaxWidth())
             } else {
                 val paidButton: @Composable (Modifier) -> Unit = { modifier ->
                     GhostButton(

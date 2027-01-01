@@ -4,9 +4,12 @@ import type { ChatMessage, ChatRoomWithDetails } from '@pantopus/types';
 import { activateChatStorage, assertChatOutboxCapacity, consumeChatDraft, deleteChatRecords, isChatStorageActiveFor, isChatStorageCurrent, listChatRecordKeys, readChatBytes,
   readChatRecord, suspendChatStorage, writeChatRecords, type ChatDraftCommit, type ChatStorageScope } from './chatStorage';
 import { onChatSessionSuspended } from './chatSession';
+import { videoPoster } from './chatFiles';
 
-interface PendingFile { key: string; name: string; type: string; lastModified: number }
-type UploadedFile = { id: string; mime_type?: string; original_filename?: string; file_url?: string };
+/** `poster`: where a video's still is kept, or null once this browser couldn't make one. */
+interface PendingFile { key: string; name: string; type: string; lastModified: number; poster?: string | null }
+type UploadedFile = { id: string; mime_type?: string; original_filename?: string; file_url?: string;
+  width?: number; height?: number; duration_ms?: number; thumbnail_url?: string };
 export interface PendingChatSend {
   clientMessageId: string;
   roomId: string;
@@ -58,12 +61,19 @@ type Listener = (pending: PendingChatSend[], accepted?: ChatMessage) => void;
 let accountId: string | null = null;
 let scope: ChatStorageScope | null = null;
 let starting: Promise<void> | null = null;
-let running: ChatStorageScope | null = null;
+// What this tab is sending, by conversation. Each conversation sends in order, one message at a time, and none waits for
+// another's: a long video no longer holds up a text to someone else.
+interface Lane { id: string; controller: AbortController; uploading: boolean }
+const lanes = new Map<string, Lane>();
+// The server takes two uploads at a time from one person.
+const UPLOADS_AT_ONCE = 2;
+const progress = new Map<string, number>(); // clientMessageId → how much of its files has left, 0 to 1
+let progressPublishedAt = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let pending: PendingChatSend[] = [];
 let enqueueTime = 0;
 let readVersion = 0;
-let storageWrites = Promise.resolve();
+const storageWrites = new Map<string, Promise<void>>(); // by conversation, so rapid sends keep their order after a crash
 const listeners = new Set<Listener>();
 // Sends shown from the moment Send is pressed while their durable commit is
 // still in progress. A failed commit removes the bubble and the composer keeps
@@ -78,6 +88,13 @@ function visible(): PendingChatSend[] {
 function publish(accepted?: ChatMessage) { const shown = visible(); listeners.forEach((listener) => listener(shown, accepted)); }
 const current = (saved: ChatStorageScope | null): saved is ChatStorageScope => !!saved && saved === scope && isChatStorageCurrent(saved);
 const save = (saved: ChatStorageScope, message: PendingChatSend) => writeChatRecords(saved, [{ kind: 'outbox', key: message.clientMessageId, value: message }]);
+const byOrder = (a: PendingChatSend, b: PendingChatSend) => a.createdAt.localeCompare(b.createdAt) || a.clientMessageId.localeCompare(b.clientMessageId);
+/** Replace or drop one message in this tab's copy of the queue. */
+function put(id: string, message: PendingChatSend | null) {
+  readVersion++; // an older read still in flight must not bring the previous copy back
+  const others = pending.filter((entry) => entry.clientMessageId !== id);
+  pending = message ? [...others, message].sort(byOrder) : others;
+}
 
 async function readPending(saved: ChatStorageScope) {
   if (!current(saved)) return;
@@ -86,8 +103,9 @@ async function readPending(saved: ChatStorageScope) {
   const messages = await Promise.all(ids.map((id) => readChatRecord<PendingChatSend>(saved, 'outbox', id)));
   if (!current(saved) || version !== readVersion) return;
   pending = messages.filter((message): message is PendingChatSend => !!message && typeof message.clientMessageId === 'string'
-    && typeof message.roomId === 'string' && Array.isArray(message.files)).sort((a, b) => a.createdAt.localeCompare(b.createdAt)
-      || a.clientMessageId.localeCompare(b.clientMessageId));
+    && typeof message.roomId === 'string' && Array.isArray(message.files)).sort(byOrder)
+    // What this tab is sending right now keeps saying so.
+    .map((message) => ([...lanes.values()].some((lane) => lane.id === message.clientMessageId) ? { ...message, state: 'sending' as const } : message));
   publish();
 }
 
@@ -101,6 +119,10 @@ function schedule(delay = 0) {
  * conversation being restored) are not cancelled when the outbox starts. */
 export function suspendChatOutbox(keepStorageFor?: string): void {
   clearTimeout(timer);
+  for (const lane of lanes.values()) lane.controller.abort();
+  lanes.clear();
+  progress.clear();
+  storageWrites.clear();
   window.removeEventListener('online', wake);
   window.removeEventListener('focus', wake);
   accountId = null;
@@ -117,23 +139,33 @@ export function suspendChatOutbox(keepStorageFor?: string): void {
 onChatSessionSuspended(() => suspendChatOutbox());
 function wake() { void resumeChatOutbox(); }
 
-async function withOutboxLock<T>(saved: ChatStorageScope, work: () => Promise<T>): Promise<T> {
-  return navigator.locks ? await navigator.locks.request(`pantopus-chat-outbox:${saved.account}`, work) : await work();
+/** One sender per conversation across this browser's tabs. `held` is false when another tab has it (with `ifAvailable`);
+ * server client IDs are the fallback for browsers without Web Locks or a tab that closes during a request. */
+async function withRoomLock<T>(saved: ChatStorageScope, roomId: string, work: (held: boolean) => Promise<T>, ifAvailable = false): Promise<T> {
+  if (!navigator.locks) return work(true);
+  const name = `pantopus-chat-outbox:${saved.account}:${roomId}`;
+  return ifAvailable ? await navigator.locks.request(name, { ifAvailable: true }, (lock) => work(Boolean(lock)))
+    : await navigator.locks.request(name, () => work(true));
 }
 
 export async function resumeChatOutbox(): Promise<void> {
   const saved = scope;
   if (!current(saved)) return;
   try {
-    await withOutboxLock(saved, async () => {
-      await readPending(saved);
-      if (!current(saved)) return;
-      for (const message of pending) if (message.state === 'queued' && message.lastStatus !== 429 && message.nextAttemptAt > Date.now()) {
-        await save(saved, { ...message, nextAttemptAt: 0 });
-      }
-      await readPending(saved);
-      schedule();
-    });
+    await readPending(saved);
+    // The network is back, or the person is: whatever waits out a failed try goes now.
+    for (const message of pending) {
+      if (message.state !== 'queued' || message.lastStatus === 429 || message.nextAttemptAt <= Date.now() || lanes.has(message.roomId)) continue;
+      await withRoomLock(saved, message.roomId, async (held) => {
+        if (!held || !current(saved)) return;
+        const kept = await readChatRecord<PendingChatSend>(saved, 'outbox', message.clientMessageId);
+        if (!kept || kept.state !== 'queued' || !current(saved)) return;
+        const next = { ...kept, nextAttemptAt: 0 };
+        await save(saved, next);
+        if (current(saved)) put(next.clientMessageId, next);
+      }, true);
+    }
+    schedule();
   } catch { if (current(saved)) schedule(5000); }
 }
 
@@ -179,7 +211,7 @@ export async function enqueueChatSend(actorId: string, input: Omit<PendingChatSe
   staged = [...staged, message];
   publish();
   // Serialize disk commits so rapid sends retain the same order after a crash.
-  const write = storageWrites.catch(() => {}).then(async () => {
+  const write = (storageWrites.get(input.roomId) ?? Promise.resolve()).catch(() => {}).then(async () => {
     const mutation = consumeChatDraft(draft);
     // File.size is available without allocating or encrypting the attachment.
     // A text-only send has nothing large to read first: the write below
@@ -193,16 +225,17 @@ export async function enqueueChatSend(actorId: string, input: Omit<PendingChatSe
     // a reload sees either the original composer or the retained send.
     await writeChatRecords(saved, [{ kind: 'outbox', key: message.clientMessageId, value: message }, ...media], mutation);
     if (!current(saved)) return;
-    // The read below supersedes any older in-flight read before it publishes,
-    // so the committed copy replaces the staged bubble without a gap.
+    // The committed copy replaces the staged bubble without a gap, and without reading the whole queue back.
     staged = staged.filter((entry) => entry !== message);
-    await readPending(saved);
-    schedule();
+    put(message.clientMessageId, message);
+    publish();
+    void drain();
   });
-  storageWrites = write;
+  storageWrites.set(input.roomId, write);
   try {
     await write;
   } finally {
+    if (storageWrites.get(input.roomId) === write) storageWrites.delete(input.roomId);
     if (staged.includes(message)) {
       staged = staged.filter((entry) => entry !== message);
       if (current(saved)) publish();
@@ -212,120 +245,182 @@ export async function enqueueChatSend(actorId: string, input: Omit<PendingChatSe
 
 async function discard(saved: ChatStorageScope, message: PendingChatSend) {
   await deleteChatRecords(saved, [{ kind: 'outbox', key: message.clientMessageId },
-    ...message.files.map((file) => ({ kind: 'media' as const, key: file.key }))]);
-  if (current(saved)) { readVersion++; pending = pending.filter((entry) => entry.clientMessageId !== message.clientMessageId); publish(); }
+    ...message.files.flatMap((file) => [{ kind: 'media' as const, key: file.key }, ...(file.poster ? [{ kind: 'media' as const, key: file.poster }] : [])])]);
+  progress.delete(message.clientMessageId);
+  if (current(saved)) { put(message.clientMessageId, null); publish(); }
 }
 
 export async function retryChatSend(id: string): Promise<void> {
   const saved = scope;
-  if (!current(saved)) return;
-  await withOutboxLock(saved, async () => {
-    await readPending(saved);
-    const message = pending.find((entry) => entry.clientMessageId === id);
+  const roomId = pending.find((entry) => entry.clientMessageId === id)?.roomId;
+  if (!current(saved) || !roomId) return;
+  await withRoomLock(saved, roomId, async () => {
+    const message = await readChatRecord<PendingChatSend>(saved, 'outbox', id);
     // Only an explicit person-reply retry can revisit an audience refusal.
     // The worker still checks the captured room and identities before sending.
     if (!message || !current(saved) || message.state === 'refused' && !(message.replyToId && message.otherUserId)) return;
-    await save(saved, { ...message, state: 'queued', nextAttemptAt: 0, attempts: 0, error: undefined });
-    await readPending(saved);
-    schedule();
+    const next = { ...message, state: 'queued' as const, nextAttemptAt: 0, attempts: 0, error: undefined };
+    await save(saved, next);
+    if (!current(saved)) return;
+    put(id, next);
+    publish();
   });
+  void drain();
 }
 
+/** Messages of this account that haven't reached the server yet: signing out deletes them. */
+export function waitingChatSends(): number { return visible().length; }
+
+/** Takes a waiting message back. One whose files are still going out is stopped first. */
 export async function removeChatSend(id: string): Promise<void> {
   const saved = scope;
-  if (!current(saved)) return;
-  const remove = async () => {
-    await readPending(saved);
-    const message = pending.find((entry) => entry.clientMessageId === id);
-    if (message && current(saved)) await discard(saved, message);
-  };
-  await withOutboxLock(saved, remove);
+  const roomId = pending.find((entry) => entry.clientMessageId === id)?.roomId;
+  if (!current(saved) || !roomId) return;
+  const lane = lanes.get(roomId);
+  if (lane?.id === id && lane.uploading) lane.controller.abort();
+  await withRoomLock(saved, roomId, async () => {
+    const message = await readChatRecord<PendingChatSend>(saved, 'outbox', id);
+    if (!current(saved)) return;
+    if (message) await discard(saved, message);
+    else { put(id, null); publish(); }
+  });
+  void drain();
 }
 
+const needsUpload = (message: PendingChatSend) => message.files.length > 0 && !message.uploadedFiles;
+
 async function drain(): Promise<void> {
-  if (running === scope || !current(scope) || !navigator.onLine) return;
   const saved = scope;
   const actorId = accountId;
-  if (!actorId) return;
-  running = saved;
-  const work = async () => {
-    try {
-      await storageWrites.catch(() => {});
-      await readPending(saved);
-      if (!current(saved)) return;
-      const heads = new Map<string, PendingChatSend>();
-      for (const message of pending) if (message.state !== 'failed' && message.state !== 'refused' && !heads.has(message.roomId)) heads.set(message.roomId, message);
-      const ready = [...heads.values()].find((message) => message.nextAttemptAt <= Date.now());
-      if (!ready) {
-        const next = Math.min(...[...heads.values()].map((message) => message.nextAttemptAt));
-        if (Number.isFinite(next)) schedule(Math.max(250, next - Date.now()));
-        return;
-      }
-      let message = { ...ready, state: 'sending' as const } as PendingChatSend;
-      pending = pending.map((entry) => entry.clientMessageId === message.clientMessageId ? message : entry);
-      publish();
-      try {
-        if (message.replyToId && message.otherUserId) {
-          const result = await getChatRoom(message.roomId, { asBusinessUserId: message.asBusinessUserId });
-          if (!current(saved)) return;
-          const audience = directReplyRoomStatus(result.room, message.roomId, message.asBusinessUserId || actorId, message.otherUserId);
-          if (audience !== 'ready') throw Object.assign(new Error(audience === 'unsupported' ? REPLY_AUDIENCE_REFUSAL
-            : REPLY_AUDIENCE_PENDING), { statusCode: audience === 'unsupported' ? 403 : 503 });
-        }
-        if (message.topicRequest && message.otherUserId && !message.topicId) {
-          const result = await findOrCreateTopic(message.otherUserId, message.topicRequest);
-          if (!current(saved)) return;
-          message = { ...message, topicId: result.topic.id };
-          await save(saved, message);
-        }
-        if (message.files.length && !message.uploadedFiles) {
-          const files = await Promise.all(message.files.map(async (file) => {
-            const bytes = await readChatBytes(saved, 'media', file.key);
-            if (!bytes) throw Object.assign(new Error('The saved attachment is unavailable. Remove this message and select the file again.'), { statusCode: 422 });
-            return new File([bytes], file.name, { type: file.type, lastModified: file.lastModified });
-          }));
-          if (!current(saved)) return;
-          const result = await uploadChatMedia(message.roomId, files, message.clientMessageId);
-          message = { ...message, uploadedFiles: result.media as UploadedFile[] };
-          await save(saved, message);
-        }
-        if (!current(saved)) return;
-        const uploaded = message.uploadedFiles ?? [];
-        const type = message.messageType || (uploaded.length ? (uploaded.length === 1 && uploaded[0].mime_type?.startsWith('image/') ? 'image' : 'file') : 'text');
-        const result = await sendMessage({ roomId: message.roomId, messageText: message.text || undefined,
-          messageType: type, metadata: message.metadata, clientMessageId: message.clientMessageId, replyToId: message.replyToId,
-          topicId: message.topicId, asBusinessUserId: message.asBusinessUserId,
-          ...(uploaded.length ? { fileIds: uploaded.map((file) => file.id) } : {}) });
-        if (!current(saved)) return;
-        await discard(saved, message);
-        if (!current(saved)) return;
-        publish(result.message);
-      } catch (error) {
-        if (!current(saved)) return;
-        const failure = error as { statusCode?: number; message?: string; data?: { code?: string; retryAfter?: number } };
-        // The pre-bid allowance is a permanent send refusal, not a timed rate limit.
-        const preBidLimited = failure.statusCode === 429 && failure.data?.code === 'PRE_BID_LIMIT';
-        const rateLimited = failure.statusCode === 429 && !preBidLimited;
-        const retryable = !failure.statusCode || failure.statusCode >= 500 || failure.statusCode === 408 || rateLimited;
-        const attempts = message.attempts + 1;
-        const delay = Math.max(Number(failure.data?.retryAfter || 0) * 1000, Math.min(60_000, 1000 * 2 ** Math.min(attempts, 6))) + Math.random() * 500;
-        message = { ...message, attempts, state: retryable ? 'queued' : (failure.statusCode === 403 || failure.statusCode === 404 ? 'refused' : 'failed'),
-          nextAttemptAt: Date.now() + delay, error: preBidLimited ? 'Message limit reached.' : failure.message || 'Waiting for a connection.', lastStatus: failure.statusCode };
-        await save(saved, message);
-        if (current(saved)) { pending = pending.map((entry) => entry.clientMessageId === message.clientMessageId ? message : entry); publish(); }
-      }
-      schedule(50);
-    } catch {
-      // Storage failure must not send an unretained replacement. Existing
-      // commands stay on disk and are retried after the device recovers.
-      if (current(saved)) schedule(5000);
-    }
-  };
+  if (!current(saved) || !actorId || !navigator.onLine) return;
+  clearTimeout(timer);
   try {
-    // One worker across same-origin tabs; server client IDs are the fallback
-    // for browsers without Web Locks or a tab that closes during a request.
-    await withOutboxLock(saved, work);
-  } finally { if (running === saved) running = null; if (saved !== scope && current(scope)) schedule(); }
+    // Another tab may have added to the queue, sent from it or taken something back.
+    const ids = new Set(await listChatRecordKeys(saved, 'outbox'));
+    if (!current(saved)) return;
+    if (ids.size !== pending.length || pending.some((message) => !ids.has(message.clientMessageId))) await readPending(saved);
+  } catch {
+    if (current(saved)) schedule(5000);
+    return;
+  }
+  if (!current(saved)) return;
+  const heads = new Map<string, PendingChatSend>();
+  for (const message of pending) if (message.state !== 'failed' && message.state !== 'refused' && !heads.has(message.roomId)) heads.set(message.roomId, message);
+  let next = Infinity;
+  for (const [roomId, message] of heads) {
+    if (lanes.has(roomId)) continue; // it looks again when it's done
+    if (message.nextAttemptAt > Date.now()) { next = Math.min(next, message.nextAttemptAt); continue; }
+    if (needsUpload(message) && [...lanes.values()].filter((lane) => lane.uploading).length >= UPLOADS_AT_ONCE) continue;
+    void sendHead(saved, actorId, message);
+  }
+  if (Number.isFinite(next)) schedule(Math.max(250, next - Date.now()));
+}
+
+async function sendHead(saved: ChatStorageScope, actorId: string, head: PendingChatSend): Promise<void> {
+  const lane: Lane = { id: head.clientMessageId, controller: new AbortController(), uploading: needsUpload(head) };
+  lanes.set(head.roomId, lane);
+  let wait = 0;
+  try {
+    await withRoomLock(saved, head.roomId, async (held) => {
+      if (!held) { wait = 1000; return; } // another tab is sending here; the record goes when it's done
+      const message = await readChatRecord<PendingChatSend>(saved, 'outbox', head.clientMessageId);
+      if (!current(saved)) return;
+      if (!message || message.state === 'failed' || message.state === 'refused') { put(head.clientMessageId, message); publish(); return; }
+      await attempt(saved, actorId, message, lane);
+    }, true);
+  } catch {
+    // Storage failure must not send an unretained replacement. Existing
+    // commands stay on disk and are retried after the device recovers.
+    wait = 5000;
+  } finally {
+    if (lanes.get(head.roomId) === lane) lanes.delete(head.roomId);
+    progress.delete(head.clientMessageId);
+  }
+  if (current(saved)) { if (wait) schedule(wait); else void drain(); }
+}
+
+async function attempt(saved: ChatStorageScope, actorId: string, queued: PendingChatSend, lane: Lane): Promise<void> {
+  let message: PendingChatSend = { ...queued, state: 'sending' };
+  put(message.clientMessageId, message);
+  publish();
+  try {
+    if (message.replyToId && message.otherUserId) {
+      const result = await getChatRoom(message.roomId, { asBusinessUserId: message.asBusinessUserId });
+      if (!current(saved)) return;
+      const audience = directReplyRoomStatus(result.room, message.roomId, message.asBusinessUserId || actorId, message.otherUserId);
+      if (audience !== 'ready') throw Object.assign(new Error(audience === 'unsupported' ? REPLY_AUDIENCE_REFUSAL
+        : REPLY_AUDIENCE_PENDING), { statusCode: audience === 'unsupported' ? 403 : 503 });
+    }
+    if (message.topicRequest && message.otherUserId && !message.topicId) {
+      const result = await findOrCreateTopic(message.otherUserId, message.topicRequest);
+      if (!current(saved)) return;
+      message = { ...message, topicId: result.topic.id };
+      await save(saved, message);
+    }
+    if (needsUpload(message)) message = await upload(saved, message, lane);
+    if (!current(saved) || lane.controller.signal.aborted) return;
+    lane.uploading = false;
+    const uploaded = message.uploadedFiles ?? [];
+    const type = message.messageType || (uploaded.length ? (uploaded.length === 1 && uploaded[0].mime_type?.startsWith('image/') ? 'image' : 'file') : 'text');
+    const result = await sendMessage({ roomId: message.roomId, messageText: message.text || undefined,
+      messageType: type, metadata: message.metadata, clientMessageId: message.clientMessageId, replyToId: message.replyToId,
+      topicId: message.topicId, asBusinessUserId: message.asBusinessUserId,
+      ...(uploaded.length ? { fileIds: uploaded.map((file) => file.id) } : {}) });
+    if (!current(saved)) return;
+    // Shown as sent at once; its record goes right after (a reload in between asks again, and gets the same message).
+    put(message.clientMessageId, null);
+    publish(result.message);
+    await discard(saved, message);
+  } catch (error) {
+    // Taken back while its files were going out: removeChatSend has the rest.
+    if (!current(saved) || lane.controller.signal.aborted) return;
+    const failure = error as { statusCode?: number; message?: string; authRefreshStatus?: string; data?: { code?: string; retryAfter?: number } };
+    // The pre-bid allowance is a permanent send refusal, not a timed rate limit.
+    const preBidLimited = failure.statusCode === 429 && failure.data?.code === 'PRE_BID_LIMIT';
+    const rateLimited = failure.statusCode === 429 && !preBidLimited;
+    // A sign-in that couldn't be renewed just now (waking from sleep, the server busy) says nothing about the message.
+    const retryable = !failure.statusCode || failure.statusCode >= 500 || failure.statusCode === 408 || rateLimited
+      || failure.statusCode === 401 && failure.authRefreshStatus === 'transient';
+    const attempts = message.attempts + 1;
+    const delay = Math.max(Number(failure.data?.retryAfter || 0) * 1000, Math.min(60_000, 1000 * 2 ** Math.min(attempts, 6))) + Math.random() * 500;
+    message = { ...message, attempts, state: retryable ? 'queued' : (failure.statusCode === 403 || failure.statusCode === 404 ? 'refused' : 'failed'),
+      nextAttemptAt: Date.now() + delay, error: preBidLimited ? 'Message limit reached.' : failure.message || 'Waiting for a connection.', lastStatus: failure.statusCode };
+    await save(saved, message);
+    if (current(saved)) { put(message.clientMessageId, message); publish(); }
+  }
+}
+
+/** Uploads a message's files, and answers it with what the server made of them. */
+async function upload(saved: ChatStorageScope, message: PendingChatSend, lane: Lane): Promise<PendingChatSend> {
+  lane.uploading = true;
+  const bytesOf = async (key: string, name: string, type: string, lastModified?: number) => {
+    const bytes = await readChatBytes(saved, 'media', key);
+    if (!bytes) throw Object.assign(new Error('The saved attachment is unavailable. Remove this message and select the file again.'), { statusCode: 422 });
+    return new File([bytes], name, { type, ...(lastModified ? { lastModified } : {}) });
+  };
+  const files = await Promise.all(message.files.map((file) => bytesOf(file.key, file.name, file.type, file.lastModified)));
+  // A video's still is made once and kept with it: a retry has to send the very same bytes.
+  for (const [index, file] of message.files.entries()) {
+    if (!file.type.startsWith('video/') || file.poster !== undefined) continue;
+    const still = await videoPoster(files[index]);
+    const poster = still ? `${file.key}:poster` : null;
+    const next = { ...message, files: message.files.map((entry, at) => (at === index ? { ...entry, poster } : entry)) };
+    await writeChatRecords(saved, [{ kind: 'outbox', key: message.clientMessageId, value: next },
+      ...(still && poster ? [{ kind: 'media' as const, key: poster, bytes: await still.arrayBuffer() }] : [])]);
+    message = next;
+  }
+  const posters = await Promise.all(message.files.map((file) => (file.poster ? bytesOf(file.poster, 'poster.jpg', 'image/jpeg') : null)));
+  if (!current(saved) || lane.controller.signal.aborted) return message;
+  const result = await uploadChatMedia(message.roomId, files, message.clientMessageId, { posters, signal: lane.controller.signal,
+    onProgress: (fraction) => {
+      progress.set(message.clientMessageId, fraction);
+      if (fraction < 1 && Date.now() - progressPublishedAt < 200) return;
+      progressPublishedAt = Date.now();
+      if (current(saved)) publish();
+    } });
+  const sent = { ...message, uploadedFiles: result.media as UploadedFile[] };
+  await save(saved, sent);
+  return sent;
 }
 
 export function pendingChatMessage(message: PendingChatSend, actorId: string): ChatMessage {
@@ -340,6 +435,8 @@ export function pendingChatMessage(message: PendingChatSend, actorId: string): C
     is_edited: false, is_deleted: false, _clientMessageId: message.clientMessageId,
     _optimistic: message.state === 'queued' || message.state === 'sending', _failed: message.state === 'failed' || message.state === 'refused',
     _refused: message.state === 'refused', _outbox: true, _queued: message.state === 'queued', _error: quietRetry ? undefined : message.error,
+    // How much of its files has left (0 to 1), while they are going out; taking the message back then stops them.
+    _progress: message.state === 'sending' ? progress.get(message.clientMessageId) : undefined,
     _canRetryReply: Boolean(message.replyToId && message.otherUserId),
     _replyRoomHref: message.replyToId && message.otherUserId ? chatReplyRoomHref(message.roomId, message.asBusinessUserId) : undefined } as ChatMessage;
 }

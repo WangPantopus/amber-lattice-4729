@@ -58,6 +58,8 @@ struct TranslationViewToggle: View {
             .background(segmentBackground(isOn: isOn))
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
+            .mailTapReach(vertical: Spacing.s1)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(option.label)

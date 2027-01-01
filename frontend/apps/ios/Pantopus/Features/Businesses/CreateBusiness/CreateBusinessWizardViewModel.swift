@@ -57,8 +57,10 @@ final class CreateBusinessWizardViewModel: WizardModel {
     var descriptionText: String = ""
     private(set) var usernameStatus: UsernameCheckStatus = .idle
 
-    // Location + hours (step 3)
+    /// Location + hours (step 3)
     var address: String = ""
+    /// Suite or unit: a building with several businesses in it needs one.
+    var suite: String = ""
     var city: String = ""
     var state: String = ""
     var zip: String = ""
@@ -71,6 +73,8 @@ final class CreateBusinessWizardViewModel: WizardModel {
     // Logo (step 3, uploaded after create — the route needs a business id).
     private(set) var logoPick: CreateBusinessLogoPick?
     private(set) var logoSkipped: Bool = false
+    /// A logo dropped in is on its way here: Continue waits for it.
+    var isLoadingLogo = false
     /// Acknowledged before leaving the wizard when creation only partly succeeds.
     private(set) var logoUploadWarning: String?
     private(set) var publishWarning: String?
@@ -88,6 +92,8 @@ final class CreateBusinessWizardViewModel: WizardModel {
     private let uploader: MultipartUploader
     private let logger = Logger(label: "app.pantopus.ios.CreateBusinessWizard")
     private var usernameCheckTask: Task<Void, Never>?
+    /// The page name made from the business's; the field follows it while it still holds this.
+    private var suggestedUsername = ""
 
     /// Address suggestions favor the owner's own home's area (founder 2026-11-17: suggestions everywhere).
     func loadAddressSearchArea() async {
@@ -235,6 +241,24 @@ final class CreateBusinessWizardViewModel: WizardModel {
     func setBusinessName(_ value: String) {
         businessName = String(value.prefix(CreateBusinessFieldLimits.maxName))
         submitError = nil
+        // The page's name follows the business's until the owner types one, as on the website.
+        guard username.isEmpty || username == suggestedUsername else { return }
+        suggestedUsername = Self.pageName(from: businessName)
+        username = suggestedUsername
+        scheduleUsernameCheck(suggestedUsername)
+    }
+
+    /// "Joe's Pizza" → "joes_pizza" (the website's `pageNameFrom`); empty when too little of it is letters and digits.
+    static func pageName(from name: String) -> String {
+        let plain = name
+            .folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+            .replacingOccurrences(of: "['’]", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "[^a-z0-9]+", with: "_", options: .regularExpression)
+        let ends = CharacterSet(charactersIn: "_")
+        let page = String(plain.trimmingCharacters(in: ends).prefix(CreateBusinessFieldLimits.maxUsername))
+            .trimmingCharacters(in: ends)
+        return page.count >= 3 ? page : ""
     }
 
     func setUsername(_ value: String) {
@@ -271,6 +295,11 @@ final class CreateBusinessWizardViewModel: WizardModel {
         if let city = picked.city, !city.isEmpty { setCity(city) }
         if let state = picked.state, !state.isEmpty { setState(state) }
         if let zip = picked.zipcode, !zip.isEmpty { setZip(zip) }
+    }
+
+    func setSuite(_ value: String) {
+        suite = value
+        submitError = nil
     }
 
     func setCity(_ value: String) {
@@ -315,6 +344,16 @@ final class CreateBusinessWizardViewModel: WizardModel {
         logoPick = pick
         logoSkipped = false
         logoUploadWarning = nil
+    }
+
+    /// A logo picked or dropped in, under a made-up name: the library's `IMG_xxxx` never reaches S3 / access logs.
+    func takeLogo(_ data: Data, mimeType: String) {
+        let ext = mimeType == "image/png" ? "png" : "jpg"
+        setLogoPick(CreateBusinessLogoPick(
+            data: data,
+            fileName: "business-logo-\(UUID().uuidString.prefix(8)).\(ext)",
+            mimeType: mimeType
+        ))
     }
 
     func clearLogoPick() {
@@ -441,7 +480,7 @@ final class CreateBusinessWizardViewModel: WizardModel {
         case .legalInfo:
             isBasicInfoValid && !isCreating
         case .profile:
-            !isCreating
+            !isCreating && !isLoadingLogo
         case .confirm:
             isBasicInfoValid && !isCreating
         }
@@ -548,6 +587,7 @@ final class CreateBusinessWizardViewModel: WizardModel {
         let locationPayload: CreateBusinessLocationPayload? = hasLocation
             ? CreateBusinessLocationPayload(
                 address: address.trimmingCharacters(in: .whitespacesAndNewlines),
+                address2: suite.trimmingCharacters(in: .whitespacesAndNewlines),
                 city: city.trimmingCharacters(in: .whitespacesAndNewlines),
                 state: state.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
                 zipcode: zip.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,

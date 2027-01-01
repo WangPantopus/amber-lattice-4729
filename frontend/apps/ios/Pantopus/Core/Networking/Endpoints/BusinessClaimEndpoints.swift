@@ -30,6 +30,13 @@ public enum BusinessClaimEndpoints {
         return Endpoint(method: .get, path: "/api/businesses/find", query: params)
     }
 
+    /// `POST /api/businesses/from-website` — a business on no list, from its own website: what is listed with that
+    /// website first, the website's own result (`web:<address>`) last, in Find's shape. A site that can't be read is
+    /// refused with a sentence to show. Route `backend/routes/businessClaim.js` (`/from-website`).
+    public static func fromWebsite(_ url: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/from-website", body: BusinessFromWebsiteRequest(url: url))
+    }
+
     /// `POST /api/businesses/enrich-preview` — the record's, the listing's and the website's facts, each with its
     /// source and date. Route `backend/routes/businessClaim.js` (`/enrich-preview`).
     public static func enrichPreview(candidateId: String, source: String, websiteURL: String? = nil) -> Endpoint {
@@ -107,6 +114,12 @@ public enum BusinessClaimEndpoints {
             path: "/api/businesses/\(businessId)/file",
             body: BusinessFileActionRequest(key: key, action: action, value: value)
         )
+    }
+
+    /// `POST /api/businesses/:businessId/file/website-check` — reads the business's own website and answers what it
+    /// says differently from the page. Nothing is saved.
+    public static func websiteCheck(businessId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/file/website-check")
     }
 }
 

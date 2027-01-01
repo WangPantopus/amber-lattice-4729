@@ -1,6 +1,6 @@
 # Pantopus AI everywhere: the contract between the server and the apps
 
-November 24, 2026 · Status: the server side is built; the apps follow. Asked for by the founder on November 24: the assistant should reach every part of the app, find things anywhere in it, and take the typing out of making a post, a Moment, a plan, a letter, a Christmas card and a Support Train.
+November 24, 2026 · Status: built on the server and the web (November 24) and on iPhone and Android (December 21; in people's hands with the store builds after 2.3.0). Asked for by the founder on November 24: the assistant should reach every part of the app, find things anywhere in it, and take the typing out of making a post, a Moment, a plan, a letter, a Christmas card and a Support Train.
 
 This file adds to the three earlier contracts ([phase 1](ai-assistant-phase1-contract-2026-10-20.md), [phase 2](ai-assistant-phase2-contract-2026-10-20.md), [phase 3](ai-assistant-phase3-contract-2026-10-22.md)). Nothing in them changes. An app build that sends nothing new gets exactly what it gets today, plus better answers from the new lookups.
 
@@ -62,7 +62,7 @@ Each arrives as the existing `draft` event and in history as the existing draft 
 | `hours` | `1`, `6`, `24`, `48` |
 | `audience` | `"nearby"` or `"connections"` |
 
-The card shows the words, how long it stays up and who sees it, with one button, **Open in Moments**. It opens the composer on its text card step (kind text) or its camera (kind photo) with these values set. Location, "Show the area instead", the 18+ confirmation and Post are the composer's, unchanged.
+The card shows the words, how long it stays up and who sees it, with one button, **Open in Moments**. It opens the composer on its text card step (kind text) or its camera (kind photo) with these values set. Location, "Show the area instead", the 18+ confirmation and Post are the composer's, unchanged. On the phones it opens where Moments are for that person: Pulse's Studio while `pulse_reinvented` is on for them, else over the Moments tab. With Moments off for the person the card keeps its words and has no button.
 
 ### 4.2 `letter`
 
@@ -91,6 +91,8 @@ The card shows who it is to and the letter, with one button, **Open in Mail**. I
 `to` is `{ user_id, name }` or `{ email }`. `arrival` is `next_morning`, `sealed_christmas`, `christmas_morning` or, by email, `now`. `message` is up to 300 characters. `arrival_changed`, when present, is a sentence saying the arrival asked for has closed and the card is set to the next morning.
 
 The card shows the picture (the app has every design by its id), the words under it, who it is to, the note and when it arrives, with one button, **Open the card**. It opens the Christmas card screen with all four set, on the step where the person looks the card over. Signing, a photo or voice, stamps and "Seal and send" are that screen's, unchanged. The server has already asked the card's own look (`POST /api/mailbox/cards/preview`'s checks) so the screen will not refuse what the draft holds.
+
+A draft can sit in a thread for a long time. Once Christmas sending has closed (when December 31 ends where the sender lives) the server drafts no more of them, and on the phones a card already in the thread says "Christmas cards are done for this year." in place of its button. One whose picture has since been taken out opens on Pick a card, with the person and the note kept.
 
 ## 5. New lookups (every build)
 
@@ -121,7 +123,7 @@ A build that lists `"link"` but not `"christmas_card"` gets these under an answe
 
 1. Add the three names to the `cards` list the chat and the history requests send.
 2. Draw the three drafts in the app's existing draft-card style (section 4), each with its one button.
-3. Let the Moments composer, the letter wizard and the Christmas card screen take the draft's values when they open, with no other change to those screens.
+3. Let the Moments composer, the letter wizard and the Christmas card screen take the draft's values when they open, with no other change to those screens. On the phones a draft opened from Business Mode leaves it first, as a personal link does.
 4. The web assistant also needs link buttons (phase 1 section 5) and action cards (phase 1 section 4), which it never got: today it shows only `post`, `support_train` and `pickup_schedule` drafts and `mail_summary`.
 
 ## 8. Verification

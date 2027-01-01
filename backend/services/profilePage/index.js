@@ -11,8 +11,10 @@ const { findPerson, openFor, PageRefusal, cityLimit, handleOthersSee } = require
 const { readRows, sourcesFrom, relationshipStatus, bounded } = require('./sources');
 const { readShare, applyShareChange, PART_KEYS, CHOICES, oldSetting } = require('./parts');
 const links = require('./links');
+const citySky = require('./citySky');
+const aiSetting = require('../pulse/aiSetting');
 const { profileLinksEnabled, profileTiesEnabled, profileKnownForEnabled } = require('../../utils/featureFlags');
-const { buildRecord, composePage, composeMonth, composePiece, composeCircle, composeCirclePieces, partContent, firstWord, knownForLines, metNamesReach } = require('./compose');
+const { buildRecord, composePage, composeMonth, composePiece, composeWithPiece, composeCircle, composeCirclePieces, partContent, firstWord, knownForLines, metNamesReach } = require('./compose');
 const { reaches } = require('./parts');
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
@@ -230,10 +232,21 @@ function contextFrom(opened, stored, found) {
 }
 
 /**
+ * The pieces this link's maker chose for it (CONTRACT P6), read by compose.buildRecord and the piece read as
+ * `ctx.linkPieces`; null leaves every piece the link may show. With none of them left there is no Work at all.
+ */
+async function applyPieceChoice(ctx, linkRow, rows) {
+  if (!reaches(ctx.parts, 'work', 'link')) return;
+  ctx.linkPieces = await links.choiceOf(linkRow, rows);
+  if (ctx.linkPieces && !ctx.linkPieces.own.size && !ctx.linkPieces.with.size) ctx.parts.work = 'connections';
+}
+
+/**
  * Reads everything for one request. `view` forces a view (the share read's visitor). `keyed` opens a link for one
  * purpose: the link view, with that link's parts.
  */
 async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommon = true, notices = false } = {}) {
+  citySky.begin(); // the weather already known, read beside everything else and never waited for
   const found = keyed ? keyed.found : await findPerson(lookup);
   const userId = found.userData.id;
   const signedIn = req.user?.id ? String(req.user.id) : null;
@@ -245,10 +258,12 @@ async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommo
   // (a keyed link reads the caller's side only to refuse a block).
   const rowsViewer = keyed ? signedIn : (previewing ? null : signedIn);
   const rowsRead = personRows(userId, rowsViewer, { reviewers: readsForSignedIn });
-  const [opened, rows, inCommonRead] = await Promise.all([
+  const [opened, rows, inCommonRead, aiOn] = await Promise.all([
     openFor(req, found, { viewOverride: keyed ? 'link' : view, keyed: Boolean(keyed), rows: rowsRead }),
     rowsRead,
     wantsInCommon ? readInCommon(req.user, userId) : null,
+    // Somebody else's question sends this person's record to Pantopus AI: only while theirs is on.
+    signedIn && signedIn !== String(userId) ? aiSetting.openToAi(String(userId)) : true,
   ]);
   // The viewer whose side the rows carry (none for a preview or a link): an ask shows to the one asked.
   const viewerId = keyed ? null : rowsViewer;
@@ -258,6 +273,7 @@ async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommo
   ctx.viewerId = viewerId;
   ctx.shelf = require('./shelf').objectsOf(rows.shelf);
   ctx.share = rows.share || null;
+  ctx.mayAsk = aiOn && readShare(ctx.share).ask_enabled;
   // Doors and cards (phase 3B; no switch of their own: off only with the whole page, PROFILE_SOURCES=0).
   {
     const doors = require('./doors');
@@ -277,6 +293,7 @@ async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommo
     // The person switched the city on for this one link: that decides, not "Who sees your city" (founder 9.2; the
     // main link keeps both checks).
     ctx.cityByPrivacy = true;
+    await applyPieceChoice(ctx, keyed.row, rows);
   }
   // No profile city: the verified home's city may stand in, only where the home part reaches the view too (compose).
   const home = (sources.homes || []).find((h) => h.city);
@@ -284,6 +301,7 @@ async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommo
     ctx.homePlaceLabel = [home.city, home.state].filter(Boolean).join(', ');
     ctx.homePlaceState = home.state;
   }
+  ctx.weatherOver = citySky.weatherOver;
   // Phase 5: the parts this app draws, and a member's distance from the person (from verified homes; never sent).
   ctx.appParts = namedParts(req);
   Object.assign(ctx, await distanceFor(ctx, rows, sources, { keyed: Boolean(keyed) }));
@@ -331,7 +349,18 @@ async function getPiece(req, lookup, pieceId, { keyed = null } = {}) {
   const missing = () => new PageRefusal(404, 'PIECE_NOT_FOUND', 'That piece isn\'t here.');
   const ctx = contextFrom(opened, rows.share || null, found);
   ctx.viewerId = viewing ? String(viewing) : null;
-  if (keyed) ctx.parts = Object.fromEntries(PART_KEYS.map((key) => [key, keyed.row.parts?.[key] === true ? 'anyone' : 'connections']));
+  if (keyed) {
+    ctx.parts = Object.fromEntries(PART_KEYS.map((key) => [key, keyed.row.parts?.[key] === true ? 'anyone' : 'connections']));
+    await applyPieceChoice(ctx, keyed.row, rows);
+    // A chosen piece they signed on someone else's work: opened from this link, its owner never named.
+    const theirs = ctx.linkPieces?.with.get(String(pieceId));
+    if (theirs) {
+      const { attachmentsOf } = require('./pieces');
+      const { withTiesFrom } = require('./sources');
+      const tie = withTiesFrom(rows).find((t) => String(t.piece?.id) === String(pieceId));
+      return composeWithPiece(ctx, theirs, tie, await attachmentsOf(theirs));
+    }
+  }
   // The owner may open their drafts and hidden pieces; nobody else's rows carry them (sources.js).
   const owner = ctx.view === 'owner';
   const candidates = owner ? [...(rows.pieces || []), ...(rows.owner_only_pieces || [])] : (rows.pieces || []);
@@ -351,12 +380,92 @@ async function getPiece(req, lookup, pieceId, { keyed = null } = {}) {
       ? require('./ties').suggestionsFor(String(found.userData.id), [row.source_gig_id]).then((m) => m.get(String(row.source_gig_id)) || [])
       : Promise.resolve([]))
     : Promise.resolve(null);
-  const [attachments, suggested] = await Promise.all([attachmentsOf(row), suggest]);
+  const chosenOn = owner && profileLinksEnabled() ? links.listRows(String(found.userData.id)).then((list) => links.linksChoosing(list, row.id, ctx.linksEnabled)) : 0;
+  const [attachments, suggested, onLinks] = await Promise.all([attachmentsOf(row), suggest, chosenOn]);
   const answer = composePiece(ctx, row, {
-    attachments, reviews: sources.reviews?.rows || [], credits: tiesOn ? sources.credits : null, party, suggested,
+    attachments, reviews: sources.reviews?.rows || [], credits: tiesOn ? sources.credits : null, party, suggested, onLinks,
   });
   if (!answer) throw missing();
   return ctx.preview ? { ...answer, preview_as: ctx.preview } : answer;
+}
+
+/**
+ * What the older professional page (routes/professional.js) may show this viewer of a person's Work and Reviews:
+ * { pieceIds, skills, reviews }.
+ * `pieceIds`: their own pieces that open for this viewer on their page, by the rules getPiece opens one by (the profile
+ * opens for them, then the Work part and the piece's own "who sees it"), for every piece at once. Never a draft or a
+ * hidden one, the owner's own view included; none where the page itself is refused. Null for a business or a curator
+ * account, which has no personal page and no parts: its page lists every shown piece, as it always has.
+ * `skills` and `reviews`: whether the Work and Reviews parts reach this viewer, once the person has saved who sees what.
+ * Until then both show, as that page always has (the older profile reads wait for a save too: oldReads.js). A business
+ * has no parts, so both show. A failed read throws.
+ */
+async function professionalParts(viewerId, userId) {
+  const viewer = viewerId && String(viewerId) !== String(userId) ? String(viewerId) : null;
+  const unlessRefused = (err) => {
+    if (err instanceof PageRefusal) return null;
+    throw err;
+  };
+  let notPersonal = false;
+  const found = await findPerson({ id: userId }).catch((err) => {
+    notPersonal = err instanceof PageRefusal && err.code === 'PROFILE_PAGE_NOT_PERSONAL';
+    return unlessRefused(err);
+  });
+  if (!found) return { pieceIds: notPersonal ? null : [], skills: true, reviews: true };
+  const rowsRead = personRows(userId, viewer);
+  const [opened, rows] = await Promise.all([
+    openFor({ user: viewerId ? { id: viewerId } : null, query: {} }, found, { rows: rowsRead }).catch(unlessRefused), rowsRead,
+  ]);
+  const { saved } = readShare(rows.share || null);
+  if (!opened) return { pieceIds: [], skills: !saved, reviews: !saved };
+  const ctx = contextFrom(opened, rows.share || null, found);
+  ctx.viewerId = viewer;
+  const sources = await sourcesFrom(String(userId), rows, { pinned: false, viewerId: viewer });
+  Object.assign(ctx, await distanceFor(ctx, rows, sources));
+  const shows = (part) => reaches(ctx.parts, part, ctx.view, ctx.distance);
+  const pieces = shows('work')
+    ? sources.pieces.filter((row) => row.title && reaches({ piece: row.audience || 'anyone' }, 'piece', ctx.view)) : [];
+  return { pieceIds: pieces.map((row) => row.id), skills: !saved || shows('work'), reviews: !saved || shows('reviews') };
+}
+
+/**
+ * Whether a person's reviews go to this viewer (GET /api/reviews/user/:userId), as professionalParts' `reviews` says
+ * it. One small read answers for the person themself, a business, and anyone who never saved who sees what: theirs
+ * show, as they always have. A failed read throws.
+ */
+async function reviewsShownTo(viewerId, userId) {
+  if (viewerId && String(viewerId) === String(userId)) return true;
+  const { data, error } = await supabaseAdmin.from('User').select('account_type, profile_share').eq('id', userId).maybeSingle();
+  if (error) throw error;
+  const share = readShare(data?.profile_share);
+  if (!data || ['business', 'curator'].includes(data.account_type) || !share.saved) return true;
+  // Signed out, a part not set to anyone never shows: answered here, without reading the whole page.
+  if (!viewerId && !reaches(share.parts, 'reviews', 'link')) return false;
+  return (await professionalParts(viewerId, userId)).reviews;
+}
+
+/**
+ * Of these accounts, the ones whose review numbers a list open to everyone may send (the professionals list,
+ * routes/professional.js): professionalParts' `reviews` as someone signed out gets it, for many people in two reads.
+ * Anyone who never saved who sees what, a business, and a person whose Reviews part is set to anyone and whose profile
+ * opens signed out (routes/users.js canAccessPublicUserProfile). A failed read throws.
+ */
+async function reviewsShownToEveryone(userIds) {
+  const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
+  if (!ids.length) return new Set();
+  const [people, privacy] = await Promise.all([
+    supabaseAdmin.from('User').select('id, account_type, profile_visibility, profile_share').in('id', ids),
+    supabaseAdmin.from('UserPrivacySettings').select('user_id, search_visibility').in('user_id', ids),
+  ]);
+  if (people.error || privacy.error) throw people.error || privacy.error;
+  const findable = new Map((privacy.data || []).map((row) => [String(row.user_id), row.search_visibility]));
+  return new Set((people.data || []).filter((person) => {
+    const share = readShare(person.profile_share);
+    if (!share.saved || ['business', 'curator'].includes(person.account_type)) return true;
+    return (person.profile_visibility || 'public') === 'public'
+      && !['nobody', 'mutuals'].includes(findable.get(String(person.id)))
+      && reaches(share.parts, 'reviews', 'link');
+  }).map((person) => String(person.id)));
 }
 
 // ---------- Ask the record (CONTRACT P5.3) ----------
@@ -364,7 +473,7 @@ async function getPiece(req, lookup, pieceId, { keyed = null } = {}) {
 /** The page this viewer gets, composed as GET …/:username composes it, for Ask the record (ask.js). */
 async function loadAndCompose(req, lookup) {
   const loaded = await loadPage(req, lookup, { inCommon: false });
-  return { ctx: loaded.ctx, page: composePage(loaded.ctx, loaded.sources, loaded.extras) };
+  return { ctx: loaded.ctx, page: composePage(loaded.ctx, loaded.sources, loaded.extras, { wall: false }) };
 }
 const askBox = (req, lookup) => require('./ask').askBox(req, lookup, loadAndCompose);
 const askRecord = (req, lookup) => require('./ask').ask(req, lookup, req.body, loadAndCompose);
@@ -449,13 +558,16 @@ async function shareBody(req) {
   const distancesApp = Boolean(namedParts(req)?.has('distances'));
   // A link for one purpose opens whatever the profile's visibility (founder, SPEC 9.11). Someone whose profile is
   // private or for people on Pantopus only is told so plainly, so nobody shares a link without knowing it opens.
+  const items = linksOn ? await links.pickable(loaded.rows) : [];
   const linkFields = linksOn ? {
     links_enabled: ctx.linksEnabled,
     links_open: true,
     links_note: linksNote(ctx.userData.profile_visibility),
     links: linkRows.map((row) => links.serialize(row, {
-      username: ctx.username, webBase: webBase(), linksEnabled: ctx.linksEnabled, day: links.today(),
+      username: ctx.username, webBase: webBase(), linksEnabled: ctx.linksEnabled, day: links.today(), items,
     })),
+    link_pieces: links.choicesOf(items),
+    link_pieces_note: links.CHOICE_NOTE,
   } : {};
   return {
     v: 1,
@@ -534,22 +646,33 @@ function linksNote(visibility) {
 // The owner's switch for links and the name in their link (the handle others see).
 async function ownerLinkFields(req) {
   const [stored, found] = await Promise.all([readShareColumn(req.user.id), findPerson({ id: req.user.id })]);
+  // What they can pick for a link, read at most once and only when a link has, or is given, a chosen list.
+  let items;
+  const readItems = () => { items ||= personRows(req.user.id, null).then((rows) => links.pickable(rows)); return items; };
   return {
     linksEnabled: readShare(stored).links_enabled,
     username: await handleOthersSee(found.userData),
+    readItems,
   };
+}
+
+async function linkAnswer(row, owner) {
+  return links.serialize(row, {
+    username: owner.username, webBase: webBase(), linksEnabled: owner.linksEnabled, day: links.today(),
+    items: row.pieces ? await owner.readItems() : [],
+  });
 }
 
 async function makeLink(req) {
   const owner = await ownerLinkFields(req);
   const row = await links.createLink(req.user.id, req.body, owner);
-  return links.serialize(row, { username: owner.username, webBase: webBase(), linksEnabled: owner.linksEnabled, day: links.today() });
+  return linkAnswer(row, owner);
 }
 
 async function changeLink(req) {
   const owner = await ownerLinkFields(req);
-  const row = await links.updateLink(req.user.id, req.params.id, req.body);
-  return links.serialize(row, { username: owner.username, webBase: webBase(), linksEnabled: owner.linksEnabled, day: links.today() });
+  const row = await links.updateLink(req.user.id, req.params.id, req.body, owner);
+  return linkAnswer(row, owner);
 }
 
 async function removeLink(req) {
@@ -616,6 +739,6 @@ async function openByKey(req, username, key, what = 'page', arg = null) {
 }
 
 module.exports = {
-  getPage, getMonth, getPiece, getCircle, getKnownFor, askBox, askRecord, personIdFor, shareBody, putShare, readShareColumn, setShareKeys, PageRefusal, cityLimit,
+  getPage, getMonth, getPiece, professionalParts, reviewsShownTo, reviewsShownToEveryone, getCircle, getKnownFor, askBox, askRecord, personIdFor, shareBody, putShare, readShareColumn, setShareKeys, PageRefusal, cityLimit,
   makeLink, changeLink, removeLink, openByKey, LinkRefusal: links.LinkRefusal,
 };

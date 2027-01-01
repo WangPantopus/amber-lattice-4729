@@ -12,6 +12,7 @@ public struct PulsePostDetailView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var viewModel: PulsePostDetailViewModel
     @State private var showsShareSheet = false
+    @State private var sendingInChat: ChatItemRef?
     @State private var shareSessionId: String?
     @State private var showsReportDialog = false
     @State private var showsDeleteConfirm = false
@@ -25,10 +26,16 @@ public struct PulsePostDetailView: View {
     @State private var showsFollowSettings = false
     @State private var showsReadScopeConfirm = false
     @State private var showsWhy = false
+    @State private var insights: InsightsPath?
     @State private var privateMessage: PulsePrivateMessageDestination?
+    /// A chat with a business, from the "Message for a quote" chip on its reply.
+    @State private var businessChat: MomentsViewerProfile?
+    @Environment(\.colorScheme) private var colorScheme
     /// The assistant, opened under the reactions about this post.
     @State private var askTopic: AIAskTopic?
     @Environment(\.scenePhase) private var scenePhase
+    /// The screen that opens the photos and links of the posts under it (Today's Around you); nil on a page of its own.
+    @Environment(\.postPresentationHost) private var postHost
     private let onBack: @MainActor () -> Void
     private let onOpenProfile: @MainActor (String) -> Void
     private let onEdit: @MainActor (String) -> Void
@@ -53,10 +60,7 @@ public struct PulsePostDetailView: View {
         onOpenPost: (@MainActor (String) -> Void)? = nil,
         onContentLoaded: @escaping @MainActor () -> Void = {}
     ) {
-        _viewModel = State(initialValue: viewModel ?? PulsePostDetailViewModel(
-            postId: postId,
-            currentUserId: currentUserId
-        ))
+        _viewModel = State(initialValue: viewModel ?? UnsentReplies.shared.page(postId: postId, viewerId: currentUserId))
         self.onBack = onBack
         self.onOpenProfile = onOpenProfile
         self.onEdit = onEdit
@@ -68,50 +72,8 @@ public struct PulsePostDetailView: View {
 
     public var body: some View {
         @Bindable var bindable = viewModel
-        return commentReportDialog(replyDialogs)
-            .confirmationDialog(
-                "Post options",
-                isPresented: $bindable.showsOverflowMenu,
-                titleVisibility: .hidden
-            ) {
-                Button(viewModel.isSaved ? "Remove from Saved" : "Save post") {
-                    Task { await viewModel.toggleSave() }
-                }
-                if viewModel.conversation != nil {
-                    Button("Why am I seeing this?") { showsWhy = true }
-                        .accessibilityIdentifier("pulseConversationWhy")
-                }
-                if viewModel.conversation != nil {
-                    if viewModel.canShareConversation {
-                        Button("Share post", action: requestShare)
-                            .disabled(viewModel.isPreparingShare)
-                    }
-                } else if viewModel.canSharePost {
-                    // Opens the Repost chooser (contract §2).
-                    Button(viewModel.isReposted ? "Undo repost" : "Repost") { viewModel.openRepostChooser() }
-                }
-                if viewModel.isOwner {
-                    authorOptions
-                } else {
-                    // Build spec §7's words on a Pulse conversation; the older post page keeps its own.
-                    Button(viewModel.conversation != nil ? "Report a problem" : "Report post", role: .destructive) {
-                        showsReportDialog = true
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
-            .confirmationDialog(
-                "Why are you reporting this post?",
-                isPresented: $showsReportDialog,
-                titleVisibility: .visible
-            ) {
-                ForEach(Self.reportReasons, id: \.token) { reason in
-                    Button(reason.label) {
-                        Task { await viewModel.reportPost(reason: reason.token) }
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
+        return baseContent
+            .opensInsights($insights, own: ["edit_post": { _ in onEdit(viewModel.postId) }])
             .alert("Close this question?", isPresented: $bindable.showsCloseAskConfirm) {
                 Button("Close", role: .destructive) {
                     Task { await viewModel.closeAsk() }
@@ -144,13 +106,16 @@ public struct PulsePostDetailView: View {
                 }
                 Button("Cancel", role: .cancel) { commentPendingDelete = nil }
             }
-            .sheet(isPresented: $showsShareSheet) { shareSheet }
+            .sendsInChat($sendingInChat)
+            // On an iPad the button that asked for it opens it (`shareDialogs`).
+            .sheet(isPresented: WideLayout.isPad ? .constant(false) : $showsShareSheet) { shareSheet }
             .sheet(isPresented: $showsOfferRequests) {
                 PulseOfferRequestsSheet(viewModel: viewModel)
             }
             .sheet(item: $privateMessage) { destination in
                 PulsePrivateMessageSheet(destination: destination)
             }
+            .momentsProfileSheet($businessChat, systemScheme: colorScheme)
             .sheet(isPresented: $showsWhy) {
                 PulseWhySheet(postId: viewModel.postId, view: nil, topic: nil, areaId: nil)
             }
@@ -172,11 +137,14 @@ public struct PulsePostDetailView: View {
             .modifier(PulsePostDetailRepostSurfaces(viewModel: viewModel))
             // Opens out of its card in the feed; drag it down to close it back in.
             .itemZoomDestination(.post, id: viewModel.postId)
+            // What opens over the page (a chat, a profile, another post) opens its own photos: a screen under it can't.
+            .environment(\.postPresentationHost, nil)
     }
 
     private var baseContent: some View {
         ZStack(alignment: .bottom) {
             content
+                .modifier(PulsePostPagePresentations(outer: postHost))
             if let toast = viewModel.toastMessage {
                 let action = savedToastAction
                 ToastView(message: ToastMessage(text: toast, kind: viewModel.toastKind), action: action)
@@ -191,7 +159,9 @@ public struct PulsePostDetailView: View {
         .accessibilityIdentifier("pulsePostDetail")
         .task { await viewModel.load() }
         .task { await viewModel.loadNearbyProviders() }
+        .task { await viewModel.loadBusinessReplyOptions() }
         .refreshesAfterAssistant(postId: viewModel.postId) { await viewModel.refresh() }
+        .hearsSaved { if $0.kind == "post", $0.id == viewModel.postId { viewModel.isSaved = $0.saved } }
         .onAppear {
             isVisible = true
             viewModel.screens.screenDidAppear()
@@ -200,6 +170,7 @@ public struct PulsePostDetailView: View {
             isVisible = false
             showsShareSheet = false
             viewModel.screens.screenDidDisappear()
+            UnsentReplies.shared.left(viewModel)
         }
         .task(id: canPollReplies) {
             guard canPollReplies else { return }
@@ -212,6 +183,8 @@ public struct PulsePostDetailView: View {
             if !viewModel.canSharePost { showsShareSheet = false }
             switch state {
             case .loaded, .conversation: onContentLoaded()
+            // Gone, or not theirs to see: opening it again at the next launch wouldn't help.
+            case .error(message: _, retryable: false): onContentLoaded()
             default: break
             }
         }
@@ -220,11 +193,12 @@ public struct PulsePostDetailView: View {
         }
     }
 
-    private var replyDialogs: some View {
-        baseContent
+    /// A reply's options and its report reasons, from the reply's own ⋯.
+    private func replyDialogs(_ view: some View, at place: DialogPlace) -> some View {
+        view
             .confirmationDialog(
                 "Reply options",
-                isPresented: Binding(get: { replyMenu != nil }, set: { if !$0 { replyMenu = nil } }),
+                isPresented: place.isPresented($replyMenu),
                 titleVisibility: .hidden,
                 presenting: replyMenu
             ) { reply in
@@ -242,7 +216,7 @@ public struct PulsePostDetailView: View {
             }
             .confirmationDialog(
                 "Why are you reporting this reply?",
-                isPresented: Binding(get: { replyPendingReport != nil }, set: { if !$0 { replyPendingReport = nil } }),
+                isPresented: place.isPresented($replyPendingReport),
                 titleVisibility: .visible,
                 presenting: replyPendingReport
             ) { reply in
@@ -256,7 +230,7 @@ public struct PulsePostDetailView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            LoadingLayout(onBack: onBack)
+            PulsePostPageLoading(onBack: onBack)
         case let .loaded(detail):
             loadedLayout(detail)
         case let .conversation(detail):
@@ -266,6 +240,8 @@ public struct PulsePostDetailView: View {
                 onBack: onBack,
                 onOpenProfile: onOpenProfile,
                 onMenu: { replyMenu = $0 },
+                menuDialogs: { reply in AnyView(replyDialogs(Color.clear, at: .button(reply.id))) },
+                optionsDialogs: optionsDialogs,
                 onOfferRequests: { showsOfferRequests = true },
                 onPrivateMessage: {
                     Task {
@@ -285,7 +261,9 @@ public struct PulsePostDetailView: View {
             }
         }
     }
+}
 
+extension PulsePostDetailView {
     private func loadedLayout(_ detail: PulsePostDetailContent) -> some View {
         PulsePostDetailLoadedContent(
             detail: detail,
@@ -297,7 +275,7 @@ public struct PulsePostDetailView: View {
             isSendingComment: viewModel.isSendingComment,
             replyingToName: viewModel.replyTarget?.authorName,
             topBarAction: overflowAction,
-            topBarSecondaryAction: viewModel.canSharePost ? shareAction : nil,
+            topBarSecondaryAction: viewModel.canSendInChat ? shareAction : nil,
             scrollPlace: viewModel.scrollPlace,
             returnsToComposer: viewModel.returnsToComposer,
             onComposerFocusChange: { [viewModel] focused in viewModel.isComposing = focused },
@@ -315,44 +293,290 @@ public struct PulsePostDetailView: View {
             onCommentLike: { id in Task { await viewModel.toggleCommentLike(commentId: id) } },
             onCommentDelete: { id in commentPendingDelete = id },
             onCommentReport: { id in commentPendingReport = id },
+            reportDialogs: reportDialogs,
             onRefresh: { [viewModel] in await viewModel.refresh() },
             onAsk: askAction(detail.post),
             onOpenQuotedPost: openQuotedPost,
             onOpenPenName: { id, onPost in viewModel.openPenNameCard(id, onPost: onPost) },
+            onBusinessAction: openBusinessAction,
             aboveComposer: replyPostAs
         )
         // "Pulse, reinvented": what was placed on the first photo is drawn in today's viewer (off: today's screen).
         .modifier(ReinventedPostScreenCover(post: detail.post))
+        .environment(\.isOwnPost, viewModel.isOwner)
         .task(id: viewModel.threadReplyVoiceState) { await viewModel.loadReplyPostAs() }
     }
 }
 
 extension PulsePostDetailView {
-    /// Over the reply box: "Post as" while the person may pick, "Posting as …" once the conversation fixed their
-    /// made-up name, nothing when only their own name can answer here.
+    /// Over the reply box: Wave B verified business switcher when eligible, plus made-up-name voice chooser.
     private var replyPostAs: AnyView? {
-        switch viewModel.replyVoiceState {
-        case .free:
-            AnyView(PostAsRow(
-                voice: viewModel.effectiveReplyVoice,
-                me: PenNameStore.shared.me,
-                onSelect: { viewModel.selectReplyVoice($0) },
-                idPrefix: "pulseReply"
-            ))
-        case .fixedPenName:
-            viewModel.replyPenName.map { AnyView(PostingAsBanner(penName: $0, identifier: "pulseReplyPostingAs")) }
-        case .ownOnly:
-            nil
+        let hasBiz = !viewModel.businessReplyOptions.isEmpty
+        let hasPen = viewModel.replyVoiceState != .ownOnly && viewModel.selectedReplyBusiness == nil
+        guard hasBiz || hasPen else { return nil }
+        return AnyView(
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                if hasBiz {
+                    businessReplyBar
+                }
+                if hasPen {
+                    switch viewModel.replyVoiceState {
+                    case .free:
+                        PostAsRow(
+                            voice: viewModel.effectiveReplyVoice,
+                            me: PenNameStore.shared.me,
+                            onSelect: { viewModel.selectReplyVoice($0) },
+                            idPrefix: "pulseReply"
+                        )
+                    case .fixedPenName:
+                        if let penName = viewModel.replyPenName {
+                            PostingAsBanner(penName: penName, identifier: "pulseReplyPostingAs")
+                        }
+                    case .ownOnly:
+                        EmptyView()
+                    }
+                }
+            }
+        )
+    }
+
+    private var businessReplyBar: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.s2) {
+                    businessVoicePill(title: "Personal", selected: viewModel.selectedReplyBusinessId == nil, verified: false) {
+                        viewModel.selectReplyBusiness(nil)
+                    }
+                    ForEach(viewModel.businessReplyOptions) { option in
+                        businessVoicePill(
+                            title: option.name,
+                            selected: viewModel.selectedReplyBusinessId == option.businessId,
+                            verified: option.verified
+                        ) {
+                            viewModel.selectReplyBusiness(option.businessId)
+                        }
+                    }
+                }
+            }
+            if let biz = viewModel.selectedReplyBusiness {
+                businessReplyControls(for: biz)
+            }
         }
+        .accessibilityIdentifier("pulsePostDetail-businessReplyBar")
+    }
+
+    private func businessVoicePill(title: String, selected: Bool, verified: Bool, action: @escaping () -> Void) -> some View {
+        // The person's own name in the app's blue, a business in its violet.
+        let tint = verified ? Theme.Color.businessSolid : Theme.Color.primarySolid
+        return Button(action: action) {
+            HStack(spacing: 4) {
+                if verified {
+                    Icon(.checkCircle, size: 12, color: selected ? .white : Theme.Color.business)
+                }
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(selected ? .white : Theme.Color.appText)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(Capsule().fill(selected ? tint : Theme.Color.appSurfaceSunken))
+            .overlay(Capsule().stroke(selected ? tint : Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func businessReplyControls(for biz: BusinessReplyOptionDTO) -> some View {
+        let isFollowup = viewModel.replyTarget != nil
+        return VStack(alignment: .leading, spacing: 6) {
+            if let refusal = viewModel.businessReplyRefusal {
+                Text(refusal)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.Color.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("pulsePostDetail-businessReplyNote")
+            } else {
+                HStack(spacing: Spacing.s2) {
+                    if let basis = basisWords(biz, isFollowup: isFollowup) {
+                        Text(basis)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Theme.Color.business)
+                    }
+                    Spacer(minLength: 0)
+                    Text("\(viewModel.composerText.count)/600")
+                        .font(.system(size: 11))
+                        .foregroundStyle(viewModel.composerText.count > 600 ? Theme.Color.error : Theme.Color.appTextMuted)
+                }
+                businessAttachRow(for: biz)
+            }
+        }
+    }
+
+    private func businessAttachRow(for biz: BusinessReplyOptionDTO) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                let noneSelected = viewModel.selectedReplyAttachment == nil
+                businessAttachPill("No link", selected: noneSelected) {
+                    viewModel.selectedReplyAttachment = nil
+                }
+                let msgRef = BusinessReplyAttachmentRequest(type: "message_quote")
+                businessAttachPill("Message for a quote", selected: viewModel.selectedReplyAttachment == msgRef) {
+                    viewModel.selectedReplyAttachment = msgRef
+                }
+                let pageRef = BusinessReplyAttachmentRequest(type: "business_page")
+                businessAttachPill("Business page", selected: viewModel.selectedReplyAttachment == pageRef) {
+                    viewModel.selectedReplyAttachment = pageRef
+                }
+                ForEach(biz.attachmentChoices.catalogItems.prefix(6)) { item in
+                    let ref = BusinessReplyAttachmentRequest(type: "catalog_item", id: item.id)
+                    businessAttachPill(item.label, selected: viewModel.selectedReplyAttachment == ref) {
+                        viewModel.selectedReplyAttachment = ref
+                    }
+                }
+                ForEach(biz.attachmentChoices.plans.prefix(4)) { plan in
+                    let ref = BusinessReplyAttachmentRequest(type: "plan", planId: plan.planId)
+                    businessAttachPill(plan.title, selected: viewModel.selectedReplyAttachment == ref) {
+                        viewModel.selectedReplyAttachment = ref
+                    }
+                }
+                ForEach(biz.attachmentChoices.bookingLinks.prefix(4)) { booking in
+                    let ref = BusinessReplyAttachmentRequest(type: "booking_link", eventTypeId: booking.eventTypeId)
+                    businessAttachPill(booking.name, selected: viewModel.selectedReplyAttachment == ref) {
+                        viewModel.selectedReplyAttachment = ref
+                    }
+                }
+            }
+        }
+    }
+
+    /// Why this business may answer here, and how many replies it has left for posts that only match its category.
+    private func basisWords(_ biz: BusinessReplyOptionDTO, isFollowup: Bool) -> String? {
+        if isFollowup { return nil }
+        switch biz.replyBasis {
+        case "organic_match": return "\(biz.weeklyReplies.remaining) of \(biz.weeklyReplies.limit) replies to matched posts left this week"
+        case "mention": return "This post mentions you"
+        case "place_tag": return "This post is tagged at your place"
+        default: return nil
+        }
+    }
+
+    private func businessAttachPill(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Theme.Color.business : Theme.Color.appTextSecondary)
+                .lineLimit(1)
+                .padding(.horizontal, 9)
+                .frame(height: 26)
+                .background(Capsule().fill(selected ? Theme.Color.businessBg : Theme.Color.appSurface))
+                .overlay(Capsule().stroke(selected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
+        }
+        .buttonStyle(.plain)
     }
 }
 
 extension PulsePostDetailView {
-    /// "Report" under someone else's reply on the October 13 page: the post's reasons, for that reply.
-    private func commentReportDialog(_ content: some View) -> some View {
-        content.confirmationDialog(
+    /// The post's ⋯: its options, why it is being reported, and the Repost chooser, from the ⋯ itself.
+    private func overflowDialogs(_ view: some View, at place: DialogPlace) -> some View {
+        view
+            .confirmationDialog(
+                "Post options",
+                isPresented: place.isPresented(viewModel.showsOverflowMenu ? viewModel.postId : nil) {
+                    viewModel.showsOverflowMenu = false
+                },
+                titleVisibility: .hidden
+            ) {
+                overflowOptions
+            }
+            .confirmationDialog(
+                "Why are you reporting this post?",
+                isPresented: place.isPresented(showsReportDialog ? viewModel.postId : nil) { showsReportDialog = false },
+                titleVisibility: .visible
+            ) {
+                ForEach(Self.reportReasons, id: \.token) { reason in
+                    Button(reason.label) {
+                        Task { await viewModel.reportPost(reason: reason.token) }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+            .pulseRepostChooser(
+                Binding(
+                    get: { place.shows(viewModel.repostChooser?.id) ? viewModel.repostChooser : nil },
+                    set: { shown in
+                        if shown == nil, place.shows(viewModel.repostChooser?.id) { viewModel.repostChooser = nil }
+                    }
+                ),
+                onToggle: { _ in Task { await viewModel.toggleRepost() } },
+                onQuote: { _ in viewModel.beginQuote() }
+            )
+    }
+
+    /// Those dialogs for the ⋯ itself.
+    private var optionsDialogs: @MainActor @Sendable () -> AnyView {
+        {
+            AnyView(
+                overflowDialogs(Color.clear, at: .button(viewModel.postId))
+                    // A conversation has no Share button: its "Share post" is one of these options.
+                    .background { if viewModel.conversation != nil { shareDialogs?() } }
+            )
+        }
+    }
+
+    /// The share sheet as a popover from its button, on an iPad; nil where the page opens it as a sheet.
+    private var shareDialogs: (@MainActor @Sendable () -> AnyView)? {
+        guard WideLayout.isPad else { return nil }
+        return {
+            let sessionId = shareSessionId
+            return AnyView(
+                Color.clear.systemShareSheet(
+                    isPresented: $showsShareSheet,
+                    onCompleted: { Task { await viewModel.recordCompletedShare(sessionId: sessionId) } },
+                    items: { viewModel.shareURL.map { [$0] } ?? [] }
+                )
+            )
+        }
+    }
+
+    @ViewBuilder private var overflowOptions: some View {
+        Button(viewModel.isSaved ? "Remove from Saved" : "Save post") {
+            Task { await viewModel.toggleSave() }
+        }
+        if viewModel.conversation != nil {
+            Button("Why am I seeing this?") { showsWhy = true }
+                .accessibilityIdentifier("pulseConversationWhy")
+        }
+        if viewModel.conversation != nil {
+            SendInChatRow(ref: ChatItemRef(kind: "post", id: viewModel.postId), sending: $sendingInChat)
+            if viewModel.canShareConversation {
+                Button("Share post", action: requestShare)
+                    .disabled(viewModel.isPreparingShare)
+            }
+        } else if viewModel.canSharePost {
+            // Opens the Repost chooser (contract §2).
+            if viewModel.canRepost {
+                Button(viewModel.isReposted ? "Undo repost" : "Repost") { viewModel.openRepostChooser() }
+            }
+        }
+        if viewModel.isOwner {
+            authorOptions
+        } else {
+            // Build spec §7's words on a Pulse conversation; the older post page keeps its own.
+            Button(viewModel.conversation != nil ? "Report a problem" : "Report post", role: .destructive) {
+                showsReportDialog = true
+            }
+        }
+        Button("Cancel", role: .cancel) {}
+    }
+
+    /// "Report" under someone else's reply on the October 13 page: the post's reasons, for that reply, from its own Report.
+    private func commentReportDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             "Why are you reporting this reply?",
-            isPresented: Binding(get: { commentPendingReport != nil }, set: { if !$0 { commentPendingReport = nil } }),
+            isPresented: place.isPresented(commentPendingReport) { commentPendingReport = nil },
             titleVisibility: .visible,
             presenting: commentPendingReport
         ) { commentId in
@@ -363,11 +587,20 @@ extension PulsePostDetailView {
         }
     }
 
+    /// That dialog for a reply's own Report.
+    private var reportDialogs: @MainActor (String) -> AnyView {
+        { id in AnyView(commentReportDialog(Color.clear, at: .button(id))) }
+    }
+
     /// The author's "Post options". A plan's own post opens its plan, where
     /// Change and Cancel tell everyone, instead of Edit post and Delete post
     /// (the server refuses both for a plan's post).
     @ViewBuilder
     private var authorOptions: some View {
+        Button("View insights") {
+            insights = InsightsPath(path: "\(viewModel.isPlanPost ? "plan" : "post")/\(viewModel.postId)")
+        }
+        .accessibilityIdentifier("pulsePostInsights")
         if viewModel.canNarrowAudience {
             Button("Who can read") { showsReadScopeConfirm = true }
                 .accessibilityIdentifier("pulseConversationReadScope")
@@ -461,6 +694,35 @@ extension PulsePostDetailView {
         }
     }
 
+    /// The chip on a business's reply: a chat with it, its plan in Plans, or its page (which lists its items).
+    private func openBusinessAction(_ comment: PostCommentRow, _ attachment: PostCommentBusinessAttachmentDTO) {
+        guard let businessId = attachment.businessId ?? comment.businessAuthorId else { return }
+        switch attachment.type {
+        case "plan":
+            guard let planId = attachment.planId else { return }
+            DeepLinkRouter.shared.handle(path: "/plans/\(planId)")
+        // Its own people (who may delete the reply) have no chat to start with it: they see the page.
+        case "message_quote" where !comment.isOwn:
+            Task {
+                do {
+                    businessChat = try await MomentsViewerProfile.chat(
+                        with: businessId,
+                        name: comment.authorName,
+                        initials: String(comment.authorName.split(separator: " ").prefix(2).compactMap(\.first)).uppercased(),
+                        verified: comment.isVerifiedBusiness,
+                        source: .pulseReply
+                    )
+                } catch {
+                    viewModel.toastMessage = (error as? APIError)?.errorDescription ?? "Couldn't open the chat. Try again."
+                }
+            }
+        default:
+            // The page opened from the business's Pulse reply (Wave F).
+            BusinessPageOpenSource.mark(.pulseReply, businessKey: businessId)
+            onOpenBusiness(businessId)
+        }
+    }
+
     /// A quote's original opens on its own page, in this stack when the host can push it.
     private func openQuotedPost(_ postId: String) {
         if let onOpenPost {
@@ -473,20 +735,31 @@ extension PulsePostDetailView {
     private var overflowAction: ContentDetailTopBarAction {
         ContentDetailTopBarAction(
             icon: .moreHorizontal,
-            accessibilityLabel: "Post options"
+            accessibilityLabel: "Post options",
+            dialogs: optionsDialogs
         ) { Task { @MainActor in viewModel.showsOverflowMenu = true } }
     }
 
     private var shareAction: ContentDetailTopBarAction {
         ContentDetailTopBarAction(
             icon: .share,
-            accessibilityLabel: "Share post"
-        ) { Task { @MainActor in requestShare() } }
+            accessibilityLabel: "Share post",
+            dialogs: shareDialogs,
+            menu: { AnyView(shareChoices) },
+            handler: {}
+        )
+    }
+
+    @ViewBuilder private var shareChoices: some View {
+        SendInChatRow(ref: ChatItemRef(kind: "post", id: viewModel.postId), sending: $sendingInChat)
+        if viewModel.canSharePost {
+            Button("Share link", systemImage: "square.and.arrow.up", action: requestShare)
+        }
     }
 
     private var canPollReplies: Bool {
         isVisible && scenePhase == .active && !showsFollowSettings && !showsReadScopeConfirm && !showsWhy
-            && !showsOfferRequests && !showsShareSheet && privateMessage == nil
+            && !showsOfferRequests && !showsShareSheet && sendingInChat == nil && privateMessage == nil
     }
 
     /// `reportPostSchema` reasons (`backend/routes/posts.js:339`).
@@ -498,31 +771,6 @@ extension PulsePostDetailView {
         ("safety", "Safety concern"),
         ("other", "Something else")
     ]
-}
-
-private struct LoadingLayout: View {
-    let onBack: @MainActor () -> Void
-    @Environment(\.pulsePostShowsBack) private var showsBack
-
-    var body: some View {
-        VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: "Post", onBack: showsBack ? { onBack() } : nil, action: nil)
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(width: 220, height: 22, cornerRadius: Radii.sm)
-                Shimmer(height: 16, cornerRadius: Radii.sm)
-                Shimmer(height: 16, cornerRadius: Radii.sm)
-                Shimmer(height: 160, cornerRadius: Radii.lg)
-                HStack(spacing: Spacing.s2) {
-                    Shimmer(width: 80, height: 32, cornerRadius: Radii.pill)
-                    Shimmer(width: 80, height: 32, cornerRadius: Radii.pill)
-                    Shimmer(width: 80, height: 32, cornerRadius: Radii.pill)
-                }
-            }
-            .padding(Spacing.s4)
-            Spacer()
-        }
-        .background(Theme.Color.appBg)
-    }
 }
 
 private struct ErrorLayout: View {

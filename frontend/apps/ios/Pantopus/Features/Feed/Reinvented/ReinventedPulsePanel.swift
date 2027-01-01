@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  "Pulse, reinvented" phase 6 (PHASE-6 §2 E and §8 M, the founder's points 8 and 9 and his words of 16:35): on a
-//  screen 700 pt wide or more (an iPad either way up, the open iPhone Duo) the map is the whole screen and the list is a
+//  screen 660 pt wide or more (an iPad either way up, the open iPhone Duo) the map is the whole screen and the list is a
 //  window floating on it: 380 pt wide (340 on an iPad upright under 800 pt), rounded and frosted, from 12 pt under the
 //  top line to 12 pt above the bottom, at the left to begin with. Its header is its handle: dragged, the window follows
 //  the finger anywhere over the map and stays where it is let go (`ReinventedPulseWindowArea` holds it on the screen
@@ -14,27 +14,11 @@
 //  28 pt tab with the count stays at that edge (a tap brings it back). A swipe in from the right edge brings Filters
 //  (`onFilters`). The rail of round buttons stays at the right; only the part of the map the window leaves uncovered
 //  counts as "on the map". Narrower (a phone upright, an
-//  iPad window beside another app under 700 pt) Pulse keeps the phone's sheet (`ReinventedPulseSheet`). Only drawn
+//  iPad window beside another app under 660 pt) Pulse keeps the phone's sheet (`ReinventedPulseSheet`). Only drawn
 //  while `pulse_reinvented` is on.
 //
 
 import SwiftUI
-
-/// From what width the list is a window over the map.
-enum ReinventedPulseColumns {
-    static let panelFrom: CGFloat = 700
-    static let margin: CGFloat = 12
-    static let peek: CGFloat = 28
-
-    static func fits(width: CGFloat) -> Bool {
-        width >= panelFrom
-    }
-
-    /// From what screen width the tab's reading column leaves the new Pulse the whole width.
-    static var widensFrom: CGFloat {
-        panelFrom
-    }
-}
 
 struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: View, Rail: View>: View {
     @Binding var folded: Bool
@@ -54,6 +38,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     let add: Add
     /// The rail of round buttons at the map's right edge.
     let rail: Rail
+    let place: ReinventedPulseWindowPlace
     /// A swipe in from the screen's right edge: Filters as a card at the right (PHASE-6 §8 N).
     let onFilters: () -> Void
 
@@ -67,14 +52,13 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     @State private var stretching = false
     /// The header's last tap, for the double tap that sends the window home (counted by hand: no recogniser waits).
     @State private var lastTap: Date?
-    /// How the iPhone Duo is held, read as the Moments tab reads it (today's `MomentsDuoScreen`, unedited): the
-    /// window rests off the fold while it is open.
+    /// How the iPhone Duo is held (`MomentsDuoScreen`): the window rests off the fold while it is open.
     @State private var duo = MomentsDuoScreen()
     /// Put away at the right edge (else the left).
     @State private var awayRight = false
-    private let place = ReinventedPulseWindowPlace.shared
     /// Made with the panel, so it hears the keyboard's first show.
     private let keyboard = ReinventedPulseKeyboard.shared
+    @Environment(\.appSceneID) private var sceneID
 
     private var area: ReinventedPulseWindowArea {
         ReinventedPulseWindowArea(size: size, top: top, hinge: fold)
@@ -99,12 +83,15 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
         .readsMomentsDuoScreen($duo)
         .onAppear { readKept(in: area) }
         // Turned, or the pills under the top line came or went: this way up's place, held in the new room.
-        .onChange(of: area) { _, now in readKept(in: now) }
+        .onChange(of: area) { was, now in
+            let sameWidth = was.size.width == now.size.width
+            readKept(in: now, shorterOnly: sameWidth && now.size.height < was.size.height, typing: sameWidth && keyboard.up)
+        }
         .onChange(of: kept) { _, _ in report(in: self.area) }
         .onChange(of: folded) { _, _ in report(in: self.area) }
         .onDisappear { place.rested(nil) }
         // ⌘L on an iPad with a keyboard: the list in and out.
-        .pulseShortcut("Show or put away the list", KeyboardShortcut("l")) { folded ? bringIn() : putAway(right: awayRight) }
+        .unseenShortcut("Show or put away the list", KeyboardShortcut("l")) { folded ? bringIn() : putAway(right: awayRight) }
     }
 
     // MARK: - Where it is
@@ -150,16 +137,19 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
         return area.clamp(CGPoint(x: rest.x + moved.width, y: rest.y + moved.height))
     }
 
-    private func readKept(in area: ReinventedPulseWindowArea) {
-        if keptWide != area.wide {
+    /// A room that only got shorter isn't a turn, nor is one that grows under a keyboard that stays up and gets shorter:
+    /// with a keyboard up, a 13-inch iPad held upright leaves one that is wider than it is tall, and the list jumped to
+    /// where it was left the other way up. When the keyboard goes, the room is as it was.
+    private func readKept(in area: ReinventedPulseWindowArea, shorterOnly: Bool = false, typing: Bool = false) {
+        if keptWide != area.wide, !shorterOnly, !typing {
             keptWide = area.wide
             kept = place.kept(wide: area.wide)
         }
-        report(in: area)
+        report(in: area, shorterOnly: shorterOnly)
     }
 
     /// The window's frame at rest, for the list that follows the map and for a post's window to open beside it.
-    private func report(in area: ReinventedPulseWindowArea) {
+    private func report(in area: ReinventedPulseWindowArea, shorterOnly: Bool = false) {
         let origin = restOrigin(in: area)
         let height = restHeight(in: area)
         let frame = folded
@@ -172,8 +162,10 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
             : CGRect(origin: origin, size: CGSize(width: area.width, height: height))
         // A turn later, as the keyboard's shorter room can be laid out before it is announced: while it is up the window
         // rests where it was, so the list beside it keeps its place; when it goes, the room and the frame are as before.
-        Task { @MainActor [place, keyboard] in
-            if !keyboard.up { place.rested(frame) }
+        // While another of the app's windows is typed in, only a shorter room isn't noted: that keyboard can lie here too.
+        Task { @MainActor [place, keyboard, sceneID] in
+            let elsewhere = AppScenes.windowScenes.count > 1 && !TextEditingState.shared.isEditing(in: sceneID)
+            if !keyboard.up || (elsewhere && !shorterOnly) { place.rested(frame) }
         }
     }
 
@@ -191,7 +183,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
             stretching = false
             stretched = 0
         }
-        place.keep(next, wide: area.wide)
+        place.keep(next, wide: keptWide ?? area.wide)
     }
 
     // MARK: - The window
@@ -205,6 +197,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
                 .opacity(folded ? 0 : 1)
                 .allowsHitTesting(!folded)
                 .accessibilityHidden(folded)
+                .keysRest(while: folded)
                 // Laid out at its rest height only: while the bottom handle is dragged the window's edge moves over it,
                 // and the list is laid out again once, when it is let go.
                 .frame(
@@ -366,6 +359,7 @@ extension ReinventedPulsePanel {
             Icon(right ? .chevronRight : .chevronLeft, size: 16, strokeWidth: 2.4, color: Theme.Color.appText)
                 .frame(width: ReinventedPulseColumns.peek, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .frame(width: 44, height: 44, alignment: .trailing)
@@ -401,6 +395,7 @@ extension ReinventedPulsePanel {
             // 44 to the finger: the drawing at the edge, the rest inward.
             .frame(width: 44, alignment: awayRight ? .trailing : .leading)
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .offset(x: awayRight ? area.size.width - 44 : 0, y: tabTop(in: area))

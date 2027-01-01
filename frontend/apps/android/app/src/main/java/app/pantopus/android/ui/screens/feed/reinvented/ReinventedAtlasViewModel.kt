@@ -81,7 +81,7 @@ class ReinventedAtlasViewModel
             mapReading =
                 viewModelScope.launch {
                     delay(SETTLE_MS)
-                    val answer = repository.atlasInBox(next) as? NetworkResult.Success ?: return@launch
+                    val answer = readTwice { repository.atlasInBox(next) } as? NetworkResult.Success ?: return@launch
                     _state.update { it.copy(onMap = answer.data.moments.filterNot { m -> m.noLocation }) }
                 }
         }

@@ -41,21 +41,23 @@ import app.pantopus.android.data.api.models.feed.FeedPost
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
-import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** The time row's choices: back in time, or forward for plans (PHASE-1 §2 piece 8). */
+/**
+ * The time row's choices and the Filters card's When: back in time, or forward for plans (PHASE-1 §2 piece 8), in the
+ * founder's order (2026-12-03): All time first, then Live, Today, This week, Tonight, This weekend.
+ */
 internal val REINVENTED_TIMES =
     listOf(
+        "all" to "All time",
         "live" to "Live",
         "today" to "Today",
         "week" to "This week",
-        "all" to "All time",
         "tonight" to "Tonight",
         "weekend" to "This weekend",
     )
 
 /**
- * The time row at the Map height: back through Live, Today, This week and All time, forward to Tonight and This weekend
+ * The time row at the Map height: back through All time, Live, Today and This week, forward to Tonight and This weekend
  * (plans only). Going back shows posts that stay and the reader's own Moments; an ended Moment of someone else stays
  * ended, as today.
  */
@@ -106,7 +108,18 @@ internal fun ReinventedPeekDeck(
     val focus by rememberUpdatedState(onFocus)
     val cards by rememberUpdatedState(deck)
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { page -> cards.getOrNull(page)?.let(focus) }
+        // The card in front when the deck opens, then the one each swipe ends on. Cards read again after the map moved also
+        // put another one in front, and following that would take the map back.
+        cards.getOrNull(pager.currentPage)?.let(focus)
+        var from: String? = null
+        snapshotFlow { pager.isScrollInProgress }.collect { swiping ->
+            val front = cards.getOrNull(pager.currentPage)
+            if (swiping) {
+                from = front?.id
+            } else if (from != null && front != null && front.id != from) {
+                focus(front)
+            }
+        }
     }
     HorizontalPager(
         state = pager,

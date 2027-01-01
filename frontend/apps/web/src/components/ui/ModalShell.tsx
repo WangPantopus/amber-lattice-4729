@@ -25,6 +25,8 @@ interface ModalShellProps {
   submitting?: boolean;
   /** Optional lucide icon before the submit label */
   submitIcon?: LucideIcon;
+  /** Red for an action that takes something away. */
+  submitVariant?: 'primary' | 'destructive';
   /** Width override (Tailwind class) */
   maxWidth?: string;
   children: ReactNode;
@@ -46,6 +48,7 @@ export default function ModalShell({
   submitDisabled = false,
   submitting = false,
   submitIcon: SubmitIcon,
+  submitVariant = 'primary',
   maxWidth = 'max-w-lg',
   children,
 }: ModalShellProps) {
@@ -156,7 +159,9 @@ export default function ModalShell({
             type="button"
             onClick={onSubmit}
             disabled={submitDisabled || submitting}
-            className="flex-1 px-4 py-2.5 bg-emerald-600 text-white rounded-lg font-medium hover:bg-emerald-700 transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            className={`flex-1 px-4 py-2.5 text-white rounded-lg font-medium transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 ${
+              submitVariant === 'destructive' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'
+            }`}
           >
             {submitting ? (
               <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">

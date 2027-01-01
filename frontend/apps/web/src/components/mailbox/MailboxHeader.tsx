@@ -11,11 +11,13 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { ChevronLeft, MoreHorizontal, PenLine, Search } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { MailboxIcons } from '@/lib/icons';
 import { launchFeatures } from '@/lib/featureFlags';
-import { useCounterItems, useMailboxDrawers, useOwnsBusiness } from '@/lib/mailbox-queries';
+import { useCounterItems, useMailboxDrawers, useMailboxPages, useOwnsBusiness } from '@/lib/mailbox-queries';
+import type { MailboxPageKey } from '@/lib/mailbox-api';
 
 export type MailboxDrawer = 'personal' | 'home' | 'business' | 'earn';
 export type MailboxTab = 'incoming' | 'counter' | 'vault';
@@ -78,27 +80,28 @@ export function mailboxHref(tab: MailboxTab, drawer: MailboxDrawer): string {
   return drawer === 'personal' ? `/app/mailbox/${tab}` : `/app/mailbox/${tab}?drawer=${drawer}`;
 }
 
-type MenuEntry = { label: string; href: string; icon: LucideIcon };
+/** `page`: shown only while this person has something there; without it the page is a setting or a tool. */
+type MenuEntry = { label: string; href: string; icon: LucideIcon; page?: MailboxPageKey };
 
 // The pages the left column listed, minus Messages (its own tab now).
 const MENU_GROUPS: MenuEntry[][] = [
   [
-    { label: 'Recently shredded', href: '/app/mailbox/deleted', icon: MailboxIcons.deleted },
+    { label: 'Recently shredded', href: '/app/mailbox/deleted', icon: MailboxIcons.deleted, page: 'deleted' },
     { label: 'Hold my mail', href: '/app/mailbox/travel', icon: MailboxIcons.travel },
   ],
   [
-    { label: 'Map', href: '/app/mailbox/map', icon: MailboxIcons.map },
+    { label: 'Map', href: '/app/mailbox/map', icon: MailboxIcons.map, page: 'map' },
     // Launch cut #8 (Mail extras): the community mail stream is hidden.
-    ...(launchFeatures.mailExtras ? [{ label: 'Community', href: '/app/mailbox/community', icon: MailboxIcons.community }] : []),
-    { label: 'Tasks', href: '/app/mailbox/tasks', icon: MailboxIcons.tasks },
-    { label: 'Records', href: '/app/mailbox/records', icon: MailboxIcons.records },
+    ...(launchFeatures.mailExtras ? [{ label: 'Community', href: '/app/mailbox/community', icon: MailboxIcons.community, page: 'community' as const }] : []),
+    { label: 'Tasks', href: '/app/mailbox/tasks', icon: MailboxIcons.tasks, page: 'tasks' },
+    { label: 'Records', href: '/app/mailbox/records', icon: MailboxIcons.records, page: 'records' },
   ],
   [
     { label: 'Mail Day', href: '/app/mailbox/settings/mail-day', icon: MailboxIcons.mailDay },
     { label: 'Stamps & Themes', href: '/app/mailbox/settings/themes', icon: MailboxIcons.stamps },
-    { label: 'Memory', href: '/app/mailbox/memory', icon: MailboxIcons.memory },
+    { label: 'Memory', href: '/app/mailbox/memory', icon: MailboxIcons.memory, page: 'memory' },
     // Launch cut #8 (Mail extras): Earn (offers and ad earnings) is hidden.
-    ...(launchFeatures.mailExtras ? [{ label: 'Earn Wallet', href: '/app/mailbox/earn/wallet', icon: MailboxIcons.earnWallet }] : []),
+    ...(launchFeatures.mailExtras ? [{ label: 'Earn Wallet', href: '/app/mailbox/earn/wallet', icon: MailboxIcons.earnWallet, page: 'earn' as const }] : []),
   ],
 ];
 
@@ -257,6 +260,15 @@ function MailboxMenu({ onWriteLetter }: { onWriteLetter?: () => void }) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
+  const { data: pages } = useMailboxPages();
+  // Decided when it opens, so no row moves under a finger. The page being read stays in the list.
+  const [groups, setGroups] = useState(MENU_GROUPS);
+  const toggle = () => {
+    if (!open) setGroups(MENU_GROUPS.map((group) => group.filter((entry) => !entry.page || pages?.[entry.page] !== false || pathname === entry.href))
+      .filter((group) => group.length > 0));
+    setOpen(!open);
+  };
 
   // The first entry takes focus when the menu opens from the keyboard or a tap.
   useEffect(() => {
@@ -294,7 +306,7 @@ function MailboxMenu({ onWriteLetter }: { onWriteLetter?: () => void }) {
         aria-label="More Mailbox pages"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        onClick={toggle}
         className="flex h-11 w-11 items-center justify-center rounded-xl text-app-text transition-colors hover:bg-app-hover"
       >
         <MoreHorizontal className="h-6 w-6" aria-hidden />
@@ -320,7 +332,7 @@ function MailboxMenu({ onWriteLetter }: { onWriteLetter?: () => void }) {
               <div role="separator" className="my-1 h-px bg-app-border-subtle" />
             </>
           ) : null}
-          {MENU_GROUPS.map((group, index) => (
+          {groups.map((group, index) => (
             <div key={group[0].href}>
               {index > 0 ? <div role="separator" className="my-1 h-px bg-app-border-subtle" /> : null}
               {group.map((entry) => {

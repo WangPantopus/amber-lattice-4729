@@ -543,11 +543,18 @@ export interface MyHome extends Omit<Home, 'location' | 'address' | 'city' | 'st
   /** That claim's kind: 'resident' (a renter's residency document) or 'owner'; older servers omit it. */
   pending_claim_type?: string | null;
   can_delete_home?: boolean;
+  /** A plan can be at it, as "At my home": you live there, not only visit or asked to join. Older servers omit it. */
+  can_host?: boolean;
   /**
    * Your own private setup whose instant claim (home_instant_claim) is held: the address watch sent it to review,
    * and it stays held until the address is verified by mail. Older servers omit it.
    */
   claim_held?: boolean;
+  /**
+   * On an entry still in verification: your own request to join, with the address you gave. `rejected` once the
+   * household said no. Null when there is none; older servers omit it.
+   */
+  request?: { status: 'pending' | 'verified' | 'rejected'; address: string | null; reviewed_at: string | null } | null;
 }
 
 /**
@@ -556,6 +563,11 @@ export interface MyHome extends Omit<Home, 'location' | 'address' | 'city' | 'st
 export async function getMyHomes(): Promise<{ homes: MyHome[]; primary_home?: PrimaryHome | null }> {
   // Older servers omit primary_home; null explicitly means no current residence.
   return get<{ homes: MyHome[]; primary_home?: PrimaryHome | null }>('/api/homes/my-homes');
+}
+
+/** The home Place opens on and Today follows (one they can open). */
+export async function setDefaultHome(homeId: string): Promise<{ default_home_id: string }> {
+  return put('/api/homes/default', { home_id: homeId });
 }
 
 /**
@@ -597,25 +609,6 @@ export async function updateHomePublicInfo(homeId: string, data: {
   [key: string]: any;
 }): Promise<{ home: Home }> {
   return put<{ home: Home }>(`/api/homes/${homeId}/public-info`, data);
-}
-
-/**
- * Search homes by address
- */
-export async function searchHomes(query: string): Promise<{ homes: Home[] }> {
-  return get<{ homes: Home[] }>('/api/homes/search', { q: query });
-}
-
-/**
- * Get homes near a location
- */
-export async function getNearbyHomes(params: {
-  latitude: number;
-  longitude: number;
-  radius?: number; // in kilometers
-  limit?: number;
-}): Promise<{ homes: Home[] }> {
-  return get<{ homes: Home[] }>('/api/homes/nearby', params);
 }
 
 /**
@@ -712,6 +705,11 @@ export interface PersonalResidencyRequest {
   reviewed_at: string | null;
   created_at: string | null;
   updated_at: string | null;
+  /**
+   * Whom a pending request waits for: the household; the person, who shows that they live there because nobody there
+   * can answer; or Pantopus, reading the document they sent. Older servers omit it.
+   */
+  waits_for?: 'household' | 'proof' | 'review' | null;
 }
 export interface PersonalResidencyProgress {
   mail_available?: boolean;

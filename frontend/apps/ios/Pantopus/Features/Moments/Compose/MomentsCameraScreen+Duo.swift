@@ -81,13 +81,10 @@ extension MomentsCameraScreen {
         .ignoresSafeArea()
     }
 
-    /// Closed: the column. Open: the Moment's tall shape, as big as the card beside the map, in the middle of the left
-    /// half (board O7: x 50, 12 pt from the top and the bottom).
+    /// Closed: the column. Open: the Moment's tall shape on the left half (board O7).
     private var pictureFrame: CGRect {
         guard duo.pose.isWide else { return CGRect(x: 0, y: 0, width: duo.column.width, height: duo.size.height) }
-        let card = duo.card
-        let left = ((duo.leftHalf.width - card.width) / 2).rounded()
-        return CGRect(x: left, y: card.minY, width: card.width, height: card.height)
+        return duo.leftCard
     }
 
     /// Closed: Close, then the flash, in the side strip.
@@ -114,6 +111,7 @@ extension MomentsCameraScreen {
                 Icon(.x, size: 26, strokeWidth: 2, color: .white)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -123,6 +121,7 @@ extension MomentsCameraScreen {
                 Icon(camera.flash ? .zap : .zapOff, size: 24, strokeWidth: 2, color: .white)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .opacity(camera.ready == true ? 1 : 0.4)
@@ -173,6 +172,7 @@ struct MomentsRecentStrip: View {
                         .foregroundStyle(Theme.Color.primary300)
                         .frame(minHeight: 16)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.camera.recent.all")
@@ -213,6 +213,7 @@ struct MomentsRecentStrip: View {
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .padding(.horizontal, 2)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
     }
@@ -245,6 +246,7 @@ struct MomentsRecentStrip: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: 12)
         }
         .buttonStyle(.plain)
         .disabled(tooLong)

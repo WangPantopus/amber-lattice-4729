@@ -28,7 +28,7 @@ final class IdentityCenterViewModelTests: XCTestCase {
 
     private static let fullJSON = """
     {
-      "private_account": {"id": "u1", "email": "maria@pantopus.app", "name": "Maria K.", "verified": true},
+      "privateAccount": {"id": "u1", "email": "maria@pantopus.app", "name": "Maria K.", "verified": true},
       "local_profile": {"id": "lp1", "handle": "maria.k", "display_name": "Maria K.",
         "post_count": 47, "connection_count": 23, "verified": true},
       "audience_profile": {"id": "ap1", "handle": "mariathemason", "display_name": "Maria the Mason",
@@ -46,7 +46,7 @@ final class IdentityCenterViewModelTests: XCTestCase {
 
     private static let noAudienceJSON = """
     {
-      "private_account": {"id": "u1", "email": "maria@pantopus.app", "verified": true},
+      "privateAccount": {"id": "u1", "email": "maria@pantopus.app", "verified": true},
       "local_profile": {"id": "lp1", "display_name": "Maria K.", "post_count": 0, "connection_count": 0},
       "audience_profile": null,
       "bridges": null,
@@ -100,7 +100,7 @@ final class IdentityCenterViewModelTests: XCTestCase {
     func testMissingLocalProfileYieldsSetupCard() async {
         let json = """
         {
-          "private_account": {"id": "u1", "email": "maria@pantopus.app"},
+          "privateAccount": {"id": "u1", "email": "maria@pantopus.app"},
           "local_profile": null,
           "audience_profile": null,
           "bridges": null,
@@ -172,7 +172,7 @@ final class IdentityCenterViewModelTests: XCTestCase {
     func testNoAudienceWithPersonaCountUsesActivateCTA() async {
         let json = """
         {
-          "private_account": {"id": "u1", "email": "maria@pantopus.app"},
+          "privateAccount": {"id": "u1", "email": "maria@pantopus.app"},
           "local_profile": null,
           "audience_profile": null,
           "bridges": null,

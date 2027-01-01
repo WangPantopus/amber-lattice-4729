@@ -14,6 +14,8 @@ const crypto = require('crypto');
  * A request that carried the secret is marked `req.viaWebEdge`, so routes can trust the
  * few headers only the web's servers may send (the share-card marker on /api/public/place;
  * the web's middleware strips it from visitors' requests).
+ * One that also forwards no visitor's address is the web's own server reading for a page it
+ * renders, marked `req.viaWebServer`.
  */
 const HEADER = 'x-pantopus-edge';
 
@@ -36,6 +38,9 @@ function edgeClientIp(req, _res, next) {
     .map((hop) => hop.trim())
     .filter(Boolean);
   const edge = hops.lastIndexOf(req.ip);
+  // A read by the web's own server (a page it renders) forwards no visitor: the header is empty, or the web's own
+  // address is its first hop (the one this server's proxy wrote). Routes may leave those out of a visitor's budget.
+  req.viaWebServer = hops.length === 0 || edge === 0;
   if (edge > 0) {
     Object.defineProperty(req, 'ip', { value: hops[edge - 1], configurable: true, enumerable: true, writable: true });
   }

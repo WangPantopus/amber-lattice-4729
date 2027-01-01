@@ -67,6 +67,7 @@ class PlaceSwitcherViewModel
          * home added or left elsewhere still shows.
          */
         fun load() {
+            _defaultError.value = null
             homesRepository.myHomesCopy()?.let { _state.value = PlaceSwitcherUiState.Loaded(placeSwitcherRows(it)) }
             if (_state.value !is PlaceSwitcherUiState.Loaded) _state.value = PlaceSwitcherUiState.Loading
             viewModelScope.launch {

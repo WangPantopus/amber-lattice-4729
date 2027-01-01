@@ -177,6 +177,7 @@ struct BookletDetailLayout: View {
                     .padding(.vertical, 14)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .pointerLift(cornerRadius: 14)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("mailDetail_booklet_saveToVault")
@@ -216,6 +217,7 @@ struct BookletDetailLayout: View {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                 .opacity(isDisabled ? 0.6 : 1)
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .disabled(isDisabled)
@@ -375,6 +377,7 @@ private struct SenderCard: View {
                     onOpenProfile(userId)
                 }
             }
+            .mailSenderHover(opens: onOpenProfile != nil && content.senderUserId != nil)
         }
         .padding(Spacing.s3)
         .frame(maxWidth: .infinity, alignment: .leading)

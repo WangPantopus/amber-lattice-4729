@@ -462,6 +462,12 @@ router.post(
         verificationMethod,
       });
 
+      require('../services/adminAlerts').notifyAddressClaimSubmitted({
+        claim: created,
+        address: { city: address.city_norm, state: address.state },
+        claimantUserId: userId,
+      }).catch(() => {});
+
       return res.status(201).json({
         message: claimStatus === 'verified'
           ? 'Address claimed and verified'

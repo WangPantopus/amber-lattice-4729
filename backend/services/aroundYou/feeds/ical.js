@@ -6,7 +6,8 @@
  * "<event> · <weekday, month day, time>" in the region's time zone; one under way says its last day, "<event> ·
  * Through Monday, Jan 4". Body: "At <the event's LOCATION>. From <calendar>." (the "At" part only when the event
  * names a place; Around you's "Coming up" cards read it as the event's place); one under way ends "Through Monday,
- * January 4, 2027." (its last day, which the server reads as the listing's end). Its start stays the event's own. Link:
+ * January 4, 2027." (its last day, which the server reads as the listing's end). The calendar's DESCRIPTION, when it says
+ * something, follows as a second paragraph (Today's brief reads it). Its start stays the event's own. Link:
  * the event's own page, else the calendar's site. Picture: the event's own image, when the calendar gives one as a secure
  * link (an IMAGE, or an ATTACH it marks as an image), kept as the row's media_urls and shown from its own address,
  * never copied; never one on a site whose own terms forbid reuse (TERMS_FORBID).
@@ -26,6 +27,7 @@ const MAX_UNDER_WAY = 2;
 const MAX_PER_CALENDAR = 10;
 const MAX_TITLE = 140;
 const MAX_PLACE = 120;
+const MAX_DESCRIPTION = 400;
 // The longest picture link Around you shows (aroundYouService's MAX_PICTURE_LINK_LENGTH).
 const MAX_PICTURE_LINK = 2048;
 
@@ -139,6 +141,7 @@ function parseCalendar(text) {
     else if (prop.name === 'DURATION') event.duration = prop.value.trim();
     else if (prop.name === 'URL') event.url = prop.value.trim();
     else if (prop.name === 'LOCATION') event.location = unescape(prop.value);
+    else if (prop.name === 'DESCRIPTION') event.description = unescape(prop.value);
     else if (prop.name === 'UID') event.uid = prop.value.trim();
     else if (prop.name === 'STATUS') event.status = prop.value.trim().toUpperCase();
     else if (prop.name === 'RRULE') event.rrule = prop.value.trim();
@@ -288,6 +291,15 @@ function onceEach(text) {
   return kept.length === parts.length ? text : kept.map((part) => part.trim()).filter(Boolean).join(', ');
 }
 
+// The calendar's own words about the event (its DESCRIPTION), as plain text: a second paragraph of the row's body, after
+// the line Around you reads ("At <place>. From <calendar>."), so Today's brief can say what the event offers. A link
+// or a bare address says nothing of the event and is left out.
+function descriptionOf(event) {
+  const text = String(event.description || '').replace(/\s+/g, ' ').trim();
+  if (text.length < 12 || /^https?:\/\/\S+$/i.test(text)) return null;
+  return text.length > MAX_DESCRIPTION ? `${text.slice(0, MAX_DESCRIPTION - 1).trimEnd()}…` : text;
+}
+
 function bodyOf(event, source) {
   const place = placeOf(event);
   const parts = [place ? `At ${place}.` : null, source.display_name ? `From ${source.display_name}.` : null].filter(Boolean);
@@ -347,7 +359,10 @@ function calendarRows(region, source, text, now = Date.now()) {
         title: lastDay
           ? `${name} · Through ${lastDay.toFormat('cccc, LLL d')}`
           : `${name} · ${whenLabel(at, allDay, allDay ? eventZone : zone)}`,
-        body: lastDay ? [body, `Through ${lastDay.toFormat('cccc, LLLL d, yyyy')}.`].filter(Boolean).join(' ') : body,
+        body: [
+          lastDay ? [body, `Through ${lastDay.toFormat('cccc, LLLL d, yyyy')}.`].filter(Boolean).join(' ') : body,
+          descriptionOf(event),
+        ].filter(Boolean).join('\n\n') || null,
         url: secureLink(event.url) || site,
         picture: pictureOf(event),
       };

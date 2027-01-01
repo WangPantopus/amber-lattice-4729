@@ -1,18 +1,30 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
+import { askingAdult } from '@/lib/askingAdult';
 import { getAuthToken } from '@pantopus/api';
 import { GIG_CATEGORIES } from '@pantopus/ui-utils';
 import { buildGigShareUrl } from '@pantopus/utils';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import FileUpload from '@/components/FileUpload';
+import PriceStep, { EMPTY_PRICE, holdSaid, ownWay, priceFields, priceProblem, priceSaid, usualWay, type GigWay, type PriceChoice } from '@/components/gigs/PriceStep';
 import { toast } from '@/components/ui/toast-store';
 import { InlineDraftHelper } from '@/components/ai-assistant';
 import type { BusinessMembership } from '@pantopus/types';
 import { HomeTaskGigComposer } from '@/components/home/tasks/HomeTaskGigComposer';
+import { TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { useDealAgent, useGigScope, useNegotiation } from '@/lib/takenCareOf';
+import { useMe } from '@/lib/me';
+import { draftStamp, dropDraft, readDraft, saveDraft, takeOver } from '@/components/deals/drafts';
+import JobIncludes, { NO_TAPS, tapsOf, useJobIncludes, type JobTaps } from '@/components/deals/JobIncludes';
+import { takeAskedTask } from '@/components/deals/asked';
+import { DraftInstructions, HandleItCard, NO_TERMS, asItIs, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
+import { draftSubject, levelOf } from '@/components/deals/negotiate';
+import ReviewTask, { DraftOffer, StartingCard, alsoPublic, mayReplaceDraft, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
+import { compareUntil, endOf, fromField, lengthText, momentText, timeField, toField, whenText } from '@/components/deals/times';
 
 interface TaskItem {
   name: string;
@@ -23,6 +35,13 @@ interface TaskItem {
 
 const ALL_CATEGORIES = ['General', ...GIG_CATEGORIES];
 
+/** What "Save draft" keeps, on this device alone. Photos and files aren't kept. */
+interface FullDraft {
+  title: string; description: string; category: string; choice: PriceChoice; from: string; until: string; deadline: string; deadlineTime: string; tags: string; isUrgent: boolean;
+  items: TaskItem[]; cancellationPolicy: string; location: SelectedLocation | null; beneficiary: string; taps: JobTaps; terms: DraftTerms | null;
+}
+const DRAFT = 'task.full';
+
 function PostTaskPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -32,7 +51,17 @@ function PostTaskPageContent() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('General');
-  const [price, setPrice] = useState<string>('50');
+  const [choice, setChoice] = useState<PriceChoice>(EMPTY_PRICE);
+  const setPrice = useCallback((price: string) => setChoice((now) => ({ ...now, price })), []);
+  const setHours = useCallback((hours: number) => setChoice((now) => ({ ...now, hours })), []);
+  /** The way they chose by hand. It stays when the kind of job changes. */
+  const pickedWay = useRef<GigWay | null>(null);
+  const chooseCategory = useCallback((next: string) => {
+    setCategory(next);
+    if (!isEditMode && !pickedWay.current) setChoice((now) => (now.way === 'need_now' ? now : { ...now, way: usualWay(next) }));
+  }, [isEditMode]);
+  // A task posted under the older bidding keeps its own price field while it is edited.
+  const [olderPricing, setOlderPricing] = useState(false);
   const [deadline, setDeadline] = useState<string>('');
   const [estimatedDur, setEstimatedDur] = useState<string>('');
 
@@ -58,6 +87,47 @@ function PostTaskPageContent() {
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [initialLoading, setInitialLoading] = useState(false);
+
+  // ── What the job includes, and the poster's instructions (`gig_scope`, `deal_agent`) ──
+  const scope = useGigScope().on;
+  const dealsOn = useDealAgent().on;
+  const negotiation = useNegotiation().on;
+  const me = useMe({ enabled: scope }).data?.id ?? null;
+  const [from, setFrom] = useState('');
+  const [until, setUntil] = useState('');
+  const [taps, setTaps] = useState<JobTaps>(NO_TAPS);
+  const [terms, setTerms] = useState<DraftTerms | null>(null);
+  /** The terms a request in words filled in. */
+  const [filledBy, setFilledBy] = useState<string[]>([]);
+  const [sheet, setSheet] = useState<'instructions' | 'review' | null>(null);
+  const [offered, setOffered] = useState<{ savedAt: number; data: FullDraft } | null>(null);
+  /** The edited task as it is saved, and how many bids wait on it. */
+  const [saved, setSaved] = useState<{ bids: number; taps: string; when: string }>({ bids: 0, taps: '', when: '' });
+  const { starting, start } = useStartAfterPosting();
+  /** When the draft this page holds was saved. */
+  const knownDraft = useRef<number | null>(null);
+  /** Where to go once the instructions are on, or the poster has seen that they aren't. */
+  const [posted, setPosted] = useState<string | null>(null);
+  const handover = useMemo(() => { try { return (JSON.parse(searchParams.get('prefill') ?? 'null') as { handover?: string } | null)?.handover ?? null; } catch { return null; } }, [searchParams]);
+  useEffect(() => {
+    if (!scope || !me || isEditMode) return;
+    // From a card in "Ask Pantopus": the task as it was understood, and what Pantopus may do once it is posted. Nothing is posted by it.
+    const said = takeAskedTask();
+    if (said) {
+      const { task, terms: allowed } = said;
+      setTitle(task.title); setDescription(task.description ?? ''); setCategory(task.category);
+      pickedWay.current = 'quotes';
+      setChoice((now) => ({ ...now, way: 'quotes', hours: task.estimated_duration ?? now.hours }));
+      setFrom(toField(task.time_window_start ?? task.scheduled_start)); setUntil(toField(task.time_window_end).slice(11));
+      setTaps({ ...NO_TAPS, ticked: Object.fromEntries(task.requirements.map(({ key }) => [key, true])) });
+      setTerms({ ...NO_TERMS, limit: allowed.limit_cents ? String(allowed.limit_cents / 100) : '', priority: allowed.priority ?? 'best_value' });
+      setFilledBy(said.said);
+      if (searchParams.get('sheet') === 'instructions') setSheet('instructions');
+      return;
+    }
+    const given = takeOver<{ taps: JobTaps; terms: DraftTerms | null; from: string; until: string }>(handover, me);
+    if (given) { setTaps(given.taps); setTerms(given.terms); setFrom(given.from); setUntil(given.until); } else if (!searchParams.get('prefill')) setOffered(readDraft<FullDraft>(DRAFT, me));
+  }, [scope, me, isEditMode, handover, searchParams]);
 
   // First-gig share prompt
   const [shareModal, setShareModal] = useState<{ gigId: string; title: string } | null>(null);
@@ -101,10 +171,12 @@ function PostTaskPageContent() {
         setTitle(g.title || '');
         setDescription(g.description || '');
         setCategory(g.category || 'General');
-        setPrice(g.price != null ? String(g.price) : '50');
+        setPrice(g.price != null ? String(g.price) : '');
+        setOlderPricing(g.price_style === 'open_bids');
+        setChoice((now) => ({ ...now, way: g.price_style === 'quotes' ? 'quotes' : g.price_style === 'need_now' ? 'need_now' : 'set_price' }));
         setIsUrgent(Boolean(g.is_urgent));
         setTags(Array.isArray(g.tags) ? g.tags.join(', ') : '');
-        setEstimatedDur(g.estimated_duration != null ? String(g.estimated_duration) : '');
+        if (g.estimated_duration != null) { setEstimatedDur(String(g.estimated_duration)); setHours(Number(g.estimated_duration)); }
         if (g.deadline) {
           const d = new Date(g.deadline);
           if (!isNaN(d.getTime())) {
@@ -113,6 +185,12 @@ function PostTaskPageContent() {
           }
         }
         setCancellationPolicy(g.cancellation_policy || 'standard');
+        const start = g.time_window_start || g.scheduled_start || null;
+        const kept = tapsOf(Array.isArray(g.requirements) ? g.requirements : []);
+        setTaps(kept);
+        setFrom(toField(start));
+        setUntil(g.time_window_end ? timeField(g.time_window_end) : '');
+        setSaved({ bids: Number(g.bid_count ?? g.bids_count ?? 0) || 0, taps: JSON.stringify(kept), when: `${toField(start)}|${g.time_window_end ? timeField(g.time_window_end) : ''}` });
         if (Array.isArray(g.items)) {
           const mapped = g.items.map((it: unknown) => {
             const item = (it || {}) as Record<string, any>;
@@ -158,12 +236,16 @@ function PostTaskPageContent() {
       if (data.title) setTitle(data.title);
       if (data.description) setDescription(data.description);
       if (data.price) setPrice(String(data.price));
-      if (data.category) setCategory(data.category);
+      if (data.category) chooseCategory(data.category);
+      if (['set_price', 'need_now', 'quotes'].includes(data.way)) {
+        pickedWay.current = ownWay({ ...EMPTY_PRICE, way: data.way, price: String(data.price ?? '') }, data.category);
+        setChoice((now) => ({ ...now, way: data.way }));
+      }
       if (Array.isArray(data.tags) && data.tags.length) {
         setTags(data.tags.join(', '));
       }
       if (data.is_urgent != null) setIsUrgent(Boolean(data.is_urgent));
-      if (data.estimated_duration != null) setEstimatedDur(String(data.estimated_duration));
+      if (data.estimated_duration != null) setHours(Number(data.estimated_duration));
       if (data.cancellation_policy) setCancellationPolicy(data.cancellation_policy);
       if (data.deadline) {
         const parsed = new Date(data.deadline);
@@ -220,10 +302,10 @@ function PostTaskPageContent() {
       if (data.title) setTitle(data.title);
       if (data.description) setDescription(data.description);
       if (data.price != null) setPrice(String(data.price));
-      if (data.category) setCategory(data.category);
+      if (data.category) chooseCategory(data.category);
       if (data.is_urgent != null) setIsUrgent(Boolean(data.is_urgent));
       if (data.tags?.length) setTags(data.tags.join(', '));
-      if (data.estimated_duration != null) setEstimatedDur(String(data.estimated_duration));
+      if (data.estimated_duration != null) setHours(Number(data.estimated_duration));
       if (data.cancellation_policy) setCancellationPolicy(data.cancellation_policy);
     } catch { /* ignore */ }
   }, []);
@@ -235,9 +317,9 @@ function PostTaskPageContent() {
   const removeItem = (idx: number) => setItems((prev) => prev.filter((_, i) => i !== idx));
 
   const parsedPrice = useMemo(() => {
-    const n = parseFloat(price);
+    const n = parseFloat(choice.price);
     return Number.isFinite(n) ? n : 0;
-  }, [price]);
+  }, [choice.price]);
 
   const parsedEstimatedDur = useMemo(() => {
     if (!estimatedDur.trim()) return null;
@@ -245,8 +327,51 @@ function PostTaskPageContent() {
     return Number.isFinite(n) ? n : null;
   }, [estimatedDur]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // ── What the task says, and what only the poster sees ──
+  const startsAt = scope ? fromField(from) : null;
+  const endsAt = scope ? endOf(startsAt, until) : null;
+  const job = useJobIncludes({ on: scope, category, text: `${title}\n${description}`, taps, onTaps: setTaps, own: isEditMode });
+  const closesAt = deadline ? new Date(`${deadline}T${deadlineTime || '00:00'}:00`) : null;
+  const compareAt = compareUntil(startsAt, closesAt && closesAt > new Date() ? closesAt : null);
+  const canHandle = dealsOn && !isEditMode && choice.way !== 'need_now';
+  // Only where helpers name a price is there anything to negotiate.
+  const negotiable = negotiation && choice.way === 'quotes';
+  const handled = canHandle && terms ? asItIs(terms, negotiable) : null;
+  const mine = canHandle ? (handled ? draftLines(handled, job.asked, compareAt) : null) : undefined;
+  const publicTask: PublicTask = {
+    title: title.trim(), words: description.trim(),
+    line: [whenText(startsAt, endsAt) ?? (choice.way === 'need_now' ? 'As soon as possible' : 'Any day'), lengthText(choice.hours), 'your area'].filter(Boolean).join(' · '),
+    price: priceSaid(choice, category), hold: holdSaid(choice), includes: job.shown && !job.failed ? job.rows : null,
+    more: [
+      ...alsoPublic({ category, tags: tags.split(',').map((tag) => tag.trim()).filter(Boolean), policy: cancellationPolicy, urgent: isUrgent, items: items.map((item) => item.name.trim()).filter(Boolean) }),
+      ...(selectedBeneficiary ? [{ label: 'Posted by', value: myBusinesses.find((biz) => biz.business_user_id === selectedBeneficiary)?.business?.name || 'Your business' }] : []),
+      ...(closesAt ? [{ label: 'Deadline', value: momentText(closesAt).replace(' · ', ' at ') }] : []),
+      ...(mediaFiles.length ? [{ label: 'Files', value: String(mediaFiles.length) }] : []),
+    ],
+  };
+  const keepDraft = async () => {
+    // One that isn't opened here, or that another tab saved since, isn't replaced without a word.
+    if (me && draftStamp(DRAFT, me) !== knownDraft.current && draftStamp(DRAFT, me) !== null && !(await mayReplaceDraft())) return;
+    const kept = !!me && saveDraft<FullDraft>(DRAFT, me, { title, description, category, choice, from, until, deadline, deadlineTime, tags, isUrgent, items, cancellationPolicy, location: selectedLocation, beneficiary: selectedBeneficiary, taps, terms });
+    if (!kept) { toast.error('This browser couldn’t keep the draft.'); return; }
+    knownDraft.current = me ? draftStamp(DRAFT, me) : null;
+    setSheet(null);
+    setOffered(null);
+    toast.success(mediaFiles.length ? 'Draft saved on this device, without the files. Nothing is posted.' : 'Draft saved on this device. Nothing is posted.');
+  };
+  const openDraft = (draft: FullDraft) => {
+    pickedWay.current = ownWay(draft.choice, draft.category);
+    setTitle(draft.title); setDescription(draft.description); setCategory(draft.category); setChoice(draft.choice); setFrom(draft.from); setUntil(draft.until);
+    setDeadline(draft.deadline); setDeadlineTime(draft.deadlineTime); setTags(draft.tags); setIsUrgent(draft.isUrgent); setItems(draft.items); setCancellationPolicy(draft.cancellationPolicy);
+    setSelectedLocation(draft.location); setSelectedBeneficiary(draft.beneficiary); setTaps(draft.taps); setTerms(draft.terms); setOffered(null);
+  };
+  /** Set by "Post task" on the review: the form's own checks run again, then it goes out. */
+  const reviewed = useRef(false);
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const confirmed = reviewed.current;
+    reviewed.current = false;
     setError('');
     setFieldErrors({});
 
@@ -276,8 +401,9 @@ function PostTaskPageContent() {
       setError('Please fix the highlighted fields.');
       return;
     }
-    if (parsedPrice <= 0) {
-      setFieldErrors({ price: 'Budget must be greater than 0.' });
+    const problem = isEditMode ? (choice.way !== 'quotes' && parsedPrice <= 0 ? 'Set a price first.' : null) : priceProblem(choice);
+    if (problem) {
+      setFieldErrors({ price: problem });
       setError('Please fix the highlighted fields.');
       return;
     }
@@ -292,6 +418,15 @@ function PostTaskPageContent() {
       setError('Please fix the highlighted fields.');
       return;
     }
+
+    if (scope && from && (!startsAt || startsAt <= new Date()) && (!isEditMode || saved.when !== `${from}|${until}`)) {
+      setFieldErrors({ when: 'Choose a day and time that hasn’t passed.' });
+      setError('Please fix the highlighted fields.');
+      return;
+    }
+    const late = canHandle ? untilProblem(terms, startsAt ?? closesAt) : null;
+    if (late) { setSheet(null); setError(late); window.scrollTo({ top: 0 }); return; }
+    if (scope && !isEditMode && !confirmed) { setSheet('review'); return; }
 
     // Combine date + optional time for deadline
     let deadlineIso: string | null = null;
@@ -309,10 +444,10 @@ function PostTaskPageContent() {
     const payload: Record<string, any> = {
       title: title.trim(),
       description: description.trim(),
-      price: parsedPrice,
+      // A new task says how it was priced; an edit changes only the price and the length.
+      ...(isEditMode ? { price: parsedPrice, estimated_duration: olderPricing ? parsedEstimatedDur : choice.hours ?? null } : priceFields(choice)),
       category: category?.trim() || null,
       deadline: deadlineIso,
-      estimated_duration: parsedEstimatedDur,
       attachments: [] as string[],
       beneficiary_user_id: selectedBeneficiary || null,
       cancellation_policy: cancellationPolicy,
@@ -320,6 +455,10 @@ function PostTaskPageContent() {
       ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
       ...(validItems.length > 0 ? { items: validItems } : {}),
       ...(prefillSource ? { source_type: prefillSource.sourceType, source_id: prefillSource.sourceId } : {}),
+      // An edit sends its time and what it includes only when they changed: each of them asks everyone who bid to look again.
+      ...(scope && (isEditMode ? saved.when !== `${from}|${until}` : !!startsAt && choice.way !== 'need_now')
+        ? { schedule_type: startsAt ? 'scheduled' : 'flexible', scheduled_start: startsAt?.toISOString() ?? null, time_window_start: startsAt?.toISOString() ?? null, time_window_end: endsAt?.toISOString() ?? null } : {}),
+      ...(scope && job.requirements && (!isEditMode || saved.taps !== JSON.stringify(taps)) ? { requirements: job.requirements } : {}),
       location: selectedLocation
         ? {
             mode: selectedLocation.mode === 'address' ? 'address' : selectedLocation.mode,
@@ -357,7 +496,7 @@ function PostTaskPageContent() {
       } else {
         // Step 1: Create the gig
         setUploadProgress('Creating task...');
-        const res = await api.gigs.createGigV2(payload as unknown as Parameters<typeof api.gigs.createGigV2>[0]);
+        const res = await askingAdult(() => api.gigs.createGigV2(payload as unknown as Parameters<typeof api.gigs.createGigV2>[0]));
         targetGigId = String(res?.gig?.id || '');
         if (targetGigId && checklistLink) {
           // The task stands even when its checklist item cannot be marked.
@@ -383,6 +522,13 @@ function PostTaskPageContent() {
       }
 
       setUploadProgress('');
+
+      if (scope && !isEditMode) {
+        dropDraft(DRAFT);
+        setSheet(null);
+        // The task is up. When the instructions couldn't be saved, that is said here first, with "Try again".
+        if (canHandle && terms && !(await start(targetGigId, termsFor(asItIs(terms, negotiable), job.asked, compareAt)))) { setPosted(targetGigId); return; }
+      }
 
       // Check if first gig — show share prompt
       const FIRST_GIG_KEY = 'pantopus_first_gig_shared';
@@ -413,6 +559,7 @@ function PostTaskPageContent() {
         }
         setFieldErrors(nextFieldErrors);
         setError('Please fix the highlighted fields.');
+        setSheet(null);
       } else {
         setError(err instanceof Error ? err.message : isEditMode ? 'Failed to update task' : 'Failed to post task');
       }
@@ -463,6 +610,16 @@ function PostTaskPageContent() {
       fieldErrors[field] ? 'border-red-300 dark:border-red-700 bg-red-50/40 dark:bg-red-950/40' : 'border-app-border'
     }`;
 
+  // ── The task is up, its instructions aren't ──
+  if (posted && starting) {
+    return (
+      <div className="mx-auto max-w-md px-4 py-10">
+        <StartingCard starting={starting} category={category} asked={job.asked} onOpenTask={() => router.push(`/app/gigs/${posted}`)}
+          onRetry={() => { void start(posted, starting.terms).then((on) => { if (on) { toast.success('Your instructions are on.'); router.push(`/app/gigs/${posted}`); } }); }} />
+      </div>
+    );
+  }
+
   // ── Share modal (first gig) ─────────────────────────────
   if (shareModal) {
     return (
@@ -511,6 +668,10 @@ function PostTaskPageContent() {
             <div className="rounded-lg bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-300">
               {error}
             </div>
+          ) : null}
+
+          {scope && offered && !isEditMode ? (
+            <DraftOffer title={offered.data.title} savedAt={offered.savedAt} onOpen={() => { knownDraft.current = offered.savedAt; openDraft(offered.data); }} onDelete={() => { dropDraft(DRAFT); setOffered(null); }} />
           ) : null}
 
           {/* Prefill banner */}
@@ -600,18 +761,18 @@ function PostTaskPageContent() {
               <InlineDraftHelper
                 mode="gig"
                 seed={description}
-                context={{ category, budgetHint: price ? `$${price}` : undefined }}
+                context={{ category, budgetHint: choice.price ? `$${choice.price}` : undefined }}
                 compact
                 onDraft={(fields) => {
                   if (fields.title) setTitle(fields.title);
                   if (fields.description) setDescription(fields.description);
                   if (fields.price) setPrice(fields.price);
-                  if (fields.category) setCategory(fields.category);
+                  if (fields.category) chooseCategory(fields.category);
                   if (fields.isUrgent) setIsUrgent(fields.isUrgent === 'true');
                   if (fields.tags) {
                     try { setTags(JSON.parse(fields.tags).join(', ')); } catch { setTags(fields.tags); }
                   }
-                  if (fields.estimatedDuration) setEstimatedDur(fields.estimatedDuration);
+                  if (fields.estimatedDuration) setHours(Number(fields.estimatedDuration));
                   if (fields.cancellationPolicy) setCancellationPolicy(fields.cancellationPolicy);
                 }}
               />
@@ -662,7 +823,7 @@ function PostTaskPageContent() {
                     <button
                       key={cat}
                       type="button"
-                      onClick={() => { setCategory(cat); setShowCategories(false); }}
+                      onClick={() => { chooseCategory(cat); setShowCategories(false); }}
                       className={`w-full flex items-center justify-between px-4 py-2.5 text-sm text-left hover:bg-app-hover transition ${
                         category === cat ? 'bg-blue-50 text-primary-600 font-semibold' : 'text-app-text-strong'
                       }`}
@@ -677,29 +838,59 @@ function PostTaskPageContent() {
               )}
               {fieldErrors.category ? <p className="mt-1 text-xs text-red-600">{fieldErrors.category}</p> : null}
             </div>
+            {olderPricing && <div>
+                <label className="block text-sm font-medium text-app-text-strong mb-2">Budget ($)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={choice.price}
+                  onChange={(e) => {
+                    setPrice(e.target.value);
+                    if (fieldErrors.price) {
+                      setFieldErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.price;
+                        return next;
+                      });
+                    }
+                  }}
+                  placeholder="50"
+                  className={inputClass('price')}
+                />
+                {fieldErrors.price ? <p className="mt-1 text-xs text-red-600">{fieldErrors.price}</p> : null}
+              </div>}
+          </div>
+
+          <JobIncludes job={job} own={isEditMode} bids={saved.taps !== JSON.stringify(taps) ? saved.bids : 0} />
+
+          {/* When it is: what a helper's time has to fit, and what "Compare until" starts from. */}
+          {scope && choice.way !== 'need_now' && (
             <div>
-              <label className="block text-sm font-medium text-app-text-strong mb-2">Budget ($)</label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={price}
-                onChange={(e) => {
-                  setPrice(e.target.value);
-                  if (fieldErrors.price) {
-                    setFieldErrors((prev) => {
-                      const next = { ...prev };
-                      delete next.price;
-                      return next;
-                    });
-                  }
-                }}
-                placeholder="50"
-                className={inputClass('price')}
-              />
+              <span id="gig-when" className="mb-2 block text-sm font-medium text-app-text-strong">When (optional)</span>
+              <div role="group" aria-labelledby="gig-when" className="flex flex-wrap items-center gap-2">
+                <input type="datetime-local" aria-label="Day and time" value={from} onChange={(e) => setFrom(e.target.value)} className={`${inputClass('when')} !w-auto max-w-full bg-app-surface text-app-text`} data-testid="gig.from" />
+                <label className="inline-flex items-center gap-2 text-sm text-app-text-secondary">until
+                  <input type="time" value={until} disabled={!from} onChange={(e) => setUntil(e.target.value)} className={`${inputClass('when')} !w-auto bg-app-surface text-app-text disabled:opacity-60`} data-testid="gig.until" /></label>
+              </div>
+              {fieldErrors.when ? <p className="mt-1 text-xs text-red-600">{fieldErrors.when}</p> : null}
+            </div>
+          )}
+
+          {!olderPricing && (
+            <div>
+              <PriceStep scope={scope} value={choice} onChange={(next) => {
+                if (next.way !== choice.way || next.price !== choice.price) pickedWay.current = next.way;
+                setChoice(next);
+                setFieldErrors(({ price: _price, ...rest }) => rest);
+              }} category={category} latitude={selectedLocation?.latitude} longitude={selectedLocation?.longitude} fixedWay={isEditMode} />
               {fieldErrors.price ? <p className="mt-1 text-xs text-red-600">{fieldErrors.price}</p> : null}
             </div>
-          </div>
+          )}
+
+          {canHandle && (
+            <HandleItCard onPress={() => setSheet('instructions')} line={handled ? `${levelOf(handled.level).title}. Compare until ${momentText(fromField(handled.until ?? '') ?? compareAt).replace(' · ', ' at ')}. You’ll pick and pay.` : undefined} />
+          )}
 
           {/* Urgency Toggle */}
           <div>
@@ -771,28 +962,28 @@ function PostTaskPageContent() {
                 className={inputClass('deadlineTime')}
               />
             </div>
-            <div>
-              <label className="block text-sm font-medium text-app-text-strong mb-2">Estimated Duration (hours)</label>
-              <input
-                type="number"
-                min="0"
-                step="0.5"
-                value={estimatedDur}
-                onChange={(e) => {
-                  setEstimatedDur(e.target.value);
-                  if (fieldErrors.estimated_duration) {
-                    setFieldErrors((prev) => {
-                      const next = { ...prev };
-                      delete next.estimated_duration;
-                      return next;
-                    });
-                  }
-                }}
-                placeholder="e.g., 2"
-                className={inputClass('estimated_duration')}
-              />
-              {fieldErrors.estimated_duration ? <p className="mt-1 text-xs text-red-600">{fieldErrors.estimated_duration}</p> : null}
-            </div>
+            {olderPricing && <div>
+                <label className="block text-sm font-medium text-app-text-strong mb-2">Estimated Duration (hours)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  value={estimatedDur}
+                  onChange={(e) => {
+                    setEstimatedDur(e.target.value);
+                    if (fieldErrors.estimated_duration) {
+                      setFieldErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.estimated_duration;
+                        return next;
+                      });
+                    }
+                  }}
+                  placeholder="e.g., 2"
+                  className={inputClass('estimated_duration')}
+                />
+                {fieldErrors.estimated_duration ? <p className="mt-1 text-xs text-red-600">{fieldErrors.estimated_duration}</p> : null}
+              </div>}
           </div>
 
           {/* Items (for errands / pickup tasks) */}
@@ -858,7 +1049,7 @@ function PostTaskPageContent() {
               {[
                 { value: 'flexible', label: 'Flexible', desc: 'Free cancellation anytime before work starts.', icon: '🟢' },
                 { value: 'standard', label: 'Standard', desc: 'Free within 1 hour of acceptance. 5% fee after.', icon: '🟡' },
-                { value: 'strict', label: 'Strict', desc: '10% fee after acceptance. 50% after work starts.', icon: '🔴' },
+                { value: 'strict', label: 'Strict', desc: 'Free within 10 minutes of acceptance. 10% fee after.', icon: '🔴' },
               ].map((p) => (
                 <button
                   key={p.value}
@@ -905,11 +1096,20 @@ function PostTaskPageContent() {
               disabled={submitting}
               className="w-full bg-primary-600 text-white py-3 rounded-lg hover:bg-primary-700 font-semibold disabled:opacity-50"
             >
-              {submitting ? (uploadProgress || (isEditMode ? 'Saving…' : 'Posting…')) : (isEditMode ? 'Save Changes' : 'Post Task')}
+              {submitting ? (uploadProgress || (isEditMode ? 'Saving…' : 'Posting…')) : (isEditMode ? 'Save Changes' : scope ? 'Review task' : 'Post Task')}
             </button>
+            {scope && !isEditMode ? <button type="button" onClick={() => { void keepDraft(); }} disabled={submitting} className={`mt-1 w-full justify-center ${TEXT_BUTTON}`} data-testid="gig.saveDraft">Save draft</button> : null}
           </div>
         </form>
         )}
+        {scope && !isEditMode ? (
+          <ReviewTask open={sheet === 'review'} onClose={() => setSheet(null)} task={publicTask} mine={mine} level={handled?.level} posting={submitting} failure={sheet === 'review' ? error || null : null} onSaveDraft={() => { void keepDraft(); }}
+            onPost={() => { reviewed.current = true; void handleSubmit(); }} />
+        ) : null}
+        {canHandle ? (
+          <DraftInstructions key={filledBy.join()} said={filledBy} goal={{ title: publicTask.title || 'Your task', line: publicTask.line }} negotiable={negotiable} task={draftSubject({ category, requirements: job.requirements, hours: choice.hours, from: startsAt, to: endsAt, deadline: closesAt, place: selectedLocation })} open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}
+            asked={job.asked} until={compareAt} latest={startsAt ?? closesAt} />
+        ) : null}
       </main>
     </div>
   );

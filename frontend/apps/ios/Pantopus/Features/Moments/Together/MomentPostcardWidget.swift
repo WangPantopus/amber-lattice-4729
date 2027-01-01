@@ -165,18 +165,21 @@ enum PostcardWidgetStore {
               let url = URL(string: link.url),
               let fetched = try? await URLSession.shared.data(from: url)
         else { return false }
+        let longest: CGFloat = WideLayout.isPad ? 1600 : 700
         // Made smaller and written off the main thread (I-H9): a full-size photo was decoded, redrawn and saved on it.
         return await Task.detached(priority: .utility) {
-            guard let image = UIImage(data: fetched.0), let small = smaller(image).jpegData(compressionQuality: 0.8) else { return false }
+            guard let image = UIImage(data: fetched.0),
+                  let small = smaller(image, longest: longest).jpegData(compressionQuality: 0.8)
+            else { return false }
             return (try? small.write(to: pictureURL, options: .atomic)) != nil
         }.value
     }
 
-    /// A widget draws in little memory: at most 700 points on the longest side.
-    private nonisolated static func smaller(_ image: UIImage) -> UIImage {
+    /// A widget draws in little memory: at most 700 points on the longest side, 1,600 on an iPad, whose widget is larger.
+    private nonisolated static func smaller(_ image: UIImage, longest: CGFloat) -> UIImage {
         let side = max(image.size.width, image.size.height)
-        guard side > 700 else { return image }
-        let scale = 700 / side
+        guard side > longest else { return image }
+        let scale = longest / side
         let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = 1

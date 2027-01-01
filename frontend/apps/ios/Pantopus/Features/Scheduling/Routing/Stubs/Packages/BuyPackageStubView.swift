@@ -17,16 +17,19 @@ import SwiftUI
 final class BuyPackageStubViewModel {
     let owner: SchedulingOwner
     let packageId: String
+    let pageSlug: String?
     /// Pushes a deeper scheduling route onto the host navigation stack.
     let push: @MainActor (SchedulingRoute) -> Void
 
     init(
         owner: SchedulingOwner,
         packageId: String,
+        pageSlug: String?,
         push: @escaping @MainActor (SchedulingRoute) -> Void
     ) {
         self.owner = owner
         self.packageId = packageId
+        self.pageSlug = pageSlug
         self.push = push
     }
 }
@@ -39,14 +42,14 @@ struct BuyPackageStubView: View {
     }
 
     var body: some View {
-        BuyPackageView(owner: viewModel.owner, packageId: viewModel.packageId, push: viewModel.push)
+        BuyPackageView(owner: viewModel.owner, packageId: viewModel.packageId, pageSlug: viewModel.pageSlug, push: viewModel.push)
     }
 }
 
 #if DEBUG
 #Preview {
     NavigationStack {
-        BuyPackageStubView(viewModel: BuyPackageStubViewModel(owner: .personal, packageId: "pkg") { _ in })
+        BuyPackageStubView(viewModel: BuyPackageStubViewModel(owner: .personal, packageId: "pkg", pageSlug: nil) { _ in })
     }
 }
 #endif

@@ -272,7 +272,7 @@ async function findMine(ctx) {
     yours: true,
     moments,
     more_moments: all.length > MAX_MOMENTS ? all.length - MAX_MOMENTS : null,
-    empty: moments.length ? null : 'They have no Moments right now. A Moment is posted from the Moments tab.',
+    empty: moments.length ? null : 'They have no Moments right now. A Moment is posted with "+" in Pulse, or in the Moments tab for people who have one.',
   });
 }
 

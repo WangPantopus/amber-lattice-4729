@@ -2,9 +2,14 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.confirm
 
+import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
+import app.pantopus.android.data.api.models.scheduling.BookableHostDto
+import app.pantopus.android.data.api.models.scheduling.PackageCreditDto
 import app.pantopus.android.data.api.models.scheduling.PublicEventTypeView
 import app.pantopus.android.data.api.models.scheduling.PublicPageView
 import app.pantopus.android.data.scheduling.SchedulingError
+import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
+import app.pantopus.android.ui.screens.scheduling.invitee.discovery.LinkedOpening
 
 /**
  * Models shared by the A6 invitee commit flow (D1 intake → D2 review → D3
@@ -49,6 +54,8 @@ data class IntakeValues(
     val lastName: String = "",
     val email: String = "",
     val phone: String = "",
+    /** Where a service done at the customer's is (Wave C). */
+    val address: String = "",
     /** Keyed by `ConfirmUtils.questionKey(q, i)`. */
     val answers: Map<String, AnswerValue> = emptyMap(),
     /** Optional guest emails (sent inside `answers.guest_emails`). */
@@ -75,16 +82,21 @@ data class InviteeConfirmArgs(
     val oneOffToken: String? = null,
     val eventType: PublicEventTypeView,
     val page: PublicPageView? = null,
+    val opening: LinkedOpening? = null,
     val hostName: String,
     val ownerType: String? = null,
-    val cancellationPolicy: String? = null,
     val questions: List<IntakeQuestion> = emptyList(),
     val startAtUtc: String,
     val endAtUtc: String? = null,
     val tz: String,
     /** Signed-in invitee identity to prefill D1, when one is known. */
     val prefill: InviteePrefill? = null,
-)
+    /** Who they asked for, when several people share the service; null: anyone. */
+    val host: BookableHostDto? = null,
+) {
+    /** "Maria, Juniper Home Care" when someone was asked for, else just whose service it is. */
+    val withWhom: String get() = host?.let { "${it.name}, $hostName" } ?: hostName
+}
 
 /** The terminal D3 payload, set once the booking is created. */
 data class ConfirmedData(
@@ -93,20 +105,26 @@ data class ConfirmedData(
     val sentToEmail: String,
     val requiresApproval: Boolean,
     val confirmationMessage: String?,
-    /** Non-null for priced bookings (paid flag + Stripe test mode). */
+    /** Non-null for priced bookings (behind the paid flag). */
     val paid: PaidConfirmInfo? = null,
+    /** Where it is, in the server's words (Wave C). */
+    val whereText: String? = null,
+    /** Booked by someone signed in: it's in My bookings, and they get a notice. Only a guest is emailed. */
+    val signedIn: Boolean = false,
+    /** Whoever is looking has an account, even when they booked with another email. */
+    val hasAccount: Boolean = false,
+    /** "Paid with 1 session of 5 massages. 3 left."; null when no package was used. */
+    val packageText: String? = null,
 )
 
-/** Receipt summary for the confirmed-paid / deposit-paid variants. */
+/** Receipt summary once the payment is in; both amounts are the server's own text (Wave C). */
 data class PaidConfirmInfo(
-    val mode: PriceMode,
-    val amountPaidCents: Int,
-    val balanceCents: Int,
-    val currency: String?,
-    /** The monospace transaction/timestamp line shown above the divider. */
+    /** What was paid when booking. */
+    val paidText: String,
+    /** What is left to pay after; null: nothing, it was paid in full. */
+    val balanceText: String? = null,
+    /** The monospace transaction/timestamp line under the amounts. */
     val txnLine: String? = null,
-    /** True while the receipt email is still in flight (FrameEmailSending). */
-    val processing: Boolean = false,
 )
 
 /**
@@ -125,8 +143,11 @@ data class ConfirmFlowState(
     val submitting: Boolean = false,
     val conflict: SchedulingError.Conflict? = null,
     val errorMessage: String? = null,
-    val holdSecondsLeft: Int = HOLD_SECONDS,
+    /** The server let the time go before it was paid for, and another is picked. Nothing is held until it's booked. */
+    val timeLetGo: Boolean = false,
     val clientSecret: String? = null,
+    /** The card sheet took the payment; only the server's word is missing. */
+    val paymentTaken: Boolean = false,
     val manageToken: String? = null,
     /**
      * The id of the booking `submit()` created — stashed even when the flow
@@ -135,19 +156,35 @@ data class ConfirmFlowState(
      */
     val createdBookingId: String? = null,
     val confirmed: ConfirmedData? = null,
+    /** Where the booking made is, in the server's words. */
+    val whereText: String? = null,
+    /** The business that was booked, to write to. */
+    val business: BookedBusiness? = null,
+    /** A booking to open on its own page: it was paid for and let go all the same, and the page says what became of the money. */
+    val openBooking: String? = null,
+    /** What the host says to someone who has booked. */
+    val confirmationMessage: String? = null,
+    /** Wave E: the mail coupon on this booking, as the server takes it off; null when there is none. */
+    val coupon: OfferPreviewDto? = null,
+    /** The server is being asked what the coupon takes off: Pay waits for the price. */
+    val couponChecking: Boolean = false,
+    /** Why the coupon that came along isn't off the price. */
+    val couponNote: String? = null,
+    /** Asking about the coupon again may help. */
+    val couponRetry: Boolean = false,
+    /** A package the customer holds that can pay for this; null when they have none. */
+    val credit: PackageCreditDto? = null,
+    /** One session of [credit] pays for it, and nothing is charged. */
+    val usingCredit: Boolean = false,
+    /** Why the package couldn't be used. */
+    val creditNote: String? = null,
     /**
      * True when the entered email resolves to an existing account — surfaces the
      * D1 "You have an account" info banner. No public lookup endpoint exists yet,
      * so this stays false today (deferred backend signal).
      */
     val existingAccount: Boolean = false,
-) {
-    val holdExpired: Boolean get() = holdSecondsLeft <= 0
-
-    companion object {
-        const val HOLD_SECONDS = 5 * 60
-    }
-}
+)
 
 // ─── D4 manage state ─────────────────────────────────────────────────────────
 
@@ -176,16 +213,35 @@ data class ManageBookingData(
     val endUtc: String?,
     val whenLabel: String,
     val tzLabel: String,
-    val locationLabel: String,
+    /** Null: no place to show. */
+    val locationLabel: String?,
     val locationSub: String?,
     val inviteeName: String?,
-    val cancelledOnLabel: String?,
+    /** What was said when it was cancelled. */
+    val cancelReason: String? = null,
+    /** The business said no to it, rather than it being cancelled. */
+    val declined: Boolean = false,
+    /** What became of its money once it was cancelled. */
+    val cancelledMoneyText: String? = null,
+    /** That money isn't back yet, and asking again tries again. */
+    val canRetryRefund: Boolean = false,
     val cancellationPolicy: String?,
     val pageSlug: String?,
     val canReschedule: Boolean,
     val canCancel: Boolean,
     /** Active but both actions are gated by the cutoff/policy window. */
     val windowClosed: Boolean,
-    val refundEstimateCents: Int?,
-    val currency: String?,
+    /** What cancelling now gives back of what they paid; null when no money comes into it. */
+    val refundText: String? = null,
+    /** "$60.00 deposit paid · $160.00 to pay after", from the server (Wave C). */
+    val moneyText: String? = null,
+    /** The bill to pay now, and its Pay button's words. */
+    val bill: String? = null,
+    val billText: String? = null,
+    /** It waits to be paid for, and this is what's paid now. */
+    val payNowText: String? = null,
+    /** A quote's visit that was dropped: what the job's card says, and its Cancel job while it's there. */
+    val quoteJob: ManageQuoteJob? = null,
+    /** Read only: its link's time is up, and it's only there to read (Wave C follow-up 6). */
+    val closed: Boolean = false,
 )

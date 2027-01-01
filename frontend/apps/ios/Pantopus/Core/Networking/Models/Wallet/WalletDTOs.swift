@@ -17,6 +17,13 @@ import Foundation
 /// `GET /api/wallet` envelope.
 public struct WalletBalanceResponse: Decodable, Sendable, Hashable {
     public let wallet: Wallet
+    /// Money waits here or a paid task is ahead, and there is no bank account yet.
+    public var payoutSetup: PayoutSetupDTO?
+
+    private enum CodingKeys: String, CodingKey {
+        case wallet
+        case payoutSetup = "payout_setup"
+    }
 
     public struct Wallet: Decodable, Sendable, Hashable, Identifiable {
         public let id: String

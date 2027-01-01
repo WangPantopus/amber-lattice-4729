@@ -116,11 +116,13 @@ describe('expiry notification receipt delivery', () => {
   await expect(notify.deliverStoredGigNotification({ ...note, type }, { delivery: { p_kind: 'gig_expiry', p_id: 'event', p_lease_id: 'lease' } })).resolves.toMatchObject({ suppressed: false });
   expect(push.sendToUserWithReceipt).toHaveBeenCalledWith('worker', expect.objectContaining({ data: expect.objectContaining({ notificationId: 'note', type }) }), { settledRegistrationIds: [] });
   db.seedTable('UserNotificationPreferences', [{ user_id: 'worker', gig_updates_enabled: false }]);
-  await expect(notify.deliverStoredGigNotification({ ...note, type })).resolves.toMatchObject({ suppressed: true });
+  // A payment hold about to end needs the person: their Gig Updates switch doesn't hold it back.
+  const waits = type === 'payment_auth_expiring';
+  await expect(notify.deliverStoredGigNotification({ ...note, type })).resolves.toMatchObject({ suppressed: !waits });
   db.seedTable('UserNotificationPreferences', [{ user_id: 'worker', gig_updates_enabled: true }]);
   db.seedTable('MailPreferences', [{ user_id: 'worker', push_notifications: false }]);
   await expect(notify.deliverStoredGigNotification({ ...note, type })).resolves.toMatchObject({ suppressed: true });
-  expect(push.sendToUserWithReceipt).toHaveBeenCalledTimes(1); expect(db.getTable('Notification')).toHaveLength(1);
+  expect(push.sendToUserWithReceipt).toHaveBeenCalledTimes(waits ? 2 : 1); expect(db.getTable('Notification')).toHaveLength(1);
  });
  test('retired context suppresses delivery without transport', async () => {
   delivery({ eligible: false }); await expect(expiry.deliverPending()).resolves.toEqual({ delivered: 0 });

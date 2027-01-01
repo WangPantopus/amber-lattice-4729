@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.homes.property_details
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +23,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,7 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.homes.FloorPlanLayoutDto
@@ -38,10 +45,12 @@ import app.pantopus.android.data.api.models.homes.HouseholdFactChange
 import app.pantopus.android.data.api.models.homes.HouseholdFactDto
 import app.pantopus.android.data.api.models.homes.HouseholdGroupDto
 import app.pantopus.android.data.api.models.homes.HouseholdQuestionDto
+import app.pantopus.android.data.homes.RefusedFact
 import app.pantopus.android.ui.components.ChipPicker
 import app.pantopus.android.ui.components.ChipPickerOption
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.SectionHeader
+import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.screens.homes.add_home.AddHomeTextField
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -304,6 +313,8 @@ internal fun HouseholdFactEditorSheet(
     saving: Boolean,
     onSave: (List<HouseholdFactChange>, (Boolean) -> Unit) -> Unit,
     onDismiss: () -> Unit,
+    /** The box the last save was refused for: it says so itself. */
+    refused: RefusedFact? = null,
     /** Opened from "Is this right?" after the county's page: what's saved is checked there, the facts left as they were too. */
     checkGroup: String? = null,
 ) {
@@ -320,6 +331,7 @@ internal fun HouseholdFactEditorSheet(
                 }
             }
         }
+    val wrong = refused?.takeIf { failed && group.facts.any { fact -> fact.key == it.key } }
     val save = { list: List<HouseholdFactChange> ->
         failed = false
         onSave(list) { saved -> if (saved) onDismiss() else failed = true }
@@ -341,7 +353,7 @@ internal fun HouseholdFactEditorSheet(
                     style = PantopusTextStyle.small,
                     color = PantopusColors.appTextSecondary,
                 )
-                if (failed) {
+                if (failed && wrong == null) {
                     Text(
                         text = "Couldn't save that. Check it and try again.",
                         style = PantopusTextStyle.small,
@@ -350,15 +362,17 @@ internal fun HouseholdFactEditorSheet(
                     )
                 }
                 group.facts.forEach { fact ->
-                    FactField(
-                        fact = fact,
-                        value = drafts[fact.key] ?: fact.current,
-                        typing = typing[fact.key] == true,
-                        enabled = !saving,
-                        onValue = { drafts[fact.key] = it },
-                        onTyping = { typing[fact.key] = it },
-                        onUndo = { save(listOf(HouseholdFactChange.undo(fact.key))) },
-                    )
+                    RefusedBox(wrong = wrong?.takeIf { it.key == fact.key }?.words) {
+                        FactField(
+                            fact = fact,
+                            value = drafts[fact.key] ?: fact.current,
+                            typing = typing[fact.key] == true,
+                            enabled = !saving,
+                            onValue = { drafts[fact.key] = it },
+                            onTyping = { typing[fact.key] = it },
+                            onUndo = { save(listOf(HouseholdFactChange.undo(fact.key))) },
+                        )
+                    }
                 }
             }
             PrimaryButton(
@@ -367,6 +381,28 @@ internal fun HouseholdFactEditorSheet(
                 modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s3).testTag("household_editor_save"),
                 isLoading = saving,
                 isEnabled = changes.isNotEmpty() && !saving,
+            )
+        }
+    }
+}
+
+/** A box with what the server said about it, brought into view: a form of many boxes may have it out of sight. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RefusedBox(
+    wrong: String?,
+    box: @Composable () -> Unit,
+) {
+    val intoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(wrong) { if (wrong != null) intoView.bringIntoView() }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.bringIntoViewRequester(intoView)) {
+        box()
+        wrong?.let {
+            Text(
+                text = it,
+                style = PantopusTextStyle.small,
+                color = PantopusColors.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("household_fact_wrong"),
             )
         }
     }
@@ -441,9 +477,10 @@ internal fun HouseholdReportSheet(
     var note by remember(section.id) { mutableStateOf("") }
     var sending by remember(section.id) { mutableStateOf(false) }
     var failed by remember(section.id) { mutableStateOf(false) }
+    val sheet = rememberWaitingSheet(busy = sending, onDismiss = onDismiss)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = sheet.onDismissRequest,
+        sheetState = sheet.state,
         containerColor = PantopusColors.appSurface,
         modifier = Modifier.testTag("household_report"),
     ) {

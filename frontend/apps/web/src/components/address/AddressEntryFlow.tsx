@@ -20,10 +20,11 @@
  *     - CONFLICT      → AlreadyClaimed (join / owner / manager)
  */
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import type { AddressCandidate } from '@pantopus/api';
 import { useAddressValidation } from '@/hooks/useAddressValidation';
-import AddressSearch from './AddressSearch';
+import AddressAutocomplete from '@/components/AddressAutocomplete';
+import { useMyHomeCenter } from '@/lib/myHomes';
 import ConfirmAddress from './ConfirmAddress';
 import {
   FixMissingUnit,
@@ -95,6 +96,10 @@ export default function AddressEntryFlow({
     validateWithUnit,
     reset,
   } = validation;
+
+  const homeCenter = useMyHomeCenter();
+  const [text, setText] = useState('');
+  const [incomplete, setIncomplete] = useState(false);
 
   // ── Helpers to build ConfirmData from current state ──────
   const buildConfirmData = useCallback((): ConfirmData | null => {
@@ -193,7 +198,20 @@ export default function AddressEntryFlow({
           </p>
         </div>
 
-        <AddressSearch onSelect={handleSelect} />
+        <AddressAutocomplete
+          value={text}
+          onChange={(value) => { setText(value); setIncomplete(false); }}
+          onSelectNormalized={(n) => {
+            const whole = Boolean(n.address && n.city && n.state && n.zipcode);
+            setIncomplete(!whole);
+            if (whole) void handleSelect({ line1: n.address, city: n.city, state: n.state, zip: n.zipcode });
+          }}
+          ariaLabel="Your address"
+          placeholder="Start typing your address..."
+          near={homeCenter}
+          streetOnly
+        />
+        {incomplete && <p role="alert" className="text-sm text-red-600">That address is missing its city, state or ZIP code. Pick another from the list.</p>}
 
         {error && (
           <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">

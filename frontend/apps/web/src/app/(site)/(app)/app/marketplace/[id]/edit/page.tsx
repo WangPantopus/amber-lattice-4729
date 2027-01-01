@@ -13,15 +13,20 @@ import { CategoryIcon } from '../../iconMap';
 import { toast } from '@/components/ui/toast-store';
 import { CATEGORIES } from '../../constants';
 import { fetchMe } from '@/lib/me';
+import { EMPTY_ITEM, itemChange, itemDraft, itemOf, itemProblem, type ItemDraft } from '@/components/deals/items/draft';
+import FactFields from '@/components/deals/items/FactFields';
+import HandoffFields from '@/components/deals/items/HandoffFields';
+import { useFactList } from '@/components/deals/items/useItems';
+import { dealItems } from '@pantopus/api';
 
 // ── Location sharing options ────────────────────────────────
 type LocationMode = 'meetup' | 'neighborhood' | 'none' | 'exact';
 
 const LOCATION_OPTIONS: { key: LocationMode; label: string; description: string; icon: typeof MapPin; precision: string }[] = [
-  { key: 'meetup', label: 'Meetup area', description: 'Show an approximate pickup area', icon: MapPin, precision: 'approx_area' },
+  { key: 'meetup', label: 'Meetup area', description: 'Buyers see a pin near it, not at it. Never your address.', icon: MapPin, precision: 'approx_area' },
   { key: 'neighborhood', label: 'Area only', description: 'Show your area name, no pin', icon: Navigation, precision: 'neighborhood_only' },
   { key: 'none', label: 'Remote / Ship only', description: 'No location shown', icon: Globe, precision: 'none' },
-  { key: 'exact', label: 'Exact address', description: 'Your exact location will be visible', icon: AlertTriangle, precision: 'exact_place' },
+  { key: 'exact', label: 'Exact address', description: 'Buyers see a pin near it. You share the address yourself, after you say yes.', icon: AlertTriangle, precision: 'exact_place' },
 ];
 
 function precisionToLocationMode(precision: string | undefined): LocationMode {
@@ -49,9 +54,30 @@ export default function EditListingPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('other');
+  const [categoryBefore, setCategoryBefore] = useState('other');
   const [price, setPrice] = useState('');
   const [isFree, setIsFree] = useState(false);
   const [condition, setCondition] = useState('good');
+  // Food & Baked Goods: what buyers read about it. Someone looking for food (Wanted) gives neither.
+  const [isWanted, setIsWanted] = useState(false);
+  const [isNegotiable, setIsNegotiable] = useState(false);
+  /** What they would pay at most, for something wanted: it has no price. */
+  const [budgetMax, setBudgetMax] = useState('');
+  const [ingredients, setIngredients] = useState('');
+  const [bestByDate, setBestByDate] = useState('');
+  const needsFoodDetails = category === 'food_baked_goods' && !isWanted;
+  const ingredientList = ingredients.split(/[,\n]/).map((item) => item.trim()).filter(Boolean);
+  const foodDetailsMissing = needsFoodDetails && (ingredientList.length === 0 || !bestByDate);
+
+  // ── Facts, pickup and delivery (only on a listing whose server has them) ──
+  const [before, setBefore] = useState<dealItems.ItemBlock | null>(null);
+  const [item, setItem] = useState<ItemDraft>(EMPTY_ITEM);
+  const [isGoods, setIsGoods] = useState(false);
+  const changeItem = (part: Partial<ItemDraft>) => setItem((now) => ({ ...now, ...part }));
+  const offersItem = !!before && isGoods && !isWanted;
+  const factList = useFactList({ category, kind: item.kind, text: `${title}\n${description}`, enabled: offersItem });
+  const facts = offersItem && !factList.isError ? factList.data ?? null : null;
+  const itemWrong = offersItem ? itemProblem(item, facts, isFree) : null;
 
   // ── Media ───────────────────────────────────────────────────
   const [existingMedia, setExistingMedia] = useState<string[]>([]);
@@ -59,6 +85,8 @@ export default function EditListingPage() {
 
   // ── Location ────────────────────────────────────────────────
   const [location, setLocation] = useState<SelectedLocation | null>(null);
+  /** The place as the form opened with it: left alone, it isn't sent back. */
+  const [placeBefore, setPlaceBefore] = useState<{ location: SelectedLocation | null; mode: LocationMode } | null>(null);
   const [locationMode, setLocationMode] = useState<LocationMode>('meetup');
 
   // ── Load listing & guard owner ──────────────────────────────
@@ -86,27 +114,39 @@ export default function EditListingPage() {
         setTitle(listing.title || '');
         setDescription(listing.description || '');
         setCategory(listing.category || 'other');
+        setCategoryBefore(listing.category || 'other');
         setCondition(listing.condition || 'good');
         setIsFree(!!listing.is_free);
         setPrice(listing.price != null && !listing.is_free ? String(listing.price) : '');
+        setIsWanted(!!listing.is_wanted);
+        setIsNegotiable(!!listing.is_negotiable);
+        setBudgetMax(Number(listing.budget_max) > 0 ? String(listing.budget_max) : '');
+        setIngredients((listing.ingredients || []).join(', '));
+        setBestByDate(listing.best_by_date || '');
         setExistingMedia(listing.media_urls || []);
+        setBefore(itemOf(listing));
+        setItem(itemDraft(itemOf(listing)));
+        setIsGoods(!listing.layer || listing.layer === 'goods');
 
         // Pre-fill location mode from stored precision
         setLocationMode(precisionToLocationMode(listing.location_precision));
 
         // Pre-fill location if available
+        let place: SelectedLocation | null = null;
         if (listing.latitude != null && listing.longitude != null) {
-          setLocation({
+          place = {
             mode: 'address',
             latitude: listing.latitude,
             longitude: listing.longitude,
-            address: listing.location_name || listing.location_address || '',
+            address: (listing as { location_address?: string | null }).location_address || listing.location_name || '',
             city: null,
             state: null,
             zip: null,
             label: listing.location_name || listing.location_address || 'Listing location',
-          });
+          };
+          setLocation(place);
         }
+        setPlaceBefore({ location: place, mode: precisionToLocationMode(listing.location_precision) });
       } catch (err) {
         console.error('Failed to load listing for editing:', err);
         router.replace('/app/marketplace');
@@ -117,24 +157,54 @@ export default function EditListingPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listingId]);
 
+  // "Add it" and "Say when" on the listing lead to their part of this form, once it is drawn.
+  const partsReady = offersItem && (!!facts || factList.isError);
+  useEffect(() => {
+    const part = window.location.hash.slice(1);
+    if (partsReady && ['facts', 'handoff'].includes(part)) document.getElementById(part)?.scrollIntoView({ block: 'start' });
+  }, [partsReady]);
+
   // ── Save ────────────────────────────────────────────────────
   const handleSave = async () => {
-    if (!title.trim()) return;
+    if (!title.trim() || foodDetailsMissing || itemWrong) return;
     setSaving(true);
 
     try {
       const data: Record<string, any> = {
         title: title.trim(),
-        description: description.trim() || undefined,
+        // Emptied is said too, or the old words would stay.
+        description: description.trim(),
         category,
         condition,
-        isFree,
+        ...(isWanted ? {} : { isFree, isNegotiable: isNegotiable && !isFree }),
       };
 
-      if (!isFree && price) {
-        data.price = parseFloat(price);
-      } else if (isFree) {
-        data.price = 0;
+      if (isWanted) {
+        // Emptied, it is said as 0: a budget that is left out stays as it was.
+        data.budgetMax = parseFloat(budgetMax) || 0;
+      } else {
+        // Without a price it says none: an emptied one doesn't stay behind either.
+        data.price = isFree ? 0 : parseFloat(price) || null;
+      }
+
+      if (needsFoodDetails) {
+        data.ingredients = ingredientList;
+        data.bestByDate = bestByDate;
+      }
+
+      // Only what was changed here goes out, and only over the facts this form was opened with: a correction made elsewhere
+      // meanwhile is never undone without a word.
+      if (offersItem && before) {
+        const change = itemChange(item, facts, before, isFree);
+        if (change && category === categoryBefore) {
+          const after = await dealItems.saveItem(listingId, { ...change.item, ...(change.handoff === undefined ? {} : { handoff: change.handoff }), facts_version: before.facts_version });
+          setBefore(after);
+        } else if (change) {
+          // Another kind of thing: its facts can only be saved together with the category.
+          if ((await dealItems.getItem(listingId)).facts_version !== before.facts_version) throw Object.assign(new Error('The listing changed. Look at it before you go on.'), { code: 'LISTING_CHANGED' });
+          if (change.item) data.item = change.item;
+          if (change.handoff !== undefined) data.handoff = change.handoff;
+        }
       }
 
       // Existing media that wasn't removed
@@ -142,17 +212,25 @@ export default function EditListingPage() {
 
       // Location — respect the user's location mode choice
       const locOption = LOCATION_OPTIONS.find(o => o.key === locationMode);
-      data.locationPrecision = locOption?.precision || 'approx_area';
+      const samePlace = placeBefore?.location === location && placeBefore?.mode === locationMode;
+      if (!samePlace) data.locationPrecision = locOption?.precision || 'approx_area';
 
-      if ((locationMode === 'meetup' || locationMode === 'exact') && location) {
+      const town = [location?.city, location?.state].filter(Boolean).join(', ') || null;
+      if (samePlace) {
+        // Nothing about the place was touched: it stays as it is.
+      } else if (locationMode !== 'none' && location) {
+        // "Area only" has its place too, which only the server knows: people around find it, and read the town.
         data.latitude = location.latitude;
         data.longitude = location.longitude;
-        data.locationName = location.label || location.address;
+        // The name is public. An address goes into it only when the seller chose to show the exact one.
+        const before = location === placeBefore?.location && !/\d/.test(location.label ?? '') && location.label !== 'Listing location' ? location.label : null;
+        data.locationName = locationMode === 'exact' ? location.label || location.address : town ?? before;
         data.locationAddress = location.address;
       } else {
-        // Clear coordinates for neighborhood/none modes
         data.latitude = null;
         data.longitude = null;
+        // Nothing of a place stays behind on one that has none.
+        data.locationName = null;
       }
 
       await api.listings.updateListing(listingId, data);
@@ -164,7 +242,13 @@ export default function EditListingPage() {
 
       router.push(`/app/marketplace/${listingId}`);
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update listing');
+      const changedElsewhere = (err as { code?: string; data?: { code?: string } } | null)?.code === 'LISTING_CHANGED' || (err as { data?: { code?: string } } | null)?.data?.code === 'LISTING_CHANGED';
+      if (changedElsewhere) {
+        const now = await dealItems.getItem(listingId).catch(() => null);
+        if (now) { setBefore(now); setItem(itemDraft(now)); }
+        toast.error('The facts or hours were changed somewhere else. They show as they are now: make your change again.');
+        document.getElementById('facts')?.scrollIntoView({ block: 'start' });
+      } else toast.error(err instanceof Error ? err.message : 'Failed to update listing');
     } finally {
       setSaving(false);
     }
@@ -257,7 +341,8 @@ export default function EditListingPage() {
             <div>
               <label className="block text-sm font-medium text-app-text-strong mb-2">Category</label>
               <div className="flex flex-wrap gap-2">
-                {CATEGORIES.map((c) => (
+                {/* The first one is "All", which is a filter and no category */}
+                {CATEGORIES.slice(1).map((c) => (
                   <button
                     key={c.key}
                     type="button"
@@ -274,8 +359,54 @@ export default function EditListingPage() {
               </div>
             </div>
 
+            {/* What buyers of food need to know */}
+            {needsFoodDetails && (
+              <>
+                <div>
+                  <label htmlFor="listing-ingredients" className="block text-sm font-medium text-app-text-strong mb-1">Ingredients *</label>
+                  <textarea
+                    id="listing-ingredients"
+                    value={ingredients}
+                    onChange={(e) => setIngredients(e.target.value)}
+                    placeholder="Flour, butter, eggs..."
+                    rows={2}
+                    className="w-full px-3 py-2.5 rounded-lg border border-app-border text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 resize-none"
+                  />
+                  <p className="text-xs text-app-text-muted mt-1">Separate them with commas.</p>
+                </div>
+                <div>
+                  <label htmlFor="listing-best-by" className="block text-sm font-medium text-app-text-strong mb-1">Best by *</label>
+                  <input
+                    id="listing-best-by"
+                    type="date"
+                    value={bestByDate}
+                    onChange={(e) => setBestByDate(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-lg border border-app-border text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                  />
+                </div>
+              </>
+            )}
+
+            {/* Max budget (for wanted), as on the form it was posted with */}
+            {isWanted ? (
+              <div>
+                <label htmlFor="listing-budget-max" className="block text-sm font-medium text-app-text-strong mb-1">Max Budget (optional)</label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-app-text-muted text-sm">$</span>
+                  <input
+                    id="listing-budget-max"
+                    value={budgetMax}
+                    onChange={(e) => setBudgetMax(e.target.value.replace(/[^0-9.]/g, ''))}
+                    placeholder="0.00"
+                    inputMode="decimal"
+                    className="w-full pl-7 pr-3 py-2.5 rounded-lg border border-app-border text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                  />
+                </div>
+              </div>
+            ) : null}
+
             {/* Price + Free toggle */}
-            <div>
+            {isWanted ? null : <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="text-sm font-medium text-app-text-strong">Price</label>
                 <button
@@ -302,7 +433,13 @@ export default function EditListingPage() {
                   />
                 </div>
               )}
-            </div>
+              {isFree ? null : (
+                <label className="flex items-center gap-2 mt-2">
+                  <input type="checkbox" checked={isNegotiable} onChange={(e) => setIsNegotiable(e.target.checked)} className="rounded text-primary-600" />
+                  <span className="text-sm text-app-text-strong">Price is negotiable</span>
+                </label>
+              )}
+            </div>}
 
             {/* Condition chips */}
             <div>
@@ -324,6 +461,13 @@ export default function EditListingPage() {
                 ))}
               </div>
             </div>
+
+            {offersItem ? (
+              <>
+                <div id="facts" className="scroll-mt-20"><FactFields list={facts} draft={item} onChange={changeItem} failed={factList.isError} onRetry={() => { void factList.refetch(); }} /></div>
+                <div id="handoff" className="scroll-mt-20"><HandoffFields draft={item} onChange={changeItem} big={!!facts?.needs_loading} free={isFree} shown={locationMode === 'exact'} /></div>
+              </>
+            ) : null}
 
             {/* Location sharing mode */}
             <div>
@@ -364,8 +508,8 @@ export default function EditListingPage() {
                 ))}
               </div>
 
-              {/* Show LocationPicker only for meetup/exact modes */}
-              {(locationMode === 'meetup' || locationMode === 'exact') && (
+              {/* Every place but none: "Area only" needs to know the area */}
+              {locationMode !== 'none' && (
                 <div className="mt-3">
                   <LocationPicker value={location} onChange={setLocation} />
                 </div>
@@ -436,6 +580,7 @@ export default function EditListingPage() {
           </div>
 
           {/* ── Footer actions ─────────────────────────────────── */}
+          {itemWrong ? <p role="status" className="px-6 pb-3 text-[14px] font-semibold leading-5 text-app-warning" data-testid="listing.itemProblem">{itemWrong}</p> : null}
           <div className="border-t border-app-border px-6 py-4 flex items-center justify-between">
             {/* Delete button */}
             <button
@@ -458,7 +603,7 @@ export default function EditListingPage() {
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={!title.trim() || saving}
+                disabled={!title.trim() || foodDetailsMissing || !!itemWrong || saving}
                 className="px-6 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {saving ? 'Saving...' : 'Save Changes'}

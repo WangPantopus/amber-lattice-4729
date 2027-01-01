@@ -35,23 +35,14 @@ async function expireListings() {
   // Decrement inventory slot counts for address-attached listings
   const attachedListings = (expired || []).filter(l => l.home_id && l.is_address_attached);
   for (const listing of attachedListings) {
-    try {
-      const { data: slot } = await supabaseAdmin
-        .from('ListingInventorySlot')
-        .select('id, active_count')
-        .eq('home_id', listing.home_id)
-        .eq('layer', listing.layer)
-        .single();
-
-      if (slot && slot.active_count > 0) {
-        await supabaseAdmin
-          .from('ListingInventorySlot')
-          .update({ active_count: slot.active_count - 1, updated_at: now })
-          .eq('id', slot.id);
-      }
-    } catch (err) {
+    // One step in the database: read here and written back, a place that is claimed in between would be lost.
+    const { error: slotErr } = await Promise.resolve(supabaseAdmin.rpc('release_inventory_slot', {
+      p_home_id: listing.home_id,
+      p_layer: listing.layer,
+    })).catch(err => ({ error: err }));
+    if (slotErr) {
       logger.warn('[expireListings] Failed to decrement inventory slot', {
-        error: err.message,
+        error: slotErr.message,
         listingId: listing.id,
         homeId: listing.home_id,
       });

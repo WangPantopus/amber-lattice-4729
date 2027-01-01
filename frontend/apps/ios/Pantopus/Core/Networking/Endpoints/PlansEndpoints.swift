@@ -290,6 +290,15 @@ public enum PlansEndpoints {
         Endpoint(method: .post, path: "\(base)/\(planId)/on-my-way", query: biz())
     }
 
+    /// `GET /api/plans/:id/tell?about=` — the message for the plan's chat and who finds it there; it sends nothing. For
+    /// the host. Route `backend/routes/plans.js`.
+    static func tell(_ ask: PlanTellAsk) -> Endpoint {
+        // "You told them at 10:38 PM" is said by the host's own clock.
+        var query = ["about": ask.about, "device_time_zone": TimeZone.current.identifier]
+        if let requestId = ask.requestId { query["request_id"] = requestId }
+        return Endpoint(method: .get, path: "\(base)/\(ask.planId)/tell", query: biz(query), cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
     /// `POST /api/plans/:id/still-coming` — `false` leaves the plan.
     /// Route `backend/routes/plans.js`.
     public static func stillComing(planId: String, coming: Bool) -> Endpoint {
@@ -452,7 +461,7 @@ public enum PlansEndpoints {
     }
 
     /// `POST /api/plans/:id/requests/mine/confirm` — after the payment sheet closes: the plan, now with the guest in
-    /// and `paid`; or 409 `payment_not_complete`, `full`, `ended` with the server's sentence.
+    /// and `paid`; or 409 `payment_not_complete`, `full`, `ended`, `gone` with the server's sentence.
     /// Route `backend/routes/plans.js:392`.
     public static func confirmJoin(planId: String) -> Endpoint {
         Endpoint(method: .post, path: "\(base)/\(planId)/requests/mine/confirm", query: biz())

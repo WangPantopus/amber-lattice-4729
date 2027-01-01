@@ -11,6 +11,8 @@ import app.pantopus.android.data.api.models.homes.HomeAuditEntryDto
 import app.pantopus.android.data.api.models.homes.HouseholdAccessRequestDto
 import app.pantopus.android.data.api.models.homes.InvitationDto
 import app.pantopus.android.data.api.models.homes.MemberClaimReviewDto
+import app.pantopus.android.data.api.models.homes.MovedOutAboutYouDto
+import app.pantopus.android.data.api.models.homes.MovedOutReportsDto
 import app.pantopus.android.data.api.models.homes.OccupantDto
 import app.pantopus.android.data.api.models.homes.OccupantsResponse
 import app.pantopus.android.data.api.models.homes.PendingInviteDto
@@ -25,11 +27,13 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.homes.HomeAdminRepository
 import app.pantopus.android.data.homes.HomeMembersRepository
+import app.pantopus.android.data.homes.HomeResidencyQueueClaim
 import app.pantopus.android.data.store.HomeStoreKeys
 import app.pantopus.android.data.store.StoreKind
 import app.pantopus.android.data.store.Stored
 import app.pantopus.android.ui.components.RefreshNotice
 import app.pantopus.android.ui.screens.homes.HomeCopyGateFactory
+import app.pantopus.android.ui.screens.homes.residencyqueue.HomeResidencyQueueFactory
 import app.pantopus.android.ui.screens.shared.list_of_rows.AvatarBackground
 import app.pantopus.android.ui.screens.shared.list_of_rows.AvatarBadgeSize
 import app.pantopus.android.ui.screens.shared.list_of_rows.CompactButtonVariant
@@ -43,6 +47,7 @@ import app.pantopus.android.ui.screens.shared.list_of_rows.RowFooter
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowFooterAction
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowLeading
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowModel
+import app.pantopus.android.ui.screens.shared.list_of_rows.RowPillTone
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowSection
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowTemplate
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowTrailing
@@ -71,6 +76,7 @@ private data class MembersReads(
     val invitations: Pair<List<PendingInviteDto>, String?>,
     val requests: List<HouseholdAccessRequestDto>,
     val audit: List<HomeAuditEntryDto>,
+    val residency: List<HomeResidencyQueueClaim>? = null,
 )
 
 /** Nav arg key for the home id consumed via [SavedStateHandle]. */
@@ -119,6 +125,8 @@ data class MemberActionTarget(
     val canRemove: Boolean,
     /** "Yes, they live here": the viewer proved the address and this member's claim steps back for it. */
     val canConfirmClaim: Boolean = false,
+    /** "Moved out?": the viewer proved the address and can tell Pantopus this member left (`can_report`). */
+    val canReportMovedOut: Boolean = false,
 )
 
 /**
@@ -126,6 +134,9 @@ data class MemberActionTarget(
  * response to row interactions without the VM holding view state.
  */
 sealed interface MembersListEvent {
+    /** Requests tab: the page where somebody who asks to join is let in or not. */
+    data object OpenResidencyReview : MembersListEvent
+
     data object OpenInvite : MembersListEvent
 
     data class ReviewInvitation(val invitationId: String, val action: String) : MembersListEvent
@@ -139,6 +150,13 @@ sealed interface MembersListEvent {
      */
     data class OpenMemberActions(
         val target: MemberActionTarget,
+    ) : MembersListEvent
+
+    /** "Roommate" or "Tenant" on the row of somebody invited as either. */
+    data class ConfirmTenantOrRoommate(
+        val userId: String,
+        val name: String,
+        val answer: TenantOrRoommate,
     ) : MembersListEvent
 
     data class ConfirmRemove(
@@ -182,6 +200,7 @@ class MembersListViewModel
         private val adminRepo: HomeAdminRepository,
         private val auth: AuthRepository,
         private val sender: HomeInvitationSenderFactory,
+        private val residency: HomeResidencyQueueFactory,
         gates: HomeCopyGateFactory,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
@@ -220,6 +239,9 @@ class MembersListViewModel
         private var pendingInvites: List<PendingInviteDto> = emptyList()
         private var invitationReadError: String? = null
         private var accessRequests: List<HouseholdAccessRequestDto> = emptyList()
+
+        /** People who added this address and said they live here. Null when that list couldn't be read, or not yet. */
+        private var residencyClaims: List<HomeResidencyQueueClaim>? = null
         private var auditEntries: List<HomeAuditEntryDto> = emptyList()
         private var access: HomeAccessDto? = null
         private var rosterConfirmed = false
@@ -232,6 +254,21 @@ class MembersListViewModel
         /** The latest member-list answer was a 403: no invite or add-guest FAB (removal recovery stays in the header). */
         private var memberListRefused = false
         private var busyRequestId: String? = null
+
+        /** "This person moved out": the members the viewer reported or could; the report about them is [movedOutAboutYou]. */
+        private var movedOut: MovedOutReportsDto? = null
+
+        /** An open report that the viewer moved out. They keep their access while Pantopus looks into it. */
+        private val _movedOutAboutYou = MutableStateFlow<MovedOutAboutYouDto?>(null)
+        val movedOutAboutYou: StateFlow<MovedOutAboutYouDto?> = _movedOutAboutYou.asStateFlow()
+
+        /** True while the viewer's "I still live here" is being saved. */
+        private val _answeringMovedOut = MutableStateFlow(false)
+        val answeringMovedOut: StateFlow<Boolean> = _answeringMovedOut.asStateFlow()
+
+        /** A short confirmation ("Thanks. Pantopus will look into it and tell you."). */
+        private val _toast = MutableStateFlow<String?>(null)
+        val toast: StateFlow<String?> = _toast.asStateFlow()
 
         private val _tabs = MutableStateFlow(makeTabs())
         val tabs: StateFlow<List<ListOfRowsTab>> = _tabs.asStateFlow()
@@ -261,11 +298,14 @@ class MembersListViewModel
         /** 52dp home-green secondary-create FAB. Contextual on Guests:
          *  issue a guest pass; otherwise invite a household member. The
          *  Requests tab is a review queue — no create affordance, and a
-         *  viewer refused the member list can't invite or add a guest. */
+         *  viewer refused the member list can't invite or add a guest, and
+         *  neither can one who reads it but may not manage it. While their
+         *  rights can't be read it stays, to finish an invitation begun before. */
         val fab: FabAction?
             get() {
                 val tab = _selectedTab.value
                 if (memberListRefused || tab == MembersTab.REQUESTS || tab == MembersTab.AUDIT) return null
+                if (access?.canManageMembers == false) return null
                 return FabAction(
                     icon = PantopusIcon.UserPlus,
                     contentDescription = if (tab == MembersTab.GUESTS) "Add guest" else "Invite member",
@@ -297,7 +337,9 @@ class MembersListViewModel
             readGeneration += 1
             loadInFlight = false
             pendingInvites = emptyList()
+            residencyClaims = null
             invitationsKnown = false
+            showMovedOut(null)
             if (!gate.showsCopy) retireSnapshot() else applyState()
             gate.leave()
         }
@@ -386,6 +428,70 @@ class MembersListViewModel
                         _actionError.value = result.error.displayMessage("Could not confirm this member")
                 }
             }
+        }
+
+        /**
+         * `POST /api/homes/:id/moved-out-reports` — tells Pantopus that a member moved out
+         * (`backend/routes/homeOwnership.js:1770`). Nobody's access changes: the person is asked, and Pantopus decides.
+         */
+        fun reportMovedOut(userId: String) {
+            if (movedOut?.canReport?.contains(userId) != true) return
+            _actionError.value = null
+            viewModelScope.launch {
+                when (val result = adminRepo.reportMovedOut(homeId, userId)) {
+                    is NetworkResult.Success -> {
+                        _toast.value = "Thanks. Pantopus will look into it and tell you."
+                        readMovedOut(readGeneration)
+                    }
+                    is NetworkResult.Failure ->
+                        _actionError.value = result.error.displayMessage("That wasn’t sent. Please try again.")
+                }
+            }
+        }
+
+        /** "I still live here": the viewer answers the report about them. Pantopus reads it with the report. */
+        fun answerStillHere() {
+            val report = _movedOutAboutYou.value ?: return
+            if (report.answered || _answeringMovedOut.value) return
+            _answeringMovedOut.value = true
+            _actionError.value = null
+            viewModelScope.launch {
+                when (val result = adminRepo.answerMovedOutReport(homeId, report.id)) {
+                    is NetworkResult.Success -> {
+                        _toast.value = "Thanks. Pantopus will see that you still live here."
+                        readMovedOut(readGeneration)
+                    }
+                    is NetworkResult.Failure ->
+                        _actionError.value = result.error.displayMessage("Your answer wasn’t saved. Please try again.")
+                }
+                _answeringMovedOut.value = false
+            }
+        }
+
+        /** Leaving is the member removing themselves; it has its own screen. */
+        fun isSelf(userId: String): Boolean = userId == currentUserId
+
+        /** "I moved out": the viewer leaves the Home, the same as "Remove from home" on their row. */
+        fun leaveHome() {
+            currentUserId?.let(::requestRemoval)
+        }
+
+        /** Screen calls this after showing [toast]. */
+        fun clearToast() {
+            _toast.value = null
+        }
+
+        private fun showMovedOut(reports: MovedOutReportsDto?) {
+            movedOut = reports
+            _movedOutAboutYou.value = reports?.aboutYou
+        }
+
+        /** Best-effort: without an answer the screen shows neither the notice nor "Moved out?". */
+        private suspend fun readMovedOut(generation: Long) {
+            val reports = (adminRepo.movedOutReports(homeId) as? NetworkResult.Success)?.data ?: return
+            if (!active || generation != readGeneration || !loadedOnce) return
+            showMovedOut(reports)
+            applyState()
         }
 
         /** Review an explicit withdrawal; current server authority is checked before submission. */
@@ -477,6 +583,7 @@ class MembersListViewModel
             pendingInvites = emptyList()
             invitationReadError = null
             invitationsKnown = false
+            residencyClaims = null
             accessRequests = if (canManage) adminRepo.storedHouseholdAccessRequests(homeId)?.requests.orEmpty() else emptyList()
             auditEntries = if (canManage) adminRepo.storedAuditLog(homeId)?.entries.orEmpty() else emptyList()
             readError = null
@@ -494,10 +601,12 @@ class MembersListViewModel
             pendingInvites = emptyList()
             invitationReadError = null
             accessRequests = emptyList()
+            residencyClaims = null
             auditEntries = emptyList()
             readError = null
             loadedOnce = false
             invitationsKnown = false
+            showMovedOut(null)
             applyState()
         }
 
@@ -521,6 +630,9 @@ class MembersListViewModel
                 if (!active || generation != readGeneration) return@coroutineScope
                 _refreshing.value = false
                 publish(reads)
+                // Shown after the roster, so it never holds the members back. Nobody can report an owner, and an owner
+                // removes a member instead.
+                if (loadedOnce && reads.access?.isOwner != true) readMovedOut(generation)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -558,8 +670,9 @@ class MembersListViewModel
                         if (canManage) adminRepo.householdAccessRequestsStored(homeId, readNow).data?.requests.orEmpty() else emptyList()
                     }
                 val audit = async { if (canManage) adminRepo.auditLogStored(homeId, readNow).data?.entries.orEmpty() else emptyList() }
+                val waiting = async { if (canManage) fetchResidencyClaims() else emptyList() }
                 val rows = if (!gate.showsCopy && roster.failure != null) Stored<OccupantsResponse>(failure = roster.failure) else roster
-                MembersReads(me, rows, invitations.await(), requests.await(), audit.await())
+                MembersReads(me, rows, invitations.await(), requests.await(), audit.await(), waiting.await())
             }
         }
 
@@ -578,6 +691,7 @@ class MembersListViewModel
             pendingInvites = reads.invitations.first
             invitationReadError = reads.invitations.second
             invitationsKnown = true
+            residencyClaims = if (confirmedManage) reads.residency else null
             accessRequests = if (confirmedManage) reads.requests else emptyList()
             auditEntries = if (confirmedManage) reads.audit else emptyList()
             readError = null
@@ -585,6 +699,9 @@ class MembersListViewModel
             rosterConfirmed = true
             loadedOnce = true
             if (_selectedTab.value in setOf(MembersTab.REQUESTS, MembersTab.AUDIT) && !confirmedManage) {
+                _selectedTab.value = MembersTab.MEMBERS
+            }
+            if (_selectedTab.value == MembersTab.PENDING && access?.canManageMembers == false) {
                 _selectedTab.value = MembersTab.MEMBERS
             }
             applyState()
@@ -603,11 +720,22 @@ class MembersListViewModel
             pendingInvites = emptyList()
             invitationReadError = message
             accessRequests = emptyList()
+            residencyClaims = null
             auditEntries = emptyList()
             readError = message
             loadedOnce = false
+            showMovedOut(null)
             applyState()
         }
+
+        private suspend fun fetchResidencyClaims(): List<HomeResidencyQueueClaim>? =
+            try {
+                residency.waiting(homeId)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
 
         private suspend fun fetchSenderInvitations(canManage: Boolean): Pair<List<PendingInviteDto>, String?> {
             if (!canManage) {
@@ -633,19 +761,22 @@ class MembersListViewModel
             buildList {
                 add(ListOfRowsTab(id = MembersTab.MEMBERS, label = "Members", count = membersBucket().size.takeIf { rosterConfirmed }))
                 add(ListOfRowsTab(id = MembersTab.GUESTS, label = "Guests", count = guestsBucket().size.takeIf { rosterConfirmed }))
-                add(
-                    ListOfRowsTab(
-                        id = MembersTab.PENDING,
-                        label = "Pending",
-                        count = pendingInvites.size.takeIf { rosterConfirmed && invitationsKnown && invitationReadError == null },
-                    ),
-                )
+                // Invitations on their way are for whoever may send them; the tab stays while the rights aren't known.
+                if (access?.canManageMembers != false) {
+                    add(
+                        ListOfRowsTab(
+                            id = MembersTab.PENDING,
+                            label = "Pending",
+                            count = pendingInvites.size.takeIf { rosterConfirmed && invitationsKnown && invitationReadError == null },
+                        ),
+                    )
+                }
                 if (canManageMembers) {
                     add(
                         ListOfRowsTab(
                             id = MembersTab.REQUESTS,
                             label = "Requests",
-                            count = accessRequests.size,
+                            count = residencyClaims?.let { it.size + accessRequests.size },
                         ),
                     )
                     add(
@@ -686,17 +817,27 @@ class MembersListViewModel
                 when (_selectedTab.value) {
                     MembersTab.GUESTS -> guestsBucket().map { rowForOccupant(it, now, zone) }
                     MembersTab.PENDING -> pendingInvites.map { rowForPending(it, now, zone) }
-                    MembersTab.REQUESTS -> accessRequests.map { rowForRequest(it, now, zone) }
+                    MembersTab.REQUESTS ->
+                        residencyClaims.orEmpty().map { rowForResidency(it, now, zone) } +
+                            accessRequests.map { rowForRequest(it, now, zone) }
                     MembersTab.AUDIT -> auditEntries.map { rowForAudit(it, now, zone) }
                     else -> membersBucket().map { rowForOccupant(it, now, zone) }
                 }
             if (rows.isEmpty()) {
-                _state.value = emptyState(_selectedTab.value)
+                _state.value = requestsWithoutAnswer() ?: emptyState(_selectedTab.value)
                 return
             }
             val section = RowSection(id = _selectedTab.value, rows = rows)
             _state.value = ListOfRowsUiState.Loaded(sections = listOf(section), hasMore = false)
         }
+
+        /** Who asks to join is never stored: the tab waits for the read, and says so when there was no answer. */
+        private fun requestsWithoutAnswer(): ListOfRowsUiState? =
+            when {
+                _selectedTab.value != MembersTab.REQUESTS || residencyClaims != null -> null
+                !invitationsKnown -> ListOfRowsUiState.Loading
+                else -> ListOfRowsUiState.Error("Couldn't load who is asking to join. Try again.")
+            }
 
         private fun emptyState(tab: String): ListOfRowsUiState.Empty =
             when (tab) {
@@ -722,7 +863,7 @@ class MembersListViewModel
                     ListOfRowsUiState.Empty(
                         icon = PantopusIcon.Mailbox,
                         headline = "No pending requests",
-                        subcopy = "When someone asks to join from the claim flow, their request appears here.",
+                        subcopy = "When someone adds this address and asks to join, their request appears here.",
                     )
                 // Read-only history — no CTA. Copy mirrors RN's empty
                 // state (`src/app/homes/[id]/members/index.tsx:385`).
@@ -798,6 +939,7 @@ class MembersListViewModel
                 assignableRoles = assignable,
                 canRemove = canRemove,
                 canConfirmClaim = claimReview?.canConfirm == true,
+                canReportMovedOut = !isSelf && movedOut?.canReport?.contains(occ.userId) == true,
             )
         }
 
@@ -812,10 +954,16 @@ class MembersListViewModel
             val palette = role.palette
             val name = displayName(occ)
             val target = actionTarget(occ, name)
-            val hasActions = target.assignableRoles.isNotEmpty() || target.canRemove || target.canConfirmClaim
-            val claimNote = claimNote(occ.claimReview)
+            val hasActions =
+                target.assignableRoles.isNotEmpty() || target.canRemove || target.canConfirmClaim || target.canReportMovedOut
+            val reported = movedOut?.reported?.contains(occ.userId) == true
+            val asked = canManageMembers && occ.roleQuestion == "tenant_or_roommate"
+            val note =
+                listOfNotNull(claimNote(occ.claimReview), TenantOrRoommate.QUESTION.takeIf { asked }, MOVED_OUT_NOTE.takeIf { reported })
+                    .joinToString(" ")
+                    .ifEmpty { null }
             val joined =
-                claimNote ?: relativeText(
+                note ?: relativeText(
                     occ.joinedAt ?: occ.startAt ?: occ.createdAt,
                     now = now,
                     zone = zone,
@@ -841,9 +989,12 @@ class MembersListViewModel
                     } else {
                         null
                     },
+                footer = if (asked) tenantOrRoommateFooter(occ.userId, name) else null,
                 body = joined,
+                // A note says what the claim opens and what to do: always whole.
+                bodyMaxLines = if (note != null) Int.MAX_VALUE else 2,
                 subtitleIcon = role.icon,
-                bodyIcon = if (claimNote != null) PantopusIcon.ShieldAlert else joined?.let { PantopusIcon.Clock },
+                bodyIcon = if (note != null) PantopusIcon.ShieldAlert else joined?.let { PantopusIcon.Clock },
                 inlineChip =
                     RowChip(
                         text = role.label,
@@ -857,13 +1008,30 @@ class MembersListViewModel
             )
         }
 
+        private fun tenantOrRoommateFooter(
+            userId: String,
+            name: String,
+        ) = RowFooter(
+            actions =
+                TenantOrRoommate.entries.map { answer ->
+                    RowFooterAction(
+                        title = answer.title,
+                        variant = CompactButtonVariant.Ghost,
+                        onClick = { _pendingEvent.value = MembersListEvent.ConfirmTenantOrRoommate(userId, name, answer) },
+                    )
+                },
+        )
+
         /** The line a viewer who proved the address sees on a claim member's row (same copy as web and iOS). */
         internal fun claimNote(review: MemberClaimReviewDto?): String? =
             when {
                 review == null -> null
+                review.reason == "unanswered" ->
+                    "Proved the address by mail, and nobody at home answered. They see only the overview and " +
+                        "tasks until you confirm they live here."
                 review.setAside ->
-                    "Claimed this home before you verified your address. They can’t see the home’s codes, " +
-                        "documents, bills or emergency info until you confirm they live here."
+                    "Joined this home before you verified your address. They see only the overview and " +
+                        "tasks until you confirm they live here."
                 else -> "Claimed this home. A verified resident confirmed they live here."
             }
 
@@ -921,6 +1089,38 @@ class MembersListViewModel
                 bodyIcon = PantopusIcon.Mailbox,
             )
         }
+
+        /** Somebody who added this address and said they live here. "Review" opens the page where a request is let in or not. */
+        internal fun rowForResidency(
+            claim: HomeResidencyQueueClaim,
+            now: Instant,
+            zone: ZoneId,
+        ): RowModel =
+            RowModel(
+                id = claim.id,
+                title = claim.applicantLabel,
+                titleMaxLines = Int.MAX_VALUE,
+                subtitle = claim.joinsAs?.let { "Wants to join as $it" } ?: "Wants to join",
+                template = RowTemplate.StatusChip,
+                leading =
+                    RowLeading.AvatarWithBadge(
+                        name = claim.applicantLabel,
+                        imageUrl = null,
+                        background = AvatarBackground.Gradient(MemberAvatarTone.toneFor(claim.userId).gradient),
+                        size = AvatarBadgeSize.Medium,
+                        verified = false,
+                    ),
+                trailing =
+                    RowTrailing.PillButton(
+                        label = "Review",
+                        tone = RowPillTone.Primary,
+                        onClick = { _pendingEvent.value = MembersListEvent.OpenResidencyReview },
+                    ),
+                onTap = { _pendingEvent.value = MembersListEvent.OpenProfile(claim.userId) },
+                body = "Requested " + (relativeText(claim.createdAt, now = now, zone = zone) ?: "recently"),
+                subtitleIcon = PantopusIcon.UserPlus,
+                bodyIcon = PantopusIcon.Clock,
+            )
 
         /**
          * Requests-tab row — Invite / Decline stacked at the trailing
@@ -1037,8 +1237,26 @@ class MembersListViewModel
             fun displayName(occ: OccupantDto): String {
                 if (!occ.displayName.isNullOrEmpty()) return occ.displayName
                 MadeUpUsername.handle(occ.username)?.let { return it }
-                return "Member"
+                return UNNAMED_MEMBER
             }
+
+            /** What a member without a name of their own is called. */
+            private const val UNNAMED_MEMBER = "Member"
+
+            /** The line on the row of a member the viewer reported, while Pantopus looks into it (the web's words). */
+            internal const val MOVED_OUT_NOTE = "You said they moved out. Pantopus is looking into it."
+
+            /** The question before a report is sent (the web Members page's words): its title and what happens. */
+            internal fun movedOutPrompt(name: String): Pair<String, String> =
+                if (name == UNNAMED_MEMBER) {
+                    "Did this member move out?" to
+                        "We’ll tell Pantopus that they don’t live here any more. They keep access until Pantopus decides, " +
+                        "and are asked whether they still live here. They aren’t told who said so."
+                } else {
+                    "Did $name move out?" to
+                        "We’ll tell Pantopus that $name doesn’t live here any more. $name keeps access until Pantopus " +
+                        "decides, and is asked whether they still live here. They aren’t told who said so."
+                }
 
             private val iso8601: DateTimeFormatter = DateTimeFormatter.ISO_DATE_TIME
 

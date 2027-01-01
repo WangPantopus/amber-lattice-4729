@@ -39,11 +39,10 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.PantopusFieldState
-import app.pantopus.android.ui.components.PasswordStrength
-import app.pantopus.android.ui.components.StrengthMeter
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.screens.auth.set_password.PasswordStrengthRow
 import app.pantopus.android.ui.screens.settings.password.PasswordChangeViewModel.FieldKey
 import app.pantopus.android.ui.screens.settings.password.PasswordChangeViewModel.FormBannerContent
 import app.pantopus.android.ui.screens.settings.password.components.ContextBand
@@ -147,7 +146,7 @@ internal data class PasswordChangeLoadedState(
     val lastChanged: String?,
     val requiresCurrent: Boolean,
     val fields: Map<FieldKey, FormFieldState>,
-    val strength: PasswordStrength,
+    val strength: NewPasswordStanding,
     val formError: FormBannerContent?,
     val isCurrentValid: Boolean,
     val isNewValid: Boolean,
@@ -297,7 +296,8 @@ private fun ChooseNewSection(
                 revealedByDefault = newPasswordRevealed,
                 fieldTestTag = "field_new",
             )
-            StrengthMeter(strength = state.strength)
+            // The same meter as at sign-up: one password is never strong there and weak here.
+            PasswordStrengthRow(score = state.strength.score, label = state.strength.label, hint = state.strength.hint)
         }
         PasswordEntryField(
             label = "Confirm new password",

@@ -156,6 +156,8 @@ export default function TaskSlidePanel({ open, onClose, onSaved, task, members, 
         setAttachmentRevision(value => value + 1);
       }
       requireAction(client, revision, request);
+      await form.finishCreate();
+      requireAction(client, revision, request);
       close();
     } catch (failure) {
       if (request === generation.current && !completed.current) setError(failure instanceof Error ? failure.message : 'The task was not confirmed. Retry.');
@@ -322,7 +324,7 @@ export default function TaskSlidePanel({ open, onClose, onSaved, task, members, 
               onChange={(e) => form.change('assignedTo', e.target.value)}
               className="w-full px-3 py-2 border border-app-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              <option value="">Unassigned</option>
+              <option value="">Anyone at home</option>
               {/* You can always take a task, even when the household's members can't be listed (a private setup, an ordinary member). */}
               {viewerId && <option value={viewerId}>Me</option>}
               {assignedTo && assignedTo !== viewerId && !members.some(member => (member.user_id || member.id) === assignedTo) && <option value={assignedTo}>Current assignee</option>}

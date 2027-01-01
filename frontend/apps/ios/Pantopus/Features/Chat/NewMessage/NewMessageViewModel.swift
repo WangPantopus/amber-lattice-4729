@@ -148,13 +148,28 @@ public final class NewMessageViewModel {
         onSelect(destination)
     }
 
+    /// The group just started takes the picker's place, as a person picked does.
+    func open(group: GroupChatRoomResponse.Room) {
+        let name = group.name ?? "Group chat"
+        onSelect(NewMessageDestination(
+            userId: group.id,
+            displayName: name,
+            initials: GroupWords.initials(name),
+            verified: false,
+            locality: nil,
+            roomId: group.id
+        ))
+    }
+
     // MARK: - Fetch
 
     private func fetchInitial() async {
         async let connectionsTask = fetchConnections()
         async let recentsTask = fetchRecents()
         let (connectionsOK, recentsOK) = await (connectionsTask, recentsTask)
-        if !connectionsOK && !recentsOK && normalizedSearch.isEmpty && accepted.isEmpty && recents.isEmpty {
+        // Where only connections are offered, the recent chats and a search of everyone don't make up for them.
+        let nothingElse = connectionsOnly || (!recentsOK && recents.isEmpty && normalizedSearch.isEmpty)
+        if !connectionsOK, accepted.isEmpty, nothingElse {
             state = .error(message: "Couldn't load contacts. Try again.")
             return
         }
@@ -164,10 +179,7 @@ public final class NewMessageViewModel {
 
     private func fetchConnections() async -> Bool {
         do {
-            let response: RelationshipsListResponse = try await api.request(
-                RelationshipsEndpoints.list(status: "accepted")
-            )
-            accepted = response.relationships
+            accepted = try await RelationshipsEndpoints.allAccepted { try await api.request($0) }
             return true
         } catch {
             logger.warning("Connections fetch failed: \(error)")
@@ -193,7 +205,7 @@ public final class NewMessageViewModel {
             groups = includesGroups
                 ? Array(
                     response.conversations
-                        .filter { $0.kind == .room && Self.groupRooms.contains($0.roomType ?? "") }
+                        .filter { $0.kind == .room && Self.groupRooms.contains($0.roomType ?? "") && $0.isActive != false }
                         .prefix(10)
                 )
                 : []
@@ -209,9 +221,10 @@ public final class NewMessageViewModel {
     private func scheduleSearch() {
         stopSearch()
         let trimmed = normalizedSearch
-        verifiedResults = []
         searchFailed = false
         isSearching = !connectionsOnly && trimmed.count >= 2
+        // The people found last stay up until the next answer.
+        if !isSearching { verifiedResults = [] }
         rebuild()
         guard isSearching else { return }
         let seq = searchSequence
@@ -293,11 +306,8 @@ public final class NewMessageViewModel {
     }
 
     private func makeConnectionsSection() -> NewMessageSection {
-        let needle = normalizedSearch
-        let filtered = accepted.filter { rel in
-            guard !needle.isEmpty else { return true }
-            return Self.searchable(for: rel.otherUser).contains(needle)
-        }
+        let words = SearchWords(normalizedSearch)
+        let filtered = accepted.filter { words.match(ConnectionsViewModel.searchableText(for: $0.otherUser)) }
         let rows: [NewMessageContactRow] = filtered.compactMap { rel in
             rowForConnection(rel)
         }
@@ -305,20 +315,16 @@ public final class NewMessageViewModel {
     }
 
     private func makeRecentSection(excluding: Set<String>) -> NewMessageSection {
-        let needle = normalizedSearch
-        let filtered = recents.filter { dto in
-            guard !excluding.contains(dto.id) else { return false }
-            guard !needle.isEmpty else { return true }
-            return (dto.name ?? "").lowercased().contains(needle)
-        }
+        let words = SearchWords(normalizedSearch)
+        let filtered = recents.filter { !excluding.contains($0.id) && words.match($0.name) }
         let rows: [NewMessageContactRow] = filtered.compactMap { rowForRecent($0) }
         return NewMessageSection(id: .recent, label: "Recent", rows: rows)
     }
 
     private func makeGroupsSection() -> NewMessageSection {
-        let needle = normalizedSearch
+        let words = SearchWords(normalizedSearch)
         let rows = groups
-            .filter { needle.isEmpty || ($0.name ?? "").lowercased().contains(needle) }
+            .filter { words.match($0.name) }
             .map { rowForGroup($0) }
         return NewMessageSection(id: .groups, label: "Groups", rows: rows)
     }
@@ -470,15 +476,6 @@ public final class NewMessageViewModel {
         let parts = name.split(separator: " ").prefix(2)
         let result = parts.compactMap { $0.first.map(String.init) }.joined().uppercased()
         return result.isEmpty ? "?" : result
-    }
-
-    private static func searchable(for user: RelationshipUserDTO?) -> String {
-        var parts: [String] = []
-        if let name = ConnectionsViewModel.displayName(for: user) { parts.append(name) }
-        if let username = user?.username { parts.append(username) }
-        if let city = user?.city { parts.append(city) }
-        if let state = user?.state { parts.append(state) }
-        return parts.joined(separator: " ").lowercased()
     }
 
     private static func formatRelative(_ raw: String) -> String? {

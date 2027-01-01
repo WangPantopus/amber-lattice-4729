@@ -135,7 +135,7 @@ final class OwnersListViewModelTests: XCTestCase {
         }
         XCTAssertEqual(maria.title, "Maria Kovács")
         XCTAssertEqual(maria.subtitle, "Primary owner")
-        XCTAssertEqual(maria.body, "Deed on file")
+        XCTAssertEqual(maria.body, "Ownership confirmed")
         XCTAssertEqual(maria.bodyIcon, .shieldCheck)
         XCTAssertEqual(maria.inlineChip?.text, "You")
         if case .kebab = maria.trailing {} else {
@@ -160,7 +160,7 @@ final class OwnersListViewModelTests: XCTestCase {
         let jamie = sections.first?.rows.first { $0.id == "o2" }
         XCTAssertEqual(jamie?.title, "Jamie Patel")
         XCTAssertEqual(jamie?.subtitle, "Co-owner")
-        XCTAssertEqual(jamie?.body, "Title on file")
+        XCTAssertEqual(jamie?.body, "Ownership confirmed")
         XCTAssertEqual(jamie?.bodyIcon, .file)
         XCTAssertNil(jamie?.inlineChip)
     }

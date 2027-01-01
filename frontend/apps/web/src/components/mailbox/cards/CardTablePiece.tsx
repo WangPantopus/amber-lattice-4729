@@ -29,10 +29,12 @@ import CardShareSheet from './CardShareSheet';
 import CardTable, { type TableCard, type TableMenuItem, type TableReply } from './CardTable';
 import CardReplyWriter from './CardReply';
 import { firstNameOf, shortDay } from './cardArt';
+import { readCardAnswer, saveCardAnswer } from './cardDraft';
 import { sendOneBackPath } from './sendOneBack';
 import { moveToNextCard, nextCards } from './cardRun';
 import { launchFeatures } from '@/lib/featureFlags';
 import type { SentHolidayCard } from '@pantopus/api';
+import { isEverydayPhotoCard, kindFields } from './cardKind';
 import PassOnSheet, { type PassOnReady } from './PassOnSheet';
 import { arrivalLine, firstName, sendMessage, takeBackLine } from './SendCardFlow';
 import { holdForCard } from './cardNoticeHold';
@@ -112,7 +114,7 @@ export default function CardTablePiece({
   const card: TableCard = piece.card ?? original?.card ?? {
     design: replyPiece?.design ?? '', number: replyPiece?.number ?? null, caption: replyPiece?.caption ?? null,
     paper: replyPiece?.paper ?? '#f7f0e2', table: replyPiece?.table ?? null, mood: replyPiece?.mood ?? null,
-    year: replyPiece?.year ?? new Date().getFullYear(), sealed: false,
+    year: replyPiece?.year ?? new Date().getFullYear(), sealed: false, ...kindFields(replyPiece),
   };
   const from = piece.sender_display || 'Someone';
   const action = useMailAction(piece.id);
@@ -124,11 +126,14 @@ export default function CardTablePiece({
   const router = useRouter();
   const [blockedNow, setBlockedNow] = useState(false);
 
-  // Send one back (design plan Part 3): only while cards can be sent, never from a sealed card, and only when the
+  // Send one back (design plan Part 3): only while some card can be sent (a Christmas card in its season; a thank-you or
+  // the year-round photo card after it, as useOpenCards has it), never from a sealed card, and only when the
   // server would take a card to them (its person check answers no when either has blocked the other or their account
   // is gone). A new card to them, counted like any other.
   const season = useHolidayCards();
-  const senderId = !card.sealed && !blockedNow && season.data?.open ? piece.sender_user_id ?? null : null;
+  const canSend = Boolean(season.data && (season.data.open
+    || (season.data.improved && (season.data.thank_you || season.data.photo_card_everyday))));
+  const senderId = !card.sealed && !blockedNow && canSend ? piece.sender_user_id ?? null : null;
   const theirs = useCardArrivals(senderId);
   const sendBack: TableMenuItem | null = senderId && theirs.isSuccess
     ? { label: `Send ${firstNameOf(from)} a card`, short: 'Send a card', onSelect: () => router.push(sendOneBackPath({ userId: senderId, name: from })) }
@@ -143,8 +148,12 @@ export default function CardTablePiece({
   // Write back (Part 3): the server says whether this reader can write back now (can_reply), and their own reply once it's
   // written (reply, or pending_reply while it waits). Writing opens the sheet; written, it opens the joined pair here.
   const [writing, setWriting] = useState(false);
+  // What's written of the answer stays when its sheet is put away and across a reload, as on the phones.
+  const [answer, setAnswer] = useState(() => readCardAnswer(piece.id));
   const [showReply, setShowReply] = useState(false);
   const ownReply = !replyPiece && exchange?.reply ? exchange.reply : null;
+  const wentAlready = Boolean(ownReply);
+  useEffect(() => { if (wentAlready) saveCardAnswer(piece.id, ''); }, [wentAlready, piece.id]);
   // Under the card it reads "You wrote back" without its day (the joined card shows the day); a screen reader hears it.
   const writeBack: TableMenuItem | null = replyPiece || blockedNow ? null
     : exchange?.can_reply ? { label: `Write back to ${firstNameOf(from)}`, short: 'Write back', onSelect: () => setWriting(true) }
@@ -242,8 +251,11 @@ export default function CardTablePiece({
     } else if (intent === 'send-back' && senderId && theirs.isSuccess) {
       consume();
       router.push(sendOneBackPath({ userId: senderId, name: from }));
+    } else if (intent === 'send-back' && !canSend) {
+      consume();
+      toast.info(`Cards can’t be sent right now.${exchange?.can_reply ? ' You can still write back.' : ''}`);
     }
-  }, [improved, blockedNow, card.sealed, exchange?.can_reply, from, replyPiece, router, senderId, theirs.isSuccess, travel?.can_pass_on, travel?.next_place]);
+  }, [improved, blockedNow, canSend, card.sealed, exchange?.can_reply, from, replyPiece, router, senderId, theirs.isSuccess, travel?.can_pass_on, travel?.next_place]);
   const nextCard = waiting.length ? {
     count: waiting.length,
     onOpen: () => {
@@ -268,7 +280,7 @@ export default function CardTablePiece({
     setAsking(true);
     const yes = await confirmStore.open({
       title: 'Shred this mail?',
-      description: `${piece.recipient_home_id ? 'It goes for everyone in your household. ' : ''}You can bring it back from Recently shredded for 30 days.`,
+      description: `${piece.recipient_home_id && !piece.recipient_user_id ? 'It goes for everyone in your household. ' : ''}You can bring it back from Recently shredded for 30 days.`,
       confirmLabel: 'Shred',
       cancelLabel: 'Keep it',
       variant: 'destructive',
@@ -357,7 +369,7 @@ export default function CardTablePiece({
       reply={reply}
       nextCard={nextCard}
       // A photo card (Wave 4.2) has no public page, share picture or share video.
-      onShare={replyPiece || card.front ? undefined : () => setSheet('share')}
+      onShare={replyPiece || card.front || isEverydayPhotoCard(card) ? undefined : () => setSheet('share')}
       onClose={onClose}
       overlay={(
         <>
@@ -368,6 +380,8 @@ export default function CardTablePiece({
               toName={from}
               fromName={recipientName}
               signature={cards?.signature?.saved ?? null}
+              message={answer}
+              onMessage={(words) => { setAnswer(words); saveCardAnswer(piece.id, words); }}
               onClose={() => { setWriting(false); void joined.refetch(); }}
             />
           ) : null}

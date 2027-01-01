@@ -12,7 +12,7 @@ function VerifyLandlordContent() {
   // The Place verify flow routes here with ?return=place; once the
   // landlord approves we return to /app/place (the B3 reveal).
   const returnToPlace = searchParams.get('return') === 'place';
-  const verifiedDest = returnToPlace ? '/app/place?verified=1' : `/app/homes/${homeId}/dashboard`;
+  const verifiedDest = returnToPlace ? `/app/place?verified=1&home=${encodeURIComponent(homeId)}` : `/app/homes/${homeId}/dashboard`;
 
   useEffect(() => { if (!getAuthToken()) router.push('/login'); }, [router]);
 
@@ -22,6 +22,7 @@ function VerifyLandlordContent() {
     <div className="max-w-2xl mx-auto px-4 py-6">
       <LandlordVerificationFlow
         homeId={homeId}
+        returnQuery={returnToPlace ? '?return=place' : ''}
         onApproved={() => router.push(verifiedDest)}
         onBack={() => router.back()}
       />

@@ -2,11 +2,13 @@
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, FileText, Image as ImageIcon, ShieldCheck, Award, BookOpen, Receipt, FolderOpen, Trash2 } from 'lucide-react';
+import { ArrowLeft, FileText, Image as ImageIcon, ShieldCheck, Award, BookOpen, Receipt, FolderOpen, Share2, Trash2 } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
+import VisibilityChip from '@/components/home/VisibilityChip';
+import ScopedShareModal from '@/components/home/share/ScopedShareModal';
 
 const FOLDER_ICONS: Record<string, typeof FileText> = {
   lease: FileText, insurance: ShieldCheck, warranty: Award,
@@ -26,6 +28,8 @@ function DocsContent() {
 
   const [docs, setDocs] = useState<any[]>([]);
   const [canManage, setCanManage] = useState(false);
+  const [canShare, setCanShare] = useState(false);
+  const [sharing, setSharing] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   // A failed read is shown as unavailable with a retry, never as an empty list.
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -46,6 +50,7 @@ function DocsContent() {
       setLoadDenied(false);
       setDocs(res.documents);
       setCanManage(res.permissions?.includes('docs.manage') === true);
+      setCanShare(res.permissions?.includes('home.edit') === true);
     } catch (err: unknown) {
       if ((err as { statusCode?: number } | null)?.statusCode === 403) { setLoadDenied(true); setLoadError('You don’t have permission to view this household’s documents.'); return; }
       setLoadDenied(false);
@@ -79,6 +84,8 @@ function DocsContent() {
         <button onClick={() => router.back()} aria-label="Back" className="p-1.5 hover:bg-app-hover rounded-lg transition"><ArrowLeft className="w-5 h-5 text-app-text" /></button>
         <h1 className="text-xl font-bold text-app-text">Documents</h1>
       </div>
+      <ScopedShareModal open={Boolean(sharing)} onClose={() => setSharing(null)} homeId={homeId} resourceType="HomeDocument"
+        resourceId={String(sharing?.id ?? '')} resourceLabel={sharing?.title || sharing?.filename || 'Document'} />
 
       {loadError ? (
         <div className="text-center py-16">
@@ -112,7 +119,8 @@ function DocsContent() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-medium text-app-text truncate">{doc.title || doc.filename || 'Untitled'}</p>
-                          <div className="flex gap-2 mt-0.5">
+                          <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                            {doc.visibility && <VisibilityChip visibility={doc.visibility} />}
                             {doc.size_bytes > 0 && <span className="text-[11px] text-app-text-muted">{formatSize(doc.size_bytes)}</span>}
                             {doc.created_at && <span className="text-[11px] text-app-text-muted">{new Date(doc.created_at).toLocaleDateString()}</span>}
                           </div>
@@ -124,6 +132,10 @@ function DocsContent() {
                             Download
                           </a>
                         )}
+                        {/* The server never shares a sensitive document by link. */}
+                        {canShare && doc.visibility !== 'sensitive' && <button onClick={() => setSharing(doc)} title="Share by link" aria-label={`Share ${doc.title || doc.filename || 'Untitled'} by link`} className="p-1 text-app-text-muted hover:text-emerald-600 transition flex-shrink-0">
+                          <Share2 className="w-4 h-4" />
+                        </button>}
                         {canManage && <button onClick={() => handleDelete(doc.id, doc.title || doc.filename)} aria-label={`Delete ${doc.title || doc.filename || 'Untitled'}`} className="p-1 text-app-text-muted hover:text-red-500 transition flex-shrink-0">
                           <Trash2 className="w-4 h-4" />
                         </button>}

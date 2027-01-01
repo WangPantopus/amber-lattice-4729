@@ -190,15 +190,15 @@ async function main() {
   const { createClient } = require(path.join(root, 'backend/node_modules/@supabase/supabase-js'));
   const client = createClient(config.API_URL, config.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
   f.useDatabaseClient({ supabaseUrl: client.supabaseUrl, from: table => client.from(table), async rpc(name, args) {
-    const taskRpc = memberOnboarding && ['get_home_records','create_home_task_with_receipt','mutate_home_record','get_home_task_recurrence','get_home_task_gig_publication','get_home_task_media'].includes(name);
+    const taskRpc = memberOnboarding && ['read_home_records','create_home_task_with_receipt','mutate_home_record','get_home_task_recurrence','get_home_task_gig_publication','get_home_task_media'].includes(name);
     if(taskRpc){assert.equal(args.p_home_id,home);assert(users.includes(args.p_actor_id));if(args.p_kind!==undefined)assert(['task','event'].includes(args.p_kind));}
-    const action = taskRpc ? name==='get_home_records' ? args.p_record_id ? 'task_read' : 'task_list' : name==='create_home_task_with_receipt' ? 'task_create'
+    const action = taskRpc ? name==='read_home_records' ? args.p_record_id ? 'task_read' : 'task_list' : name==='create_home_task_with_receipt' ? 'task_create'
       : name==='mutate_home_record' ? 'task_'+args.p_action : 'task_metadata'
       : name === 'resolve_home_invitation_sender' ? args.p_cancel ? 'sender_cancel' : args.p_intent.action : name === 'prepare_home_invitation_sender' ? 'sender_context' : name === 'list_home_invitation_sender' ? 'sender_list' : name === 'get_home_invitation_sender' ? 'sender_read' : name === 'claim_home_invitation_sender_delivery' ? 'sender_delivery_claim' : name === 'record_home_invitation_sender_delivery' ? 'sender_delivery_record' : name === 'resolve_home_invitation_decision' ? args.p_cancel ? 'decision_cancel' : args.p_intent.action : name === 'prepare_home_invitation_decision' ? 'context' : name === 'get_home_invitation_decision' ? 'decision_read' : args.p_action;
     const invitationRpc = taskRpc || name === 'act_on_home_invitation' || decisionFunctions.includes(name) || senderFunctions.includes(name);
     if (invitationRpc && fault && fault.action === action && fault.kind === 'before') {
       // Resolve a real read before reporting the controlled unavailable write.
-      if (taskRpc) await client.rpc('get_home_records',{p_home_id:home,p_actor_id:args.p_actor_id,p_kind:'task',p_record_id:args.p_record_id||null});
+      if (taskRpc) await client.rpc('read_home_records',{p_home_id:home,p_actor_id:args.p_actor_id,p_kind:'task',p_record_id:args.p_record_id||null});
       else if (name === 'resolve_home_invitation_sender') await client.rpc('get_home_invitation_sender',{p_actor_id:args.p_actor_id,p_request_id:args.p_request_id});
       else if (name === 'claim_home_invitation_sender_delivery' || name === 'record_home_invitation_sender_delivery') await client.rpc('get_home_invitation_sender',{p_actor_id:args.p_actor_id,p_request_id:args.p_request_id});
       else if (name === 'resolve_home_invitation_decision') await client.rpc('get_home_invitation_decision', {p_actor_id:args.p_actor_id,p_request_id:args.p_request_id});

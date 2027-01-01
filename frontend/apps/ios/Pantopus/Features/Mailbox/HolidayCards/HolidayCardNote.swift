@@ -119,7 +119,9 @@ struct HolidayCardNoteText: UIViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.sealItem?.isEnabled = keyboardBar?.canSeal ?? false
         view.setStyle(cardWidth: cardWidth)
-        if view.editor.text != text {
+        if view.editor.text == text {
+            context.coordinator.given = []
+        } else if !context.coordinator.given.contains(text) {
             view.editor.attributedText = NSAttributedString(string: text, attributes: view.inkAttributes)
         }
         view.restyle()
@@ -135,6 +137,9 @@ struct HolidayCardNoteText: UIViewRepresentable {
         var parent: HolidayCardNoteText
         /// The keyboard bar's "Seal it", enabled while the note can be sealed.
         var sealItem: UIBarButtonItem?
+        /// The words given on as they were typed, until the last of them come back: older ones that come back late, on a
+        /// busy phone, aren't put over newer typing (the cursor would jump to the end).
+        var given: [String] = []
 
         init(_ parent: HolidayCardNoteText) {
             self.parent = parent
@@ -184,6 +189,7 @@ struct HolidayCardNoteText: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
+            given.append(textView.text)
             parent.text = textView.text
             let view = textView.superview as? HolidayCardNoteView
             view?.restyle()
@@ -226,10 +232,20 @@ struct HolidayCardNoteKeyboardBar {
     var onCaret: ((CGFloat) -> Void)?
 }
 
+/// The note's text view, which says when the keyboard goes from it.
+final class HolidayCardNoteEditor: UITextView {
+    var onResign: (() -> Void)?
+
+    override func resignFirstResponder() -> Bool {
+        if isFirstResponder { onResign?() }
+        return super.resignFirstResponder()
+    }
+}
+
 /// The text view and, under it, its placeholder set the same way, so "Dear
 /// Maya," sits where the writing will start.
 final class HolidayCardNoteView: UIView {
-    let editor = UITextView()
+    let editor = HolidayCardNoteEditor()
     let placeholderView = UITextView()
     private(set) var inkAttributes: [NSAttributedString.Key: Any] = [:]
     private(set) var placeholderAttributes: [NSAttributedString.Key: Any] = [:]
@@ -256,6 +272,7 @@ final class HolidayCardNoteView: UIView {
         placeholderView.isUserInteractionEnabled = false
         placeholderView.isAccessibilityElement = false
         editor.tintColor = UIColor(MailPaper.cardInk)
+        editor.onResign = { [weak self] in self?.stopsWriting() }
     }
 
     @available(*, unavailable)
@@ -287,6 +304,48 @@ final class HolidayCardNoteView: UIView {
         editor.textStorage.setAttributes(inkAttributes, range: NSRange(location: 0, length: editor.textStorage.length))
         editor.selectedRange = selection
         placeholderView.attributedText = NSAttributedString(string: placeholderView.text ?? "", attributes: placeholderAttributes)
+    }
+
+    /// Where the writing was when an iPad or the open Duo turned: the Mail tab draws its page anew there, with a new field.
+    private static var writing: (at: Date, caret: Int)?
+    private weak static var newest: HolidayCardNoteView?
+    /// The keyboard just went from this field: iOS takes it before the field leaves the page.
+    private var stopped: Date?
+
+    private func stopsWriting() {
+        stopped = Date()
+    }
+
+    override func willMove(toWindow new: UIWindow?) {
+        super.willMove(toWindow: new)
+        guard new == nil, window != nil, WideLayout.mayBeBigScreen,
+              editor.isFirstResponder || stopped.map({ Date().timeIntervalSince($0) < 0.3 }) == true else { return }
+        Self.writing = (Date(), editor.selectedRange.location)
+        if let next = Self.newest, next !== self { next.goOnWriting() }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, editor.isEditable, WideLayout.mayBeBigScreen else { return }
+        Self.newest = self
+        goOnWriting()
+    }
+
+    /// The keyboard and the caret of the field this one takes the place of. Asked for until it has them: the page may still
+    /// be turning.
+    private func goOnWriting() {
+        guard let last = Self.writing, Date().timeIntervalSince(last.at) < 2 else { return }
+        Self.writing = nil
+        Task { @MainActor [weak self] in
+            for _ in 0..<12 {
+                guard let self, window != nil else { return }
+                if editor.isFirstResponder { break }
+                if editor.becomeFirstResponder() {
+                    editor.selectedRange = NSRange(location: min(last.caret, editor.textStorage.length), length: 0)
+                }
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+        }
     }
 
     /// Once the box has its size, TextKit can check the pen against it.

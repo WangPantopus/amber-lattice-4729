@@ -1,7 +1,6 @@
 'use client';
 
-import { useCallback, useId, useState, type ReactNode } from 'react';
-import { Store, Building2, Factory, Home, Truck, Mailbox } from 'lucide-react';
+import { useCallback, useId, useState } from 'react';
 import dynamic from 'next/dynamic';
 import * as api from '@pantopus/api';
 import type {
@@ -11,6 +10,7 @@ import type {
 } from '@pantopus/types';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { useMyHomeCenter } from '@/lib/myHomes';
+import { INTENT_OPTIONS, intentLabel, typeLabel } from './shared/locationIntents';
 
 const MapPreview = dynamic(() => import('./MapPreview'), { ssr: false });
 
@@ -28,17 +28,6 @@ type FlowState =
   | 'CREATING'
   | 'DONE'
   | 'ERROR';
-
-// ---- Intent options ----
-
-const INTENT_OPTIONS: { value: LocationIntent; label: string; icon: ReactNode }[] = [
-  { value: 'CUSTOMER_FACING', label: 'Customers visit this location', icon: <Store className="w-5 h-5" /> },
-  { value: 'OFFICE_NOT_PUBLIC', label: 'Office / not open to public', icon: <Building2 className="w-5 h-5" /> },
-  { value: 'WAREHOUSE', label: 'Warehouse / storage', icon: <Factory className="w-5 h-5" /> },
-  { value: 'HOME_BASED_PRIVATE', label: 'I work from home', icon: <Home className="w-5 h-5" /> },
-  { value: 'SERVICE_AREA_ONLY', label: 'I travel to customers', icon: <Truck className="w-5 h-5" /> },
-  { value: 'MAILING_ONLY', label: 'Mailing address only', icon: <Mailbox className="w-5 h-5" /> },
-];
 
 // ---- Resolved address from autocomplete ----
 
@@ -313,6 +302,7 @@ export default function BusinessAddressFlow({
           onSelectNormalized={handleAddressSelected}
           placeholder="Start typing an address…"
           near={homeCenter}
+          streetOnly
         />
       </div>
 
@@ -355,6 +345,12 @@ export default function BusinessAddressFlow({
         </div>
       </div>
 
+      {intent === 'HOME_BASED_PRIVATE' && (
+        <p className="text-sm text-app-text-secondary" data-testid="address-flow-private">
+          Your street stays private. People see your town and the area you serve.
+        </p>
+      )}
+
       {/* Verify button */}
       {resolved && intent && flowState !== 'VALIDATING' && flowState !== 'DECISION_RECEIVED' && flowState !== 'COLLECTING_SUITE' && flowState !== 'CMRA_OPTIONS' && flowState !== 'CONFLICT_OPTIONS' && flowState !== 'CREATING' && (
         <button
@@ -386,7 +382,7 @@ export default function BusinessAddressFlow({
           )}
           <div className="flex items-center gap-2 mt-2">
             <span className="inline-block rounded-full bg-green-100 text-green-800 text-xs font-medium px-2 py-0.5">
-              {verdict.decision.business_location_type}
+              {typeLabel(verdict.decision.business_location_type) ?? intentLabel(intent)}
             </span>
           </div>
           <button
@@ -478,7 +474,8 @@ export default function BusinessAddressFlow({
       {flowState === 'DECISION_RECEIVED' && verdict && ['place_mismatch', 'mixed_use', 'high_risk'].includes(verdict.decision.status) && (
         <DecisionCard accent="amber" title="Double-check this location" testId="decision-warning">
           <p className="text-sm text-app-text-secondary">
-            This address looks like a <strong>{verdict.decision.business_location_type}</strong> location, but you selected <strong>{intent}</strong>.
+            You picked “{intentLabel(intent)}”, and the records about this address say something else
+            {typeLabel(verdict.decision.business_location_type) ? <>: “{typeLabel(verdict.decision.business_location_type)}”</> : null}.
           </p>
           <div className="mt-3 space-y-2">
             <OptionCard
@@ -489,7 +486,7 @@ export default function BusinessAddressFlow({
             />
             <OptionCard
               label="Continue with extra verification"
-              description={`Additional verification will be required: ${(verdict.decision.required_verification || []).join(', ') || 'photo or document upload'}.`}
+              description="We’ll check it another way first, for example with a code by mail or a document."
               onClick={handleCreateLocation}
               testId="warning-continue"
             />

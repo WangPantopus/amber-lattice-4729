@@ -86,8 +86,7 @@ final class PasswordChangeViewModelTests: XCTestCase {
         let vm = PasswordChangeViewModel(api: makeAPI())
         await vm.load()
         vm.update(.new, to: "Bake-Sourdough-Friday-77")
-        XCTAssertEqual(vm.strength.rulesMet, 4)
-        XCTAssertTrue(vm.strength.isStrong)
+        XCTAssertEqual(vm.strengthLabel, "Strong")
         XCTAssertFalse(vm.isNewPasswordCommon)
         XCTAssertTrue(vm.isNewValid)
     }
@@ -102,7 +101,7 @@ final class PasswordChangeViewModelTests: XCTestCase {
         vm.update(.new, to: "password123")
         vm.update(.confirm, to: "password123")
         XCTAssertTrue(vm.isNewPasswordCommon)
-        XCTAssertFalse(vm.strength.breached)
+        XCTAssertEqual(vm.strengthLabel, "Weak")
         XCTAssertFalse(vm.isValid)
         XCTAssertEqual(vm.fields[.new]?.error, "This password is too common. Choose a less predictable one.")
     }

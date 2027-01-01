@@ -8,9 +8,18 @@
 
 import React from 'react';
 import Image from 'next/image';
-import { formatTime } from '@/components/scheduling/business/weeklyHours';
+import { formatHoursInterval } from './public/hoursText';
+import HolidayHours, { type SpecialDay } from './public/HolidayHours';
 import { streetLine } from './shared/streetLine';
+import MapsButton from '@/components/map/MapsMenu';
+import type { MapsPlace } from '@/lib/mapsApps';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
+import { ServiceAction, businessBookPath } from './public/AskForQuote';
+import SaveProductButton from '@/components/saved/SaveProduct';
+import OrderButton from '@/components/storefront/OrderButton';
+import OnlyAt from './shared/OnlyAt';
+import { useStorefront } from '@/components/storefront/Storefront';
+import type { InquirySource } from '@pantopus/api';
 
 interface BlockData {
   id?: string;
@@ -23,6 +32,8 @@ interface BlockData {
 interface BusinessContext {
   locations: Record<string, any>[];
   hours: Record<string, any>[];
+  /** Holidays in the next 30 days (absent from an older server). */
+  specialHours?: SpecialDay[];
   catalog: Record<string, any>[];
   business: Record<string, any> | null;
   profile: Record<string, any> | null;
@@ -30,6 +41,13 @@ interface BusinessContext {
   /** Sends the contact form's message into the inquiry chat; true once it is sent. */
   onSendMessage?: (text: string) => Promise<boolean>;
   canContact?: boolean;
+  /** On the live page only (the page editor's preview has no buttons that do things). */
+  signedIn?: boolean;
+  canAskQuote?: boolean;
+  /** This viewer's own answer, for a tap that comes before it is in. */
+  confirmCanAsk?: () => Promise<boolean>;
+  /** Where a conversation started from this page came from (Wave F). */
+  getInquirySource?: () => InquirySource;
 }
 
 /**
@@ -49,9 +67,9 @@ export function PublicBlock({ block, ctx }: { block: BlockData; ctx: BusinessCon
     case 'text':
       return <PublicText data={d} />;
     case 'catalog_grid':
-      return <PublicCatalogGrid data={d} catalog={ctx.catalog} />;
+      return <PublicCatalogGrid data={d} catalog={ctx.catalog} ctx={ctx} />;
     case 'hours':
-      return <PublicHours data={d} locations={ctx.locations} hours={ctx.hours} />;
+      return <PublicHours data={d} locations={ctx.locations} hours={ctx.hours} specialHours={ctx.specialHours || []} />;
     case 'locations_map':
       return <PublicLocationsMap data={d} locations={ctx.locations} />;
     case 'cta':
@@ -111,12 +129,13 @@ export function videoEmbedUrl(value: unknown): string | null {
   return null;
 }
 
-type CtaTarget = { href: string; external?: boolean } | { onClick: () => void | Promise<void> };
+type CtaTarget = { href: string; external?: boolean; cta?: string } | { maps: MapsPlace } | { onClick: () => void | Promise<void> };
 
 /**
  * Where a hero or CTA-block button goes, from the action picked in the page editor. A button whose target
- * is missing (no public phone, no mappable location, no valid link) isn't shown. Message, and any other
- * action (Book among them: public scheduling is not offered), opens the inquiry chat, as the CTA block did.
+ * is missing (no public phone, no mappable location, no valid link) isn't shown. Book opens the business's
+ * booking page, the one the header's Book opens; while nothing can be booked online it opens the inquiry
+ * chat, as Message and any other action do.
  */
 function ctaTarget(c: Record<string, any>, ctx: BusinessContext): CtaTarget | null {
   const action = (c?.action as string) || (c?.url ? 'link' : 'message');
@@ -129,33 +148,52 @@ function ctaTarget(c: Record<string, any>, ctx: BusinessContext): CtaTarget | nu
     // A home-based business's public point is deliberately approximate, so it gets no directions.
     const point = primary && !primary.is_home_based ? primary.location : null;
     return point?.latitude != null && point?.longitude != null
-      ? { href: `https://maps.google.com/?q=${point.latitude},${point.longitude}`, external: true }
+      ? { maps: { latitude: Number(point.latitude), longitude: Number(point.longitude), name: ctx.business?.name } }
       : null;
   }
   if (action === 'link') {
     const href = safeHttpUrl(c?.url);
-    return href ? { href, external: true } : null;
+    // A link to a Pantopus page, such as one offer's own, doesn't leave.
+    return href ? { href, external: !/^(www\.)?pantopus\.com$/.test(new URL(href).hostname) } : null;
+  }
+  if (action === 'book') {
+    const href = businessBookPath(ctx.catalog as Parameters<typeof businessBookPath>[0]);
+    if (href) return { href, cta: 'cta_book' };
   }
   return ctx.onContact ? { onClick: ctx.onContact } : null;
 }
 
 function CtaButton({ target, className, children }: { target: CtaTarget; className: string; children: React.ReactNode }) {
+  if ('maps' in target) return <MapsButton place={target.maps} className={`${className} text-center`}>{children}</MapsButton>;
   if ('href' in target) {
     return (
       <a
         href={target.href}
         className={`${className} text-center`}
+        data-cta={target.cta}
         {...(target.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
       >
         {children}
+        {target.external ? (
+          // It leaves Pantopus, whatever the business calls it: where to stands on the button itself.
+          <span className="block text-xs font-normal opacity-80 [overflow-wrap:anywhere]">{new URL(target.href).hostname.replace(/^www\./, '')} <span aria-hidden="true">↗</span><span className="sr-only">(opens in a new tab)</span></span>
+        ) : null}
       </a>
     );
   }
   return (
-    <button type="button" onClick={() => void target.onClick()} className={className}>
+    <button type="button" onClick={() => void target.onClick()} className={className} data-cta="cta_message">
       {children}
     </button>
   );
+}
+
+const leaves = (target: CtaTarget) => 'href' in target && target.external === true;
+
+/** Under buttons that lead to a site of the business's own: who takes an order or a payment there, and who helps. */
+function LeavesNote({ targets, className }: { targets: CtaTarget[]; className: string }) {
+  if (!targets.some(leaves)) return null;
+  return <p className={`mt-3 text-xs ${className}`}>Buttons with ↗ open another site. What you order or pay for there is with them, and they help you with it. It isn’t in your Pantopus orders.</p>;
 }
 
 function actionableCtas(list: unknown, ctx: BusinessContext) {
@@ -198,6 +236,7 @@ function PublicHero({ data, business, ctx }: { data: Record<string, any>; busine
             ))}
           </div>
         )}
+        <LeavesNote targets={ctas.map(({ target }) => target)} className="text-white/80" />
       </div>
     </section>
   );
@@ -216,8 +255,10 @@ function PublicText({ data }: { data: Record<string, any> }) {
   );
 }
 
-function PublicCatalogGrid({ data, catalog }: { data: Record<string, any>; catalog: Record<string, any>[] }) {
-  let items = catalog || [];
+function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; catalog: Record<string, any>[]; ctx: BusinessContext }) {
+  // Where people order, what is sold out is read again while the page is open (nothing in the page editor's preview).
+  const store = useStorefront();
+  let items: Record<string, any>[] = store?.catalog ?? catalog ?? [];
   if (data.filter_kind) {
     items = items.filter((i) => i.kind === data.filter_kind);
   }
@@ -233,7 +274,8 @@ function PublicCatalogGrid({ data, catalog }: { data: Record<string, any>; catal
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {items.map((item) => (
-          <div key={item.id as string} className="rounded-xl border border-app-border bg-app-surface overflow-hidden hover:shadow-md transition">
+          <div key={item.id as string} className="relative rounded-xl border border-app-border bg-app-surface overflow-hidden hover:shadow-md transition">
+            <SaveProductButton item={{ id: String(item.id), name: String(item.name) }} />
             {item.image_url && (
               <Image src={item.image_url as string} alt={item.name as string} className="w-full h-36 object-cover" width={400} height={144} sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" quality={80} />
             )}
@@ -268,6 +310,11 @@ function PublicCatalogGrid({ data, catalog }: { data: Record<string, any>; catal
                   ))}
                 </div>
               )}
+              <OnlyAt ids={item.sold_at_location_ids} locations={ctx.locations} />
+              {ctx.signedIn !== undefined && <OrderButton item={item} />}
+              {ctx.signedIn !== undefined && ctx.business?.id && (
+                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} confirm={ctx.confirmCanAsk} getSource={ctx.getInquirySource} />
+              )}
             </div>
           </div>
         ))}
@@ -276,15 +323,7 @@ function PublicCatalogGrid({ data, catalog }: { data: Record<string, any>; catal
   );
 }
 
-/**
- * One saved interval as visitors read it. A `24:00` close is midnight at the end
- * of the day, and a whole day, saved as 00:00–24:00 or 00:00–23:59, reads as it
- * does in the apps.
- */
-export function formatHoursInterval(open?: string | null, close?: string | null): string {
-  if (open?.startsWith('00:00') && (close?.startsWith('24:00') || close?.startsWith('23:59'))) return 'Open 24 hours';
-  return `${open ? formatTime(open) : ''} – ${close ? formatTime(close) : ''}`;
-}
+export { formatHoursInterval };
 
 /** Minutes past midnight of an 'HH:MM[:SS]' opening time, or -1 for a row with none, such as a closed day. */
 function openingMinutes(time?: string | null): number {
@@ -300,7 +339,7 @@ export function compareHoursRows(
   return a.day_of_week - b.day_of_week || openingMinutes(a.open_time) - openingMinutes(b.open_time);
 }
 
-function PublicHours({ data, locations, hours }: { data: Record<string, any>; locations: Record<string, any>[]; hours: Record<string, any>[] }) {
+function PublicHours({ data, locations, hours, specialHours }: { data: Record<string, any>; locations: Record<string, any>[]; hours: Record<string, any>[]; specialHours: SpecialDay[] }) {
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   // Group hours by location
@@ -335,6 +374,7 @@ function PublicHours({ data, locations, hours }: { data: Record<string, any>; lo
                   </div>
                 ))}
               </div>
+              <HolidayHours days={specialHours.filter((day) => day.location_id === loc.id)} />
             </div>
           );
         })}
@@ -376,14 +416,12 @@ function PublicLocationsMap({ data, locations }: { data: Record<string, any>; lo
               )}
             </div>
             {loc.location && !loc.is_home_based && (
-              <a
-                href={`https://maps.google.com/?q=${(loc.location as Record<string, any>).latitude},${(loc.location as Record<string, any>).longitude}`}
-                target="_blank"
-                rel="noopener noreferrer"
+              <MapsButton
+                place={{ latitude: (loc.location as Record<string, any>).latitude, longitude: (loc.location as Record<string, any>).longitude }}
                 className="px-3 py-1.5 rounded-lg border border-app-border text-xs font-medium text-app-text-secondary hover:bg-app-hover transition flex-shrink-0"
               >
                 Directions
-              </a>
+              </MapsButton>
             )}
           </div>
         ))}
@@ -399,15 +437,16 @@ function PublicCta({ data, ctx }: { data: Record<string, any>; ctx: BusinessCont
       <h2 className="text-2xl font-bold text-app-text">{(data.heading as string) || 'Get in touch'}</h2>
       {data.subhead && <p className="text-app-text-secondary mt-2 max-w-lg mx-auto">{data.subhead as string}</p>}
       {buttons.length > 0 && (
-        <div className="mt-5 flex justify-center gap-3">
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
           {buttons.map(({ c: b, target }, i: number) => (
             <CtaButton
               key={i}
               target={target}
               className={`px-5 py-2.5 rounded-lg text-sm font-semibold transition ${
-                i === 0
+                // The filled purple is Pantopus's own "Order" and "Book"; one that leaves never looks like them.
+                i === 0 && !leaves(target)
                   ? 'bg-violet-600 text-white hover:bg-violet-700'
-                  : 'border border-app-border text-app-text-strong hover:bg-app-surface'
+                  : 'border border-app-border-strong text-app-text-strong hover:bg-app-surface'
               }`}
             >
               {(b.label as string) || 'Button'}
@@ -415,6 +454,7 @@ function PublicCta({ data, ctx }: { data: Record<string, any>; ctx: BusinessCont
           ))}
         </div>
       )}
+      <LeavesNote targets={buttons.map(({ target }) => target)} className="text-app-text-secondary" />
     </section>
   );
 }
@@ -551,9 +591,10 @@ function PublicContactForm({
           type="button"
           onClick={() => void send()}
           disabled={canContact && (!message || sending)}
+          data-cta={canContact ? 'cta_message' : undefined}
           className="px-5 py-2.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {canContact ? (sending ? 'Sending…' : 'Send Message') : 'Log in to Contact'}
+          {canContact ? (sending ? 'Sending…' : 'Send Message') : 'Sign in to contact'}
         </button>
       </div>
     </section>

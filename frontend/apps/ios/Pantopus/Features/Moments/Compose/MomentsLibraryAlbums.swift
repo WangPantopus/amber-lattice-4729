@@ -271,6 +271,7 @@ struct MomentsAlbumsSheet: View {
         }
         .background(Color(white: 0.07).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
+        .closesOnEscape("Done", perform: onClose)
         .accessibilityIdentifier("moments.library.albums.list")
     }
 
@@ -301,6 +302,7 @@ struct MomentsAlbumsSheet: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 6)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

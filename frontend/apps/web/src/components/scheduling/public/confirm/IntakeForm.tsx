@@ -9,6 +9,9 @@
 "use client";
 
 import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { authSessionMarker, hasActiveSession, onTokenChange } from "@pantopus/api";
+import { matchesBookingAccount } from "./renewSignIn";
 import {
   AlertCircle,
   CheckCircle2,
@@ -22,11 +25,68 @@ import {
   type AnswerValue,
   type IntakeValues,
   isValidEmail,
+  MAX_ADDRESS,
   type PublicIntakeQuestion,
   questionKey,
 } from "./confirmUtils";
 
 const MAX_GUESTS = 5;
+
+// Bind both public forms to the session that supplied their contact and payment choices.
+export function useBookingActor(signedIn: boolean | null, id?: string) {
+  const [marker] = useState(authSessionMarker);
+  const [changed, setChanged] = useState(false);
+  const account = useRef<string | undefined>(undefined);
+
+  const current = useCallback(() => {
+    if (!changed && marker === authSessionMarker() && signedIn === hasActiveSession()
+      && (!account.current || account.current === id)) return true;
+    setChanged(true);
+    return false;
+  }, [changed, marker, signedIn, id]);
+
+  useEffect(() => {
+    if (signedIn === null || changed) return;
+    account.current ??= id;
+    const check = () => { current(); };
+    // A session can change while the profile loads, before listeners are attached,
+    // or while the browser has frozen this page in its Back history.
+    check();
+    const unsubscribe = onTokenChange(check);
+    window.addEventListener("pageshow", check);
+    window.addEventListener("storage", check);
+    window.addEventListener("focus", check);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("storage", check);
+      window.removeEventListener("pageshow", check);
+      window.removeEventListener("focus", check);
+    };
+  }, [changed, signedIn, id, current]);
+
+  // Undefined stops submission. Only an explicit guest review returns null.
+  const reviewer = useCallback(async () => {
+    if (!current()) return undefined;
+    if (!signedIn) return null;
+    if (!id) throw new Error("We couldn’t check your sign-in. Try again.");
+    if (await matchesBookingAccount(id) && current()) return id;
+    setChanged(true);
+    return undefined;
+  }, [id, current, signedIn]);
+  return { changed, setChanged, current, reviewer };
+}
+
+export function BookingSessionChanged() {
+  return (
+    <div role="alert" className="mx-auto max-w-md px-4 py-16 text-center">
+      <h1 className="text-sm font-semibold text-app-text">Your sign-in changed</h1>
+      <p className="mt-1 text-xs text-app-text-secondary">If you already confirmed, check your bookings or email before trying again.</p>
+      <button type="button" onClick={() => window.location.reload()} className="mt-4 text-sm font-semibold text-app-text underline">
+        Reload to review
+      </button>
+    </div>
+  );
+}
 
 function Overline({ children }: { children: React.ReactNode }) {
   return (
@@ -95,6 +155,7 @@ function TextField({
   helper,
   valid,
   disabled,
+  autoComplete,
 }: {
   id: string;
   label?: string;
@@ -108,6 +169,7 @@ function TextField({
   helper?: string;
   valid?: boolean;
   disabled?: boolean;
+  autoComplete?: string;
 }) {
   const state = error ? "error" : valid ? "valid" : "default";
   return (
@@ -130,6 +192,7 @@ function TextField({
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
+          autoComplete={autoComplete}
           aria-invalid={Boolean(error)}
           className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-app-text-muted"
         />
@@ -303,6 +366,8 @@ interface IntakeFormProps {
   onPatch: (patch: Partial<IntakeValues>) => void;
   onAnswer: (key: string, value: AnswerValue) => void;
   disabled?: boolean;
+  /** The business comes to the customer: ask where. */
+  addressNeeded?: boolean;
   /** When true, replace editable name/email fields with a "Booking as" read-only chip. */
   isPrefilled?: boolean;
   /** Prefilled invitee name (shown in BookingAsChip). */
@@ -323,6 +388,7 @@ export default function IntakeForm({
   onPatch,
   onAnswer,
   disabled,
+  addressNeeded = false,
   isPrefilled = false,
   prefilledName,
   prefilledEmail,
@@ -345,7 +411,7 @@ export default function IntakeForm({
     onPatch({ guests: [...values.guests, ""] });
   };
 
-  // "A few questions" section is always shown: phone (required) is the first field
+  // "A few questions" section is always shown: phone (optional) is the first field
   // there per design spec (intake-booking-frames.jsx:263-289 — HostQuestions
   // places phone first, then schema-driven questions). "Your info" has no phone.
   const hasQuestionSection = true;
@@ -397,7 +463,7 @@ export default function IntakeForm({
         ) : (
           <div className="space-y-3">
             <div className="flex gap-2.5">
-              <div className="flex-1">
+              <div className="min-w-0 flex-1">
                 <TextField
                   id="intake-first"
                   label="First name"
@@ -410,7 +476,7 @@ export default function IntakeForm({
                   disabled={disabled}
                 />
               </div>
-              <div className="flex-1">
+              <div className="min-w-0 flex-1">
                 <TextField
                   id="intake-last"
                   label="Last name"
@@ -471,8 +537,7 @@ export default function IntakeForm({
                 (HostQuestions in intake-booking-frames.jsx:263-289). */}
             <TextField
               id="intake-phone"
-              label="Phone number"
-              required
+              label="Phone number (optional)"
               type="tel"
               leading="+1"
               value={values.phone}
@@ -481,12 +546,26 @@ export default function IntakeForm({
               error={errors.phone}
               helper={
                 !errors.phone
-                  ? "For a text reminder before your booking."
+                  ? "So they can reach you about it."
                   : undefined
               }
               valid={!errors.phone && values.phone.trim().length > 0}
               disabled={disabled}
             />
+            {addressNeeded && (
+              <TextField
+                id="intake-address"
+                label="Address"
+                required
+                value={values.address}
+                onChange={(v) => onPatch({ address: v.slice(0, MAX_ADDRESS) })}
+                placeholder="12 Main St, Camas"
+                error={errors.address}
+                helper="Where they should come. Only the business sees it."
+                autoComplete="street-address"
+                disabled={disabled}
+              />
+            )}
             {questions.map((q, i) => {
               const key = questionKey(q, i);
               return (

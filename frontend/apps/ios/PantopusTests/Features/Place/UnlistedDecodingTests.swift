@@ -192,51 +192,12 @@ final class UnlistedDecodingTests: XCTestCase {
         XCTAssertNil(profile.removal(forBrokerId: "never-touched"))
     }
 
-    /// The anonymous profile carries no `removals` key at all — which is
-    /// a third thing again, and must not read as a failed read.
+    /// A profile with no `removals` key at all is a third thing again, and
+    /// must not read as a failed read.
     func testAbsentRemovalsKeyIsNotApplicable() throws {
-        let response = try decoder.decode(
-            PublicUnlistedResponse.self,
-            from: Data(Self.publicReadyJSON.utf8)
-        )
-        XCTAssertEqual(response.status, .ready)
-        XCTAssertEqual(response.place?.state, "OR")
-        XCTAssertEqual(response.unlisted?.removals, .notApplicable)
-        XCTAssertNotEqual(response.unlisted?.removals, .unavailable)
-    }
-
-    func testUnsupportedRegionCarriesAMessageAndNoProfile() throws {
-        let json = """
-        {"status":"unsupported_region","tier":"preview",
-         "message":"Address removal help is U.S.-only for now"}
-        """
-        let response = try decoder.decode(PublicUnlistedResponse.self, from: Data(json.utf8))
-        XCTAssertEqual(response.status, .unsupportedRegion)
-        XCTAssertNil(response.unlisted)
-        XCTAssertEqual(response.message, "Address removal help is U.S.-only for now")
-    }
-
-    func testCouldNotPlaceIsNotAGeographicDenial() throws {
-        // The server used to collapse "could not read a state out of that"
-        // into "you are outside the U.S." — a confident geographic denial
-        // shown to someone standing in Portland. They are different
-        // answers, and only this one still carries the whole removal list.
-        let json = """
-        {"status":"could_not_place","tier":"preview",
-         "message":"We could not tell which state that is",
-         "place":{"city":null,"state":null},
-         "unlisted":{"state":null,"state_program":null,"groups":[],"broker_count":19,
-           "exposure_labels":{},"method_note":"We do not look your address up on these sites.",
-           "registry_verified_at":null}}
-        """
-        let response = try decoder.decode(PublicUnlistedResponse.self, from: Data(json.utf8))
-        XCTAssertEqual(response.status, .couldNotPlace)
-        // The distinction is the point — never the non-US branch.
-        XCTAssertNotEqual(response.status, .unsupportedRegion)
-        // The removal paths are national and never needed the address.
-        XCTAssertEqual(response.unlisted?.brokerCount, 19)
-        // And the state answer degrades to "not checked", never "none".
-        XCTAssertNil(response.unlisted?.stateProgram)
+        let profile = try Self.decodeProfile(Self.noRemovalsJSON)
+        XCTAssertEqual(profile.removals, .notApplicable)
+        XCTAssertNotEqual(profile.removals, .unavailable)
     }
 
     // MARK: - Unknown server vocabulary degrades, never throws
@@ -323,13 +284,11 @@ final class UnlistedDecodingTests: XCTestCase {
 
     private static let fullProfileJSON = profileJSON()
 
-    private static let publicReadyJSON = """
-    {"status":"ready","tier":"preview","place":{"city":"Portland","state":"OR"},
-     "unlisted":{"state":"OR","state_program":\(stateProgramOR),
+    private static let noRemovalsJSON = """
+    {"unlisted":{"state":"OR","state_program":\(stateProgramOR),
        "groups":\(groupsJSON),"broker_count":2,
        "exposure_labels":{"home_address":"Home address"},
        "method_note":"We do not look your address up on these sites.",
-       "registry_verified_at":"2026-08-27"},
-     "disclaimer":"We did not save this address."}
+       "registry_verified_at":"2026-08-27"}}
     """
 }

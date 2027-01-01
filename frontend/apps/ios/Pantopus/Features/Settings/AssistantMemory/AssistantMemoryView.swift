@@ -8,12 +8,19 @@
 //  "Still right?" line, one row per item with its caption, Edit and Delete by
 //  swipe, and Forget everything at the bottom. Loading, empty, loaded and
 //  error states. Reached from the Privacy group and `pantopus://settings/memory`.
+//  On a big screen a fact opens beside the list to be edited, instead of over it.
 //
 
 import SwiftUI
 
 struct AssistantMemoryView: View {
     @State private var viewModel: AssistantMemoryViewModel
+    /// Words typed beside the list and not saved, by fact: opening another one doesn't lose them.
+    @State private var drafts: [String: String] = [:]
+    /// Why each fact's words couldn't be saved, until they are changed.
+    @State private var saveErrors: [String: String] = [:]
+    /// Over the list, on a phone: a preference, or what may be learned from.
+    @State private var over: MemoryPage?
     private let onBack: @MainActor () -> Void
 
     init(viewModel: AssistantMemoryViewModel = AssistantMemoryViewModel(), onBack: @escaping @MainActor () -> Void) {
@@ -29,6 +36,8 @@ struct AssistantMemoryView: View {
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
+        // Opened by a link before the app knew it: preferences are listed as what they are.
+        .onChange(of: DealLearningFlags.shared.isOn) { Task { await viewModel.refresh() } }
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
                 ToastView(message: toast)
@@ -45,13 +54,26 @@ struct AssistantMemoryView: View {
                 Task { await viewModel.forgetAll() }
             }
         } message: {
-            Text("This can\u{2019}t be undone.")
+            Text(viewModel.forgetAllLine)
         }
         .sheet(item: $viewModel.editing) { row in
-            AssistantMemoryEditor(row: row) { fact in
-                await viewModel.save(row, fact: fact)
+            // From the words typed beside the list, if any: a window made narrow edits here.
+            AssistantMemoryEditor(row: row, draft: drafts[row.id]) { fact in
+                let isBusy = viewModel.busyIds.contains(row.id)
+                let problem = await viewModel.save(row, fact: fact)
+                if problem == nil, !isBusy { dropDraft(of: row) }
+                return problem
+            } onCancel: {
+                dropDraft(of: row)
             }
         }
+        .navigationDestination(item: $over) { page in
+            MemoryPageView(page: page, onBack: { over = nil }, onOpen: { over = $0 })
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+                .pushedPage(page)
+        }
+        .onChange(of: over) { before, after in if before != nil, after == nil { Task { await viewModel.refresh() } } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("memory.screen")
     }
@@ -60,8 +82,6 @@ struct AssistantMemoryView: View {
 
     @ViewBuilder private var content: some View {
         switch viewModel.state {
-        case .loading:
-            skeleton
         case let .error(message):
             ScrollView {
                 ErrorState(headline: "Couldn\u{2019}t load what Pantopus remembers", message: message) {
@@ -75,6 +95,10 @@ struct AssistantMemoryView: View {
             ScrollView {
                 VStack(spacing: Spacing.s4) {
                     header
+                    if !viewModel.touched.isEmpty { TouchedList(touched: viewModel.touched) { DeepLinkRouter.shared.handle(path: $0) } }
+                    if DealLearningFlags.shared.isOn {
+                        PlaceGroupSurface(horizontalPadding: Spacing.s4) { learningRow { over = .learning } }
+                    }
                     EmptyState(
                         icon: .bookmark,
                         headline: "Nothing yet",
@@ -86,55 +110,118 @@ struct AssistantMemoryView: View {
                 .padding(.top, Spacing.s4)
             }
             .refreshable { [weak viewModel] in await viewModel?.refresh() }
-        case .loaded:
-            list
-        }
-    }
-
-    private var skeleton: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(height: 12, cornerRadius: Radii.xs)
-                    .frame(maxWidth: 260)
-                ForEach(0..<4, id: \.self) { _ in
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        Shimmer(height: 14, cornerRadius: Radii.xs)
-                        Shimmer(width: 180, height: 10, cornerRadius: Radii.xs)
+        // The loading rows stand in the list's own column, so nothing moves when it arrives.
+        case .loading, .loaded:
+            ListBesideDetail(
+                // Deleted here or on another device: nothing is left to edit.
+                opened: Binding(get: { opensLearning ? MemoryPage.learningId : openedRow?.id }, set: { viewModel.openedId = $0 }),
+                list: { beside in
+                    if case .loading = viewModel.state {
+                        skeleton
+                    } else {
+                        ScrollViewReader { proxy in
+                            list(beside: beside)
+                                // Beside the open fact ↑ ↓ ↩ go through the ones a tap opens there.
+                                .listArrowKeys(
+                                    beside ? viewModel.rows.filter { $0.editable || $0.isPreference }.map(\.id) : [],
+                                    openRow: viewModel.openedId,
+                                    proxy: proxy
+                                ) { viewModel.openedId = $0 }
+                        }
                     }
-                    .padding(Spacing.s3)
-                    .background(Theme.Color.appSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                },
+                detail: { _ in pane },
+                placeholder: {
+                    if case .loading = viewModel.state {
+                        Color.clear
+                    } else {
+                        besideNote
+                    }
                 }
-            }
-            .padding(Spacing.s4)
+            )
         }
-        .accessibilityIdentifier("memory.loading")
     }
 
-    private var header: some View {
-        HStack(alignment: .top, spacing: Spacing.s2) {
-            Icon(.lock, size: 14, color: Theme.Color.appTextSecondary)
-                .padding(.top, 2)
-                .accessibilityHidden(true)
-            Text(AssistantMemoryViewModel.headerLine)
-                .pantopusTextStyle(.caption)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+    private var openedRow: AssistantMemoryViewModel.Row? {
+        viewModel.rows.first { $0.id == viewModel.openedId }
+    }
+
+    private func dropDraft(of row: AssistantMemoryViewModel.Row) {
+        drafts[row.id] = nil
+        saveErrors[row.id] = nil
+    }
+
+    private var opensLearning: Bool {
+        viewModel.openedId == MemoryPage.learningId && DealLearningFlags.shared.isOn
+    }
+
+    @ViewBuilder private var pane: some View {
+        if opensLearning {
+            MemoryPageView(
+                page: .learning,
+                onBack: { viewModel.openedId = nil },
+                onChanged: { Task { await viewModel.refresh() } },
+                onOpen: { viewModel.openedId = $0.memoryId }
+            )
+        } else if let row = openedRow, row.isPreference {
+            MemoryPageView(
+                page: .preference(row.id),
+                onBack: closePreference,
+                onChanged: { Task { await viewModel.refresh() } },
+                onOpen: { viewModel.openedId = $0.memoryId }
+            )
+            .id(row.id)
+        } else if let row = openedRow {
+            AssistantMemoryPane(
+                row: row,
+                draft: $drafts[row.id],
+                error: $saveErrors[row.id],
+                isBusy: viewModel.busyIds.contains(row.id)
+            ) { fact in
+                let problem = await viewModel.save(row, fact: fact)
+                // Another fact is open by now, or this one was deleted on another device: its editor is gone, so the
+                // reason shows over the list.
+                if let problem, openedRow?.id != row.id {
+                    viewModel.toast = ToastMessage(text: problem, kind: .error)
+                }
+                return problem
+            } onClose: {
+                if viewModel.openedId == row.id { viewModel.openedId = nil }
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("memory.header")
+    }
+
+    /// Read, changed or forgotten there: the list has it as it is now.
+    private func closePreference() {
+        viewModel.openedId = nil
+        Task { await viewModel.refresh() }
+    }
+
+    private func learningRow(_ open: @escaping () -> Void) -> some View {
+        LearningRow(
+            title: LearningWords.page,
+            line: LearningWords.pageLine,
+            isOpen: opensLearning,
+            identifier: "memory.learning",
+            action: open
+        )
     }
 
     // MARK: - Loaded
 
-    private var list: some View {
+    private func list(beside: Bool) -> some View {
         List {
             Section {
                 header
                     .listRowBackground(Theme.Color.appBg)
                     .listRowInsets(EdgeInsets(top: Spacing.s2, leading: Spacing.s1, bottom: Spacing.s1, trailing: Spacing.s1))
                     .listRowSeparator(.hidden)
+            }
+            if DealLearningFlags.shared.isOn {
+                Section {
+                    learningRow { if beside { viewModel.openedId = MemoryPage.learningId } else { over = .learning } }
+                        .listRowBackground(opensLearning ? Theme.Color.primary50 : Theme.Color.appSurface)
+                }
             }
             // Its own section, so the card gets all four rounded corners (the header row above has none).
             if viewModel.reviewDue {
@@ -145,17 +232,20 @@ struct AssistantMemoryView: View {
             }
             Section {
                 ForEach(viewModel.rows) { row in
-                    MemoryRow(row: row, isBusy: viewModel.busyIds.contains(row.id))
+                    listRow(row, beside: beside)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                Task { await viewModel.delete(row) }
-                            } label: {
-                                Label("Delete", systemImage: "trash")
+                            // A preference is forgotten on its own page, which says first what that changes.
+                            if !row.isPreference {
+                                Button(role: .destructive) {
+                                    Task { await viewModel.delete(row) }
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                                .accessibilityIdentifier("memory.delete")
                             }
-                            .accessibilityIdentifier("memory.delete")
                             if row.editable {
                                 Button {
-                                    viewModel.editing = row
+                                    if beside { viewModel.openedId = row.id } else { viewModel.editing = row }
                                 } label: {
                                     Label("Edit", systemImage: "pencil")
                                 }
@@ -169,9 +259,7 @@ struct AssistantMemoryView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .accessibilityAddTraits(.isHeader)
             } footer: {
-                Text("Swipe left on one to edit or delete it.")
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextMuted)
+                howToEdit(beside: beside)
             }
             Section {
                 Button {
@@ -190,6 +278,7 @@ struct AssistantMemoryView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerRowHoverPastEdges()
                 .disabled(viewModel.isForgettingAll)
                 .accessibilityIdentifier("memory.forgetAll")
             }
@@ -199,6 +288,29 @@ struct AssistantMemoryView: View {
         .background(Theme.Color.appBg)
         .refreshable { [weak viewModel] in await viewModel?.refresh() }
         .accessibilityIdentifier("memory.list")
+    }
+
+    /// A row; beside the open fact, one that can be edited opens with a tap.
+    @ViewBuilder
+    private func listRow(_ row: AssistantMemoryViewModel.Row, beside: Bool) -> some View {
+        let label = MemoryRow(row: row, isBusy: viewModel.busyIds.contains(row.id))
+        if row.isPreference || (beside && row.editable) {
+            Button {
+                if beside { viewModel.openedId = row.id } else { over = .preference(row.id) }
+            } label: {
+                label
+                    // Drawn a little around the words; the row keeps its size.
+                    .padding(6)
+                    .listRowEffects(id: row.id, cornerRadius: Radii.md)
+                    .padding(-6)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(viewModel.openedId == row.id ? Theme.Color.primary50 : Theme.Color.appSurface)
+            .accessibilityAddTraits(viewModel.openedId == row.id ? .isSelected : [])
+        } else {
+            label
+        }
     }
 
     /// "It's been a year. Still right?" with Looks right (§5.5).
@@ -225,10 +337,73 @@ struct AssistantMemoryView: View {
     }
 }
 
+/// What stands around the list.
+private extension AssistantMemoryView {
+    /// A preference is changed and forgotten on its own page.
+    @ViewBuilder
+    func howToEdit(beside: Bool) -> some View {
+        if viewModel.rows.contains(where: { !$0.isPreference }) {
+            Text(beside ? "Tap one to edit it. Swipe left on it to delete it." : "Swipe left on one to edit or delete it.")
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextMuted)
+        }
+    }
+
+    var besideNote: some View {
+        BesideListNote(
+            icon: .bookmark,
+            title: "What Pantopus remembers",
+            line: viewModel.rows.contains { !$0.isPreference }
+                ? "Pick one to change its words here." : "Pick one to see why I use it.",
+            identifier: "memory.besidePlaceholder"
+        )
+    }
+
+    var skeleton: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                Shimmer(height: 12, cornerRadius: Radii.xs)
+                    .frame(maxWidth: 260)
+                ForEach(0..<4, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        Shimmer(height: 14, cornerRadius: Radii.xs)
+                        Shimmer(width: 180, height: 10, cornerRadius: Radii.xs)
+                    }
+                    .padding(Spacing.s3)
+                    .background(Theme.Color.appSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                }
+            }
+            .padding(Spacing.s4)
+        }
+        .accessibilityIdentifier("memory.loading")
+    }
+
+    var header: some View {
+        HStack(alignment: .top, spacing: Spacing.s2) {
+            Icon(.lock, size: 14, color: Theme.Color.appTextSecondary)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+            Text(AssistantMemoryViewModel.headerLine)
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("memory.header")
+    }
+}
+
 /// One remembered item: its words, its caption and, when its home was left, why it isn't used.
 private struct MemoryRow: View {
     let row: AssistantMemoryViewModel.Row
     let isBusy: Bool
+
+    private var hint: String {
+        if row.isPreference { return "" }
+        return row.editable ? "Swipe up or down for Edit and Delete." : "Swipe up or down for Delete."
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: Spacing.s3) {
@@ -251,107 +426,16 @@ private struct MemoryRow: View {
             Spacer(minLength: Spacing.s0)
             if isBusy {
                 ProgressView().controlSize(.small)
+            } else if row.isPreference {
+                Icon(.chevronRight, size: 15, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
+                    .padding(.top, 2)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.vertical, Spacing.s1)
         .opacity(isBusy ? 0.6 : 1)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(row.editable ? "Swipe up or down for Edit and Delete." : "Swipe up or down for Delete.")
+        .accessibilityHint(hint)
         .accessibilityIdentifier("memory.row")
-    }
-}
-
-/// The one-field editor for a fact's words.
-private struct AssistantMemoryEditor: View {
-    let row: AssistantMemoryViewModel.Row
-    let onSave: (String) async -> String?
-    @Environment(\.dismiss) private var dismiss
-    @State private var text: String
-    @State private var error: String?
-    @State private var isSaving = false
-    @FocusState private var focused: Bool
-
-    init(row: AssistantMemoryViewModel.Row, onSave: @escaping (String) async -> String?) {
-        self.row = row
-        self.onSave = onSave
-        _text = State(initialValue: row.fact)
-    }
-
-    private var trimmed: String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var canSave: Bool {
-        !isSaving && trimmed.count >= 3 && trimmed.count <= 280 && trimmed != row.fact
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s2) {
-                    TextField("What Pantopus should remember", text: $text, axis: .vertical)
-                        .lineLimit(3...8)
-                        .font(Theme.Font.role(.body))
-                        .foregroundStyle(Theme.Color.appText)
-                        .padding(Spacing.s3)
-                        .typesInFieldOnTap($focused)
-                        .background(Theme.Color.appSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                                .stroke(error == nil ? Theme.Color.appBorder : Theme.Color.error, lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                        .focused($focused)
-                        .accessibilityIdentifier("memory.editor.field")
-                    HStack(alignment: .top) {
-                        if let error {
-                            Text(error)
-                                .pantopusTextStyle(.caption)
-                                .foregroundStyle(Theme.Color.error)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("memory.editor.error")
-                        }
-                        Spacer(minLength: Spacing.s2)
-                        Text("\(trimmed.count)/280")
-                            .pantopusTextStyle(.caption)
-                            .foregroundStyle(trimmed.count > 280 ? Theme.Color.error : Theme.Color.appTextMuted)
-                    }
-                    Text(AssistantMemoryViewModel.headerLine)
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(Spacing.s4)
-            }
-            .background(Theme.Color.appBg)
-            .navigationTitle("Edit")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .accessibilityIdentifier("memory.editor.cancel")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isSaving ? "Saving\u{2026}" : "Save") {
-                        Task { await save() }
-                    }
-                    .disabled(!canSave)
-                    .accessibilityIdentifier("memory.editor.save")
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .onAppear { focused = true }
-        .onChange(of: text) { _, _ in error = nil }
-    }
-
-    private func save() async {
-        isSaving = true
-        defer { isSaving = false }
-        if let message = await onSave(trimmed) {
-            error = message
-        } else {
-            dismiss()
-        }
     }
 }

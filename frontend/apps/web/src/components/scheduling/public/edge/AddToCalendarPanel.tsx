@@ -319,21 +319,18 @@ export default function AddToCalendarPanel({
         </div>
       )}
 
-      {/* Caption */}
-      <p className="mx-5 mt-3 text-[11px] leading-4 text-app-text-muted">
-        We'll add the event with the join link and a reminder.
-      </p>
-
       {/* DoneBar */}
-      <div className="mt-auto border-t border-app-border px-3.5 pb-[18px] pt-2.5">
-        <button
-          type="button"
-          onClick={onDone}
-          className="flex h-11 w-full items-center justify-center rounded-xl border border-app-border bg-app-surface text-[13.5px] font-bold text-app-text hover:bg-app-hover"
-        >
-          Done
-        </button>
-      </div>
+      {onDone && (
+        <div className="mt-3 border-t border-app-border px-3.5 pb-[18px] pt-2.5">
+          <button
+            type="button"
+            onClick={onDone}
+            className="flex h-11 w-full items-center justify-center rounded-xl border border-app-border bg-app-surface text-[13.5px] font-bold text-app-text hover:bg-app-hover"
+          >
+            Done
+          </button>
+        </div>
+      )}
     </div>
   );
 }

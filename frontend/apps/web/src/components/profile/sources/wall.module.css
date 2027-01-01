@@ -1,0 +1,226 @@
+/*
+ * "On Maria's wall": plaster, a brass picture rail, and frames hung on one eye-line. The light is the time of day over
+ * the person's city: a window by day, low sun at dawn and in the evening, picture lamps at night. Everything printed on
+ * paper (a mat, a letter, a label) keeps its own colours in dark mode, as paper does; the wall itself dims.
+ */
+.wall {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--paint);
+  color: var(--on);
+}
+.wall::before,
+.wall::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.wall::before { background: var(--sun); }
+/* Plaster: a very fine grain, so the wall isn't a flat colour. */
+.wall::after {
+  opacity: var(--grain, 0.5);
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .3 0 0 0 0 .25 0 0 0 .13 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.day {
+  --paint: #e9e3d8; --on: #4b4237; --rail: #a5906f; --shade: 60, 44, 26; --sx: 7px; --sy: 12px;
+  --sun:
+    linear-gradient(112deg, transparent 0 13%, rgba(255, 252, 240, 0.78) 16% 27%, rgba(255, 252, 240, 0.18) 28.5% 30%, rgba(255, 252, 240, 0.7) 31.5% 42%, transparent 47%),
+    radial-gradient(120% 110% at 12% -10%, #fffdf6 0, rgba(255, 253, 246, 0.5) 34%, transparent 68%),
+    linear-gradient(180deg, transparent 58%, rgba(90, 70, 45, 0.13));
+}
+.dawn {
+  --paint: #ecd9cb; --on: #5b4237; --rail: #b0876d; --shade: 96, 48, 38; --sx: 13px; --sy: 7px;
+  --sun:
+    radial-gradient(110% 120% at 0% 78%, #fff0dc 0, rgba(255, 226, 196, 0.6) 30%, transparent 66%),
+    linear-gradient(180deg, rgba(214, 160, 160, 0.22), transparent 55%, rgba(110, 60, 50, 0.12));
+}
+.evening {
+  --paint: #a0674c; --on: #fff1e3; --rail: #d9a777; --shade: 44, 16, 14; --sx: -13px; --sy: 9px; --grain: 0.35;
+  --sun:
+    radial-gradient(120% 130% at 104% 70%, rgba(255, 190, 120, 0.8) 0, rgba(236, 140, 86, 0.4) 34%, transparent 70%),
+    linear-gradient(180deg, rgba(60, 28, 44, 0.4), transparent 62%, rgba(40, 16, 18, 0.35));
+}
+.night {
+  --paint: #18202f; --on: #d9deea; --rail: #7a6545; --shade: 0, 0, 0; --sx: 0px; --sy: 14px; --grain: 0.25;
+  --sun: linear-gradient(180deg, #0f1522 0, transparent 40%, #0b101b 100%);
+}
+@media (prefers-color-scheme: dark) {
+  .day {
+    --paint: #37332d; --on: #e6dfd2; --rail: #8a7655; --shade: 0, 0, 0; --grain: 0.3;
+    --sun:
+      linear-gradient(112deg, transparent 0 13%, rgba(255, 244, 222, 0.11) 16% 27%, transparent 28.5% 30%, rgba(255, 244, 222, 0.09) 31.5% 42%, transparent 47%),
+      radial-gradient(120% 110% at 12% -10%, rgba(255, 244, 222, 0.24) 0, transparent 62%),
+      linear-gradient(180deg, transparent 55%, rgba(0, 0, 0, 0.35));
+  }
+  .dawn {
+    --paint: #453631; --on: #f0dfd4; --rail: #9a7560; --shade: 0, 0, 0; --grain: 0.3;
+    --sun:
+      radial-gradient(110% 120% at 0% 78%, rgba(255, 214, 178, 0.32) 0, transparent 62%),
+      linear-gradient(180deg, rgba(60, 24, 34, 0.35), transparent 60%, rgba(0, 0, 0, 0.3));
+  }
+  .evening {
+    --paint: #4a2c22; --on: #f6e2d2; --rail: #a9774f; --shade: 0, 0, 0;
+    --sun:
+      radial-gradient(120% 130% at 104% 70%, rgba(255, 170, 96, 0.42) 0, rgba(214, 110, 60, 0.18) 36%, transparent 70%),
+      linear-gradient(180deg, rgba(20, 8, 20, 0.45), transparent 62%, rgba(0, 0, 0, 0.35));
+  }
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.875rem;
+  padding: 0.25rem 1.25rem 0;
+}
+.title { font-size: 0.6875rem; line-height: 1rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.9; }
+.more { display: inline-flex; align-items: center; min-height: 2.75rem; font-size: 0.8125rem; font-weight: 600; color: inherit; }
+.more:hover { text-decoration: underline; }
+.step {
+  display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 999px;
+  color: inherit; background: color-mix(in srgb, var(--on), transparent 90%); transition: background-color 0.15s, opacity 0.15s;
+}
+.step:hover { background: color-mix(in srgb, var(--on), transparent 82%); }
+.step:disabled { opacity: 0.35; }
+.more:focus-visible, .step:focus-visible, .open:focus-visible, .ghost:focus-visible { outline: 2px solid var(--on); outline-offset: 3px; border-radius: 6px; }
+
+/* The picture rail, in brass. */
+.rail {
+  height: 3px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--rail), #fff 38%), var(--rail) 50%, color-mix(in srgb, var(--rail), #000 40%));
+  box-shadow: 0 2px 3px rgba(var(--shade), 0.28);
+}
+
+/* Walk along it: a finger, a trackpad, the arrow buttons or Tab. */
+.walk {
+  display: flex;
+  align-items: stretch;
+  gap: 1.875rem;
+  margin: 0;
+  padding: 0 1.75rem 1.375rem;
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding: 0 1.75rem;
+  scrollbar-width: none;
+}
+.walk::-webkit-scrollbar { display: none; }
+/* Brought into view clear of the bars above and below the page. */
+.spot { flex: none; scroll-snap-align: center; scroll-margin-block: 7.5rem 5.5rem; }
+.open { display: flex; flex-direction: column; align-items: center; height: 100%; color: inherit; text-align: left; }
+button.open { cursor: pointer; }
+
+/* Everything hangs on one eye-line, whatever its height. */
+.hang { position: relative; display: flex; align-items: center; justify-content: center; height: 15.875rem; }
+.wire { position: absolute; left: 0; top: 0; z-index: -1; width: 100%; height: 50%; overflow: visible; color: var(--on); opacity: 0.36; }
+
+.frame {
+  position: relative;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  box-shadow: var(--sx) var(--sy) 18px -2px rgba(var(--shade), 0.42), calc(var(--sx) * 0.3) calc(var(--sy) * 0.3) 4px rgba(var(--shade), 0.35);
+}
+@media (hover: hover) {
+  .open:hover .frame { transform: translateY(-2px); }
+  .open:hover .pinned { transform: rotate(0deg) translateY(-2px); }
+}
+/* Seen: solid wood. Signed: brass. */
+.seen { padding: 7px; background: linear-gradient(135deg, #3a322c, #14100d 42%, #2c2520 60%, #0e0b09); }
+.signed { padding: 6px; background: linear-gradient(135deg, #f3dfaf, #b98d47 30%, #f7e7bf 48%, #9a6f33 72%, #d8b676); }
+.mat { padding: 13px; background: #fbf8f1; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.16), inset 1px 2px 4px rgba(0, 0, 0, 0.18); }
+.picture { display: block; overflow: hidden; background: #e7e0d2; box-shadow: 0 0 0 1px rgba(40, 30, 20, 0.22), 0 0 0 3px #f1ece0; }
+.picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Said: a print, pinned up by its owner. */
+.pinned {
+  padding: 9px 9px 26px;
+  background: #fff;
+  transform: rotate(var(--tilt, -1.1deg));
+  box-shadow: var(--sx) var(--sy) 14px -3px rgba(var(--shade), 0.32), 1px 2px 3px rgba(var(--shade), 0.28);
+}
+.pinned .picture { box-shadow: none; }
+.pin {
+  position: absolute; left: 50%; top: -4px; z-index: 1; width: 11px; height: 11px; margin-left: -5px; border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #fff6d8, #d9ad5c 42%, #8a6128);
+  box-shadow: 2px 3px 3px rgba(var(--shade), 0.5);
+}
+
+/* A picture lamp over each frame, and its pool on the wall: at night only. */
+.lamp, .pool { display: none; }
+.night .pool {
+  display: block; position: absolute; left: 50%; top: 0; z-index: -2; width: 158%; height: 128%; transform: translateX(-50%); pointer-events: none;
+  background: radial-gradient(48% 62% at 50% 30%, rgba(255, 196, 112, 0.46) 0, rgba(255, 190, 104, 0.17) 46%, transparent 100%);
+}
+.night .lamp {
+  display: block; position: absolute; left: 28%; right: 28%; top: -9px; z-index: 2; height: 6px; border-radius: 4px;
+  background: linear-gradient(180deg, #f7e2ad, #b98d47 55%, #7c5a26);
+  box-shadow: inset 0 1px 0 #fff3cf, 0 3px 14px 3px rgba(255, 214, 140, 0.75);
+}
+.night .lamp::after { content: ''; position: absolute; left: 50%; top: -6px; width: 3px; height: 8px; margin-left: -1.5px; background: #a57f3f; }
+.night .frame::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: soft-light;
+  background: linear-gradient(180deg, rgba(255, 222, 160, 0.42), rgba(255, 214, 150, 0.1) 38%, rgba(8, 12, 24, 0.2) 100%);
+}
+
+.letter {
+  display: flex; flex-direction: column; width: 11.25rem; min-height: 10.25rem; padding: 1.125rem 1rem 0.875rem; color: #2a241c;
+  background: linear-gradient(160deg, #fffdf7, #f3ecdd); box-shadow: inset 0 0 0 1px rgba(80, 60, 30, 0.14);
+}
+.letter.long { width: 13.75rem; }
+.words { font-family: ui-serif, 'New York', 'Iowan Old Style', Georgia, serif; font-size: 0.96875rem; line-height: 1.3125rem; overflow-wrap: anywhere; }
+.long .words { font-size: 0.875rem; line-height: 1.1875rem; }
+.by { display: flex; align-items: center; gap: 0.4375rem; margin-top: auto; padding-top: 0.75rem; font-size: 0.6875rem; line-height: 0.875rem; font-weight: 500; color: #5b5348; }
+.by img { flex: none; width: 1.375rem; height: 1.375rem; border-radius: 50%; object-fit: cover; }
+
+.certificate {
+  display: block; position: relative; width: 12.75rem; min-height: 9.5rem; padding: 1.0625rem 1.125rem 2.375rem; text-align: center; color: #2b2417;
+  background: radial-gradient(circle at 50% 30%, #fffdf6, #f2ead7); outline: 1px solid rgba(150, 112, 52, 0.75); outline-offset: -7px;
+  box-shadow: inset 0 0 0 9px #fbf6ea;
+}
+.kicker { display: block; font-size: 0.5rem; line-height: 0.625rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: #8a6a34; }
+.name {
+  display: -webkit-box; margin-top: 0.5rem; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4;
+  font-family: ui-serif, 'New York', 'Iowan Old Style', Georgia, serif; font-size: 0.9375rem; line-height: 1.1875rem; font-weight: 600; overflow-wrap: anywhere;
+}
+.until { position: absolute; left: 2.75rem; right: 2.75rem; bottom: 1.0625rem; font-size: 0.625rem; line-height: 0.75rem; color: #6c5f49; }
+.seal { position: absolute; right: 0.8125rem; bottom: 0.75rem; width: 1.6875rem; height: 1.6875rem; }
+
+.rings { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 0.5rem; width: 10.375rem; padding: 0.8125rem 0 0.75rem; background: #fdfbf5; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1); }
+.rings svg { width: 8.625rem; height: 8.625rem; }
+.rings span { font-size: 0.5625rem; line-height: 0.75rem; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: #6f6658; }
+
+/* The label beside a picture in a museum: what it is, and how we know. */
+.label {
+  min-width: 7.5rem; max-width: 13.5rem; padding: 0.4375rem 0.625rem 0.5rem; border-radius: 3px; color: #1f2937;
+  background: linear-gradient(180deg, #fffdf8, #f4efe4); box-shadow: 1px 2px 3px rgba(var(--shade), 0.34), 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+}
+.what { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 0.78125rem; line-height: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+.what i { font-style: normal; font-weight: 400; color: #5f6775; }
+.how { display: flex; align-items: baseline; gap: 0.3125rem; margin-top: 0.125rem; font-size: 0.6875rem; line-height: 0.875rem; color: #5f6775; }
+.glyph { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.glyphSeen { background: #111827; }
+.glyphSigned { border: 1.4px solid #111827; background: radial-gradient(circle, #111827 0 1.2px, transparent 1.4px); }
+.glyphSaid { border: 1.4px dotted #6b7280; }
+
+/* The owner's empty place, and what the wall says about itself. */
+.ghost {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem; width: 9.625rem; min-height: 11.25rem; padding: 0.75rem;
+  border: 1.5px dashed color-mix(in srgb, var(--on), transparent 45%); border-radius: 3px; color: inherit; font-size: 0.875rem; line-height: 1.125rem; font-weight: 600; text-align: center;
+}
+.ghost:hover { background: color-mix(in srgb, var(--on), transparent 93%); }
+/* Beside the empty place, as wide as a phone leaves it. */
+.intro { flex: none; align-self: center; width: clamp(7rem, calc(100vw - 15rem), 16rem); font-size: 0.9375rem; line-height: 1.375rem; }
+.note { padding: 0 1.25rem 1rem; font-size: 0.75rem; line-height: 1rem; opacity: 0.88; }
+
+/* The frames settle on their wires as the page opens; at night the lamps come on after them. */
+@media (prefers-reduced-motion: no-preference) {
+  .spot { animation: settle 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 70ms); transform-origin: 50% 0; }
+  .night .lamp, .night .pool { animation: lampOn 0.7s ease-out both; animation-delay: calc(450ms + var(--i, 0) * 90ms); }
+}
+@keyframes settle {
+  from { opacity: 0; transform: rotate(-1.6deg) translateY(-6px); }
+  55% { opacity: 1; transform: rotate(0.5deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes lampOn { 0% { opacity: 0; } 35% { opacity: 0.55; } 50% { opacity: 0.25; } 100% { opacity: 1; } }
+
+@media print { .wall { display: none; } }

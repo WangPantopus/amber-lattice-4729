@@ -35,7 +35,7 @@ export default function WeeklyHoursEditor({
       </p>
       <div className="divide-y divide-app-border overflow-hidden rounded-xl border border-app-border bg-app-surface shadow-sm">
         {value.map((d) => (
-          <div key={d.weekday} className="flex items-center gap-3 px-3.5 py-3">
+          <div key={d.weekday} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-3">
             <Toggle
               on={d.enabled}
               pillar={pillar}

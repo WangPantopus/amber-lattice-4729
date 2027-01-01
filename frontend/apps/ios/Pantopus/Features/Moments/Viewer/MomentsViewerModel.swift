@@ -40,6 +40,16 @@ final class MomentsViewerModel {
     /// "Pulse, reinvented": in the window over the map the run never closes by itself; past its last Moment it rests
     /// there, the bar full, until the reader closes it. Today's screens never set it.
     var restsAtEnd = false
+    /// What a chip opened over this viewer (`MomentsViewerSheets`), and the piece playing over the pinboard open there.
+    var over: MomentOver? {
+        didSet { if over != oldValue { boardPiece = nil } }
+    }
+
+    var boardPiece: MomentsWatchSession?
+    /// What is typed or picked on the Moment showing and not sent.
+    let written = MomentWritten()
+    /// It plays a piece of a pinboard: no pinboard chip, the board is where it came from.
+    @ObservationIgnored var isPiece = false
     var muted = false {
         didSet { video.isMuted = muted }
     }
@@ -111,9 +121,7 @@ final class MomentsViewerModel {
         // sound is given back once. A pin's card or a pin being dropped closes with it too: either holds every viewer
         // still, and left set the next viewer opened paused.
         MomentSoundPlayer.shared.quietOthers(than: nil)
-        MomentPinsStore.shared.closeCard()
-        MomentDotPrompt.shared.closeOthers(than: nil)
-        MomentTogetherSheets.viewerGone(self)
+        MomentTogetherSheets.left(moment?.id, for: nil, by: self)
         video.stopAll()
     }
 
@@ -189,11 +197,6 @@ final class MomentsViewerModel {
         momentIndex = index
     }
 
-    /// Tries the one showing again after a failure.
-    func retry() {
-        show()
-    }
-
     private func show() {
         clock?.cancel()
         loading?.cancel()
@@ -204,8 +207,7 @@ final class MomentsViewerModel {
         reactionPop = nil
         MomentSoundPlayer.shared.quietOthers(than: brief?.id)
         // The last Moment's pin card (or the pin being dropped on it) closes, so it no longer holds this one still.
-        MomentPinsStore.shared.closeCard()
-        MomentDotPrompt.shared.closeOthers(than: brief?.id)
+        MomentTogetherSheets.left(moment?.id, for: brief?.id, by: self)
         guard let brief else { return close() }
         // A Moment never plays after its end time, whatever was read earlier.
         if let end = brief.expiresAtDate, end <= Date() {
@@ -280,7 +282,7 @@ final class MomentsViewerModel {
     }
 
     private func play(_ url: URL, of detail: MomentDTO) {
-        if !muted, detail.loopSpan == nil { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
+        if !muted, detail.loopSpan == nil { MomentsVoiceAudio.beginVideo() }
         video.isMuted = muted
         video.onReady = { [weak self] in
             guard let self, started, brief?.id == detail.id else { return }
@@ -398,6 +400,11 @@ final class MomentsViewerModel {
 // MARK: - Reacting, replying, the … menu and your own
 
 extension MomentsViewerModel {
+    /// Tries the one showing again after a failure.
+    func retry() {
+        show()
+    }
+
     /// A quick reaction; the one already chosen takes it back.
     func react(_ emoji: PostReactionEmoji) async {
         guard let moment else { return }

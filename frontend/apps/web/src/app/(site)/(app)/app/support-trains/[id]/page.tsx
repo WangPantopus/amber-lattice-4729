@@ -13,6 +13,8 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { formatSlotWindow } from '@/components/support-trains/scheduleUtils';
 import { contributionSummary, trainStatusLabel } from '@/components/support-trains/contributionLabels';
 import { refreshSupportTrains, supportTrainQuery } from '@/components/support-trains/supportTrainQueries';
+import { shareStore } from '@/components/chat/send/share-store';
+import ReportModal from '@/components/ui/ReportModal';
 import {
   formatTrainTime,
   isSlotPast,
@@ -33,6 +35,7 @@ import {
   ShoppingCart,
   Truck,
   AlertTriangle,
+  Flag,
   MessageSquare,
 } from 'lucide-react';
 
@@ -211,6 +214,7 @@ export default function SupportTrainDetailPage() {
 
   // The session cookie is readable only in the browser: until mount, the page
   // renders what the cache already has (nothing on a fresh load), like the server.
+  const [reporting, setReporting] = useState(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const signedIn = mounted && !!getAuthToken();
@@ -391,15 +395,7 @@ export default function SupportTrainDetailPage() {
     toast.info('Choose an open slot to sign up.');
   };
 
-  const handleCopyLink = async () => {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
-      await navigator.clipboard.writeText(buildSupportTrainShareUrl(id));
-      toast.success('Link copied');
-    } catch {
-      toast.error('Could not copy link');
-    }
-  };
+  const handleShare = () => shareStore.open({ kind: 'support_train', id, title: 'Support Train', url: buildSupportTrainShareUrl(id) });
 
   const handleReserve = async () => {
     if (!reserveSlot || !reserveMode) return;
@@ -522,6 +518,16 @@ export default function SupportTrainDetailPage() {
             &larr; All Trains
           </button>
 
+          {data.taken_down && (
+            <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/50 dark:bg-amber-950/30">
+              <p className="text-sm font-semibold text-app-text">Pantopus took this down</p>
+              <p className="mt-1 text-sm text-app-text-secondary">
+                {isOrganizer ? 'It was reported, and a moderator took it down. Others can’t open it any more, and it can’t be changed. If you think that’s a mistake, contact support.'
+                  : 'It has ended, and nothing more is needed from you.'}
+              </p>
+            </div>
+          )}
+
           {/* Title + Story */}
           <div>
             <h1 className="text-2xl font-bold text-app-text">{data.title}</h1>
@@ -596,13 +602,15 @@ export default function SupportTrainDetailPage() {
             >
               {isOrganizer ? 'View signups' : isRecipient ? 'See who’s coming' : closedReason ?? 'Sign up for a slot'}
             </button>
-            <button
-              onClick={handleCopyLink}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 border border-app-border rounded-lg text-sm text-app-text-secondary hover:bg-app-surface-sunken transition"
-            >
-              <Share2 className="w-4 h-4" />
-              Copy link
-            </button>
+            {!data.taken_down && (
+              <button
+                onClick={handleShare}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 border border-app-border rounded-lg text-sm text-app-text-secondary hover:bg-app-surface-sunken transition"
+              >
+                <Share2 className="w-4 h-4" />
+                Share
+              </button>
+            )}
             {/* The train's chat, for the people in it (organizers, the recipient, helpers with a signup). */}
             {data.chat_thread_id && (
               <button
@@ -613,7 +621,25 @@ export default function SupportTrainDetailPage() {
                 Group chat
               </button>
             )}
+            {!isOrganizer && !data.taken_down && (
+              <button
+                onClick={() => setReporting(true)}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm text-app-text-secondary hover:bg-app-hover transition"
+              >
+                <Flag className="w-4 h-4" />
+                Report
+              </button>
+            )}
           </div>
+          <ReportModal open={reporting} onClose={() => setReporting(false)} entityType="train" onSubmit={async (reason, details) => {
+            try {
+              const { already_reported: already, message } = await api.supportTrains.reportTrain(id, { reason, ...(details ? { details } : {}) });
+              toast.success(already ? message : 'Report submitted. Thank you.');
+            } catch (err: any) {
+              toast.error(err?.message || 'Failed to submit report.');
+              throw err;
+            }
+          }} />
         </div>
 
         {/* ── Center Column: Tabs ── */}

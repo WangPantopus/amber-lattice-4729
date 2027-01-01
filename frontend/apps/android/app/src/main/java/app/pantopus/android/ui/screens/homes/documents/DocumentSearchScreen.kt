@@ -11,7 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.security.SecureScreenEffect
 import app.pantopus.android.data.api.models.homes.HomeDocumentDto
+import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowCardContext
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowView
 import app.pantopus.android.ui.screens.shared.search_list.EmptyStateContent
@@ -37,11 +39,14 @@ fun DocumentSearchScreen(
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val error by viewModel.error.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         viewModel.configureNavigation(onOpenDocument = onOpenDocument)
         viewModel.load()
     }
+
+    SecureScreenEffect()
 
     SearchListShell(
         placeholder = "Search documents",
@@ -49,6 +54,10 @@ fun DocumentSearchScreen(
         onQueryChange = viewModel::onQueryChange,
         results = results,
         isLoading = isLoading,
+        errorContent =
+            error?.let { message ->
+                { ErrorState(headline = "Couldn't load documents", message = message, onRetry = viewModel::load) }
+            },
         emptyState =
             EmptyStateContent(
                 icon = PantopusIcon.Search,

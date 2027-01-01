@@ -54,6 +54,8 @@ public struct FaceIDConfirmSheet: View {
     public let coOwnerNames: String
     public let biometryLabel: String
     public let isAuthenticating: Bool
+    /// Drawn as a card in the middle of a big screen: no handle, and the host rounds its corners.
+    public let isCard: Bool
     public let onCancel: () -> Void
     public let onConfirm: () -> Void
 
@@ -64,6 +66,7 @@ public struct FaceIDConfirmSheet: View {
         coOwnerNames: String,
         biometryLabel: String = "Face ID",
         isAuthenticating: Bool,
+        isCard: Bool = false,
         onCancel: @escaping () -> Void,
         onConfirm: @escaping () -> Void
     ) {
@@ -73,17 +76,22 @@ public struct FaceIDConfirmSheet: View {
         self.coOwnerNames = coOwnerNames
         self.biometryLabel = biometryLabel
         self.isAuthenticating = isAuthenticating
+        self.isCard = isCard
         self.onCancel = onCancel
         self.onConfirm = onConfirm
     }
 
     public var body: some View {
         VStack(spacing: Spacing.s0) {
-            Capsule()
-                .fill(Theme.Color.appBorderStrong)
-                .frame(width: 38, height: 4)
-                .padding(.top, Spacing.s2 + 2)
-                .padding(.bottom, Spacing.s3 + 2)
+            if isCard {
+                Color.clear.frame(height: Spacing.s6)
+            } else {
+                Capsule()
+                    .fill(Theme.Color.appBorderStrong)
+                    .frame(width: 38, height: 4)
+                    .padding(.top, Spacing.s2 + 2)
+                    .padding(.bottom, Spacing.s3 + 2)
+            }
             header
                 .padding(.bottom, Spacing.s4)
             diffCard
@@ -94,16 +102,16 @@ public struct FaceIDConfirmSheet: View {
                 .padding(.bottom, Spacing.s3 + 2)
             buttons
                 .padding(.horizontal, Spacing.s4)
-                .padding(.bottom, Spacing.s8)
+                .padding(.bottom, isCard ? Spacing.s4 : Spacing.s8)
         }
         .frame(maxWidth: .infinity)
         .background(Theme.Color.appSurface)
         .clipShape(
             UnevenRoundedRectangle(
-                topLeadingRadius: Radii.xl2,
+                topLeadingRadius: isCard ? 0 : Radii.xl2,
                 bottomLeadingRadius: 0,
                 bottomTrailingRadius: 0,
-                topTrailingRadius: Radii.xl2,
+                topTrailingRadius: isCard ? 0 : Radii.xl2,
                 style: .continuous
             )
         )
@@ -180,6 +188,7 @@ public struct FaceIDConfirmSheet: View {
                 Text(party.role)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: Spacing.s1) {
                     Text(party.name)
                         .font(.system(size: 13.5, weight: .semibold))
@@ -212,22 +221,18 @@ public struct FaceIDConfirmSheet: View {
         let coOwnerClause = coOwnerNames.isEmpty
             ? ""
             : "\(coOwnerNames) must approve before it takes effect. "
-        return "you grant \(recipientName) ownership of \(homeAddress) and forfeit your own "
-            + "owner record. They must verify ownership before the transfer completes. "
+        return "You stop being an owner of \(homeAddress) at once and stay a household member. "
+            + "\(recipientName) becomes its owner once they have shown that they own it. "
             + coOwnerClause
-            + "The request will be recorded in this home's history after confirmation."
+            + "This home's history keeps it."
     }
 
     private var legal: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            (Text("By confirming with \(biometryLabel): ")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-                + Text(legalGrantCopy)
+            Text(legalGrantCopy)
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            )
-            .lineSpacing(2)
+                .lineSpacing(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, Spacing.s2 + 2)
@@ -247,6 +252,7 @@ public struct FaceIDConfirmSheet: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
                     .frame(maxWidth: .infinity, minHeight: 48)
+                    .pointerClickArea()
             }
             .background(Theme.Color.appSurface)
             .overlay(
@@ -254,6 +260,7 @@ public struct FaceIDConfirmSheet: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
             .frame(maxWidth: .infinity)
             .accessibilityIdentifier("faceIDConfirmCancel")
 
@@ -272,10 +279,12 @@ public struct FaceIDConfirmSheet: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 48)
+                .pointerClickArea()
             }
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: Theme.Color.primary600.opacity(0.28), radius: 8, y: 4)
+            .pointerLift()
             .layoutPriority(1.5)
             .frame(maxWidth: .infinity)
             .disabled(isAuthenticating)
@@ -289,7 +298,7 @@ public struct FaceIDConfirmSheet: View {
         parties: [
             ConfirmSheetParty(
                 id: "you",
-                role: "From",
+                role: "From, at once",
                 name: "You · Daniel Kovács",
                 initials: "DK",
                 avatarStart: Theme.Color.primary500,
@@ -299,7 +308,7 @@ public struct FaceIDConfirmSheet: View {
             ),
             ConfirmSheetParty(
                 id: "maya",
-                role: "To",
+                role: "To, once they show they own it",
                 name: "buyer@example.com",
                 initials: "B",
                 avatarStart: Theme.Color.business,

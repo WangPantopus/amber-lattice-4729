@@ -13,6 +13,7 @@ const {
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 // Mail comes in the morning (SRV-1): the delivery rule every writer follows, and the mailbox's delivery line.
 const mailDelivery = require('../services/mailDelivery');
+const mailUnread = require('../services/mailUnread');
 // What the apps read about a piece (SRV-2): kind, from_pantopus, postmark, on_counter, summary; the kept summaries;
 // the Vault's folders (Home folders belong to the Home).
 const mailPiece = require('../services/mailPiece');
@@ -20,14 +21,16 @@ const mailPiece = require('../services/mailPiece');
 const cardTravel = require('../services/cardTravel');
 const holidayCards = require('../services/holidayCards');
 const cardMedia = require('../services/holidayCardMedia');
+const mailSearch = require('../services/mailSearch');
 const mailSummaries = require('../services/mailSummaries');
+const aiSetting = require('../services/pulse/aiSetting');
 const mailVault = require('../services/mailVault');
 const mailEnclosures = require('../services/mailEnclosures');
 const mailVacation = require('../services/mailVacation');
 const pantopusLetters = require('../services/pantopusLetters');
 // A bill's invoice, read live (SRV-7).
 const { attachInvoices } = require('../services/invoiceBills');
-const { MAIL_HOME_NEEDS_PROOF, MAIL_NOT_FOUND } = require('../utils/homeMailAccess');
+const { MAIL_HOME_NEEDS_PROOF, MAIL_NOT_FOUND, onlyHousehold } = require('../utils/homeMailAccess');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
@@ -36,10 +39,12 @@ const mailObjects = require('../services/mailObjectStorage');
 const mailPrivateMedia = require('../services/mailPrivateMedia');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 // Other people are named the way neighbors see them: by their Local Profile (a business by the business).
-const { loadChatPeople } = require('../services/chatPeople');
+const { nameFor } = require('../services/chatPeople');
 const { localDisplayNames } = require('../utils/identityProfiles');
 // A letter sent as a business names the business to everyone it reaches, never the person who sent it.
 const { presentMailSender, nameMailSender, nameMailSenders } = require('../utils/mailSenderView');
+// The Home drawer's "Local Offers" shelf (Wave E; behind the FeatureFlag row business_mail_campaigns).
+const localOffers = require('../services/mailCampaigns/shelf');
 
 // ============ VALIDATION SCHEMAS ============
 
@@ -75,11 +80,10 @@ const logEventSchema = Joi.object({
 
 
 async function getHomeResidents(homeId) {
-  const { data } = await supabaseAdmin
+  const { data } = await onlyHousehold(supabaseAdmin
     .from('HomeOccupancy')
     .select('user_id, User!inner(id, name, username)')
-    .eq('home_id', homeId)
-    .eq('is_active', true);
+    .eq('home_id', homeId));
   return data || [];
 }
 
@@ -287,47 +291,10 @@ router.get('/drawers', verifyToken, async (req, res) => {
     const { homeIds, homes } = await drawerHomes(userId);
     const now = new Date();
 
-    // Count unread + urgent per drawer in parallel. Only incoming mail counts
-    // (the Incoming tab's filter): dismissed, filed and archived letters left it,
-    // and a piece waiting for its morning round isn't there yet. A bundle counts
-    // once, as Incoming shows it, while any of its pieces is unopened (SRV-5).
+    // Count unread + urgent per drawer in parallel (services/mailUnread). A drawer that can't be counted shows none.
     const countForDrawer = async (drawer) => {
-      if (drawer === 'home' && homeIds.length === 0) return { unread_count: 0, urgent_count: 0, last_item_at: null };
-      const unopened = (select, options) => {
-        let query = onlyDelivered(supabaseAdmin
-          .from('Mail')
-          .select(select, options)
-          .eq('drawer', drawer)
-          .eq('viewed', false)
-          .in('lifecycle', ['delivered', 'opened'])
-          .eq('archived', false)
-          .is('deleted_at', null)
-          // A bundle is a wrapper: it counts through its pieces.
-          .or('mail_object_type.is.null,mail_object_type.neq.bundle'), now);
-        if (drawer === 'personal' || drawer === 'earn') {
-          query = query.eq('recipient_user_id', userId);
-        } else if (drawer === 'home') {
-          // Only Home letters the Home mail rule shows this member (M01).
-          query = query.or(homesMailFilter(homeIds, userId));
-        } else if (drawer === 'business') {
-          // The Business list's rule (the caller's own letters, or Home letters filed there that they may read).
-          query = query.or(visibleMailFilter(userId, homeIds));
-        }
-        return query;
-      };
-
       try {
-        // The newest unopened pieces. When that is all of them (fewer than asked for came back), they give the
-        // count too; a fuller drawer is counted.
-        const { data, error } = await unopened('priority, delivered_at, bundle_id')
-          .order('delivered_at', { ascending: false }).limit(mailDelivery.LISTED_PIECES_MAX);
-        if (error) throw new Error(error.message);
-        const unreadCount = (data || []).length < mailDelivery.LISTED_PIECES_MAX
-          ? mailDelivery.countListedPieces(data || []) : await mailDelivery.countPieces(unopened);
-        const urgent = (data || []).filter(m => m.priority === 'urgent' || m.priority === 'high');
-        const urgentCount = urgent.filter(m => !m.bundle_id).length
-          + new Set(urgent.filter(m => m.bundle_id).map(m => m.bundle_id)).size;
-        return { unread_count: unreadCount, urgent_count: urgentCount, last_item_at: data?.[0]?.delivered_at || null };
+        return await mailUnread.countDrawer(drawer, { userId, homeIds, now });
       } catch (error) {
         logger.error(`Failed to count drawer ${drawer}`, { error: error.message });
         return { unread_count: 0, urgent_count: 0, last_item_at: null };
@@ -420,6 +387,16 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
       homeIds = [homeId];
     }
 
+    // Local offers ride along with the Home drawer's first Incoming page, on their own shelf: never in `mail`,
+    // never in `total`, never in the Mail badge. The key is absent unless the switch is on for this person and
+    // there is a shelf to show (services/mailCampaigns/shelf); its read runs alongside the mail list's.
+    const shelfRead = drawer === 'home' && (tab === 'incoming' || tab === undefined) && offset === 0 && !filter
+      ? localOffers.shelfFor(req.user, homeIds) : Promise.resolve(null);
+    const withShelf = async (body) => {
+      const shelf = await shelfRead;
+      return shelf ? { ...body, local_offers_shelf: shelf } : body;
+    };
+
     // The Vault tab can narrow to one folder: the caller's own, or one of a readable Home's (shared by its readers).
     let folderIds = null;
     if (tab === 'vault' && req.query.folder_id) {
@@ -449,7 +426,7 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
         // Only Home letters the Home mail rule shows this member (M01).
         query = query.or(homesMailFilter(homeIds, userId));
       } else {
-        return res.json({ mail: [], total: 0, drawer });
+        return res.json(await withShelf({ mail: [], total: 0, drawer }));
       }
     } else if (drawer === 'business') {
       // The caller's own letters, or Home letters the Home mail rule shows them
@@ -532,7 +509,7 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
     }, userId), { timeZone }));
 
     // A bundle's pieces (on the Counter, in the Vault, Archived) say which bundle they came in.
-    return res.json({ mail: await attachInvoices(await mailPiece.withBundleLabels(enrichedMail)), total: count || 0, drawer });
+    return res.json(await withShelf({ mail: await attachInvoices(await mailPiece.withBundleLabels(enrichedMail)), total: count || 0, drawer }));
   } catch (err) {
     logger.error('Drawer fetch error', { error: err.message });
     return res.status(500).json({ error: "Couldn't load your mail. Try again in a moment.", code: 'MAIL_UNAVAILABLE' });
@@ -541,11 +518,9 @@ router.get('/drawer/:drawer', verifyToken, async (req, res) => {
 
 // GET /api/mailbox/v2/search?q=&limit=&offset= — Search everything this person can read (Mail tab, SRV-3): their
 // own mail, their proven Homes' mail and Biz, including filed and archived pieces; never a piece still waiting for
-// its round, deleted or shredded. Every word must match the sender, subject, letter text (full text, English stems),
-// its title, preview or "Pantopus read this for you". Rows are pieces like the drawer lists'. The words searched are
+// its round, deleted or shredded. Every word must match the sender, subject, letter text,
+// its title, preview or "Pantopus read this for you" (services/mailSearch.js). Rows are pieces like the drawer lists'. The words searched are
 // never logged or stored.
-const SEARCH_FIELDS = ['subject', 'display_title', 'sender_display', 'sender_business_name', 'preview_text', 'content',
-  'mail_extracted->>summary'];
 // Pages one search reads while every match on them is left out (a search for someone's old name would otherwise read
 // the whole mailbox in one request); the answer's nextOffset lets the app go on from there.
 const SEARCH_MAX_PAGES = 10;
@@ -558,10 +533,7 @@ router.get('/search', verifyToken, async (req, res) => {
     if (req.query.scope !== undefined && req.query.scope !== 'vault') {
       return res.status(400).json({ error: 'Choose a valid mail search scope.', code: 'MAIL_SEARCH_INVALID' });
     }
-    // Words of letters, digits and a few signs ($84.00, a@b): nothing PostgREST would read as syntax.
-    const terms = [...new Set(text.toLowerCase().split(/\s+/)
-      .map((t) => t.replace(/[^\p{L}\p{N}$.@'&-]/gu, '').replace(/^[.'&-]+|[.'&-]+$/g, ''))
-      .filter((t) => t.length > 0))].slice(0, 6);
+    const terms = mailSearch.typedWords(text);
     if (!terms.length) return res.status(400).json({ error: 'Search with letters or numbers.', code: 'MAIL_SEARCH_INVALID' });
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
@@ -579,14 +551,7 @@ router.get('/search', verifyToken, async (req, res) => {
       .is('deleted_at', null));
     // Filter before paging: newer Incoming matches must not hide older saved letters.
     if (req.query.scope === 'vault') query = query.or('lifecycle.eq.filed,archived.eq.true');
-    for (const term of terms) {
-      query = query.or([...SEARCH_FIELDS.map((field) => `${field}.ilike.*${term}*`), `content.wfts(english).${term}`].join(','));
-    }
-    // Each sender as neighbors see them now (their Local Profile): a letter only the name stored when it came
-    // matched is left out, so no one finds a sender by a name they no longer show.
-    const matches = (item, term) => [item.sender_display, item.sender_business_name && !item.sender_user_id ? item.sender_business_name : null,
-      item.subject, item.display_title, item.preview_text, item.content, item.mail_extracted?.summary]
-      .some((value) => typeof value === 'string' && value.toLowerCase().includes(term));
+    query = mailSearch.holding(query, terms);
     let kept = [], nextOffset = offset, count = 0, excluded = 0, pages = 0;
     query = query.order('delivered_at', { ascending: false }).order('id', { ascending: false });
     do {
@@ -600,8 +565,7 @@ router.get('/search', verifyToken, async (req, res) => {
       count = result.count || 0;
       nextOffset += found.length;
       const named = await nameMailSenders(found, userId);
-      kept = named.filter((item) => item.sender_user_id
-        ? terms.every((term) => matches(item, term) || matchesStem(item, term)) : true);
+      kept = named.filter((item) => mailSearch.stillHolds(item, terms));
       excluded += named.length - kept.length;
       if (!found.length) break;
       pages += 1;
@@ -620,13 +584,6 @@ router.get('/search', verifyToken, async (req, res) => {
     return res.status(500).json({ error: "Couldn't search your mail. Try again in a moment.", code: 'MAIL_UNAVAILABLE' });
   }
 });
-
-// A full-text match the plain check above can't see (an English stem: "holds" for "hold"): the letter text has a word
-// starting with the term's first five letters.
-function matchesStem(item, term) {
-  const stem = term.slice(0, Math.max(4, Math.min(5, term.length)));
-  return typeof item.content === 'string' && new RegExp(`\\b${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(item.content);
-}
 
 // A bundle's pieces this person may read (SRV-5): delivered, newest first, as the lists show them.
 async function bundlePieces(bundleId, userId, timeZone) {
@@ -728,7 +685,7 @@ router.get('/item/:id', verifyToken, async (req, res) => {
     // "Pantopus read this for you": the kept note, or one made now on this first open (never for a removed piece, nor
     // for a bundle, whose pieces carry their own; a failure leaves no note).
     if (!mail.removed && mail.mail_object_type !== 'bundle' && !mailPiece.summaryOf(mail)) {
-      const note = await mailSummaries.ensureSummary(mail, userId);
+      const note = await mailSummaries.ensureSummary(mail, userId, { may: () => aiSetting.mayStartByItself(req) });
       if (note) mail.mail_extracted = { ...(mail.mail_extracted || {}), summary: note.text };
       if (note && !mailPiece.keyFacts(mail.key_facts).length) mail.key_facts = note.key_facts;
     }
@@ -1160,8 +1117,7 @@ router.post('/package/:mailId/share-eta', verifyToken, async (req, res) => {
       // Pantopus user named as neighbors see them (their Local Profile); it is
       // not a verified business message. The mailbox names them again from
       // sender_user_id whenever the notice is read.
-      const sharer = (await loadChatPeople([userId])).get(String(userId));
-      const sharerName = (sharer?.displayName || 'A household member').trim();
+      const sharerName = (await nameFor(otherResidents.map((resident) => resident.user_id), userId, 'A household member')).trim();
       // A package arriving soon can't wait for tomorrow's round: the notice is time-sensitive, a special delivery.
       const mailRows = await mailDelivery.withDelivery(otherResidents.map((resident) => ({
         recipient_user_id: resident.user_id,
@@ -1387,13 +1343,16 @@ router.post('/earn/close/:offerId', verifyToken, validate(closeOfferSchema), asy
   }
 });
 
-// POST /api/mailbox/v2/earn/save/:offerId — Save an offer
+// POST /api/mailbox/v2/earn/save/:offerId — Save an offer: it shows in Saved, under Offers. It used to only write down
+// that the button was pressed, so "Offer saved" was never true.
 router.post('/earn/save/:offerId', verifyToken, async (req, res) => {
   try {
+    const answer = await require('../services/saved/offerSaves').saveOffer(req.params.offerId, req.user.id);
+    if (answer.status !== 200) return res.status(answer.status).json({ error: answer.error });
     await logMailEvent('offer_saved', null, req.user.id, { offer_id: req.params.offerId });
     return res.json({ message: 'Offer saved' });
   } catch (err) {
-    return res.status(500).json({ error: 'Server error' });
+    return res.status(500).json({ error: "We couldn't save this offer. Please try again." });
   }
 });
 

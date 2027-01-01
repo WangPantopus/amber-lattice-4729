@@ -19,6 +19,7 @@ struct CommentComposer: View {
     let onSend: @MainActor () -> Void
     var focusRequest: Int = 0
     @FocusState private var composerFocused: Bool
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
@@ -63,9 +64,15 @@ struct CommentComposer: View {
                 .frame(width: sendSize, height: sendSize)
                 .background(canSend || isFocusedPresentation ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken)
                 .clipShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
+            // Ask Pantopus can be open beside the post with a box of its own: ⌘↩ sends what is being typed.
+            .sendsOnCommandReturn(
+                enabled: canSend && (composerFocused || !TextEditingState.shared.isEditing(in: sceneID)),
+                perform: onSend
+            )
             .accessibilityIdentifier("pulsePostDetail-sendComment")
             .accessibilityLabel(LaunchFeatures.pulseRedesign ? "Send reply" : "Send comment")
         }
@@ -88,6 +95,7 @@ struct CommentComposer: View {
                 .frame(minHeight: 44)
         } else {
             TextField(placeholder, text: $text)
+                .focused($composerFocused)
                 .font(.system(size: PantopusTextStyle.small.size))
                 .foregroundStyle(Theme.Color.appText)
                 .submitLabel(.send)
@@ -114,6 +122,10 @@ struct CommentRow: View {
     var onDelete: (@MainActor () -> Void)?
     /// Someone else's reply, under any name: the post's own report reasons.
     var onReport: (@MainActor () -> Void)?
+    /// What Report, or Delete on your own reply, asks first, drawn behind it.
+    var askingDialogs: (@MainActor () -> AnyView)?
+    /// Wave B: taps the hydrated action chip on a verified business comment.
+    var onBusinessAction: (@MainActor (PostCommentBusinessAttachmentDTO) -> Void)?
 
     @State private var attachmentViewerIndex: MediaViewerSelection?
 
@@ -130,6 +142,7 @@ struct CommentRow: View {
                     ringProgress: 1,
                     size: comment.indentLevel > 0 ? 24 : 28
                 )
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulsePostDetail-commentAvatar-\(comment.id)")
@@ -138,24 +151,31 @@ struct CommentRow: View {
 
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
-                        Button(action: { onAvatarTap() }) {
-                            Text(comment.authorName)
-                                .font(.system(size: PantopusTextStyle.caption.size, weight: .semibold))
-                                .foregroundStyle(Theme.Color.appText)
+                    if comment.isVerifiedBusiness {
+                        // A step or two into a thread the badge goes under the name instead of breaking in two.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
+                                authorName.lineLimit(1)
+                                VerifiedBusinessBadge(commentId: comment.id)
+                                timestamp
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
+                                    authorName
+                                    timestamp
+                                }
+                                VerifiedBusinessBadge(commentId: comment.id)
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(authorTapLabel)
-                        if comment.penNameId != nil {
-                            PenNameMark()
-                                .accessibilityIdentifier("pulsePostDetail-commentMadeUp-\(comment.id)")
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
+                            authorName
+                            if comment.penNameId != nil {
+                                PenNameMark()
+                                    .accessibilityIdentifier("pulsePostDetail-commentMadeUp-\(comment.id)")
+                            }
+                            timestamp
                         }
-                        Text("·")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.Color.appTextMuted)
-                        Text(comment.timestamp)
-                            .font(.system(size: 10, weight: .regular))
-                            .foregroundStyle(Theme.Color.appTextMuted)
                     }
                     if !comment.body.isEmpty {
                         Text(comment.body)
@@ -169,6 +189,12 @@ struct CommentRow: View {
                     }
                     if !comment.attachmentURLs.isEmpty {
                         attachmentStrip
+                    }
+                    if let businessAttachment = comment.businessAttachment {
+                        PostCommentBusinessChip(commentId: comment.id, item: businessAttachment) {
+                            onBusinessAction?(businessAttachment)
+                        }
+                        .padding(.top, 4)
                     }
                 }
                 .padding(.horizontal, Spacing.s3)
@@ -186,6 +212,7 @@ struct CommentRow: View {
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .frame(minHeight: 44, alignment: .center)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("pulsePostDetail-reply-\(comment.id)")
                         .accessibilityLabel("Reply to \(comment.authorName)")
 
@@ -203,6 +230,7 @@ struct CommentRow: View {
                     }
                     .buttonStyle(.plain)
                     .frame(minHeight: 44, alignment: .center)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("pulsePostDetail-commentHeart-\(comment.id)")
                     .accessibilityLabel("Heart \(comment.authorName)'s reply, \(comment.reactionCount)")
                     .accessibilityAddTraits(comment.userReacted ? [.isButton, .isSelected] : .isButton)
@@ -213,8 +241,10 @@ struct CommentRow: View {
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(Theme.Color.error)
                             .frame(minHeight: 44, alignment: .center)
+                            .pointerHighlightsWords()
                             .accessibilityIdentifier("pulsePostDetail-deleteComment-\(comment.id)")
                             .accessibilityLabel("Delete your reply")
+                            .background { askingDialogs?() }
                     }
 
                     if !comment.isOwn, let onReport {
@@ -223,8 +253,10 @@ struct CommentRow: View {
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(Theme.Color.appTextSecondary)
                             .frame(minHeight: 44, alignment: .center)
+                            .pointerHighlightsWords()
                             .accessibilityIdentifier("pulsePostDetail-reportComment-\(comment.id)")
                             .accessibilityLabel("Report \(comment.authorName)'s reply")
+                            .background { askingDialogs?() }
                     }
                 }
                 .padding(.leading, Spacing.s1)
@@ -234,9 +266,32 @@ struct CommentRow: View {
         .padding(.vertical, 2)
     }
 
+    private var authorName: some View {
+        Button(action: { onAvatarTap() }) {
+            Text(comment.authorName)
+                .font(.system(size: PantopusTextStyle.caption.size, weight: .semibold))
+                .foregroundStyle(Theme.Color.appText)
+                .pointerHighlightsWords()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(authorTapLabel)
+    }
+
+    @ViewBuilder private var timestamp: some View {
+        Text("·")
+            .font(.system(size: 10))
+            .foregroundStyle(Theme.Color.appTextMuted)
+        Text(comment.timestamp)
+            .font(.system(size: 10, weight: .regular))
+            .foregroundStyle(Theme.Color.appTextMuted)
+            .lineLimit(1)
+            .fixedSize(horizontal: comment.isVerifiedBusiness, vertical: false)
+    }
+
     /// A made-up name opens its small card; anyone else's name their profile.
     private var authorTapLabel: String {
-        comment.penNameId == nil ? "Open \(comment.authorName)'s profile" : "About \(comment.authorName)"
+        if comment.businessAuthorId != nil { return "Open \(comment.authorName)'s page" }
+        return comment.penNameId == nil ? "Open \(comment.authorName)'s profile" : "About \(comment.authorName)"
     }
 
     /// Up to four square image attachments inside the bubble. Tapping
@@ -248,6 +303,7 @@ struct CommentRow: View {
                     .frame(width: 64, height: 64)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .contentShape(Rectangle())
+                    .pointerLift(cornerRadius: Radii.md)
                     .onTapGesture { attachmentViewerIndex = MediaViewerSelection(index: index) }
                     .accessibilityLabel("Comment photo \(index + 1)")
             }
@@ -264,9 +320,15 @@ struct CommentRow: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The reader wrote the post that is shown: nobody is asked to be the first to answer themself.
+    @Entry var isOwnPost = false
+}
+
 struct EmptyThreadState: View {
     let intent: PostIntent
     let prompts: [PostQuickReplyPrompt]
+    @Environment(\.isOwnPost) private var isOwnPost
     let onPromptTap: @MainActor (PostQuickReplyPrompt) -> Void
 
     var body: some View {
@@ -280,10 +342,10 @@ struct EmptyThreadState: View {
             .accessibilityHidden(true)
 
             VStack(spacing: Spacing.s1) {
-                Text("Be the first to reply")
+                Text(isOwnPost ? "No replies yet" : "Be the first to reply")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text(subcopy)
+                Text(isOwnPost ? "You’ll get a notice when somebody replies." : subcopy)
                     .font(.system(size: 12.5, weight: .regular))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .lineSpacing(4)
@@ -291,7 +353,7 @@ struct EmptyThreadState: View {
                     .frame(maxWidth: 250)
             }
 
-            FlexibleChipRows(prompts: prompts, onPromptTap: onPromptTap)
+            if !isOwnPost { FlexibleChipRows(prompts: prompts, onPromptTap: onPromptTap) }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, Spacing.s4)
@@ -369,6 +431,7 @@ private struct QuickReplyChip: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             }
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("pulsePostDetail-quickReply-\(prompt.id)")

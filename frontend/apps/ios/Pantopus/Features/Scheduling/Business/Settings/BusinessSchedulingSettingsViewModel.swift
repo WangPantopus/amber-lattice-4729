@@ -218,10 +218,6 @@ final class BusinessSchedulingSettingsViewModel {
         push(.eventTypeList(owner: owner))
     }
 
-    func openCancellationPolicy() {
-        push(.cancellationPolicyEditor(owner: owner, eventTypeId: nil))
-    }
-
     func openPayments() {
         push(.paymentsSetup(owner: owner))
     }
@@ -252,15 +248,6 @@ final class BusinessSchedulingSettingsViewModel {
         let after = mostCommon(eventTypes.compactMap(\.bufferAfterMin)) ?? 0
         if before == 0, after == 0 { return eventTypes.isEmpty ? "Set per service" : "None" }
         return "\(before) min before · \(after) after"
-    }
-
-    var cancellationValue: String {
-        if let raw = page?.cancellationPolicy?.stringValue, !raw.isEmpty { return raw }
-        if page?.cancellationPolicy?.dictValue != nil { return "Custom" }
-        if let window = mostCommon(eventTypes.compactMap(\.cancellationWindowMin)), window > 0 {
-            return "Flexible · \(Self.durationLabel(window))"
-        }
-        return eventTypes.isEmpty ? "Set per service" : "Flexible"
     }
 
     private func mostCommon(_ values: [Int]) -> Int? {

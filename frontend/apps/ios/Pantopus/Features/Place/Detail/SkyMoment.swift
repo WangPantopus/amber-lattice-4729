@@ -78,10 +78,19 @@ struct SkyMoment: Equatable {
 
     /// An ISO 8601 instant, with or without fractional seconds.
     static func instant(_ raw: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
+        for parser in parsers {
+            if let date = parser.date(from: raw) { return date }
+        }
+        return nil
     }
+
+    /// Made once: a formatter is slow to make, and the sky and Place read times on every drawing. Never changed after,
+    /// so safe from any thread.
+    private nonisolated(unsafe) static let parsers: [ISO8601DateFormatter] = {
+        let withFraction = ISO8601DateFormatter()
+        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return [withFraction, ISO8601DateFormatter()]
+    }()
 
     /// "5:38 PM" for minutes past local midnight, in the person's own clock style.
     /// A wall-clock reading, never midnight plus that many minutes: the day the

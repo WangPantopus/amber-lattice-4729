@@ -1,18 +1,19 @@
 // Server only: each tab's first content (lib/firstContent.ts), as the cache entries
 // its screen's own queries would hold after their first reads: the same keys, the
 // same shapes, the same copy rules (founder decision 3: a copy that may not show
-// before its re-check is left to the browser, which reads it again).
+// before its re-check is left to the browser, as its own first read's answer).
 import { cache } from 'react';
 import type { DehydratedState } from '@tanstack/query-core';
 import type { AroundYou, HubPayload, MyHome } from '@pantopus/api';
 import type { PrimaryHome } from '@pantopus/api/endpoints/homes';
 import type { HubToday, PlaceIntelligence, UnifiedConversationItem } from '@pantopus/types';
 import { isHubTodayPayload } from '@pantopus/api/endpoints/hub';
+import type { OpenReads } from '@/lib/firstContent';
 import { queryKeys } from '@/lib/query-keys';
 import { CONVERSATIONS_LIMIT, compareConversationTime } from '@/lib/conversationOrder';
 import { FEED_PAGE_SIZE, buildFeedKey, feedLocationKey } from '@/lib/feedKeys';
-import { placeCopyGate, showsHomeCopy, showsMyHomesCopy, showsPrimaryCopy } from '@/lib/householdCopyRules';
-import { FirstContentEntries, firstContentSession, readAsVisitor, settled, type FirstContentSession } from './firstContent';
+import { placeCopyGate, primaryHomeOf, showsHomeCopy, showsMyHomesCopy, showsPrimaryCopy } from '@/lib/householdCopyRules';
+import { FirstContentEntries, firstContentSession, leaveToBrowser, openReads, readAsVisitor, settled, type FirstContentSession } from './firstContent';
 
 type MyHomesReply = { homes: MyHome[]; primary_home?: PrimaryHome | null };
 
@@ -32,15 +33,17 @@ type ConversationsPage = {
  * Your homes and primary home, as lib/myHomes.ts and lib/primaryHome.ts keep them,
  * and the home Place opens on (PlaceDashboard: the primary home, else your private setup).
  */
-function setHomes(entries: FirstContentEntries, reply: MyHomesReply | undefined): { homeId: string | null; homes: MyHome[] | null } {
+function setHomes(session: FirstContentSession, entries: FirstContentEntries, reply: MyHomesReply | undefined): { homeId: string | null; homes: MyHome[] | null } {
   if (!reply || !Array.isArray(reply.homes)) return { homeId: null, homes: null };
   const at = Date.now();
   const homes = showsMyHomesCopy(reply) ? reply.homes : null;
   if (homes) entries.set(queryKeys.placeMyHomes(), reply, at);
+  else leaveToBrowser(session, '/api/homes/my-homes');
   // Older servers omit primary_home; their primary home is the browser's to read.
   let primary: { home: PrimaryHome | null } | null = null;
-  if (reply.primary_home !== undefined && showsPrimaryCopy({ home: reply.primary_home })) {
-    primary = { home: reply.primary_home };
+  const picked = primaryHomeOf(reply);
+  if (picked !== undefined && showsPrimaryCopy({ home: picked })) {
+    primary = { home: picked };
     entries.set(queryKeys.placePrimaryHome(), primary, at);
   }
   const privateSetupId = homes?.find((home) => home.access_kind === 'private_setup')?.id ?? null;
@@ -50,12 +53,10 @@ function setHomes(entries: FirstContentEntries, reply: MyHomesReply | undefined)
 /** Place (/app/place): the setup checklist, your homes and the open home's PlaceIntelligence. */
 export async function placeFirstContent(session: FirstContentSession): Promise<DehydratedState | null> {
   const entries = new FirstContentEntries();
-  const [homesReply, hub] = await Promise.all([
-    settled(readAsVisitor<MyHomesReply>(session, '/api/homes/my-homes')),
-    settled(readAsVisitor<HubPayload>(session, '/api/hub')),
-  ]);
-  entries.set(['hub', 'setup'], hub);
-  const { homeId, homes } = setHomes(entries, homesReply);
+  // Beside the homes and the place, never ahead of them: the hub is the slowest of the three.
+  const hubRead = settled(readAsVisitor<HubPayload>(session, '/api/hub'));
+  const homesReply = await settled(readAsVisitor<MyHomesReply>(session, '/api/homes/my-homes'));
+  const { homeId, homes } = setHomes(session, entries, homesReply);
   if (homeId) {
     const home = homes?.find((candidate) => candidate.id === homeId);
     // Only a household's copy may show before its re-check (lib/householdCopyRules.ts).
@@ -64,6 +65,7 @@ export async function placeFirstContent(session: FirstContentSession): Promise<D
       if (intelligence && placeCopyGate(home)(intelligence)) entries.set(queryKeys.placeIntelligence(homeId), intelligence);
     }
   }
+  entries.set(['hub', 'setup'], await hubRead);
   return entries.dehydrate();
 }
 
@@ -78,7 +80,7 @@ export async function todayFirstContent(session: FirstContentSession): Promise<D
   const aroundRead = settled(readAsVisitor<AroundYou>(session, '/api/hub/today/around'));
   const homesRead = settled(readAsVisitor<MyHomesReply>(session, '/api/homes/my-homes'));
   const placeRead = homesRead.then(async (reply) => {
-    const homeId = reply?.primary_home?.id ?? null;
+    const homeId = (reply && primaryHomeOf(reply)?.id) ?? null;
     const home = homeId ? reply?.homes?.find((candidate) => candidate.id === homeId) : undefined;
     // Only a household's copy may show before its re-check (lib/householdCopyRules.ts), as on Place.
     if (!homeId || !home || !showsHomeCopy(home)) return null;
@@ -96,11 +98,13 @@ export async function todayFirstContent(session: FirstContentSession): Promise<D
   if (today !== undefined && !(today as { error?: unknown } | null)?.error) {
     entries.set(queryKeys.hubToday(), isHubTodayPayload(today) ? today : null);
   }
-  setHomes(entries, homesReply);
+  const { homes } = setHomes(session, entries, homesReply);
   // The home's day goes with a briefing about that home (the page reads it only then).
-  if (place && isHubTodayPayload(today) && today.location?.source === 'primary_home') {
-    entries.set(queryKeys.placeIntelligence(place.homeId), place.intelligence);
-  }
+  const homesDay = !!place && isHubTodayPayload(today) && today.location?.source === 'primary_home';
+  if (place && homesDay) entries.set(queryKeys.placeIntelligence(place.homeId), place.intelligence);
+  // The page asks for it itself once a briefing that comes later says so, and where no homes list says whose copy it is
+  // (gatedStaleTime).
+  if (place && (!homesDay || !homes)) leaveToBrowser(session, `/api/homes/${place.homeId}/intelligence?ballot=1&vocabulary=2`);
   // The hub's place, as lib/aroundYou.ts keys it (an area view reads its own in the browser).
   if (around && typeof around.available === 'boolean' && Array.isArray(around.sections)) {
     entries.set(queryKeys.aroundYou(null, null, null), around);
@@ -145,7 +149,11 @@ export async function pulseFirstContent(session: FirstContentSession): Promise<D
     const key = buildFeedKey('place', 'all', feedLocationKey('place', latitude, longitude, radiusMiles), null, 'for_you', null);
     entries.set(key, { pages: [page], pageParams: [null] });
   }
-  if (eligibility) entries.set(['posts', 'place-eligibility', latitude, longitude], { eligible: eligibility.eligible, reason: eligibility.reason || null });
+  // The feed shows this one and checks again (hooks/useFeedData.ts): that check is this read.
+  if (eligibility) {
+    entries.set(['posts', 'place-eligibility', latitude, longitude], { eligible: eligibility.eligible, reason: eligibility.reason || null });
+    leaveToBrowser(session, `/api/posts/place-eligibility?latitude=${latitude}&longitude=${longitude}`);
+  }
   return entries.dehydrate();
 }
 
@@ -156,14 +164,20 @@ const TAB_READS: Record<string, (session: FirstContentSession) => Promise<Dehydr
   '/app/feed': pulseFirstContent,
 };
 
+/** Messages takes its history fence before it asks (lib/conversations.ts), so its read can't be one made here. */
+const ASKS_ITSELF = '/app/chat';
+
+export type TabFirstContent = { state: DehydratedState | null; open: OpenReads | null; tag: string };
+
 /**
  * A tab document's first content, read once per request (React cache): the tab's page
  * renders its screen from it, outside every Suspense boundary, so the screen goes out
  * with the frame (components/first-content/FirstContent.tsx).
  */
-export const tabFirstContent = cache(async (route: string): Promise<{ state: DehydratedState | null; tag: string } | null> => {
-  const session = await firstContentSession();
+export const tabFirstContent = cache(async (route: string): Promise<TabFirstContent | null> => {
+  const session = await firstContentSession(route !== ASKS_ITSELF);
   const read = TAB_READS[route];
   if (!session || !read) return null;
-  return { state: await read(session).catch(() => null), tag: session.tag };
+  const state = await read(session).catch(() => null);
+  return { state, open: openReads(session), tag: session.tag };
 });

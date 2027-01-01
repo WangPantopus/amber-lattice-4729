@@ -1,9 +1,12 @@
-// Recovery for assigned payments created before bid-acceptance receipts existed.
+// Recovery for assigned payments created before bid-acceptance receipts existed, and for a task whose hold has ended
+// (services/gigHold.js says when): its poster holds the same amount again. One that still stands: services/gigHoldRenewal.js.
 // Provider reads may reconcile an outcome; only a durable lease permits mutation.
 const db = require('../config/supabaseAdmin');
 const { getStripeClient } = require('../stripe/getStripeClient');
 const { conflict, providerId, assertIntentBinding } = require('../stripe/gigPaymentProof');
+const logger = require('../utils/logger');
 const { readGigAuthorizationDeadline, requireLiveAuthorization } = require('../stripe/gigAuthorizationDeadline');
+const { canRenew, AGAIN_AHEAD_MS, DAY_MS } = require('./gigHold');
 const stripe = getStripeClient();
 const RETRY_WINDOW_MS = 10 * 60 * 1000;
 const SDK_STATES = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action']);
@@ -71,9 +74,12 @@ function withinWindow(attempt) {
 function response(data, intent) {
   const { payment, attempt } = data;
   const cancelPending = attempt.cancel_requested === true;
-  const scheduled = Date.parse(data.gig?.scheduled_start);
-  const availableAt = !intent && Number.isFinite(scheduled) && scheduled - 24 * 60 * 60 * 1000 > Date.now()
-    ? new Date(scheduled - 24 * 60 * 60 * 1000).toISOString() : null;
+  // A first hold opens the day before the work; one made again six days before, so that it lasts until then.
+  // Work that has started doesn't wait for its date.
+  const scheduled = ['in_progress', 'completed'].includes(data.gig?.status) ? NaN : Date.parse(data.gig?.scheduled_start);
+  const opens = scheduled - (payment.stripe_payment_intent_id ? AGAIN_AHEAD_MS : DAY_MS);
+  const gone = !intent || intent.status === 'canceled';
+  const availableAt = gone && !cancelPending && Number.isFinite(opens) && opens > Date.now() ? new Date(opens).toISOString() : null;
   const ready = !cancelPending && intent?.status === 'requires_capture' && payment.payment_status === 'authorized';
   const secret = !cancelPending && !ready && SDK_STATES.has(intent?.status) && intent.confirmation_method === 'automatic'
     && typeof intent.client_secret === 'string' && intent.client_secret.length > 0 ? intent.client_secret : null;
@@ -82,14 +88,27 @@ function response(data, intent) {
   const canRetry = !cancelPending && !availableAt && !oldUnknown && Boolean(secret || intent?.status === 'canceled' || (!intent && withinWindow(attempt)));
   return {
     gigId: payment.gig_id, paymentId: payment.id, payerId: payment.payer_id, payeeId: payment.payee_id, authorizationAttemptId: attempt.id,
-    paymentIntentId: intent?.id || attempt.intent_id || null, amountCents: payment.amount_total, currency: 'usd',
+    paymentIntentId: availableAt ? null : intent?.id || attempt.intent_id || null, amountCents: payment.amount_total, currency: 'usd',
     paymentStatus: payment.payment_status, providerStatus: intent?.status || null,
     authorizationReady: ready, alreadyAuthorized: ready,
     cancellationPending: cancelPending, authorizationAvailableAt: availableAt,
     recoveryState: cancelPending || availableAt ? 'pending' : ready ? 'ready' : secret ? 'action_required'
       : intent?.status === 'processing' || (!intent && canRetry) ? 'pending' : 'needs_review',
-    canRetry, ...(secret ? { clientSecret: secret } : {}),
+    canRetry, canRenew: ready && canRenew(data.gig, payment), ...(secret ? { clientSecret: secret } : {}),
   };
+}
+
+/** The helper hears that the money is held after all. The first hold of a task has its own notices. */
+async function tellHeldAgain(data) {
+  const { payment, attempt, gig } = data;
+  const { count, error } = await db.from('GigLegacyAuthorization').select('id', { count: 'exact', head: true })
+    .eq('payment_id', payment.id).eq('superseded', true);
+  if (error || !count) return;
+  const poster = await require('../utils/listingCreatorIdentity').loadTaskPersonName(payment.payer_id, 'The poster', payment.payee_id);
+  const next = gig.status === 'completed' ? 'They can confirm your work now.' : gig.status === 'assigned' ? 'You can start as planned.' : 'You can carry on.';
+  await require('./notificationService').createNotification({ userId: payment.payee_id, type: 'gig_reminder',
+    title: `The money for “${gig.title || 'your task'}” is held now`, body: `${poster}’s card holds it. ${next}`,
+    icon: '💳', link: `/gigs/${gig.id}`, metadata: { gig_id: gig.id, reminder: 'held_again' }, idempotencyKey: `gig-held-again:${payment.id}:${attempt.intent_id}` });
 }
 
 async function recover({ gigId, actorId, mode = 'check', scheduler = false, expectedPaymentId, expectedTerms }) {
@@ -114,10 +133,19 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
     data = await rpc('record_legacy_gig_authorization', { ...args, p_attempt_id: data.attempt.id,
       p_expected_verified_at: data.attempt.verified_at, p_proof: receipt, p_lease_id: ownedLease });
     checkExpected();
-    paymentChanged ||= previousStatus !== data.payment.payment_status
+    const changed = previousStatus !== data.payment.payment_status
       || previousIntent !== data.payment.stripe_payment_intent_id;
+    paymentChanged ||= changed;
+    if (changed && data.payment.payment_status === 'authorized') {
+      tellHeldAgain(data).catch((err) => logger.warn('The helper was not told of a new hold', { gigId, error: err.message }));
+    }
   };
   const publicResult = () => ({ ...response(data, intent), actorId: scheduler ? null : actorId, paymentChanged });
+  // Its day has passed and Stripe hasn't ended it yet: it can't be charged any more, and it stands in the way of the next.
+  if (mode === 'resume' && intent?.status === 'requires_capture' && Date.parse(data.payment.authorization_expires_at) <= Date.now()) {
+    await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `gig-hold-over:${data.attempt.id}` });
+    intent = await stripe.paymentIntents.retrieve(intent.id);
+  }
   if (intent) await record();
   if (mode === 'cancel') {
     if (!scheduler) throw conflict('Automatic cancellation is not available through this action.');
@@ -136,7 +164,7 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
     }
     return publicResult();
   }
-  if (data.attempt.cancel_requested || (!intent && !response(data,intent).canRetry)
+  if (data.attempt.cancel_requested || (!intent && !response(data,intent).canRetry) || response(data, intent).authorizationAvailableAt
       || mode === 'check' || intent?.status === 'requires_capture' || intent?.status === 'processing') {
     return publicResult();
   }
@@ -161,8 +189,11 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
     } else {
       intent = await stripe.paymentIntents.create({ amount: p.amount_total, currency: 'usd',
         customer: p.stripe_customer_id, capture_method: 'manual', confirmation_method: 'automatic',
+        // Cards only, as at the pick (stripeService.createPaymentIntentForGig): the hold and its end are built for them.
+        payment_method_types: ['card'],
         metadata: { payer_id: p.payer_id, payee_id: p.payee_id, gig_id: p.gig_id,
           platform_fee: String(p.amount_platform_fee), legacy_authorization_id: a.id,
+          ...(p.metadata?.acceptance_attempt_id ? { acceptance_attempt_id: p.metadata.acceptance_attempt_id } : {}),
           ...(a.off_session ? { off_session: 'true' } : {}) },
         ...(p.stripe_payment_method_id ? { payment_method: p.stripe_payment_method_id } : {}),
         ...(a.off_session ? { off_session: true, confirm: true } : {}),
@@ -180,4 +211,4 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
   return publicResult();
 }
 
-module.exports = { recover };
+module.exports = { recover, discover, proof, response };

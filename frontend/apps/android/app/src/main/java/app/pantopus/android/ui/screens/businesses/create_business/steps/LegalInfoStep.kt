@@ -49,7 +49,7 @@ fun LegalInfoStep(
 ) {
     BusinessIdentityChip()
     HeadlineBlock("Basic info")
-    SubcopyBlock("Tell us about your business. Username must be unique.")
+    SubcopyBlock("Tell us about your business. Its username is its address here, like pantopus.com/b/joespizza.")
     FormFieldsBlock {
         PantopusTextField(
             label = "Business name",

@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.moments.MomentBusinessActionRefBody
 import app.pantopus.android.data.api.models.moments.MomentDotDto
 import app.pantopus.android.data.api.models.moments.MomentPlayItemDto
 import app.pantopus.android.data.api.models.moments.MomentStampPlacement
@@ -184,6 +185,9 @@ internal fun MomentsStudioStep(
     onLeaveOut: (android.net.Uri) -> Unit = {},
     // "Write it with AI" (MomentsStudioWriteAI): a text card's words.
     onText: (String) -> Unit = {},
+    onSelectBusiness: (String?) -> Unit = {},
+    onSelectBusinessLocation: (String) -> Unit = {},
+    onSelectBusinessAction: (MomentBusinessActionRefBody?) -> Unit = {},
     gate: MomentsStudioGateViewModel = hiltViewModel(),
     penNames: PenNameChoiceViewModel = hiltViewModel(),
 ) {
@@ -463,6 +467,9 @@ internal fun MomentsStudioStep(
                     sky = sky,
                     onOpenMap = { fullMap = true },
                     studio = true,
+                    onSelectBusiness = onSelectBusiness,
+                    onSelectBusinessLocation = onSelectBusinessLocation,
+                    onSelectBusinessAction = onSelectBusinessAction,
                 )
             }
         }

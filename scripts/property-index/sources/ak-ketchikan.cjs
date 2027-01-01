@@ -30,7 +30,7 @@ const inRange = (value, most) => {
 };
 
 // The Assessor's property use, in its own words ("RES SFR", "CONDO", "MBHM" for a mobile home, "RES 2-3" for two or three dwellings).
-function useOf(use, unit) {
+function useOf(use, unit, bedrooms) {
   const u = String(use || '').trim().toUpperCase();
   if (u === 'RES SFR' || u === 'RES CABIN') return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (u === 'CONDO') return ['unit', 'condo'];
@@ -38,6 +38,8 @@ function useOf(use, unit) {
   if (u === 'MBHM' || u === 'RES MFG') return ['property', 'mobile_home'];
   if (u === 'RES 2-3') return ['building', 'multi_unit'];
   if (u === 'RES 4+') return ['building', 'apartment'];
+  // Bedrooms in a building with a value, over a shop or on other business land: a home, of a kind the use doesn't say.
+  if (bedrooms) return [unit ? 'unit' : 'property', null];
   if (u === 'VACANT') return ['parcel', null];
   return ['other', null];
 }
@@ -58,7 +60,7 @@ function fromRow(row) {
   const parcel = word(row.Parcel_Num);
   if (!site || !parcel) return null;
   const { address } = site;
-  const [kind, homeType] = useOf(row.PropUse, address.unit);
+  const [kind, homeType] = useOf(row.PropUse, address.unit, positive(row.Apr_Imps) && positive(row.Bedrooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(site.street, site.unit));

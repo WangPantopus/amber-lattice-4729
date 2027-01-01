@@ -17,6 +17,7 @@ public struct PolaroidFrame: View {
 
     /// Subtle keepsake tilt — matches the design's ~-2° rotation.
     private let tilt: Angle = .degrees(-2)
+    @Environment(\.mailItemReadingArea) private var readingArea
 
     public init(imageURL: URL?, caption: String, label: String) {
         self.imageURL = imageURL
@@ -64,7 +65,7 @@ public struct PolaroidFrame: View {
         }
         .padding(Spacing.s3)
         .padding(.bottom, Spacing.s2)
-        .frame(width: 232)
+        .frame(width: readingArea.pictureWidth(phone: 232, widest: 340))
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.sm))
         .shadow(color: Theme.Color.appText.opacity(0.18), radius: 10, x: 0, y: 6)

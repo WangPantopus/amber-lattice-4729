@@ -66,7 +66,8 @@ function weeklyHours(spec) {
     for (const span of spans || []) {
       if (span.to <= span.from && span.to !== 0) return;
       rows.push({ day_of_week: (osmDay + 1) % 7, open_time: clock(span.from),
-        close_time: span.to >= 1440 ? '23:59' : clock(span.to) });
+        // 00:00-00:00 is the whole day too.
+        close_time: span.to >= 1440 || (span.from === 0 && span.to === 0) ? '23:59' : clock(span.to) });
     }
   });
   return rows.length ? rows.sort((a, b) => a.day_of_week - b.day_of_week || a.open_time.localeCompare(b.open_time)) : null;

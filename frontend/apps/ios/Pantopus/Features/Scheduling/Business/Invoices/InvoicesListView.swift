@@ -3,8 +3,8 @@
 //  Pantopus
 //
 //  G12 Invoices List (owner) — Stream I15. Day-grouped invoice rows + a totals
-//  summary, with the Stripe-not-connected gate. Matches `invoiceslist-frames.jsx`
-//  within the InvoiceDTO's available fields. Tokens only.
+//  summary, with the Stripe-not-connected gate. Matches `invoiceslist-frames.jsx`.
+//  Tokens only.
 //
 
 import SwiftUI
@@ -12,6 +12,8 @@ import SwiftUI
 struct InvoicesListView: View {
     @State private var model: InvoicesListViewModel
     @Environment(\.dismiss) private var dismiss
+    /// The invoice the arrow keys are on.
+    @State private var keyedId: String?
 
     init(
         owner: SchedulingOwner,
@@ -22,6 +24,47 @@ struct InvoicesListView: View {
     }
 
     var body: some View {
+        @Bindable var model = model
+        // On a big screen the list keeps a column and the invoice opens beside it; elsewhere the list alone, and a
+        // tap pushes the invoice as before.
+        return ListBesideDetail(
+            opened: $model.openedInvoiceId,
+            hasRows: model.mayHaveRows,
+            list: { beside in
+                invoices
+                    .onChange(of: beside, initial: true) { _, isBeside in model.opensBeside = isBeside }
+            },
+            detail: { invoiceId in
+                SchedulingRouter.destination(
+                    for: .invoiceDetail(owner: model.owner, invoiceId: invoiceId),
+                    owner: model.owner
+                ) { model.open($0) }
+                    .readableColumn()
+            },
+            placeholder: { besideNote }
+        )
+        .accessibilityIdentifier("scheduling.invoices.list")
+    }
+
+    /// Beside the list while nothing is open: the invoice that waits longest to be paid, with a button that opens it.
+    private var besideNote: BesideListNote {
+        guard let waiting = model.waitsLongest else {
+            return BesideListNote(icon: .receipt, title: "Invoices", line: "Pick one to see it here.")
+        }
+        return BesideListNote(
+            icon: .receipt,
+            title: waiting.shownStatus == "overdue" ? "Overdue" : "Waiting to be paid",
+            line: "\(model.service(waiting)) · \(model.amount(waiting))\n\(model.reference(waiting))",
+            counts: [InvoicesListViewModel.InvoiceFilter.overdue, .sent].map { filter in
+                BesideListNote.Count(label: filter.rawValue, value: model.invoices.count(where: filter.matches))
+            },
+            action: BesideListNote.Action(title: "Open invoice", identifier: "scheduling.invoices.openWaiting") {
+                model.openInvoice(waiting)
+            }
+        )
+    }
+
+    private var invoices: some View {
         VStack(spacing: Spacing.s0) {
             PkgTopBar(title: "Invoices", onBack: { dismiss() }, trailing: {
                 PkgTopBarIconButton(icon: .search, accessibilityLabel: "Search", tint: Theme.Color.appText) {
@@ -34,7 +77,6 @@ struct InvoicesListView: View {
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .accessibilityIdentifier("scheduling.invoices.list")
     }
 
     @ViewBuilder
@@ -67,10 +109,25 @@ struct InvoicesListView: View {
     }
 
     private var loadedBody: some View {
+        ScrollViewReader { proxy in
+            rows.arrowKeysMove(selection: $keyedId, through: model.sections.flatMap(\.invoices).map(\.id), scrollingWith: proxy) { id in
+                if let invoice = model.sections.flatMap(\.invoices).first(where: { $0.id == id }) { model.openInvoice(invoice) }
+            }
+        }
+    }
+
+    private var rows: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 summary
                 filterChips
+                if model.sections.isEmpty {
+                    // The chip matched nothing: the summary and the chips stay.
+                    Text("No \(model.selectedFilter.rawValue.lowercased()) invoices.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .padding(.vertical, Spacing.s4)
+                }
                 ForEach(model.sections) { section in
                     Text(section.day.uppercased())
                         .font(.system(size: 9, weight: .bold))
@@ -85,9 +142,12 @@ struct InvoicesListView: View {
                                 reference: model.reference(invoice),
                                 service: model.service(invoice),
                                 amount: model.amount(invoice),
-                                status: model.invoiceStatus(invoice),
-                                ownerType: model.theme.title.lowercased()
+                                status: invoice.shownStatus,
+                                ownerType: model.theme.title.lowercased(),
+                                isOpened: model.openedInvoiceId == invoice.id
                             ) { model.openInvoice(invoice) }
+                                .cardRowKeysAndPointer(inset: PkgRowCardInset.side, isKeyed: keyedId == invoice.id)
+                                .id(invoice.id)
                             if index < section.invoices.count - 1 { Divider().background(Theme.Color.appBorder) }
                         }
                     }
@@ -102,7 +162,7 @@ struct InvoicesListView: View {
 
     /// Horizontal status filter chips (`invoiceslist-frames.jsx` `FilterChips`)
     /// — business-violet on the selected chip, hairline-bordered surface
-    /// otherwise. Selection is view-only until the DTO carries `status`.
+    /// otherwise.
     private var filterChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 7) {
@@ -121,23 +181,24 @@ struct InvoicesListView: View {
                                 }
                             }
                             .clipShape(Capsule())
+                            .pointerCardHover(cornerRadius: Radii.pill)
+                            .hitAreaOnBigScreens(vertical: 7)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
                 }
             }
-            .padding(.vertical, 2)
+            // The strip takes no tap outside itself: on a big screen it holds the chips' whole reach and gives the room back.
+            .padding(.vertical, WideLayout.isBigScreen ? 7 : 2)
         }
+        .padding(.vertical, WideLayout.isBigScreen ? -5 : 0)
     }
 
     private var summary: some View {
         PkgCard(padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)) {
             HStack(spacing: Spacing.s0) {
                 // Design: "Outstanding" (amber when any overdue) / "Collected · month"
-                // (`invoiceslist-frames.jsx` lines 25, 30). The DTO carries no `status`
-                // or `paid_at`, so Outstanding = total of all invoices and Collected ·
-                // month = invoice count — the two-column layout, label strings, and amber
-                // treatment are correct; the values will sharpen once the DTO fields land.
+                // (`invoiceslist-frames.jsx` lines 25, 30).
                 stat(label: "Outstanding", value: model.outstandingLabel, overdue: model.hasOverdue)
                 Rectangle().fill(Theme.Color.appBorder).frame(width: 1, height: 40)
                 stat(label: "Collected · month", value: model.collectedMonthLabel, overdue: false)
@@ -216,12 +277,17 @@ private struct InvoiceRow: View {
     let reference: String
     let service: String
     let amount: String
-    /// Backend status string (paid/sent/overdue/void/refunded/draft).
-    /// The DTO currently carries no `status` field so this is nil until
-    /// the field lands — when present the `PkgChip` renders automatically.
+    /// `InvoiceDTO.shownStatus`; nil (no pill) on an old row without one.
     var status: String?
     let ownerType: String
+    /// Its invoice is open beside the list (a big screen).
+    var isOpened = false
     let onTap: () -> Void
+
+    private var spokenLabel: String {
+        let said = status.map { InvoiceStatusChip(status: $0).chipLabel }
+        return ["Invoice \(reference)", service, amount, said].compactMap(\.self).joined(separator: ", ")
+    }
 
     var body: some View {
         Button(action: onTap) {
@@ -245,8 +311,7 @@ private struct InvoiceRow: View {
                 }
                 Spacer(minLength: Spacing.s2)
                 // Design trailing: amount + tone-coloured status pill
-                // (`invoiceslist-frames.jsx` line 57-58). Pill renders when
-                // the DTO `status` field is present; hidden otherwise.
+                // (`invoiceslist-frames.jsx` line 57-58).
                 VStack(alignment: .trailing, spacing: 3) {
                     Text(amount)
                         .font(.system(size: 13.5, weight: .bold))
@@ -258,9 +323,14 @@ private struct InvoiceRow: View {
                 }
             }
             .padding(.vertical, 11)
+            .background {
+                // Out to the card's edges: the card (`PkgRowCard`) keeps this much each side of its rows.
+                if isOpened { Theme.Color.primary50.padding(.horizontal, -PkgRowCardInset.side) }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Invoice \(reference), \(service), \(amount)")
+        .accessibilityLabel(spokenLabel)
+        .accessibilityAddTraits(isOpened ? .isSelected : [])
     }
 }

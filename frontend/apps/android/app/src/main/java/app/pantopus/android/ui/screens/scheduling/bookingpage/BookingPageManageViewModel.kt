@@ -10,13 +10,16 @@ import app.pantopus.android.data.api.models.scheduling.EventTypeDto
 import app.pantopus.android.data.api.models.scheduling.UpdateBookingPageRequest
 import app.pantopus.android.data.api.models.scheduling.UpdateEventTypeRequest
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.payoutsRoute
 import app.pantopus.android.ui.screens.scheduling._shared.pillar
+import app.pantopus.android.ui.screens.scheduling._shared.startSetupRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -72,6 +75,9 @@ sealed interface BookingPageManageUiState {
     data class Loaded(val form: BookingPageForm) : BookingPageManageUiState
 
     data class Error(val message: String) : BookingPageManageUiState
+
+    /** A team member who doesn't run the business's bookings: the editor isn't theirs. */
+    data object NotAllowed : BookingPageManageUiState
 }
 
 @HiltViewModel
@@ -81,6 +87,7 @@ class BookingPageManageViewModel
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
         savedStateHandle: SavedStateHandle,
+        private val team: BusinessTeamRepository? = null,
     ) : ViewModel() {
         // Owner comes from the route's ownerKind/ownerId query args (survives
         // process death and deep links); absent args mean Personal. This screen
@@ -115,6 +122,13 @@ class BookingPageManageViewModel
             viewModelScope.launch {
                 val pageDef = async { repo.getBookingPage(owner) }
                 val typesDef = async { repo.getEventTypes(owner) }
+                // A business's page is changed by who runs its bookings; the server refuses the others at Save, so they
+                // aren't shown the editor, whichever door they came through. A read that fails leaves it to the server.
+                val accessDef = async { (owner as? SchedulingOwner.Business)?.let { team?.access(it.businessUserId) } }
+                if ((accessDef.await() as? NetworkResult.Success)?.data?.allows(BOOKINGS_MANAGE) == false) {
+                    _state.value = BookingPageManageUiState.NotAllowed
+                    return@launch
+                }
                 val pageResult = pageDef.await()
                 val page =
                     when (pageResult) {
@@ -312,6 +326,12 @@ class BookingPageManageViewModel
         /** Fallback link into the owner's event-type catalog. */
         fun eventTypesRoute(): String = SchedulingRoutes.eventTypeList(owner.routeKind, owner.ownerRouteId)
 
+        /** Where this owner is paid: a business's own payouts, not the person's. */
+        fun paymentsRoute(): String = owner.payoutsRoute()
+
+        /** No page yet: this owner's own first steps. */
+        fun startSetupRoute(): String = owner.startSetupRoute()
+
         private fun message(error: app.pantopus.android.data.api.net.NetworkError): String =
             when (val decoded = errors.decode(error)) {
                 is SchedulingError.Generic -> decoded.message
@@ -351,6 +371,7 @@ class BookingPageManageViewModel
             )
 
         private companion object {
+            const val BOOKINGS_MANAGE = "bookings.manage"
             const val SLUG_DEBOUNCE_MS = 400L
             const val SLUG_MIN = 3
             const val VISIBILITY_LISTED = "listed"

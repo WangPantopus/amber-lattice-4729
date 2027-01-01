@@ -135,9 +135,69 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
     public let sortOrder: Int?
     public let categoryId: String?
     public let category: BusinessCatalogItemCategoryRefDTO?
+    // Ordering it from the storefront (Wave D); nil from a server without storefronts.
+    public let isOrderable: Bool?
+    public let inStock: Bool?
+    public let trackInventory: Bool?
+    public let stockQuantity: Int?
+    public let prepMinutes: Int?
+    /// What it is made with or in: sizes, milks, extras.
+    public let modifiers: [StorefrontModifierGroupDTO]?
+    /// The till it is kept in step with: `square`, `shopify` or `stripe_products`.
+    public let externalProvider: String?
+    public let imageUrl: String?
+    public let imageFileId: String?
+    /// Where it is sold; empty is every location.
+    public let soldAt: [String]?
+    public let details: Details?
+    /// Its batch, open or over; nil for an item that has none.
+    public let batch: ItemBatchDTO?
+    /// Its count is too old to go by; nil while it isn't, and from an older server.
+    public let oldCount: OldCount?
+    /// Counted by hand, and nobody has said when.
+    public let countUndated: Bool?
+
+    public struct OldCount: Decodable, Sendable, Hashable {
+        /// The business can say itself that it is still right; a register's count is the register's.
+        public let byHand: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case byHand = "by_hand"
+        }
+    }
+
+    /// What an import kept beside the item, and when it was counted.
+    public struct Details: Decodable, Sendable, Hashable {
+        /// Its sizes or colors couldn't be imported.
+        public let choicesLeftOut: Bool?
+        /// When somebody typed its count, or said that it is still right.
+        public let countedAt: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case choicesLeftOut = "choices_left_out"
+            case countedAt = "counted_at"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let read = try? decoder.container(keyedBy: CodingKeys.self)
+            choicesLeftOut = read?.lenient(Bool.self, forKey: .choicesLeftOut)
+            countedAt = read?.lenient(String.self, forKey: .countedAt)
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, description, kind, status, currency, category
+        case id, name, description, kind, status, currency, category, modifiers, details, batch
+        case oldCount = "old_count"
+        case countUndated = "count_undated"
+        case soldAt = "available_at_location_ids"
+        case imageUrl = "image_url"
+        case imageFileId = "image_file_id"
+        case prepMinutes = "prep_minutes"
+        case isOrderable = "is_orderable"
+        case inStock = "in_stock"
+        case trackInventory = "track_inventory"
+        case stockQuantity = "stock_quantity"
+        case externalProvider = "external_provider"
         case priceCents = "price_cents"
         case priceMaxCents = "price_max_cents"
         case priceUnit = "price_unit"
@@ -193,6 +253,51 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
     /// A create's client key (`client_request_id`): one per intended item,
     /// reused on a retry so a lost reply can't add it twice. Updates leave it nil.
     public let clientRequestId: String?
+    /// Ordering it for pickup (Wave D); nil leaves it as it is.
+    public let ordering: Ordering?
+    /// Its photo; nil leaves the one it has.
+    public let photo: Photo?
+    /// Where it is sold, empty being every location; nil leaves it as it is.
+    public let soldAt: [String]?
+
+    public enum Photo: Sendable, Hashable {
+        case removed
+        case uploaded(url: String, fileId: String?)
+    }
+
+    public struct Ordering: Sendable, Hashable {
+        public enum Stock: Sendable, Hashable {
+            /// As it is: orders may have changed the count while the editor was open.
+            case unchanged
+            case notCounted
+            case counted(Int)
+        }
+
+        /// How long it takes and its options, as the editor holds them.
+        public struct Making: Sendable, Hashable {
+            public let prepMinutes: Int?
+            public let modifiers: [StorefrontModifierGroupDTO]
+
+            public init(prepMinutes: Int?, modifiers: [StorefrontModifierGroupDTO]) {
+                self.prepMinutes = prepMinutes
+                self.modifiers = modifiers
+            }
+        }
+
+        public let isOrderable: Bool
+        public let stock: Stock
+        /// The count the editor opened with, sent beside a changed one; nil where nobody counted.
+        public let seen: Int?
+        /// Nil leaves both as they are.
+        public let making: Making?
+
+        public init(isOrderable: Bool, stock: Stock, seen: Int? = nil, making: Making? = nil) {
+            self.isOrderable = isOrderable
+            self.stock = stock
+            self.seen = seen
+            self.making = making
+        }
+    }
 
     public init(
         name: String,
@@ -205,7 +310,10 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         durationMinutes: Int?,
         isFeatured: Bool,
         categoryId: String?,
-        clientRequestId: String? = nil
+        clientRequestId: String? = nil,
+        ordering: Ordering? = nil,
+        photo: Photo? = nil,
+        soldAt: [String]? = nil
     ) {
         self.name = name
         self.description = description
@@ -218,6 +326,9 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         self.isFeatured = isFeatured
         self.categoryId = categoryId
         self.clientRequestId = clientRequestId
+        self.ordering = ordering
+        self.photo = photo
+        self.soldAt = soldAt
     }
 
     /// The same body carrying a create's client key.
@@ -233,7 +344,10 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
             durationMinutes: durationMinutes,
             isFeatured: isFeatured,
             categoryId: categoryId,
-            clientRequestId: id
+            clientRequestId: id,
+            ordering: ordering,
+            photo: photo,
+            soldAt: soldAt
         )
     }
 
@@ -246,6 +360,15 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         case isFeatured = "is_featured"
         case categoryId = "category_id"
         case clientRequestId = "client_request_id"
+        case isOrderable = "is_orderable"
+        case trackInventory = "track_inventory"
+        case stockQuantity = "stock_quantity"
+        case seenQuantity = "seen_quantity"
+        case prepMinutes = "prep_minutes"
+        case modifiers
+        case soldAt = "available_at_location_ids"
+        case imageUrl = "image_url"
+        case imageFileId = "image_file_id"
     }
 
     /// Explicit — the synthesized encoder would `encodeIfPresent` the
@@ -263,6 +386,36 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         try container.encode(isFeatured, forKey: .isFeatured)
         try container.encode(categoryId, forKey: .categoryId)
         try container.encodeIfPresent(clientRequestId, forKey: .clientRequestId)
+        try container.encodeIfPresent(soldAt, forKey: .soldAt)
+        switch photo {
+        case nil:
+            break
+        case .removed:
+            try container.encodeNil(forKey: .imageUrl)
+            try container.encodeNil(forKey: .imageFileId)
+        case let .uploaded(url, fileId):
+            try container.encode(url, forKey: .imageUrl)
+            try container.encode(fileId, forKey: .imageFileId)
+        }
+        if let ordering {
+            try container.encode(ordering.isOrderable, forKey: .isOrderable)
+            if let making = ordering.making {
+                try container.encode(making.prepMinutes, forKey: .prepMinutes)
+                try container.encode(making.modifiers, forKey: .modifiers)
+            }
+            switch ordering.stock {
+            case .unchanged:
+                break
+            case .notCounted:
+                try container.encode(false, forKey: .trackInventory)
+                try container.encodeNil(forKey: .stockQuantity)
+                try container.encode(ordering.seen, forKey: .seenQuantity)
+            case let .counted(count):
+                try container.encode(true, forKey: .trackInventory)
+                try container.encode(count, forKey: .stockQuantity)
+                try container.encode(ordering.seen, forKey: .seenQuantity)
+            }
+        }
     }
 }
 
@@ -291,5 +444,32 @@ public struct BusinessCatalogReorderRequest: Encodable, Sendable, Hashable {
 
     public init(items: [BusinessCatalogReorderEntry]) {
         self.items = items
+    }
+}
+
+/// `POST …/catalog/items/bulk` body for showing, hiding, archiving or putting back.
+public struct BusinessCatalogStatusRequest: Encodable, Sendable, Hashable {
+    let itemIds: [String]
+    let status: String
+
+    private enum CodingKeys: String, CodingKey {
+        case itemIds = "item_ids"
+        case status
+    }
+}
+
+/// `POST …/catalog/items/bulk` answer: how many items changed.
+struct BusinessCatalogBulkResponse: Decodable {
+    let updated: Int
+}
+
+/// `POST /api/upload/catalog-item-media/:businessId` answer: both go on the item when it is saved.
+struct CatalogItemPhotoDTO: Decodable, Hashable {
+    let url: String
+    let fileId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case url
+        case fileId = "file_id"
     }
 }

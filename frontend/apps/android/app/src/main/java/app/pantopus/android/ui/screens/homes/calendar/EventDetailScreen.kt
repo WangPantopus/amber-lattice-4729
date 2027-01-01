@@ -232,6 +232,10 @@ private fun LoadedShell(
     val event = snapshot.event
     val category = remember(event.eventType) { CalendarEventCategory.from(event.eventType) }
     var showsDeleteConfirm by remember { mutableStateOf(false) }
+    // The server says what this person may do with the event: a member reads the calendar, and whoever changes it, or
+    // wrote the event, edits it. An answer that doesn't say keeps the buttons.
+    val canEdit = event.capabilities?.canEdit != false
+    val canDelete = event.capabilities?.canDelete != false
 
     ContentDetailShell(
         title = "Event",
@@ -241,7 +245,7 @@ private fun LoadedShell(
                 icon = PantopusIcon.Pencil,
                 contentDescription = "Edit event",
                 onClick = onEdit,
-            ),
+            ).takeIf { canEdit },
         header = {
             EventHeader(event = event, category = category, modifier = Modifier.padding(horizontal = Spacing.s4))
         },
@@ -268,53 +272,12 @@ private fun LoadedShell(
             }
         },
         cta = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                // Design shows `<SecondaryBtn icon="pencil">Edit</SecondaryBtn>` —
-                // outlined button with a leading Pencil glyph.
-                // (event-detail-frames.jsx:113)
-                Box(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .heightIn(min = 44.dp)
-                            .alpha(if (snapshot.isDeleting) 0.5f else 1f)
-                            .clip(RoundedCornerShape(Radii.lg))
-                            .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
-                            .clickable(enabled = !snapshot.isDeleting, onClick = onEdit)
-                            .testTag("eventDetail_edit"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-                    ) {
-                        PantopusIconImage(
-                            icon = PantopusIcon.Pencil,
-                            contentDescription = null,
-                            size = 16.dp,
-                            tint = PantopusColors.appText,
-                        )
-                        Text(text = "Edit", style = PantopusTextStyle.body, color = PantopusColors.appText)
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-                    modifier =
-                        Modifier
-                            .heightIn(min = 44.dp)
-                            .clip(RoundedCornerShape(Radii.md))
-                            .clickable(enabled = !snapshot.isDeleting) { showsDeleteConfirm = true }
-                            .padding(horizontal = Spacing.s2)
-                            .testTag("eventDetail_delete"),
-                ) {
-                    PantopusIconImage(icon = PantopusIcon.Trash2, contentDescription = null, size = 14.dp, tint = PantopusColors.error)
-                    Text(text = "Delete", style = PantopusTextStyle.small, fontWeight = FontWeight.Bold, color = PantopusColors.error)
-                }
+            if (canEdit || canDelete) {
+                EventButtons(
+                    isDeleting = snapshot.isDeleting,
+                    onEdit = onEdit.takeIf { canEdit },
+                    onDelete = { showsDeleteConfirm = true }.takeIf { canDelete },
+                )
             }
         },
     )
@@ -334,6 +297,67 @@ private fun LoadedShell(
                 TextButton(onClick = { showsDeleteConfirm = false }) { Text("Keep") }
             },
         )
+    }
+}
+
+/** Edit and Delete at the foot of the page, each only for whoever may. */
+@Composable
+private fun EventButtons(
+    isDeleting: Boolean,
+    onEdit: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        if (onEdit != null) {
+            // Design shows `<SecondaryBtn icon="pencil">Edit</SecondaryBtn>` —
+            // outlined button with a leading Pencil glyph.
+            // (event-detail-frames.jsx:113)
+            Box(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                        .alpha(if (isDeleting) 0.5f else 1f)
+                        .clip(RoundedCornerShape(Radii.lg))
+                        .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                        .clickable(enabled = !isDeleting, onClick = onEdit)
+                        .testTag("eventDetail_edit"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                ) {
+                    PantopusIconImage(
+                        icon = PantopusIcon.Pencil,
+                        contentDescription = null,
+                        size = 16.dp,
+                        tint = PantopusColors.appText,
+                    )
+                    Text(text = "Edit", style = PantopusTextStyle.body, color = PantopusColors.appText)
+                }
+            }
+        }
+        if (onDelete != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
+                modifier =
+                    Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(Radii.md))
+                        .clickable(enabled = !isDeleting, onClick = onDelete)
+                        .padding(horizontal = Spacing.s2)
+                        .testTag("eventDetail_delete"),
+            ) {
+                PantopusIconImage(icon = PantopusIcon.Trash2, contentDescription = null, size = 14.dp, tint = PantopusColors.error)
+                Text(text = "Delete", style = PantopusTextStyle.small, fontWeight = FontWeight.Bold, color = PantopusColors.error)
+            }
+        }
     }
 }
 

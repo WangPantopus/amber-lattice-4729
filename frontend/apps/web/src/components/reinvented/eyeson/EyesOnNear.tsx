@@ -29,8 +29,12 @@ export interface NearAsk {
 type Here = { latitude: number; longitude: number };
 type Finding = 'idle' | 'busy' | 'refused';
 
-/** The browser's position: read quietly only when the reader already allowed it, otherwise on their tap. */
-export function useHere(given: Here | null) {
+/**
+ * The browser's position: read quietly only when the reader already allowed it, otherwise on their tap. `ownRead` false:
+ * the page has made that quiet read itself and gives its answer as `given` (the Pulse page, one read for the map, the
+ * list and both sections), so none is made here; the tap still asks.
+ */
+export function useHere(given: Here | null, ownRead = true) {
   const [here, setHere] = useState<Here | null>(null);
   const [finding, setFinding] = useState<Finding>('idle');
   const find = useCallback(() => {
@@ -46,7 +50,7 @@ export function useHere(given: Here | null) {
     );
   }, []);
   useEffect(() => {
-    if (given || !navigator.permissions?.query) return undefined;
+    if (given || !ownRead || !navigator.permissions?.query) return undefined;
     let gone = false;
     navigator.permissions
       .query({ name: 'geolocation' as PermissionName })
@@ -57,7 +61,7 @@ export function useHere(given: Here | null) {
     return () => {
       gone = true;
     };
-  }, [given, find]);
+  }, [given, ownRead, find]);
   return { here: given ?? here, finding, find };
 }
 
@@ -69,20 +73,23 @@ function until(at: string) {
 export default function EyesOnNear({
   account,
   point,
+  ownRead = true,
   offer,
   now,
   onAnswer,
 }: {
   account: string;
-  /** The position the reader already shared for the list ("Use my location"), if any. */
+  /** The position the reader already shared for the list ("Use my location"), or the one the page read quietly, if any. */
   point: Here | null;
+  /** False where the page has already made the quiet read of an allowed position (`useHere`). */
+  ownRead?: boolean;
   /** On the Ask chip: offer to look when there is no position yet. */
   offer: boolean;
   now: number;
   onAnswer(ask: { id: string; question: string }): void;
 }) {
   const reread = useRereadSwitch();
-  const { here, finding, find } = useHere(point);
+  const { here, finding, find } = useHere(point, ownRead);
   const near = useQuery({
     // About 100 m in the key, so a small move reads the same answer; the exact position goes only in the body.
     queryKey: ['reinvented', 'eyes-on-near', account, here ? Math.round(here.latitude * 1e3) : null, here ? Math.round(here.longitude * 1e3) : null],

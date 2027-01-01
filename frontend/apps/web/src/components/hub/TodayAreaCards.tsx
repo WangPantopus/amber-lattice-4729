@@ -7,7 +7,7 @@
 // address" to Place's address-first page (the one with the address box).
 // ============================================================
 
-import { Loader2, LocateFixed, MapPin, Sun } from 'lucide-react';
+import { ChevronRight, Loader2, LocateFixed, Mail, MapPin, Store, Sun } from 'lucide-react';
 
 /** Place's address-first page: the address box, then a preview to save. */
 export const ADDRESS_FIRST_PATH = '/start';
@@ -65,6 +65,46 @@ export function TodayAreaAddAddress({ onAdd }: { onAdd: () => void }) {
       <button type="button" data-testid="today.areaAddAddress.add" onClick={onAdd} className={`mt-4 w-full sm:w-auto ${PRIMARY}`}>
         Add your address
       </button>
+    </section>
+  );
+}
+
+/**
+ * Today for someone who came for a plan, a card or a business and has no place yet (Growth G6.2): what is live for
+ * them first, in Today's own rows. Each row shows only when there is something behind it; with neither, nothing.
+ */
+export function TodayDoorCards({ mailWaiting, businessMap, onOpenMail, onOpenBusinesses }: {
+  mailWaiting: number;
+  /** `business_map` is on for the person. */
+  businessMap: boolean;
+  onOpenMail: () => void;
+  onOpenBusinesses: () => void;
+}) {
+  if (!mailWaiting && !businessMap) return null;
+  const row = 'flex w-full items-center gap-3 rounded-2xl border border-app bg-surface dark:bg-surface-dark p-4 text-left transition hover-bg-app';
+  const tile = 'flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-primary-50 dark:bg-primary-900/20';
+  return (
+    <section data-testid="today.doorCards" className="space-y-3">
+      {mailWaiting > 0 ? (
+        <button type="button" data-testid="today.doorCards.mail" onClick={onOpenMail} className={row}>
+          <span className={tile} aria-hidden="true"><Mail className="h-5 w-5 text-primary-600 dark:text-primary-400" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-base font-semibold text-app-text">You have mail</span>
+            <span className="block text-sm text-app-text-secondary">{mailWaiting} unopened</span>
+          </span>
+          <ChevronRight className="h-4 w-4 flex-shrink-0 text-app-text-muted" aria-hidden="true" />
+        </button>
+      ) : null}
+      {businessMap ? (
+        <button type="button" data-testid="today.doorCards.businesses" onClick={onOpenBusinesses} className={row}>
+          <span className={tile} aria-hidden="true"><Store className="h-5 w-5 text-primary-600 dark:text-primary-400" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-base font-semibold text-app-text">Discover local businesses</span>
+            <span className="block text-sm text-app-text-secondary">State licenses and inspections on record. Nobody pays to rank.</span>
+          </span>
+          <ChevronRight className="h-4 w-4 flex-shrink-0 text-app-text-muted" aria-hidden="true" />
+        </button>
+      ) : null}
     </section>
   );
 }

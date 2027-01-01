@@ -10,13 +10,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -56,6 +59,7 @@ fun EmptyState(
             modifier
                 .fillMaxSize()
                 .background(PantopusColors.appBg)
+                .scrollsWhenTooLow()
                 .padding(horizontal = Spacing.s6)
                 // A headline that already ends its sentence ("Nothing sent yet.") isn't read with a second stop.
                 .semantics { contentDescription = if (headline.endsWith(".")) "$headline $subcopy" else "$headline. $subcopy" },
@@ -91,6 +95,25 @@ fun EmptyState(
             PrimaryButton(title = ctaTitle, onClick = onCta)
         }
     }
+}
+
+/**
+ * Lets the words and the button scroll where the window is lower than they are (a phone on its side); where they fit,
+ * nothing scrolls and nothing moves. A caller that already scrolls gives no height to fill: it gets the height they need.
+ */
+@Composable
+private fun Modifier.scrollsWhenTooLow(): Modifier {
+    val state = rememberScrollState()
+    return layout { measurable, constraints ->
+        val height =
+            if (constraints.hasBoundedHeight) {
+                constraints.maxHeight
+            } else {
+                measurable.maxIntrinsicHeight(constraints.maxWidth).coerceAtLeast(constraints.minHeight)
+            }
+        val placeable = measurable.measure(constraints.copy(maxHeight = height))
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }.verticalScroll(state, enabled = state.maxValue in 1 until Int.MAX_VALUE)
 }
 
 @Preview(showBackground = true, widthDp = 360, heightDp = 480)

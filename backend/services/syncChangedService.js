@@ -58,6 +58,8 @@ const RULES = {
   HomeScopedGrant: { scope: 'home', topics: ({ h }) => [`home:${h}`] },
   SavedPlace: { scope: 'user', topics: ({ p }) => ['homes', 'today', ...(p ? [`place:${p}`] : [])] },
   ChatParticipant: { scope: 'room', topics: ({ r }) => ['chats', `chat:${r}`] },
+  // Someone read or muted a group: only their own devices care (a direct chat's read signals ChatParticipant, above).
+  ChatOwnState: { scope: 'user', topics: ({ r }) => ['chats', `chat:${r}`], chat: true, when: ({ r }) => UUID_RE.test(String(r || '')) },
   ChatTopicRead: { scope: 'room', topics: ({ r }) => ['chats', `chat:${r}`] },
   ChatMessage: { scope: 'room', topics: ({ r }) => [`chat:${r}`, 'chats'] },
   ChatPreferences: { scope: 'user', topics: () => ['chats'], preferences: true },
@@ -144,6 +146,7 @@ function handleNotification(raw) {
   const entry = map.get(key) || { topics: new Set(), users: new Set() };
   for (const topic of rule.topics({ ...change, [SCOPE_KEY[rule.scope]]: key })) entry.topics.add(topic);
   if (rule.preferences) entry.preferences = true;
+  if (rule.chat) entry.chat = true;
   if (UUID_RE.test(String(change.u || ''))) entry.users.add(String(change.u).toLowerCase());
   map.set(key, entry);
   // A chat joined, re-joined or left (whatever wrote it: a REST route, an SQL function, a socket event):
@@ -270,7 +273,8 @@ async function flush() {
   };
 
   for (const [userId, entry] of batch.user) add(userId, entry.topics);
-  const roomIdentities = new Set();
+  // Whoever reads for a business hears of its reads as they do of its messages.
+  const roomIdentities = new Set([...batch.user].filter(([, entry]) => entry.chat).map(([userId]) => userId));
   for (const scope of ['home', 'room', 'train']) {
     const entries = batch[scope];
     if (entries.size === 0) continue;
@@ -327,7 +331,9 @@ async function flush() {
     for (const socketId of _connectedUsers.get(userId) || []) _io.to(socketId).emit(EVENT, payload);
     // Reuse the already-resolved recipients to refresh badges on every API
     // instance. The badge service coalesces bursts and serializes each user.
-    if (topics.has('chats') || topics.has('notifications')) require('./badgeService').emitBadgeUpdate(userId);
+    if (topics.has('chats') || topics.has('notifications')) {
+      require('./badgeService').emitBadgeUpdate(userId, { chatOnly: !topics.has('notifications') });
+    }
   }
   if (byUser.size) logger.debug('sync:changed sent', { users: byUser.size });
 }
@@ -430,17 +436,17 @@ async function stop() {
   }
 }
 
-// Best-effort, content-free typing signals reuse the live LISTEN connection.
-// Bound pg's pending query queue; stale typing is dropped rather than replayed.
+// Best-effort, content-free typing signals reuse the live LISTEN connection, and so do a call's (sealed, services/calls).
+// Bound pg's pending query queue; stale typing is dropped rather than replayed. Answers whether it was sent.
 let ephemeralPublishes = 0;
 function publishChatSignal(change) {
   if (!live || !client || ephemeralPublishes >= 32
-    || !['ChatTyping', 'ChatPresence', 'ChatPresenceQuery'].includes(change?.t)) return Promise.resolve();
+    || !['ChatTyping', 'ChatPresence', 'ChatPresenceQuery', 'VoiceCallSignal', 'VoiceCallAlive'].includes(change?.t)) return Promise.resolve(false);
   const payload = JSON.stringify(change);
-  if (Buffer.byteLength(payload) > 7500) return Promise.resolve();
+  if (Buffer.byteLength(payload) > 7500) return Promise.resolve(false);
   ephemeralPublishes += 1;
   return client.query({ text: 'SELECT pg_notify($1, $2)', values: [CHANNEL, payload], query_timeout: 2000 })
-    .catch(() => { /* Typing expires; durable message delivery is independent. */ })
+    .then(() => true, () => false) // Typing expires; durable message delivery is independent.
     .finally(() => { ephemeralPublishes -= 1; });
 }
 

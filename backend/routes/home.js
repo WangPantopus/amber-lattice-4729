@@ -6,6 +6,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const addressConfig = require('../config/addressVerification');
 const householdClaimConfig = require('../config/householdClaims');
 const verifyToken = require('../middleware/verifyToken');
+const optionalAuth = require('../middleware/optionalAuth');
 const requireAuthority = require('../middleware/requireAuthority');
 const { homeOutboundLimiter, homeDocumentFactsLimiter } = require('../middleware/rateLimiter');
 const multer = require('multer');
@@ -13,6 +14,7 @@ const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
 const { ilikeContains } = require('../utils/escapeIlike');
+const { businessesByText } = require('../services/businessDiscovery/textSearch');
 const { computeAddressHash, expandAbbreviations } = require('../utils/normalizeAddress');
 const homeAuthorityService = require('../services/homeAuthorityService');
 const homeListService = require('../services/homeListService');
@@ -50,9 +52,11 @@ const householdDocuments = require('../services/householdDocuments');
 const { MAX_BYTES: DOCUMENT_MAX_BYTES } = require('../services/householdDocuments/pdfText');
 const countyLinks = require('../config/countyLinks');
 const appealPacket = require('../services/appealPacket');
+const { clientSurface } = require('../utils/clientSurface');
 const floorPlans = require('../services/propertyRecords/floorPlans');
 const addressReviewService = require('../services/addressValidation/addressReviewService');
 const { encodeGeohash } = require('../utils/geohash');
+const { inHousehold, onlyHousehold } = require('../utils/homeMailAccess');
 const { HOME_ISSUE_LIST, HOME_BILL_LIST, HOME_PACKAGE_LIST } = require('../utils/columns');
 const { excludeHiddenHomeActivity } = require('../utils/featureFlags');
 const {
@@ -70,6 +74,7 @@ const { redactStreet, queryKnowsNumber } = require('../utils/addressRedaction');
 const { serializeHomeForViewer, serializeOwnerForViewer } = require('../serializers/homeProfileSerializer');
 const { displayNameFromUser } = require('../serializers/identitySerializers');
 const { withoutAccountPoster } = require('../utils/listingCreatorIdentity');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 // Public previews still use this flag-aware personal claim predicate. It does
 // not grant shared detail access or expose an owner/occupant identity.
@@ -641,7 +646,9 @@ router.post('/property-suggestions', verifyToken,
   try {
     const lookup = PROPERTY_LOOKUPS.has(req.query.lookup) ? req.query.lookup : 'wait';
     const wanted = recordVocabulary.wantsRecordVocabulary(req);
-    const result = await propertySuggestionsService.getPropertySuggestions(req.body, supabaseAdmin, { lookup, floorPlans: wanted, sharedFacts: wanted });
+    const result = await propertySuggestionsService.getPropertySuggestions(req.body, supabaseAdmin, {
+      lookup, floorPlans: wanted, sharedFacts: wanted, aiFor: req.user.id,
+    });
     res.json(recordVocabulary.suggestions(result, wanted));
   } catch (err) {
     logger.error('property-suggestions error', { error: err.message });
@@ -1467,13 +1474,24 @@ router.post('/', verifyToken, (req, res, next) => {
         } catch (_) {
           logger.warn('Ownership setup notification unavailable', { homeId: result.home_id });
         }
+        require('../services/adminAlerts').notifyClaimToReview({
+          claim: {
+            id: result.ownership_claim_id,
+            home_id: result.home_id,
+            claim_type: 'owner',
+            method: 'doc_upload',
+            created_at: result.command?.updated_at || new Date().toISOString(),
+          },
+          home: prepared?.home || null,
+          claimantUserId: actorId,
+        }).catch(() => {});
       }
     }
     // Instant Claimed status (home_instant_claim, off by default): the new private setup becomes a claimed home
     // at once unless the address watch holds it. A retry of the same request tries again; a claim is idempotent.
     if (result.state === 'completed' && result.role !== 'property_manager') {
       const claim = await homeInstantClaimService.claimPrivateSetup({ homeId: result.home_id, user: req.user,
-        source: 'home_create' });
+        source: 'home_create', skipAdminAlert: Boolean(result.ownership_claim_id) });
       if (claim.reason !== 'off') {
         result.instant_claim = { claimed: claim.claimed, held: claim.reason === 'held', settles_at: claim.settlesAt || null };
       }
@@ -1585,7 +1603,7 @@ router.get('/invitations/next', verifyToken, async (req, res) => {
  * Used by the invite acceptance page. No auth required so new users can see the invite.
  * Returns invite details + home info + inviter name (but no sensitive data).
  */
-router.get('/invitations/token/:token', async (req, res) => {
+router.get('/invitations/token/:token', optionalAuth, async (req, res) => {
   try {
     const { ok, ...preview } = await homeInvitationService.act({ token: req.params.token, action: 'preview' });
     res.set('Cache-Control', 'no-store');
@@ -1812,25 +1830,41 @@ router.get('/discover', verifyToken, async (req, res) => {
     const fullSearchTerm = ilikeContains(queryText);
     const broadSearchTerm = ilikeContains(primaryToken);
     const candidateLimit = Math.min(Math.max((safeOffset + safeLimit) * 8, 80), 400);
+    const fields = 'id, name, address, city, state, zipcode, home_type, visibility, owner_id, privacy_mask_level';
 
-    const { data: homes, error } = await supabaseAdmin
-      .from('Home')
-      .select('id, name, address, city, state, zipcode, home_type, visibility, owner_id, privacy_mask_level')
-      .eq('visibility', 'public_preview')
-      .eq('home_status', 'active')
-      .in('privacy_mask_level', ['normal'])
-      .or(
-        `name.ilike.${fullSearchTerm},address.ilike.${fullSearchTerm},city.ilike.${fullSearchTerm},state.ilike.${fullSearchTerm},zipcode.ilike.${fullSearchTerm},name.ilike.${broadSearchTerm},address.ilike.${broadSearchTerm},city.ilike.${broadSearchTerm},state.ilike.${broadSearchTerm},zipcode.ilike.${broadSearchTerm}`
-      )
-      .order('created_at', { ascending: false })
-      .range(0, candidateLimit - 1);
+    // The homes this person lives in are found too, private or not: nobody else is shown them.
+    const [publicRes, livedRes] = await Promise.all([
+      supabaseAdmin
+        .from('Home')
+        .select(fields)
+        .eq('visibility', 'public_preview')
+        .eq('home_status', 'active')
+        .in('privacy_mask_level', ['normal'])
+        .or(
+          `name.ilike.${fullSearchTerm},address.ilike.${fullSearchTerm},city.ilike.${fullSearchTerm},state.ilike.${fullSearchTerm},zipcode.ilike.${fullSearchTerm},name.ilike.${broadSearchTerm},address.ilike.${broadSearchTerm},city.ilike.${broadSearchTerm},state.ilike.${broadSearchTerm},zipcode.ilike.${broadSearchTerm}`
+        )
+        .order('created_at', { ascending: false })
+        .range(0, candidateLimit - 1),
+      supabaseAdmin.from('HomeOccupancy')
+        .select('home_id, verification_status, verification_source, home:home_id(created_by_user_id)')
+        .eq('user_id', userId).eq('is_active', true).or(notEndedYet()),
+    ]);
+    // Whoever added the home finds it too while they still have to prove that they own it. Somebody who only asked to
+    // join doesn't.
+    const addedIds = new Set((livedRes.data || [])
+      .filter((o) => String(o.home?.created_by_user_id || '') === String(userId)).map((o) => o.home_id));
+    const livedIds = (livedRes.data || []).filter((o) => inHousehold(o) || addedIds.has(o.home_id)).map((o) => o.home_id);
+    const ownRes = livedIds.length > 0
+      ? await supabaseAdmin.from('Home').select(fields).eq('home_status', 'active').in('id', livedIds)
+      : { data: [] };
+    const error = publicRes.error || livedRes.error || ownRes.error;
 
     if (error) {
       logger.error('Home discover search error', { error: error.message });
       return res.status(500).json({ error: 'Failed to search homes' });
     }
 
-    const rows = homes || [];
+    const rows = [...new Map([...(ownRes.data || []), ...(publicRes.data || [])].map((h) => [h.id, h])).values()];
     if (rows.length === 0) {
       return res.json({ homes: [] });
     }
@@ -1845,12 +1879,11 @@ router.get('/discover', verifyToken, async (req, res) => {
             .select('id, username, name, first_name, last_name, profile_picture_url')
             .in('id', ownerIds)
         : Promise.resolve({ data: [] }),
-      supabaseAdmin
+      onlyHousehold(supabaseAdmin
         .from('HomeOccupancy')
         .select('home_id')
         .eq('user_id', userId)
-        .eq('is_active', true)
-        .in('home_id', homeIds),
+        .in('home_id', homeIds)),
       supabaseAdmin
         .from('HomeResidencyClaim')
         .select('home_id, status')
@@ -1873,9 +1906,11 @@ router.get('/discover', verifyToken, async (req, res) => {
           ? owner.name || [owner.first_name, owner.last_name].filter(Boolean).join(' ') || owner.username
           : null;
         const member = memberSet.has(h.id) || h.owner_id === userId;
+        // The home they added themselves: its name and address are theirs, its proven owner may be somebody else.
+        const theirs = member || addedIds.has(h.id);
 
         const searchable = [
-          member ? h.name : null,
+          theirs ? h.name : null,
           h.address,
           h.city,
           h.state,
@@ -1911,11 +1946,11 @@ router.get('/discover', verifyToken, async (req, res) => {
         // Privacy promise: outsiders see the street, never the house number
         // or unit — unless they typed that number themselves (the join /
         // claim flow), or already belong to the home. A claim alone is not access.
-        const reveal = member || queryKnowsNumber(tokens, h.address);
+        const reveal = theirs || queryKnowsNumber(tokens, h.address);
 
         return {
           id: h.id,
-          name: member ? h.name || null : null,
+          name: theirs ? h.name || null : null,
           address: reveal ? h.address : redactStreet(h.address),
           address_redacted: !reveal,
           city: h.city,
@@ -1925,7 +1960,7 @@ router.get('/discover', verifyToken, async (req, res) => {
           visibility: h.visibility,
           // Knowing an address is not permission to link its resident's account.
           owner: serializeOwnerForViewer(chatPersonRow(owner, ownerPeople), { reveal: member }),
-          is_member: memberSet.has(h.id),
+          is_member: memberSet.has(h.id) || addedIds.has(h.id),
           claim_status: claimMap.get(h.id) || null,
           _score: score,
           _knowsEveryWord: knowsEveryWord,
@@ -2012,12 +2047,11 @@ router.get('/:id/public-profile', verifyToken, async (req, res) => {
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle(),
-      supabaseAdmin
+      onlyHousehold(supabaseAdmin
         .from('HomeOccupancy')
         .select('id')
         .eq('home_id', homeId)
-        .eq('user_id', userId)
-        .eq('is_active', true)
+        .eq('user_id', userId))
         .maybeSingle(),
     ]);
 
@@ -2046,11 +2080,16 @@ router.get('/:id/public-profile', verifyToken, async (req, res) => {
  */
 router.post('/:id/request-household-from-owner', verifyToken, validate(requestHouseholdFromOwnerSchema), async (req, res) => {
   try {
+    // Read before anything is saved: an owner on either side of a block with the requester isn't told about the request.
+    // The answer counts every owner, so it never says who blocked whom.
+    const blocked = await homeInvitationService.blockedAround(req.user.id);
     const result = await homeInvitationService.write({ homeId: req.params.id, actorId: req.user.id,
       action: 'request', payload: { requested_identity: req.body.requested_identity } });
     try {
+      const told = [...new Set([...result.notify_user_ids, ...await homeInvitationService.adminsOf(req.params.id)])]
+        .filter((id) => id !== req.user.id && !blocked.has(id));
       await require('../services/notificationService').notifyHouseholdAccessRequest({
-        ownerUserIds: result.notify_user_ids, requesterName: await homeInvitationService.personName(req.user.id, 'Someone'), homeLabel: result.home_label,
+        ownerUserIds: told, requesterName: await homeInvitationService.personName(req.user.id, 'Someone', told, 'askingForAHome'), homeLabel: result.home_label,
         homeId: req.params.id, requesterUserId: req.user.id, requestedIdentity: req.body.requested_identity,
         requestId: result.request_id,
       });
@@ -2351,7 +2390,7 @@ router.post('/:id/move-out', verifyToken, async (req, res) => {
     // the current recipients returned by that transaction after it succeeds.
     if (result.notify_user_ids?.length) {
       try {
-        const userName = await homeInvitationService.personName(req.user.id, 'A member');
+        const userName = await homeInvitationService.personName(req.user.id, 'A member', result.notify_user_ids);
         await require('../services/notificationService').createBulkNotifications(result.notify_user_ids.map(userId => ({
           userId, type: 'member_moved_out', title: 'Member moved out', body: `${userName} has moved out.`,
           link: `/homes/${req.params.id}/members`, metadata: { home_id: req.params.id, moved_out_user_id: req.user.id },
@@ -2486,7 +2525,7 @@ router.get('/:id/private-data', verifyToken, async (req, res) => {
     }
 
     res.json({
-      privateData: privateData || []
+      privateData: await withNamedCreators(privateData)
     });
 
   } catch (err) {
@@ -2494,6 +2533,16 @@ router.get('/:id/private-data', verifyToken, async (req, res) => {
     res.status(500).json({ error: 'Failed to fetch private data' });
   }
 });
+
+// Who added a Home's note, in the keys its row has (username, name): as neighbors see them (services/chatPeople.js).
+async function withNamedCreators(rows) {
+  const people = await loadChatPeople((rows || []).map((row) => row.created_by));
+  return (rows || []).map((row) => {
+    if (!row.creator) return row;
+    const { username, name } = chatPersonRow({ id: row.created_by, ...row.creator }, people);
+    return { ...row, creator: { username, name } };
+  });
+}
 
 /**
  * POST /api/homes/:id/public-data
@@ -2584,7 +2633,7 @@ router.get('/:id/public-data', verifyToken, async (req, res) => {
     }
 
     res.json({
-      publicData: publicData || []
+      publicData: await withNamedCreators(publicData)
     });
 
   } catch (err) {
@@ -2845,8 +2894,7 @@ function registerHomeRecordRoutes(path, kind) {
       const records = kind === 'event'
         ? result.records.sort((a, b) => new Date(a.start_at) - new Date(b.start_at))
         : kind === 'task' ? [...result.records].sort(compareHomeTasks) : result.records;
-      res.json({ [path]: records, ...(kind === 'task' ? {
-        collection_capabilities: { can_create: result.can_create },
+      res.json({ [path]: records, collection_capabilities: { can_create: result.can_create }, ...(kind === 'task' ? {
         task_session: { ...getRequestSessionScope(req), home_id: req.params.id },
       } : {}) });
     } catch (error) { homeRecordService.sendError(res, error); }
@@ -3280,9 +3328,8 @@ router.get('/:id/bills/:billId/splits', verifyToken, requireSharedHomeContent, a
 // created_by` so the new design's forward-looking task list works
 // alongside the historical "I performed this" log.
 //
-// Authz: list/get requires home membership (no special permission);
-// create/update/delete require `home.edit` (mirrors the bills/packages
-// pattern — managers + admins + owners can write).
+// Authz: list/get requires `maintenance.view`; create/update/delete require
+// `home.edit` or `maintenance.manage` (managers, admins and owners).
 
 const MAINTENANCE_STATUS_VALUES = new Set([
   'scheduled', 'in_progress', 'completed', 'cancelled'
@@ -3297,7 +3344,7 @@ const MAINTENANCE_CATEGORY_VALUES = new Set([
 const maintenanceCostSchema = Joi.number().min(0).max(9999999999.99)
   .precision(2).strict().allow(null).optional();
 
-// `access` is the route's own current read (maintenance.view or home.edit). It
+// `access` is the route's own current read (maintenance.view or can_manage_maintenance). It
 // carries the viewer's full effective permissions, so docs.view needs no second read.
 async function visibleMaintenanceDocuments(homeId, userId, access, documentIds) {
   const ids = [...new Set(documentIds.filter(Boolean))];
@@ -3391,7 +3438,7 @@ router.post('/:id/maintenance', verifyToken, requireSharedHomeContent, async (re
     const { id: homeId } = req.params;
     const userId = req.user.id;
 
-    const access = await checkHomePermission(homeId, userId, 'home.edit');
+    const access = await checkHomePermission(homeId, userId, 'can_manage_maintenance');
     if (!access.hasAccess) return res.status(403).json({ error: 'No permission to manage maintenance' });
 
     const { task, vendor, cost, recurrence, due_date, status, performed_at, notes, category, performer_contact, document_id, clientRequestId } = req.body || {};
@@ -3507,7 +3554,7 @@ router.put('/:id/maintenance/:taskId', verifyToken, requireSharedHomeContent, as
     const { id: homeId, taskId } = req.params;
     const userId = req.user.id;
 
-    const access = await checkHomePermission(homeId, userId, 'home.edit');
+    const access = await checkHomePermission(homeId, userId, 'can_manage_maintenance');
     if (!access.hasAccess) return res.status(403).json({ error: 'No permission to manage maintenance' });
 
     const { data: current, error: readError } = await supabaseAdmin.from('HomeMaintenanceLog')
@@ -3620,7 +3667,7 @@ router.delete('/:id/maintenance/:taskId', verifyToken, requireSharedHomeContent,
     const { id: homeId, taskId } = req.params;
     const userId = req.user.id;
 
-    const access = await checkHomePermission(homeId, userId, 'home.edit');
+    const access = await checkHomePermission(homeId, userId, 'can_manage_maintenance');
     if (!access.hasAccess) return res.status(403).json({ error: 'No permission to manage maintenance' });
 
     const { error } = await supabaseAdmin
@@ -3845,10 +3892,11 @@ router.get('/:id/documents', verifyToken, async (req, res) => {
     // `actor_name` does; a deleted account leaves it null.
     const people = await loadChatPeople((data || []).map(document => document.uploader?.id));
     res.json({
-      permissions: (access.permissions || []).filter(permission => ['docs.view', 'docs.upload', 'docs.manage'].includes(permission)),
+      permissions: (access.permissions || []).filter(permission => ['docs.view', 'docs.upload', 'docs.manage',
+        'home.edit' /* may share one by link */].includes(permission)),
       documents: (data || []).map(({ uploader, ...document }) => ({
         ...serializeHomeDocument(document),
-        uploaded_by_name: uploader ? people.get(String(uploader.id))?.displayName || displayNameFromUser(uploader) : null,
+        uploaded_by_name: uploader ? chatPersonRow({ ...uploader, name: displayNameFromUser(uploader) }, people).name : null,
       })),
     });
   } catch (err) {
@@ -4269,31 +4317,19 @@ router.get('/:id/businesses/search', verifyToken, requireSharedHomeContent, asyn
 
     if (!q || q.length < 2) return res.json({ results: [] });
 
-    const { data: businesses } = await supabaseAdmin
-      .from('User')
-      .select('id, username, name, profile_picture_url, average_rating, review_count')
-      .eq('account_type', 'business')
-      .or(`name.ilike.${ilikeContains(q)},username.ilike.${ilikeContains(q)}`)
-      .limit(10);
-
-    // Also get profile info for results
-    const ids = (businesses || []).map(b => b.id);
-    let profileMap = {};
-    if (ids.length > 0) {
-      const { data: profiles } = await supabaseAdmin
-        .from('BusinessProfile')
-        .select('business_user_id, categories, business_type, is_published')
-        .in('business_user_id', ids)
-        .eq('is_published', true);
-      for (const p of (profiles || [])) profileMap[p.business_user_id] = p;
-    }
-
-    const results = (businesses || [])
-      .filter(b => profileMap[b.id]) // Only show published businesses
-      .map(b => ({
-        ...b,
-        profile: profileMap[b.id],
-      }));
+    // Published businesses, found as every other business search finds them, the ones near this home first.
+    const { resolveHomeLocation } = require('./businessDiscovery').helpers;
+    const at = await resolveHomeLocation(homeId);
+    const businesses = await businessesByText({ q, center: at?.lat != null ? { lat: at.lat, lng: at.lon } : null, typing: true, limit: 10 });
+    const results = businesses.map((b) => ({
+      id: b.business_user_id,
+      username: b.username,
+      name: b.name,
+      profile_picture_url: b.profile_picture_url,
+      average_rating: b.average_rating,
+      review_count: b.review_count,
+      profile: { business_user_id: b.business_user_id, categories: b.categories, business_type: b.business_type, is_published: true },
+    }));
 
     res.json({ results });
   } catch (err) {
@@ -4315,16 +4351,17 @@ router.get('/:id/emergencies', verifyToken, async (req, res) => {
     const { id: homeId } = req.params;
     const userId = req.user.id;
 
-    // Emergency info holds the household's medical and legal details. Every
-    // client shows it only with sensitive.view (owners, and people an owner
-    // granted it), so membership alone must not return it.
-    const access = await checkHomePermission(homeId, userId, 'sensitive.view');
+    // Emergency info: shutoffs and contacts, and the household's medical and
+    // legal details. For the people who live there and whoever reads the home's
+    // sensitive records (homeAccessPolicy.seesEmergencyInfo): never a guest, a
+    // helper, a child, or a claim that stepped back for a proof.
+    const access = await checkHomePermission(homeId, userId, 'emergency.view');
     if (!access.hasAccess) return denied();
 
     // Reuse the shared Home reader's current IAM, SQL context and Home/owner
-    // state fence. A sensitivity grant does not reopen a frozen household.
+    // state fence. The right to read it does not reopen a frozen household.
     const opening = await homeListService.readAccessState(homeId, userId);
-    if (opening.mode !== 'shared' || !opening.access.permissions.includes('sensitive.view')) return denied();
+    if (opening.mode !== 'shared' || !opening.access.permissions.includes('emergency.view')) return denied();
     const openingKey = JSON.stringify(opening);
 
     const { data, error } = await supabaseAdmin
@@ -4339,7 +4376,7 @@ router.get('/:id/emergencies', verifyToken, async (req, res) => {
     }
 
     const current = await homeListService.readAccessState(homeId, userId);
-    if (current.mode !== 'shared' || !current.access.permissions.includes('sensitive.view')) return denied();
+    if (current.mode !== 'shared' || !current.access.permissions.includes('emergency.view')) return denied();
     if (JSON.stringify(current) !== openingKey) {
       return res.status(503).json({ error: 'Home access changed while loading. Please retry.', code: 'HOME_LIST_ACCESS_CHANGED' });
     }
@@ -4976,15 +5013,29 @@ router.post('/:id/claim/:claimId/reject', verifyToken, validate(residencyRejecti
     if (!result.replayed) {
       // Home claims PR 4: a no ends probation (the membership is suspended), and asking again is refused. Their way
       // back is proof by mail, which goes to Pantopus review; the residency page offers it.
-      const probationEnded = result.occupancy?.verification_source === 'probation'
-        && result.occupancy.is_active === false && result.occupancy.verification_status === 'suspended_challenged';
+      const suspended = result.occupancy?.is_active === false && result.occupancy.verification_status === 'suspended_challenged';
+      const probationEnded = suspended && result.occupancy.verification_source === 'probation';
+      // Someone who had proved the address: Pantopus reviews the proof they gave (open_home_residency_dispute). No review
+      // opens when that proof isn't for the home's address as it is now, so the notice says so only when there is one.
+      const provedBefore = suspended && result.occupancy.verification_source === 'address';
+      const postcards = require('../services/homePostcardVerificationService');
+      const inReview = provedBefore && await postcards.openDispute(req.params.id, result.target_id).then(Boolean, () => null);
+      if (provedBefore) postcards.alertDispute(req.params.id, result.target_id);
+      // Mail isn't offered while a hold stops their postcards here, or while it isn't known what stands: their residency
+      // status says what they can do, and it doesn't say why.
+      const offerMail = inReview !== null
+        && !(await require('../services/addressValidation/addressReviewService').postcardReportOpen(req.params.id, result.target_id).catch(() => true));
+      const answer = probationEnded ? "Someone in the household said you don't live there, so your probation ended."
+        : suspended ? "Someone in the household said you don't live there, so your access ended." : 'The household declined your request.';
       try {
         await require('../services/notificationService').createNotification({
           userId: result.target_id, type: 'residency_rejected', title: probationEnded ? 'Your probation ended' : 'Verification update',
-          body: probationEnded
-            ? "Someone in the household said you don't live there, so your probation ended. If you do live there, verify your address by mail and Pantopus will review it."
-            : "We couldn't verify you for this home. You can try again or verify by mail.",
-          icon: '📬', link: `/homes/${req.params.id}/${probationEnded ? 'residency' : 'waiting-room'}`,
+          body: inReview
+            ? "Someone in the household said you don't live there. You proved the address by mail, so Pantopus is reviewing it. Your access stays off until then."
+            : !offerMail ? `${answer} Open your residency status to see what you can do next.`
+              : suspended ? `${answer} If you do live there, verify your address by mail and Pantopus will review it.`
+                : `${answer} If you live there, verify your address by mail and Pantopus will review it, or send your request again.`,
+          icon: '📬', link: `/homes/${req.params.id}/residency`,
           metadata: { home_id: req.params.id, claim_id: req.params.claimId },
         });
       } catch (err) { logger.error('Residency rejection notification failed', { errorCode: err.code }); }
@@ -5498,7 +5549,7 @@ router.get('/:id/activity', verifyToken, async (req, res) => {
         .eq('home_id', homeId),
     ]);
 
-    const entries = (dataRes.status === 'fulfilled' ? dataRes.value.data : null) || [];
+    const entries = await homeClaimRoutingService.withoutClaimants(dataRes.status === 'fulfilled' ? dataRes.value.data : null);
     const total = (countRes.status === 'fulfilled' ? countRes.value.count : null) ?? 0;
 
     res.json({
@@ -5754,7 +5805,7 @@ router.get('/:id/timeline', verifyToken, async (req, res) => {
     const [dataRes, countRes] = await Promise.allSettled([
       excludeHiddenHomeActivity(supabaseAdmin
         .from('HomeAuditLog')
-        .select('id, action, actor_user_id, metadata, created_at, actor:actor_user_id(id, username, name, first_name, middle_name, last_name)')
+        .select('id, action, actor_user_id, target_type, target_id, metadata, created_at, actor:actor_user_id(id, username, name, first_name, middle_name, last_name)')
         .eq('home_id', homeId))
         // Rows written in one transaction share created_at; id breaks the tie
         // so offset pages neither repeat nor skip a row.
@@ -5770,7 +5821,7 @@ router.get('/:id/timeline', verifyToken, async (req, res) => {
     if ([dataRes, countRes].some(result => result.status !== 'fulfilled' || !result.value || result.value.error)) {
       return res.status(503).json({ error: 'Current home activity could not be loaded.', code: 'HOME_TIMELINE_UNAVAILABLE' });
     }
-    const rows = (dataRes.status === 'fulfilled' ? dataRes.value.data : null) || [];
+    const rows = await homeClaimRoutingService.withoutClaimants(dataRes.value.data);
     const total = (countRes.status === 'fulfilled' ? countRes.value.count : null) ?? 0;
     // Actors go by the Local Profile name they show neighbors (services/chatPeople.js).
     const people = await loadChatPeople(rows.map(row => row.actor?.id));
@@ -5779,7 +5830,7 @@ router.get('/:id/timeline', verifyToken, async (req, res) => {
       action: row.action,
       description: describeHomeActivity(row),
       actor_id: row.actor_user_id || null,
-      actor_name: row.actor ? people.get(String(row.actor.id))?.displayName || displayNameFromUser(row.actor) : null,
+      actor_name: row.actor ? chatPersonRow({ ...row.actor, name: displayNameFromUser(row.actor) }, people).name : null,
       metadata: row.metadata || {},
       created_at: row.created_at,
     }));
@@ -5852,14 +5903,15 @@ router.get('/:id/property-value', verifyToken, async (req, res) => {
 
 /**
  * The Home Money Check's appeal packet (services/appealPacket.js): for the Home's confirmed owner, where the county is
- * on the switch file's appeal_packet list and values the home above similar homes. Off everywhere until then. It is
- * bought once for a Home and a county value year, on the web.
+ * on the switch file's appeal_packet list and what its boards count points to a lower value. Off everywhere until then. It is
+ * bought once for a Home and a county value year. What a person sees of it is on Tax appeal (GET /api/tax-appeal).
  *
  * GET  /api/homes/:id/appeal-packet            what the packet holds, its price and whether this person has bought it;
- *                                              { available: false } to anyone else
- * POST /api/homes/:id/appeal-packet/checkout   a Stripe Checkout page for it ({ request_id })
- * POST /api/homes/:id/appeal-packet/confirm    back from that page ({ reference }): record it once Stripe says it was paid
- * GET  /api/homes/:id/appeal-packet/pdf        the packet, for the person who bought it
+ *                                              { available: false } to anyone else (websites before December 26, 2026)
+ * POST /api/homes/:id/appeal-packet/checkout   a Stripe Checkout page for it ({ request_id, notice_date? }): { url, reference }
+ * POST /api/homes/:id/appeal-packet/confirm    back from that page ({ reference }): record it once Stripe says it was paid.
+ *                                              `duplicate`: they had it already, and this payment was given back
+ * GET  /api/homes/:id/appeal-packet/pdf        the packet, for the person who bought it (?value_year=: which year's)
  */
 const appealPacketError = (res, err, homeId) => {
   if (err.code?.startsWith('APPEAL_PACKET_') && err.status) return res.status(err.status).json({ error: err.message, code: err.code });
@@ -5867,6 +5919,7 @@ const appealPacketError = (res, err, homeId) => {
   return res.status(503).json({ error: 'The packet could not be loaded. Please retry.', code: 'APPEAL_PACKET_UNAVAILABLE' });
 };
 const NO_APPEAL_PACKET = { error: 'There is no packet for this home.', code: 'APPEAL_PACKET_NONE' };
+const noticeDate = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).allow(null);
 
 router.get('/:id/appeal-packet', verifyToken, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
@@ -5879,12 +5932,12 @@ router.get('/:id/appeal-packet', verifyToken, async (req, res) => {
   }
 });
 
-router.post('/:id/appeal-packet/checkout', verifyToken, validate(Joi.object({ request_id: Joi.string().uuid().required() })), async (req, res) => {
+router.post('/:id/appeal-packet/checkout', verifyToken, validate(Joi.object({ request_id: Joi.string().uuid().required(), notice_date: noticeDate })), async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   try {
-    const packet = await appealPacket.forOwner(req.params.id, req.user.id);
+    const packet = await appealPacket.forOwner(req.params.id, req.user.id, { noticeDate: req.body.notice_date });
     if (!packet.ok) return res.status(404).json(NO_APPEAL_PACKET);
-    return res.json(await appealPacket.checkout(packet, req.user.id, req.body.request_id));
+    return res.json(await appealPacket.checkout(packet, req.user.id, req.body.request_id, { surface: clientSurface(req), email: req.user.email }));
   } catch (err) {
     return appealPacketError(res, err, req.params.id);
   }
@@ -5896,8 +5949,9 @@ router.post('/:id/appeal-packet/confirm', verifyToken, validate(Joi.object({ ref
     const bought = await appealPacket.confirm(req.body.reference, req.user.id);
     if (bought.home_id !== req.params.id) return res.status(403).json({ error: 'This purchase is for another home.', code: 'APPEAL_PACKET_NOT_YOURS' });
     const packet = await appealPacket.forOwner(req.params.id, req.user.id);
-    if (!packet.ok) return res.json({ available: false });
-    return res.json({ ...appealPacket.summary(packet), purchased: await appealPacket.purchased(packet, req.user.id) });
+    const { duplicate } = bought;
+    if (!packet.ok) return res.json({ available: false, duplicate });
+    return res.json({ ...appealPacket.summary(packet), purchased: await appealPacket.purchased(packet, req.user.id), duplicate });
   } catch (err) {
     return appealPacketError(res, err, req.params.id);
   }
@@ -5906,12 +5960,11 @@ router.post('/:id/appeal-packet/confirm', verifyToken, validate(Joi.object({ ref
 router.get('/:id/appeal-packet/pdf', verifyToken, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   try {
-    const packet = await appealPacket.forOwner(req.params.id, req.user.id, { list: true });
-    if (!packet.ok) return res.status(404).json(NO_APPEAL_PACKET);
-    if (!(await appealPacket.purchased(packet, req.user.id))) return res.status(402).json({ error: 'Buy the packet to download it.', code: 'APPEAL_PACKET_UNPAID' });
-    const file = await appealPacket.pdf(packet);
-    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${appealPacket.summary(packet).file_name}"`, 'Content-Length': String(file.length) });
-    return res.send(file);
+    const asked = typeof req.query.value_year === 'string' && /^\d{1,4}$/.test(req.query.value_year) ? Number(req.query.value_year) : null;
+    const packet = await appealPacket.pdfFor(req.params.id, req.user.id, asked);
+    if (!packet) return res.status(402).json({ error: 'Buy the packet to download it.', code: 'APPEAL_PACKET_UNPAID' });
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${packet.name}"`, 'Content-Length': String(packet.file.length) });
+    return res.send(packet.file);
   } catch (err) {
     return appealPacketError(res, err, req.params.id);
   }

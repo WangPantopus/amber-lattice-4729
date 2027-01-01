@@ -22,16 +22,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -50,6 +46,7 @@ import app.pantopus.android.data.api.models.mailbox.v2.DrawerMail
 import app.pantopus.android.ui.components.CompactButton
 import app.pantopus.android.ui.components.CompactButtonSize
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.onHardwareEnter
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardArt
 import app.pantopus.android.ui.screens.mailbox.components.MailKind
 import app.pantopus.android.ui.screens.mailbox.components.MailPieceMapper
@@ -76,7 +73,7 @@ sealed interface MailVaultShelf {
     data object Archived : MailVaultShelf
 }
 
-/** "Search everything you have filed", searched on the server when the keyboard's search key is pressed. */
+/** "Search everything you have filed", searched on the server as it is typed. */
 @Composable
 fun MailVaultSearchField(
     query: String,
@@ -115,17 +112,14 @@ fun MailVaultSearchField(
                 singleLine = true,
                 textStyle = TextStyle(fontSize = 15.sp, color = PantopusColors.appText),
                 cursorBrush = SolidColor(PantopusColors.primary600),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit() }),
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         // A hardware keyboard's Enter searches too, and goes no further (it would reach the screen's buttons).
-                        .onPreviewKeyEvent { event ->
-                            val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
-                            if (enter && event.type == KeyEventType.KeyUp) submit()
-                            enter
-                        }.semantics { contentDescription = "Search everything you have filed" }
+                        .onHardwareEnter(submit)
+                        .semantics { contentDescription = "Search everything you have filed" }
                         .testTag("mailVaultSearch"),
             )
         }
@@ -267,6 +261,26 @@ fun MailVaultLinkRow(
     }
 }
 
+/** A saved coupon opens live (its code, or that it was used); everything else opens as the letter it is. */
+@Composable
+private fun filedOpen(
+    row: DrawerMail,
+    onOpen: () -> Unit,
+): () -> Unit {
+    val openOffer = LocalOpenLocalOffer.current
+    val delivery = row.localOffer?.takeIf { it.kind == "coupon" }?.deliveryId
+    return if (delivery != null && openOffer != null) ({ openOffer(delivery, row.recipientHomeId) }) else onOpen
+}
+
+/** The scrap of paper a filed piece shows: amber for a coupon or its receipt, else its kind's own paper. */
+private fun filedPaper(
+    row: DrawerMail,
+    kind: MailKind,
+) = if (row.localOffer != null) PantopusColors.warmAmberBg else paperOf(kind)
+
+/** Wave E: opens a saved coupon's live offer (its delivery, and the Home it came to); null where nothing provides it. */
+val LocalOpenLocalOffer = staticCompositionLocalOf<((deliveryId: String, homeId: String?) -> Unit)?> { null }
+
 /**
  * A filed (or archived) piece in the Vault: a scrap of its paper, what it is, and who sent it, which folder it's in and
  * when it came ("Riverbend Power · Utilities · Oct 26"). Read as one sentence; a tap opens it.
@@ -280,14 +294,18 @@ fun MailFiledRow(
 ) {
     val kind = MailKind.fromWire(row.kind)
     val card = row.card
-    val title = row.displayTitle?.takeIf { it.isNotBlank() } ?: row.subject?.takeIf { it.isNotBlank() } ?: kind.word
+    // Wave E: a saved coupon, or a coupon order's receipt, is called what it is ("Coupon", "Receipt"), not by its paper.
+    val offer = row.localOffer
+    val word = offer?.label?.takeIf { it.isNotBlank() } ?: kind.word
+    val open = filedOpen(row, onOpen)
+    val title = row.displayTitle?.takeIf { it.isNotBlank() } ?: row.subject?.takeIf { it.isNotBlank() } ?: word
     val from = row.senderDisplay.ifBlank { row.senderBusinessName ?: "Unknown sender" }
     val where = folder ?: if (row.archived && row.lifecycle != "filed") "Archived" else null
     val came = MailPieceMapper.deliveredAt(row)?.let { filedDay(it, zone) }
     val meta = listOfNotNull(from, where, came).joinToString(" · ")
     val spoken =
         buildString {
-            append(if (card != null) "Christmas card from $from" else "${kind.word} from $from, $title")
+            append(if (card != null) "Christmas card from $from" else "$word from $from, $title")
             when {
                 folder != null -> append(", filed in $folder")
                 where != null -> append(", archived")
@@ -304,7 +322,7 @@ fun MailFiledRow(
                 .clip(RoundedCornerShape(12.dp))
                 .background(PantopusColors.appSurface)
                 .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(12.dp))
-                .clickable(onClick = onOpen)
+                .clickable(onClick = open)
                 .padding(horizontal = 14.dp, vertical = Spacing.s2)
                 .clearAndSetSemantics {
                     contentDescription = spoken
@@ -318,7 +336,7 @@ fun MailFiledRow(
                 Modifier
                     .size(width = 34.dp, height = 24.dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(if (card != null) PantopusColors.cardEnvelope else paperOf(kind))
+                    .background(if (card != null) PantopusColors.cardEnvelope else filedPaper(row, kind))
                     .border(1.dp, PantopusColors.mailPostcardRule, RoundedCornerShape(3.dp)),
         ) {
             // A Christmas card shows its picture once it's been opened; its red envelope before that or while sealed.

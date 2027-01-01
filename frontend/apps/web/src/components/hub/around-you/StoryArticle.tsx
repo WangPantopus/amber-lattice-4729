@@ -14,7 +14,8 @@ import type {
 import { dayLabel, publishedLabel, readTimeLabel, shortAgo, whenLabel } from '@/lib/aroundYou';
 import ProfileMenu from '@/components/profile/public/ProfileMenu';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
-import StoryHero, { directionsUrl, storyMasthead, type HeroView } from './StoryHero';
+import MapsButton from '@/components/map/MapsMenu';
+import StoryHero, { storyMasthead, type HeroView } from './StoryHero';
 import type { LightboxPhoto } from './StoryLightbox';
 import { usePictureFailed } from './StoryPicture';
 import { addedToCalendar, downloadIcs, rememberAdded } from './calendar';
@@ -444,7 +445,6 @@ function InlineLocationStrip({
 }) {
   const distance = distanceLabel ?? mapHero.distance_label ?? null;
   const sub = [mapHero.corridor_label, distance].filter(Boolean).join(' · ');
-  const directions = directionsUrl(mapHero.lat, mapHero.lng);
   return (
     <div
       className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--p-border)] bg-[var(--p-surface-raised)] px-3.5 py-2.5"
@@ -467,15 +467,13 @@ function InlineLocationStrip({
         >
           View map
         </button>
-        <a
-          href={directions}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`Directions to ${mapHero.label}, opens in a new tab`}
+        <MapsButton
+          place={{ latitude: mapHero.lat, longitude: mapHero.lng, name: mapHero.label }}
+          label={`Directions to ${mapHero.label}`}
           className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--p-border)] bg-[var(--p-surface)] px-2.5 text-[11px] font-semibold text-[var(--p-ink-sec)] transition hover:bg-[var(--p-surface-sunken)]"
         >
           <Navigation className="h-3 w-3" aria-hidden="true" /> Directions
-        </a>
+        </MapsButton>
       </div>
     </div>
   );

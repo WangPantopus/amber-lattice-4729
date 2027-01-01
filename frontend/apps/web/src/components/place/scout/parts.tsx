@@ -15,6 +15,7 @@
 
 import { Check, Info } from 'lucide-react';
 import type { ScoutAsk, ScoutRent } from '@pantopus/api';
+import { HIT_AREA } from '@/components/archetypes/place/hitArea';
 import Chip, { type ChipVariant } from '@/components/archetypes/primitives/Chip';
 
 // ── One generated question ──────────────────────────────────
@@ -40,7 +41,7 @@ export function AskRow({
         onClick={onToggle}
         aria-pressed={checked}
         aria-label={checked ? `Mark "${ask.question}" as not asked` : `Mark "${ask.question}" as asked`}
-        className={`mt-0.5 w-[22px] h-[22px] rounded-[7px] border-[1.5px] flex items-center justify-center shrink-0 transition ${
+        className={`mt-0.5 w-[22px] h-[22px] rounded-[7px] border-[1.5px] flex items-center justify-center shrink-0 transition ${HIT_AREA.s22} ${
           checked
             ? 'bg-app-home-solid border-app-home text-white'
             : 'bg-app-surface border-app-border text-transparent hover:border-app-home'
@@ -141,7 +142,7 @@ const POSITION_COPY: Record<string, { label: string; variant: ChipVariant }> = {
   below_band: { label: 'Below the band', variant: 'home' },
 };
 
-export function bedroomsLabel(bedrooms: number): string {
+function bedroomsLabel(bedrooms: number): string {
   if (bedrooms === 0) return 'studio';
   return `${bedrooms}-bedroom`;
 }

@@ -77,6 +77,7 @@ struct WifiQRScannerSheet: View {
             .background(Color.black)
         }
         .background(Theme.Color.appBg)
+        .closesOnEscape(perform: onClose)
         .accessibilityIdentifier("addHomeWifiQrScanner")
         .task { await requestAccessIfNeeded() }
     }
@@ -86,6 +87,8 @@ struct WifiQRScannerSheet: View {
             Button(action: onClose) {
                 Icon(.x, size: 22, strokeWidth: 2, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close scanner")
@@ -113,6 +116,8 @@ struct WifiQRScannerSheet: View {
         .padding(Spacing.s3)
         .frame(maxWidth: .infinity)
         .background(Color.black.opacity(0.55))
+        // A caption over the camera, not a strip across a wide iPad window.
+        .padBottomActionWidth()
         .accessibilityIdentifier("addHome_scannerHint")
     }
 
@@ -207,6 +212,7 @@ final class WifiQRScannerController: UIViewController,
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         previewLayer.frame = view.bounds
+        previewLayer.turnsWithScreen(of: view)
     }
 
     deinit {
@@ -221,7 +227,6 @@ final class WifiQRScannerController: UIViewController,
                 return
             }
             session.beginConfiguration()
-            defer { self.session.commitConfiguration() }
             guard let device = AVCaptureDevice.default(
                 .builtInWideAngleCamera,
                 for: .video,
@@ -230,13 +235,23 @@ final class WifiQRScannerController: UIViewController,
                 let input = try? AVCaptureDeviceInput(device: device),
                 session.canAddInput(input),
                 session.canAddOutput(metadataOutput)
-            else { return }
+            else {
+                session.commitConfiguration()
+                return
+            }
             session.addInput(input)
             session.addOutput(metadataOutput)
             metadataOutput.setMetadataObjectsDelegate(self, queue: .main)
             metadataOutput.metadataObjectTypes = [.qr]
+            // Committed before the session starts: starting one inside a configuration throws.
+            session.commitConfiguration()
             isConfigured = true
             session.startRunning()
+            // The preview's connection exists now: turn it to the screen as it is.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                previewLayer.turnsWithScreen(of: view)
+            }
         }
     }
 

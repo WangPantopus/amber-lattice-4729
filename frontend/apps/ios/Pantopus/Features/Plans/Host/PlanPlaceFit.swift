@@ -83,3 +83,12 @@ enum PlanPlacesWarmup {
         )
     }
 }
+
+extension PlanPlacePicker {
+    /// How long the picker keeps asking while the server gathers a new area's places.
+    static let gatherLimit: TimeInterval = 150
+    static let slowLine = "Places near you are taking longer than usual to load. Try again in a minute."
+    static let unavailableLine = "Places near you aren't loading right now. Try again in a minute."
+    /// No fix, no home and no last map center (as on Android).
+    static let noLocationLine = "Share your location or add your home to find places nearby."
+}

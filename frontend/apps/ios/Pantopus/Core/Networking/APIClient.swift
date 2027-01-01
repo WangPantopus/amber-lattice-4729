@@ -298,8 +298,7 @@ final class APIClient: @unchecked Sendable {
         includingNotFound: Bool = false,
         expectedSessionGeneration: Int? = nil
     ) async throws -> DataResponse {
-        let sessionOwner = auth
-        let generation = sessionOwner.requestSessionGeneration
+        let (sessionOwner, generation) = (auth, auth.requestSessionGeneration)
         if let expectedSessionGeneration, generation != expectedSessionGeneration { throw CancellationError() }
         let checkSession: @MainActor () throws -> Void = { [self] in
             guard endpoint.authenticated else { return }
@@ -322,6 +321,8 @@ final class APIClient: @unchecked Sendable {
         // renew it *before* sending, so a cold start never pays the 401 tax.
         // Never for the refresh endpoint itself (single-flight recursion) and
         // never for unauthenticated calls.
+        // Who runs Pantopus AI is told, and agreed to, before anything goes to it.
+        let aiHeaders = try await AINotice.shared.admit(method: endpoint.method.rawValue, path: endpoint.path)
         try checkSession()
         if endpoint.authenticated, sessionOwner.isAccessTokenExpiringSoon {
             let outcome = await sessionOwner.refreshIfPossible()
@@ -340,16 +341,17 @@ final class APIClient: @unchecked Sendable {
         }
         while true {
             try checkSession()
-            let request = try await scopedRequest(endpoint, stepUpToken: stepUpToken, checkSession: checkSession)
+            let request = try await scopedRequest(endpoint, stepUpToken: stepUpToken, headers: aiHeaders, checkSession: checkSession)
             do {
                 let response = try await executeOnce(
                     request, endpoint: endpoint, includingForbidden: includingForbidden, includingNotFound: includingNotFound
                 )
                 try checkSession()
-                return response
+                let same = auth === sessionOwner && sessionOwner.requestSessionGeneration == generation
+                return ShownMarks.noted(response, data: response.data, path: endpoint.path, sameSignIn: same)
             } catch let signal as StepUpRequiredSignal {
                 try checkSession()
-                guard endpoint.authenticated, !didAttemptStepUp else { throw APIError.forbidden() }
+                guard endpoint.authenticated, endpoint.asksForProofAgain, !didAttemptStepUp else { throw APIError.forbidden() }
                 didAttemptStepUp = true
                 let token = await sessionOwner.obtainStepUpToken(purpose: signal.purpose, methods: signal.methods)
                 try checkSession()
@@ -410,11 +412,11 @@ final class APIClient: @unchecked Sendable {
     /// before dispatch. Auth decisions and their guards run on the same actor.
     @MainActor
     private func scopedRequest(
-        _ endpoint: Endpoint, stepUpToken: String?, checkSession: @MainActor () throws -> Void
+        _ endpoint: Endpoint, stepUpToken: String?, headers: [String: String], checkSession: @MainActor () throws -> Void
     ) async throws -> URLRequest {
-        let request = try await buildRequest(
-            for: endpoint, extraHeaders: stepUpToken.map { [Self.stepUpHeader: $0] } ?? [:]
-        )
+        var extraHeaders = headers
+        extraHeaders[Self.stepUpHeader] = stepUpToken
+        let request = try await buildRequest(for: endpoint, extraHeaders: extraHeaders)
         try checkSession()
         if let dispatchGuard = endpoint.dispatchGuard {
             try dispatchGuard()
@@ -599,7 +601,7 @@ final class APIClient: @unchecked Sendable {
         // Device identity travels on every request once it exists (CONTRACT
         // "Headers"): the backend uses it for push-token linkage and audit,
         // never as proof — proof is the DPoP signature.
-        if let deviceId = await auth.deviceId {
+        if endpoint.namesDevice, let deviceId = await auth.deviceId {
             request.setValue(deviceId, forHTTPHeaderField: Self.deviceIdHeader)
         }
 
@@ -705,6 +707,11 @@ public struct Endpoint: Sendable {
     /// Off for a quick check that must answer within its own budget (one try, no retry after a blip): the Around you
     /// check of a `/posts/<id>` link (AYM contract §3.6) opens the post page instead.
     public let retries: Bool
+    /// False where the request brings a proof that is good once, and the caller looks first whether it counted already. Otherwise a refused
+    /// proof is asked for again right here.
+    public var asksForProofAgain = true
+    /// Off, with `authenticated` off, for a plain count that says neither who sent it nor from which phone.
+    public let namesDevice: Bool
 
     public init(
         method: Method,
@@ -720,6 +727,7 @@ public struct Endpoint: Sendable {
         verifiesCredential: Bool = false,
         reportsServerErrors: Bool = true,
         retries: Bool = true,
+        namesDevice: Bool = true,
         dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
     ) {
         self.dispatchGuard = dispatchGuard
@@ -736,6 +744,7 @@ public struct Endpoint: Sendable {
         self.verifiesCredential = verifiesCredential
         self.reportsServerErrors = reportsServerErrors
         self.retries = retries
+        self.namesDevice = namesDevice
     }
 }
 

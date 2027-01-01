@@ -7,6 +7,15 @@
 
 import Foundation
 
+/// `GET /api/mailbox/compose/sender`: whether this person may send letters, the send's own first rule (a verified home).
+public struct MailComposeSenderResponse: Decodable, Sendable {
+    public let canSend: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case canSend = "can_send"
+    }
+}
+
 /// Envelope from `GET /api/mailbox/compose/recipients`.
 public struct MailComposeRecipientsResponse: Decodable, Sendable {
     public let recipients: [MailRecipientDTO]

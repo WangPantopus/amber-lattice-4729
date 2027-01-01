@@ -11,6 +11,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { passStatus } from '@/components/home/share/ShareCenter';
 import { failureMessage, shareFailure } from '@/components/home/share/shareFailure';
 import IssuedShareLink from '@/components/home/share/IssuedShareLink';
+import PassContents, { passNeedsWifi, useSavedPassParts } from '@/components/home/share/PassContents';
 
 const TEMPLATES: { id: string; label: string; icon: typeof Wifi; duration: string; color: string }[] = [
   { id: 'wifi_only', label: 'Wi-Fi Only',       icon: Wifi,         duration: '2 hours',  color: '#0284c7' },
@@ -22,11 +23,11 @@ const TEMPLATES: { id: string; label: string; icon: typeof Wifi; duration: strin
 function formatExpiry(d: string) {
   const diff = new Date(d).getTime() - Date.now();
   if (diff < 0) return 'Expired';
-  const hrs = Math.floor(diff / 3600000);
-  if (hrs < 1) return `${Math.floor(diff / 60000)}m remaining`;
-  if (hrs < 24) return `${hrs}h remaining`;
-  // A 48-hour pass read "1d remaining"; show the hours past the last whole day.
-  return hrs % 24 ? `${Math.floor(hrs / 24)}d ${hrs % 24}h remaining` : `${hrs / 24}d remaining`;
+  // A started minute counts whole: a pass just made for two hours says two hours.
+  const mins = Math.ceil(diff / 60000);
+  const hrs = Math.floor(mins / 60);
+  const parts: [number, string][] = hrs >= 24 ? [[Math.floor(hrs / 24), 'd'], [hrs % 24, 'h']] : [[hrs, 'h'], [mins % 60, 'm']];
+  return `${parts.filter(([n]) => n > 0).map(([n, unit]) => `${n}${unit}`).join(' ') || '1m'} remaining`;
 }
 
 // The same names the apps show for each kind (never the raw `wifi_only`).
@@ -39,6 +40,7 @@ function ShareContent() {
   const { id: homeId } = useParams<{ id: string }>();
 
   const [passes, setPasses] = useState<GuestPass[]>([]);
+  const savedParts = useSavedPassParts(homeId);
   const [loading, setLoading] = useState(true);
   // A failed read is shown as unavailable with a retry, never as an empty list.
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -171,9 +173,10 @@ function ShareContent() {
 
           {selectedTemplate && (
             <div className="space-y-3 pt-2">
+              <PassContents kind={selectedTemplate} saved={savedParts} />
               <input type="text" value={guestName} onChange={(e) => setGuestName(e.target.value)} placeholder="Guest name"
                 className="w-full px-3 py-2 border border-app-border rounded-lg text-sm text-app-text bg-app-surface placeholder:text-app-text-muted focus:outline-none focus:ring-2 focus:ring-emerald-400" />
-              <button onClick={handleCreatePass} disabled={creating || !guestName.trim()}
+              <button onClick={handleCreatePass} disabled={creating || !guestName.trim() || passNeedsWifi(selectedTemplate, savedParts)}
                 className="w-full flex items-center justify-center gap-2 py-2.5 bg-emerald-600 text-white rounded-lg font-semibold text-sm hover:bg-emerald-700 disabled:opacity-50 transition">
                 {creating ? 'Creating...' : <><Share2 className="w-4 h-4" /> Create & Share</>}
               </button>

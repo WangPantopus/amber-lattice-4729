@@ -14,21 +14,17 @@ final class HomeResidencyReviewViewModel: Identifiable {
     private var generation = 0
     private var visible = false
     private(set) var isWorking = false
+    /// Beside the queue: the request before lets go of its read, or its saved decision is put away.
+    private(set) var isGoingOn = false
+    /// Beside the queue: what was typed waits here while the page is off the screen (another tab of the app) or reads
+    /// again.
+    private var keepsTyped = false
     private(set) var opened = false
     private(set) var error: String?
     private(set) var claimant: String?
-    var reviewed = false
-    var action: HomeResidencyDecision {
-        didSet { if action != oldValue { reviewed = false } }
-    }
-
-    var role = HomeResidencyReviewRole.member {
-        didSet { if role != oldValue { reviewed = false } }
-    }
-
-    var reason = "" {
-        didSet { if reason != oldValue { reviewed = false } }
-    }
+    var action: HomeResidencyDecision
+    var role = HomeResidencyReviewRole.member
+    var reason = ""
 
     init(
         scope: HomeResidencyReviewScope,
@@ -87,8 +83,13 @@ final class HomeResidencyReviewViewModel: Identifiable {
         coordinator.pending == nil && review?.canDecide(actorId: scope.actorId) == true
     }
 
+    /// The first name to speak of the applicant by; nil when the server gave none.
+    var firstName: String? {
+        claimant?.split(separator: " ").first.map(String.init)
+    }
+
     var unavailableDecisionMessage: String {
-        if review?.applicantId == scope.actorId { return "You can’t approve or reject your own request." }
+        if review?.applicantId == scope.actorId { return "You can’t answer your own request." }
         return "This request was already decided."
     }
 
@@ -98,7 +99,7 @@ final class HomeResidencyReviewViewModel: Identifiable {
     }
 
     var canSubmit: Bool {
-        canDecide && reviewed && (action == .approve || reason.utf16.count <= 2000)
+        canDecide && (action == .approve || reason.utf16.count <= 2000)
     }
 
     var canAcknowledge: Bool {
@@ -121,7 +122,7 @@ final class HomeResidencyReviewViewModel: Identifiable {
         opened = false
         error = nil
         claimant = nil
-        resetForm()
+        startForm()
         coordinator.hide()
     }
 
@@ -131,13 +132,32 @@ final class HomeResidencyReviewViewModel: Identifiable {
         guard isCurrent else { error = HomeResidencyReviewError.sessionChanged.localizedDescription
             return
         }
-        resetForm()
+        startForm()
         await run { revision in
             try await self.coordinator.open(requestedClaim: self.requestedClaim)
             guard self.current(revision) else { return }
             self.opened = true
+            // Decided by someone else meanwhile: nothing is left to give a reason for.
+            if self.coordinator.pending == nil, !self.showsDecisionForm { self.resetForm() }
             await self.loadClaimant(revision)
         }
+    }
+
+    /// Beside the queue one request takes another's place at once: the one before gets the time to let go of its read. A
+    /// decision saved there and shown as saved (`decided`, its request id) is put away first, as its Done does.
+    func openAfterPrevious(goingOnFrom decided: String? = nil) async {
+        keepsTyped = true
+        isGoingOn = decided != nil || coordinator.isHeldElsewhere
+        defer { isGoingOn = false }
+        for _ in 0..<300 where coordinator.isHeldElsewhere {
+            try? await Task.sleep(for: .milliseconds(50))
+            if Task.isCancelled { return }
+        }
+        if decided == nil { isGoingOn = false }
+        await open()
+        guard let decided, let saved = coordinator.pending, saved.requestId == decided, saved.receipt != nil,
+              isRecoveringAnotherClaim else { return }
+        await acknowledge()
     }
 
     func submit() async {
@@ -148,7 +168,6 @@ final class HomeResidencyReviewViewModel: Identifiable {
         await run { revision in
             try self.coordinator.prepare(action: selectedAction, role: selectedRole, reason: selectedReason)
             self.reason = ""
-            self.reviewed = false
             try await self.coordinator.resolve()
             await self.loadClaimant(revision)
         }
@@ -171,11 +190,15 @@ final class HomeResidencyReviewViewModel: Identifiable {
         }
     }
 
+    /// The form for a new read: empty, or beside the queue with what was typed.
+    private func startForm() {
+        if !keepsTyped || !isCurrent { resetForm() }
+    }
+
     private func resetForm() {
         action = initialAction
         role = .member
         reason = ""
-        reviewed = false
     }
 
     private func current(_ revision: Int) -> Bool {
@@ -193,7 +216,6 @@ final class HomeResidencyReviewViewModel: Identifiable {
             try await task(revision)
         } catch {
             guard current(revision) else { return }
-            reviewed = false
             self.error = (error as? HomeResidencyReviewError)?.localizedDescription
                 ?? HomeResidencyReviewError.unavailable.localizedDescription
         }

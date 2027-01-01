@@ -207,12 +207,13 @@ public struct FeedPreferencesSheet: View {
         .task { await viewModel.load() }
         // Muted topics are the redesign's (Pulse S4, launch cut #11).
         .task { await viewModel.loadMutedTopics() }
+        .closesOnEscape(perform: onClose)
         .accessibilityIdentifier("pulsePreferencesSheet")
     }
 
     private var header: some View {
         HStack {
-            Text("Pulse Preferences")
+            Text("What Pulse leaves out")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
@@ -220,6 +221,7 @@ public struct FeedPreferencesSheet: View {
             Button(action: onClose) {
                 Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                     .frame(width: 32, height: 32)
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close preferences")
@@ -319,6 +321,7 @@ public struct FeedPreferencesSheet: View {
                     .frame(height: 40)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulsePreferencesRetry")
@@ -399,6 +402,7 @@ public struct FeedPreferencesSheet: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .padding(.horizontal, Spacing.s2)
                     .frame(minHeight: 44)
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isSaving)

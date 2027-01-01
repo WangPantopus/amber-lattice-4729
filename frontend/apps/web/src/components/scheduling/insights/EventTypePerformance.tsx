@@ -9,7 +9,7 @@
 // architecture change requiring routing restructure; no design frame.
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import { CalendarClock, Pencil } from "lucide-react";
 import * as api from "@pantopus/api";
 import type { Booking, EventType } from "@pantopus/types";

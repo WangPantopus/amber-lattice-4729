@@ -322,6 +322,7 @@ struct ReinventedPostLayersBarView: View {
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
+                                .pointerHighlight(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("composePulseLayers.removeAll")
@@ -348,6 +349,7 @@ struct ReinventedPostLayersBarView: View {
                 .padding(.horizontal, Spacing.s3)
                 .frame(height: 30)
                 .background(Capsule().fill(count > 0 ? Theme.Color.primaryTint.opacity(0.12) : Theme.Color.appSurfaceRaised))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 // Drawn 30 pt tall, 44 pt to the finger.
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -356,121 +358,5 @@ struct ReinventedPostLayersBarView: View {
         .accessibilityLabel(count > 0 ? "\(title), \(count) on the photo" : title)
         .accessibilityHint(hint)
         .accessibilityIdentifier("composePulseLayers.\(tool.rawValue)")
-    }
-}
-
-// MARK: - The editor
-
-/// The Studio's tools over the post's first photo, shown whole: a place on it is a place on the picture. Stamps and Play
-/// open the Studio's tray, Illuminate its sheet; what is placed is dragged where it belongs. Done keeps everything.
-struct ReinventedPostLayersEditor: View {
-    let layers: ReinventedPostLayers
-    let model: MomentsComposerModel
-    let image: UIImage
-    let onDone: () -> Void
-    @State private var sheet: PulseComposeLayerTool?
-    @State private var opened = false
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            VStack(spacing: 0) {
-                header
-                picture
-                    .padding(.horizontal, Spacing.s3)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                tools
-            }
-        }
-        .environment(\.colorScheme, .dark)
-        .sheet(item: $sheet) { tool in
-            Group {
-                if tool == .dots {
-                    MomentsStudioIlluminate(model: model) { sheet = nil }
-                } else {
-                    MomentsStudioTray(model: model, stamps: layers.stamps) { sheet = nil }
-                }
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-            .environment(\.colorScheme, .dark)
-        }
-        // The button pressed in the composer opens its own sheet, once.
-        .task {
-            guard !opened else { return }
-            opened = true
-            sheet = layers.editing
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("composePulseLayers.editor")
-    }
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: Spacing.s3) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("On the first photo")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Color.white)
-                    .accessibilityAddTraits(.isHeader)
-                Text("People see these when they open the photo.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.white.opacity(0.75))
-            }
-            Spacer(minLength: 0)
-            Button(action: onDone) {
-                Text("Done")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color.black)
-                    .padding(.horizontal, Spacing.s4)
-                    .frame(height: 34)
-                    .background(Capsule().fill(Color.white))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("composePulseLayers.editor.done")
-        }
-        .padding(.horizontal, Spacing.s4)
-        .padding(.vertical, Spacing.s2)
-    }
-
-    /// The photo fitted whole, the Studio's layers exactly over it (the overlay is the picture's own frame).
-    private var picture: some View {
-        Image(uiImage: image)
-            .resizable()
-            .scaledToFit()
-            .accessibilityLabel("The post's first photo")
-            .overlay {
-                ZStack {
-                    MomentsStudioStampLayer(model: model, stamps: layers.stamps, picture: nil)
-                    MomentsStudioDotLayer(model: model, picture: nil) { sheet = .dots }
-                    MomentsStudioPlayLayer(model: model, picture: nil)
-                }
-            }
-    }
-
-    private var tools: some View {
-        HStack(spacing: Spacing.s2) {
-            tool("Stamps and Play", .stamp)
-            tool("Illuminate", .dots)
-        }
-        .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s2)
-        .padding(.bottom, Spacing.s3)
-    }
-
-    private func tool(_ title: String, _ opens: PulseComposeLayerTool) -> some View {
-        Button { sheet = opens } label: {
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background(Capsule().fill(Color.white.opacity(0.14)))
-                .overlay(Capsule().stroke(Color.white.opacity(0.26), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("composePulseLayers.editor.\(opens.rawValue)")
     }
 }

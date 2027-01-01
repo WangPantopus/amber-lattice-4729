@@ -66,6 +66,10 @@ open class BusinessClaimViewModel
         WizardModel {
         private val existingBusinessId: String? = savedStateHandle.get<String>(EXISTING_BUSINESS_KEY)?.takeIf { it.isNotBlank() }
 
+        /** A listing chosen on the business map (`cat:<pantopus_id>`): the flow opens at "Is this you?" with it. */
+        private val chosenCandidate: String? = savedStateHandle.get<String>(CLAIM_CANDIDATE_KEY)?.takeIf { it.isNotBlank() }
+        private val chosenName: String? = savedStateHandle.get<String>(CLAIM_NAME_KEY)?.takeIf { it.isNotBlank() }
+
         private val _state = MutableStateFlow(ClaimUiState(existingBusinessId = existingBusinessId, businessId = existingBusinessId))
         val state: StateFlow<ClaimUiState> = _state.asStateFlow()
 
@@ -99,6 +103,7 @@ open class BusinessClaimViewModel
 
         init {
             if (existingBusinessId == null) readGate()
+            if (existingBusinessId == null && chosenCandidate != null) openChosen(chosenCandidate, chosenName)
             if (existingBusinessId != null) {
                 resumePending(existingBusinessId)
                 viewModelScope.launch {
@@ -116,6 +121,24 @@ open class BusinessClaimViewModel
                 val on = withTimeoutOrNull(GATE_TIMEOUT_MS) { claims.isOn(BusinessSwitch.Claim) } ?: false
                 // Once the page is drawn the switch doesn't move it; only the first answer decides.
                 if (_gate.value == ClaimGate.Checking) _gate.value = if (on) ClaimGate.Claim else ClaimGate.Manual
+            }
+        }
+
+        /**
+         * The business map's Claim it: Find's answer for exactly the chosen listing, picked, so the flow stands at "Is this
+         * you?". When the server no longer answers it (claimed meanwhile, or gone), Find opens with its name.
+         */
+        private fun openChosen(
+            candidate: String,
+            name: String?,
+        ) {
+            viewModelScope.launch {
+                val found = (claims.findCandidate(candidate) as? NetworkResult.Success)?.data?.results.orEmpty()
+                val hit = found.firstOrNull { it.candidateId == candidate }
+                when {
+                    hit != null -> pick(hit)
+                    name != null && _state.value.query.isBlank() -> setQuery(name)
+                }
             }
         }
 
@@ -191,6 +214,40 @@ open class BusinessClaimViewModel
                 }
         }
 
+        fun setWebsite(value: String) {
+            _state.update { it.copy(website = value.take(MAX_WEBSITE), websiteError = null) }
+        }
+
+        /**
+         * "Fill in my page": the server reads the website, and its result opens at "Is this you?". When a list already has a
+         * business with that website, both are shown and the owner says which is theirs.
+         */
+        fun readWebsite() {
+            val address = _state.value.websiteShown.trim()
+            if (address.isEmpty() || _state.value.readingWebsite) return
+            _state.update { it.copy(readingWebsite = true, websiteError = null) }
+            viewModelScope.launch {
+                val result = claims.fromWebsite(address)
+                val now = _state.value
+                // Another result was picked, or the address changed, while the site was read.
+                val stillAsked = now.page == ClaimPage.Find && now.websiteShown.trim() == address
+                _state.update { it.copy(readingWebsite = false) }
+                if (!stillAsked) return@launch
+                when (result) {
+                    is NetworkResult.Failure -> _state.update { it.copy(websiteError = ClaimRefusal.from(result.error).message) }
+                    is NetworkResult.Success -> {
+                        val found = result.data.results
+                        if (found.size > 1) {
+                            searchJob?.cancel()
+                            _state.update { it.copy(results = found, searched = true, searching = false, searchError = null) }
+                        } else {
+                            found.firstOrNull()?.let(::pick)
+                        }
+                    }
+                }
+            }
+        }
+
         fun pick(result: BusinessFindResult) {
             val changed = _state.value.picked?.candidateId != result.candidateId
             if (changed) {
@@ -228,6 +285,8 @@ open class BusinessClaimViewModel
                 _state.update { it.copy(creating = false, businessId = businessId) }
                 val first = current.proofs.firstOrNull { it != ClaimProof.Document }
                 when {
+                    // A website alone proves nothing, and a document can wait: on to the page it filled in.
+                    picked.isFromWebsite -> skipForNow()
                     first == null -> _state.update { it.copy(page = ClaimPage.OtherWays, otherChoice = ClaimProof.Document) }
                     first.isPhone && liveCode(first, picked) != null ->
                         // A code already sent for this pick stays good: back on its page, not sent again.
@@ -656,7 +715,9 @@ open class BusinessClaimViewModel
                     if (current.verified) {
                         current.businessId?.let { events.value = ClaimEvent.OpenBusiness(it) }
                     } else {
-                        _state.update { it.copy(page = ClaimPage.OtherWays) }
+                        _state.update {
+                            it.copy(page = if (it.picked?.isFromWebsite == true) ClaimPage.IsThisYou else ClaimPage.OtherWays)
+                        }
                     }
             }
         }
@@ -772,6 +833,10 @@ open class BusinessClaimViewModel
             /** Nav arg: the business the banner claims. */
             const val EXISTING_BUSINESS_KEY = "claimBusinessId"
 
+            /** Nav arg: the listing a business map card claims (`cat:<pantopus_id>`), and its name for Find's box. */
+            const val CLAIM_CANDIDATE_KEY = "claimCandidateId"
+            const val CLAIM_NAME_KEY = "claimName"
+
             const val CHANNEL_SMS = "sms"
             const val CHANNEL_CALL = "call"
             const val CODE_RECORD_LINKED = "record_linked"
@@ -797,6 +862,7 @@ open class BusinessClaimViewModel
             private const val MS = 1_000L
             private const val MIN_QUERY = 2
             private const val MAX_QUERY = 100
+            private const val MAX_WEBSITE = 300
             private const val MAX_NAME = 100
             private const val MAX_CATEGORY = 50
             private const val MAX_PHONE = 30

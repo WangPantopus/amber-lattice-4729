@@ -1,133 +1,80 @@
 "use client";
 
-// G3 — Team Booking Availability. Which members are bookable + the hours that
-// feed round-robin. Reads the business team roster (seats) and the per-member
-// free grids (GET /team-availability, business-only) to render each member,
-// their free-day summary and a coverage strip. The "bookable" toggle persists
-// per-member opt-outs in the booking-page branding (no destructive seat change).
-// Non-admins see a read-only, permission-gated view. Business violet accents.
+// G3 — Team Booking Availability. When each person on the team can be booked.
+// Reads the business's members and the per-member free grids (GET
+// /team-availability, business-only: the opening hours, less the person's own
+// hours and bookings) to render each member, their free-day summary and a
+// coverage strip. Business violet accents.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Building2,
-  CalendarX,
-  ChevronRight,
-  Info,
-  Lock,
-  User,
-} from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import Link from "@/components/scheduling/OwnerLink";
+import { CalendarX, ChevronRight, Info } from "lucide-react";
 import * as api from "@pantopus/api";
-import type { BookingPage, TeamAvailability } from "@pantopus/types";
+import { toISODate } from "@/components/scheduling/availability/format";
 import { PillarThemeProvider } from "@/components/scheduling/PillarThemeProvider";
+import { SchedulingOwnerProvider } from "@/components/scheduling/SchedulingOwnerProvider";
 import { detectTimezone } from "@/components/scheduling/TimezoneSelector";
-import { decodeError } from "@/components/scheduling/decodeError";
 import ErrorState from "@/components/ui/ErrorState";
-import { toast } from "@/components/ui/toast-store";
+import { useMe } from "@/lib/me";
 import {
   AccentOverline,
   BusinessSwitcher,
   Card,
-  Chip,
   MemberAvatar,
   Note,
   Skeleton,
-  Toggle,
 } from "./ui";
+import AssignmentSection from "./AssignmentSection";
+import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { useBusinessOwner } from "./owner";
 import {
   coverageFromFreeByMember,
   freeWeekdaysLabel,
   gapLabel,
-  rosterFromSeats,
+  rosterFromMembers,
   type TeamMemberView,
 } from "./members";
-import { brandingPatch, readBookableOff } from "./settings";
-
-const MANAGE_ROLES = new Set(["owner", "admin", "manager"]);
 
 function rangeFromToday(days: number): { from: string; to: string } {
   const from = new Date();
-  const to = new Date();
+  const to = new Date(from);
   to.setDate(to.getDate() + days);
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  return { from: iso(from), to: iso(to) };
+  return { from: toISODate(from), to: toISODate(to) };
 }
 
 function MemberRow({
   member,
   freeLabel,
-  bookable,
-  gated,
   last,
-  onToggle,
-  onOpen,
 }: {
   member: TeamMemberView;
   freeLabel: string;
-  bookable: boolean;
-  gated: boolean;
   last: boolean;
-  onToggle: () => void;
-  onOpen: () => void;
 }) {
-  const off = !bookable;
   return (
-    <div
+    <Link
+      href={`/app/scheduling/business/members/${encodeURIComponent(member.id)}/hours`}
       className={
-        "flex items-center gap-3 px-4 py-3" +
-        (last ? "" : " border-b border-app-border") +
-        (off ? " opacity-60" : "")
+        "flex items-center gap-3 px-4 py-3 transition-colors hover:bg-app-hover" +
+        (last ? "" : " border-b border-app-border")
       }
     >
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex min-w-0 flex-1 items-center gap-3 text-left"
-        aria-label={`Edit ${member.name}'s booking hours`}
-      >
-        <MemberAvatar id={member.id} name={member.name} size="lg" dim={off} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-semibold text-app-text">
-            {member.name}
-            {member.isYou && (
-              <span className="ml-1.5 text-[10px] font-bold uppercase text-app-business">
-                You
-              </span>
-            )}
-          </span>
-          <span className="block truncate text-[11px] text-app-text-secondary">
-            {off ? "Not taking bookings" : freeLabel}
-          </span>
-          <span className="mt-1 inline-flex">
-            {member.isActive ? (
-              <Chip tone="business" icon={User}>
-                Personal hours
-              </Chip>
-            ) : (
-              <Chip tone="neutral" icon={Building2}>
-                Business hours
-              </Chip>
-            )}
-          </span>
+      <MemberAvatar id={member.id} name={member.name} size="lg" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-semibold text-app-text">
+          {member.name}
+          {member.isYou && (
+            <span className="ml-1.5 text-[10px] font-bold uppercase text-app-business">
+              You
+            </span>
+          )}
         </span>
-      </button>
-      {!gated && (
-        <Toggle
-          on={bookable}
-          onChange={onToggle}
-          disabled={!member.isActive}
-          label={`${member.name} bookable`}
-        />
-      )}
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={`Edit ${member.name}'s hours`}
-        className="shrink-0"
-      >
-        <ChevronRight className="h-4 w-4 text-app-text-muted" aria-hidden />
-      </button>
-    </div>
+        <span className="block truncate text-[11px] text-app-text-secondary">
+          {freeLabel}
+        </span>
+      </span>
+      <ChevronRight className="h-4 w-4 text-app-text-muted" aria-hidden />
+    </Link>
   );
 }
 
@@ -162,103 +109,51 @@ export default function TeamAvailabilityGrid() {
   const biz = useBusinessOwner();
   const owner = biz.owner;
 
-  const [roster, setRoster] = useState<TeamMemberView[]>([]);
-  const [avail, setAvail] = useState<TeamAvailability | null>(null);
-  const [page, setPage] = useState<BookingPage | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const tz = useMemo(() => detectTimezone(), []);
-  const range = useMemo(() => rangeFromToday(13), []);
-
-  const load = useCallback(async () => {
-    if (!owner?.ownerId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const [seatsRes, pageRes] = await Promise.all([
-        api.businessSeats.getBusinessSeats(owner.ownerId),
-        api.scheduling.getBookingPage(owner),
+  const viewer = useMe();
+  const viewerId = viewer.data?.id;
+  const tz = detectTimezone();
+  const range = rangeFromToday(13);
+  const team = useQuery({
+    queryKey: ["scheduling", "team-availability", viewerId, owner?.ownerId, range.from, range.to, tz],
+    enabled: Boolean(owner?.ownerId && viewerId),
+    retry: false,
+    gcTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      if (!owner?.ownerId || !viewerId) throw new Error("Team unavailable");
+      const [members, avail] = await Promise.all([
+        api.businessIam.getTeamMembers(owner.ownerId),
+        api.scheduling.getTeamAvailability({ ...range, tz }, owner),
       ]);
-      setRoster(rosterFromSeats(seatsRes.seats));
-      setPage(pageRes.page);
-      // team-availability is business-only; surface its error inline but keep
-      // the roster visible.
-      try {
-        const a = await api.scheduling.getTeamAvailability(
-          { ...range, tz },
-          owner,
-        );
-        setAvail(a);
-      } catch {
-        setAvail({ members: [], freeByMember: {} });
+      // Only a complete schedule can tell us that a person has no openings.
+      if (!Array.isArray(members.members) || !Array.isArray(avail.members) ||
+          !avail.freeByMember || avail.members.some(id => !Array.isArray(avail.freeByMember[id]))) {
+        throw new Error("Incomplete schedule");
       }
-    } catch (err) {
-      setError(decodeError(err).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [owner, range, tz]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const bookableOff = useMemo(() => new Set(readBookableOff(page)), [page]);
-
-  const viewerSeat = roster.find((m) => m.isYou);
-  // Default to manage-capable (e.g. the owner with no seat row of their own).
-  const gated = useMemo(() => {
-    const rawRole = viewerSeat?.role.toLowerCase() ?? "";
-    if (!viewerSeat) return false;
-    return ![...MANAGE_ROLES].some((r) => rawRole.includes(r));
-  }, [viewerSeat]);
-
-  const toggleBookable = useCallback(
-    async (memberId: string, nextBookable: boolean) => {
-      if (!owner || !page) return;
-      const off = new Set(readBookableOff(page));
-      if (nextBookable) off.delete(memberId);
-      else off.add(memberId);
-      const nextOff = [...off];
-      // optimistic
-      setPage({
-        ...page,
-        branding: brandingPatch(page, { bookableOff: nextOff }),
-      });
-      try {
-        const { page: updated } = await api.scheduling.updateBookingPage(
-          { branding: brandingPatch(page, { bookableOff: nextOff }) },
-          owner,
-        );
-        setPage(updated);
-      } catch (err) {
-        setPage(page); // revert
-        toast.error(decodeError(err).message || "Couldn’t update");
-      }
+      return { roster: rosterFromMembers(members.members, viewerId), avail };
     },
-    [owner, page],
-  );
+  });
 
-  const coverage = useMemo(() => {
-    const bookableIds = roster
-      .filter((m) => m.isActive && !bookableOff.has(m.id))
-      .map((m) => m.id);
-    return coverageFromFreeByMember(
-      avail?.freeByMember,
-      bookableIds,
-      range.from,
-      range.to,
-    );
-  }, [roster, avail, bookableOff, range]);
-
-  // ── States ────────────────────────────────────────────────────────────────
-
-  if (biz.loading || (loading && owner)) {
+  if (biz.loading || (owner && (viewer.isLoading || team.isFetching))) {
     return <TeamSkeleton switcher={biz.options.length > 1} />;
+  }
+
+  if (biz.problem) {
+    return (
+      <div className="mx-auto max-w-2xl">
+        <Header
+          options={biz.options}
+          activeId={null}
+          onSwitch={biz.setActiveId}
+        />
+        <AccessNeeded
+          problem={biz.problem}
+          onRetry={biz.retry}
+          above={biz.options.length > 0}
+        />
+      </div>
+    );
   }
 
   if (biz.unavailable || !owner) {
@@ -277,7 +172,7 @@ export default function TeamAvailabilityGrid() {
     );
   }
 
-  if (error) {
+  if (viewer.isError || !viewerId || team.isError || team.isPaused || !team.data) {
     return (
       <div className="mx-auto max-w-2xl">
         <Header
@@ -285,13 +180,28 @@ export default function TeamAvailabilityGrid() {
           activeId={biz.active?.id ?? null}
           onSwitch={biz.setActiveId}
         />
-        <ErrorState message={error} onRetry={() => void load()} />
+        <ErrorState
+          message="We couldn’t check team availability. Try again to see who can take bookings."
+          onRetry={() => {
+            if (viewer.isError || !viewerId) void viewer.refetch();
+            else void team.refetch();
+          }}
+        />
       </div>
     );
   }
 
+  const { roster, avail } = team.data;
+  const coverage = coverageFromFreeByMember(
+    avail.freeByMember,
+    roster.map((member) => member.id),
+    range.from,
+    range.to,
+  );
+
   return (
     <PillarThemeProvider pillar="business">
+      <SchedulingOwnerProvider owner={owner}>
       <div className="mx-auto max-w-2xl space-y-3">
         <Header
           options={biz.options}
@@ -300,8 +210,8 @@ export default function TeamAvailabilityGrid() {
         />
 
         <Note tone="info" icon={Info}>
-          Bookings use each member’s personal availability. Edit a member’s
-          hours to change when they can be booked.
+          Customers can book while you’re open. Someone with hours of their own
+          is booked only when those are free too.
         </Note>
 
         <section>
@@ -323,16 +233,8 @@ export default function TeamAvailabilityGrid() {
                 <MemberRow
                   key={m.id}
                   member={m}
-                  freeLabel={freeWeekdaysLabel(avail?.freeByMember?.[m.id])}
-                  bookable={m.isActive && !bookableOff.has(m.id)}
-                  gated={gated}
+                  freeLabel={freeWeekdaysLabel(avail.freeByMember[m.id])}
                   last={i === roster.length - 1}
-                  onToggle={() =>
-                    void toggleBookable(m.id, bookableOff.has(m.id))
-                  }
-                  onOpen={() => {
-                    window.location.href = `/app/scheduling/business/members/${encodeURIComponent(m.id)}/hours`;
-                  }}
                 />
               ))}
             </Card>
@@ -344,15 +246,9 @@ export default function TeamAvailabilityGrid() {
           hasWeekdayGap={coverage.hasWeekdayGap}
         />
 
-        {gated && (
-          <div className="flex items-center gap-1.5 px-1 text-app-text-muted">
-            <Lock className="h-3.5 w-3.5" aria-hidden />
-            <span className="text-[11px] font-medium">
-              Only admins can change booking hours (team.manage).
-            </span>
-          </div>
-        )}
+        {roster.length > 0 && <AssignmentSection owner={owner} roster={roster} />}
       </div>
+      </SchedulingOwnerProvider>
     </PillarThemeProvider>
   );
 }
@@ -409,9 +305,7 @@ function TeamSkeleton({ switcher }: { switcher: boolean }) {
             <div className="flex-1">
               <Skeleton className="h-3 w-2/5" />
               <Skeleton className="mt-1.5 h-2 w-3/5" />
-              <Skeleton className="mt-2 h-4 w-20 rounded-full" />
             </div>
-            <Skeleton className="h-7 w-12 rounded-full" />
           </div>
         ))}
       </Card>

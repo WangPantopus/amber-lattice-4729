@@ -219,7 +219,7 @@ struct PaymentsChipView: View {
         PaymentMethodRow(
             brand: .stripe,
             label: "Stripe Connect",
-            subtext: "Receive payments from neighbors",
+            subtext: "Receive payments from others",
             chip: nil,
             trailing: .ctaChip(label: "Connect", tone: .primary),
             rowIdentifier: "preview4"

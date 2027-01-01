@@ -68,16 +68,21 @@ export interface MapEngine {
   /** The place `dx`, `dy` pixels from `p` at `zoom`, in the map's own world pixels, whatever is in view now: Back works out
    *  the map's middle from the kept point by it and shows it once, so no pixel rounding of the view comes between (round 19). */
   beside(p: Point, zoom: number, dx: number, dy: number): Point;
-  /** `left`: more room on the left (the floating list panel on a wide screen), beside `side` on both sides. */
-  fit(points: Point[], pad: Pad, maxZoom: number): void;
+  /**
+   * `left`: more room on the left (the floating list panel on a wide screen), beside `side` on both sides. Shown at once;
+   * with `glideMs`, flown to in that time (the map's first move from the far-out view it was made on).
+   */
+  fit(points: Point[], pad: Pad, maxZoom: number, glideMs?: number): void;
   show(p: Point, zoom: number): void;
   panBy(dx: number, dy: number): void;
-  /** To the point, `dy` pixels above the middle and `dx` right of it; `glide` keeps the zoom. */
-  flyTo(p: Point, zoom: number, dy: number, glide: boolean, dx?: number): void;
+  /** To the point, `dy` pixels above the middle and `dx` right of it; `glide` keeps the zoom. `ms`: how long the fly takes (600). */
+  flyTo(p: Point, zoom: number, dy: number, glide: boolean, dx?: number, ms?: number): void;
   /** Each move's end; `settle()` runs these at once (after a move made without animation). */
   onSettled(fn: () => void): void;
   /** Each move's start (a drag, a pinch, a wheel, a flight): the rail fades while the map moves (PHASE-6 A2). */
   onMoveStart(fn: () => void): void;
+  /** A move is under way (a glide in the air, a hand on the map); false once it has come to rest. */
+  moving(): boolean;
   settle(): void;
   onPointer(move: (s: Spot) => void, leave: () => void, click: (s: Spot) => void): () => void;
   /** Replaces what's drawn in that group. */
@@ -87,7 +92,14 @@ export interface MapEngine {
   light(l: MapLight): void;
   resize(): void;
   remove(): void;
+  /**
+   * The map under the engine, for a screen that draws layers of its own on it (the business map's listings and count
+   * bubbles: hundreds drawn by the map itself, not as page elements). Pulse doesn't use it.
+   */
+  native(): NativeMap;
 }
+
+export type NativeMap = { kind: 'globe'; map: GlMap } | { kind: 'flat'; map: L.Map };
 
 /** A box the server takes (CONTRACT 6b: inside ±90 and ±180 with west before east), from what a map shows. */
 export function serverBox(south: number, west: number, north: number, east: number): Box {
@@ -115,6 +127,13 @@ export function openFlat(el: HTMLElement, tiles: (missing: boolean) => void): Ma
   L.control.zoom({ position: 'topright' }).addTo(map);
   const beamLayer = L.layerGroup().addTo(map);
   const groups = { sounds: L.layerGroup().addTo(map), pins: L.layerGroup().addTo(map) };
+  let moving = false;
+  map.on('movestart', () => {
+    moving = true;
+  });
+  map.on('moveend', () => {
+    moving = false;
+  });
   return {
     kind: 'flat',
     center: () => {
@@ -145,23 +164,27 @@ export function openFlat(el: HTMLElement, tiles: (missing: boolean) => void): Ma
       const ll = map.unproject(map.project([p.latitude, p.longitude], zoom).add([dx, dy]), zoom);
       return { latitude: ll.lat, longitude: ll.lng };
     },
-    fit: (points, pad, maxZoom) =>
-      map.fitBounds(L.latLngBounds(points.map((p) => [p.latitude, p.longitude] as L.LatLngTuple)), {
+    fit: (points, pad, maxZoom, glideMs) => {
+      const bounds = L.latLngBounds(points.map((p) => [p.latitude, p.longitude] as L.LatLngTuple));
+      const room: L.FitBoundsOptions = {
         maxZoom,
         paddingTopLeft: [pad.side + (pad.left ?? 0), pad.top],
         paddingBottomRight: [pad.side + (pad.right ?? 0), pad.bottom],
-        animate: false,
-      }),
+      };
+      if (glideMs) map.flyToBounds(bounds, { ...room, duration: glideMs / 1000 });
+      else map.fitBounds(bounds, { ...room, animate: false });
+    },
     show: (p, zoom) => map.setView([p.latitude, p.longitude], zoom, { animate: false }),
     panBy: (dx, dy) => map.panBy([dx, dy], { animate: false }),
-    flyTo: (p, zoom, dy, glide, dx = 0) => {
+    flyTo: (p, zoom, dy, glide, dx = 0, ms = 600) => {
       const z = glide ? map.getZoom() : zoom;
       const at = map.unproject(map.project([p.latitude, p.longitude], z).add([-dx, dy]), z);
       if (glide) map.panTo(at, { duration: 0.45 });
-      else map.flyTo(at, z, { duration: 0.6 });
+      else map.flyTo(at, z, { duration: ms / 1000 });
     },
     onSettled: (fn) => map.on('moveend', fn),
     onMoveStart: (fn) => map.on('movestart', fn),
+    moving: () => moving,
     settle: () => map.fire('moveend'),
     onPointer: (move, leave, click) => {
       const m = (e: L.LeafletMouseEvent) => move(e.containerPoint);
@@ -201,6 +224,7 @@ export function openFlat(el: HTMLElement, tiles: (missing: boolean) => void): Ma
     light: () => {},
     resize: () => map.invalidateSize(),
     remove: () => map.remove(),
+    native: () => ({ kind: 'flat', map }),
   };
 }
 
@@ -382,7 +406,7 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
       if (map.getZoom() < 5 && map.unproject(px).distanceTo(at) > 1000) return null;
       return { x: px.x, y: px.y };
     },
-    fit: (points, pad, maxZoom) => {
+    fit: (points, pad, maxZoom, glideMs) => {
       let s = 90,
         w = 180,
         n = -90,
@@ -398,17 +422,19 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
           [w, s],
           [e, n],
         ],
-        { maxZoom: maxZoom - 1, padding: room(pad), animate: false },
+        // Mapbox makes a glide a jump by itself where the person asked for less motion.
+        glideMs ? { maxZoom: maxZoom - 1, padding: room(pad), duration: glideMs } : { maxZoom: maxZoom - 1, padding: room(pad), animate: false },
       );
     },
     show: (p, zoom) => map.jumpTo({ center: lngLat(p), zoom: zoom - 1 }),
     panBy: (dx, dy) => map.panBy([dx, dy], { duration: 0 }),
-    flyTo: (p, zoom, dy, glide, dx = 0) => {
+    flyTo: (p, zoom, dy, glide, dx = 0, ms = 600) => {
       if (glide) map.easeTo({ center: lngLat(p), offset: [dx, -dy], duration: 450 });
-      else map.flyTo({ center: lngLat(p), zoom: zoom - 1, offset: [dx, -dy], duration: 600 });
+      else map.flyTo({ center: lngLat(p), zoom: zoom - 1, offset: [dx, -dy], duration: ms });
     },
     onSettled: (fn) => void settled.push(fn),
     onMoveStart: (fn) => void map.on('movestart', fn),
+    moving: () => map.isMoving(),
     settle: () => settled.forEach((fn) => fn()),
     onPointer: (move, leave, click) => {
       const m = (e: { point: Spot }) => move(e.point);
@@ -474,5 +500,6 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
     },
     resize: () => map.resize(),
     remove,
+    native: () => ({ kind: 'globe', map }),
   };
 }

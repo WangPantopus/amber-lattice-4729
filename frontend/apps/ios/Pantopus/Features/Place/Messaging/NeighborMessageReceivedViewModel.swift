@@ -29,6 +29,8 @@ final class NeighborMessageReceivedViewModel {
     private(set) var replying = false
     private(set) var isUpdating = false
     private(set) var actionError: String?
+    /// `actionError` is the reply's, not one of "Manage this message": on a big screen each shows in its own column.
+    private(set) var replyFailed = false
 
     let messageId: String
     private let api: APIClient
@@ -43,8 +45,10 @@ final class NeighborMessageReceivedViewModel {
         return nil
     }
 
+    /// Coming back keeps the message on screen while it is read again; not
+    /// while an answer of the person's own is on its way, which it could undo.
     func load() async {
-        state = .loading
+        if message == nil { state = .loading } else if replying || isUpdating { return }
         do {
             async let messageReq: ReceivedNeighborMessage = api.request(
                 NeighborMessagesEndpoints.message(id: messageId)
@@ -63,6 +67,7 @@ final class NeighborMessageReceivedViewModel {
         } catch APIError.notFound {
             state = .notFound
         } catch {
+            guard !Task.isCancelled, message == nil else { return }
             state = .error(message: "We couldn't load this message. Check your connection and try again.")
         }
     }
@@ -82,6 +87,7 @@ final class NeighborMessageReceivedViewModel {
             state = .loaded(updated)
         } catch {
             actionError = "Couldn't send your reply. Tap the reply to try again."
+            replyFailed = true
         }
         replying = false
     }
@@ -128,6 +134,7 @@ final class NeighborMessageReceivedViewModel {
             onSuccess()
         } catch {
             actionError = failure
+            replyFailed = false
         }
     }
 }

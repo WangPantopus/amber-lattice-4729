@@ -26,8 +26,9 @@ const NAD = {
 //
 // Overture's licence on a row, for the sources Overture distributes. Overture's attribution page says what each is
 // (https://docs.overturemaps.org/attribution/, read on the date above).
+const NAD_LICENSE = 'LicenseRef-Public-Domain-US';
 const OVERTURE_LICENSES = {
-  'LicenseRef-Public-Domain-US': { use: true, terms: 'Federal work (NAD; taken from the National Address Database directly instead)' },
+  [NAD_LICENSE]: { use: false, terms: 'Federal work: only the National Address Database, which nad.cjs reads directly instead' },
   'LicenseRef-Public-Domain-US-CA-Law': { use: true, terms: 'Public domain by judicial interpretation of the California Public Records Act (County of Santa Clara v. Superior Court, 2009)' },
   'LicenseRef-Public-Domain-US-FL-Law': { use: true, terms: 'Public domain by judicial decision in Florida (Microdecisions v. Skinner, 2004)' },
   'CC0-1.0': { use: true, terms: 'CC0' },
@@ -118,7 +119,7 @@ const POINT_LAYERS = [
 
 /** Whether a row Overture distributes may enter the registry. */
 function overtureRow(dataset, license) {
-  if (!dataset || dataset === 'NAD') return false;
+  if (!dataset || dataset === 'NAD' || license === NAD_LICENSE) return false;
   const named = SOURCES[dataset];
   if (named) return named.use;
   // Overture marks each of Mississippi's county sources LicenseRef-Proprietary and credits MARIS's open data for them.
@@ -127,4 +128,4 @@ function overtureRow(dataset, license) {
   return Boolean(OVERTURE_LICENSES[license]?.use);
 }
 
-module.exports = { CHECKED, NAD, OVERTURE_LICENSES, OVERTURE_CC_BY, SOURCES, POINT_LAYERS, overtureRow };
+module.exports = { CHECKED, NAD, NAD_LICENSE, OVERTURE_LICENSES, OVERTURE_CC_BY, SOURCES, POINT_LAYERS, overtureRow };

@@ -27,6 +27,8 @@ const { resolveEffort, DRAFT_MODEL } = require('../../../config/anthropic');
 const feedService = require('../../feedService');
 const blockService = require('../../blockService');
 const { canReadPost, POST_READ_SELECT } = require('../../pulse/readAccess');
+const { closedToAi } = require('../../pulse/aiSetting');
+const { isPenNameRow } = require('../../penName/owner');
 const { writeRow } = require('../../placeSectionCache');
 const { normalizeTitle, jaccardSimilarity } = require('../../gig/jaccardUtils');
 const rules = require('../../plans/planRules');
@@ -159,7 +161,12 @@ async function openLostAndFound(now) {
   ]);
   const failed = found.error || lost.error || missing.error;
   if (failed) throw new Error(`Failed to read lost and found posts: ${failed.message}`);
-  return { found: found.data || [], lost: [...(lost.data || []), ...(missing.data || [])] };
+  const posts = { found: found.data || [], lost: [...(lost.data || []), ...(missing.data || [])] };
+  // Never the words of somebody who turned Pantopus AI off, or whose app asks first and has no yes yet. A post under a
+  // made-up name belongs to Pantopus's shared account, which has no such switch: its words stay out for everybody.
+  const closed = await closedToAi([...posts.found, ...posts.lost].map((post) => post.user_id));
+  const theirs = (post) => !isPenNameRow(post) && !closed.has(String(post.user_id));
+  return { found: posts.found.filter(theirs), lost: posts.lost.filter(theirs) };
 }
 
 /** Pairs worth asking about: different authors, within 3 miles and 7 days, sharing words. */

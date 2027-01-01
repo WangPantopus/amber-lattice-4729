@@ -30,6 +30,7 @@ import { toast } from "@/components/ui/toast-store";
 import { confirmStore } from "@/components/ui/confirm-store";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
+import { matchesTyped } from "@/lib/searchText";
 import { Card, IconTile, Overline, Toggle } from "./kit";
 import { channelMeta } from "./templateMeta";
 
@@ -295,21 +296,9 @@ export default function TemplateLibrary() {
     void load();
   }, [load]);
 
-  const q = query.toLowerCase();
+  const visibleStarters = STARTERS.filter((s) => matchesTyped(query, s.name, s.body));
 
-  const visibleStarters = STARTERS.filter(
-    (s) =>
-      !q ||
-      s.name.toLowerCase().includes(q) ||
-      s.body.toLowerCase().includes(q),
-  );
-
-  const visibleTemplates = templates.filter(
-    (t) =>
-      !q ||
-      t.name.toLowerCase().includes(q) ||
-      (t.body ?? "").toLowerCase().includes(q),
-  );
+  const visibleTemplates = templates.filter((t) => matchesTyped(query, t.name, t.body));
 
   const toggleActive = async (t: MessageTemplate) => {
     const next = !t.is_active;
@@ -426,6 +415,7 @@ export default function TemplateLibrary() {
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-text-muted" />
             <input
+              autoCorrect="off"
               type="search"
               placeholder="Search templates…"
               value={query}
@@ -482,15 +472,15 @@ export default function TemplateLibrary() {
           {/* My templates */}
           <section>
             <Overline className="mb-2">My templates</Overline>
-            {visibleTemplates.length === 0 && !q && (
+            {visibleTemplates.length === 0 && !query.trim() && (
               <EmptyTemplates
                 pillar={pillar}
                 onAdd={() => router.push("/app/scheduling/templates/new")}
               />
             )}
-            {visibleTemplates.length === 0 && q && (
+            {visibleTemplates.length === 0 && query.trim() && (
               <div className="rounded-xl border border-dashed border-app-border bg-app-surface px-6 py-8 text-center text-[13px] text-app-text-secondary">
-                No templates match &ldquo;{query}&rdquo;
+                No templates match &ldquo;{query}&rdquo;. Try another word.
               </div>
             )}
             {visibleTemplates.length > 0 && (

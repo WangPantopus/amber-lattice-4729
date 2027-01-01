@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.plans.PlanTeamDto
+import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.plans.components.PlanChoice
@@ -60,6 +62,7 @@ fun PlanTeamsSheet(
                 placeholder = "Search teams, cities or states",
                 label = "Search teams",
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
             )
             PlanSwitchRow(
                 "Not into sports",
@@ -99,9 +102,14 @@ private fun TeamChoices(
     vm: PlanTeamsViewModel,
 ) {
     PlanField(title) {
-        if (teams.isEmpty()) {
+        ui.searchError?.let { SearchFailedLine(onRetry = { vm.search(ui.query) }, message = it) }
+        if (teams.isEmpty() && ui.searchError == null) {
             Text(
-                if (ui.query.isBlank()) "Search for any team you follow." else "No teams found.",
+                when {
+                    ui.query.isBlank() -> "Search for any team you follow."
+                    ui.searching -> "Searching…"
+                    else -> "No teams found. Try the city or the league."
+                },
                 style = PantopusTextStyle.small,
                 color = PantopusColors.appTextSecondary,
             )

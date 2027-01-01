@@ -1,5 +1,4 @@
 export { default as AddressEntryFlow } from './AddressEntryFlow';
-export { default as AddressSearch } from './AddressSearch';
 export { default as ConfirmAddress } from './ConfirmAddress';
 export { default as AddressMap } from './AddressMap';
 export {

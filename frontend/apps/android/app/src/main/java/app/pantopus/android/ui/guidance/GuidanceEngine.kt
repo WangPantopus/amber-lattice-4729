@@ -68,6 +68,8 @@ data class GuidanceSpotFacts(
     val place: GuidancePlaceShows? = null,
     /** Today's At home | Around you switch is on screen (card 3's third line). */
     val showsAroundYou: Boolean = false,
+    /** Today has no place to speak of yet: its page asks where the person is, or couldn't load. */
+    val withoutPlace: Boolean = false,
     /** Place: the Home on screen (cards 16, 17, 23, 26 and 27). */
     val homeId: String? = null,
     /** Place: when the address on screen was saved (card 25). */

@@ -82,7 +82,7 @@ async function main() {
         } else if (new RegExp(`/api/homes/${home}/(tasks|issues|bills|packages|documents|events|pets)$`).test(endpoint)) {
           const kind = endpoint.split('/').at(-1); recordReads.push(kind);
           if (resourceFailure === kind) {
-            if (kind === 'tasks' || kind === 'events') f.failNextRpc('get_home_records');
+            if (kind === 'tasks' || kind === 'events') f.failNextRpc('read_home_records');
             else f.failNextQuery(({ issues: 'HomeIssue', bills: 'HomeBill', packages: 'HomePackage', documents: 'HomeDocument', pets: 'HomePet' })[kind]);
           }
           const response = await fetch(apiBase + endpoint, { headers: { 'x-fixture-actor': currentActor }, signal: AbortSignal.timeout(20000) });

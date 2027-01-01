@@ -29,6 +29,8 @@ struct MailLetter: Hashable {
     let reference: String?
     let paragraphs: [String]
     let enclosures: [MailEnclosure]
+    /// Where Pantopus's own letter says to go next; the first is what it suggests.
+    let actions: [MailLetterWay]
     /// Due, or put on the counter, and not done yet.
     let onCounter: Bool
     /// Filed in the Vault, or archived: it can come back to Incoming.
@@ -62,7 +64,18 @@ struct MailLetter: Hashable {
     }
 
     var isPaid: Bool {
-        invoice?.status == "paid"
+        invoice?.status == "paid" && invoice?.refund == nil
+    }
+
+    /// "Refunded · $60.00", "Partly refunded · $20.00 of $60.00"; nil when nothing was. Once a bank sent it back, only what
+    /// reached them is called refunded.
+    var refundLine: String? {
+        guard let invoice, let refund = invoice.refund else { return nil }
+        let total = MailDates.money(cents: invoice.totalCents ?? 0, currency: invoice.currency)
+        if invoice.refundNote != nil, (invoice.refundedCents ?? 0) == 0 { return RefundNote.cameBack }
+        guard refund == .partial || invoice.refundNote != nil else { return "\(refund.label) · \(total)" }
+        let back = MailDates.money(cents: invoice.refundedCents ?? 0, currency: invoice.currency)
+        return "\(InvoiceRefund.partial.label) · \(back) of \(total)"
     }
 
     /// The letter just opened on this page: its trail's Opened step gets the time.
@@ -141,6 +154,7 @@ extension MailLetter {
             reference: reference(in: detail.object),
             paragraphs: paragraphs(detail.contentText ?? item.content ?? item.previewText),
             enclosures: item.enclosures,
+            actions: item.letterActions,
             onCounter: item.onCounter,
             isFiled: isFiled(item),
             invoice: item.invoice,
@@ -240,8 +254,11 @@ extension MailLetter {
         return steps
     }
 
-    /// Where it stands now: paid, filed, on the counter, or nothing yet.
+    /// Where it stands now: refunded, paid, filed, on the counter, or nothing yet.
     private static func standing(item: MailItem) -> MailTrailStep {
+        if let refund = item.invoice?.refund {
+            return MailTrailStep(id: "standing", title: refund.label, detail: nil, isDone: true, isReaders: false)
+        }
         if item.invoice?.status == "paid" {
             return MailTrailStep(id: "standing", title: "Paid", detail: nil, isDone: true, isReaders: true)
         }

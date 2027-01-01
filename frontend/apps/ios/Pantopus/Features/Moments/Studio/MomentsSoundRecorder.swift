@@ -42,6 +42,8 @@ final class MomentsSoundRecorder {
     private(set) var state = State.idle
     private(set) var elapsed: Double = 0
     private var recorder: AVAudioRecorder?
+    /// The app window it records in.
+    private var window: String?
     private var ticker: Task<Void, Never>?
     private var kind = Kind.voice
     private var category: AVAudioSession.Category?
@@ -54,11 +56,14 @@ final class MomentsSoundRecorder {
     func start(_ kind: Kind, finished: @escaping @MainActor (MomentsStudioRecording?) -> Void) async {
         guard state != .recording, state != .asking else { return }
         self.kind = kind
+        window = AppScenes.current?.session.persistentIdentifier
         state = .asking
         guard await AVAudioApplication.requestRecordPermission() else {
             state = .failed("Pantopus can't use the microphone. Turn it on in Settings.")
             return
         }
+        // Let go while the question was up (`cancel`): nobody would be there to stop it.
+        guard state == .asking else { return }
         let session = AVAudioSession.sharedInstance()
         category = session.category
         // A take still being heard ("Hear it") stops first, and the hand-back of the phone's sound that its end leaves
@@ -96,21 +101,30 @@ final class MomentsSoundRecorder {
             return
         }
         recorder = made
+        MomentsVoiceAudio.recorder = made
         elapsed = 0
         state = .recording
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
                 guard let self, let recorder else { return }
-                if recorder.isRecording {
+                if recorder.isRecording, !windowIsAway {
                     elapsed = recorder.currentTime
                 } else {
-                    // The kind's length reached: it stopped by itself.
+                    // The kind's length reached: it stopped by itself. Or its window was put away.
                     await finished(finish())
                     return
                 }
             }
         }
+    }
+
+    /// Its window was put away or closed, and another of the app's is still on screen: the app goes on then, and the
+    /// microphone would too, for up to a minute. Never with one window.
+    private var windowIsAway: Bool {
+        let onScreen = AppScenes.windowScenes.filter(\.isOnScreen)
+        guard let window, !onScreen.isEmpty else { return false }
+        return !onScreen.contains { $0.session.persistentIdentifier == window }
     }
 
     /// Stops now; the recording (with a voice's words), or nil when nothing was kept.
@@ -125,6 +139,7 @@ final class MomentsSoundRecorder {
     func cancel() {
         ticker?.cancel()
         ticker = nil
+        if state == .asking { state = .idle }
         guard let recorder else { return }
         recorder.stop()
         self.recorder = nil
@@ -158,6 +173,8 @@ final class MomentsSoundRecorder {
     }
 
     private func restoreSession() {
+        // With two windows, what still plays (a Moment, a voice, Listen on the map) keeps the phone's sound and gives it back.
+        if AppScenes.windowScenes.count > 1, MomentsVoiceAudio.isPlaying { return MomentsVoiceAudio.begin() }
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
         if let category { try? session.setCategory(category) }

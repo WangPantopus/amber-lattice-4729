@@ -68,6 +68,14 @@ fun SendFeedbackScreen(
                     style = PantopusTextStyle.h2,
                     color = PantopusColors.appText,
                 )
+                viewModel.about?.let {
+                    Text(
+                        text = "About: $it",
+                        style = PantopusTextStyle.body,
+                        color = PantopusColors.appText,
+                        modifier = Modifier.testTag("sendFeedback.about"),
+                    )
+                }
                 Text(
                     text = "We read every message. You don't need to leave the app to reach us.",
                     style = PantopusTextStyle.small,

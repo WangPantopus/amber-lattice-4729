@@ -2,10 +2,11 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { ShieldCheck, Bookmark, Gift, Package, Laptop, BedDouble, Shirt, Leaf, Baby, Trophy, Hammer, Car, BookOpen, MapPin, Globe, ImageIcon } from 'lucide-react';
+import { ShieldCheck, Bookmark, Gift, Package, Laptop, BedDouble, Shirt, Leaf, Baby, Trophy, Hammer, Car, BookOpen, MapPin, Globe, ImageIcon, Utensils, Sprout, PawPrint, Palette, Ticket } from 'lucide-react';
 import Image from 'next/image';
 import { CONDITION_LABELS, LAYER_COLORS, formatTimeAgo, formatDistance, formatExpiration, sellerIsVerifiedNeighbor } from './constants';
 import type { Listing } from '@pantopus/api';
+import { listingDollars } from '@/lib/listingPrice';
 
 // ── Category icon map for no-image placeholder ──
 const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -21,6 +22,11 @@ const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ className?: string
   collectibles: Package,
   appliances: Package,
   free_stuff: Gift,
+  food_baked_goods: Utensils,
+  plants_garden: Sprout,
+  pet_supplies: PawPrint,
+  arts_crafts: Palette,
+  tickets_events: Ticket,
   other: Package,
 };
 
@@ -123,11 +129,11 @@ export default React.memo(function ListingCard({ item, onSave, onClick, saveDisa
         <div className="absolute bottom-2 left-2 flex items-center gap-1.5">
           {item.is_wanted && item.budget_max ? (
             <span className="px-2 py-0.5 bg-amber-600/90 text-white text-xs font-bold rounded-md">
-              Budget: ${Number(item.budget_max).toFixed(0)}
+              Budget: {listingDollars(item.budget_max)}
             </span>
           ) : !item.is_free && item.price != null ? (
             <span className="px-2 py-0.5 bg-gray-900/80 text-white text-xs font-bold rounded-md">
-              ${Number(item.price).toFixed(0)}
+              {listingDollars(item.price)}
             </span>
           ) : null}
         </div>
@@ -195,15 +201,15 @@ export default React.memo(function ListingCard({ item, onSave, onClick, saveDisa
                 <span className="text-[11px] text-app-text-muted truncate ml-1">· {item.location_name}</span>
               )}
             </>
-          ) : !item.latitude && !item.longitude ? (
-            <>
-              <Globe className="w-3 h-3 text-app-text-muted flex-shrink-0" />
-              <span className="text-xs text-app-text-muted font-medium">Remote</span>
-            </>
           ) : item.location_name ? (
             <>
               <MapPin className="w-3 h-3 text-app-text-muted flex-shrink-0" />
               <span className="text-[11px] text-app-text-muted truncate">{item.location_name}</span>
+            </>
+          ) : !item.latitude && !item.longitude ? (
+            <>
+              <Globe className="w-3 h-3 text-app-text-muted flex-shrink-0" />
+              <span className="text-xs text-app-text-muted font-medium">Remote</span>
             </>
           ) : null}
         </div>

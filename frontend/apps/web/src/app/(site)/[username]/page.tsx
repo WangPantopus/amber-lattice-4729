@@ -11,10 +11,9 @@ import { fetchSignedOutProfilePage } from '@/lib/server/profilePage';
 import { isProfilePage } from '@/components/profile/sources/contract';
 import { pageSays, pictureVersion, signedOutCopy } from '@/components/profile/sources/share';
 import { buildUserProfilePath, buildUserProfileShareUrl } from '@pantopus/utils';
-import { jsonLd } from '@/lib/site/jsonLd';
+import { businessJsonLd, businessMetadata, fetchPublicBusiness } from '@/lib/site/business';
+import { jsonLd, ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from '@/lib/site/jsonLd';
 import PublicProfileClient from './PublicProfileClient';
-
-const SITE_URL = 'https://pantopus.com';
 
 /** The profile with sources as a signed-out visitor gets it, or null (the key is off, or no page came back). */
 async function signedOutPage(username: string) {
@@ -65,8 +64,14 @@ export async function generateMetadata({
 
   const path = buildUserProfilePath(normalizedUsername);
   const appArgument = buildUserProfileShareUrl(normalizedUsername);
+  const isBusiness = (profile.accountType ?? profile.account_type) === 'business';
 
-  if (page && (profile.accountType ?? profile.account_type) !== 'business') {
+  if (isBusiness) {
+    const biz = await fetchPublicBusiness(normalizedUsername);
+    if (biz.data) return businessMetadata(biz.data);
+  }
+
+  if (page && !isBusiness) {
     // The link shows what the page shows: the name and portrait always, Says only while that part is on, and the
     // page is listed by search engines only when the person said so.
     const name = page.header.name.trim() || displayNameForUser(profile);
@@ -81,7 +86,9 @@ export async function generateMetadata({
         images: [`/api/og/profile?u=${encodeURIComponent(page.header.username || normalizedUsername)}&v=${pictureVersion(page)}`],
       }),
       // The card is the same page on two faces: never listed on its own.
-      robots: page.listed === true && !card ? undefined : { index: false, follow: false },
+      robots: page.listed === true && !card
+        ? { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } }
+        : { index: false, follow: false },
     };
   }
 
@@ -95,7 +102,7 @@ export async function generateMetadata({
       160,
       `${fullName} on Pantopus. Connect, message, and see their work.`,
     ),
-    path,
+    path: isBusiness ? `/b/${encodeURIComponent(normalizedUsername)}` : path,
     appArgument,
     images: profile.profile_picture_url ? [profile.profile_picture_url] : null,
   });
@@ -112,42 +119,67 @@ export default async function PublicProfilePage({
   const card = await cardRequested(searchParams);
   const normalizedUsername = normalizePublicProfileIdentifier(username);
   const [result, page] = await Promise.all([fetchPublicUser(normalizedUsername), signedOutPage(normalizedUsername)]);
+  const isBusiness = Boolean(result.data && (result.data.accountType ?? result.data.account_type) === 'business');
+  const biz = isBusiness ? await fetchPublicBusiness(normalizedUsername) : null;
   // With the page, the signed-out copy carries only what the page always shows (who it is), so nothing a part keeps
   // off rides along in the page's source.
   const initialProfile = page && result.data ? signedOutCopy(result.data) : result.data;
-  const isListedPersonal =
-    !card && Boolean(page && page.listed === true && result.data) &&
-    (result.data.accountType ?? result.data.account_type) !== 'business';
-  const listedLd = isListedPersonal && page
-    ? (() => {
-        const name = page.header.name.trim() || displayNameForUser(result.data);
-        const handle = page.header.username || normalizedUsername;
-        const url = `${SITE_URL}${buildUserProfilePath(handle)}`;
-        const says = pageSays(page);
-        return {
-          '@context': 'https://schema.org',
-          '@type': 'ProfilePage',
-          url,
-          mainEntity: {
-            '@type': 'Person',
-            name,
-            ...(handle ? { alternateName: `@${handle}` } : {}),
-            url,
-            ...(says ? { description: summarizeText(says, 240) } : {}),
-          },
-          isPartOf: { '@id': `${SITE_URL}/#website` },
-        };
-      })()
-    : null;
+  const isListedPersonal = !card && Boolean(page && page.listed === true && result.data) && !isBusiness;
 
-  if (!listedLd) {
+  const structuredLd = biz?.data
+    ? businessJsonLd(biz.data)
+    : isListedPersonal && page
+      ? (() => {
+          const name = page.header.name.trim() || displayNameForUser(result.data);
+          const handle = page.header.username || normalizedUsername;
+          const url = `${SITE_URL}${buildUserProfilePath(handle)}`;
+          const says = pageSays(page);
+          const ogImage = `${SITE_URL}/api/og/profile?u=${encodeURIComponent(handle)}&v=${pictureVersion(page)}`;
+          return {
+            '@context': 'https://schema.org',
+            '@graph': [
+              {
+                '@type': 'ProfilePage',
+                '@id': url,
+                url,
+                name,
+                ...(says ? { description: summarizeText(says, 240) } : {}),
+                inLanguage: 'en-US',
+                mainEntity: { '@id': `${url}#person` },
+                isPartOf: { '@id': WEBSITE_ID },
+                publisher: { '@id': ORGANIZATION_ID },
+                breadcrumb: { '@id': `${url}#breadcrumb` },
+              },
+              {
+                '@type': 'Person',
+                '@id': `${url}#person`,
+                name,
+                ...(handle ? { alternateName: `@${handle}` } : {}),
+                url,
+                image: ogImage,
+                ...(says ? { description: summarizeText(says, 240) } : {}),
+              },
+              {
+                '@type': 'BreadcrumbList',
+                '@id': `${url}#breadcrumb`,
+                itemListElement: [
+                  { '@type': 'ListItem', position: 1, name: 'Pantopus', item: SITE_URL },
+                  { '@type': 'ListItem', position: 2, name, item: url },
+                ],
+              },
+            ],
+          };
+        })()
+      : null;
+
+  if (!structuredLd) {
     return <PublicProfileClient username={normalizedUsername} initialProfile={initialProfile} initialPage={page} cardView={card} />;
   }
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(listedLd) }} />
-      <PublicProfileClient username={normalizedUsername} initialProfile={initialProfile} initialPage={page} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(structuredLd) }} />
+      <PublicProfileClient username={normalizedUsername} initialProfile={initialProfile} initialPage={page} cardView={card} />
     </>
   );
 }

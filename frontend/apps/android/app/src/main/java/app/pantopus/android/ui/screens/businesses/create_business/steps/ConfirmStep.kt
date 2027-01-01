@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import app.pantopus.android.ui.screens.business_profile.BusinessProfileMapper
 import app.pantopus.android.ui.screens.businesses.create_business.CreateBusinessUiState
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
 import app.pantopus.android.ui.screens.shared.wizard.blocks.ReviewSummaryBlock
@@ -95,7 +96,7 @@ private fun summaryRows(state: CreateBusinessUiState): List<ReviewSummaryRow> {
         ReviewSummaryRow(
             "Location",
             if (state.hasLocation) {
-                "${state.address.trim()}, ${state.city.trim()}"
+                listOf(state.address, state.suite, state.city).map(String::trim).filter(String::isNotEmpty).joinToString(", ")
             } else {
                 "Not set"
             },
@@ -105,7 +106,8 @@ private fun summaryRows(state: CreateBusinessUiState): List<ReviewSummaryRow> {
             "Hours",
             if (state.hasLocation && !state.hoursSkipped) {
                 state.hours.joinToString("\n") { day ->
-                    "${day.shortLabel}: " + if (day.isClosed) "Closed" else "${day.openTime}–${day.closeTime}"
+                    val (opens, closes) = listOf(day.openTime, day.closeTime).map(BusinessProfileMapper::formatTime)
+                    "${day.shortLabel}: " + if (day.isClosed) "Closed" else "$opens – $closes"
                 }
             } else {
                 "Not set"

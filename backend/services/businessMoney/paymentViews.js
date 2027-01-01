@@ -8,17 +8,19 @@
  *   paid − refunded − Pantopus's fee − the business's card fee = the business's share (paid out, on its way, or held
  *   while disputed)
  *
- * The customer is a first name and last initial (money invariant 8).
+ * The customer is a first name and last initial (money invariant 8); on a Crew Day's link, the house they gave first.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const { businessCardFee } = require('../businessStatement');
+const { businessCardFee, disputeHolds, markInWallet } = require('../businessStatement');
 const shared = require('./shared');
 const refunds = require('./refunds');
 
 const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full', 'refund_pending', 'disputed'];
 const KIND_LABEL = { invoice: 'Invoice', pay_link: 'Pay-link', counter_qr: 'Counter QR', booking: 'Booking', package: 'Package',
   plan_spot: 'Plan spot', plan_bill: 'Plan bill', plan_tip: 'Plan tip' };
+// What it was for, of the sales that keep the kind 'sale'.
+const SOLD_LABEL = { catalog_order: 'Order', gift_card: 'Gift card' };
 
 function kindOf(payment) {
   const kind = refunds.kindOf(payment);
@@ -29,8 +31,8 @@ function kindOf(payment) {
 /** paid_out | on_its_way | disputed | refunded */
 function payoutState(p) {
   if (p.payment_status === 'refunded_full') return 'refunded';
-  if (p.dispute_id && p.dispute_status !== 'won') return 'disputed';
-  if (p.payment_status === 'transferred' || p.transfer_completed_at) return 'paid_out';
+  if (disputeHolds(p)) return 'disputed';
+  if ((p.payment_status === 'transferred' || p.transfer_completed_at) && !p.in_wallet) return 'paid_out';
   return 'on_its_way';
 }
 
@@ -42,6 +44,10 @@ function payoutText(p, timeZone = 'UTC') {
     const on = shared.dayText(p.transfer_completed_at, timeZone);
     return on ? `Paid out on ${on}.` : 'Paid out.';
   }
+  // Released, and still in its wallet (businessStatement.markInWallet).
+  if (p.in_wallet) return 'On its way to your payout account.';
+  // Held for a job whose visit was unscheduled (quotes.holdPayouts): until a new one is booked.
+  if (String(p.payout_after) === 'infinity') return 'Held until a new visit is booked.';
   const times = [p.cooling_off_ends_at, p.payout_after].filter(Boolean).map((t) => Date.parse(t)).filter(Number.isFinite);
   const when = times.length ? shared.dayText(Math.max(...times), timeZone) : null;
   return when ? `On its way: paid out after ${when}.` : 'On its way.';
@@ -82,14 +88,23 @@ async function payerNames(ids) {
   return new Map([...people].map(([id, n]) => [id, n.first]));
 }
 
-function summary(p, names) {
+/** The rows that say which house paid (shared.withHouse), for the Crew Day payments among these: by invoice id. */
+async function crewDayRows(payments) {
+  const rows = await shared.readByIds(payments.filter((p) => p.metadata?.crew_day_link_id).map((p) => p.metadata.invoice_id), (ids) => supabaseAdmin
+    .from('BusinessInvoice').select('id, crew_day_link_id, customer_label, recipient_user_id, guest_name').in('id', ids));
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+function summary(p, names, houses) {
   const f = figures(p);
   const kind = kindOf(p);
+  const name = p.payer_id ? names.get(p.payer_id) || 'A customer' : require('../guestCheckout').guestShortName(p.metadata?.guest_name);
+  const row = houses.get(p.metadata?.invoice_id);
   return {
     id: p.id,
     kind,
-    kind_text: KIND_LABEL[kind] || 'Sale',
-    customer: { user_id: p.payer_id, name: names.get(p.payer_id) || 'A customer' },
+    kind_text: row ? 'Crew Day' : KIND_LABEL[kind] || SOLD_LABEL[p.sold_type] || 'Sale',
+    customer: { user_id: p.payer_id, name: row ? shared.withHouse(row, name) : name },
     brought_by: p.fee_basis === 'pantopus' ? 'pantopus' : 'own',
     paid_cents: f.paid, paid_text: shared.money(f.paid),
     tip_cents: f.tip, refunded_cents: f.refunded, yours_cents: f.share, yours_text: shared.money(f.share),
@@ -109,10 +124,11 @@ async function detail(payment) {
     const { data: fresh } = await supabaseAdmin.from('Payment').select('*').eq('id', payment.id).maybeSingle();
     if (fresh) payment = fresh;
   }
-  const names = await payerNames([payment.payer_id]);
+  const [names, houses] = await Promise.all([payerNames([payment.payer_id]), crewDayRows([payment]),
+    markInWallet(refunds.businessOf(payment), [payment])]);
   const credit = await refunds.packageCreditOf(payment);
   return {
-    ...summary(payment, names),
+    ...summary(payment, names, houses),
     lines: lines(payment),
     payout_text: payoutText(payment, await shared.businessTimeZone(refunds.businessOf(payment))),
     method_text: payment.metadata?.method_text || 'Card',
@@ -153,8 +169,8 @@ async function list(businessId, { kind = null, before = null, limit = 30 } = {})
   if (kind) rows = rows.filter((p) => kindOf(p) === kind);
   const more = rows.length > page;
   rows = rows.slice(0, page);
-  const names = await payerNames(rows.map((p) => p.payer_id));
-  return { payments: rows.map((p) => summary(p, names)), next_before: more ? rows[rows.length - 1].captured_at : null };
+  const [names, houses] = await Promise.all([payerNames(rows.map((p) => p.payer_id)), crewDayRows(rows), markInWallet(businessId, rows)]);
+  return { payments: rows.map((p) => summary(p, names, houses)), next_before: more ? rows[rows.length - 1].captured_at : null };
 }
 
 module.exports = { figures, lines, detail, list, readBusinessPayment, payoutState, kindOf, CAPTURED };

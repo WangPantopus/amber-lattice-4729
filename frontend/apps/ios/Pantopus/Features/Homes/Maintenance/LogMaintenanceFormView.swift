@@ -27,6 +27,8 @@ struct LogMaintenanceFormView: View {
     /// couldn't complete (Save stays available and checks again first).
     @State private var canManage: Bool? = false
     @State private var isConfirmingPermission = false
+    /// A dropped receipt is still coming in: the entry waits for it.
+    @State private var isLoadingReceipt = false
     private let onClose: @Sendable () -> Void
     private let onSubmitted: @Sendable (String) -> Void
 
@@ -44,8 +46,8 @@ struct LogMaintenanceFormView: View {
         FormShell(
             title: viewModel.screenTitle,
             rightActionLabel: viewModel.submitLabel,
-            isValid: canManage != false && viewModel.canSubmit && !isConfirmingPermission,
-            isDirty: viewModel.isDirty,
+            isValid: canManage != false && viewModel.canSubmit && !isConfirmingPermission && !isLoadingReceipt,
+            isDirty: viewModel.isDirty || isLoadingReceipt || viewModel.isReadingReceipt,
             isSaving: viewModel.isSubmitting,
             onClose: onClose,
             onCommit: commit
@@ -55,12 +57,22 @@ struct LogMaintenanceFormView: View {
             PerformedByGroup(viewModel: viewModel)
             CostAndNextDueGroup(viewModel: viewModel)
             NotesGroup(viewModel: viewModel)
-            PhotosGroup(
-                viewModel: viewModel
-            ) { photoPickerShown = true }
+            // One picture or PDF goes with an entry, as its receipt; photos of an older draft can still be taken out.
+            if viewModel.photoSlots.contains(where: { $0.file != nil }) {
+                PhotosGroup(
+                    viewModel: viewModel
+                ) { photoPickerShown = true }
+            }
             ReceiptGroup(
                 viewModel: viewModel
             ) { receiptPickerShown = true }
+                .acceptsDroppedPhotos(
+                    limit: 1,
+                    enabled: !viewModel.isReadingReceipt && !viewModel.isSubmitting,
+                    isLoading: $isLoadingReceipt
+                ) { photos in
+                    if let photo = photos.first { viewModel.takeReceipt(photo) }
+                }
             if let err = viewModel.submitError {
                 Text(err)
                     .pantopusTextStyle(.small)
@@ -69,6 +81,7 @@ struct LogMaintenanceFormView: View {
                     .accessibilityIdentifier("logMaintenance_error")
             }
         }
+        .livePreview { LogMaintenancePreview(viewModel: viewModel) }
         .photosPicker(
             isPresented: $photoPickerShown,
             selection: $photoPickerSelection,
@@ -219,6 +232,7 @@ private struct MaintenanceCategoryGrid: View {
                                 lineWidth: isSelected ? 2 : 1
                             )
                     )
+                    .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(category == .landscape ? "Yard" : category.label)
@@ -274,10 +288,10 @@ private struct PerformedByGroup: View {
     @Bindable var viewModel: LogMaintenanceFormViewModel
 
     var body: some View {
-        FormFieldGroup("Performed by") {
+        FormFieldGroup("Who did it") {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Picker(
-                    "Performed by",
+                    "Who did it",
                     selection: Binding(
                         get: { viewModel.performedBy },
                         set: { viewModel.performedBy = $0
@@ -285,9 +299,9 @@ private struct PerformedByGroup: View {
                         }
                     )
                 ) {
-                    Text("Self").tag(MaintenancePerformedBy.`self`)
-                    Text("Member").tag(MaintenancePerformedBy.member)
-                    Text("Contractor").tag(MaintenancePerformedBy.contractor)
+                    Text("Me").tag(MaintenancePerformedBy.`self`)
+                    Text("At home").tag(MaintenancePerformedBy.member)
+                    Text("A pro").tag(MaintenancePerformedBy.contractor)
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("logMaintenance_performedBy")
@@ -296,7 +310,7 @@ private struct PerformedByGroup: View {
 
                 if viewModel.performedBy != .self {
                     PantopusTextField(
-                        viewModel.performedBy == .member ? "Member name" : "Contractor name",
+                        viewModel.performedBy == .member ? "Their name" : "Name or business",
                         text: Binding(
                             get: { viewModel.performerName },
                             set: { viewModel.performerName = $0
@@ -457,10 +471,7 @@ private struct PhotosGroup: View {
                 Text("Photos aren't saved here yet. To keep an image with this entry, attach it as the receipt below.")
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                LazyVGrid(columns: [
-                    GridItem(.flexible(), spacing: Spacing.s2),
-                    GridItem(.flexible(), spacing: Spacing.s2)
-                ], spacing: Spacing.s2) {
+                LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2), spacing: Spacing.s2) {
                     ForEach(viewModel.photoSlots) { slot in
                         PhotoTile(
                             slot: slot,
@@ -506,6 +517,7 @@ private struct PhotoTile: View {
                             .background(Circle().fill(Theme.Color.appText.opacity(0.65)))
                             // Dark under white words in dark mode too (appText is near white there).
                             .environment(\.colorScheme, .light)
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                 )
                 .padding(Spacing.s1)
@@ -526,6 +538,8 @@ private struct PhotoTile: View {
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                         }
                     )
+                    .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Add photo")
@@ -539,7 +553,7 @@ private struct ReceiptGroup: View {
     let onPick: () -> Void
 
     var body: some View {
-        FormFieldGroup("Receipt") {
+        FormFieldGroup("Receipt or photo") {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 if let receipt = viewModel.receipt {
                     HStack(spacing: Spacing.s3) {
@@ -568,6 +582,8 @@ private struct ReceiptGroup: View {
                             label: {
                                 Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                                     .frame(width: 32, height: 32)
+                                    .pointerClickArea()
+                                    .pointerHighlight(cornerRadius: Radii.md)
                             }
                         )
                         .buttonStyle(.plain)
@@ -589,10 +605,12 @@ private struct ReceiptGroup: View {
                         Icon(.fileText, size: 18, color: Theme.Color.appTextSecondary)
                         Text("Saved receipt")
                         Spacer()
-                        Button("Replace", action: onPick)
+                        Button(action: onPick) { Text("Replace").pointerHighlight(outset: Spacing.s2) }
                             .accessibilityIdentifier("logMaintenance_receipt_replace")
-                        Button("Remove") { viewModel.pickReceipt(nil) }
-                            .accessibilityIdentifier("logMaintenance_receipt_remove")
+                        Button { viewModel.pickReceipt(nil) } label: {
+                            Text("Remove").pointerHighlight(outset: Spacing.s2)
+                        }
+                        .accessibilityIdentifier("logMaintenance_receipt_remove")
                     }
                     .padding(Spacing.s3)
                 } else {
@@ -607,6 +625,7 @@ private struct ReceiptGroup: View {
                         .padding(Spacing.s3)
                         .background(Theme.Color.primary50)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+                        .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Attach receipt")

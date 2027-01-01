@@ -70,6 +70,11 @@ public final class CheckoutCoordinator {
         self.init(api: .shared, presenter: StripePaymentSheetPresenter())
     }
 
+    /// A hold is no payment, and its button says so.
+    convenience init(buttonLabel: String) {
+        self.init(api: .shared, presenter: StripePaymentSheetPresenter(buttonLabel: buttonLabel))
+    }
+
     init(api: APIClient, presenter: any PaymentSheetPresenting) {
         self.api = api
         self.presenter = presenter
@@ -112,6 +117,13 @@ public final class CheckoutCoordinator {
             )
         }
         return await present(params)
+    }
+
+    /// The money is only held: Stripe's button says so, with the amount, in place of "Pay".
+    func presentHold(_ params: PaymentIntentSheetParams, amountCents: Int) async -> CheckoutOutcome {
+        guard presenter is StripePaymentSheetPresenter else { return await present(params) }
+        let label = String(format: "Hold $%.2f", Double(amountCents) / 100)
+        return await CheckoutCoordinator(api: api, presenter: StripePaymentSheetPresenter(buttonLabel: label)).present(params)
     }
 
     /// Present PaymentSheet against pre-fetched params (e.g. the gig

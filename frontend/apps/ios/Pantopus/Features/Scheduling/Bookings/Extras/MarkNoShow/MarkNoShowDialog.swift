@@ -25,8 +25,14 @@ struct MarkNoShowDialog: View {
         self.onMarked = onMarked
     }
 
+    /// A tap beside the card, and Esc, close it: not while it is being sent nor, on a big screen, while a note is typed.
+    /// "Keep open" does then.
+    private var closesFreely: Bool {
+        !viewModel.isSubmitting && (viewModel.note.isEmpty || !WideLayout.isBigScreen)
+    }
+
     var body: some View {
-        ExtrasDialog(isDismissable: !viewModel.isSubmitting, onDismiss: onClose) {
+        ExtrasDialog(isDismissable: closesFreely, onDismiss: onClose) {
             ExtrasIconDisc(
                 icon: .userX,
                 background: Theme.Color.errorBg,
@@ -102,6 +108,7 @@ struct MarkNoShowDialog: View {
                     .strokeBorder(checked ? Theme.Color.errorLight : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isSubmitting)

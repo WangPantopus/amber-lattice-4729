@@ -291,9 +291,10 @@ public enum AdminClaimApprovalRole: String, Codable, CaseIterable, Sendable, Has
     public var hint: String {
         switch self {
         case .owner: "Full control of the home, including ownership and security."
-        case .admin: "Views the home and its ownership, and votes on household decisions."
-        case .manager, .member: "Views the home and works on tasks."
-        case .leaseResident: "Sees members, Wi-Fi, the calendar and packages, and works on tasks."
+        case .admin: "Everything in the home except ownership: members, door codes, bills, repairs and settings."
+        case .manager: "What a member has, and the repairs, bills and calendar."
+        case .member: "Sees members, documents, emergency info and the calendar, and works on tasks."
+        case .leaseResident: "Sees members, emergency info, Wi-Fi, the calendar and packages, and works on tasks."
         case .restrictedMember, .guest: "Views the home only."
         }
     }

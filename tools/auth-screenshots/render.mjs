@@ -34,7 +34,7 @@ const SCALE = 2;
 
 // Use the shipped Android palette; these remain design references, not native
 // render tests. Fail if a token disappears instead of falling back to stale ink.
-const tokenSource = await readFile(join(REPO, 'frontend/apps/android/app/src/main/java/app/pantopus/android/ui/theme/Color.kt'), 'utf8');
+const tokenSource = await readFile(join(REPO, 'frontend/apps/android/data/src/main/java/app/pantopus/android/ui/theme/Color.kt'), 'utf8');
 const tokens = Object.fromEntries([...tokenSource.matchAll(/val (\w+) = Color\(0xFF([a-fA-F\d]{6})\)/g)].map(m => [m[1], '#' + m[2]]));
 const aliases = {
   primary100: 'primary100', primary400: 'primary400', primary600: 'primary600',

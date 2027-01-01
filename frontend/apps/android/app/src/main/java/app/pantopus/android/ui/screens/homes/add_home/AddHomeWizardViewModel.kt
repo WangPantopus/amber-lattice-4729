@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.homes.add_home
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
 import app.pantopus.android.data.api.models.geo.GeoResolveRequest
@@ -93,8 +94,6 @@ data class AddHomeUiState(
      * confirm modal instead of advancing (RN `useHomeForm.ts:611`).
      */
     val showsClaimedModal: Boolean = false,
-    /** Second page of that modal ("Confirm this is your address"). */
-    val showsConfirmAddressSheet: Boolean = false,
     /** Submit resolves against the existing home, not `POST /api/homes`. */
     val isClaimingExistingHome: Boolean = false,
     /** `home_id` returned by `check-address` for the matched home. */
@@ -296,7 +295,10 @@ open class AddHomeWizardViewModel
             viewModelScope.launch {
                 val homes = runCatching { repository.myHomesStored().data?.homes }.getOrNull().orEmpty()
                 val home = homes.firstOrNull { it.isDefault == true && it.location != null } ?: homes.firstOrNull { it.location != null }
-                searchArea = home?.location?.let { roughly(it.latitude) to roughly(it.longitude) }
+                // A first Home has no other to look near: where the phone was seen last, when it already shares that.
+                searchArea =
+                    home?.location?.let { roughly(it.latitude) to roughly(it.longitude) }
+                        ?: locationProvider.cachedCoordinate()?.let { roughly(it.latitude) to roughly(it.longitude) }
             }
             // Two steps when the server says so: the kept answer (or the restored draft's) at once, then a fresh read,
             // which may still change the wizard while it is on its first step.
@@ -374,7 +376,7 @@ open class AddHomeWizardViewModel
                     postalNotice = null, offersNoUnitAttestation = false, unitChoices = emptyList(), noUnitAttested = false,
                     validatedAddressId = null, addressCheck = null, geocodedAddress = null,
                     existingHomeId = null, isClaimingExistingHome = false,
-                    showsClaimedModal = false, showsConfirmAddressSheet = false,
+                    showsClaimedModal = false,
                     isCheckingAddress = false, isFindingAddress = false, propertySuggestions = null, floorPlanAnswer = null,
                     propertyLookupComplete = false, isLoadingPropertySuggestions = false,
                     propertyLookupPending = false, lateDetailsAdded = false,
@@ -425,7 +427,8 @@ open class AddHomeWizardViewModel
                     homeSearchQuery = query,
                     selectedHomeId = null,
                     form = it.form.copy(address = AddHomeAddressFields()),
-                    searchResults = emptyList(),
+                    // The addresses for the letters before stay until the new ones come, so the list doesn't blink.
+                    searchResults = if (query.trim().length < MIN_SEARCH_CHARACTERS) emptyList() else it.searchResults,
                     isManualEntry = false,
                 )
             }
@@ -438,8 +441,11 @@ open class AddHomeWizardViewModel
                     findAddress(revision, "Address search is unavailable. Try again or enter your address manually.") {
                         delay(SEARCH_DEBOUNCE_MILLIS)
                         val area = searchArea
-                        val response = required(safeApiCall { geoApi.autocomplete(query.trim(), lat = area?.first, lng = area?.second) })
+                        val result =
+                            safeApiCall { geoApi.autocomplete(query.trim(), lat = area?.first, lng = area?.second, kind = "address") }
                         if (!addressIsCurrent(revision)) return@findAddress
+                        if (result is NetworkResult.Failure) _state.update { it.copy(searchResults = emptyList()) }
+                        val response = required(result)
                         check(
                             response.suggestions.all { it.suggestionId.isNotBlank() && it.label.isNotBlank() } &&
                                 response.suggestions.distinctBy { it.suggestionId }.size == response.suggestions.size,
@@ -453,6 +459,14 @@ open class AddHomeWizardViewModel
                         }
                     }
                 }
+        }
+
+        /** The keyboard's Search: the first address that says what was typed, or the first of the list once it is in. */
+        fun submitAddressSearch() {
+            val current = _state.value
+            val typed = TypedWords(current.homeSearchQuery)
+            val first = current.searchResults.firstOrNull().takeUnless { current.isFindingAddress }
+            (current.searchResults.firstOrNull { typed.foundIn(it.label) } ?: first)?.let(::selectSearchResult)
         }
 
         fun retryAddressSearch() = updateSearchQuery(_state.value.homeSearchQuery)
@@ -1112,7 +1126,7 @@ open class AddHomeWizardViewModel
                 "BUSINESS" -> "This appears to be a business address. Check your residential address."
                 "MULTIPLE_MATCHES" -> "More than one address matched. Enter the complete street and unit."
                 "UNDELIVERABLE", "LOW_CONFIDENCE" -> "We could not verify this address. Check the details and try again."
-                else -> "Address verification is unavailable. Try again."
+                else -> "We can't check addresses right now. This is on our side, not your address. Please try again later."
             }
 
         private fun validId(value: String?): Boolean =
@@ -1255,7 +1269,6 @@ open class AddHomeWizardViewModel
             _state.update {
                 it.copy(
                     showsClaimedModal = false,
-                    showsConfirmAddressSheet = false,
                     isClaimingExistingHome = false,
                     existingHomeId = null,
                 )
@@ -1263,14 +1276,8 @@ open class AddHomeWizardViewModel
             transitionTo(AddHomeStep.Address)
         }
 
-        /** "This address is correct" → show the confirm page. */
-        fun showConfirmAddressStep() {
-            if (!session.isCurrent || _state.value.validatedAddressId == null || _state.value.existingHomeId == null) return
-            _state.update { it.copy(showsConfirmAddressSheet = true) }
-        }
-
         /**
-         * "Confirm address" — commit to joining the existing home. RN
+         * "Ask to join" — commit to joining the existing home. RN
          * skips the details step and lands on role selection
          * (`useHomeForm.ts:700-705`).
          */
@@ -1284,7 +1291,6 @@ open class AddHomeWizardViewModel
                             address = AddHomeAddressFields(address.line1, address.line2, address.city, address.state, address.postalCode),
                         ),
                     showsClaimedModal = false,
-                    showsConfirmAddressSheet = false,
                     isClaimingExistingHome = true,
                 )
             }
@@ -1303,7 +1309,6 @@ open class AddHomeWizardViewModel
                     existingHomeId = null,
                     isClaimingExistingHome = false,
                     showsClaimedModal = false,
-                    showsConfirmAddressSheet = false,
                     errorMessage =
                         "This address does not match the Home you opened. Check its street and apartment, " +
                             "or return to My Homes to choose a different Home.",
@@ -1759,7 +1764,13 @@ open class AddHomeWizardViewModel
         private fun primaryCtaLabel(step: AddHomeStep): String =
             when (step) {
                 AddHomeStep.Address, AddHomeStep.Confirm, AddHomeStep.Role -> "Continue"
-                AddHomeStep.Review -> if (_state.value.isClaimingExistingHome) "Submit claim" else "Submit"
+                AddHomeStep.Review ->
+                    when {
+                        !_state.value.isClaimingExistingHome -> "Submit"
+                        // An owner goes on to show that they own it; everybody else asks the people there.
+                        _state.value.form.role == AddHomeRole.Owner -> "Continue"
+                        else -> "Send request"
+                    }
                 AddHomeStep.Success -> if (_state.value.completionOpensYourPlace) "Open Your Place" else "View home"
             }
 

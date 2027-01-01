@@ -69,26 +69,26 @@ describe('applyOccupancyTemplate — verified roles', () => {
     expect(template.verification_status).toBe('verified');
   });
 
-  test('verified admin → can_manage_home true, can_manage_finance false', async () => {
+  test('verified admin → every summary flag (everything except ownership)', async () => {
     const { template } = await applyOccupancyTemplate(FAKE_HOME, FAKE_USER, 'admin', 'verified', { dryRun: true });
     expect(bools(template)).toEqual({
       can_manage_home: true,
       can_manage_access: true,
-      can_manage_finance: false,
+      can_manage_finance: true,
       can_manage_tasks: true,
       can_view_sensitive: true,
     });
     expect(template.role_base).toBe('admin');
   });
 
-  test('verified lease_resident → can_manage_tasks + can_view_sensitive only', async () => {
+  test('verified lease_resident → can_manage_tasks only', async () => {
     const { template } = await applyOccupancyTemplate(FAKE_HOME, FAKE_USER, 'lease_resident', 'verified', { dryRun: true });
     expect(bools(template)).toEqual({
       can_manage_home: false,
       can_manage_access: false,
       can_manage_finance: false,
       can_manage_tasks: true,
-      can_view_sensitive: true,
+      can_view_sensitive: false,
     });
     expect(template.role_base).toBe('lease_resident');
   });
@@ -100,7 +100,7 @@ describe('applyOccupancyTemplate — verified roles', () => {
       can_manage_access: false,
       can_manage_finance: false,
       can_manage_tasks: true,
-      can_view_sensitive: true,
+      can_view_sensitive: false,
     });
     expect(template.role_base).toBe('member');
   });

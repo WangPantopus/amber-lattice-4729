@@ -23,6 +23,12 @@ function useOf(row, unit, built) {
     if (!built) return ['parcel', null];
     return unit ? ['unit', 'condo'] : ['property', 'house'];
   }
+  // What stands on a farm's, an exempt owner's or a business's account is in the building's words: a house's style, as on a home's own account, or several homes.
+  if (built && /^(RANCH|RAISED RANCH|SPLIT ENTRY|TRI LEVEL|MULT LEVEL|\d( \d\/\d)? STORY|EARTH SHELTERED|MODULAR)\b/.test(building)) return unit ? ['unit', 'condo'] : ['property', 'house'];
+  if (/^(SINGLE|DOUBLE) WIDE/.test(building)) return ['property', 'mobile_home'];
+  if (/^(DU|TRI)PLEX/.test(building)) return ['building', 'multi_unit'];
+  if (/^MULTIPLE (- |RES)/.test(building)) return ['building', 'apartment'];
+  if (/W\/ RES UNITS/.test(building)) return [unit ? 'unit' : 'property', null];
   return ['other', null];
 }
 

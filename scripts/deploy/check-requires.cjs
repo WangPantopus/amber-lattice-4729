@@ -21,6 +21,20 @@ const REQUIRE = /\brequire\(\s*(['"])([^'"\n]+)\1\s*\)/g;
 const OPTIONAL = new Set([
   // The Pulse redesign's composer checks: compose fails open while the module isn't there (its contract section 2.5).
   'services/pulse/compose.js ./safety/composerChecks',
+  // Wave E: a read asks the Earn gate whether paid reads are open; until that module is merged it falls back to the
+  // mailbox_earn_rewards switch alone (off).
+  'services/coupons/readSessions.js ../campaignMoney/earnGate',
+  // Real-World Dispatch: a draft is made from the words alone (trades.js) until the assistant's enrichment module is
+  // merged, and whenever that is slow or fails: the model only ever adds to what the fixed table decided.
+  'services/dispatch/requests.js ../ai/dispatchEnrich',
+  // Dispatch goods (2C): the photo-to-draft and item-question hooks are the assistant's module; without it, or when it
+  // is slow, the form is filled by hand and a question gets the one fixed sentence.
+  'services/dispatch/goods/index.js ../../ai/goodsAssist',
+  // Real-World Dispatch: an item dispatch's payment events go to the goods module of Sub-Wave 2C once it is merged;
+  // until then there are no item payments to tell it about.
+  'services/dispatch/payments.js ./goods',
+  // The same module answers a read of an item between two people; until it is merged there are none to read.
+  'services/dispatch/views.js ./goods',
 ]);
 
 // A require inside a comment isn't one.

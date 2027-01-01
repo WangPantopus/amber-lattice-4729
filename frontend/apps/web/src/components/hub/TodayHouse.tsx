@@ -11,12 +11,15 @@
 // and turn the reminder on; the web cannot set one, so it asks only whether that is the day.
 // ============================================================
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
-  AlarmClock, CalendarCheck, Check, ChevronRight, Home, ListChecks, Mail, MessageSquare, Sparkles, Trash2, UserPlus, Users,
+  AlarmClock, CalendarClock, CalendarCheck, CalendarDays, Check, ChevronRight, CloudSun, Columns2, Home, ListChecks, Mail, MessageSquare, MessageSquareQuote, MessagesSquare, Receipt, ShoppingBag, Sparkles, Store, Trash2, UserPlus, Users, Wrench,
 } from 'lucide-react';
 import type { PlaceCalendarEvent, PickupCollection } from '@pantopus/types';
+import { useHydrated } from '@/hooks/useHydrated';
+import { useKeptHeight } from '@/hooks/useKeptHeight';
+import { TAKEN_CARE_OF_KEPT } from '@/lib/takenCareOf';
 
 type Weekday = PickupCollection['weekdays'][number];
 const DAYS: Weekday[] = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
@@ -75,6 +78,12 @@ export function webPathForNeed(link: string | null | undefined): string | null {
   if (path === 'notifications') return '/app/notifications';
   m = path.match(new RegExp(`^posts/(${UUID})$`));
   if (m) return `/app/feed/post/${m[1]}`;
+  // A "What do you need?" request (Track A): its quotes side by side, its job, its close.
+  m = path.match(new RegExp(`^dispatch/(${UUID})$`));
+  if (m) return `/app/dispatch/${m[1]}`;
+  // A business's private quote request, or the job it became (Track A).
+  m = path.match(new RegExp(`^business/(${UUID})/dispatch/(${UUID})$`));
+  if (m) return `/app/businesses/${m[1]}/dispatch/${m[2]}`;
   return null;
 }
 
@@ -129,10 +138,20 @@ export interface NeedsYouRow {
   onOpen?: () => void;
 }
 
-const LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
+export const NEED_LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
   mail: { icon: Mail, tile: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' },
   pickup: { icon: Trash2, tile: 'bg-app-home-bg text-app-home' },
   still_coming: { icon: CalendarCheck, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  plan_weather: { icon: CloudSun, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  away_ready: { icon: Home, tile: 'bg-app-home-bg text-app-home' },
+  away_back: { icon: Home, tile: 'bg-app-home-bg text-app-home' },
+  table_answer: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
+  table_unfit: { icon: Store, tile: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
+  table_no: { icon: Store, tile: 'bg-app-surface-sunken text-app-text-secondary' },
+  table_lost: { icon: Users, tile: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
+  table_request: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
+  plan_invite: { icon: CalendarDays, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  chat_ask: { icon: MessageSquare, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
   plan_requests: { icon: Users, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
   task_overdue: { icon: AlarmClock, tile: 'bg-app-warning-bg text-app-warning' },
   task_assigned: { icon: ListChecks, tile: 'bg-app-home-bg text-app-home' },
@@ -140,17 +159,65 @@ const LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
   household_request: { icon: Home, tile: 'bg-app-home-bg text-app-home' },
   connection_request: { icon: UserPlus, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
   question_answered: { icon: MessageSquare, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  home_ask_back: { icon: Trash2, tile: 'bg-app-home-bg text-app-home' },
+  your_week: { icon: CalendarDays, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
+  // What waits with businesses (navigation simplification, spec 2.1: only while there is any).
+  commerce_order: { icon: ShoppingBag, tile: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' },
+  commerce_bill: { icon: Receipt, tile: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' },
+  commerce_quote: { icon: MessageSquareQuote, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  commerce_booking: { icon: CalendarCheck, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  order_help: { icon: Receipt, tile: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' },
+  refund_asked: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
+  business_orders: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
+  // The deal agent: bids to compare, jobs that fit, and an own bid on a task that changed.
+  deal_bids: { icon: Columns2, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  deal_talk: { icon: MessagesSquare, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  deal_matches: { icon: Wrench, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  gig_new_time: { icon: CalendarClock, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  bid_outdated: { icon: Wrench, tile: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
 };
-const OTHER = { icon: Sparkles, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' };
+export const OTHER_LOOK = { icon: Sparkles, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' };
+// Every "What do you need?" row (quotes to compare, a job to confirm): one look, whatever its kind.
+export const DISPATCH_LOOK = { icon: MessageSquareQuote, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' };
 const FIRST_ROWS = 3;
 
+/** The height "Needs you" came to last time on this device, at this width of the window ("390:359"). */
+const HEIGHT_KEY = 'pantopus_today_needs_height';
+const PLACE_ID = 'today-needs-you';
+/** The quiet line's own height. */
+const QUIET_HEIGHT = 57;
+
+// The server draws the page without knowing this device: its HTML takes the height from here before the first paint.
+// With the simpler Today on (lib/takenCareOf.ts), that card has a place of its own.
+const HOLD_SCRIPT = `(function(){try{if(localStorage.getItem('${TAKEN_CARE_OF_KEPT}'))return;var v=(localStorage.getItem('${HEIGHT_KEY}')||'').split(':'),e=document.getElementById('${PLACE_ID}');if(e&&+v[0]===innerWidth&&+v[1]>0){e.hidden=false;e.style.minHeight=+v[1]+'px'}}catch(_){}})()`;
+
 /**
- * The card under the picture. [rows] in order: mail that came, what waits on the person, tomorrow's pickup.
+ * Where "Needs you" goes, right under the picture. Its rows come from several reads, after the page has drawn: until all are
+ * in ([reading]), the place is as tall as it came to last time, so what is under it stays where it is.
+ * [home]: a person with a home has at least the quiet line here.
+ */
+export function NeedsYouPlace({ reading, failed, home, children }: { reading: boolean; failed: boolean; home: boolean; children: ReactNode }) {
+  const hydrated = useHydrated();
+  const { box, height } = useKeptHeight(HEIGHT_KEY, { reading, failed, first: home ? QUIET_HEIGHT : 0 });
+  return (
+    <>
+      <div ref={box} id={PLACE_ID} hidden={!children && !height} suppressHydrationWarning style={height ? { minHeight: height } : undefined}
+        className={children ? undefined : 'animate-pulse rounded-2xl bg-surface-muted'}>
+        {children}
+      </div>
+      {hydrated ? null : <script dangerouslySetInnerHTML={{ __html: HOLD_SCRIPT }} />}
+    </>
+  );
+}
+
+/**
+ * The card under the picture. [live]: what waits with businesses, all of it, on top (navigation simplification). [rows] in
+ * order: mail that came, what waits on the person, tomorrow's pickup; the first three until "Show all".
  * [quiet]: with nothing to list, a person with a home reads one line instead of an empty space.
  */
-export function TodayNeedsYouCard({ rows, quiet }: { rows: NeedsYouRow[]; quiet: boolean }) {
+export function TodayNeedsYouCard({ live, rows, quiet }: { live: NeedsYouRow[]; rows: NeedsYouRow[]; quiet: boolean }) {
   const [all, setAll] = useState(false);
-  if (rows.length === 0) {
+  if (live.length + rows.length === 0) {
     if (!quiet) return null;
     return (
       <div data-testid="today.house.quiet" className="flex items-center gap-3 rounded-2xl border border-app bg-surface px-5 py-4 dark:bg-surface-dark">
@@ -159,13 +226,13 @@ export function TodayNeedsYouCard({ rows, quiet }: { rows: NeedsYouRow[]; quiet:
       </div>
     );
   }
-  const shown = all ? rows : rows.slice(0, FIRST_ROWS);
+  const shown = [...live, ...(all ? rows : rows.slice(0, FIRST_ROWS))];
   return (
     <section data-testid="today.house.needsYou" aria-labelledby="today-house-needs-you" className="rounded-2xl border border-app bg-surface px-5 pb-2 pt-5 dark:bg-surface-dark">
       <h2 id="today-house-needs-you" className="mb-1 text-xs font-bold uppercase tracking-wider text-app-text-muted">Needs you</h2>
       <ul className="divide-y divide-app-border-subtle">
         {shown.map((row) => {
-          const look = LOOK[row.type] ?? OTHER;
+          const look = NEED_LOOK[row.type] ?? (row.type.startsWith('dispatch') ? DISPATCH_LOOK : OTHER_LOOK);
           const Icon = look.icon;
           const body = (
             <>
@@ -194,7 +261,7 @@ export function TodayNeedsYouCard({ rows, quiet }: { rows: NeedsYouRow[]; quiet:
       {rows.length > FIRST_ROWS ? (
         <button type="button" data-testid="needsYou.showAll" aria-expanded={all} onClick={() => setAll((v) => !v)}
           className="min-h-[44px] w-full border-t border-app-border-subtle text-left text-[14px] font-semibold text-primary-600 hover:underline dark:text-primary-400">
-          {all ? 'Show fewer' : `Show all (${rows.length})`}
+          {all ? 'Show fewer' : `Show all (${live.length + rows.length})`}
         </button>
       ) : null}
     </section>

@@ -124,7 +124,7 @@ class InsightsDashboardViewModel
             return InsightsDashboardUiState.Loaded(
                 DashboardData(
                     tiles = tiles,
-                    dayBars = InsightsMath.dailyBars(summary.sparkline, maxBars = 14),
+                    dayBars = InsightsMath.dailyBars(summary.sparkline),
                     hasTrend = sparkTotal >= 3,
                     topTypes = InsightsMath.topEventTypes(byEventType, names, limit = 5),
                     isBusiness = owner is SchedulingOwner.Business,

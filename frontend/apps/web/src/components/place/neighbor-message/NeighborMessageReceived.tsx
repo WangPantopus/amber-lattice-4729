@@ -22,6 +22,8 @@ import ErrorState from '@/components/ui/ErrorState';
 import EmptyState from '@/components/ui/EmptyState';
 import { ShimmerBlock } from '@/components/ui/Shimmer';
 import { DetailHeader } from '@/components/archetypes/place';
+import { toast } from '@/components/ui/toast-store';
+import { apiErrorText } from '../detail/format';
 import NeighborMessageReceivedView, { type ManageFlags } from './NeighborMessageReceivedView';
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -30,19 +32,22 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 function ReceivedSkeleton() {
   return (
-    <div className="px-4 sm:px-5 pt-3 pb-16" aria-hidden="true">
-      <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm p-[17px]">
-        <div className="flex items-center gap-3">
-          <ShimmerBlock className="w-11 h-11 rounded-full" />
-          <div className="flex-1 flex flex-col gap-2">
-            <ShimmerBlock className="h-4 w-2/3" />
-            <ShimmerBlock className="h-3 w-1/3" />
+    <div className="px-4 sm:px-5 pt-3 pb-16" role="status">
+      <span className="sr-only">Loading the message…</span>
+      <div aria-hidden="true">
+        <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm p-[17px]">
+          <div className="flex items-center gap-3">
+            <ShimmerBlock className="w-11 h-11 rounded-full" />
+            <div className="flex-1 flex flex-col gap-2">
+              <ShimmerBlock className="h-4 w-2/3" />
+              <ShimmerBlock className="h-3 w-1/3" />
+            </div>
           </div>
+          <ShimmerBlock className="h-4 w-full mt-4" />
+          <ShimmerBlock className="h-4 w-5/6 mt-2" />
         </div>
-        <ShimmerBlock className="h-4 w-full mt-4" />
-        <ShimmerBlock className="h-4 w-5/6 mt-2" />
+        <ShimmerBlock className="h-9 w-full rounded-full mt-6" />
       </div>
-      <ShimmerBlock className="h-9 w-full rounded-full mt-6" />
     </div>
   );
 }
@@ -52,7 +57,8 @@ export default function NeighborMessageReceived({ messageId }: { messageId: stri
   const queryClient = useQueryClient();
   const [mounted, setMounted] = useState(false);
   const [editingReply, setEditingReply] = useState(false);
-  const [flags, setFlags] = useState<ManageFlags>({ notHelpful: false, blocked: false, reported: false });
+  // Done on this visit; the message itself says what was done before.
+  const [done, setDone] = useState<Partial<ManageFlags>>({});
 
   const redirectTo = encodeURIComponent(`/app/place/neighbor-message/${messageId}`);
 
@@ -79,24 +85,30 @@ export default function NeighborMessageReceived({ messageId }: { messageId: stri
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.neighborMessage(messageId) });
 
+  // Blocking and reporting are for the person's safety: one that didn't go through always says so.
+  const failed = (message: string) => (err: unknown) => { toast.error(apiErrorText(err, message)); };
   const replyMutation = useMutation({
     mutationFn: (replyTemplateId: string) => api.neighborMessages.replyToNeighborMessage(messageId, replyTemplateId),
     onSuccess: () => {
       setEditingReply(false);
       invalidate();
     },
+    onError: failed('Your reply was not sent. Try again.'),
   });
   const notHelpfulMutation = useMutation({
     mutationFn: () => api.neighborMessages.markNeighborMessageNotHelpful(messageId),
-    onSuccess: () => setFlags((f) => ({ ...f, notHelpful: true })),
+    onSuccess: () => setDone((f) => ({ ...f, notHelpful: true })),
+    onError: failed('That was not saved. Try again.'),
   });
   const blockMutation = useMutation({
     mutationFn: () => api.neighborMessages.blockNeighborMessageSender(messageId),
-    onSuccess: () => setFlags((f) => ({ ...f, blocked: true })),
+    onSuccess: () => setDone((f) => ({ ...f, blocked: true })),
+    onError: failed('This sender was not blocked. Try again.'),
   });
   const reportMutation = useMutation({
     mutationFn: () => api.neighborMessages.reportNeighborMessage(messageId),
-    onSuccess: () => setFlags((f) => ({ ...f, reported: true })),
+    onSuccess: () => setDone((f) => ({ ...f, reported: true })),
+    onError: failed('Your report was not sent. Try again.'),
   });
 
   // ── States ───────────────────────────────────────────────
@@ -140,10 +152,11 @@ export default function NeighborMessageReceived({ messageId }: { messageId: stri
     );
   }
 
+  const message = messageQuery.data;
   return (
     <Shell>
       <NeighborMessageReceivedView
-        message={messageQuery.data}
+        message={message}
         replies={templatesQuery.data?.replies ?? []}
         onReply={(id) => replyMutation.mutate(id)}
         onChangeReply={() => setEditingReply(true)}
@@ -151,7 +164,12 @@ export default function NeighborMessageReceived({ messageId }: { messageId: stri
         onBlock={() => blockMutation.mutate()}
         onReport={() => reportMutation.mutate()}
         replying={replyMutation.isPending}
-        flags={flags}
+        flags={{
+          notHelpful: !!done.notHelpful || message.not_helpful,
+          blocked: !!done.blocked,
+          reported: !!done.reported || message.reported,
+        }}
+        busy={{ notHelpful: notHelpfulMutation.isPending, blocked: blockMutation.isPending, reported: reportMutation.isPending }}
         editingReply={editingReply}
       />
     </Shell>

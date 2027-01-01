@@ -161,7 +161,8 @@ describe('feed identity authors', () => {
     expect(post.author).toMatchObject({
       type: 'local',
       handle: 'safe-handle',
-      displayName: 'Sam Rivera',
+      // The viewer isn't one of their connections (utils/shownNames.js).
+      displayName: 'Sam R.',
     });
     // P0.4 audit follow-up: post.creator is no longer the fabricated legacy
     // {username, name, first_name, profile_picture_url} shape from the now-
@@ -171,7 +172,8 @@ describe('feed identity authors', () => {
     expect(post.creator).toMatchObject({
       type: 'local',
       handle: 'safe-handle',
-      displayName: 'Sam Rivera',
+      // The viewer isn't one of their connections (utils/shownNames.js).
+      displayName: 'Sam R.',
     });
     // Legacy keys that used to live on post.creator are gone.
     expect(post.creator).not.toHaveProperty('username');

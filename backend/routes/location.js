@@ -11,8 +11,11 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
+const homeListService = require('../services/homeListService');
+const { homeNameFor } = require('../utils/homeMailAccess');
 const { ensureRegionCoverage } = require('../services/seederProvisioningService');
 const { clearHubTodayCache } = require('../services/context/providerOrchestrator');
+const { notEndedYet, livesIn, LIVES_IN_COLUMNS } = require('../utils/homeAccessPolicy');
 
 // ============ VALIDATION SCHEMAS ============
 
@@ -92,20 +95,31 @@ router.get('/', verifyToken, async (req, res) => {
         .order('used_at', { ascending: false }).order('id', { ascending: false }).limit(5),
       supabaseAdmin.rpc('get_user_home_locations', { p_user_id: userId }),
       supabaseAdmin.rpc('get_user_business_locations', { p_user_id: userId }),
+      supabaseAdmin.from('HomeOccupancy').select(`home_id, ${LIVES_IN_COLUMNS}, home:home_id(name, created_by_user_id)`)
+        .eq('user_id', userId).eq('is_active', true).or(notEndedYet()),
     ]);
     for (const result of results) if (result.error) throw result.error;
-    const [{ data: vlRow }, { data: recentRows }, { data: homeRows }, { data: bizLocRows }] = results;
+    const [{ data: vlRow }, { data: recentRows }, { data: homeRows }, { data: bizLocRows }, { data: occupancies }] = results;
+    // A home whose household hasn't let them in goes by the address they gave, not by its own name.
+    const homeNames = new Map((occupancies || []).map((row) => [String(row.home_id), homeNameFor(userId, row.home, row)]));
+    // The homes they live in, where a plan can be at "My place". Not one they only visit or asked to join.
+    const theirs = new Set((occupancies || []).filter(livesIn).map((row) => row.home_id));
+    // The home they chose as theirs first, as in GET /api/homes/my-homes, then those they live in, each oldest first.
+    const chosen = (homeRows || []).length > 1 ? await homeListService.chosenFirst(userId) : null;
+    const rank = (home) => (home.home_id === chosen ? 2 : theirs.has(home.home_id) ? 1 : 0);
+    const homes = [...(homeRows || [])].sort((a, b) => rank(b) - rank(a));
 
     res.json({
       viewingLocation: formatVL(vlRow),
       recentLocations: (recentRows || []).map(formatRecent),
-      homes: (homeRows || []).map((h) => ({
+      homes: homes.map((h) => ({
         id: h.home_id,
-        name: h.home_name || h.address,
+        name: homeNames.get(String(h.home_id)) || h.address,
         city: h.city,
         state: h.state,
         latitude: h.latitude,
         longitude: h.longitude,
+        canHost: theirs.has(h.home_id),
       })),
       businessLocations: (bizLocRows || []).map((bl) => ({
         id: bl.location_id,
@@ -344,6 +358,11 @@ router.get('/resolve', verifyToken, async (req, res) => {
         });
       }
     }
+
+    // Without a home, an area they chose (typed, a recent one, a business, a home) holds until they choose another: no saved
+    // address takes its place after a day. A point the device gave ("Use my location", type gps) is their choice for the day
+    // above; after that it comes behind a saved address, in the last step.
+    if (!homeRows?.length && vlRow?.type !== 'gps' && validPoint(vlRow)) return res.json({ viewingLocation: formatVL(vlRow) });
 
     // A private saved address is a valid fallback; a profile city label without
     // coordinates is not a map center. Keep the established selected/home order.

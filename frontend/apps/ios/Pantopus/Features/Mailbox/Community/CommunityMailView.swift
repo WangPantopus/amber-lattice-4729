@@ -24,25 +24,32 @@ public struct CommunityMailView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             header
-            filterChips
-            content
+            // Out of the reading column on a big iPad window (`wideColumnsScreen`), up to three cards across.
+            Group {
+                filterChips
+                content
+            }
+            .mailPadFormWidth(MailPadLayout.cardScreenWidth)
         }
         .background(Theme.Color.appBg)
+        // An iPad window wide enough gives the cards its width.
+        .wideColumnsScreen()
         .navigationBarBackButtonHidden(true)
         .accessibilityIdentifier("communityMail")
         .task { await viewModel.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toastOverlay }
-        .confirmationDialog(
+    }
+
+    /// Asked at the item's own flag.
+    private func flagQuestion(ofItem id: String) -> some View {
+        Color.clear.confirmationDialog(
             "Flag this item?",
-            isPresented: Binding(
-                get: { viewModel.pendingFlagItemId != nil },
-                set: { if !$0 { viewModel.cancelFlag() } }
-            ),
+            isPresented: DialogPlace.button(id).isPresented(viewModel.pendingFlagItemId) { viewModel.cancelFlag() },
             titleVisibility: .visible
         ) {
             Button("Flag", role: .destructive) {
-                Task { await viewModel.confirmFlag() }
+                Task { await viewModel.confirmFlag(id) }
             }
             .accessibilityIdentifier("communityMail_flagConfirm")
             Button("Cancel", role: .cancel) { viewModel.cancelFlag() }
@@ -65,6 +72,8 @@ public struct CommunityMailView: View {
             Button(action: { viewModel.tapBack() }, label: {
                 Icon(.arrowLeft, size: 20, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             })
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Mailbox")
@@ -93,42 +102,54 @@ public struct CommunityMailView: View {
 
     // MARK: - Filter chips
 
-    private var filterChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s2) {
-                ForEach(CommunityFeedFilter.allCases) { filter in
-                    let active = viewModel.selectedFilter == filter
-                    Button(action: { viewModel.selectFilter(filter) }, label: {
-                        HStack(spacing: Spacing.s1) {
-                            Icon(
-                                filter.icon,
-                                size: 14,
-                                color: active
-                                    ? Theme.Color.appTextInverse
-                                    : Theme.Color.appTextSecondary
-                            )
-                            Text(filter.label)
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(
-                                    active
-                                        ? Theme.Color.appTextInverse
-                                        : Theme.Color.appTextSecondary
-                                )
-                        }
-                        .padding(.horizontal, Spacing.s3)
-                        .padding(.vertical, 6)
-                        .background(active ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken)
-                        .clipShape(Capsule())
-                    })
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("communityMail_filter_\(filter.rawValue)")
-                    .accessibilityAddTraits(active ? [.isSelected] : [])
-                }
+    @ViewBuilder private var filterChips: some View {
+        if WideLayout.isBigScreen {
+            // All in sight, on a second line where they need one.
+            ClaimChipFlow(spacing: Spacing.s3) { eachFilter }
+                .padding(.horizontal, Spacing.s4)
+                .padding(.vertical, 9)
+                .padding(.bottom, Spacing.s2)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.s2) { eachFilter }
+                    .padding(.horizontal, Spacing.s4)
             }
-            .padding(.horizontal, Spacing.s4)
+            .frame(height: 44)
+            .padding(.bottom, Spacing.s2)
         }
-        .frame(height: 44)
-        .padding(.bottom, Spacing.s2)
+    }
+
+    private var eachFilter: some View {
+        ForEach(CommunityFeedFilter.allCases) { filter in
+            let active = viewModel.selectedFilter == filter
+            Button(action: { viewModel.selectFilter(filter) }, label: {
+                HStack(spacing: Spacing.s1) {
+                    Icon(
+                        filter.icon,
+                        size: 14,
+                        color: active
+                            ? Theme.Color.appTextInverse
+                            : Theme.Color.appTextSecondary
+                    )
+                    Text(filter.label)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(
+                            active
+                                ? Theme.Color.appTextInverse
+                                : Theme.Color.appTextSecondary
+                        )
+                }
+                .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, 6)
+                .background(active ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken)
+                .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
+                .mailTapReach(vertical: 9)
+            })
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("communityMail_filter_\(filter.rawValue)")
+            .accessibilityAddTraits(active ? [.isSelected] : [])
+        }
     }
 
     // MARK: - Content
@@ -177,12 +198,9 @@ public struct CommunityMailView: View {
     private func feed(_ items: [CommunityFeedItem]) -> some View {
         ScrollView {
             Group {
-                if WideLayout.isPad {
-                    // On an iPad, as many items across as fit at a phone card's width.
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 340), spacing: Spacing.s3, alignment: .top)],
-                        spacing: Spacing.s3
-                    ) {
+                if WideLayout.mayBeBigScreen {
+                    // On a big screen (an iPad window, the open Duo), as many items across as fit at a phone card's width.
+                    MailCardGrid {
                         feedCards(items)
                     }
                 } else {
@@ -195,6 +213,7 @@ public struct CommunityMailView: View {
             .padding(.bottom, Spacing.s10)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
         .accessibilityIdentifier("communityMail_feed")
     }
 
@@ -208,23 +227,23 @@ public struct CommunityMailView: View {
                 onRsvp: {
                     Task { await viewModel.rsvp(itemId: item.id) }
                 },
-                onFlag: { viewModel.requestFlag(itemId: item.id) }
+                onFlag: { viewModel.requestFlag(itemId: item.id) },
+                flagDialogs: AnyView(flagQuestion(ofItem: item.id))
             )
         }
     }
 
     private var skeleton: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
-                ForEach(0..<4, id: \.self) { _ in
-                    FeedSkeletonCard(withTitle: true)
-                        .padding(Spacing.s3)
-                        .background(Theme.Color.appSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                }
+            MailLoadingGrid(count: 4) {
+                FeedSkeletonCard(withTitle: true)
+                    .padding(Spacing.s3)
+                    .background(Theme.Color.appSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .padding(.horizontal, Spacing.s4)
         }
+        .mailCardGridWidens()
         .accessibilityIdentifier("communityMail_loading")
     }
 
@@ -243,6 +262,8 @@ public struct CommunityMailView: View {
                 // Dark under white words in dark mode too (appText is near white there).
                 .environment(\.colorScheme, .light)
                 .padding(.bottom, Spacing.s10)
+                // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                .besideFoldKeepingSize()
                 .accessibilityIdentifier("communityMail_toast")
                 .task {
                     try? await Task.sleep(nanoseconds: 2_200_000_000)

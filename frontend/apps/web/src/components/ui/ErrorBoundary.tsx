@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { reportCaughtError } from '@/components/FrontendObservability';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -25,6 +26,9 @@ export default class ErrorBoundary extends React.Component<ErrorBoundaryProps, E
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error('[ErrorBoundary] Caught error:', error, errorInfo);
+    // A fault caught here never reaches the app's own error page, which is where caught errors were reported from: said
+    // here too, or a screen that fell back to something else failed without anyone hearing of it.
+    reportCaughtError(error);
   }
 
   handleRetry = () => {

@@ -59,6 +59,8 @@ public struct NotificationPreferencesDTO: Decodable, Sendable, Hashable {
     /// "Moments from your connections" (Moments contract v3): a push when a connection adds a Moment.
     /// Nil from a server that doesn't send the field: the switch is hidden then.
     public var momentsEnabled: Bool?
+    /// "Review reminders", a day after paying a business. Nil from a server that doesn't send it: the switch is hidden.
+    public var reviewRemindersEnabled: Bool?
     /// `HH:mm` or nil. Nil on *either* end means quiet hours are off.
     public var quietHoursStartLocal: String?
     public var quietHoursEndLocal: String?
@@ -119,7 +121,8 @@ public struct NotificationPreferencesDTO: Decodable, Sendable, Hashable {
         suggestionsEnabled: Bool? = nil,
         suggestionsSupported: Bool = false,
         suggestionsMuted: [String: String] = [:],
-        momentsEnabled: Bool? = nil
+        momentsEnabled: Bool? = nil,
+        reviewRemindersEnabled: Bool? = nil
     ) {
         self.dailyBriefingEnabled = dailyBriefingEnabled
         self.dailyBriefingTimeLocal = dailyBriefingTimeLocal
@@ -134,6 +137,7 @@ public struct NotificationPreferencesDTO: Decodable, Sendable, Hashable {
         self.beaconPushEnabled = beaconPushEnabled
         self.homeRemindersEnabled = homeRemindersEnabled
         self.momentsEnabled = momentsEnabled
+        self.reviewRemindersEnabled = reviewRemindersEnabled
         self.quietHoursStartLocal = quietHoursStartLocal
         self.quietHoursEndLocal = quietHoursEndLocal
         self.locationMode = locationMode
@@ -156,6 +160,7 @@ public struct NotificationPreferencesDTO: Decodable, Sendable, Hashable {
         case beaconPushEnabled = "beacon_push_enabled"
         case homeRemindersEnabled = "home_reminders_enabled"
         case momentsEnabled = "moments_enabled"
+        case reviewRemindersEnabled = "review_reminders_enabled"
         case quietHoursStartLocal = "quiet_hours_start_local"
         case quietHoursEndLocal = "quiet_hours_end_local"
         case locationMode = "location_mode"
@@ -188,7 +193,8 @@ public struct NotificationPreferencesDTO: Decodable, Sendable, Hashable {
             suggestionsSupported: container.contains(.suggestionsEnabled),
             // A mute map of another shape reads as nothing muted.
             suggestionsMuted: (try? container.decodeIfPresent([String: String].self, forKey: .suggestionsMuted)) ?? [:],
-            momentsEnabled: container.decodeIfPresent(Bool.self, forKey: .momentsEnabled)
+            momentsEnabled: container.decodeIfPresent(Bool.self, forKey: .momentsEnabled),
+            reviewRemindersEnabled: container.decodeIfPresent(Bool.self, forKey: .reviewRemindersEnabled)
         )
     }
 }

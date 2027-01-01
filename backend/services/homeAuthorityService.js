@@ -1,3 +1,4 @@
+const { DateTime } = require('luxon');
 const db = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 
@@ -10,6 +11,11 @@ const MESSAGES = {
   OWNERSHIP_FLOW_REQUIRED: 'Use the ownership flow to change an owner.',
   TRANSFER_REQUIRED: 'Primary owners must transfer ownership before leaving.',
   ACCESS_WINDOW_CHANGE_FORBIDDEN: 'Changing a role cannot change existing access dates.',
+  OWN_ACCESS_END_FORBIDDEN: 'You cannot change when your own access ends. You can leave the home instead.',
+  ACCESS_END_INVALID: 'Choose a day from today on. To end their access now, remove them.',
+  LONGER_ACCESS_FORBIDDEN: 'They may do things here that you may not, so only an owner can give them longer access.',
+  LEASE_SETS_ACCESS_END: 'Their lease decides when their access ends. Whoever manages the lease can end it.',
+  MEMBER_ACCESS_NOT_CURRENT: 'Their access has already ended or has not been approved. Invite them again instead.',
   HOME_NOT_FOUND: 'Home not found.', MEMBER_NOT_FOUND: 'Member not found.',
   MEMBER_ROLE_UNKNOWN: 'This member needs an authority review before their role can change.',
   INVALID_AUTHORITY_REQUEST: 'Check the member change and try again.',
@@ -55,6 +61,57 @@ async function mutateMember({ homeId, actorId, targetId, action, payload = {} })
     await notifyRemovedMember({ homeId, targetId, occupancyId: result.occupancy_id, completedAt: result.completed_at });
   }
   return result;
+}
+
+/** The moment a member's access ends, or null for no end. A role change never carries it. */
+async function setMemberAccessEnd({ homeId, actorId, targetId, endsAt }) {
+  // An exact instant only: the page knows which local day was meant, the server doesn't.
+  if (endsAt !== null && !(typeof endsAt === 'string' && /T\d{2}:\d{2}.*(Z|[+-]\d{2}:\d{2})$/.test(endsAt)
+    && Number.isFinite(Date.parse(endsAt)))) throw fail('ACCESS_END_INVALID', 400);
+  // Only for the words of the notice; the function below decides on the row as it is then.
+  const { data: before } = await db.from('HomeOccupancy').select('access_end_at').eq('home_id', homeId).eq('user_id', targetId)
+    .eq('is_active', true).maybeSingle().then((read) => read, () => ({ data: null }));
+  const result = await rpc('set_home_member_access_end', {
+    p_home_id: homeId, p_actor_id: actorId, p_target_id: targetId, p_ends_at: endsAt,
+  });
+  if (result.ok !== true) throw fail(result.code, [400, 403, 404, 409].includes(result.status) ? result.status : 503);
+  if (result.changed) await tellAccessEnd({ homeId, actorId, targetId, moved: Boolean(before?.access_end_at), endsAt: result.access_end_at || null });
+  return result;
+}
+
+/** The last day of somebody's access, by the clock it was chosen with: theirs, or that of whoever chose it. */
+async function lastDayText(endsAt, userIds) {
+  const { personTimeZone, FALLBACK_TIME_ZONE } = require('./mailDelivery');
+  const zones = [...await Promise.all(userIds.map((id) => personTimeZone(id).catch(() => null))), FALLBACK_TIME_ZONE].filter(Boolean);
+  const end = DateTime.fromISO(endsAt);
+  // It ends at midnight, so the day before is the last one.
+  const zone = zones.find((one) => { const at = end.setZone(one); return at.hour === 0 && at.minute === 0; });
+  if (zone) return `through ${end.setZone(zone).minus({ milliseconds: 1 }).toFormat('cccc, LLLL d, yyyy')}`;
+  return `until ${end.setZone(zones[0]).toFormat("cccc, LLLL d, yyyy 'at' h:mm a")}`;
+}
+
+/**
+ * The person hears that their access has a last day, that it moved, or that it is gone. Without who set it, as when
+ * somebody is removed. Never throws: the day is saved.
+ */
+async function tellAccessEnd({ homeId, actorId, targetId, moved, endsAt }) {
+  try {
+    const [{ data: home }, day] = await Promise.all([
+      db.from('Home').select('name, address').eq('id', homeId).maybeSingle(),
+      endsAt ? lastDayText(endsAt, [targetId, actorId]) : null,
+    ]);
+    const place = home?.name || home?.address || 'a home';
+    const said = endsAt ? {
+      title: moved ? `Your last day at ${place} changed` : `Your access to ${place} has a last day`,
+      body: `You can open it ${day}. If that isn't right, ask somebody who manages the home.`,
+    } : { title: `No last day at ${place} any more`, body: 'You stay a member there. Nothing else changed.' };
+    await require('./notificationService').createNotification({
+      userId: String(targetId).toLowerCase(), type: 'home_access_end', ...said, icon: '🏠',
+      link: `/homes/${homeId}/dashboard`, metadata: { home_id: homeId },
+    });
+  } catch (err) {
+    logger.error('Access end notice failed', { errorCode: err?.code || null });
+  }
 }
 
 // Tell a person that someone else removed them from a household (notificationService.notifyHomeMemberRemoved), after
@@ -250,5 +307,5 @@ function throwDeleteResult(result) {
 }
 
 module.exports = {
-  mutateMember, notifyRemovedMember, deleteEligibility, eligibilityAnswer, deleteHome, retireHomeForDeletedAccount,
+  mutateMember, setMemberAccessEnd, notifyRemovedMember, deleteEligibility, eligibilityAnswer, deleteHome, retireHomeForDeletedAccount,
 };

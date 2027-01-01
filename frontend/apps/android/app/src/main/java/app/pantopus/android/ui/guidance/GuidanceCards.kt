@@ -131,8 +131,10 @@ object GuidanceCatalog {
             lines =
                 listOfNotNull(
                     GuidanceLine(GuidanceIcon.House, "Pantopus starts with your home."),
-                    GuidanceLine(GuidanceIcon.Lock, "Only you see the address you type, others see your first name, never your address.")
-                        .takeUnless { joinedByInvitation },
+                    GuidanceLine(
+                        GuidanceIcon.Lock,
+                        "Only you see the address you type, others see your first name and last initial, never your address.",
+                    ).takeUnless { joinedByInvitation },
                     GuidanceLine(
                         GuidanceIcon.PanelBottom,
                         "The tabs at the bottom open each part of the app. The menu at the top left has everything else.",
@@ -209,10 +211,10 @@ object GuidanceCatalog {
                         GuidanceIcon.Activity,
                         "Pulse is where people near you post: questions, recommendations, events and more.",
                     ),
-                    GuidanceLine(GuidanceIcon.MapIcon, "“List” shows the posts. “Map” shows the same posts on a map."),
+                    GuidanceLine(GuidanceIcon.MapIcon, "The map shows where each post is. The list lies over it: pull it up to read."),
                     GuidanceLine(
                         GuidanceIcon.Users,
-                        "“Nearby” is everyone near you. “Connections” is only the people you are connected with.",
+                        "The name at the top left chooses whose posts you see: people you are connected with, around you, or everywhere.",
                     ),
                 ),
             button = GOT_IT,
@@ -297,7 +299,7 @@ object GuidanceCatalog {
                 listOf(
                     GuidanceLine(GuidanceIcon.Users, "People near you can see it and reply."),
                     GuidanceLine(GuidanceIcon.Bell, "The bell at the top tells you when someone replies."),
-                    GuidanceLine(GuidanceIcon.ListIcon, "Find your posts again in the menu, under “My Pulse”."),
+                    GuidanceLine(GuidanceIcon.ListIcon, "Find your posts again on your Profile, under Posts."),
                 ),
             button = GOT_IT,
         )
@@ -335,8 +337,8 @@ object GuidanceCatalog {
             title = "You're connected",
             lines =
                 listOf(
-                    GuidanceLine(GuidanceIcon.MessageCircle, "You two can now message each other."),
                     GuidanceLine(GuidanceIcon.Activity, "Their posts show in Pulse under “Connections”."),
+                    GuidanceLine(GuidanceIcon.Calendar, "They’re on your list when you invite people to a plan."),
                 ),
             button = GOT_IT,
         )
@@ -449,7 +451,12 @@ object GuidanceCatalog {
                 "Ask a question about your home, or about how to do something in the app.",
             ),
             GuidancePointer(GuidanceIds.TIP_MESSAGES, GuidanceTarget.Messages, "Messages", "Your chats with people and groups open here."),
-            GuidancePointer(GuidanceIds.TIP_MENU, GuidanceTarget.Menu, "Menu", "Your homes, your profile, settings and help are here."),
+            GuidancePointer(
+                GuidanceIds.TIP_MENU,
+                GuidanceTarget.Menu,
+                "Menu",
+                "Your homes, your orders, your wallet, settings and help are here.",
+            ),
             GuidancePointer(
                 GuidanceIds.TIP_VERIFY,
                 GuidanceTarget.Verify,

@@ -151,6 +151,37 @@ export const TODAY: PillarContent = {
       { title: 'Briefings are yours alone,', text: 'and a quiet day sends none.' },
     ],
   },
+  deeper: {
+    title: (
+      <>
+        Read local news and <em>public records</em>
+      </>
+    ),
+    links: [
+      {
+        href: '/news',
+        label: 'Local news briefs',
+        text: 'Read Around you on the web: short, factual local news stories with every source linked.',
+      },
+      {
+        href: '/home-safety',
+        label: 'How safe is your address?',
+        text: 'Flood, wildfire, earthquake, radon, drinking water and weather alerts for any U.S. address.',
+        listed: true,
+      },
+      {
+        href: '/property-records',
+        label: 'Property records by county',
+        text: 'Each county’s own property offices and federal hazard ratings, with sources named.',
+      },
+      {
+        href: '/guides/how-to-share-household-tasks',
+        label: 'How to share household tasks',
+        text: 'A plain guide to splitting chores and repeating reminders across a household.',
+        listed: true,
+      },
+    ],
+  },
   questions: {
     title: (
       <>

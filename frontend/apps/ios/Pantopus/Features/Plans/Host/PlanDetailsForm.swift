@@ -30,35 +30,7 @@ struct PlanDetailsForm: View {
                 trailing: step,
                 onLeading: onBack
             )
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s6) {
-                    // A business's plan (board B2): its label, its own location, who gets in; no price, no repeats.
-                    if model.isBusiness { PlanBusinessLabelField(model: model) }
-                    PlanKindFields(model: model)
-                    if model.kind != .pickupGame || model.isBusiness { titleField }
-                    if model.kind == .walkCoffee { PlanWalkExtras(model: model) }
-                    if !model.picksDate { when } // Find a date (board 26): the offered times take its place
-                    if model.isBusiness { PlanBusinessWhereField(model: model) } else { whereSection }
-                    if model.offersPrivate { PlanAudienceField(model: model) }
-                    spotsRow
-                    if model.offersPrice { PlanBusinessPriceField(model: model) } // B2: "Price a spot"
-                    if model.offersPayHere { PlanBusinessPayHereField(model: model) } // B5: paying the bill here
-                    // Plans for the holidays (board 3): the extras, each behind its own switch, under "Room for".
-                    if model.offersAddToPlan { PlanAddToPlanCard(model: model, onBringList: onBringList) }
-                    // A private plan's people get in right away: "Guests can bring a friend" instead (board Details).
-                    if model.isBusiness { PlanWhoGetsInField(model: model) } else if model.isPrivate {
-                        PlanGuestsCanInviteRow(model: model)
-                    } else { approvalSection }
-                    if model.kind == .pickupGame { gearSwitch }
-                    noteField
-                    if model.kind == .watchParty || model.isBusiness { aboutField }
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s2)
-                .padding(.bottom, Spacing.s6)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            footer
+            PlanFormBesidePreview(model: model) { form } footer: { footer }
         }
         .background(Theme.Color.appBg)
         .sheet(isPresented: $showsPlacePicker) {
@@ -66,6 +38,37 @@ struct PlanDetailsForm: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planDetailsForm")
+    }
+
+    private var form: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s6) {
+                // A business's plan (board B2): its label, its own location, who gets in; no price, no repeats.
+                if model.isBusiness { PlanBusinessLabelField(model: model) }
+                PlanKindFields(model: model)
+                if model.kind != .pickupGame || model.isBusiness { titleField }
+                if model.kind == .walkCoffee { PlanWalkExtras(model: model) }
+                if !model.picksDate { when } // Find a date (board 26): the offered times take its place
+                if model.isBusiness { PlanBusinessWhereField(model: model) } else { whereSection }
+                if model.offersPrivate { PlanAudienceField(model: model) }
+                spotsRow
+                if model.offersPrice { PlanBusinessPriceField(model: model) } // B2: "Price a spot"
+                if model.offersPayHere { PlanBusinessPayHereField(model: model) } // B5: paying the bill here
+                // Plans for the holidays (board 3): the extras, each behind its own switch, under "Room for".
+                if model.offersAddToPlan { PlanAddToPlanCard(model: model, onBringList: onBringList) }
+                // A private plan's people get in right away: "Guests can bring a friend" instead (board Details).
+                if model.isBusiness { PlanWhoGetsInField(model: model) } else if model.isPrivate {
+                    PlanGuestsCanInviteRow(model: model)
+                } else { approvalSection }
+                if model.kind == .pickupGame { gearSwitch }
+                noteField
+                if model.kind == .watchParty || model.isBusiness { aboutField }
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s2)
+            .padding(.bottom, Spacing.s6)
+        }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     // MARK: - Fields
@@ -98,26 +101,31 @@ struct PlanDetailsForm: View {
                 )
             }
             PlanFormCard {
-                if !(model.kind == .pickupGame && model.startsNow) || model.isBusiness {
+                let picksStart = !(model.kind == .pickupGame && model.startsNow) || model.isBusiness
+                // A business plans up to 60 days ahead (its limits), a private plan 60; a person's public plan 14.
+                let days = Date()...Date().addingTimeInterval(TimeInterval(model.daysAhead) * 86400)
+                PlanMonthBesideTimes(start: $model.start, range: days, picksDay: picksStart) { month in
+                    if picksStart {
+                        PlanDateRow(
+                            label: "Starts",
+                            date: $model.start,
+                            components: [.date, .hourAndMinute],
+                            range: days,
+                            hasMonth: month.isOpen
+                        )
+                        Divider().overlay(Theme.Color.appBorder)
+                    }
                     PlanDateRow(
-                        label: "Starts",
-                        date: $model.start,
-                        components: [.date, .hourAndMinute],
-                        // A business plans up to 60 days ahead (its limits), a private plan 60; a person's public plan 14.
-                        range: Date()...Date().addingTimeInterval(TimeInterval(model.daysAhead) * 86400)
+                        label: model.kind == .pickupGame && model.startsNow ? "Until" : "Ends",
+                        date: $model.end,
+                        components: [.hourAndMinute],
+                        range: model.effectiveStart.addingTimeInterval(15 * 60)...model.effectiveStart.addingTimeInterval(8 * 3600)
                     )
-                    Divider().overlay(Theme.Color.appBorder)
-                }
-                PlanDateRow(
-                    label: model.kind == .pickupGame && model.startsNow ? "Until" : "Ends",
-                    date: $model.end,
-                    components: [.hourAndMinute],
-                    range: model.effectiveStart.addingTimeInterval(15 * 60)...model.effectiveStart.addingTimeInterval(8 * 3600)
-                )
-                // Board Details (Plans step 2): a person's plan, with `plans_repeat` on.
-                if model.offersRepeat {
-                    Divider().overlay(Theme.Color.appBorder)
-                    PlanRepeatsRow(value: model.repeating.rowValue, action: onRepeats)
+                    // Board Details (Plans step 2): a person's plan, with `plans_repeat` on.
+                    if model.offersRepeat {
+                        Divider().overlay(Theme.Color.appBorder)
+                        PlanRepeatsRow(value: model.repeating.rowValue, isNarrow: month == .beside, action: onRepeats)
+                    }
                 }
             }
             if model.kind == .playdate {
@@ -150,22 +158,7 @@ struct PlanDetailsForm: View {
             if model.whereKind == .online {
                 PlanOnlineLinkField(model: model)
             } else if model.whereKind == .home {
-                PlanFormCard {
-                    HStack(spacing: Spacing.s3) {
-                        smallTile(.home, tint: Theme.Color.appSurfaceSunken, ink: Theme.Color.appTextStrong)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(model.kind == .walkCoffee ? "My porch" : "My place").planFont(.bodyStrong)
-                                .foregroundStyle(Theme.Color.appText)
-                            Text(model.home.map { home in
-                                "Your home\(home.city.map { " in \($0)" } ?? "")"
-                            } ?? "Add your home to host there")
-                                .planFont(.small)
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                        }
-                        Spacer()
-                    }
-                    .padding(.vertical, 10)
-                }
+                homeRow
                 PlanScopeLine(text: PlanPrivateCopy.homeLine(isPrivate: model.isPrivate))
             } else {
                 Button { showsPlacePicker = true } label: {
@@ -174,13 +167,17 @@ struct PlanDetailsForm: View {
                             smallTile(placeIsHereNow ? .navigation : .mapPin, tint: model.kind.tint, ink: model.kind.color)
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(model.place?.name ?? "Choose a place").planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
-                                Text(placeSubtitle).planFont(.small).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
+                                Text(placeSubtitle)
+                                    .planFont(.small)
+                                    .foregroundStyle(Theme.Color.appTextSecondary)
+                                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                         }
                         .padding(.vertical, 10)
                     }
+                    .pointerCardHover(cornerRadius: Radii.xl)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("planChoosePlace")
@@ -326,10 +323,11 @@ struct PlanDetailsForm: View {
                 .disabled(model.problem != nil)
                 .accessibilityIdentifier("planPreviewButton")
         }
+        // A phone's button under the form, not one across the window.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
-        .background(Theme.Color.appSurface)
-        .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
     }
 }
 
@@ -412,86 +410,41 @@ struct PlanWalkExtras: View {
     }
 }
 
-/// "How people get in": the options for this kind and place, plus "Also let
-/// in people I've hosted" where it applies.
-struct PlanApprovalOptions: View {
-    @Bindable var model: PlanComposerModel
-
-    var body: some View {
-        PlanFormCard {
-            if model.kind == .playdate {
-                optionRow(title: "You approve each family", subtitle: "Always on for playdates", selected: true, locked: true) {}
-            } else {
-                ForEach(Array(model.approvalOptions.enumerated()), id: \.element) { index, option in
-                    if index > 0 { Divider().overlay(Theme.Color.appBorder) }
-                    optionRow(
-                        title: title(option),
-                        subtitle: subtitle(option),
-                        selected: model.approval == option,
-                        locked: false
-                    ) { model.approval = option }
+private extension PlanDetailsForm {
+    /// The home the plan is at. Someone with more than one reads which, and a tap offers the others.
+    @ViewBuilder var homeRow: some View {
+        if model.homes.count > 1 {
+            Menu {
+                Picker("Your home", selection: $model.home) {
+                    ForEach(model.homes) { Text($0.saysWhich).tag(PlanHomeChoice?.some($0)) }
                 }
-                if model.kind != .pickupGame {
-                    Divider().overlay(Theme.Color.appBorder)
-                    Button { model.alsoHostedBefore.toggle() } label: {
-                        HStack(spacing: Spacing.s3) {
-                            PlanCheckbox(isOn: model.alsoHostedBefore)
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text("Also let in people I've hosted").planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
-                                Text("They get in right away, until the spots fill").planFont(.small)
-                                    .foregroundStyle(Theme.Color.appTextSecondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(.vertical, 10)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(model.alsoHostedBefore ? [.isButton, .isSelected] : .isButton)
-                    .accessibilityIdentifier("planAlsoHosted")
-                }
+            } label: {
+                homeCard(says: model.home?.saysWhich, opens: true).pointerCardHover(cornerRadius: Radii.xl)
             }
+            .buttonStyle(.plain)
+            .accessibilityHint("Choose another of your homes")
+            .accessibilityIdentifier("planChooseHome")
+        } else {
+            homeCard(says: model.home.map { home in "Your home\(home.city.map { " in \($0)" } ?? "")" }, opens: false)
         }
     }
 
-    private func title(_ option: PlanApproval) -> String {
-        switch option {
-        case .approveEach: "I approve each person"
-        case .verifiedAuto: "People with a verified address get in right away"
-        case .anyoneNearby: "Anyone nearby gets in right away"
-        }
-    }
-
-    private func subtitle(_ option: PlanApproval) -> String? {
-        switch option {
-        case .approveEach: model.whereKind == .home ? "Always on for plans at your place" : nil
-        case .verifiedAuto: "Others ask, and you approve"
-        case .anyoneNearby: "Until the spots fill"
-        }
-    }
-
-    private func optionRow(title: String, subtitle: String?, selected: Bool, locked: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    func homeCard(says: String?, opens: Bool) -> some View {
+        PlanFormCard {
             HStack(spacing: Spacing.s3) {
+                smallTile(.home, tint: Theme.Color.appSurfaceSunken, ink: Theme.Color.appTextStrong)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title).planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
-                    if let subtitle { Text(subtitle).planFont(.small).foregroundStyle(Theme.Color.appTextSecondary) }
+                    Text(model.kind == .walkCoffee ? "My porch" : "My place").planFont(.bodyStrong)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text(says ?? model.noHomeWords)
+                        .planFont(.small)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if locked {
-                    Icon(.lock, size: 18, color: Theme.Color.appTextSecondary)
-                } else if selected {
-                    Icon(.check, size: 22, strokeWidth: 2.6, color: Theme.Color.primary600)
-                }
+                if opens { Icon(.chevronDown, size: 16, color: Theme.Color.appTextMuted) }
             }
             .padding(.vertical, 10)
-            .frame(minHeight: 52)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(locked)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }

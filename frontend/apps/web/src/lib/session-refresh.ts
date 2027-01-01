@@ -1,7 +1,7 @@
 /**
  * Web session recovery (persistent login, design §11 / docs/01 §1.5).
  *
- * Shared between `src/middleware.ts` (Edge) and the client route
+ * Shared between `src/proxy.ts` and the client route
  * `src/app/(site)/session/refresh/page.tsx`. Keep this file dependency-free and
  * Edge-safe (no DOM, no Node built-ins).
  */
@@ -57,6 +57,13 @@ export const ACCOUNT_DELETED_NOTICE_KEY = 'pantopus:account-deleted';
 
 /** An older account-deleted notice is stale and not shown. */
 export const ACCOUNT_DELETED_NOTICE_MAX_AGE_MS = 120_000;
+
+/**
+ * True while this page's own "Delete account" waits for its answer. The server
+ * ends the session first and says so over the live connection: the page that
+ * asked stays until it knows what came of it.
+ */
+export const accountDeletion = { pending: false };
 
 /**
  * sessionStorage key that tells /login why the session ended while the page

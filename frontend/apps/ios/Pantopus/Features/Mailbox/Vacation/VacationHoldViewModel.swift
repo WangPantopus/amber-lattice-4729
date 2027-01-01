@@ -47,9 +47,18 @@ public final class VacationHoldViewModel {
     public private(set) var dateError: String?
     public private(set) var isLoading = false
     public private(set) var loadError: String?
+    /// The From / To row whose date picker is open, and "End the hold?": kept here, for the Mail tab draws this page anew
+    /// when the Duo is turned or folded.
+    var pickingDate: VacationDateField?
+    var showsEndHoldConfirm = false
+    private var didLoad = false
+    /// The homes the dates can be for, the chosen one, and whether "Going away?" asked for them (`VacationHoldHome.swift`).
+    var homes: [MyHome] = []
+    var chosenHomeId: String?
+    var isForAway = false
 
     /// `nil` in the preview / test seam — that path flips `mode` locally.
-    private let api: APIClient?
+    let api: APIClient?
 
     private let onBack: @MainActor () -> Void
     private let onEditForwarding: @MainActor () -> Void
@@ -62,7 +71,7 @@ public final class VacationHoldViewModel {
     private var activeHoldId: String?
     /// Wire row backing the active hold, so Edit can seed the composer
     /// from it rather than from a stale default.
-    private var activeHoldDTO: VacationHoldDTO?
+    private(set) var activeHoldDTO: VacationHoldDTO?
     /// The existing record to update atomically when saving an edit.
     private var editingHoldId: String?
 
@@ -113,12 +122,17 @@ public final class VacationHoldViewModel {
 
     // MARK: - Lifecycle
 
+    /// The page's first read. Drawn anew by a turn or a fold it keeps the dates picked so far.
+    func loadIfNeeded() async {
+        guard !didLoad else { return }
+        await load()
+    }
+
     /// Load current or scheduled dates; a failed read blocks mutations until retry.
     public func load() async {
         guard let api else { return }
         isLoading = true
         loadError = nil
-        defer { isLoading = false }
         do {
             let response: VacationStatusResponse = try await api.request(
                 MailboxP3Endpoints.vacationStatus()
@@ -134,9 +148,13 @@ public final class VacationHoldViewModel {
                 editingHoldId = nil
                 mode = .scheduling(VacationScheduleDraft.liveDefault())
             }
+            didLoad = true
         } catch {
+            // The page was drawn anew meanwhile: that one reads.
+            if Task.isCancelled { return }
             loadError = (error as? APIError)?.errorDescription ?? "Couldn't load your travel dates."
         }
+        isLoading = false
     }
 
     public func refresh() async {
@@ -343,18 +361,22 @@ public final class VacationHoldViewModel {
         }
     }
 
-    /// `/vacation/start` needs a `homeId`; RN and Android both take the
-    /// caller's first home (`api.homes.getHomes()[0]` /
-    /// `homesRepo.myHomes().homes.first`).
+    /// The home on the page; read now if it couldn't be before. Which of two it is has to have been on the page first.
     private func resolveHomeId() async -> String? {
+        if let home = homeOfNewDates { return home.id }
         guard let api else { return nil }
         do {
             let response: MyHomesResponse = try await api.request(HomesEndpoints.myHomes())
-            guard let homeId = response.sharedHomes.first?.id else {
+            keepHomes(response)
+            guard let home = homes.first else {
                 toast = "Add a home before saving travel dates."
                 return nil
             }
-            return homeId
+            guard !choosesHome else {
+                toast = "Check which home these days are for, then save."
+                return nil
+            }
+            return home.id
         } catch {
             toast = (error as? APIError)?.errorDescription ?? "Couldn't load your home. Try saving again."
             return nil

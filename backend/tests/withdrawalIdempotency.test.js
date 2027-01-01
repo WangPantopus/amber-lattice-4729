@@ -145,7 +145,7 @@ describe('Withdrawal via walletService', () => {
 
     await expect(
       walletService.withdraw('user-worker', 1000)
-    ).rejects.toThrow(/payout account/);
+    ).rejects.toMatchObject({ code: 'PAYOUT_SETUP', setup: { state: 'start' } });
   });
 
   test('user with payouts not enabled cannot withdraw', async () => {
@@ -158,6 +158,6 @@ describe('Withdrawal via walletService', () => {
 
     await expect(
       walletService.withdraw('user-worker', 1000)
-    ).rejects.toThrow(/not yet verified/);
+    ).rejects.toMatchObject({ code: 'PAYOUT_SETUP', setup: { state: 'unfinished' } });
   });
 });

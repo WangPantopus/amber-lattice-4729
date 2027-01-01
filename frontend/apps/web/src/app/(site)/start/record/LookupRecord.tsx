@@ -28,7 +28,8 @@ function pageName(state: string | undefined): string {
 // The id-less claim links in the lookup state (no Home exists yet).
 const LOOKUP_LINKS = new Set(['/homes/claim-owner', '/homes/verify-address']);
 
-function Record() {
+function Record({ inApp }: { inApp: boolean }) {
+  const Page = inApp ? 'div' : 'main';
   const router = useRouter();
   const previewId = useSearchParams().get('preview') || '';
   // Read on the device only, after the first render: storage doesn't exist on the server.
@@ -63,7 +64,7 @@ function Record() {
   });
 
   return (
-    <main className="min-h-screen bg-app-bg">
+    <Page className="min-h-screen bg-app-bg">
       <div className="mx-auto w-full max-w-[560px] px-4 py-4" data-testid="lookup-record-page">
         <div className="mb-4 flex h-11 items-center justify-between">
           <button type="button" onClick={() => router.back()} aria-label="Back" className="-ml-3 flex h-11 w-11 items-center justify-center text-app-text">
@@ -101,10 +102,11 @@ function Record() {
         {buyer.problem ? <p role="alert" className="mb-3 rounded-xl border border-app-border bg-app-surface px-4 py-3 text-sm text-app-text-secondary">{buyer.problem}</p> : null}
         {record.data ? <HomeRecordView record={record.data} onAppLink={continueWith} onAction={buyer.onAction} actionLabels={buyer.labels} /> : null}
       </div>
-    </main>
+    </Page>
   );
 }
 
-export default function LookupRecord() {
-  return <Suspense fallback={null}><Record /></Suspense>;
+/** `inApp`: inside the app's shell, which is the page's `main` already. */
+export default function LookupRecord({ inApp = false }: { inApp?: boolean }) {
+  return <Suspense fallback={null}><Record inApp={inApp} /></Suspense>;
 }

@@ -83,7 +83,8 @@ data class ListingGradient(
 sealed interface MarketplaceUiState {
     data object Loading : MarketplaceUiState
 
-    data class Empty(val radiusMiles: Double) : MarketplaceUiState
+    /** [words]: what was searched for, when it was a search that found nothing. */
+    data class Empty(val radiusMiles: Double, val words: String? = null) : MarketplaceUiState
 
     data class Loaded(val rows: List<MarketplaceCardContent>) : MarketplaceUiState
 

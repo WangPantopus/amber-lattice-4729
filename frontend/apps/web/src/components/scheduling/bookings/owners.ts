@@ -16,6 +16,8 @@ export interface OwnerOption {
   owner: SchedulingOwnerRef | null;
   /** Entity name for the row owner-glyph (handle / household / business). */
   name: string;
+  /** Someone with more than one business: the rest of them. */
+  others?: { owner: SchedulingOwnerRef; name: string }[];
 }
 
 export type ScopeOwners = Record<Pillar, OwnerOption>;
@@ -67,6 +69,7 @@ export function ownersForScope(
   for (const p of pillars) {
     const o = owners[p];
     if (o.owner) out.push({ pillar: p, owner: o.owner, name: o.name });
+    for (const other of o.others ?? []) out.push({ pillar: p, ...other });
   }
   return out;
 }

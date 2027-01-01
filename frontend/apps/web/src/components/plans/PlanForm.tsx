@@ -1,20 +1,27 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { PLAN_WORDS, useAskBeforeLeaving } from '@/lib/unsaved';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
-import { homes, plans } from '@pantopus/api';
+import { chatItems, homes, plans } from '@pantopus/api';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import { primaryHomeOf } from '@/lib/householdCopyRules';
 import { buttonClass, detailPath, fieldClass, plansPath, usePlansArea } from './PlansWorkspace';
 import PlanExtraFields, { readExtras } from './PlanExtraFields';
 import PlanPreview, { PlanReviewActions, type DealQuote } from './PlanPreview';
 import PlanKindFields, { readKindDetails } from './PlanKindFields';
 import PlanPublicPlace from './PlanPublicPlace';
 import PlanScheduleFields, { readRepeat, readTimes } from './PlanScheduleFields';
+import { QUICK_STARTS, nextTime as nextUsual, timesOf, type QuickStart } from './quickStarts';
 import PlanBusinessFields, { readBusinessFields } from './PlanBusinessFields';
 import { startPlanFromMoment, useMomentPlanSeed, type MomentPlanSeed } from '@/components/reinvented/plan/WantToCome';
+import { clearPendingPlan, readPendingPlan, type PendingPlanDraft } from './pendingPlan';
+import { askAboutTable } from '@/components/tableRequests/moves';
+import { askedStart } from '@/components/planMessages/planChange';
+import { changeOf, lookAfter, Unsure } from './lostChange';
 
 const newer: plans.Kind[] = ['food_drinks', 'game_night', 'outdoors', 'something_else'];
 const onlineKinds: plans.Kind[] = [
@@ -30,19 +37,39 @@ type Changes = Parameters<typeof plans.edit>[1];
 const inputLabel = 'block text-sm font-medium';
 
 type Draft = plans.NewPlan | plans.NewBusinessPlan;
+/** The home as its host knows it, for the preview only they see: its name and its address. */
+function homeWords(from: { id: string; name?: string | null; address?: string | null }[], id: string) {
+  const home = from.find((h) => h.id === id);
+  return home ? [home.name, home.address].filter(Boolean).join(', ') : undefined;
+}
+
 export default function PlanForm({
   initial,
   againId,
   samePeople,
   fromMoment,
+  draftId,
+  agreedId,
 }: {
   initial?: plans.Detail;
   againId?: string;
   samePeople?: boolean;
   /** Pulse, reinvented "Want to come?" (CONTRACT 6g): the author's own Moment the plan starts from. Unset: today's form. */
   fromMoment?: string;
+  /** Signed-out /plans builder draft id (Track G3). */
+  draftId?: string;
+  /** "Make it a plan" on a time two people agreed on in their chat: the message it stands in. */
+  agreedId?: string;
 }) {
+  const [webDraft] = useState<PendingPlanDraft | null>(() => readPendingPlan(draftId));
   const seed = useMomentPlanSeed(fromMoment);
+  const agreed = useQuery({
+    queryKey: ['plans', 'agreed', agreedId],
+    queryFn: () => chatItems.getAgreedTime(agreedId!),
+    enabled: !!agreedId,
+    gcTime: 0,
+    retry: false,
+  });
   const again = useQuery({
     queryKey: ['plans', 'again', againId],
     queryFn: () => plans.detail(againId!),
@@ -51,6 +78,8 @@ export default function PlanForm({
     retry: false,
   });
   const [occasion, setOccasion] = useState<plans.Occasion>();
+  const [quick, setQuick] = useState<QuickStart>();
+  const [previewing, setPreviewing] = useState(false);
   const occasionFlag = useFeatureFlag('plans_occasions');
   const privateFlag = useFeatureFlag('plans_private');
   const kindsFlag = useFeatureFlag('plans_kinds');
@@ -70,6 +99,25 @@ export default function PlanForm({
   if (fromMoment && !seed.data) {
     return <p role="status">{seed.isPending ? 'Loading your Moment…' : 'This Moment can’t start a plan.'}</p>;
   }
+  if (agreedId && !agreed.data) {
+    if (agreed.isPending || agreed.isFetching) return <p role="status">Loading the time you agreed on…</p>;
+    // Only the server's own no ends it; without a connection it can be tried again.
+    if ((agreed.error as { statusCode?: number } | null)?.statusCode === 404) return <p role="status">This time can’t be made into a plan any more.</p>;
+    return (
+      <p role="status">
+        Couldn’t load the time you agreed on.{' '}
+        <button type="button" onClick={() => void agreed.refetch()} className="font-semibold text-primary-700">Try again</button>
+      </p>
+    );
+  }
+  if (agreed.data?.plan_id) {
+    return (
+      <p role="status">
+        {agreed.data.can_open === false ? `${agreed.data.with.name} already made a plan for this time. You can open it once they invite you.`
+          : <>This time already has a plan. <Link href={detailPath(agreed.data.plan_id)} className="font-semibold text-primary-700">Open the plan</Link></>}
+      </p>
+    );
+  }
   if (
     againId &&
     (!again.data || again.data.viewer.role !== 'host' || again.data.state !== 'ended' || again.data.business)
@@ -82,7 +130,8 @@ export default function PlanForm({
   }
   return (
     <>
-      {!initial && !fromMoment && !!choices.data?.businesses.length && (
+      <div hidden={previewing}>
+      {!initial && !fromMoment && !agreedId && !!choices.data?.businesses.length && (
         <label className="mb-4 block text-sm font-medium">
           Host as
           <select className={fieldClass} value={hostId} onChange={(e) => setHostId(e.target.value)}>
@@ -100,13 +149,13 @@ export default function PlanForm({
           Retry business hosting options
         </button>
       )}
-      {!initial && !hostId && !againId && !fromMoment && !!occasions.data?.occasions.length && (
+      {!initial && !hostId && !againId && !fromMoment && !agreedId && !!occasions.data?.occasions.length && (
         <label className={inputLabel}>
           Coming up
           <select
             className={fieldClass}
             value={occasion?.key || ''}
-            onChange={(e) => setOccasion(occasions.data.occasions.find((o) => o.key === e.target.value))}
+            onChange={(e) => { setQuick(undefined); setOccasion(occasions.data.occasions.find((o) => o.key === e.target.value)); }}
           >
             <option value="">Choose an occasion (optional)</option>
             {occasions.data.occasions.map((o) => (
@@ -117,14 +166,42 @@ export default function PlanForm({
           </select>
         </label>
       )}
+      {!initial && !hostId && !againId && !fromMoment && !agreedId && !webDraft && (
+        <div className="mb-4 mt-4 first:mt-0">
+          <p id="plan-quick-title" className="text-sm font-medium">Start with</p>
+          <ul className="mt-1.5 flex flex-wrap gap-2" aria-labelledby="plan-quick-title">
+            {QUICK_STARTS.filter((q) => kindsFlag || !newer.includes(q.kind)).map((q) => (
+              <li key={q.label}>
+                <button
+                  type="button"
+                  aria-pressed={quick === q}
+                  data-testid={`plan-quick-${q.kind}`}
+                  onClick={() => { setOccasion(undefined); setQuick(quick === q ? undefined : q); }}
+                  className={`min-h-[40px] rounded-full border px-4 text-sm font-semibold transition ${
+                    quick === q ? 'border-primary-600 bg-primary-600 text-white' : 'border-app bg-surface text-app hover:bg-surface-raised'
+                  }`}
+                >
+                  {q.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {quick && <p role="status" className="mt-2 text-sm text-app-secondary">Filled in below. Change what you like, then choose where to meet.</p>}
+        </div>
+      )}
+      </div>
       <PlanEditor
-        key={hostId || againId || occasion?.key || 'personal'}
+        key={hostId || againId || occasion?.key || quick?.label || webDraft?.id || 'personal'}
+        quick={hostId || occasion ? undefined : quick}
         initial={initial}
         business={business}
         again={again.data}
         samePeople={samePeople}
         occasion={hostId ? undefined : occasion}
         fromMoment={seed.data}
+        agreed={agreed.data}
+        webDraft={webDraft}
+        onPreview={setPreviewing}
       />
     </>
   );
@@ -137,6 +214,10 @@ function PlanEditor({
   samePeople,
   occasion,
   fromMoment,
+  agreed,
+  webDraft,
+  quick,
+  onPreview,
 }: {
   initial?: plans.Detail;
   business?: plans.BusinessHost;
@@ -144,12 +225,29 @@ function PlanEditor({
   samePeople?: boolean;
   occasion?: plans.Occasion;
   fromMoment?: MomentPlanSeed;
+  agreed?: chatItems.AgreedTime;
+  webDraft?: PendingPlanDraft | null;
+  /** One of "Start with": filled in until the person changes it. */
+  quick?: QuickStart;
+  /** Told while the preview stands there: what is above the form goes with the form. */
+  onPreview: (shown: boolean) => void;
 }) {
   const [initial] = useState(current);
   const defaults = initial ?? again;
   const [preview, setPreview] = useState<Draft>();
+  useEffect(() => {
+    onPreview(!!preview);
+    return () => onPreview(false);
+  }, [preview, onPreview]);
   const [dealEdit, setDealEdit] = useState<{ changes: Changes; quote: DealQuote }>();
-  const gameId = useSearchParams().get('game');
+  const query = useSearchParams();
+  const gameId = query.get('game');
+  // "Change the plan" from what Pantopus suggested (contract 15, 4.1): the better time, already filled in, and as long as
+  // the plan was. Nothing changes until it is saved.
+  const [askedTime] = useState(() => {
+    const start = initial?.starts_at && initial.ends_at && !initial.dates ? askedStart(query) : null;
+    return start === null ? null : { starts_at: start, ends_at: new Date(Date.parse(start) + Date.parse(initial!.ends_at!) - Date.parse(initial!.starts_at!)).toISOString() };
+  });
   const isBusiness = !!business || !!initial?.business;
   const router = useRouter();
   const client = useQueryClient();
@@ -162,15 +260,25 @@ function PlanEditor({
   const datePolls = useFeatureFlag('plans_find_date');
   const repeats = useFeatureFlag('plans_repeat');
   const [kind, setKind] = useState<plans.Kind>(
-    defaults?.kind || occasion?.kind || business?.kinds[0]?.kind || (gameId ? 'watch_party' : 'walk_coffee'),
+    defaults?.kind || occasion?.kind || quick?.kind || webDraft?.kind || business?.kinds[0]?.kind || (gameId ? 'watch_party' : 'walk_coffee'),
   );
+  // Who a draft or a past plan was for never waits for the switch, which is still loading on a first visit: an
+  // invite-only one must not open as a public one, and who a plan is for can't change once it's posted.
   const [audience, setAudience] = useState(
-    initial?.audience || (privatePlans && (again?.audience || occasion?.fills.audience)) || 'nearby',
+    initial?.audience || again?.audience || (privatePlans && occasion?.fills.audience) || (privatePlans && agreed ? 'invited' as const : undefined) || (privatePlans && quick?.audience) || webDraft?.audience || 'nearby',
   );
+  // "Find another place first" (contract 15, 6.5) opens at the list of places.
+  const [anotherPlace] = useState(() => !!initial && !initial.business && query.get('place') === '1');
+  const meeting = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (!anotherPlace) return;
+    meeting.current?.scrollIntoView({ block: 'start' });
+    meeting.current?.querySelector('select')?.focus({ preventScroll: true });
+  }, [anotherPlace]);
   const [placeMode, setPlaceMode] = useState<PlaceMode>(
-    initial ? 'keep' : again?.place_kind || occasion?.fills.place_kind || 'public',
+    anotherPlace ? 'public' : initial ? 'keep' : again?.place_kind || occasion?.fills.place_kind || (webDraft?.atHome ? 'home' : 'public'),
   );
-  const [offerDates, setOfferDates] = useState(!!initial?.dates);
+  const [offerDates, setOfferDates] = useState(!!initial?.dates || Boolean(webDraft?.offerDates));
   const poll =
     !!initial?.dates ||
     (!initial && audience === 'invited' && kind !== 'playdate' && datePolls && offerDates);
@@ -180,6 +288,13 @@ function PlanEditor({
     (placeMode === 'home' && !atHome) || (placeMode === 'online' && !onlineAllowed) ? 'public' : placeMode;
   const effectiveKind = effectivePlace === 'keep' ? initial?.place_kind : effectivePlace;
   const preset = occasion?.kind === kind ? occasion : undefined;
+  const startingDetails =
+    defaults?.kind === kind
+      ? defaults.details
+      : (preset?.details ?? (quick?.kind === kind ? quick.details : webDraft?.kind === kind ? webDraft.details : undefined));
+  const [quickTime] = useState(() =>
+    agreed ? timesOf(new Date(agreed.starts_at), 60)
+      : quick ? timesOf(nextUsual(quick.weekday, quick.hour, quick.minute), quick.minutes) : webDraft?.time);
   const [nextTime] = useState(() => {
     if (!again?.starts_at || !again.ends_at) return undefined;
     const start = new Date(again.starts_at),
@@ -191,18 +306,33 @@ function PlanEditor({
       ends_at: new Date(end.getTime() + weeks * week).toISOString(),
     };
   });
-  const dirty = useRef(new Set<string>());
+  const dirty = useRef(new Set<string>(askedTime ? ['times'] : []));
   const [error, setError] = useState('');
+  // Something typed and not posted or saved: leaving asks first.
+  const [touched, setTouched] = useState(false);
   const myHomes = useQuery({
     queryKey: ['plans', 'host-homes'],
     queryFn: homes.getMyHomes,
     enabled: effectivePlace === 'home',
     gcTime: 0,
   });
+  const hostHomes = (myHomes.data?.homes || []).filter((h) => h.location && h.can_host !== false && h.access_kind !== 'verification');
+  // The home they live in, as on the phones, not one they rent out.
+  const lives = myHomes.data ? primaryHomeOf(myHomes.data)?.id : undefined;
+  const livesAt = hostHomes.find((h) => h.id === lives) ?? (hostHomes.length === 1 ? hostHomes[0] : undefined);
   const save = useMutation({
-    mutationFn: async (input: { changes: Changes } | { create: plans.NewPlan | plans.NewBusinessPlan }) => {
+    mutationFn: async (input: { changes: Changes } | { check: Changes } | { create: plans.NewPlan | plans.NewBusinessPlan }) => {
+      if ('check' in input) return lookAfter(initial!, input.check);
       if ('create' in input && 'host_as' in input.create) return plans.create(input.create);
-      if ('changes' in input && isBusiness) return plans.edit(initial!.id, input.changes);
+      if ('create' in input && agreed) {
+        // The other may have made it while this form was open: one time, one plan. PlanForm then says so.
+        const now = await chatItems.getAgreedTime(agreed.id).catch(() => null);
+        if (now?.plan_id) {
+          client.setQueryData(['plans', 'agreed', agreed.id], now);
+          throw new Error('This time already has a plan.');
+        }
+      }
+      if ('changes' in input && isBusiness) return changeOf(initial!, input.changes, () => plans.edit(initial!.id, input.changes));
       const needsLocation =
         'create' in input
           ? 'audience' in input.create && input.create.audience === 'nearby'
@@ -213,30 +343,48 @@ function PlanEditor({
           : gps;
       if ('create' in input && fromMoment && !('host_as' in input.create))
         return startPlanFromMoment(fromMoment.id, { ...input.create, gps: fix ?? undefined });
-      if ('create' in input) return plans.create({ ...input.create, gps: fix ?? undefined });
-      return plans.edit(initial!.id, { ...input.changes, gps: fix ?? undefined });
+      if ('create' in input) {
+        const plan = await plans.create({ ...input.create, gps: fix ?? undefined });
+        if (!agreed) return plan;
+        // The card in the chat leads to the plan from now on, for both. If that isn't kept, the plan stands all the same.
+        const kept = await chatItems.setAgreedPlan(agreed.id, plan.id).catch(() => null);
+        if (!kept?.plan_id || kept.plan_id === plan.id) return plan;
+        // Both posted at the same moment: one time, one plan. The other's came first, so this one is taken back.
+        if (!(await plans.cancel(plan.id, '').then(() => true, () => false))) return plan;
+        client.setQueryData(['plans', 'agreed', agreed.id], kept);
+        throw new Error('This time already has a plan.');
+      }
+      return changeOf(initial!, input.changes, () => plans.edit(initial!.id, { ...input.changes, gps: fix ?? undefined }));
     },
     onSuccess: async (plan) => {
+      if (webDraft?.id) clearPendingPlan(webDraft.id);
       await client.invalidateQueries({ queryKey: ['plans'] });
+      if (initial) void askAboutTable(client, plan.table_question);
       router.replace(
         detailPath(plan.id) +
-          (again && samePeople ? '?peopleFrom=' + encodeURIComponent(again.id) + '#invitations' : ''),
+          (again && samePeople ? '?peopleFrom=' + encodeURIComponent(again.id) + '#invitations'
+            : agreed ? '?agreed=' + encodeURIComponent(agreed.id) + '#invitations' : ''),
       );
     },
   });
+  useAskBeforeLeaving(touched && !save.isSuccess, PLAN_WORDS);
+  /** Until it is known what came of the last change, that is the only thing to find out. */
+  const unsure = save.error instanceof Unsure ? save.error.changes : null;
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (save.isPending) return;
+    if (unsure) { save.mutate({ check: unsure }); return; }
     const data = new FormData(e.currentTarget);
     const value = (key: string) => String(data.get(key) || '').trim();
     setError('');
     try {
       const times = readTimes(data);
       const repeat = readRepeat(data);
+      if (repeat?.weekdays && !repeat.weekdays.length) throw new Error('Choose the days it repeats on.');
       const details = readKindDetails(
         kind,
         data,
-        defaults?.kind === kind ? defaults.details : preset?.details,
+        startingDetails,
       );
       let place: plans.MeetingPlace | undefined;
       if (!isBusiness && effectivePlace === 'public') {
@@ -378,6 +526,7 @@ function PlanEditor({
             field instanceof HTMLTextAreaElement
           )
             dirty.current.add(field.name);
+          setTouched(true);
         }}
       >
         {!initial && (
@@ -404,7 +553,7 @@ function PlanEditor({
             </select>
           </label>
         )}
-        {!initial && !isBusiness && privatePlans && (
+        {!initial && !isBusiness && (privatePlans || audience === 'invited') && (
           <label className={inputLabel}>
             Who can see this plan?
             <select
@@ -423,19 +572,29 @@ function PlanEditor({
             className={fieldClass}
             name="title"
             maxLength={80}
-            defaultValue={defaults?.title || fromMoment?.title || occasion?.fills.title}
+            defaultValue={defaults?.title || fromMoment?.title || agreed?.title || occasion?.fills.title || quick?.title || webDraft?.title}
             required
           />
         </label>
         <div key={kind} className="space-y-3" onChange={() => dirty.current.add('details')}>
           <PlanKindFields
             kind={kind}
-            details={defaults?.kind === kind ? defaults.details : preset?.details}
+            details={startingDetails}
           />
         </div>
         <label className={inputLabel}>
           About the plan (optional)
-          <textarea className={fieldClass} name="about" maxLength={500} defaultValue={defaults?.about} />
+          <textarea
+            className={fieldClass}
+            name="about"
+            maxLength={500}
+            defaultValue={
+              defaults?.about
+              || (webDraft?.bringItems?.length
+                ? `Bring list ideas: ${webDraft.bringItems.join(', ')}`
+                : undefined)
+            }
+          />
         </label>
         {!initial && !isBusiness && datePolls && audience === 'invited' && kind !== 'playdate' && (
           <label className="block">
@@ -443,15 +602,19 @@ function PlanEditor({
             Find a date together
           </label>
         )}
+        {webDraft?.whenHint && !webDraft.offerDates && (
+          <p className="text-sm text-app-secondary">Your draft says “{webDraft.whenHint}”. Choose the date and time below.</p>
+        )}
         <PlanScheduleFields
           initial={initial}
+          asked={askedTime}
           suggested={
             nextTime ??
             (preset?.fills.starts_at &&
             preset.fills.ends_at &&
             Date.parse(preset.fills.starts_at) > Date.now()
               ? { starts_at: preset.fills.starts_at, ends_at: preset.fills.ends_at }
-              : undefined)
+              : quickTime)
           }
           poll={poll}
           canRepeat={!isBusiness && repeats}
@@ -465,7 +628,7 @@ function PlanEditor({
             name="spots"
             min="1"
             max={business?.limits.spots_max ?? (audience === 'invited' && guestAnswers ? 100 : 30)}
-            defaultValue={defaults?.spots ?? preset?.fills.spots ?? 4}
+            defaultValue={defaults?.spots ?? preset?.fills.spots ?? quick?.spots ?? 4}
             required
           />
         </label>
@@ -493,7 +656,7 @@ function PlanEditor({
             touch={(key) => dirty.current.add(key)}
           />
         )}
-        <fieldset className="space-y-3 border-t border-app pt-4">
+        <fieldset ref={meeting} className="scroll-mt-20 space-y-3 border-t border-app pt-4">
           <legend className="font-semibold">Meeting details</legend>
           {isBusiness ? (
             <PlanBusinessFields key={kind} business={business} kind={kind} initial={initial} />
@@ -541,17 +704,24 @@ function PlanEditor({
               {effectivePlace === 'home' && (
                 <label className={inputLabel}>
                   Your home
-                  <select className={fieldClass} name="home" defaultValue="" required>
+                  {/* Drawn again once the homes are in, with the one they live in chosen. */}
+                  <select key={hostHomes.length} className={fieldClass} name="home" defaultValue={livesAt?.id ?? ''} required>
                     <option value="">Choose your home</option>
-                    {myHomes.data?.homes
-                      .filter((h) => h.location && h.access_kind !== 'verification')
-                      .map((h) => (
-                        <option key={h.id} value={h.id}>
-                          {h.name || h.address || h.city}
-                        </option>
-                      ))}
+                    {hostHomes.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.name || h.address || h.city}
+                      </option>
+                    ))}
                   </select>
-                  <span className="text-xs text-app-muted">Guests see the address after they’re in.</span>
+                  {myHomes.isSuccess && !hostHomes.length ? (
+                    <span role="status" className="text-sm text-app-secondary">
+                      {myHomes.data?.homes.length
+                        ? 'You can host at home once your own is confirmed and on the map. Choose “At a public place” above.'
+                        : <>You don’t have a home on Pantopus yet. Choose “At a public place” above, or <Link href="/app/homes/new" className="font-semibold text-primary-600 hover:underline">add your home</Link> and come back to this plan.</>}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-app-muted">Guests see the address after they’re in.</span>
+                  )}
                 </label>
               )}
             </>
@@ -595,14 +765,14 @@ function PlanEditor({
           </p>
         )}
         <button className={buttonClass} disabled={save.isPending || save.isSuccess}>
-          {save.isPending ? 'Saving…' : initial ? 'Save changes' : 'Preview plan'}
+          {save.isPending ? (save.variables && 'check' in save.variables ? 'Checking…' : 'Saving…') : unsure ? 'Check again' : initial ? 'Save changes' : 'Preview plan'}
         </button>
       </form>
       {dealEdit && (
         <section className="space-y-3 rounded-xl border border-app p-4">
           <h3 className="text-lg font-semibold">Review your deal</h3>
           <PlanReviewActions
-            label="Save changes"
+            label={unsure ? 'Check again' : 'Save changes'}
             quote={dealEdit.quote}
             saving={save.isPending || save.isSuccess}
             error={save.error?.message}
@@ -610,7 +780,7 @@ function PlanEditor({
               save.reset();
               setDealEdit(undefined);
             }}
-            onPost={() => save.mutate({ changes: dealEdit.changes })}
+            onPost={() => save.mutate(unsure ? { check: unsure } : { changes: dealEdit.changes })}
           />
         </section>
       )}
@@ -618,6 +788,7 @@ function PlanEditor({
         <PlanPreview
           draft={preview}
           business={business}
+          home={'place' in preview && preview.place.kind === 'home' ? homeWords(hostHomes, preview.place.home_id) : undefined}
           saving={save.isPending || save.isSuccess}
           error={save.error?.message}
           onBack={() => {

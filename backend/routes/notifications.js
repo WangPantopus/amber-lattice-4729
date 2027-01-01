@@ -6,6 +6,8 @@
  * POST   /api/notifications/read-all     — mark all as read
  * DELETE /api/notifications/:id          — delete single
  * POST   /api/notifications/register     — register a device token (APNs/FCM/Expo)
+ * PUT    /api/notifications/live-cards   — a phone shows a live card (order or task): keep it in step
+ * DELETE /api/notifications/live-cards   — the phone took its card down
  * POST   /api/notifications/push-token   — register Expo push token (legacy)
  * DELETE /api/notifications/push-token   — unregister Expo push token (legacy)
  */
@@ -15,14 +17,18 @@ const Joi = require('joi');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
+const { isFeatureEnabled } = require('../services/featureFlagService');
 const logger = require('../utils/logger');
 const { NOTIFICATION_LIST } = require('../utils/columns');
 const pushService = require('../services/pushService');
+const liveCards = require('../services/liveCards');
+const apnsClient = require('../services/push/apnsClient');
 const badgeService = require('../services/badgeService');
 const directDb = require('../config/directDb');
 const { notificationBlockFilter, blockedUserIds, blockedIdsFromRows } = require('../services/blockService');
 const { notificationPostFilter, postScopeAccess } = require('../services/pulse/readAccess');
 const { areaContextFromRows } = require('../services/pulse/areas');
+const endNotice = require('../services/businessCommerce/endNotice');
 const {
   excludeHiddenLaunchNotifications, isLaunchFeatureEnabled, hiddenLaunchNotificationTypes, isAudienceNotificationStreamEnabled,
 } = require('../utils/featureFlags');
@@ -83,9 +89,19 @@ function applyNotificationFilters(query, {
 // rule's notices (assistant_rule: runs, pauses, pickup reminders) open the apps' rules list,
 // a plan or Today, and the web leaves them out too.
 const ASSISTANT_TYPES = ['assistant_brief', 'assistant_nudge', 'assistant_memory_review', 'assistant_rule'];
+// For people with the switch `taken_care_of` the web has the pages of the last two, What Pantopus remembers and Taken care
+// of, so only the first two stay out (docs/product/autopilot-v2/10-first-part-contract.md, section 7).
+const WITHOUT_A_WEB_PAGE = ['assistant_brief', 'assistant_nudge'];
+
+/** Which types this request leaves out (`req.typesLeftOut`), for the list, the count and "Mark all read". */
+async function chooseTypesLeftOut(req, _res, next) {
+  if ((req.query.exclude ?? req.body?.exclude) !== 'assistant') req.typesLeftOut = [];
+  else req.typesLeftOut = await isFeatureEnabled('taken_care_of', req.user).catch(() => false) ? WITHOUT_A_WEB_PAGE : ASSISTANT_TYPES;
+  next();
+}
+
 function withoutAssistantRows(query, req) {
-  if ((req.query.exclude ?? req.body?.exclude) !== 'assistant') return query;
-  return query.not('type', 'in', `(${ASSISTANT_TYPES.join(',')})`);
+  return req.typesLeftOut.length ? query.not('type', 'in', `(${req.typesLeftOut.join(',')})`) : query;
 }
 
 /**
@@ -117,7 +133,7 @@ function withoutAssistantRows(query, req) {
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})$/;
 const NOTIFICATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-router.get('/', verifyToken, async (req, res) => {
+router.get('/', verifyToken, chooseTypesLeftOut, async (req, res) => {
   try {
     const userId = req.user.id;
     const pagination = paginationSchema.validate({ limit: req.query.limit, offset: req.query.offset });
@@ -217,7 +233,7 @@ router.get('/', verifyToken, async (req, res) => {
     if (error || countErr) throw error || countErr;
 
     res.json({
-      notifications: notifications || [],
+      notifications: await require('../services/notificationService').withHomeTaskWords(notifications || [], userId),
       unreadCount: unreadCount || 0,
       hasMore: (notifications || []).length === limit,
     });
@@ -330,8 +346,7 @@ async function directUnreadCounts(userId, req) {
   const blocked = blockedIdsFromRows(userId, inputs.blocks);
   const context = await areaContextFromRows(inputs.occupancies, inputs.preferences, { value: inputs.areas });
   const access = await postScopeAccess(userId, context);
-  const assistant = (req.query.exclude ?? req.body?.exclude) === 'assistant' ? ASSISTANT_TYPES : [];
-  const [row] = await directDb.read('unread_counts', UNREAD_COUNTS_SQL, [userId, assistant,
+  const [row] = await directDb.read('unread_counts', UNREAD_COUNTS_SQL, [userId, req.typesLeftOut,
     hiddenLaunchNotificationTypes(), !isAudienceNotificationStreamEnabled(), [...blocked], [...access.townIds],
     [...access.areaIds]]);
   return {
@@ -372,7 +387,7 @@ async function unreadCounts(userId, req) {
   return api;
 }
 
-router.get('/unread-count', verifyToken, async (req, res) => {
+router.get('/unread-count', verifyToken, chooseTypesLeftOut, async (req, res) => {
   try {
     const { total, byContext } = await unreadCounts(req.user.id, req);
     res.json({ count: total, total, byContext });
@@ -458,11 +473,55 @@ router.post('/no-bid-nudge-mark-read', verifyToken, async (req, res) => {
  * legacy clients keep registering.
  */
 const DEVICE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function deviceIdFromRequest(req) {
   const raw = req.body?.deviceId ?? (typeof req.get === 'function' ? req.get('x-device-id') : req.headers?.['x-device-id']);
   const value = typeof raw === 'string' ? raw.trim() : '';
   return DEVICE_ID_RE.test(value) ? value.toLowerCase() : undefined;
 }
+
+/**
+ * PUT /api/notifications/live-cards
+ * A phone is showing a live card (iPhone Live Activity, Android ongoing notification) about an order or a task of
+ * theirs, or the card's token changed: from now on services/liveCards.js keeps it in step while the app is closed.
+ * Body: { kind: "order"|"task", subject_id: uuid, token: string, platform: "ios"|"android" }, header X-Device-Id.
+ * Answers { card: { over, stale_at, state } }: where things stand now. `over`: take the card down (state: its last words,
+ * null when there is nothing here for this person).
+ */
+const CARD_TOKENS = { ios: apnsClient.isCardToken, android: (token) => /^[\w:.%-]{1,4096}$/.test(token) };
+function liveCardFromRequest(req) {
+  const { kind, subject_id: subjectId } = req.body || {};
+  const deviceId = deviceIdFromRequest(req);
+  if (!liveCards.KINDS.includes(kind) || !UUID_RE.test(subjectId || '') || !deviceId) return null;
+  return { userId: req.user.id, deviceId, kind, subjectId: subjectId.toLowerCase() };
+}
+
+router.put('/live-cards', verifyToken, async (req, res) => {
+  const { token, platform } = req.body || {};
+  const card = liveCardFromRequest(req);
+  if (!card || !Object.hasOwn(CARD_TOKENS, String(platform)) || typeof token !== 'string' || !CARD_TOKENS[platform](token)) {
+    return res.status(400).json({ error: 'kind, subject_id, token, platform and a device id are required' });
+  }
+  try {
+    return res.json({ card: await liveCards.register({ ...card, token, platform }) });
+  } catch (err) {
+    logger.error('Live card registration failed', { error: err.message, kind: card.kind });
+    return res.status(500).json({ error: "Couldn't follow this card" });
+  }
+});
+
+/** DELETE /api/notifications/live-cards { kind, subject_id }: this phone took the card down (or it was swiped away). */
+router.delete('/live-cards', verifyToken, async (req, res) => {
+  const card = liveCardFromRequest(req);
+  if (!card) return res.status(400).json({ error: 'kind, subject_id and a device id are required' });
+  try {
+    await liveCards.remove(card);
+    return res.json({ ok: true });
+  } catch (err) {
+    logger.error('Live card removal failed', { error: err.message, kind: card.kind });
+    return res.status(500).json({ error: "Couldn't remove this card" });
+  }
+});
 
 /**
  * POST /api/notifications/register
@@ -618,7 +677,7 @@ router.patch('/:id/read', verifyToken, async (req, res) => {
  *   context_type/context_id       — legacy personal/business sub-filter
  *   exclude=assistant             — leaves the assistant's brief and nudges unread (the web)
  */
-router.post('/read-all', verifyToken, async (req, res) => {
+router.post('/read-all', verifyToken, chooseTypesLeftOut, async (req, res) => {
   try {
     const userId = req.user.id;
     const contextType = req.query.context_type ?? req.body?.context_type;
@@ -664,19 +723,22 @@ router.delete('/:id', verifyToken, async (req, res) => {
     const { id } = req.params;
     const userId = req.user.id;
 
-    const { data, error } = await supabaseAdmin
+    const { data: deleted, error } = await supabaseAdmin
       .from('Notification')
       .delete()
       .eq('id', id)
       .eq('user_id', userId)
+      .not('type', 'in', `(${Object.values(endNotice.TYPES)})`)
       .select('id');
+    // How an order ended is told again while it is missing, so its key stays for that hour (businessCommerce/endNotice.js).
+    const gone = !error && (deleted?.length > 0 || await endNotice.remove(id, userId));
 
     if (error) {
       logger.error('Error deleting notification', { error: error.message, id });
       return res.status(500).json({ error: 'Failed to delete notification' });
     }
     // Not this person's, or already deleted elsewhere: nothing was deleted, as mark-read answers.
-    if (!data || data.length === 0) return res.status(404).json({ error: 'Notification not found' });
+    if (!gone) return res.status(404).json({ error: 'Notification not found' });
 
     badgeService.emitBadgeUpdate(userId);
     res.json({ message: 'Notification deleted' });

@@ -115,7 +115,7 @@ final class MarketplaceViewModelTests: XCTestCase {
         XCTAssertTrue(freebie?.isFree ?? false)
         XCTAssertNil(freebie?.conditionBadge, "free listings suppress the condition chip")
         let rental = rows.first { $0.id == "l3" }
-        XCTAssertEqual(rental?.price, "$45 / wk")
+        XCTAssertEqual(rental?.price, "$45")
         XCTAssertNil(rental?.conditionBadge, "rental listings suppress the condition chip")
     }
 

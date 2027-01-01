@@ -181,6 +181,7 @@ describe("schedulingPaid feature-flag gate", () => {
     "VERCEL_ENV",
     "NEXT_PUBLIC_SCHEDULING_ENABLED",
     "NEXT_PUBLIC_SCHEDULING_PAID_ENABLED",
+    "NEXT_PUBLIC_LAUNCH_FEATURES",
   ];
 
   function loadFlags(env: Record<string, string>) {

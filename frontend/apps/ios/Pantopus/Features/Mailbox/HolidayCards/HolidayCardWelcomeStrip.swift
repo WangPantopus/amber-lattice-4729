@@ -33,6 +33,7 @@ struct HolidayCardWelcomeStrip: View {
                     Icon(.x, size: 18, color: MailPaper.cardTextMuted)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, -12)

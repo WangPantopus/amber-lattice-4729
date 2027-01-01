@@ -11,14 +11,13 @@
 
 import SwiftUI
 
-// swiftlint:disable:next type_body_length
 struct InviteeConfirmedView: View {
     @State private var viewModel: InviteeConfirmedViewModel
     @State private var showAddToCalendar = false
-    @State private var shareItem: ICSShareItem?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     init(viewModel: InviteeConfirmedViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -26,6 +25,7 @@ struct InviteeConfirmedView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .navigationBarBackButtonHidden(true)
             .navigationBarTitleDisplayMode(.inline)
@@ -36,17 +36,23 @@ struct InviteeConfirmedView: View {
                 }
             }
             .task { await viewModel.load() }
+            // Moved, cancelled or paid for on the screen it opens: what it says here goes with it.
+            .onBookingsChanged { await viewModel.readAgain() }
+            .refreshesBookingsOnClose()
+            .task(id: viewModel.stage) { await viewModel.waitForPayment() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active, viewModel.isPending { Task { await viewModel.readAgain() } }
+            }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("scheduling.inviteeConfirmed")
-            .sheet(isPresented: $showAddToCalendar) { addToCalendarSheet }
-            .sheet(item: $shareItem) { item in ICSShareSheet(item: item) }
+            .bookingCalendar(isPresented: $showAddToCalendar, event: viewModel.calendarEvent)
     }
 
     @ViewBuilder
     private var content: some View {
         switch viewModel.state {
         case .loading:
-            loadingState
+            InviteeConfirmedLoading()
         case .loaded:
             loadedScroll
         case let .error(message):
@@ -56,24 +62,32 @@ struct InviteeConfirmedView: View {
 
     private var loadedScroll: some View {
         ScrollView {
-            VStack(spacing: Spacing.s4) {
-                hero
-                if viewModel.isPending { timelineCard
-                    etaPill
+            // Where the screen holds two phone-wide columns: the news and what's next on the left, the money, booking
+            // and receipt on the right; elsewhere one column in this order.
+            WideColumns {
+                hero.schedulingSection(.leading, order: 0, alignment: .center)
+                if let money = viewModel.money {
+                    BookingMoneyCard(money: money).schedulingSection(.trailing, order: 1, alignment: .center)
+                }
+                if viewModel.stage == .requested {
+                    timelineCard.schedulingSection(.trailing, order: 2, alignment: .center)
                 }
                 BookingSummaryCard(summary: viewModel.summary, hostPrefix: true, showPillar: false)
-                if viewModel.showsReceipt { receiptCapsule }
-                // Design FramePending omits CalendarCluster — only show it once the booking is confirmed.
-                if !viewModel.isPending {
-                    CalendarClusterView(accent: viewModel.accent) { showAddToCalendar = true }
+                    .schedulingSection(.trailing, order: 3, alignment: .center)
+                if viewModel.showsReceipt {
+                    receiptCapsule.schedulingSection(.trailing, order: 4, alignment: .center)
                 }
-                manageNote
+                if viewModel.stage != .off {
+                    manageNote.schedulingSection(.leading, order: 5, alignment: .center)
+                }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s2)
         }
+        // Its own task: a redraw cancels the pull's, and with it the read.
+        .refreshable { await Task { await viewModel.readAgain() }.value }
         .overlay(alignment: .top) {
-            if !reduceMotion { ConfettiBurst().allowsHitTesting(false) }
+            if !reduceMotion, viewModel.celebrates { ConfettiBurst().allowsHitTesting(false) }
         }
         .safeAreaInset(edge: .bottom) { dock }
     }
@@ -83,8 +97,8 @@ struct InviteeConfirmedView: View {
     private var hero: some View {
         VStack(spacing: Spacing.s4) {
             HaloBadge(
-                icon: viewModel.isPending ? .hourglass : .checkCircle2,
-                tone: viewModel.isPending ? .info : .success,
+                icon: viewModel.isOff ? .calendarX : viewModel.isPending ? .hourglass : .checkCircle2,
+                tone: viewModel.isPending || viewModel.isOff ? .info : .success,
                 animated: !reduceMotion
             )
             VStack(spacing: Spacing.s2) {
@@ -97,6 +111,12 @@ struct InviteeConfirmedView: View {
                     .foregroundStyle(Theme.Color.appTextStrong)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 248)
+                if viewModel.stage == .paying, viewModel.settles {
+                    GhostButton(title: "Check again", isEnabled: !viewModel.isChecking) { await viewModel.checkAgain() }
+                        .frame(maxWidth: 248)
+                        .padding(.top, Spacing.s2)
+                        .accessibilityIdentifier("scheduling.inviteeConfirmed.checkAgain")
+                }
             }
         }
         .padding(.top, Spacing.s2)
@@ -185,23 +205,6 @@ struct InviteeConfirmedView: View {
         }
     }
 
-    private var etaPill: some View {
-        HStack(spacing: Spacing.s1) {
-            Icon(.clock, size: 12, strokeWidth: 2.4, color: Theme.Color.primary700)
-            Text("Hosts usually reply within a day")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.Color.primary700)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, Spacing.s2)
-        .background(Theme.Color.primary50)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.pill, style: .continuous)
-                .strokeBorder(Theme.Color.primary200, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
-    }
-
     // MARK: - Receipt
 
     private var receiptCapsule: some View {
@@ -224,6 +227,22 @@ struct InviteeConfirmedView: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.Color.success)
             }
+            if viewModel.isEmailed { receiptEmail }
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .fill(Theme.Color.successBg)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .strokeBorder(Theme.Color.successLight, lineWidth: 1)
+                )
+        )
+    }
+
+    private var receiptEmail: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
             Rectangle()
                 .fill(Theme.Color.successLight)
                 .frame(height: 1)
@@ -243,16 +262,6 @@ struct InviteeConfirmedView: View {
                 }
             }
         }
-        .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .fill(Theme.Color.successBg)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                        .strokeBorder(Theme.Color.successLight, lineWidth: 1)
-                )
-        )
     }
 
     private var manageNote: some View {
@@ -270,6 +279,8 @@ struct InviteeConfirmedView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 Spacer(minLength: Spacing.s0)
             }
+            .marginRowPointer()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.inviteeConfirmed.manage")
@@ -278,17 +289,17 @@ struct InviteeConfirmedView: View {
     // MARK: - Dock
 
     private var dock: some View {
-        ConfirmFooter {
-            if viewModel.isPending {
-                ConfirmPrimaryButton(label: "Done", icon: .check, accent: viewModel.accent) { dismiss() }
-                secondaryButton("Message host") {
-                    if let url = viewModel.messageHostURL { openURL(url) }
-                }
-            } else {
+        ConfirmFooter(underTrailingColumn: true, pageMargin: Spacing.s4) {
+            if viewModel.stage == .booked {
                 ConfirmPrimaryButton(label: "Add to calendar", icon: .calendarPlus, accent: viewModel.accent) {
                     showAddToCalendar = true
                 }
                 secondaryButton("Done") { dismiss() }
+            } else {
+                ConfirmPrimaryButton(label: "Done", icon: .check, accent: viewModel.accent) { dismiss() }
+                if viewModel.canMessageHost, let url = viewModel.messageHostURL {
+                    secondaryButton("Message host") { openURL(url) }
+                }
             }
         }
     }
@@ -300,42 +311,14 @@ struct InviteeConfirmedView: View {
                 .foregroundStyle(Theme.Color.appTextStrong)
                 .frame(maxWidth: .infinity)
                 .frame(height: 38)
+                .clickTakesAll()
+                .pointerHighlight()
+                .hitAreaOnBigScreens(vertical: 3)
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - Add to calendar
-
-    private var addToCalendarSheet: some View {
-        AddToCalendarSheet(
-            viewModel: AddToCalendarViewModel(manageToken: viewModel.manageToken, client: APIClient.shared),
-            eventRecap: viewModel.eventRecap,
-            onAppleCalendar: { showAddToCalendar = false },
-            onGoogle: { showAddToCalendar = false },
-            onOutlook: { showAddToCalendar = false },
-            onICSReady: { data in
-                showAddToCalendar = false
-                shareItem = ICSShareItem(data: data)
-            },
-            onDone: { showAddToCalendar = false }
-        )
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
-    }
-
     // MARK: - States
-
-    private var loadingState: some View {
-        VStack(spacing: Spacing.s4) {
-            Spacer()
-            Shimmer(width: 104, height: 104, cornerRadius: Radii.pill)
-            Shimmer(width: 160, height: 18)
-            Shimmer(height: 120, cornerRadius: Radii.xl).padding(.horizontal, Spacing.s4)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityLabel("Loading confirmation")
-    }
 
     private func errorState(_ message: String) -> some View {
         VStack {
@@ -448,15 +431,27 @@ struct ConfettiBurst: View {
 struct ICSShareItem: Identifiable {
     let id = UUID()
     let data: Data
+    /// The `.ics` in a temp file, written once, when the share starts; nil if that failed.
+    private let file: URL?
+
+    init(data: Data) {
+        self.data = data
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("invite.ics")
+        file = (try? data.write(to: url, options: .atomic)) == nil ? nil : url
+    }
+
+    /// The file, as the share sheet takes it (the raw data if there is none): for `ICSShareSheet`, or for
+    /// `systemShareSheet(item:)` on the button it opens from (a popover pointing at it on an iPad).
+    var activityItems: [Any] {
+        if let file { [file] } else { [data] }
+    }
 }
 
 struct ICSShareSheet: UIViewControllerRepresentable {
     let item: ICSShareItem
 
     func makeUIViewController(context _: Context) -> UIActivityViewController {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("invite.ics")
-        try? item.data.write(to: url)
-        return UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        UIActivityViewController(activityItems: item.activityItems, applicationActivities: nil)
     }
 
     func updateUIViewController(_: UIActivityViewController, context _: Context) {}

@@ -40,14 +40,20 @@ const { isSurelyInUS } = require('./usOutline');
 const USER_AGENT = 'Pantopus/1.0 (post place-tag picker)';
 const LOG_PREFIX = 'geo.venues';
 
-// An empty VENUES_INDEX_URL turns the index off (every area asks Overpass).
+// Local SSD mirror paths (set via env for dev or hot-swapped by businessCatalog/watcher.js in staging/prod).
+const initialLocalManifest = (process.env.VENUES_LOCAL_MANIFEST || '').trim() || null;
+const initialLocalData = (process.env.VENUES_LOCAL_DATA || process.env.LOCAL_VENUES_PATH || '').trim() || null;
+
+// An empty VENUES_INDEX_URL turns the remote index off (local SSD files still work if attached).
 const venuesIndex = createIndexReader({
   manifestUrl: process.env.VENUES_INDEX_URL ?? `${RELEASE_URL}/venues-manifest.json`,
+  localManifestPath: initialLocalManifest,
+  localDataPath: initialLocalData,
   precision: VENUES.PRECISION,
   set: { name: VENUES.NAME, version: VENUES.VERSION },
   logPrefix: LOG_PREFIX,
   userAgent: USER_AGENT,
-  keptAreas: 64,
+  keptAreas: 512,
   // A guard, not a limit anyone meets: the densest 5 km search box (Times Square) holds about 20,000.
   maxCellElements: 30000,
   sampleDegrees: 0.02,
@@ -641,4 +647,5 @@ async function venueFactsNear({ placeId, latitude, longitude, maxDistance }) {
 
 module.exports = {
   venuesNear, searchVenues, venueNear, venueFactsNear, categoryOf, toRecords, overpassQuery, ATTRIBUTION,
+  venuesIndex, setLocalFiles: venuesIndex.setLocalFiles, indexStatus: venuesIndex.status,
 };

@@ -1,9 +1,12 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { plans } from '@pantopus/api';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { chatItems, plans } from '@pantopus/api';
+import { useDebouncedText } from '@/hooks/useDebouncedText';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import { searchFailedText } from '@/lib/searchText';
 import { buttonClass, fieldClass, secondaryClass } from './PlansWorkspace';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 const stateName: Record<string, string> = {
   invited: 'Invited',
@@ -70,31 +73,45 @@ export function InviteFriend({ plan }: { plan: plans.Detail }) {
   );
 }
 
-export default function PlanInvitations({ plan, previousId }: { plan: plans.Detail; previousId?: string }) {
-  const [open, setOpen] = useState(!!previousId);
+export default function PlanInvitations({ plan, previousId, agreedId }: { plan: plans.Detail; previousId?: string; agreedId?: string }) {
+  const [open, setOpen] = useState(!!previousId || !!agreedId);
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (previousId && window.location.hash === '#invitations') section.current?.scrollIntoView();
-  }, [previousId]);
+    if ((previousId || agreedId) && window.location.hash === '#invitations') section.current?.scrollIntoView();
+  }, [previousId, agreedId]);
   return (
     <section ref={section} id="invitations" className="space-y-3 border-t border-app pt-4">
       <button className={secondaryClass} aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? 'Close invitations' : 'Manage invitations'}
       </button>
-      {open && <Invitations plan={plan} previousId={previousId} />}
+      {open && <Invitations plan={plan} previousId={previousId} agreedId={agreedId} />}
     </section>
   );
 }
-function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: string }) {
+function Invitations({ plan, previousId, agreedId }: { plan: plans.Detail; previousId?: string; agreedId?: string }) {
   const id = plan.id,
     client = useQueryClient();
   const [search, setSearch] = useState(''),
-    [ids, setIds] = useState<string[]>([]),
+    [picked, setPicked] = useState<{ id: string; name: string }[]>([]),
     [email, setEmail] = useState('');
   const [link, setLink] = useState(''),
     [message, setMessage] = useState(''),
     [previous, setPrevious] = useState(previousId || ''),
     [skip, setSkip] = useState<string[]>([]);
+  // The one they agreed on the time with is picked; they press Send themselves.
+  const agreed = useQuery({
+    queryKey: ['plans', 'agreed', agreedId],
+    queryFn: () => chatItems.getAgreedTime(agreedId!),
+    enabled: !!agreedId,
+    retry: false,
+  });
+  const agreedWith = agreed.data?.with;
+  const [agreedPicked, setAgreedPicked] = useState(false);
+  useEffect(() => {
+    if (!agreedWith || agreedPicked) return;
+    setAgreedPicked(true);
+    setPicked((now) => (now.some((p) => p.id === agreedWith.id) ? now : [...now, agreedWith]));
+  }, [agreedWith, agreedPicked]);
   const pastEnabled = useFeatureFlag('plans_same_people');
   const list = useQuery({
     queryKey: ['plans', 'invites', id],
@@ -105,12 +122,19 @@ function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: st
     retry: false,
   });
   const canSend = !!list.data?.can_invite && !!plan.invites?.can_invite;
+  const ids = picked.map((p) => p.id);
+  const words = useDebouncedText(search);
   const people = useQuery({
-    queryKey: ['plans', 'invite-people', id, search],
-    queryFn: () => plans.invitePeople(id, search),
+    queryKey: ['plans', 'invite-people', id, words],
+    queryFn: () => plans.invitePeople(id, words),
     enabled: canSend,
     gcTime: 0,
+    // The last people stay until the next ones are here.
+    placeholderData: keepPreviousData,
   });
+  const looking = search.trim() !== words || people.isPending || people.isPlaceholderData;
+  const tick = (p: { user_id: string; display_name: string }, on: boolean) =>
+    setPicked((was) => (on ? [...was.filter((v) => v.id !== p.user_id), { id: p.user_id, name: p.display_name }] : was.filter((v) => v.id !== p.user_id)));
   const past = useQuery({
     queryKey: ['plans', 'past-people'],
     queryFn: plans.pastPlans,
@@ -160,10 +184,11 @@ function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: st
                   home,
                 );
                 const results = reply.results || [];
-                setMessage(
-                  results.map((r) => r.outcome.replace(/_/g, ' ')).join(' · ') || 'Invitations updated.',
-                );
-                setIds([]);
+                // "2 invited", "1 invited, 1 already in": how many of each, not the same word over again.
+                const counts = new Map<string, number>();
+                for (const r of results) counts.set(r.outcome, (counts.get(r.outcome) ?? 0) + 1);
+                setMessage([...counts].map(([outcome, n]) => `${n} ${outcome.replace(/_/g, ' ')}`).join(', ') || 'Invitations updated.');
+                setPicked([]);
                 setEmail('');
               });
             }}
@@ -172,23 +197,45 @@ function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: st
             <label className="block text-sm">
               Connections and past guests
               <input
+                autoCorrect="off"
                 className={fieldClass}
                 type="search"
                 value={search}
                 placeholder="Search people"
                 onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  // Return ticks the first person found; it never sends.
+                  if (e.key !== 'Enter' || !search.trim()) return;
+                  e.preventDefault();
+                  const first = looking ? undefined : people.data?.people.find((p) => !p.state);
+                  if (first) tick(first, true);
+                }}
               />
             </label>
-            <div className="max-h-48 space-y-1 overflow-y-auto">
+            {!!picked.length && (
+              <ul className="flex flex-wrap gap-2" aria-label="People picked">
+                {picked.map((p) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      className="rounded-full border border-app px-3 py-1 text-xs hover-bg-app"
+                      aria-label={`Take ${p.name} off`}
+                      onClick={() => setPicked(picked.filter((v) => v.id !== p.id))}
+                    >
+                      {p.name} ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="kept-results max-h-48 space-y-1 overflow-y-auto" aria-busy={looking}>
               {people.data?.people.map((p) => (
                 <label className="flex items-center gap-2 text-sm" key={p.user_id}>
                   <input
                     type="checkbox"
                     disabled={!!p.state}
                     checked={ids.includes(p.user_id)}
-                    onChange={(e) =>
-                      setIds(e.target.checked ? [...ids, p.user_id] : ids.filter((v) => v !== p.user_id))
-                    }
+                    onChange={(e) => tick(p, e.target.checked)}
                   />
                   {p.display_name}
                   {p.state ? ' · ' + (stateName[p.state] || p.state) : ''}
@@ -196,12 +243,17 @@ function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: st
               ))}
             </div>
             {people.isError && (
-              <button type="button" className={secondaryClass} onClick={() => void people.refetch()}>
-                Retry people
-              </button>
+              <p role="alert" className="text-sm">
+                {searchFailedText(people.error, 'Couldn’t load people.')}{' '}
+                <button type="button" className="font-medium text-primary-700" onClick={() => void people.refetch()}>
+                  Try again
+                </button>
+              </p>
             )}
             {people.data && !people.data.people.length && (
-              <p className="text-sm text-app-muted">No matching connections or past guests.</p>
+              <p role="status" className="text-sm text-app-muted">
+                {looking ? 'Searching…' : `No matching connections or past guests.${data.emails_left !== 0 ? ' You can invite them by email.' : ''}`}
+              </p>
             )}
             {data.emails_left !== 0 && (
               <label className="block text-sm">
@@ -316,8 +368,16 @@ function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: st
                       type="button"
                       className={secondaryClass}
                       disabled={busy}
-                      onClick={() => {
-                        if (window.confirm('Replace the shared link? The previous link will stop working.'))
+                      onClick={async () => {
+                        if (
+                          await askFirst({
+                            title: 'Replace the shared link?',
+                            description: 'The previous link will stop working.',
+                            confirmLabel: 'Replace link',
+                            cancelLabel: 'Not now',
+                            givesUp: true,
+                          })
+                        )
                           send((home) => plans.openLink(id, openLink.host_says_yes_first, home, true));
                       }}
                     >
@@ -327,8 +387,15 @@ function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: st
                       type="button"
                       className={secondaryClass}
                       disabled={busy}
-                      onClick={() => {
-                        if (window.confirm('Turn off this shared link?'))
+                      onClick={async () => {
+                        if (
+                          await askFirst({
+                            title: 'Turn off this shared link?',
+                            confirmLabel: 'Turn off link',
+                            cancelLabel: 'Not now',
+                            variant: 'destructive',
+                          })
+                        )
                           action.mutate(() => plans.closeLink(id));
                       }}
                     >
@@ -382,13 +449,16 @@ function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: st
                 <button
                   className={secondaryClass}
                   disabled={busy}
-                  onClick={() => {
+                  onClick={async () => {
                     if (
-                      window.confirm(
-                        removeGuest
+                      await askFirst({
+                        title: removeGuest
                           ? 'Remove this guest from the plan and revoke their meeting details?'
                           : 'Take back this invitation?',
-                      )
+                        confirmLabel: removeGuest ? 'Remove guest' : 'Take back invitation',
+                        cancelLabel: 'Not now',
+                        variant: 'destructive',
+                      })
                     )
                       action.mutate(() => plans.revokeInvite(id, row.id));
                   }}

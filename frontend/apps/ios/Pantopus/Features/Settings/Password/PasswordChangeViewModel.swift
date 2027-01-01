@@ -117,9 +117,17 @@ public final class PasswordChangeViewModel {
         return Self.commonPasswords.contains(candidate.lowercased())
     }
 
-    /// Live strength for the new password, feeding `StrengthMeter`.
-    public var strength: PasswordStrength {
-        PasswordStrength.evaluate(value(.new))
+    /// How the new password stands, as sign-up says it: by its length, and weak at any length when it is a common one.
+    var strengthScore: Int {
+        isNewPasswordCommon ? 1 : AuthValidation.passwordStrength(value(.new))
+    }
+
+    var strengthLabel: String {
+        ["", "Weak", "Fair", "Strong"][strengthScore]
+    }
+
+    var strengthHint: String {
+        isNewPasswordCommon ? "Many people use this one." : AuthValidation.passwordHint(value(.new))
     }
 
     /// Current field reads "valid" (green check) once it carries a value and

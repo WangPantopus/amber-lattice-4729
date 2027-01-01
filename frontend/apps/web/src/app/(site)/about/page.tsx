@@ -3,6 +3,7 @@ import { LayoutDashboard } from 'lucide-react';
 import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL } from '@pantopus/utils';
 import { jsonLd, webPageLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
+import { isLaunchCutPath } from '@/lib/featureFlags';
 import { PILLAR_PAGES } from '@/lib/site/pillarPages';
 import SiteFooter from '@/components/site/SiteFooter';
 
@@ -11,8 +12,8 @@ import SiteFooter from '@/components/site/SiteFooter';
 // frontend/apps/web/src/app/(site)/about/page.tsx
 //
 // What Pantopus is today, from the homepage's words: the Verified home, each part of the app, who it is for, where
-// the facts come from and how to reach the company (rewritten November 23, 2026 for the search build; the spring's
-// story of tasks, a marketplace and earning is gone).
+// the facts come from and how to reach the company (rewritten November 23, 2026 for the search build; Gigs and the
+// Marketplace are named since December 27, 2026, while they are on).
 // ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -25,6 +26,7 @@ export const metadata = publicPageMetadata({
 
 // Each part of the app in the homepage's own words (src/app/_components, approved by the founder on November 18). A
 // part links to its own page once that page is listed in src/lib/site/pillarPages.ts.
+// A part whose feature is switched off is left out.
 const PARTS: { name: string; path: string; head: string; body: string }[] = [
   {
     name: 'Place',
@@ -51,10 +53,10 @@ const PARTS: { name: string; path: string; head: string; body: string }[] = [
     body: 'A mailbox for your home, on your phone. Mail comes once each morning, stamped and sealed. No paper, no truck, no pile on the counter, and nothing lost in a feed.',
   },
   {
-    name: 'Christmas cards',
+    name: 'Cards',
     path: '/cards',
-    head: 'A Christmas card they open by hand.',
-    body: 'Write a few words, sign it yourself, seal it by hand. It stays sealed until 7:00 a.m. on Christmas morning, wherever they live.',
+    head: 'A card they open by hand.',
+    body: 'For a birthday, a thank-you, a new address or Christmas. Write a few words, sign it yourself, seal it by hand. It can stay sealed until the day, wherever they live.',
   },
   {
     name: 'Pulse',
@@ -87,17 +89,34 @@ const PARTS: { name: string; path: string; head: string; body: string }[] = [
     body: 'Direct and group chats, the chat a plan opens at the first yes, a Support Train’s group chat, and the homes on your block once you are verified.',
   },
   {
+    name: 'Gigs',
+    path: '/gigs',
+    head: 'Get it done by someone nearby.',
+    body: 'Post a job, from raking leaves to hanging a shelf, compare bids and pay when it’s done. Or find odd jobs near you and get paid. The helper you choose gets the address; everyone else sees an area.',
+  },
+  {
+    name: 'Marketplace',
+    path: '/marketplace',
+    head: 'Buy, sell and give things away nearby.',
+    body: 'Make an offer with a price, a day and who carries it. The buyer’s card is held, and charged only once they have the thing in their hands.',
+  },
+  {
+    name: 'Local businesses',
+    path: '/businesses',
+    head: 'Verified local businesses, with a free public page.',
+    body: 'Claim and verify a business, check official licenses and registrations in the Business File, publish a free page at pantopus.com/b/, send invoices and reach real homes by mail.',
+  },
+  {
     name: 'Pantopus AI',
     path: '',
     head: 'Pantopus AI connects all of it.',
     body: 'One assistant that knows your place, your day, your mail and your plans. Ask it on any screen. Nothing happens without your yes.',
   },
-];
+].filter((part) => !part.path || !isLaunchCutPath(part.path));
 
-// The pages that exist now: the pillar pages as they are listed, plus the card pages, which have been public since
-// before the pillar pages.
+// The pages that exist now: the pillar pages as they are listed, plus live standalone public sections (/cards, /news, /businesses).
 function partPage(path: string): string | null {
-  if (path === '/cards') return '/cards';
+  if (path === '/cards' || path === '/news' || path === '/businesses') return path;
   return PILLAR_PAGES.some((page) => page.path === path) ? path : null;
 }
 
@@ -198,7 +217,7 @@ export default function AboutPage() {
               A home is hard to fake.
             </h2>
             <p className="text-app-text-secondary dark:text-app-text-muted text-center text-lg mb-14 max-w-2xl mx-auto">
-              Proven by where you actually live. Verify once and the people around you know you are real. You stay private: a first name and a street, at most.
+              Proven by where you actually live. Verify once and the people around you know you are real. You stay private: a first name, a last initial and a street, at most.
             </p>
             <div className="grid md:grid-cols-2 gap-6">
               <div className="bg-app-surface border border-app-border-subtle rounded-2xl p-6 shadow-sm">
@@ -346,7 +365,7 @@ function SiteNav() {
           </Link>
           <div className="flex items-center gap-3">
             <Link href="/login" className="text-sm font-medium text-app-text-strong hover:text-primary-700 dark:hover:text-primary-300 px-3 py-2 transition">
-              Log in
+              Sign in
             </Link>
             <Link href="/register" className="text-sm font-semibold bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700 transition shadow-sm">
               Get started free

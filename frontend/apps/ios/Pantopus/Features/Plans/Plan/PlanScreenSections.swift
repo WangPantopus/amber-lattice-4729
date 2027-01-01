@@ -393,6 +393,7 @@ struct PlanWaitlistSection: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .contentShape(Rectangle())
+                .placeCardHover(opens: card.host.userId != nil, isCard: false)
             }
             .buttonStyle(.plain)
             .disabled(card.host.userId == nil)

@@ -13,6 +13,11 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const priceIntelligenceService = require('../services/marketplace/priceIntelligenceService');
 const reputationService = require('../services/marketplace/reputationService');
 const savedSearchService = require('../services/marketplace/savedSearchService');
+const { isWatch, isHeld } = require('../services/marketplace/watchPlaces');
+const watchDesk = require('../services/marketplace/watchDesk');
+const { WISHES } = require('../services/marketplace/exactWatches');
+const { MOST_WATCH_DAYS, watchEnds } = require('../services/marketplace/savedSearchWords');
+const { LISTING_CATEGORIES, LISTING_LAYERS } = require('../constants/marketplace');
 
 /**
  * GET /api/marketplace/price-suggestion
@@ -84,14 +89,12 @@ router.get('/seller-analytics', verifyToken, async (req, res) => {
     const listings = activeListings || [];
     const now = Date.now();
 
-    // 2. Aggregate 30-day stats from all user listings (not just active)
-    const { data: allListings } = await supabaseAdmin
-      .from('Listing')
-      .select('view_count, save_count, message_count')
-      .eq('user_id', userId);
-
-    const totalViews30d = (allListings || []).reduce((sum, l) => sum + (l.view_count || 0), 0);
-    const totalSaves30d = (allListings || []).reduce((sum, l) => sum + (l.save_count || 0), 0);
+    // 2. Looks and saves in the last 30 days, on every listing of theirs (not just active)
+    const lastThirtyDays = (table) => supabaseAdmin.from(table).select('id, listing:listing_id!inner(user_id)', { count: 'exact', head: true })
+      .eq('listing.user_id', userId).neq('user_id', userId).gte('created_at', thirtyDaysAgo);
+    const [{ count: views30d }, { count: saves30d }] = await Promise.all([lastThirtyDays('ListingView'), lastThirtyDays('ListingSave')]);
+    const totalViews30d = views30d || 0;
+    const totalSaves30d = saves30d || 0;
 
     // 3. 30-day offers received
     const { count: totalOffers30d } = await supabaseAdmin
@@ -178,26 +181,54 @@ router.get('/seller-analytics', verifyToken, async (req, res) => {
 // ============ SAVED SEARCHES ============
 
 const createSavedSearchSchema = Joi.object({
-  query: Joi.string().max(200).allow('', null),
-  filters: Joi.object().required(),
-  label: Joi.string().max(100).allow('', null),
+  query: Joi.string().trim().max(200).allow('', null),
+  filters: Joi.object({
+    category: Joi.string().valid(...LISTING_CATEGORIES).allow(null),
+    layer: Joi.string().valid(...LISTING_LAYERS).allow(null),
+    is_free: Joi.boolean().allow(null),
+    is_wanted: Joi.boolean().allow(null),
+    min_price: Joi.number().min(0).max(10000000).allow(null),
+    max_price: Joi.number().min(0).max(10000000).allow(null),
+    // "Watch for this": what shops sell too, for 30 days.
+    shops: Joi.boolean().allow(null),
+  }).default({}),
+  label: Joi.string().trim().max(100).allow('', null),
+  latitude: Joi.number().min(-90).max(90),
+  longitude: Joi.number().min(-180).max(180),
+  radius_miles: Joi.number().greater(0).max(savedSearchService.MAX_RADIUS_MILES).required(),
+  notify: Joi.boolean().default(true),
+  // How long a shop watch looks; 30 days when left out.
+  days: Joi.number().integer().min(1).max(MOST_WATCH_DAYS),
+  // Only a shop watch may leave its point out: it is around the person's home then, as item search looks.
+}).and('latitude', 'longitude').when(Joi.object({ filters: Joi.object({ shops: Joi.valid(true).required() }).unknown().required() }).unknown(), {
+  otherwise: Joi.object({ latitude: Joi.required(), longitude: Joi.required() }),
 });
 
 /**
  * POST /api/marketplace/saved-searches
- * Create a saved search for the authenticated user.
+ * Saves a search for items: its words and filters, how far to look from a point, and whether to tell of new ones.
+ * 201 for a new one; 200 with `updated` when the same words and filters were saved before.
  */
 router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), async (req, res) => {
   try {
-    const { query, filters, label } = req.body;
-    const { search } = await savedSearchService.createSavedSearch({
-      userId: req.user.id,
-      query,
-      filters,
-      label,
+    const { query, filters, label, radius_miles: radiusMiles, notify, days } = req.body;
+    let { latitude, longitude } = req.body;
+    if (latitude === undefined) {
+      const { resolveViewerHomeId, resolveHomeLocation } = require('./businessDiscovery').helpers;
+      const homeId = await resolveViewerHomeId(req.user.id);
+      const home = homeId ? await resolveHomeLocation(homeId) : null;
+      if (home?.lat == null || home?.lon == null) {
+        return res.status(400).json({ error: 'Add your home, or share where you are, to watch for things nearby.', code: 'LOCATION_REQUIRED' });
+      }
+      latitude = home.lat;
+      longitude = home.lon;
+    }
+    const { search, updated } = await savedSearchService.createSavedSearch({
+      userId: req.user.id, query, filters, label, latitude, longitude, radiusMiles, notify, days,
     });
-    res.status(201).json({ search });
+    res.status(updated ? 200 : 201).json({ search, updated });
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     logger.error('Create saved search error', { error: err.message });
     res.status(500).json({ error: 'Failed to create saved search' });
   }
@@ -209,8 +240,12 @@ router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), a
  */
 router.get('/saved-searches', verifyToken, async (req, res) => {
   try {
-    const { searches } = await savedSearchService.getSavedSearches(req.user.id);
-    res.json({ searches });
+    const { searches: all } = await savedSearchService.getSavedSearches(req.user.id);
+    // Shop watches come only when asked for (`shops=1`): an app that doesn't know them would take one for its own search.
+    const wanted = req.query.shops === '1';
+    // One on an exact item isn't for its words, so it is only in the list of watches (GET /watches).
+    const searches = all.filter((search) => isWatch(search) === wanted && !(wanted && (isHeld(search) || search.filters.exact)));
+    res.json({ searches: wanted ? searches.map((search) => ({ ...search, ends_at: watchEnds(search).toISOString() })) : searches });
   } catch (err) {
     logger.error('Get saved searches error', { error: err.message });
     res.status(500).json({ error: 'Failed to get saved searches' });
@@ -233,5 +268,54 @@ router.delete('/saved-searches/:id', verifyToken, async (req, res) => {
     res.status(500).json({ error: 'Failed to delete saved search' });
   }
 });
+
+// ── Shop watches: for words, and for one exact item (services/marketplace/watchDesk.js) ──
+
+const days = Joi.number().integer().min(1).max(MOST_WATCH_DAYS);
+const startWatchSchema = Joi.object({
+  item_id: Joi.string().uuid().required(),
+  option_ids: Joi.array().items(Joi.string().min(1).max(90)).max(60).default([]),
+  location_id: Joi.string().uuid().allow(null),
+  wish: Joi.string().valid(...WISHES).required(),
+  // What the bag comes to for one, tax included.
+  max_total_cents: Joi.when('wish', { is: 'price', then: Joi.number().integer().min(50).max(1000000).required(), otherwise: Joi.forbidden() }),
+  pickup_day: Joi.when('wish', { is: 'pickup', then: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(), otherwise: Joi.forbidden() }),
+  days,
+});
+const pauseSchema = Joi.object({ paused: Joi.boolean().required() });
+const changeWatchSchema = Joi.object({ paused: Joi.boolean(), days }).xor('paused', 'days');
+
+const watchRoute = (work) => async (req, res) => {
+  try {
+    if (req.params.id && Joi.string().uuid().validate(req.params.id).error) return res.status(404).json({ error: "This watch isn't there any more.", code: 'WATCH_GONE' });
+    return await work(req, res);
+  } catch (err) {
+    if (err.status === 400 || err.status === 404) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+    logger.error('Shop watch error', { error: err.message });
+    return res.status(500).json({ error: "We couldn't do that right now. Please try again." });
+  }
+};
+
+/** GET /api/marketplace/watches: the person's shop watches, newest first, and how many of the ten places are taken. */
+router.get('/watches', verifyToken, watchRoute(async (req, res) => res.json(await watchDesk.list(req.user.id))));
+
+/**
+ * POST /api/marketplace/watches
+ * Watches one exact item of a shop until it is back in stock, its total is at or under a price, or a pickup time opens on a day.
+ * 201 for a new one; 200 with `updated` for the same one again; 400 WATCH_MET when it is so already.
+ */
+router.post('/watches', verifyToken, validate(startWatchSchema), watchRoute(async (req, res) => {
+  const { item_id: itemId, option_ids: optionIds, location_id: locationId, wish, max_total_cents: cents, pickup_day: day, days: forDays } = req.body;
+  const { watch, updated } = await watchDesk.startItem({ userId: req.user.id, itemId, optionIds, locationId, wish, cents, day, days: forDays });
+  res.status(updated ? 200 : 201).json({ watch, updated });
+}));
+
+/** POST /api/marketplace/watches/pause: pauses all of them, or lets all go on. */
+router.post('/watches/pause', verifyToken, validate(pauseSchema), watchRoute(async (req, res) => (
+  res.json(await watchDesk.setAllPaused(req.user.id, req.body.paused)))));
+
+/** PATCH /api/marketplace/watches/:id: pauses it or lets it go on (`paused`), or starts it again for so many days from now (`days`). */
+router.patch('/watches/:id', verifyToken, validate(changeWatchSchema), watchRoute(async (req, res) => (
+  res.json({ watch: await (req.body.days ? watchDesk.renew(req.user.id, req.params.id, req.body.days) : watchDesk.setPaused(req.user.id, req.params.id, req.body.paused)) }))));
 
 module.exports = router;

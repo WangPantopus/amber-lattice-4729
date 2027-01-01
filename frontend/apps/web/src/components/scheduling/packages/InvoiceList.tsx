@@ -10,9 +10,9 @@
 // read defensively (see invoiceHelpers) and degrade gracefully — never faked.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
-import { Receipt, Search, X } from "lucide-react";
+import { Lock, Receipt, Search, X } from "lucide-react";
 import * as api from "@pantopus/api";
 import type {
   Invoice,
@@ -48,10 +48,11 @@ import PaidFeatureGate from "@/components/scheduling/packages/PaidFeatureGate";
 const BASE = "/app/scheduling/invoices";
 
 export default function InvoiceList({ owner }: { owner: SchedulingOwnerRef }) {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const pillar = pillarForOwner(owner.ownerType);
 
-  const [phase, setPhase] = useState<"loading" | "error" | "ready">("loading");
+  // "denied": the server refused the list (403): this person may not see the business's money.
+  const [phase, setPhase] = useState<"loading" | "error" | "denied" | "ready">("loading");
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payments, setPayments] = useState<PaymentsStatus | null>(null);
   const [filter, setFilter] = useState<"all" | InvoiceStatus>("all");
@@ -67,17 +68,19 @@ export default function InvoiceList({ owner }: { owner: SchedulingOwnerRef }) {
         if (!alive) return;
         setInvoices(res.invoices ?? []);
         setPhase("ready");
+        // Asked only once the invoices were given: someone refused them isn't shown the business's payout setup.
+        api.scheduling
+          .getPaymentsStatus(owner)
+          .then((status) => {
+            if (alive) setPayments(status);
+          })
+          .catch(() => {
+            /* gate hidden if status unknown */
+          });
       })
-      .catch(() => {
-        if (alive) setPhase("error");
-      });
-    api.scheduling
-      .getPaymentsStatus(owner)
-      .then((res) => {
-        if (alive) setPayments(res);
-      })
-      .catch(() => {
-        /* gate hidden if status unknown */
+      .catch((err) => {
+        if (!alive) return;
+        setPhase((err as { statusCode?: number })?.statusCode === 403 ? "denied" : "error");
       });
     return () => {
       alive = false;
@@ -130,6 +133,7 @@ export default function InvoiceList({ owner }: { owner: SchedulingOwnerRef }) {
 
           {searching && phase === "ready" && (
             <input
+              autoCorrect="off"
               autoFocus
               type="text"
               value={query}
@@ -151,6 +155,15 @@ export default function InvoiceList({ owner }: { owner: SchedulingOwnerRef }) {
           <ErrorState
             message="We couldn't load your invoices."
             onRetry={load}
+          />
+        )}
+
+        {phase === "denied" && (
+          <EmptyHero
+            icon={Lock}
+            pillar={pillar}
+            title="You can't see these invoices"
+            body="Invoices are for the people who handle this business's money. Ask an owner to give you access."
           />
         )}
 

@@ -2,26 +2,25 @@
 //  SchedulingFeatureFlags.swift
 //  Pantopus
 //
-//  Gates the PAID Calendarly surfaces (priced event types, packages, invoices,
-//  payouts, deposits/refund policy). Payout settlement is deferred server-side
-//  and charges run in Stripe TEST mode — so the paid surface ships behind this
-//  flag, defaulting OFF. Toggle via UserDefaults (a debug/dev settings switch)
-//  or the `SCHEDULING_PAID_ENABLED` environment override (tests / scheme env).
+//  Gates what Scheduling says about money (priced event types, paying for a
+//  booking, packages, invoices, payouts). The server decides: this is its last
+//  answer about `public_scheduling`, kept by `PaidSchedulingFlag`, and off
+//  until it has said yes. The `SCHEDULING_PAID_ENABLED` environment override
+//  is for tests and the scheme's environment.
 //
 
 import Foundation
 
-/// Feature flags for Calendarly. Read-only from feature code via the static
-/// accessors; the paid flag also has a setter for a debug toggle.
+/// Feature flags for Scheduling. Read-only from feature code; `PaidSchedulingFlag` writes the server's answer.
 public enum SchedulingFeatureFlags {
     /// UserDefaults key backing `paidEnabled`.
     public static let paidEnabledDefaultsKey = "scheduling.paidEnabled"
 
-    /// Whether priced scheduling surfaces are enabled. Default OFF.
+    /// Whether bookings that take money are open, as the server last said.
     ///
     /// Resolution order: the `SCHEDULING_PAID_ENABLED` environment variable
     /// ("1"/"true" → on) wins when present (tests + scheme env); otherwise the
-    /// `UserDefaults` value (default `false`).
+    /// remembered answer (off until there is one).
     public static var paidEnabled: Bool {
         get {
             if let raw = ProcessInfo.processInfo.environment["SCHEDULING_PAID_ENABLED"] {

@@ -272,7 +272,7 @@ struct CardTableShareScene: View {
                 year: content.year,
                 mailedOn: content.mailedOn,
                 grainOpacity: 0.7,
-                strip: content.thankYou?.strip
+                strip: content.strip
             )
         }
     }
@@ -288,7 +288,7 @@ struct CardTableShareScene: View {
                 number: content.number,
                 signature: content.signature,
                 grainOpacity: 0.7,
-                strip: content.thankYou?.strip
+                strip: content.strip
             )
         }
     }

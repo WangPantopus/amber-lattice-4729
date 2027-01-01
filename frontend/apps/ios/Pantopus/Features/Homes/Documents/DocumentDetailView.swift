@@ -285,11 +285,13 @@ final class DocumentDetailViewModel {
 
 public struct DocumentDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @State private var viewModel: DocumentDetailViewModel
     @State private var showsDeleteConfirm = false
     @State private var showsReplacementPicker = false
     @State private var showsReplacementConfirm = false
     @State private var shareItem: ShareItem?
+    @State private var needsForegroundRead = false
     private let onBack: () -> Void
     private let onOpenExternally: (HomeDocumentDTO) -> Void
 
@@ -298,9 +300,10 @@ public struct DocumentDetailView: View {
         documentId: String,
         seedDocument: HomeDocumentDTO? = nil,
         onBack: @escaping () -> Void = {},
-        onOpenExternally: @escaping (HomeDocumentDTO) -> Void = { _ in }
+        onOpenExternally: @escaping (HomeDocumentDTO) -> Void = { _ in },
+        onChanged: @escaping @Sendable () -> Void = {}
     ) {
-        let vm = DocumentDetailViewModel(homeId: homeId, documentId: documentId)
+        let vm = DocumentDetailViewModel(homeId: homeId, documentId: documentId, onChanged: onChanged)
         if let seedDocument {
             vm.seed(seedDocument)
         }
@@ -310,6 +313,18 @@ public struct DocumentDetailView: View {
     }
 
     public var body: some View {
+        // Beside its list the document is under the list's check, which covers both sides: one question for the page.
+        if isOpenedBesideList {
+            guardedBody
+        } else {
+            SensitiveScreenGuard(reason: DocumentsCopy.guardReason, onRejected: onBack) {
+                guardedBody
+                    .sensitiveScreen()
+            }
+        }
+    }
+
+    private var guardedBody: some View {
         Group {
             switch viewModel.state {
             case .loading:
@@ -335,7 +350,10 @@ public struct DocumentDetailView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("documentDetail")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .task { await viewModel.load() }
+        .task {
+            needsForegroundRead = false
+            await viewModel.load()
+        }
         .onChange(of: viewModel.shouldDismiss) { _, dismiss in
             if dismiss {
                 viewModel.acknowledgeDismiss()
@@ -343,8 +361,14 @@ public struct DocumentDetailView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { viewModel.clearContent() }
-            if phase == .active { Task { await viewModel.load() } }
+            if phase == .background {
+                needsForegroundRead = true
+                viewModel.clearContent()
+            } else if phase == .active, needsForegroundRead {
+                // Only back from the background: closing the Face ID prompt comes through here too.
+                needsForegroundRead = false
+                Task { await viewModel.load() }
+            }
         }
         .onDisappear { viewModel.clearContent()
             viewModel.clearExport()
@@ -376,10 +400,9 @@ public struct DocumentDetailView: View {
         } message: {
             Text("The file will be removed from this home's vault.")
         }
-        // swiftlint:disable:next multiple_closures_with_trailing_closure
-        .sheet(item: $shareItem, onDismiss: { viewModel.clearExport() }) { item in
-            ShareSheet(items: [item.url])
-        }
+        .sharesFromMarkedButton(item: $shareItem) { [$0.url] }
+        // The private copy goes with the share.
+        .onChange(of: shareItem == nil) { _, isGone in if isGone { viewModel.clearExport() } }
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
                 ToastView(message: toast)
@@ -409,19 +432,30 @@ private struct LoadingShell: View {
             header: {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     Shimmer(height: 60, cornerRadius: Radii.lg)
-                    Shimmer(height: 260, cornerRadius: Radii.lg)
+                    HomeDetailPart(.page) { Shimmer(height: 260, cornerRadius: Radii.lg) }
+                    HomeDetailPart(.panel) { facts }
                 }
                 .padding(.horizontal, Spacing.s4)
             },
             body: {
                 VStack(spacing: Spacing.s3) {
-                    Shimmer(height: 56, cornerRadius: Radii.md)
-                    Shimmer(height: 56, cornerRadius: Radii.md)
-                    Shimmer(height: 56, cornerRadius: Radii.md)
+                    HomeDetailPart(.page) { facts }
+                    HomeDetailPart(.panel) {
+                        GeometryReader { Shimmer(height: $0.size.height, cornerRadius: Radii.lg) }
+                            .modifier(PreviewHeight(fillsPage: true))
+                    }
                 }
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
+    }
+
+    /// The details' rows: in the panel beside the preview on a big screen, as the loaded page has them.
+    @ViewBuilder private var facts: some View {
+        Shimmer(height: 56, cornerRadius: Radii.md)
+        Shimmer(height: 56, cornerRadius: Radii.md)
+        Shimmer(height: 56, cornerRadius: Radii.md)
     }
 }
 
@@ -443,7 +477,7 @@ private struct ErrorShell: View {
                     subcopy: message,
                     cta: EmptyState.CTA(title: "Try again") { onRetry() }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
@@ -465,36 +499,29 @@ private struct LoadedShell: View {
     var body: some View {
         let fileType = DocumentFileType.from(mimeType: dto.mimeType, filename: dto.title)
         let category = DocumentCategory.from(docType: dto.docType)
-        let projection = DocumentsViewModel.project(dto: dto, now: Date())
-        let tags = DocumentDetailView.parseTags(from: dto.details)
-        let linked = DocumentLinkedEntity.from(details: dto.details)
 
         return ContentDetailShell(
             title: "Document",
             onBack: onBack,
             header: {
-                DocumentHeaderCard(
-                    dto: dto,
-                    fileType: fileType,
-                    category: category
-                )
-                .padding(.horizontal, Spacing.s4)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    DocumentHeaderCard(
+                        dto: dto,
+                        fileType: fileType,
+                        category: category
+                    )
+                    .padding(.horizontal, Spacing.s4)
+                    HomeDetailPart(.panel) { DocumentFacts(dto: dto) }
+                }
             },
             body: {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     PreviewPane(dto: dto, fileType: fileType, bytes: content) { onOpenExternally() }
                         .padding(.horizontal, Spacing.s4)
-                    MetadataGrid(dto: dto, projection: projection)
-                        .padding(.horizontal, Spacing.s4)
-                    if !tags.isEmpty {
-                        TagsRow(tags: tags)
-                            .padding(.horizontal, Spacing.s4)
+                    HomeDetailPart(.page) {
+                        DocumentFacts(dto: dto)
+                        Color.clear.frame(height: Spacing.s16)
                     }
-                    if let linked {
-                        LinkedToCard(link: linked)
-                            .padding(.horizontal, Spacing.s4)
-                    }
-                    Color.clear.frame(height: Spacing.s16)
                 }
             },
             cta: {
@@ -510,6 +537,28 @@ private struct LoadedShell: View {
                 )
             }
         )
+        // On a big screen: the document's name, details and buttons in a panel, the document itself beside it.
+        .headerBeside()
+    }
+}
+
+/// Who added it and when, its tags and what it is linked to: under the preview on a phone, in the panel beside a
+/// taller preview on a big screen.
+private struct DocumentFacts: View {
+    let dto: HomeDocumentDTO
+
+    var body: some View {
+        let tags = DocumentDetailView.parseTags(from: dto.details)
+        MetadataGrid(dto: dto, projection: DocumentsViewModel.project(dto: dto, now: Date()))
+            .padding(.horizontal, Spacing.s4)
+        if !tags.isEmpty {
+            TagsRow(tags: tags)
+                .padding(.horizontal, Spacing.s4)
+        }
+        if let linked = DocumentLinkedEntity.from(details: dto.details) {
+            LinkedToCard(link: linked)
+                .padding(.horizontal, Spacing.s4)
+        }
     }
 }
 
@@ -590,13 +639,23 @@ private struct PreviewPane: View {
                 Theme.Color.appSurfaceSunken
                 content
             }
-            .frame(height: 260)
+            .modifier(PreviewHeight(fillsPage: hasPreview))
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .accessibilityIdentifier("documentDetailPreview")
+        }
+    }
+
+    /// There is something to read: a note in its place keeps the phone's height.
+    private var hasPreview: Bool {
+        guard let bytes else { return false }
+        switch fileType {
+        case .pdf, .scan: return true
+        case .image: return UIImage(data: bytes) != nil
+        case .doc, .sheet, .archive: return false
         }
     }
 
@@ -619,8 +678,38 @@ private struct PreviewPane: View {
     }
 }
 
+/// The preview's height: a phone's 260 pt, and beside the document's details on a big screen, down to the foot of the
+/// page when there is something to read (`fillsPage`).
+private struct PreviewHeight: ViewModifier {
+    private static let phoneHeight: CGFloat = 260
+    /// The page's own room above and below its body.
+    private static let pageRoom: CGFloat = 2 * Spacing.s4 + Spacing.s4 + Spacing.s10
+
+    let fillsPage: Bool
+    @Environment(\.contentDetailIsBeside) private var isBeside
+
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            content.containerRelativeFrame(.vertical) { height, _ in
+                isBeside && fillsPage ? max(Self.phoneHeight, height - Self.pageRoom) : Self.phoneHeight
+            }
+        } else {
+            content.frame(height: Self.phoneHeight)
+        }
+    }
+}
+
 private struct PDFPreview: UIViewRepresentable {
     let data: Data
+
+    /// The file the view shows, so an update that isn't about the file (a turn, a fold) keeps the page being read.
+    final class Coordinator {
+        var shown: Data?
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
 
     func makeUIView(context _: Context) -> PDFView {
         let view = PDFView()
@@ -632,7 +721,9 @@ private struct PDFPreview: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: PDFView, context _: Context) {
+    func updateUIView(_ uiView: PDFView, context: Context) {
+        guard context.coordinator.shown != data else { return }
+        context.coordinator.shown = data
         uiView.document = PDFDocument(data: data)
     }
 }
@@ -689,6 +780,7 @@ private struct UnsupportedPreview: View {
                         RoundedRectangle(cornerRadius: Radii.pill)
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .accessibilityIdentifier("documentDetailPreviewOpenExternally")
             }
@@ -873,7 +965,9 @@ private struct StickyActionFooter: View {
                     accessibilityLabel: "Share document",
                     identifier: "documentDetailShare",
                     action: onShare
-                ).disabled(!hasFile)
+                )
+                .disabled(!hasFile)
+                .marksShareButton()
                 if canManage {
                     FooterButton(
                         icon: .refreshCw,
@@ -919,6 +1013,7 @@ private struct FooterButton: View {
             }
             .frame(maxWidth: .infinity, minHeight: 56)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -978,16 +1073,6 @@ public extension DocumentDetailView {
 private struct ShareItem: Identifiable {
     let id = UUID()
     let url: URL
-}
-
-private struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context _: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_: UIActivityViewController, context _: Context) {}
 }
 
 #Preview {

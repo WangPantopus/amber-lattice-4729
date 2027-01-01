@@ -2,7 +2,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const notificationService = require('./notificationService');
 const { getPersonaNotificationRecipientIds } = require('./personaNotificationRecipients');
-const { loadChatPeople } = require('./chatPeople');
+const { nameFor } = require('./chatPeople');
 
 function newPostFanoutLinkAndMeta(post) {
   if (post?.ref_task_id) {
@@ -33,10 +33,6 @@ function newPostFanoutLinkAndMeta(post) {
 
 // The new-post notice names the writer as their posts and comments do: a person by their Local Profile's name, anyone
 // without one by the account (services/chatPeople.js). A business's post sends no notice (runPostCreatedHooksNow).
-async function getUserDisplayName(userId) {
-  return (await loadChatPeople([userId])).get(String(userId))?.displayName || 'Someone';
-}
-
 async function resolvePostFanoutRecipients({
   post,
   userId,
@@ -131,9 +127,9 @@ async function runPostCreatedHooksNow({
     return;
   }
 
-  const displayName = personaContext?.display_name || await getUserDisplayName(userId);
   const bodyText = post.title || (post.content || '').slice(0, 80);
   const capped = recipients.slice(0, 200);
+  const displayName = personaContext?.display_name || await nameFor(capped, userId);
   const { link: fanoutLink, meta: fanoutMeta } = newPostFanoutLinkAndMeta(post);
 
   // Personal context (the default). Notification.context_type only accepts

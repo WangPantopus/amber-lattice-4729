@@ -35,8 +35,10 @@ jest.mock('../../services/badgeService', () => ({
 // ── Mock businessPermissions ─────────────────────────────────
 jest.mock('../../utils/businessPermissions', () => ({
   hasPermission: jest.fn().mockResolvedValue(false),
+  canReplyInInbox: jest.fn().mockResolvedValue(false),
+  inboxRepliers: jest.fn().mockResolvedValue([]),
 }));
-const { hasPermission } = require('../../utils/businessPermissions');
+const { canReplyInInbox } = require('../../utils/businessPermissions');
 const express = require('express');
 const request = require('supertest');
 
@@ -295,7 +297,7 @@ describe('Blocked user enforcement', () => {
       .send({ otherUserId: U3 });
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toMatch(/unable to message/i);
+    expect(res.body.error).toMatch(/can't message this person/i);
   });
 
   test('blocked user CANNOT send messages in direct chat', async () => {
@@ -317,7 +319,7 @@ describe('Blocked user enforcement', () => {
       });
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toMatch(/unable to message/i);
+    expect(res.body.error).toMatch(/can't message this person/i);
   });
 });
 
@@ -327,14 +329,8 @@ describe('Blocked user enforcement', () => {
 
 describe('Business identity — with permission', () => {
   test('team member with permission CAN send message as business identity', async () => {
-    // Grant gigs.manage permission to U_MEMBER for U_BIZ
-    hasPermission.mockImplementation(async (bizId, userId, perm) => {
-      if (String(bizId) === U_BIZ && String(userId) === U_MEMBER &&
-          (perm === 'gigs.manage' || perm === 'gigs.post')) {
-        return true;
-      }
-      return false;
-    });
+    // U_MEMBER may answer for U_BIZ
+    canReplyInInbox.mockImplementation(async (bizId, userId) => String(bizId) === U_BIZ && String(userId) === U_MEMBER);
 
     // Add U_MEMBER as participant in the business room
     getTable('ChatParticipant').push({
@@ -374,8 +370,7 @@ describe('Business identity — with permission', () => {
 
 describe('Business identity — without permission', () => {
   test('team member without permission CANNOT send message as business identity', async () => {
-    // hasPermission returns false (default mock)
-    hasPermission.mockResolvedValue(false);
+    canReplyInInbox.mockResolvedValue(false);
 
     // Add U_MEMBER as participant
     getTable('ChatParticipant').push({
@@ -510,23 +505,18 @@ describe('Removed participant — send and react', () => {
 });
 
 // ============================================================
-// 10. Pre-bid user CANNOT send more than 3 messages in gig chat
+// 10. Before somebody is picked, a task's room is its poster's alone
 // ============================================================
 
-describe('Pre-bid message limit in gig chat', () => {
-  test('non-poster, non-bidder CANNOT exceed 3 messages', async () => {
-    // Set up the gig — U2 is poster, U1 has no bid
+describe("Who may write in a task's room", () => {
+  test('someone who asks CANNOT write in it', async () => {
+    // U2 is the poster; nobody is picked
     seedTable('Gig', [
       { id: GIG_ID, user_id: U2, accepted_by: null },
     ]);
     seedTable('GigBid', []);
 
-    // U1 already sent 3 messages
-    seedTable('ChatMessage', [
-      { id: 'gig-msg-1', room_id: ROOM_GIG, user_id: U1, message: 'Msg 1', type: 'text', deleted: false },
-      { id: 'gig-msg-2', room_id: ROOM_GIG, user_id: U1, message: 'Msg 2', type: 'text', deleted: false },
-      { id: 'gig-msg-3', room_id: ROOM_GIG, user_id: U1, message: 'Msg 3', type: 'text', deleted: false },
-    ]);
+    seedTable('ChatMessage', []);
 
     const { app } = createApp();
 
@@ -536,16 +526,14 @@ describe('Pre-bid message limit in gig chat', () => {
       .set('x-test-user-id', U1)
       .send({
         roomId: ROOM_GIG,
-        messageText: 'Fourth message — should fail',
+        messageText: 'Is it still open?',
         messageType: 'text',
       });
 
-    expect(res.status).toBe(429);
-    expect(res.body.code).toBe('PRE_BID_LIMIT');
-    expect(res.body.messages_limit).toBe(3);
+    expect(res.status).toBe(403);
   });
 
-  test('gig poster CAN send unlimited messages', async () => {
+  test('the poster CAN write', async () => {
     seedTable('Gig', [
       { id: GIG_ID, user_id: U1, accepted_by: null },
     ]);
@@ -568,7 +556,7 @@ describe('Pre-bid message limit in gig chat', () => {
     expect(res.status).toBe(201);
   });
 
-  test('accepted worker CAN bypass pre-bid limit', async () => {
+  test('the accepted worker CAN write', async () => {
     seedTable('Gig', [
       { id: GIG_ID, user_id: U2, accepted_by: U1 },
     ]);
@@ -710,7 +698,7 @@ describe('Message retry scope', () => {
     db.from.mockImplementation(table => {
       const query = previous(table);
       if (table === 'ChatMessage') query.insert = payload => {
-        saved({ ...payload, actor_user_id: null });
+        saved({ ...payload, id: MSG_1, actor_user_id: null });
         return { select: () => ({ single: async () => ({ data: null, error: { code: '23505', message: 'idx_chat_message_client_id' } }) }) };
       };
       return query;
@@ -726,7 +714,7 @@ describe('Message retry scope', () => {
   test('another authorized business actor cannot claim a colleague retry', async () => {
     saved({ room_id: ROOM_BIZ, user_id: U_BIZ, actor_user_id: U_MEMBER });
     getTable('ChatParticipant').push({ id: 'actor', room_id: ROOM_BIZ, user_id: U1, is_active: true });
-    hasPermission.mockResolvedValue(true);
+    canReplyInInbox.mockResolvedValue(true);
     const { app, mockIo } = createApp();
     const response = await request(app).post('/api/chat/messages').set('x-test-user-id', U1)
       .send({ roomId: ROOM_BIZ, asBusinessUserId: U_BIZ, messageText: 'Different actor', messageType: 'text', clientMessageId: key });
@@ -764,7 +752,9 @@ describe('Direct send denied at the persistence boundary', () => {
     });
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // The previous test's message is delivered after its reply: let that finish before this test's socket listens.
+    await new Promise((resolve) => setTimeout(resolve, 25));
     const service = require('../../services/blockService');
     for (const a of [U1, U2, U_BIZ]) for (const b of [U1, U2, U_BIZ]) service.invalidateBlockCache(a, b);
     seedTable('UserBlock', []);
@@ -785,7 +775,7 @@ describe('Direct send denied at the persistence boundary', () => {
     const response = await send(app);
 
     expect(response.status).toBe(403);
-    expect(response.body.error).toMatch(/unable to message/i);
+    expect(response.body.error).toMatch(/can't message this person/i);
     expect(getTable('ChatMessage')).toHaveLength(before);
     expect(mockIo.emit).not.toHaveBeenCalled();
     expect(notifications.createNotification).not.toHaveBeenCalled();

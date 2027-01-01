@@ -12,10 +12,10 @@ import SwiftUI
 
 /// Grid rendering of every `PantopusIcon` with its raw Lucide name beneath.
 public struct IconGalleryView: View {
-    private let columns: [GridItem] = Array(
-        repeating: GridItem(.flexible(), spacing: Spacing.s3),
-        count: 4
-    )
+    /// The phone's four across; as many as fit on a big screen (WideLayout.gridColumns).
+    private var columns: [GridItem] {
+        WideLayout.gridColumns(phone: 4, minimum: 70, spacing: Spacing.s3)
+    }
 
     public init() {}
 

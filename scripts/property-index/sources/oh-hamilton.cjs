@@ -22,6 +22,8 @@ function useOf(code, hasUnit) {
   if (c === 510) return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === 550 || c === 555) return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c === 520 || c === 530) return ['building', 'multi_unit'];
+  // Ohio's code for apartments: 4 to 19 homes, 20 to 39, and more.
+  if (c === 401 || c === 402 || c === 403) return ['building', 'apartment'];
   if (c === 560) return ['property', 'mobile_home'];
   if (c === 500 || c === 501 || c === 508 || c === 400 || c === 300 || c === 600) return ['parcel', null];
   return ['other', null];

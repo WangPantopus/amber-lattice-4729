@@ -37,7 +37,8 @@ public enum ChatFilter: String, CaseIterable, Sendable, Hashable {
 /// Variant for the per-row avatar treatment.
 public enum ConversationRowVariant: Sendable, Hashable {
     case dm
-    case group(extraAvatars: [String], extraCount: Int)
+    /// `startedByPeople`: a group chat people started goes by one mark, not by its members' initials.
+    case group(extraAvatars: [String], extraCount: Int, startedByPeople: Bool = false)
     case aiAssistant
 }
 
@@ -78,9 +79,9 @@ public struct ConversationRowContent: Identifiable, Sendable, Hashable {
     public let avatarURL: String?
     public let identityChip: ConversationIdentityChip?
     public let verified: Bool
-    public let preview: String
-    public let timeLabel: String
-    public let unread: Int
+    public var preview: String
+    public var timeLabel: String
+    public var unread: Int
     public let pinned: Bool
     /// Topic kinds — drives filtering (gigs / market).
     public let topicKinds: Set<String>
@@ -89,12 +90,19 @@ public struct ConversationRowContent: Identifiable, Sendable, Hashable {
     /// For `.room` rows backed by a gig: the gig id, so the conversation
     /// screen can render the pinned gig context strip. `nil` otherwise.
     public let gigId: String?
+    /// The room a window of its own opens the conversation by (`AppWindowLink.chat`); nil where the row stands for
+    /// more than one room, or none.
+    public let windowRoomId: String?
     /// Stable key for mute/hide persistence — `person:<id>` or `room:<id>`.
     public let storageKey: String
     /// Whether the user muted notifications for this conversation.
-    public let isMuted: Bool
+    public var isMuted: Bool
+    /// A chat with a business, which goes by its whole name.
+    public var isBusiness = false
+    /// Every room a chat with one person stands for: a message waiting in one of them (from an order, a task) is this row's.
+    public var roomIds: [String] = []
     /// The last message replied to a Moment (board N3).
-    public let momentReply: ConversationMomentReply?
+    public var momentReply: ConversationMomentReply?
 
     public init(
         id: String,
@@ -111,6 +119,7 @@ public struct ConversationRowContent: Identifiable, Sendable, Hashable {
         topicKinds: Set<String>,
         topics: [ConversationRowTopic] = [],
         gigId: String? = nil,
+        windowRoomId: String? = nil,
         storageKey: String,
         isMuted: Bool = false,
         momentReply: ConversationMomentReply? = nil
@@ -129,6 +138,7 @@ public struct ConversationRowContent: Identifiable, Sendable, Hashable {
         self.topicKinds = topicKinds
         self.topics = topics
         self.gigId = gigId
+        self.windowRoomId = windowRoomId
         self.storageKey = storageKey
         self.isMuted = isMuted
         self.momentReply = momentReply

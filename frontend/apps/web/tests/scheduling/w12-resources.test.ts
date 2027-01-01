@@ -12,13 +12,16 @@ import {
 } from "@/components/scheduling/home/resources/resourceMeta";
 
 describe("parseAvailableHours", () => {
-  it("parses a valid weekly window and sorts days", () => {
-    const h = parseAvailableHours({
-      days: [5, 1, 3],
-      start: "09:00",
-      end: "17:00",
+  it("reads the days as the apps store them (Sunday 1), and this page's own older lists (Sunday 0)", () => {
+    const window = { start: "09:00", end: "17:00" };
+    expect(parseAvailableHours({ days: [5, 1, 3], ...window })).toEqual({
+      days: [0, 2, 4],
+      ...window,
     });
-    expect(h).toEqual({ days: [1, 3, 5], start: "09:00", end: "17:00" });
+    expect(parseAvailableHours({ days: [6, 0], ...window })).toEqual({
+      days: [0, 6],
+      ...window,
+    });
   });
 
   it("returns null for empty / missing / malformed windows", () => {

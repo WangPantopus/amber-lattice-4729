@@ -99,6 +99,8 @@ export interface ScoutRadon {
 export interface ScoutWater {
   utility_name: string | null;
   pws_id: string | null;
+  /** 'service_area': EPA's map places the address in this system; 'county': the county's main one, unconfirmed. */
+  match?: 'service_area' | 'county' | null;
   violation_count: number;
   recent_health_violations: boolean;
 }
@@ -147,6 +149,8 @@ export interface ScoutReport {
   flood: ScoutFlood | null;
   /** Independent of `flood` — FEMA can be down while the benchmark is warm. */
   flood_cost: ScoutFloodCost | null;
+  /** What couldn't be read just now, which is not the same as nothing to report. Absent from older servers. */
+  not_checked?: ('flood' | 'radon' | 'water' | 'rent')[];
   environment: {
     radon: ScoutRadon | null;
     water: ScoutWater | null;

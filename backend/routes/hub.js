@@ -18,19 +18,25 @@ const homeRecordService = require('../services/homeRecordService');
 const homeListService = require('../services/homeListService');
 const { unreadMailQuery } = require('../services/homeDashboardService');
 const { staleAffectsTrust } = require('../utils/verificationAge');
+const { MAIL_PROVEN_SOURCES } = require('../utils/homeMailAccess');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
+const { inWords } = require('../utils/inWords');
+const { wantedText } = require('../utils/wantedBudget');
 const { getHubToday, clearHubTodayCache } = require('../services/context/providerOrchestrator');
+const { dayBriefWithin, publicBrief, briefStoryIds, BRIEF_KIDS } = require('../services/context/dayBrief');
 const { excludeHiddenLaunchNotifications, isLaunchFeatureEnabled } = require('../utils/featureFlags');
-const { UNPROVEN_SOURCES } = require('../utils/homeAccessPolicy');
+const { UNPROVEN_SOURCES, notEndedYet } = require('../utils/homeAccessPolicy');
 const { fastVerified, fastCheckStands, fastVerifyOn, FAST_CHECK_COLUMNS } = require('../utils/homePermissions');
 const homeFastCheckService = require('../services/homeFastCheckService');
 const { stableEtag } = require('../utils/stableEtag');
-const { recordFunnelEvent, APP_POSTABLE_EVENT_TYPES } = require('../services/funnelEvents');
+const { recordFunnelEvent, APP_POSTABLE_EVENT_TYPES, PULSE_EVENT_VALUES } = require('../services/funnelEvents');
+const { sharesUsage } = require('../services/usageAnalytics');
 const { validTimezone } = require('../utils/timezone');
 const { resolveNotificationTimezone } = require('../services/context/locationResolver');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
+const { onlyHousehold } = require('../utils/homeMailAccess');
 const { loadChatPeople, reviewerRow, loadListedPeople, listedPerson } = require('../services/chatPeople');
 
 // Authenticated pilot beacons: account identity comes only from verifyToken.
@@ -44,10 +50,13 @@ router.post('/funnel-events', verifyToken, async (req, res) => {
     return res.status(204).end();
   }
   const input = body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta) ? body.meta : {};
+  // A Pulse event keeps only the values it may say.
+  const known = PULSE_EVENT_VALUES[body.event_type];
   const meta = Object.fromEntries(PILOT_EVENT_META_KEYS
-    .filter(key => typeof input[key] === 'string' && input[key].length <= 40)
+    .filter(key => typeof input[key] === 'string' && input[key].length <= 40 && (!known || known[key]?.includes(input[key])))
     .map(key => [key, input[key]]));
-  await recordFunnelEvent(body.event_type, { userId: req.user.id, meta });
+  // Whose it was is kept only for someone who shares how they use Pantopus (Settings → Privacy).
+  await recordFunnelEvent(body.event_type, { userId: (await sharesUsage(req.user.id)) ? req.user.id : null, meta });
   return res.status(204).end();
 });
 
@@ -67,21 +76,19 @@ router.get('/', verifyToken, async (req, res) => {
       .select('business_user_id, role_base, title, business:business_user_id(id, username, name, profile_picture_url)')
       .eq('user_id', userId)
       .eq('is_active', true)).then((value) => ({ value }), (error) => ({ error }));
-    const [userResult, walletResult, earningsRpcResult, occupancyResult, bizTeamResult, skillsResult, stripeResult,
-      ownerResult] =
+    // The person's row brings what hangs on it alone, in one read: their wallet, their payout account, whether they have
+    // a skill (one is enough to know) and their business seats.
+    const userRead = Promise.resolve(supabaseAdmin
+      .from('User')
+      .select('id, email, username, name, first_name, last_name, profile_picture_url, bio, account_type, average_rating, review_count, '
+        + 'wallet:Wallet!user_id(balance, lifetime_received), payouts:StripeAccount!user_id(id, payouts_enabled), '
+        + 'skills:UserSkill!user_id(id), seats:SeatBinding!user_id(seat_id)')
+      .eq('id', userId)
+      .limit(1, { referencedTable: 'skills' })
+      .single());
+    const [userResult, earningsRpcResult, occupancyResult, bizTeamResult, ownerResult] =
       await Promise.all([
-        supabaseAdmin
-          .from('User')
-          .select('id, email, username, name, first_name, last_name, profile_picture_url, bio, account_type, average_rating, review_count')
-          .eq('id', userId)
-          .single(),
-        Promise.resolve(
-          supabaseAdmin
-            .from('Wallet')
-            .select('balance, lifetime_received')
-            .eq('user_id', userId)
-            .maybeSingle()
-        ).catch(() => ({ data: null })),
+        userRead,
         Promise.resolve(
           require('../services/earningsService').getEarningsForUser(userId, null, null)
         ).catch(() => null),
@@ -89,11 +96,12 @@ router.get('/', verifyToken, async (req, res) => {
           .from('HomeOccupancy')
           .select(`home_id, user_id, role, is_active, verification_status, verification_source, verified_at, ${FAST_CHECK_COLUMNS}, home:home_id(id, name, address, city, state, zipcode, map_center_lat, map_center_lng)`)
           .eq('user_id', userId)
-          .eq('is_active', true),
+          .eq('is_active', true).or(notEndedYet()),
         // Seat-based business memberships (with fallback to BusinessTeam format)
         (async () => {
           const { getAllSeatsForUser } = require('../utils/seatPermissions');
-          const seats = await getAllSeatsForUser(userId);
+          const { data: person } = await userRead;
+          const seats = await getAllSeatsForUser(userId, person?.seats || []);
           if (seats.length > 0) {
             return { data: seats.map(s => ({
               business_user_id: s.business_user_id,
@@ -112,17 +120,6 @@ router.get('/', verifyToken, async (req, res) => {
           return value;
         })(),
         supabaseAdmin
-          .from('UserSkill')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', userId),
-        Promise.resolve(
-          supabaseAdmin
-            .from('StripeAccount')
-            .select('id, payouts_enabled')
-            .eq('user_id', userId)
-            .maybeSingle()
-        ).catch(() => ({ data: null })),
-        supabaseAdmin
           .from('HomeOwner')
           .select('home_id')
           .eq('subject_id', userId)
@@ -134,17 +131,20 @@ router.get('/', verifyToken, async (req, res) => {
       logger.error('Hub: user lookup failed', { userId, error: userErr?.message });
       return res.status(404).json({ error: 'User not found' });
     }
+    // One wallet and one payout account a person: PostgREST gives such a row itself, or a list where it can't tell.
+    const [wallet] = [user.wallet].flat();
+    const [payoutAccount] = [user.payouts].flat();
 
     // What can be withdrawn: income held for an open payment dispute is not ready, and what is still owed for a
     // refunded or disputed payment is paid first. Both are read alongside the Home states below.
     const walletService = require('../services/walletService');
-    const walletHoldsRead = walletResult.data?.balance
+    const walletHoldsRead = wallet?.balance
       ? Promise.all([
         walletService.getDisputeHold(userId).then((hold) => hold.cents).catch(() => 0),
         walletService.getOpenDebt(userId).catch(() => 0),
       ])
       : Promise.resolve([0, 0]);
-    const lifetimeReceived = walletResult.data?.lifetime_received ?? 0;
+    const lifetimeReceived = wallet?.lifetime_received ?? 0;
     const earningsFromPayments = (earningsRpcResult && typeof earningsRpcResult === 'object' && earningsRpcResult.total_earned != null)
       ? Number(earningsRpcResult.total_earned) || 0
       : 0;
@@ -180,7 +180,7 @@ router.get('/', verifyToken, async (req, res) => {
       }
       if (provenRows.includes(o)) {
         const how = provenHow.get(o.home_id);
-        return { verified_by: how ? how.by : 'mail', verified_at: how ? how.at : o.verified_at || null, needs_mail: false };
+        return { verified_by: how ? how.by : null, verified_at: how ? how.at : o.verified_at || null, needs_mail: false };
       }
       return { verified_by: null, verified_at: null, needs_mail: false };
     };
@@ -210,8 +210,9 @@ router.get('/', verifyToken, async (req, res) => {
     // Home data follows the Home list's access state (GET /api/homes/my-homes
     // and /primary). The states are read in the same round as the owner-only
     // Homes' rows; a state counts only for a Home that ends up in the list.
+    const roles = homeListService.roleRowsOnce();
     const stateReads = new Map([...homes.map((home) => home.id), ...ownerHomeIds].map((homeId) => [homeId,
-      homeListService.readAccessState(homeId, userId).then((value) => ({ value }), (error) => ({ error }))]));
+      homeListService.readAccessState(homeId, userId, { roles }).then((value) => ({ value }), (error) => ({ error }))]));
     const [ownerHomesResult, [disputeHoldCents, owedCents]] = await Promise.all([
       ownerHomeIds.length > 0
         ? supabaseAdmin
@@ -221,7 +222,7 @@ router.get('/', verifyToken, async (req, res) => {
         : null,
       walletHoldsRead,
     ]);
-    const walletBalance = Math.max(0, (walletResult.data?.balance || 0) - disputeHoldCents - owedCents);
+    const walletBalance = Math.max(0, (wallet?.balance || 0) - disputeHoldCents - owedCents);
     if (ownerHomesResult) {
       const { data: ownerHomes, error: homeErr } = ownerHomesResult;
       if (homeErr) {
@@ -270,13 +271,13 @@ router.get('/', verifyToken, async (req, res) => {
         roleBase: t.role_base,
       }));
 
-    if (skillsResult.error || skillsResult.count == null) {
+    if (!Array.isArray(user.skills)) {
       return res.status(503).json({ error: 'Could not load your profile setup. Please retry.' });
     }
-    const hasSkills = skillsResult.count > 0;
+    const hasSkills = user.skills.length > 0;
     // An account row exists from the moment onboarding starts; the step is done only once Stripe can pay out.
-    const hasPayoutAccount = !!stripeResult.data;
-    const hasPayoutMethod = !!stripeResult.data?.payouts_enabled;
+    const hasPayoutAccount = !!payoutAccount;
+    const hasPayoutMethod = !!payoutAccount?.payouts_enabled;
 
     // ── Personal profile completeness ──────────────────────────
     const profileChecks = {
@@ -380,10 +381,11 @@ router.get('/', verifyToken, async (req, res) => {
       // finance.view, mail needs mailbox.view, the roster needs members.view.
       const homeCan = (permission) => primaryPermissions.has(permission);
       // Home mail uses the dashboard's unread badge and gate (mailbox.view on a
-      // current, verified occupancy), which also hides other members' private
+      // current, verified occupancy whose address is proven, never a claim), which also hides other members' private
       // and attention-only mail. Mail has no home_id or status column.
       const primaryOccupancy = homeStates[primaryIndex].access.occupancy;
       if (isLaunchFeatureEnabled('mailbox') && homeCan('mailbox.view') && primaryOccupancy?.verification_status === 'verified'
+        && MAIL_PROVEN_SOURCES.includes(primaryOccupancy.verification_source)
         && !staleAffectsTrust(primaryOccupancy.verified_at)) {
         batch2.homeMail = Promise.resolve(unreadMailQuery(primaryHome.id, userId, now.toISOString()))
           .catch(() => ({ count: 0 }));
@@ -403,13 +405,17 @@ router.get('/', verifyToken, async (req, res) => {
       batch2.dueTasks = homeRecordService.visibleRecords({ homeId: primaryHome.id, actorId: userId, kind: 'task' })
         .then(tasks => ({ data: tasks.filter(t => t.due_at && Date.parse(t.due_at) <= weekFromNow.getTime()
           && !['done', 'canceled'].includes(t.status))
-          .sort((a, b) => new Date(a.due_at) - new Date(b.due_at)).slice(0, 2) }));
+          .sort((a, b) => new Date(a.due_at) - new Date(b.due_at)).slice(0, 2) }))
+        // Like the reads beside it: the rest of the Hub still opens when the tasks can't be read.
+        .catch((error) => {
+          logger.warn('Hub: tasks due lookup failed', { userId, homeId: primaryHome.id, code: error.code });
+          return { data: null };
+        });
       if (homeCan('members.view')) batch2.memberCount = Promise.resolve(
-        supabaseAdmin
+        onlyHousehold(supabaseAdmin
           .from('HomeOccupancy')
           .select('id', { count: 'exact', head: true })
-          .eq('home_id', primaryHome.id)
-          .eq('is_active', true)
+          .eq('home_id', primaryHome.id))
       ).catch(() => ({ count: 0 }));
 
       // Neighbor density: people with an active occupancy within ~1 mile via PostGIS (count_neighbors_within counts
@@ -424,16 +430,6 @@ router.get('/', verifyToken, async (req, res) => {
             radius_meters: 1609, // ~1 mile
           })
         ).catch(() => ({ data: 0 }));
-
-        batch2.densityMilestone = Promise.resolve(
-          supabaseAdmin
-            .from('HomeOccupancy')
-            .select('density_milestone_seen')
-            .eq('home_id', primaryHome.id)
-            .eq('user_id', userId)
-            .eq('is_active', true)
-            .maybeSingle()
-        ).catch(() => ({ data: null }));
       }
     }
 
@@ -670,7 +666,8 @@ router.get('/', verifyToken, async (req, res) => {
       const count = typeof b2.neighborDensity.data === 'number'
         ? b2.neighborDensity.data
         : (Number(b2.neighborDensity.data) || 0);
-      const milestoneSeen = b2.densityMilestone?.data?.density_milestone_seen || 0;
+      // The person's own row at this Home, read with its access state above.
+      const milestoneSeen = homeStates[primaryIndex].access.occupancy?.density_milestone_seen || 0;
 
       const MILESTONES = [500, 200, 100, 50, 25, 10];
       let milestone = null;
@@ -746,6 +743,21 @@ router.get('/', verifyToken, async (req, res) => {
 // "Top local briefs around you" waits this long at most beside Today's own reads; past it, Today goes without them.
 const LOCAL_BRIEFS_BUDGET_MS = 400;
 
+// How long Today waits for each of weather, air quality and alerts (getHubToday's providerBudgetMs):
+// enough for WeatherKit to be given up on (1.2 s) and Open-Meteo to answer instead. Past it Today opens without that one,
+// and the request goes on to fill its cache for the next read. Without a budget, a service that never answered held Today
+// for its own limit, up to six seconds.
+const TODAY_PROVIDER_BUDGET_MS = 2500;
+
+// `promise`'s answer, or `fallback` once `ms` has passed.
+async function withinBudget(promise, ms, fallback) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(fallback), ms); });
+  const answer = await Promise.race([Promise.resolve(promise).catch(() => fallback), late]);
+  clearTimeout(timer);
+  return answer;
+}
+
 // The person's top one or two Around you stories for their Today location (services/aroundYouService.js localBriefs).
 async function localBriefsFor(userId, point = null) {
   const { localBriefs } = require('../services/aroundYouService');
@@ -763,9 +775,32 @@ async function localBriefsFor(userId, point = null) {
 
 router.get('/today', verifyToken, async (req, res) => {
   try {
-    const [today, localBriefs] = await Promise.all([getHubToday(req.user.id), localBriefsFor(req.user.id)]);
-    // Additive (AYM): apps from before the magazine never read it.
-    const result = today && typeof today === 'object' && !Array.isArray(today) ? { ...today, local_briefs: localBriefs } : today;
+    const { resolveLocation } = require('../services/context/locationResolver');
+    const { todayAround } = require('../services/aroundYouService');
+    const located = resolveLocation(req.user.id).catch(() => null);
+    const weatherOut = {};
+    const hub = getHubToday(req.user.id, { weatherOut, locationRead: located, providerBudgetMs: TODAY_PROVIDER_BUDGET_MS });
+    // Around you read once for both "Top local briefs around you" and Today's long brief (founder, 2026-12-04).
+    const around = located.then((location) => (location && location.source !== 'none' && location.latitude != null
+      ? todayAround({ latitude: location.latitude, longitude: location.longitude, town: location.town || null, userId: req.user.id })
+      : { localBriefs: [], dayItems: null })).catch(() => ({ localBriefs: [], dayItems: null }));
+    // The brief is read beside Today's own reads and waited for briefly after them; it takes the forecast Today fetched.
+    const brief = located.then((location) => (location && location.source !== 'none'
+      ? dayBriefWithin({
+        userId: req.user.id, location, hub, around: around.then((read) => read.dayItems),
+        // `false`: Today asked and has no forecast, so the brief doesn't ask, and wait, again.
+        weather: hub.then(() => ('weather' in weatherOut ? weatherOut.weather || false : null)),
+      }) : null));
+    const [today, localBriefs, morningBrief] = await Promise.all([hub, withinBudget(around.then((read) => read.localBriefs), LOCAL_BRIEFS_BUDGET_MS, []), brief]);
+    const shownBrief = today && today.display_mode !== 'hidden' ? morningBrief : null;
+    // A story the brief already lists isn't listed again under it.
+    const listed = briefStoryIds(shownBrief);
+    const result = today && typeof today === 'object' && !Array.isArray(today)
+      ? {
+        ...today,
+        local_briefs: (localBriefs || []).filter((story) => !listed.has(story.story_id)).slice(0, 2),
+        morning_brief: publicBrief(shownBrief),
+      } : today;
     // Revalidate on every read (the ETag keeps an unchanged payload cheap): the
     // payload is the viewer's own area and home signals, so a device cache must
     // never hand it to the next account or keep it after an area change. The
@@ -776,6 +811,68 @@ router.get('/today', verifyToken, async (req, res) => {
   } catch (err) {
     logger.error('Hub today error', { error: err.message, userId: req.user.id });
     res.json({ today: null, error: 'CONTEXT_UNAVAILABLE' });
+  }
+});
+
+// ============================================================
+// GET /api/hub/today/brief
+// Today's long brief alone, for the iPhone and Android Today tabs, which draw the weather, alerts and the household's
+// calendar from Place and never read GET /today: { morning_brief, listed_story_ids }, for the home (?home_id=) or saved
+// place (?saved_place_id=) the tab shows, so it is always about the place under its sky. It skips Today's own reads (the
+// brief's alerts, pickups and dues come from them, and those screens show them in their own cards), so it costs a
+// fraction of GET /today. `listed_story_ids` are the Around you stories the brief lists, which "Top local briefs around
+// you" under it leaves out. morning_brief is null when there is no place or the brief can't be read in time.
+// ============================================================
+const BRIEF_ONLY_BUDGET_MS = 1500;
+const UUID_PARAM = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The place a phone's Today tab shows, as a location for the brief: ?home_id= (with the same access check as
+ * GET /api/homes/:id/around) or ?saved_place_id= (the person's own saved place). Without either, the person's location
+ * (resolveLocation), as web's Today. { status } for a refusal; { location: null } when the place has no point.
+ */
+async function briefPlace(req) {
+  const { locationFromCoordinates, resolveLocation } = require('../services/context/locationResolver');
+  const homeId = typeof req.query.home_id === 'string' ? req.query.home_id : null;
+  const savedPlaceId = typeof req.query.saved_place_id === 'string' ? req.query.saved_place_id : null;
+  if (homeId && savedPlaceId) return { status: 400, error: 'Give one place' };
+  if (homeId) {
+    if (!UUID_PARAM.test(homeId)) return { status: 400, error: 'Invalid Home id' };
+    const placeIntelligenceService = require('../services/placeIntelligenceService');
+    const [reader, home] = await Promise.all([
+      placeIntelligenceService.readAccess(homeId, req.user.id),
+      supabaseAdmin.from('Home').select('map_center_lat, map_center_lng').eq('id', homeId).maybeSingle(),
+    ]);
+    if (!reader) return { status: 403, error: 'You do not have access to this place.' };
+    if (home.error) throw home.error;
+    if (!home.data) return { status: 404, error: 'Home not found' };
+    return { location: locationFromCoordinates({ latitude: home.data.map_center_lat, longitude: home.data.map_center_lng, homeId }) };
+  }
+  if (savedPlaceId) {
+    if (!UUID_PARAM.test(savedPlaceId)) return { status: 400, error: 'Invalid saved place id' };
+    const { data: place, error } = await supabaseAdmin.from('SavedPlace').select('latitude, longitude')
+      .eq('id', savedPlaceId).eq('user_id', req.user.id).maybeSingle();
+    if (error) throw error;
+    if (!place) return { status: 404, error: 'Saved place not found' };
+    return { location: locationFromCoordinates({ latitude: place.latitude, longitude: place.longitude, label: 'Saved place' }) };
+  }
+  const location = await resolveLocation(req.user.id).catch(() => null);
+  return { location: location && location.source !== 'none' ? location : null };
+}
+
+router.get('/today/brief', verifyToken, async (req, res) => {
+  try {
+    const place = await briefPlace(req);
+    if (place.status) return res.status(place.status).json({ error: place.error });
+    const brief = place.location
+      ? await dayBriefWithin({ userId: req.user.id, location: place.location, hub: null }, BRIEF_ONLY_BUDGET_MS) : null;
+    const result = { morning_brief: publicBrief(brief), listed_story_ids: [...briefStoryIds(brief)] };
+    res.set('Cache-Control', 'private, no-cache');
+    res.set('ETag', stableEtag(result));
+    return res.json(result);
+  } catch (err) {
+    logger.error('Hub today brief error', { error: err.message, userId: req.user.id });
+    return res.json({ morning_brief: null, listed_story_ids: [] });
   }
 });
 
@@ -859,7 +956,9 @@ const PREFERENCE_TIME_FIELDS = [
   'quiet_hours_end_local',
 ];
 
-function withHhmmTimes(prefs) {
+// `autopilot_paused_at` ("Pause all" on Taken care of) is told by GET /api/ai/taken-care-of, never here: installed apps
+// see the row they always did.
+function withHhmmTimes({ autopilot_paused_at: _pausedAt, ...prefs }) {
   const out = { ...prefs };
   for (const key of PREFERENCE_TIME_FIELDS) {
     if (typeof out[key] === 'string') out[key] = out[key].slice(0, 5);
@@ -914,6 +1013,8 @@ router.get('/preferences', verifyToken, async (req, res) => {
       beacon_push_enabled: data.beacon_push_enabled ?? true,
       // "Moments from your connections" (services/moments/momentNotify.js): on unless the person turned it off.
       moments_enabled: data.moments_enabled ?? true,
+      // "How was your visit?" a day after paying or visiting a business (services/businessReviews.js): on unless turned off.
+      review_reminders_enabled: data.review_reminders_enabled ?? true,
       evening_briefing_enabled: data.evening_briefing_enabled ?? true,
       evening_briefing_time_local: data.evening_briefing_time_local || '18:00',
     } : {
@@ -930,6 +1031,7 @@ router.get('/preferences', verifyToken, async (req, res) => {
       gig_updates_enabled: true,
       beacon_push_enabled: true,
       moments_enabled: true,
+      review_reminders_enabled: true,
       home_reminders_enabled: true,
       quiet_hours_start_local: null,
       quiet_hours_end_local: null,
@@ -940,6 +1042,7 @@ router.get('/preferences', verifyToken, async (req, res) => {
       // Suggestions from Pantopus: null until the person chooses (treated as off).
       suggestions_enabled: null,
       suggestions_muted: {},
+      brief_interests: null,
     };
 
     prefs.daily_briefing_timezone = await resolveNotificationTimezone(req.user.id, prefs) || 'UTC';
@@ -974,6 +1077,8 @@ const preferencesSchema = Joi.object({
   beacon_push_enabled: Joi.boolean(),
   // "Moments from your connections": the push when a connection adds a Moment. Only app builds with Moments send it.
   moments_enabled: Joi.boolean(),
+  // "Review reminders": the one notice asking for a review of a business. Only app builds with it send it.
+  review_reminders_enabled: Joi.boolean(),
   home_reminders_enabled: Joi.boolean(),
   quiet_hours_start_local: Joi.string().pattern(/^(?:[01]\d|2[0-3]):[0-5]\d$/).allow(null),
   quiet_hours_end_local: Joi.string().pattern(/^(?:[01]\d|2[0-3]):[0-5]\d$/).allow(null),
@@ -986,6 +1091,15 @@ const preferencesSchema = Joi.object({
   // "Reset 'Fewer like this'": an empty object clears every mute; mutes are set by
   // POST /api/ai/nudges/:id/fewer, never here.
   suggestions_muted: Joi.object().max(0),
+  // What Today's brief watches for (the once-only question on At home). An empty object is "Not now": it records the
+  // ask, so the question isn't asked again. The server stamps asked_at.
+  brief_interests: Joi.object({
+    kids: Joi.array().items(Joi.string().valid(...BRIEF_KIDS)).unique().max(BRIEF_KIDS.length),
+    roads: Joi.array().items(Joi.string().trim().min(1).max(80)).unique().max(6),
+    outdoors: Joi.boolean(),
+    pets: Joi.boolean(),
+    government: Joi.boolean(),
+  }),
 }).min(1);
 
 router.put('/preferences', verifyToken, validate(preferencesSchema), async (req, res) => {
@@ -1017,6 +1131,7 @@ router.put('/preferences', verifyToken, validate(preferencesSchema), async (req,
       && ['location_mode', 'custom_latitude', 'custom_longitude'].some(key => Object.hasOwn(rest, key))) {
       patch.daily_briefing_timezone = null;
     }
+    if (patch.brief_interests) patch.brief_interests = { ...patch.brief_interests, asked_at: new Date().toISOString() };
     if (prompted === true) patch.daily_briefing_prompted_at = new Date().toISOString();
     if (prompted === false) patch.daily_briefing_prompted_at = null;
 
@@ -1246,7 +1361,7 @@ router.get('/discovery', verifyToken, async (req, res) => {
             type: 'business',
             title: b.name || b.username,
             meta: [ratingStr, b.city].filter(Boolean).join(' · '),
-            subtitle: [category, b.city].filter(Boolean).join(' · ') || null,
+            subtitle: [inWords(category), b.city].filter(Boolean).join(' · ') || null,
             category,
             rating: b.average_rating != null ? Number(b.average_rating.toFixed(1)) : null,
             avatarUrl: b.profile_picture_url,
@@ -1271,7 +1386,7 @@ router.get('/discovery', verifyToken, async (req, res) => {
       case 'listings': {
         let query = supabaseAdmin
           .from('Listing')
-          .select('id, title, price, category, condition, created_at, user_id, is_wanted, status, media_urls')
+          .select('id, title, price, category, condition, created_at, user_id, is_wanted, budget_max, status, media_urls')
           .eq('status', 'active')
           .neq('user_id', userId)
           .order('created_at', { ascending: false })
@@ -1299,7 +1414,7 @@ router.get('/discovery', verifyToken, async (req, res) => {
           const isWanted = l.is_wanted === true;
           const isFree = !isWanted && (l.price == null || Number(l.price) === 0);
           const priceStr = isWanted
-            ? 'Wanted'
+            ? wantedText(l)
             : (isFree ? 'Free' : `$${Number(l.price).toFixed(0)}`);
           const subtitleParts = [sellerName, seller?.city].filter(Boolean);
           const mediaUrl = Array.isArray(l.media_urls) && l.media_urls.length > 0

@@ -71,7 +71,7 @@ export default function CardLinkActions({
     const url = await theLink();
     if (!url) return;
     try {
-      await navigator.share({ text: `A Christmas card for you from ${firstNameOf(fromName)}: ${url}` });
+      await navigator.share({ text: `A card for you from ${firstNameOf(fromName)}:`, url });
     } catch (error) {
       if ((error as { name?: string } | null)?.name === 'AbortError') return;
       setSaid({ text: 'Couldn’t open the share sheet. Copy the link and send it yourself.', problem: true });

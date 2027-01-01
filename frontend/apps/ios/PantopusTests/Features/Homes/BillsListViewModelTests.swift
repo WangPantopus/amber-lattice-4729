@@ -61,7 +61,7 @@ final class BillsListViewModelTests: XCTestCase {
 
     private func makeBill(
         status: String = "pending",
-        dueDate: String? = "2026-05-25T00:00:00Z",
+        dueDate: String? = "2026-05-25",
         providerName: String? = nil,
         amount: Decimal = 10,
         paidAt: String? = nil
@@ -108,7 +108,7 @@ final class BillsListViewModelTests: XCTestCase {
             {"bills":[
               {"id":"b1","home_id":"home-1","bill_type":"electric",
                "provider_name":"ConEd Electric","amount":142.80,
-               "due_date":"2026-05-25T00:00:00Z","status":"pending"}
+               "due_date":"2026-05-25","status":"pending"}
             ]}
             """)
         ]
@@ -140,12 +140,12 @@ final class BillsListViewModelTests: XCTestCase {
     // MARK: - 6-state chip derivation
 
     func testChipStatusCancelledWins() {
-        let bill = makeBill(status: "cancelled", dueDate: "2026-05-01T00:00:00Z", paidAt: "2026-05-08T00:00:00Z")
+        let bill = makeBill(status: "cancelled", dueDate: "2026-05-01", paidAt: "2026-05-08T19:00:00Z")
         XCTAssertEqual(BillsListViewModel.chipStatus(for: bill, now: Self.fixedNow), .cancelled)
     }
 
     func testChipStatusPaidWins() {
-        let bill = makeBill(status: "paid", dueDate: "2030-01-01T00:00:00Z", paidAt: "2026-05-08T00:00:00Z")
+        let bill = makeBill(status: "paid", dueDate: "2030-01-01", paidAt: "2026-05-08T19:00:00Z")
         XCTAssertEqual(BillsListViewModel.chipStatus(for: bill, now: Self.fixedNow), .paid)
     }
 
@@ -155,19 +155,19 @@ final class BillsListViewModelTests: XCTestCase {
     }
 
     func testChipStatusOverdueWhenDueInPastAndNotPaid() {
-        let bill = makeBill(dueDate: "2026-05-01T00:00:00Z")
+        let bill = makeBill(dueDate: "2026-05-01")
         XCTAssertEqual(BillsListViewModel.chipStatus(for: bill, now: Self.fixedNow), .overdue)
     }
 
     func testChipStatusDueSoonWhenDueWithin7Days() {
         // fixedNow = 2026-05-15; 6 days out = 2026-05-21 → dueSoon
-        let bill = makeBill(dueDate: "2026-05-21T00:00:00Z")
+        let bill = makeBill(dueDate: "2026-05-21")
         XCTAssertEqual(BillsListViewModel.chipStatus(for: bill, now: Self.fixedNow), .dueSoon)
     }
 
     func testChipStatusDueWhenBeyondSevenDays() {
         // fixedNow = 2026-05-15; 14 days out = 2026-05-29 → due
-        let bill = makeBill(dueDate: "2026-05-29T00:00:00Z")
+        let bill = makeBill(dueDate: "2026-05-29")
         XCTAssertEqual(BillsListViewModel.chipStatus(for: bill, now: Self.fixedNow), .due)
     }
 
@@ -182,10 +182,10 @@ final class BillsListViewModelTests: XCTestCase {
         let projection = BillsListViewModel.project(
             bill: makeBill(
                 status: "paid",
-                dueDate: "2026-05-08T00:00:00Z",
+                dueDate: "2026-05-08",
                 providerName: "Verizon Fios",
                 amount: 89.99,
-                paidAt: "2026-05-08T00:00:00Z"
+                paidAt: "2026-05-08T19:00:00Z"
             ),
             now: Self.fixedNow
         )
@@ -199,7 +199,7 @@ final class BillsListViewModelTests: XCTestCase {
 
     func testProjectionCancelledRendersMutedHighlight() {
         let projection = BillsListViewModel.project(
-            bill: makeBill(status: "cancelled", dueDate: "2026-05-01T00:00:00Z"),
+            bill: makeBill(status: "cancelled", dueDate: "2026-05-01"),
             now: Self.fixedNow
         )
         XCTAssertEqual(projection.chipText, "Cancelled")
@@ -211,7 +211,7 @@ final class BillsListViewModelTests: XCTestCase {
     func testProjectionOverdueSubtitle() {
         let projection = BillsListViewModel.project(
             bill: makeBill(
-                dueDate: "2026-05-05T00:00:00Z",
+                dueDate: "2026-05-05",
                 providerName: "Elm St HOA",
                 amount: 325.00
             ),
@@ -226,7 +226,7 @@ final class BillsListViewModelTests: XCTestCase {
     func testProjectionDueSoonSubtitle() {
         let projection = BillsListViewModel.project(
             bill: makeBill(
-                dueDate: "2026-05-20T00:00:00Z",
+                dueDate: "2026-05-20",
                 providerName: "Verizon Fios",
                 amount: 89.99
             ),
@@ -241,7 +241,7 @@ final class BillsListViewModelTests: XCTestCase {
         let projection = BillsListViewModel.project(
             bill: makeBill(
                 status: "scheduled",
-                dueDate: "2026-05-18T00:00:00Z",
+                dueDate: "2026-05-18",
                 providerName: "Verizon Fios",
                 amount: 89.99
             ),
@@ -257,7 +257,7 @@ final class BillsListViewModelTests: XCTestCase {
     func testProjectionDueSubtitle() {
         let projection = BillsListViewModel.project(
             bill: makeBill(
-                dueDate: "2026-05-29T00:00:00Z",
+                dueDate: "2026-05-29",
                 providerName: "National Grid Gas",
                 amount: 67.40
             ),
@@ -332,15 +332,15 @@ final class BillsListViewModelTests: XCTestCase {
     func testBannerSummaryWithOverdueAndUpcoming() {
         let bills: [BillDTO] = [
             // Overdue $325 — counts toward total + overdue
-            makeBill(id: "b1", dueDate: "2026-05-05T00:00:00Z", providerName: "HOA", amount: 325),
+            makeBill(id: "b1", dueDate: "2026-05-05", providerName: "HOA", amount: 325),
             // Due soon $89.99 — counts toward total
-            makeBill(id: "b2", dueDate: "2026-05-20T00:00:00Z", providerName: "Fios", amount: 89.99),
+            makeBill(id: "b2", dueDate: "2026-05-20", providerName: "Fios", amount: 89.99),
             // Beyond 30 days $48 — excluded from total
-            makeBill(id: "b3", dueDate: "2026-07-01T00:00:00Z", providerName: "Water", amount: 48),
+            makeBill(id: "b3", dueDate: "2026-07-01", providerName: "Water", amount: 48),
             // Paid $42 — excluded entirely
-            makeBill(id: "b4", status: "paid", dueDate: "2026-05-08T00:00:00Z", amount: 42, paidAt: "2026-05-08T00:00:00Z"),
+            makeBill(id: "b4", status: "paid", dueDate: "2026-05-08", amount: 42, paidAt: "2026-05-08T19:00:00Z"),
             // Cancelled $99 — excluded entirely
-            makeBill(id: "b5", status: "cancelled", dueDate: "2026-05-08T00:00:00Z", amount: 99)
+            makeBill(id: "b5", status: "cancelled", dueDate: "2026-05-08", amount: 99)
         ]
         let summary = BillsListViewModel.summarize(bills: bills, now: Self.fixedNow)
         // 325 (overdue, within 30d) + 89.99 (due soon, within 30d) = 414.99
@@ -350,8 +350,8 @@ final class BillsListViewModelTests: XCTestCase {
 
     func testBannerSummaryEmptyWhenAllPaidOrCancelled() {
         let bills: [BillDTO] = [
-            makeBill(id: "b1", status: "paid", dueDate: "2026-05-08T00:00:00Z", amount: 42, paidAt: "2026-05-08T00:00:00Z"),
-            makeBill(id: "b2", status: "cancelled", dueDate: "2026-05-08T00:00:00Z", amount: 99)
+            makeBill(id: "b1", status: "paid", dueDate: "2026-05-08", amount: 42, paidAt: "2026-05-08T19:00:00Z"),
+            makeBill(id: "b2", status: "cancelled", dueDate: "2026-05-08", amount: 99)
         ]
         let summary = BillsListViewModel.summarize(bills: bills, now: Self.fixedNow)
         XCTAssertNil(summary.totalDueLabel)
@@ -362,7 +362,7 @@ final class BillsListViewModelTests: XCTestCase {
     func testBannerSubtitleShowsNextBillWhenNoOverdue() {
         let bills: [BillDTO] = [
             // Due in 6 days — `dueSoon` chip; banner picks it as next-up
-            makeBill(id: "b1", dueDate: "2026-05-21T00:00:00Z", providerName: "Fios", amount: 89.99)
+            makeBill(id: "b1", dueDate: "2026-05-21", providerName: "Fios", amount: 89.99)
         ]
         let summary = BillsListViewModel.summarize(bills: bills, now: Self.fixedNow)
         XCTAssertEqual(summary.overdueCount, 0)
@@ -442,23 +442,23 @@ final class BillsListViewModelTests: XCTestCase {
         {"bills":[
           {"id":"b-due","home_id":"home-1","bill_type":"x",
            "provider_name":"Due Bill","amount":10,
-           "due_date":"2026-05-29T00:00:00Z","status":"pending"},
+           "due_date":"2026-05-29","status":"pending"},
           {"id":"b-dueSoon","home_id":"home-1","bill_type":"x",
            "provider_name":"Soon Bill","amount":10,
-           "due_date":"2026-05-21T00:00:00Z","status":"pending"},
+           "due_date":"2026-05-21","status":"pending"},
           {"id":"b-overdue","home_id":"home-1","bill_type":"x",
            "provider_name":"Overdue Bill","amount":10,
-           "due_date":"2026-05-01T00:00:00Z","status":"pending"},
+           "due_date":"2026-05-01","status":"pending"},
           {"id":"b-scheduled","home_id":"home-1","bill_type":"x",
            "provider_name":"Scheduled Bill","amount":10,
-           "due_date":"2026-05-25T00:00:00Z","status":"scheduled"},
+           "due_date":"2026-05-25","status":"scheduled"},
           {"id":"b-paid","home_id":"home-1","bill_type":"x",
            "provider_name":"Paid Bill","amount":10,
-           "due_date":"2026-05-08T00:00:00Z","status":"paid",
-           "paid_at":"2026-05-08T00:00:00Z"},
+           "due_date":"2026-05-08","status":"paid",
+           "paid_at":"2026-05-08T19:00:00Z"},
           {"id":"b-cancelled","home_id":"home-1","bill_type":"x",
            "provider_name":"Cancelled Bill","amount":10,
-           "due_date":"2026-05-08T00:00:00Z","status":"cancelled"}
+           "due_date":"2026-05-08","status":"cancelled"}
         ]}
         """
     }
@@ -468,7 +468,7 @@ final class BillsListViewModelTests: XCTestCase {
     private func makeBill(
         id: String,
         status: String = "pending",
-        dueDate: String? = "2026-05-25T00:00:00Z",
+        dueDate: String? = "2026-05-25",
         providerName: String? = nil,
         amount: Decimal = 10,
         paidAt: String? = nil

@@ -170,6 +170,7 @@ private struct MomentsStudioCoverChip: View {
                 Icon(.x, size: 14, strokeWidth: 2.6, color: .white)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(item.kind == .fog ? "Take the fog off" : "Take the swatch off")
@@ -210,6 +211,7 @@ private struct MomentsStudioPlacedPlay: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
                         .background(Capsule().fill(Color.black.opacity(0.7)))
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.studio.play.remove")

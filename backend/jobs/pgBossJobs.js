@@ -9,6 +9,7 @@ const recomputeUtilityScores = require('./recomputeUtilityScores');
 const organicMatch = require('./organicMatch');
 const refreshDiscoveryCache = require('./refreshDiscoveryCache');
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
+const lapseGigOffers = require('./lapseGigOffers');
 const deliverGigAcceptance = require('./deliverGigAcceptance');
 const deliverWalletSettlement = require('./deliverWalletSettlement');
 const reconcileGigAuthorizationExpiry = require('./reconcileGigAuthorizationExpiry');
@@ -27,6 +28,15 @@ const mailInterruptNotification = require('./mailInterruptNotification');
 const communityModeration = require('./communityModeration');
 const deliverHomeTaskAssignments = require('./deliverHomeTaskAssignments');
 const generateHomeTaskRecurrences = require('./generateHomeTaskRecurrences');
+// Mail campaigns (Wave E): the planning sweep. It also starts this process's chunk worker (jobs/campaignDispatch.js).
+const campaignPlanBatches = require('./campaignDispatch');
+// Wave E: mail campaign budgets and resident rewards (each in jobs/campaignMoney.js)
+const rollupCampaignMetrics = require('./rollupCampaignMetrics');
+const campaignLifecycle = require('./campaignLifecycle');
+const settleCampaigns = require('./settleCampaigns');
+const reconcileCampaignBudgets = require('./reconcileCampaignBudgets');
+const settleVerifiedEarnRewards = require('./settleVerifiedEarnRewards');
+const reviewCampaignEarnRisk = require('./reviewCampaignEarnRisk');
 
 const householdClaimJobsDryRun = householdClaimConfig.jobs.dryRun;
 
@@ -57,6 +67,7 @@ const JOBS = [
   { name: 'organic-match',                cron: '*/2 * * * *',  fn: organicMatch },
   { name: 'refresh-discovery-cache',      cron: '*/2 * * * *',  fn: refreshDiscoveryCache },
   { name: 'expire-pending-payment-bids',  cron: '*/2 * * * *',  fn: expirePendingPaymentBids },
+  { name: 'lapse-gig-offers',             cron: '*/10 * * * *', fn: lapseGigOffers },
   { name: 'compute-reputation',           cron: '7,37 * * * *', fn: computeReputation },
   { name: 'earn-risk-review',             cron: '*/15 * * * *', fn: earnRiskReview },
   { name: 'process-claim-windows',        cron: '7,17,27,37,47,57 * * * *', fn: processClaimWindows },
@@ -64,6 +75,14 @@ const JOBS = [
   { name: 'validate-home-coordinates',    cron: '12,42 * * * *',fn: validateHomeCoordinates },
   { name: 'mail-interrupt-notification',  cron: '*/5 * * * *',  fn: mailInterruptNotification },
   { name: 'community-moderation',         cron: '*/30 * * * *', fn: communityModeration },
+  { name: 'campaign-plan-batches',        cron: '*/5 * * * *',  fn: campaignPlanBatches },
+  // Wave E (mail campaigns' money, E-PR4/E-PR5). Each returns at once until the Wave E tables exist.
+  { name: 'campaign-metrics-rollup',      cron: '* * * * *',    fn: rollupCampaignMetrics },
+  { name: 'campaign-lifecycle',           cron: '*/5 * * * *',  fn: campaignLifecycle },
+  { name: 'campaign-settlement',          cron: '3,18,33,48 * * * *', fn: settleCampaigns },
+  { name: 'campaign-reconciliation',      cron: '21 * * * *',   fn: reconcileCampaignBudgets },
+  { name: 'earn-reward-settlement',       cron: '9 * * * *',    fn: settleVerifiedEarnRewards },
+  { name: 'earn-campaign-risk-review',    cron: '6,21,36,51 * * * *', fn: reviewCampaignEarnRisk },
 ];
 
 async function registerPgBossJobs(boss) {

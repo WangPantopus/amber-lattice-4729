@@ -6,8 +6,13 @@
 // ============================================================
 
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const express = require('express');
 const Joi = require('joi');
+
+// Prices are in US dollars only: wallets, payouts and refunds are all in dollars, and nothing converts a currency.
+// (The validation middleware words the refusal: "Currency is not a valid option. Please choose from: USD.")
+const usdOnly = Joi.string().uppercase().valid('USD');
 
 const router = express.Router({ mergeParams: true });
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -16,19 +21,40 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
+const { IANAZone } = require('luxon');
 const availabilityService = require('../services/scheduling/availabilityService');
+const { customerAddress, describeBookings, forTeam, serviceNameOf } = require('../services/scheduling/bookingPlace');
+const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance, standingBill, priceOf, cancelOutcome } = require('../services/scheduling/bookingMoney');
+const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
-const { hostBookingLink } = require('../services/scheduling/bookingNotifyService');
+const { resolveNotificationTimezone } = require('../services/context/locationResolver');
+const { validTimezone } = require('../utils/timezone');
+const { homeTimezone } = require('../services/supportTrainZone');
+const { householdHomeIdsOrThrow, onlyHousehold } = require('../utils/homeMailAccess');
+const { isBookedOnline } = require('../services/scheduling/serviceBooking');
+const { businessNameOf, hostBookingLink, waitlistNotice } = require('../services/scheduling/bookingNotifyService');
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
+const myBookings = require('../services/scheduling/myBookings');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const packages = require('../services/scheduling/packageService');
+const invoicePayments = require('../services/businessMoney/invoicePayments');
+const { NOT_AN_UNPAID_COUNTER_ROW } = require('../services/businessMoney/invoices');
+const { readAllRows, readByIds } = require('../services/businessMoney/shared');
+const { getActiveMembership, getRoleRank } = require('../utils/businessPermissions');
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const { isBlocked } = require('../services/blockService');
-const { resolveOwner, assertCanManageOwner, ownerColumns, normalizeEmail, generateToken, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
+const { loadChatPeople } = require('../services/chatPeople');
+const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
+const { resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
+const { findPage, ensurePage, uniqueViolation } = require('../services/scheduling/bookingPages');
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
+const { ilikeContains } = require('../utils/escapeIlike');
+const guestCheckout = require('../services/guestCheckout');
 
-router.use(verifyToken);
+// Buying a business's package can be done without an account (services/guestCheckout.js); everything else here is signed in.
+const GUEST_PATHS = /^\/packages\/(?:[^/]+\/buy|credits\/[^/]+\/confirm)\/?$/;
+router.use((req, res, next) => (req.method === 'POST' && GUEST_PATHS.test(req.path) ? guestCheckout.payerOrGuest : verifyToken)(req, res, next));
 
 // ---------- owner context middleware ----------
 function withOwner(level) {
@@ -41,17 +67,59 @@ function withOwner(level) {
 }
 
 // ---------- helpers ----------
-async function ensureDefaultSchedule(userId) {
+/** The zone of the home a person lives in (their default one first), or null. Not one they are only a guest of or manage. */
+async function ownHomeZone(userId) {
+  const [homes, prefs] = await Promise.all([householdHomeIdsOrThrow(userId), // residents only: no guest, no manager
+    supabaseAdmin.from('UserNotificationPreferences').select('default_home_id').eq('user_id', userId).maybeSingle()]);
+  const chosen = homes.find((id) => String(id) === String(prefs.data?.default_home_id)) || homes[0];
+  return chosen ? homeTimezone(chosen) : null;
+}
+
+/**
+ * The time zone a person's first schedule and booking page start in: their home's, else where the server knows they are,
+ * else their device's (`?tz=`). Eastern only when none is known.
+ */
+async function startingZone(req) {
+  const read = async (what, zone) => {
+    try { return await zone; } catch (err) { logger.warn('scheduling: zone not read', { what, userId: req.user.id, error: err.message }); return null; }
+  };
+  const home = await read('home', ownHomeZone(req.user.id));
+  if (home) return home;
+  const known = await read('place', resolveNotificationTimezone(req.user.id));
+  return (known && known !== 'UTC' ? known : null) || validTimezone(req.query.tz) || 'America/New_York';
+}
+
+/** The owner's booking page, made on first use; a person's starts in their own time zone. */
+const ownPage = (req) => ensurePage(req.scheduling, req.user.id, { zone: req.scheduling.ownerType === 'user' ? () => startingZone(req) : null });
+
+async function ensureDefaultSchedule(req) {
+  const userId = req.user.id;
   const { data: existing } = await supabaseAdmin
     .from('AvailabilitySchedule')
-    .select('id')
+    .select('id, timezone, starter, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), overrides:AvailabilityOverride(date)')
     .eq('user_id', userId)
     .eq('is_default', true)
     .maybeSingle();
-  if (existing) return existing.id;
+  if (existing) {
+    // Until December 2026 everybody's started Eastern: nine to five there is six in the morning on the Pacific coast.
+    // One its person never saved moves to the zone of their own home, and only that: where they are looking or traveling
+    // says nothing about hours that may already be booked. `updated_at` stays, so it still counts as never set, and
+    // `zone_moved` tells them (GET /availability). Bookings already made are moments in time and don't move.
+    if (existing.timezone === 'America/New_York' && availabilityService.isUntouchedSchedule(existing)) {
+      const zone = await ownHomeZone(userId).catch(() => null);
+      if (zone && zone !== existing.timezone) {
+        const { data: moved } = await supabaseAdmin.from('AvailabilitySchedule').update({ timezone: zone, zone_moved: true })
+          .eq('id', existing.id).eq('timezone', 'America/New_York').eq('starter', true).select('id');
+        if (moved?.length) {
+          await supabaseAdmin.from('BookingPage').update({ timezone: zone }).eq('owner_type', 'user').eq('owner_id', userId).eq('timezone', 'America/New_York');
+        }
+      }
+    }
+    return existing.id;
+  }
   const { data: sched } = await supabaseAdmin
     .from('AvailabilitySchedule')
-    .insert({ user_id: userId, name: 'Working hours', timezone: 'America/New_York', is_default: true })
+    .insert({ user_id: userId, name: 'Working hours', timezone: await startingZone(req), is_default: true, starter: true })
     .select('id')
     .single();
   await supabaseAdmin
@@ -60,73 +128,12 @@ async function ensureDefaultSchedule(userId) {
   return sched.id;
 }
 
-// Find an owner's booking page. (owner_type, owner_id) is indexed but NOT
-// unique (see migration 159 — only lower(slug) is unique), so an owner can
-// accidentally accumulate duplicate rows; order + limit(1) keeps a plain
-// maybeSingle() from erroring on "multiple rows returned" and deterministically
-// returns the oldest page.
-async function findPage(ownerType, ownerId) {
-  const { data, error } = await supabaseAdmin
-    .from('BookingPage')
-    .select('*')
-    .eq('owner_type', ownerType)
-    .eq('owner_id', ownerId)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw error;
-  return data;
-}
-
-// Get-or-create the booking page for an owner. Guarantees a non-null page or
-// throws — every caller dereferences page.id, so a silent null here surfaces
-// as an opaque "Cannot read properties of null" 500 (the original bug). The
-// auto-create races with itself (the iOS client GETs then immediately PUTs the
-// page): if the insert loses a slug-unique race we re-read the now-existing row
-// instead of returning null, and any non-collision insert error is surfaced
-// loudly rather than swallowed.
-async function ensurePage({ ownerType, ownerId, oc }, userId) {
-  const existing = await findPage(ownerType, ownerId);
-  if (existing) return existing;
-
-  const baseSlug = `${ownerType}-${String(ownerId).slice(0, 8)}`;
-  const insertPage = (slug) => supabaseAdmin
-    .from('BookingPage')
-    .insert({ ...oc, slug, is_live: false, created_by: userId })
-    .select('*')
-    .single();
-
-  const first = await insertPage(baseSlug);
-  if (!first.error) return first.data;
-  if (!uniqueViolation(first.error)) throw first.error; // transient/structural — don't mask it
-
-  // Unique violation: either this owner's page was created concurrently
-  // (re-read it) or the auto base slug collides with another owner's page
-  // (retry once with a unique suffix).
-  const raced = await findPage(ownerType, ownerId);
-  if (raced) return raced;
-
-  // Random (not time-based) suffix so two requests retrying in the same
-  // millisecond don't regenerate the same slug — matches the slug-reset idiom.
-  const retry = await insertPage(`${baseSlug}-${Math.random().toString(36).slice(2, 10)}`);
-  if (!retry.error) return retry.data;
-  if (!uniqueViolation(retry.error)) throw retry.error;
-
-  const racedAgain = await findPage(ownerType, ownerId);
-  if (racedAgain) return racedAgain;
-  throw retry.error; // give up loudly rather than returning null
-}
-
-function uniqueViolation(error) {
-  return error && (error.code === '23505' || /duplicate key|unique/i.test(error.message || ''));
-}
-
 // ============================================================
 // BOOKING PAGE
 // ============================================================
 
 router.get('/booking-page', withOwner('view'), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   res.json({ page });
 }));
 
@@ -154,7 +161,7 @@ const pageUpdateSchema = Joi.object({
 });
 
 router.put('/booking-page', requireSchedulingOn, withOwner('edit'), validate(pageUpdateSchema), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   const patch = { ...req.body, updated_at: new Date().toISOString() };
   delete patch.owner_type;
   delete patch.owner_id;
@@ -170,7 +177,7 @@ const slugSchema = Joi.object({
 });
 
 router.put('/booking-page/slug', requireSchedulingOn, withOwner('edit'), validate(slugSchema), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   const { data, error } = await supabaseAdmin
     .from('BookingPage')
     .update({ slug: req.body.slug, updated_at: new Date().toISOString() })
@@ -207,7 +214,7 @@ router.get('/booking-page/check-slug', withOwner('view'), asyncHandler(async (re
 
 // Danger zone — regenerate the public slug (invalidates the old link).
 router.post('/booking-page/reset-slug', requireSchedulingOn, withOwner('edit'), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   let newSlug;
   let updated;
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -227,7 +234,7 @@ router.post('/booking-page/reset-slug', requireSchedulingOn, withOwner('edit'), 
 
 // Disable scheduling — take the public page offline (reversible via PUT is_live=true).
 router.post('/booking-page/disable', withOwner('edit'), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   const { data, error } = await supabaseAdmin
     .from('BookingPage')
     .update({ is_live: false, updated_at: new Date().toISOString() })
@@ -252,7 +259,8 @@ router.get('/event-types', withOwner('view'), asyncHandler(async (req, res) => {
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true });
   if (error) throw error;
-  const eventTypes = data || [];
+  // Not the business's own kind for a quote's visits: nobody books or edits it.
+  const eventTypes = (data || []).filter((et) => ownerType !== 'business' || !isVisitType(et));
   // Hosts pill on list rows ("N hosts", design event-types-frames.jsx EventRow):
   // one aggregate fetch across the whole page so clients never need an N+1.
   if (eventTypes.length) {
@@ -294,7 +302,7 @@ const eventTypeSchema = Joi.object({
   per_booker_cap: Joi.number().integer().min(0).allow(null),
   seat_cap: Joi.number().integer().min(1).max(1000).default(1),
   price_cents: Joi.number().integer().min(0).default(0),
-  currency: Joi.string().length(3).uppercase().default('USD'),
+  currency: usdOnly.default('USD'),
   deposit_cents: Joi.number().integer().min(0).default(0),
   deposit_refundable: Joi.boolean().default(true),
   cancellation_window_min: Joi.number().integer().min(0).default(0),
@@ -304,13 +312,15 @@ const eventTypeSchema = Joi.object({
   allow_invitee_cancel: Joi.boolean().default(true),
   allow_invitee_reschedule: Joi.boolean().default(true),
   schedule_id: Joi.string().uuid().allow(null),
+  // A business's: where its open times come from (no default here: the database's, hybrid).
+  availability_source: Joi.string().valid('hybrid', 'business_hours', 'staff_schedules'),
   is_active: Joi.boolean().default(true),
   sort_order: Joi.number().integer().default(0),
 });
 
-router.post('/event-types', withOwner('edit'), validate(eventTypeSchema), asyncHandler(async (req, res) => {
+router.post('/event-types', withOwner('catalog'), validate(eventTypeSchema), asyncHandler(async (req, res) => {
   const { ownerType, oc } = req.scheduling;
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   const body = { ...req.body };
   delete body.owner_type;
   delete body.owner_id;
@@ -320,7 +330,7 @@ router.post('/event-types', withOwner('edit'), validate(eventTypeSchema), asyncH
 
   // Personal event types attach to the owner's default schedule unless one is provided.
   if (ownerType === 'user' && !body.schedule_id) {
-    body.schedule_id = await ensureDefaultSchedule(req.user.id);
+    body.schedule_id = await ensureDefaultSchedule(req);
   }
 
   const { data, error } = await supabaseAdmin
@@ -333,14 +343,15 @@ router.post('/event-types', withOwner('edit'), validate(eventTypeSchema), asyncH
   res.status(201).json({ eventType: data });
 }));
 
-async function loadOwnedEventType(req) {
+// One access check per request: a route that changes the event type asks for that level here.
+async function loadOwnedEventType(req, level = 'view') {
   const { data } = await supabaseAdmin.from('EventType').select('*').eq('id', req.params.id).maybeSingle();
   if (!data) {
     const err = new Error('Event type not found.');
     err.statusCode = 404;
     throw err;
   }
-  await assertCanManageOwner(data.owner_type, data.owner_id, req.user.id, 'view');
+  await assertCanManageOwner(data.owner_type, data.owner_id, req.user.id, level);
   return data;
 }
 
@@ -379,7 +390,7 @@ const eventTypePatchSchema = Joi.object({
   per_booker_cap: Joi.number().integer().min(0).allow(null),
   seat_cap: Joi.number().integer().min(1).max(1000),
   price_cents: Joi.number().integer().min(0),
-  currency: Joi.string().length(3).uppercase(),
+  currency: usdOnly,
   deposit_cents: Joi.number().integer().min(0),
   deposit_refundable: Joi.boolean(),
   cancellation_window_min: Joi.number().integer().min(0),
@@ -389,16 +400,30 @@ const eventTypePatchSchema = Joi.object({
   allow_invitee_cancel: Joi.boolean(),
   allow_invitee_reschedule: Joi.boolean(),
   schedule_id: Joi.string().uuid().allow(null),
+  availability_source: Joi.string().valid('hybrid', 'business_hours', 'staff_schedules'),
   is_active: Joi.boolean(),
   sort_order: Joi.number().integer(),
 }).min(1);
 
 router.put('/event-types/:id', validate(eventTypePatchSchema), asyncHandler(async (req, res) => {
-  const et = await loadOwnedEventType(req);
-  await assertCanManageOwner(et.owner_type, et.owner_id, req.user.id, 'edit');
+  const et = await loadOwnedEventType(req, 'catalog');
   const body = { ...req.body };
   delete body.owner_type;
   delete body.owner_id;
+  // The visit an accepted quote books (quoteVisits.js) has its own kind, which nobody books or lists: it stays as made.
+  if (et.owner_type === 'business' && isVisitType(et)) return res.status(409).json({ error: 'NOT_EDITABLE', message: "This one can't be changed." });
+  // What books a service takes its name, words and price from the service, edited in the catalog, and its deposit from
+  // the service's own booking sheet, which checks it against the price (serviceBooking.js).
+  if (et.catalog_item_id) for (const field of ['name', 'description', 'price_cents', 'currency', 'deposit_cents']) delete body[field];
+  // A service that isn't published, or is no longer a kind that is booked, isn't booked: what books it was closed with
+  // it, and opens again from the service.
+  if (et.catalog_item_id && body.is_active === true && !et.is_active) {
+    const { data: item, error: itemError } = await supabaseAdmin.from('BusinessCatalogItem').select('status, kind').eq('id', et.catalog_item_id).maybeSingle();
+    if (itemError) throw itemError;
+    if (!isBookedOnline(item)) {
+      return res.status(409).json({ error: 'SERVICE_NOT_ACTIVE', message: item && item.status === 'active' ? 'Only a service, class or rental can be booked online.' : 'Publish this service first.' });
+    }
+  }
   if (body.durations && body.default_duration && !body.durations.includes(body.default_duration)) {
     body.durations.unshift(body.default_duration);
   }
@@ -414,8 +439,7 @@ router.put('/event-types/:id', validate(eventTypePatchSchema), asyncHandler(asyn
 }));
 
 router.delete('/event-types/:id', asyncHandler(async (req, res) => {
-  const et = await loadOwnedEventType(req);
-  await assertCanManageOwner(et.owner_type, et.owner_id, req.user.id, 'edit');
+  const et = await loadOwnedEventType(req, 'catalog');
   // Refuse to hard-delete if ANY booking references this event type: Booking_event_type_id_fkey
   // is ON DELETE CASCADE, so deleting would silently destroy past/paid booking history. Deactivate
   // (is_active=false) instead to retire it while preserving the record.
@@ -452,7 +476,7 @@ async function invalidAssignees(et, subjectIds) {
     return ids.filter((id) => id !== et.owner_id); // personal event types: only the owner
   }
   if (et.owner_type === 'home') {
-    const { data } = await supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', et.owner_id).eq('is_active', true).in('user_id', ids);
+    const { data } = await onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', et.owner_id)).in('user_id', ids);
     const ok = new Set((data || []).map((r) => r.user_id));
     return ids.filter((id) => !ok.has(id));
   }
@@ -466,8 +490,7 @@ async function invalidAssignees(et, subjectIds) {
 }
 
 router.put('/event-types/:id/assignees', validate(assigneesSchema), asyncHandler(async (req, res) => {
-  const et = await loadOwnedEventType(req);
-  await assertCanManageOwner(et.owner_type, et.owner_id, req.user.id, 'edit');
+  const et = await loadOwnedEventType(req, 'catalog');
   // Every assignee must be a member of this owner (active home occupant / business team member / the owner).
   const invalid = await invalidAssignees(et, req.body.assignees.map((a) => a.subject_id));
   if (invalid.length) {
@@ -494,8 +517,7 @@ const questionsSchema = Joi.object({
 });
 
 router.put('/event-types/:id/questions', validate(questionsSchema), asyncHandler(async (req, res) => {
-  const et = await loadOwnedEventType(req);
-  await assertCanManageOwner(et.owner_type, et.owner_id, req.user.id, 'edit');
+  const et = await loadOwnedEventType(req, 'catalog');
   await supabaseAdmin.from('EventTypeQuestion').delete().eq('event_type_id', et.id);
   const rows = req.body.questions.map((q, i) => ({ ...q, options: q.options || [], event_type_id: et.id, sort_order: q.sort_order || i }));
   const { data, error } = await supabaseAdmin.from('EventTypeQuestion').insert(rows).select('*');
@@ -508,7 +530,7 @@ router.put('/event-types/:id/questions', validate(questionsSchema), asyncHandler
 // ============================================================
 
 router.get('/availability', asyncHandler(async (req, res) => {
-  await ensureDefaultSchedule(req.user.id);
+  await ensureDefaultSchedule(req);
   const { data: schedules } = await supabaseAdmin
     .from('AvailabilitySchedule')
     .select('*')
@@ -523,7 +545,15 @@ router.get('/availability', asyncHandler(async (req, res) => {
       supabaseAdmin.from('AvailabilityOverride').select('*').in('schedule_id', ids),
     ]);
   }
-  res.json({ schedules: schedules || [], rules: rules || [], overrides: overrides || [] });
+  // `never_set`: the hours everyone is given at first, which a business is never booked by. The apps say so.
+  const of = (rows, id) => (rows || []).filter((row) => row.schedule_id === id);
+  res.json({
+    schedules: (schedules || []).map((s) => ({
+      ...s, never_set: availabilityService.isUntouchedSchedule({ ...s, rules: of(rules, s.id), overrides: of(overrides, s.id) }),
+    })),
+    rules: rules || [],
+    overrides: overrides || [],
+  });
 }));
 
 const scheduleSchema = Joi.object({
@@ -555,6 +585,9 @@ async function loadOwnedSchedule(req) {
   return data;
 }
 
+// Their person saved something on it: it is a schedule they chose from here on.
+const chosen = () => ({ starter: false, zone_moved: false, updated_at: new Date().toISOString() });
+
 const schedulePatchSchema = Joi.object({
   name: Joi.string().trim().min(1).max(120),
   timezone: Joi.string().max(64),
@@ -568,7 +601,7 @@ router.put('/availability/:id', validate(schedulePatchSchema), asyncHandler(asyn
   }
   const { data, error } = await supabaseAdmin
     .from('AvailabilitySchedule')
-    .update({ ...req.body, updated_at: new Date().toISOString() })
+    .update({ ...req.body, ...chosen() })
     .eq('id', sched.id)
     .select('*')
     .single();
@@ -580,6 +613,14 @@ router.delete('/availability/:id', asyncHandler(async (req, res) => {
   const sched = await loadOwnedSchedule(req);
   if (sched.is_default) return res.status(409).json({ error: 'CANNOT_DELETE_DEFAULT', message: 'Set another schedule as default first.' });
   await supabaseAdmin.from('AvailabilitySchedule').delete().eq('id', sched.id);
+  res.json({ ok: true });
+}));
+
+/** They have read that their hours moved to their home's time zone. It doesn't make the hours chosen. */
+router.post('/availability/:id/zone-seen', asyncHandler(async (req, res) => {
+  const sched = await loadOwnedSchedule(req);
+  const { error } = await supabaseAdmin.from('AvailabilitySchedule').update({ zone_moved: false }).eq('id', sched.id);
+  if (error) throw error;
   res.json({ ok: true });
 }));
 
@@ -595,6 +636,7 @@ const rulesSchema = Joi.object({
 
 router.put('/availability/:id/rules', validate(rulesSchema), asyncHandler(async (req, res) => {
   const sched = await loadOwnedSchedule(req);
+  await supabaseAdmin.from('AvailabilitySchedule').update(chosen()).eq('id', sched.id);
   await supabaseAdmin.from('AvailabilityRule').delete().eq('schedule_id', sched.id);
   const rows = req.body.rules.map((r) => ({ ...r, schedule_id: sched.id }));
   const { data, error } = await supabaseAdmin.from('AvailabilityRule').insert(rows).select('*');
@@ -615,6 +657,7 @@ const overridesSchema = Joi.object({
 
 router.put('/availability/:id/overrides', validate(overridesSchema), asyncHandler(async (req, res) => {
   const sched = await loadOwnedSchedule(req);
+  await supabaseAdmin.from('AvailabilitySchedule').update(chosen()).eq('id', sched.id);
   await supabaseAdmin.from('AvailabilityOverride').delete().eq('schedule_id', sched.id);
   const rows = req.body.overrides.map((o) => ({ ...o, schedule_id: sched.id }));
   const { data, error } = await supabaseAdmin.from('AvailabilityOverride').insert(rows).select('*');
@@ -630,23 +673,46 @@ const blockSchema = Joi.object({
   timezone: Joi.string().max(64).allow('', null),
 });
 
+// The person's own blocked time that still counts: what hasn't ended, and what repeats. Nobody else ever reads it.
+router.get('/availability/blocks', asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const now = new Date().toISOString();
+  const blocks = await readAllRows((from, to) => supabaseAdmin.from('AvailabilityBlock')
+    .select('*', { count: 'exact' })
+    .eq('user_id', req.user.id)
+    .or(`end_at.gte.${now},recurrence_rule.not.is.null`)
+    .order('start_at').order('id').range(from, to));
+  res.json({ blocks });
+}));
+
 router.post('/availability/blocks', validate(blockSchema), asyncHandler(async (req, res) => {
+  if (!(Date.parse(req.body.end_at) > Date.parse(req.body.start_at))) {
+    return res.status(400).json({ error: 'BAD_INTERVAL', message: 'Choose an end time after the start.' });
+  }
+  if (req.body.timezone && !IANAZone.isValidZone(req.body.timezone)) {
+    return res.status(400).json({ error: 'BAD_TIMEZONE', message: 'Choose a valid time zone.' });
+  }
   // Persist the zone the block was authored in so a RECURRING block expands at the intended
   // wall-clock time across DST (migration 167 §5). Default: the creator's default schedule's
   // timezone — the zone their working hours already live in.
   let timezone = req.body.timezone || null;
   if (!timezone) {
-    const { data: sched } = await supabaseAdmin
+    const { data: sched, error } = await supabaseAdmin
       .from('AvailabilitySchedule')
       .select('timezone')
       .eq('user_id', req.user.id)
       .eq('is_default', true)
       .maybeSingle();
+    if (error) throw error;
     timezone = (sched && sched.timezone) || 'UTC';
+  }
+  const repeat = req.body.recurrence_rule?.trim() || null;
+  if (repeat && !availabilityService.validBlockRepeat(repeat, timezone, req.body.start_at)) {
+    return res.status(400).json({ error: 'BAD_RECURRENCE', message: 'Check the repeat schedule and time zone.' });
   }
   const { data, error } = await supabaseAdmin
     .from('AvailabilityBlock')
-    .insert({ ...req.body, timezone, user_id: req.user.id })
+    .insert({ ...req.body, recurrence_rule: repeat, timezone, user_id: req.user.id })
     .select('*')
     .single();
   if (error) throw error;
@@ -654,9 +720,11 @@ router.post('/availability/blocks', validate(blockSchema), asyncHandler(async (r
 }));
 
 router.delete('/availability/blocks/:blockId', asyncHandler(async (req, res) => {
-  const { data } = await supabaseAdmin.from('AvailabilityBlock').select('user_id').eq('id', req.params.blockId).maybeSingle();
-  if (!data || data.user_id !== req.user.id) return res.status(404).json({ error: 'NOT_FOUND' });
-  await supabaseAdmin.from('AvailabilityBlock').delete().eq('id', req.params.blockId);
+  if (Joi.string().uuid().validate(req.params.blockId).error) return res.status(404).json({ error: 'NOT_FOUND' });
+  const { data, error } = await supabaseAdmin.from('AvailabilityBlock')
+    .delete().eq('user_id', req.user.id).eq('id', req.params.blockId).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) return res.status(404).json({ error: 'NOT_FOUND' });
   res.json({ ok: true });
 }));
 
@@ -664,37 +732,111 @@ router.delete('/availability/blocks/:blockId', asyncHandler(async (req, res) => 
 // BOOKINGS — inbox + detail + lifecycle
 // ============================================================
 
+// What the reports count of a booking: when, what and how it ended (`GET /bookings?report=1`).
+const REPORT_COLUMNS = 'id, event_type_id, resource_id, status, start_at, end_at';
+// A calendar reader can count a seat without seeing the guest. Only current
+// staff actually going to a confirmed visit need its destination. Never spread
+// a Booking into this view: snapshots, intake answers and contact fields are private.
+async function teamCalendar(rows, businessId, userId) {
+  const calendar = rows.map(({ id, event_type_id, resource_id, status, start_at, end_at }) => ({
+    id, event_type_id, resource_id, status, start_at, end_at, owner_type: 'business', owner_id: businessId,
+  }));
+  const activeStaff = async () => {
+    const seat = await getActiveMembership(businessId, userId, { throwOnError: true });
+    return getRoleRank(seat?.role_base) >= getRoleRank('staff');
+  };
+  const visits = rows.filter((b) => b.status === 'confirmed' && !b.cohost_of_booking_id);
+  if (!visits.length || !(await activeStaff())) return calendar;
+  const assigned = () => supabaseAdmin.from('Booking').select('id, cohost_of_booking_id, event_type_id, start_at, end_at')
+    .eq('owner_type', 'business').eq('owner_id', businessId).eq('host_user_id', userId).eq('status', 'confirmed');
+  const [mine, copies] = await Promise.all([
+    readByIds(visits.filter((b) => b.host_user_id === userId).map((b) => b.id),
+      (ids) => assigned().is('cohost_of_booking_id', null).in('id', ids)),
+    readByIds(visits.map((b) => b.id), (ids) => assigned().in('cohost_of_booking_id', ids)),
+  ]);
+  const claims = new Map([...mine, ...copies].map((c) => [c.cohost_of_booking_id || c.id, c]));
+  const going = visits.filter((b) => {
+    const claim = claims.get(b.id);
+    return claim && claim.event_type_id === b.event_type_id && claim.start_at === b.start_at && claim.end_at === b.end_at;
+  });
+  if (!going.length) return calendar;
+  // A quote's private title in policy_snapshot is not the service name.
+  const descriptions = await describeBookings(going.map((b) => ({ ...b, policy_snapshot: null })), { viewer: 'business' });
+  if (!(await activeStaff())) return calendar;
+  const stops = new Map(going.map((b) => [b.id, b]));
+  const now = Date.now();
+  return calendar.map((row) => {
+    const stop = stops.get(row.id);
+    if (!stop) return row;
+    const { service_name, where_text } = descriptions.get(row.id) || {};
+    // A visit may still be marked confirmed after it ends. Only the service name is needed then.
+    if (!(Date.parse(stop.end_at) > now)) return { ...row, service_name };
+    return { ...row, service_name, location_mode: stop.location_mode, where_text };
+  });
+}
+
 router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
   const { ownerType, ownerId } = req.scheduling;
-  // Collective co-host reservation shadows (cohost_of_booking_id) mirror a primary row that is
-  // already in this owner-scoped list — including them would show one meeting N times.
-  let q = supabaseAdmin.from('Booking').select('*').eq('owner_type', ownerType).eq('owner_id', ownerId).is('cohost_of_booking_id', null);
   const status = req.query.status;
   const nowIso = new Date().toISOString();
-  if (status === 'upcoming') q = q.in('status', ['confirmed']).gte('start_at', nowIso).order('start_at', { ascending: true });
-  else if (status === 'pending') q = q.eq('status', 'pending').order('start_at', { ascending: true });
-  else if (status === 'past') q = q.in('status', ['confirmed', 'completed', 'no_show']).lt('start_at', nowIso).order('start_at', { ascending: false });
-  else if (status === 'cancelled') q = q.in('status', ['cancelled', 'declined']).order('start_at', { ascending: false });
-  else q = q.order('start_at', { ascending: false });
   // Optional filters (Booking Search & Filter screen). Malformed values 400 instead of
   // reaching PostgREST, where a bad uuid/timestamp becomes an opaque 500.
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (req.query.event_type_id) {
-    if (!UUID_RE.test(String(req.query.event_type_id))) return res.status(400).json({ error: 'BAD_FILTER', message: 'event_type_id must be a UUID.' });
-    q = q.eq('event_type_id', req.query.event_type_id);
+  if (req.query.event_type_id && !UUID_RE.test(String(req.query.event_type_id))) {
+    return res.status(400).json({ error: 'BAD_FILTER', message: 'event_type_id must be a UUID.' });
   }
-  if (req.query.from) {
-    if (!Number.isFinite(Date.parse(req.query.from))) return res.status(400).json({ error: 'BAD_FILTER', message: 'from must be an ISO datetime.' });
-    q = q.gte('start_at', req.query.from);
+  if (req.query.from && !Number.isFinite(Date.parse(req.query.from))) return res.status(400).json({ error: 'BAD_FILTER', message: 'from must be an ISO datetime.' });
+  if (req.query.to && !Number.isFinite(Date.parse(req.query.to))) return res.status(400).json({ error: 'BAD_FILTER', message: 'to must be an ISO datetime.' });
+  res.set('Cache-Control', 'private, no-store');
+  const manages = ownerType !== 'business' || await canManageOwner(ownerType, ownerId, req.user.id, 'edit');
+  // Apply this before every query, including reports. The number of matches
+  // alone would let someone discover whether a particular guest had booked.
+  if (!manages && String(req.query.q || '').trim()) return res.status(403).json({ error: 'FORBIDDEN' });
+  const asked = (columns, options) => {
+    // Collective co-host reservation shadows (cohost_of_booking_id) mirror a primary row that is
+    // already in this owner-scoped list — including them would show one meeting N times.
+    let q = supabaseAdmin.from('Booking').select(columns, options).eq('owner_type', ownerType).eq('owner_id', ownerId).is('cohost_of_booking_id', null);
+    if (status === 'upcoming') q = q.in('status', ['confirmed']).gte('start_at', nowIso).order('start_at', { ascending: true });
+    else if (status === 'pending') q = q.eq('status', 'pending').order('start_at', { ascending: true });
+    else if (status === 'past') q = q.in('status', ['confirmed', 'completed', 'no_show']).lt('start_at', nowIso).order('start_at', { ascending: false });
+    else if (status === 'cancelled') q = q.in('status', ['cancelled', 'declined']).order('start_at', { ascending: false });
+    else q = q.order('start_at', { ascending: false });
+    if (req.query.event_type_id) q = q.eq('event_type_id', req.query.event_type_id);
+    // A date with no time is its midnight, and not that whole day as it is for open times: the iPhone app in the store ends
+    // a filter with the day after its last.
+    if (req.query.from) q = q.gte('start_at', req.query.from);
+    if (req.query.to) q = q.lte('start_at', req.query.to);
+    for (const word of String(req.query.q || '').trim().slice(0, 200).split(/\s+/).filter(Boolean).slice(0, 6)) {
+      q = q.or(`invitee_name.ilike.${ilikeContains(word)},invitee_email.ilike.${ilikeContains(word)}`);
+    }
+    return q;
+  };
+  // A report counts what it is given: every booking of the window, never the newest 200 of them.
+  if (req.query.report === '1') {
+    const rows = await readAllRows((from, to) => asked(REPORT_COLUMNS, { count: 'exact' }).order('id').range(from, to));
+    await assertCanManageOwner(ownerType, ownerId, req.user.id, manages ? 'edit' : 'view');
+    return res.json({ bookings: rows });
   }
-  if (req.query.to) {
-    if (!Number.isFinite(Date.parse(req.query.to))) return res.status(400).json({ error: 'BAD_FILTER', message: 'to must be an ISO datetime.' });
-    q = q.lte('start_at', req.query.to);
-  }
-  if (req.query.q) q = q.ilike('invitee_name', `%${String(req.query.q).slice(0, 200).replace(/[%_]/g, '')}%`);
-  const { data, error } = await q.limit(200);
+  const { data, error } = await asked('*').limit(200);
   if (error) throw error;
-  res.json({ bookings: data || [] });
+  const bookings = data || [];
+  if (ownerType !== 'business') return res.json({ bookings });
+  if (!manages) {
+    const waiting = status === 'pending' && schedulingOn() ? await waitingToBePaid(bookings) : new Set();
+    const calendar = await teamCalendar(bookings.filter((b) => !waiting.has(b.id)), ownerId, req.user.id);
+    await assertCanManageOwner(ownerType, ownerId, req.user.id, 'view');
+    return res.json({ bookings: calendar });
+  }
+  if (!schedulingOn()) {
+    await assertCanManageOwner(ownerType, ownerId, req.user.id, 'edit');
+    return res.json({ bookings });
+  }
+  // The pending list is what needs the business's yes: not a booking still waiting to be paid for.
+  const [money, described, waiting] = await Promise.all([
+    moneyShown(bookings, 'business'), describeBookings(bookings, { viewer: 'business' }), status === 'pending' ? waitingToBePaid(bookings) : new Set(),
+  ]);
+  await assertCanManageOwner(ownerType, ownerId, req.user.id, 'edit');
+  res.json({ bookings: bookings.filter((b) => !waiting.has(b.id)).map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id) })) });
 }));
 
 // Stats card for the Scheduling Hub / Summary Card. Registered BEFORE /bookings/:id so 'summary'
@@ -704,18 +846,20 @@ router.get('/bookings/summary', withOwner('view'), asyncHandler(async (req, res)
   res.json(summary);
 }));
 
-async function loadOwnedBooking(req) {
+// One access check per request: a route that changes the booking asks for 'edit' here.
+async function loadOwnedBooking(req, level = 'view') {
   const { data } = await supabaseAdmin.from('Booking').select('*').eq('id', req.params.id).maybeSingle();
   if (!data) {
     const err = new Error('Booking not found.');
     err.statusCode = 404;
     throw err;
   }
-  await assertCanManageOwner(data.owner_type, data.owner_id, req.user.id, 'view');
+  await assertCanManageOwner(data.owner_type, data.owner_id, req.user.id, level);
   return data;
 }
 
 router.get('/bookings/:id', asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   let booking;
   try {
     booking = await loadOwnedBooking(req);
@@ -725,18 +869,20 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     // owner-calendar access. This GET alone exposes their minimal read view;
     // the owner loader and every lifecycle/availability handler stay gated.
     const current = await supabaseAdmin.from('Booking')
-      .select('id, event_type_id, owner_type, owner_id, host_user_id, status, start_at, end_at')
+      .select('id, event_type_id, owner_type, owner_id, host_user_id, status, start_at, end_at, policy_snapshot')
       .eq('id', req.params.id).maybeSingle();
     if (current.error) throw current.error;
     if (!current.data) throw error;
     const row = current.data;
     // The existing business owner helper treats a failed membership read as
     // denied. Never turn that unavailable permission check into participant access.
+    // A business's booking is hosted by its own people: someone who has left its team reads none of it.
     if (row.owner_type === 'business') {
       const membership = await supabaseAdmin.from('BusinessTeam').select('id')
         .eq('business_user_id', row.owner_id).eq('user_id', req.user.id)
         .eq('is_active', true).maybeSingle();
       if (membership.error) throw membership.error;
+      if (!membership.data) throw error;
     }
     const own = await supabaseAdmin.from('BookingAttendee')
       .select('rsvp_status, is_required').eq('booking_id', row.id)
@@ -750,7 +896,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
     if (event.error) throw event.error;
     return res.json({
       booking: { id: row.id, status: row.status, start_at: row.start_at, end_at: row.end_at },
-      eventType: event.data ? { name: event.data.name } : null,
+      eventType: event.data ? { name: serviceNameOf(row, event.data) } : null,
       participant: {
         role: isHost ? 'assigned_host' : 'attendee',
         rsvp_status: own.data?.rsvp_status ?? null,
@@ -758,12 +904,105 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
       },
     });
   }
-  const [{ data: attendees }, { data: et }] = await Promise.all([
+  if (booking.owner_type === 'business' && !(await canManageOwner('business', booking.owner_id, req.user.id, 'edit'))) {
+    const canBill = schedulingOn() && await canManageOwner('business', booking.owner_id, req.user.id, 'finance.manage');
+    const canReadMoney = canBill || (schedulingOn() && await canManageOwner('business', booking.owner_id, req.user.id, 'finance.view'));
+    const money = canReadMoney ? (await moneyShown([booking], 'business')).get(booking.id) || null : null;
+    const payLink = canBill ? await payLinkFor(booking, money, null) : null;
+    const [row] = await teamCalendar([booking], booking.owner_id, req.user.id);
+    const level = canBill ? 'finance.manage' : canReadMoney ? 'finance.view' : 'view';
+    await assertCanManageOwner('business', booking.owner_id, req.user.id, level);
+    return res.json({
+      booking: row, attendees: [], eventType: null,
+      where_text: row.where_text || null, service_name: row.service_name || null,
+      ...(canReadMoney ? { money, pay_link: payLink } : {}),
+      actions: { ...bookingActions(booking, { canChange: false }), collect_balance: canBill && canCollect(booking, money), pay_link: Boolean(payLink) },
+    });
+  }
+  const business = booking.owner_type === 'business' && schedulingOn();
+  // A cancelled one's refund as it stands, read only (Stripe isn't asked), so "Try again" is there after a reload too.
+  // One that can't be read now leaves it out (null) and the booking still opens.
+  const outcome = business && ['cancelled', 'declined'].includes(booking.status) ? cancelOutcome(booking).then((o) => o.answer, (err) => {
+    logger.warn('[scheduling] cancelled booking refund unread', { bookingId: booking.id, error: err.message });
+    return null;
+  }) : null;
+  const changing = booking.owner_type === 'business' ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : Promise.resolve(false);
+  const seen = changing.then((canChange) => forTeam([booking], req.user.id, canChange));
+  const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode, seat_cap' : 'id, name, location_mode, seat_cap')
+    .eq('id', booking.event_type_id).maybeSingle()).data;
+  const type = readType();
+  const [{ data: attendees }, et, money, canChange, cancelling, canBill, [shown], described, waiting, candidates] = await Promise.all([
     supabaseAdmin.from('BookingAttendee').select('*').eq('booking_id', booking.id),
-    supabaseAdmin.from('EventType').select('id, name, location_mode').eq('id', booking.event_type_id).maybeSingle(),
+    type,
+    business ? moneyShown([booking], 'business') : null,
+    changing,
+    business ? cancelText(booking) : null,
+    business ? canManageOwner('business', booking.owner_id, req.user.id, 'finance.manage') : false,
+    seen,
+    business ? seen.then((rows) => describeBookings(rows, { viewer: 'business' })) : null,
+    business ? waitingToBePaid([booking]) : null,
+    // Who else could take it, for someone who can give it to them.
+    business ? Promise.all([type, changing]).then(([eventType, canGive]) => (canGive ? bookingService.reassignCandidates(booking, eventType) : [])) : null,
   ]);
-  res.json({ booking, attendees: attendees || [], eventType: et || null });
+  const owed = money?.get(booking.id) || null;
+  const [payLink, team] = await Promise.all([
+    canBill ? payLinkFor(booking, owed, et?.name) : null,
+    business && canChange ? teamPeople(booking, candidates) : null,
+  ]);
+  const actions = business ? bookingActions(booking, { canChange, waiting: waiting.has(booking.id), others: candidates.length > 0 }) : null;
+  const result = {
+    booking: shown, attendees: attendees || [], eventType: et ? { ...et, name: serviceNameOf(booking, et) } : null,
+    ...(business ? {
+      money: owed,
+      cancellation_payment: outcome ? paymentForBusiness(booking, await outcome, canChange) || null : null,
+      ...described.get(booking.id),
+      actions: { ...actions, collect_balance: canBill && canCollect(booking, owed), pay_link: Boolean(payLink) },
+      // What a pending one waits for, for a reader with no buttons too: its customer's payment, or the business's yes.
+      waiting_for: booking.status === 'pending' ? (waiting.has(booking.id) ? 'payment' : 'approval') : null,
+      // A quote's visit: its quote, and what Cancel offers (unschedule it, or cancel the job).
+      quote_visit: booking.policy_snapshot?.quote_id ? await require('../services/quotes/quotes').visitChoices(booking, req.user.id, { canCancel: actions.cancel }) : null,
+      pay_link: payLink,
+      // What cancelling gives back is said only where cancelling or turning it down is offered: not for a visit that has started.
+      cancel_text: actions.cancel || actions.decline ? cancelling : null,
+      ...(team || {}),
+    } : {}),
+  };
+  if (booking.owner_type === 'business') {
+    await assertCanManageOwner('business', booking.owner_id, req.user.id, 'edit');
+    if (canBill) await assertCanManageOwner('business', booking.owner_id, req.user.id, 'finance.manage');
+  }
+  res.json(result);
 }));
+
+/**
+ * For someone who runs a business's bookings: who one is with now (`assigned_member`, null when that is nobody on the
+ * team) and who it can be given to (`reassign_candidates`, the reassign route's own list), each as { id, name,
+ * avatar_url } by the names the business sees in its chats. Never the members list itself, which is team.view's.
+ */
+async function teamPeople(booking, candidates) {
+  const host = booking.host_user_id && booking.host_user_id !== booking.owner_id ? booking.host_user_id : null;
+  const people = await loadChatPeople([host, ...candidates]);
+  const shown = (id) => ({ id, name: people.get(String(id))?.displayName || null, avatar_url: people.get(String(id))?.avatarUrl || null });
+  return { assigned_member: host ? shown(host) : null, reassign_candidates: candidates.map(shown) };
+}
+
+/**
+ * What this person can do with a business's booking now: a button each, or none. One still `waiting` to be paid for needs
+ * nobody's yes; it can be cancelled. `others`: someone else could take it.
+ */
+function bookingActions(booking, { canChange, waiting, others }) {
+  const started = Date.parse(booking.start_at) <= Date.now();
+  const is = (...statuses) => canChange && statuses.includes(booking.status);
+  return {
+    approve: is('pending') && !waiting,
+    decline: is('pending') && !waiting,
+    cancel: (is('confirmed') && !started) || (is('pending') && waiting),
+    reschedule: is('pending', 'confirmed') && !started,
+    reassign: is('pending', 'confirmed') && !started && others,
+    complete: is('confirmed') && started,
+    no_show: is('confirmed', 'completed') && started,
+  };
+}
 
 // Slot grid for the host Reschedule/Reassign sheet — composed availability excluding this booking.
 router.get('/bookings/:id/available-slots', asyncHandler(async (req, res) => {
@@ -775,13 +1014,14 @@ router.get('/bookings/:id/available-slots', asyncHandler(async (req, res) => {
   const slots = await availabilityService.computeSlots({
     ownerType: booking.owner_type,
     ownerId: booking.owner_id,
-    eventType: et,
+    eventType: bookingService.eventTypeFor(booking, et),
     from: req.query.from,
     to: req.query.to,
     viewerTimezone: req.query.tz || booking.invitee_timezone,
     excludeBookingId: booking.id,
+    hostUserId: booking.host_user_id,
   });
-  res.json({ slots: slots.map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })) });
+  res.json({ slots: bookingService.otherTimes(booking, slots).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })) });
 }));
 
 const manualBookingSchema = Joi.object({
@@ -795,7 +1035,37 @@ const manualBookingSchema = Joi.object({
   invitee_phone: Joi.string().max(40).allow('', null),
   invitee_timezone: Joi.string().max(64).allow('', null),
   intake_answers: Joi.object().unknown(true).default({}),
+  address: Joi.string().allow('', null), // the customer's, for a business's service done there
+  from_booking_id: Joi.string().uuid().allow(null), // the business's earlier booking this books again: its customer's account comes with it
 });
+
+// A business's service as its own team books it for someone: confirmed at once, since nobody approves their own booking,
+// with nothing charged: its price is collected after the visit, as for one that is always paid then. A person's or a
+// Home's is booked as it always was.
+const bookedByHand = (eventType) => (eventType.owner_type === 'business' && schedulingOn()
+  ? { ...eventType, pay_when: 'visit', deposit_cents: 0, requires_approval: false } : eventType);
+
+// What the form that books someone again would link now, for "Linked to [Name]'s Pantopus account · Unlink" (unlinking is
+// booking without from_booking_id). Asked as the name, email and phone change; never says why there is none.
+const rebookAccountSchema = Joi.object({
+  owner_type: Joi.string().valid('user', 'home', 'business'),
+  owner_id: Joi.string(),
+  from_booking_id: Joi.string().uuid().required(),
+  invitee_name: Joi.string().trim().max(200).allow('', null),
+  invitee_email: Joi.string().max(320).allow('', null), // as typed so far: half an address links nothing
+  invitee_phone: Joi.string().max(40).allow('', null),
+});
+router.post('/bookings/rebook-account', withOwner('edit'), validate(rebookAccountSchema), asyncHandler(async (req, res) => {
+  if (req.scheduling.ownerType !== 'business') return res.json({ account: null, text: null });
+  try {
+    res.json(await bookingService.rebookAccount(req.scheduling.ownerId, {
+      fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, phone: req.body.invitee_phone, actorId: req.user.id,
+    }));
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
+    throw err;
+  }
+}));
 
 router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
@@ -804,11 +1074,16 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
     return res.status(403).json({ error: 'OWNER_MISMATCH' });
   }
   try {
+    const account = await bookingService.accountToRebook(et, {
+      fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, phone: req.body.invitee_phone, actorId: req.user.id,
+    });
+    await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
     const result = await bookingService.createBooking({
-      eventType: et,
+      eventType: bookedByHand(et),
       startIso: req.body.start_at,
       durationMin: req.body.duration_min,
       invitee: {
+        user_id: account,
         name: req.body.invitee_name,
         email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null,
         phone: req.body.invitee_phone,
@@ -817,6 +1092,7 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
       intakeAnswers: req.body.intake_answers,
       createdVia: 'manual',
       actorUserId: req.user.id,
+      address: customerAddress(et, req.body.address, { required: false }),
     });
     res.status(201).json(result);
   } catch (err) {
@@ -825,15 +1101,21 @@ router.post('/bookings', withOwner('edit'), validate(manualBookingSchema), async
   }
 }));
 
+// The time and the person the booking showed when its change was decided. Another one by now: 409 BOOKING_CHANGED, and nothing is
+// changed. Optional: an app that doesn't send it is served as before.
+const reviewedSchema = Joi.object({
+  start_at: Joi.string().isoDate().required(),
+  host_user_id: Joi.string().uuid().allow(null),
+});
 const actionSchema = Joi.object({
   reason: Joi.string().max(500).allow('', null),
   start_at: Joi.string().isoDate(),
   host_user_id: Joi.string().uuid(),
+  reviewed: reviewedSchema,
 }).unknown(true);
 
 async function lifecycleHandler(req, res, fn) {
-  const booking = await loadOwnedBooking(req);
-  await assertCanManageOwner(booking.owner_type, booking.owner_id, req.user.id, 'edit');
+  const booking = await loadOwnedBooking(req, 'edit');
   try {
     const updated = await fn(booking);
     res.json({ booking: updated });
@@ -843,12 +1125,76 @@ async function lifecycleHandler(req, res, fn) {
   }
 }
 
-router.post('/bookings/:id/approve', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id))));
-router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason))));
-router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host'))));
-router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id))));
+// Cancel on a quote's visit (Wave C follow-up 1): never the visit alone. `intent` 'unschedule' cancels the visit and keeps
+// the job on; 'cancel_job' is the quote's Cancel job (its deposit refunded in full). Without one: 409 QUOTE_VISIT_CHOICE,
+// with the two choices. Every other booking, and a visit whose job is over, goes on to the plain cancel below.
+router.post('/bookings/:id/cancel', validate(Joi.object({ intent: Joi.string().valid('unschedule', 'cancel_job') }).unknown(true)), asyncHandler(async (req, res, next) => {
+  const booking = await loadOwnedBooking(req, 'edit');
+  if (booking.owner_type !== 'business' || !schedulingOn() || !booking.policy_snapshot?.quote_id) return next();
+  try {
+    const done = await require('../services/quotes/quotes').cancelQuoteVisit({ booking, actorId: req.user.id, intent: req.body.intent, reason: req.body.reason });
+    if (!done) return next();
+    return res.json(done);
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message,
+      ...(err.cancel_choices ? { cancel_choices: err.cancel_choices } : {}), ...(err.support_url ? { support_url: err.support_url } : {}) });
+  }
+}));
+
+router.post('/bookings/:id/approve', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id, { reviewed: req.body.reviewed }))));
+router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason, { reviewed: req.body.reviewed }))));
+/**
+ * What came of a business's cancelled booking's payment, as the business reads it: the customer's answer (`message`) with
+ * `business_message` (backTextForBusiness, the one wording the apps draw) and, where either says "Contact Pantopus
+ * support", what that opens (`support_url`). As it was without words of its own for a person's or a home's.
+ * `canChange`: the reader may change its bookings, which trying a refund again asks for.
+ */
+function paymentForBusiness(booking, outcome, canChange = true) {
+  if (!outcome || booking.owner_type !== 'business' || !schedulingOn()) return outcome;
+  const payments = require('../services/scheduling/schedulingPaymentsService');
+  // `refund_note` is the customer's: it speaks of their bank.
+  const { refund_note: sentBack, ...rest } = outcome;
+  const answer = { ...rest, can_retry: Boolean(outcome.can_retry && canChange) };
+  const told = payments.backTextForBusiness(booking, answer);
+  // Sent, and sent back since: "Their bank can take a few days" isn't true any more.
+  const said = sentBack && told && outcome.status === 'succeeded' ? `${told.split('. ')[0].replace(/\.$/, '')}. Their bank sent it back, and Pantopus has to look at it.` : told;
+  if (!said) return answer;
+  return { ...answer, business_message: said, support_url: payments.supportUrl('booking', booking.id, answer.message, said) };
+}
+
+// Asked again on a booking already cancelled or declined, it answers how its refund stands now and tries what is still owed
+// once more (`can_retry`): the apps' "Try again". Nothing is cancelled or refunded twice.
+router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, async (b) => {
+  const cancelled = await bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host', { reviewed: req.body.reviewed });
+  return { ...cancelled, cancellation_payment: paymentForBusiness(cancelled, cancelled.cancellation_payment) };
+})));
+router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id, { reviewed: req.body.reviewed }))));
+// What is left to pay for a business's booking, as an invoice to its guest (bookingMoney.collectBalance).
+const collectSchema = Joi.object({
+  extra_lines: Joi.array().max(20).items(Joi.object({
+    description: Joi.string().trim().max(255).required(), amount_cents: Joi.number().integer().positive().required(), quantity: Joi.number().integer().min(1).max(10000).default(1),
+  })),
+  tax_cents: Joi.number().integer().min(0),
+  tips_on: Joi.boolean(),
+  due_date: Joi.date().iso().allow(null),
+  client_request_id: Joi.string().uuid(), // accepted and not needed: a booking has one standing bill
+});
+router.post('/bookings/:id/collect-balance', requireSchedulingOn, validate(collectSchema), asyncHandler(async (req, res) => {
+  const booking = await loadOwnedBooking(req, 'finance.manage');
+  if (booking.owner_type !== 'business') return res.status(409).json({ error: 'NOTHING_TO_COLLECT', message: 'There is nothing left to collect for this booking.' });
+  try {
+    const { invoiceId, made } = await collectBalance({ booking, actorId: req.user.id, body: req.body });
+    const money = await moneyFor([{ ...booking, balance_invoice_id: invoiceId }], 'business');
+    res.status(made ? 201 : 200).json({ invoice_id: invoiceId, money: money.get(booking.id) || null });
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
+    throw err;
+  }
+}));
+router.post('/bookings/:id/complete', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.completeBooking(b.id))));
 router.post('/bookings/:id/no-show', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.markNoShow(b.id, req.user.id))));
-router.post('/bookings/:id/reassign', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.reassignBooking(b.id, req.user.id, req.body.host_user_id))));
+router.post('/bookings/:id/reassign', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.reassignBooking(b.id, req.user.id, req.body.host_user_id, { reviewed: req.body.reviewed }))));
 
 // RSVP — attendee self-service (not owner-gated): the signed-in user updates their own response.
 const rsvpSchema = Joi.object({ status: Joi.string().valid('going', 'maybe', 'declined', 'pending').required() });
@@ -860,6 +1206,12 @@ router.post('/bookings/:id/rsvp', validate(rsvpSchema), asyncHandler(async (req,
     .eq('user_id', req.user.id)
     .maybeSingle();
   if (!attendee) return res.status(403).json({ error: 'NOT_AN_ATTENDEE', message: 'You are not an attendee of this booking.' });
+  // A business's booking is attended by its own people: someone who has left its team no longer answers for one.
+  const { data: owned, error: readError } = await supabaseAdmin.from('Booking').select('owner_type, owner_id').eq('id', req.params.id).maybeSingle();
+  if (readError) throw readError;
+  if (owned?.owner_type === 'business' && !(await canManageOwner('business', owned.owner_id, req.user.id, 'view'))) {
+    return res.status(403).json({ error: 'NOT_AN_ATTENDEE', message: 'You are not an attendee of this booking.' });
+  }
   const { data, error } = await supabaseAdmin
     .from('BookingAttendee')
     .update({ rsvp_status: req.body.status })
@@ -899,11 +1251,10 @@ router.post('/find-a-time', withOwner('view'), validate(findATimeSchema), asyncH
   const { ownerType, ownerId } = req.scheduling;
   // Identity firewall: only compose the availability of ACTIVE members of this home. Without this,
   // a home member could probe any user's personal free/busy by passing arbitrary UUIDs.
-  const { data: occ } = await supabaseAdmin
+  const { data: occ } = await onlyHousehold(supabaseAdmin
     .from('HomeOccupancy')
     .select('user_id')
-    .eq('home_id', ownerId)
-    .eq('is_active', true)
+    .eq('home_id', ownerId))
     .in('user_id', req.body.member_ids);
   const memberSet = new Set((occ || []).map((r) => r.user_id));
   const invalidMembers = req.body.member_ids.filter((id) => !memberSet.has(id));
@@ -943,11 +1294,10 @@ router.get('/whos-free', withOwner('view'), asyncHandler(async (req, res) => {
   const to = req.query.to;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
   // Active home members.
-  const { data: members } = await supabaseAdmin
+  const { data: members } = await onlyHousehold(supabaseAdmin
     .from('HomeOccupancy')
     .select('user_id')
-    .eq('home_id', ownerId)
-    .eq('is_active', true);
+    .eq('home_id', ownerId));
   const memberIds = [...new Set((members || []).map((m) => m.user_id))];
   const grid = {};
   for (const id of memberIds) {
@@ -1194,16 +1544,26 @@ router.get('/workflows', withOwner('view'), asyncHandler(async (req, res) => {
     .eq('owner_type', req.scheduling.ownerType).eq('owner_id', req.scheduling.ownerId).order('created_at', { ascending: false });
   res.json({ workflows: data || [] });
 }));
+// A workflow or package names only an event type of its own owner (none, or null to clear, is fine).
+async function ownEventType(eventTypeId, ownerType, ownerId) {
+  if (!eventTypeId) return true;
+  const { data, error } = await supabaseAdmin.from('EventType').select('owner_type, owner_id').eq('id', eventTypeId).maybeSingle();
+  if (error) throw error;
+  return !!data && data.owner_type === ownerType && String(data.owner_id).toLowerCase() === String(ownerId).toLowerCase();
+}
 router.post('/workflows', withOwner('edit'), validate(workflowSchema), asyncHandler(async (req, res) => {
   const body = { ...req.body }; delete body.owner_type; delete body.owner_id;
+  if (!(await ownEventType(body.event_type_id, req.scheduling.ownerType, req.scheduling.ownerId))) {
+    return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
+  }
   const { data, error } = await supabaseAdmin.from('SchedulingWorkflow').insert({ ...req.scheduling.oc, ...body }).select('*').single();
   if (error) throw error;
   res.status(201).json({ workflow: data });
 }));
-async function loadOwnedRow(req, table) {
+async function loadOwnedRow(req, table, level = 'edit') {
   const { data } = await supabaseAdmin.from(table).select('*').eq('id', req.params.id).maybeSingle();
   if (!data) { const e = new Error('Not found.'); e.statusCode = 404; throw e; }
-  await assertCanManageOwner(data.owner_type, data.owner_id, req.user.id, 'edit');
+  await assertCanManageOwner(data.owner_type, data.owner_id, req.user.id, level);
   return data;
 }
 // Partial-update schema. Deliberately NOT `workflowSchema.fork(...)`: fork only lifts
@@ -1223,6 +1583,9 @@ const workflowPatchSchema = Joi.object({
 router.put('/workflows/:id', validate(workflowPatchSchema), asyncHandler(async (req, res) => {
   const row = await loadOwnedRow(req, 'SchedulingWorkflow');
   const body = { ...req.body }; delete body.owner_type; delete body.owner_id;
+  if (!(await ownEventType(body.event_type_id, row.owner_type, row.owner_id))) {
+    return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
+  }
   const { data, error } = await supabaseAdmin.from('SchedulingWorkflow').update({ ...body, updated_at: new Date().toISOString() }).eq('id', row.id).select('*').single();
   if (error) throw error;
   res.json({ workflow: data });
@@ -1297,28 +1660,67 @@ router.get('/insights/team', withOwner('view'), asyncHandler(async (req, res) =>
 }));
 
 // ============================================================
-// INVOICES (reuse BusinessInvoice — business owner only)
+// INVOICES (reuse BusinessInvoice — business owner only). A business's team reads them with finance.view and sends
+// them with finance.manage, as on its Money screens.
 // ============================================================
-router.get('/invoices', withOwner('view'), asyncHandler(async (req, res) => {
+// Keep pay-link secrets, checkout state and the visit's internal pricing record out of both invoice views.
+function invoiceRow({
+  pay_link_token: _token,
+  checkout_payer_id: _payer,
+  checkout_hold_until: _hold,
+  crew_visit_terms: _terms,
+  ...invoice
+}) {
+  return invoice;
+}
+// A quote's deposit (Wave C) is a step of accepting the quote: until it is paid it is no invoice, here as on the Money
+// screens. Announced like one, it would reach the customer as a bill beside the quote they are deciding on.
+const unpaidDeposit = (invoice) => invoice.quote_part === 'deposit' && !invoice.paid_at;
+// A counter payment or a person's Pay that the payer started and left is nobody's invoice either, as on the Money
+// screens (NOT_AN_UNPAID_COUNTER_ROW).
+const unpaidCounterRow = (invoice) => ['counter_qr', 'person_pay'].includes(invoice.way_in) && !invoice.paid_at;
+// A home on a street day (services/crewDay) is nobody's invoice until it is charged: its card hold is shown on the visit.
+const unchargedVisit = (invoice) => Boolean(invoice.crew_day_booking_id) && !invoice.paid_at;
+// A read that failed is an error, never "no invoices" or "no such invoice". An id that is no id (the database's 22P02)
+// is no invoice.
+const invoiceReadFailed = (error) => Object.assign(new Error(error.message || 'Invoice read failed'), { statusCode: 503, status: 503 });
+const notAnId = (error) => error?.code === '22P02';
+router.get('/invoices', withOwner('finance.view'), asyncHandler(async (req, res) => {
   if (req.scheduling.ownerType !== 'business') return res.json({ invoices: [] });
-  const { data } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('business_user_id', req.scheduling.ownerId).order('created_at', { ascending: false }).limit(200);
-  // A check at a plan (Plans for the holidays B5) is on the plan's guest list, never an invoice here.
-  res.json({ invoices: (data || []).filter((invoice) => !invoice.plan_post_id) });
+  // A check at a plan (Plans for the holidays B5) is on the plan's guest list, never an invoice here. It and the
+  // counter rows are left out in the read, so they take no place among the 200.
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('business_user_id', req.scheduling.ownerId)
+    .is('plan_post_id', null).or(NOT_AN_UNPAID_COUNTER_ROW).or('crew_day_booking_id.is.null,paid_at.not.is.null').order('created_at', { ascending: false }).limit(200);
+  if (error) throw invoiceReadFailed(error);
+  res.json({ invoices: (data || []).filter((invoice) => !invoice.plan_post_id && !unpaidDeposit(invoice)).map(invoiceRow) });
 }));
-router.get('/invoices/:id', withOwner('view'), asyncHandler(async (req, res) => {
-  const { data } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
-  if (!data || data.business_user_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'NOT_FOUND' });
-  res.json({ invoice: data });
+router.get('/invoices/:id', withOwner('finance.view'), asyncHandler(async (req, res) => {
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
+  if (error && !notAnId(error)) throw invoiceReadFailed(error);
+  if (!data || data.business_user_id !== req.scheduling.ownerId || data.plan_post_id || unpaidDeposit(data) || unpaidCounterRow(data) || unchargedVisit(data)) {
+    return res.status(404).json({ error: 'NOT_FOUND' });
+  }
+  res.json({ invoice: invoiceRow(data) });
 }));
 const invoiceSendSchema = Joi.object({
   owner_type: Joi.string().valid('user', 'home', 'business'),
   owner_id: Joi.string(),
   client_request_id: Joi.string().uuid(),
 });
-router.post('/invoices/:id/send', validate(invoiceSendSchema), withOwner('edit'), asyncHandler(async (req, res) => {
-  const { data: inv } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
+/** Why an invoice can't be announced to its customer again, or null: only one sent to them by name that they still owe. */
+function whyNotSendable(invoice) {
+  if (invoice.status === 'paid') return 'This invoice is already paid.';
+  if (invoice.status === 'void') return invoice.paid_at ? 'This invoice was refunded.' : 'This invoice was cancelled.';
+  if (invoicePayments.wayOf(invoice) !== 'invoice') return 'This one is paid from its link. Copy the link and share that instead.';
+  return ['sent', 'viewed', 'overdue'].includes(invoice.status) ? null : "This invoice can't be sent.";
+}
+router.post('/invoices/:id/send', validate(invoiceSendSchema), withOwner('finance.manage'), asyncHandler(async (req, res) => {
+  const { data: inv, error: readError } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
+  if (readError && !notAnId(readError)) throw invoiceReadFailed(readError);
   // A check at a plan (B5) is never sent as an invoice (it would deliver a bill to Mail).
-  if (!inv || inv.business_user_id !== req.scheduling.ownerId || inv.plan_post_id) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (!inv || inv.business_user_id !== req.scheduling.ownerId || inv.plan_post_id || unpaidDeposit(inv) || unchargedVisit(inv)) return res.status(404).json({ error: 'NOT_FOUND' });
+  const why = whyNotSendable(inv);
+  if (why) return res.status(409).json({ error: 'INVOICE_NOT_SENDABLE', message: why });
   // Same rule as creating the invoice: someone who has blocked the business
   // (or whom it has blocked) can't be sent it, and a failed check refuses.
   if (inv.recipient_user_id) {
@@ -1360,7 +1762,7 @@ const packageSchema = Joi.object({
   name: Joi.string().trim().min(1).max(200).required(),
   sessions_count: Joi.number().integer().min(1).max(1000).required(),
   price_cents: Joi.number().integer().min(0).default(0),
-  currency: Joi.string().length(3).uppercase().default('USD'),
+  currency: usdOnly.default('USD'),
   event_type_id: Joi.string().uuid().allow(null),
   is_active: Joi.boolean().default(true),
   // A client key for the create (not the patch): a retry answers with the package the first attempt made.
@@ -1384,8 +1786,11 @@ router.get('/packages', withOwner('view'), asyncHandler(async (req, res) => {
   const rows = (data || []).map((pkg) => ({ ...pkg, sold_count: sold.get(pkg.id) || 0 }));
   res.json({ packages: rows });
 }));
-router.post('/packages', withOwner('edit'), validate(packageSchema), asyncHandler(async (req, res) => {
+router.post('/packages', withOwner('catalog'), validate(packageSchema), asyncHandler(async (req, res) => {
   const body = { ...req.body }; delete body.owner_type; delete body.owner_id; delete body.client_request_id;
+  if (!(await ownEventType(body.event_type_id, req.scheduling.ownerType, req.scheduling.ownerId))) {
+    return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
+  }
   // The same client_request_id maps to one package id (scoped to the owner and the sender), so a retry or a silent
   // re-send answers with the package the first attempt made; the primary key settles a race.
   const { ownerType, ownerId } = req.scheduling; const key = req.body.client_request_id;
@@ -1414,20 +1819,23 @@ const packagePatchSchema = Joi.object({
   name: Joi.string().trim().min(1).max(200),
   sessions_count: Joi.number().integer().min(1).max(1000),
   price_cents: Joi.number().integer().min(0),
-  currency: Joi.string().length(3).uppercase(),
+  currency: usdOnly,
   event_type_id: Joi.string().uuid().allow(null),
   is_active: Joi.boolean(),
 }).min(1);
 
 router.put('/packages/:id', validate(packagePatchSchema), asyncHandler(async (req, res) => {
-  const row = await loadOwnedRow(req, 'BookingPackage');
+  const row = await loadOwnedRow(req, 'BookingPackage', 'catalog');
   const body = { ...req.body }; delete body.owner_type; delete body.owner_id;
+  if (!(await ownEventType(body.event_type_id, row.owner_type, row.owner_id))) {
+    return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
+  }
   const { data, error } = await supabaseAdmin.from('BookingPackage').update({ ...body, updated_at: new Date().toISOString() }).eq('id', row.id).select('*').single();
   if (error) throw error;
   res.json({ package: data });
 }));
 router.delete('/packages/:id', asyncHandler(async (req, res) => {
-  const row = await loadOwnedRow(req, 'BookingPackage');
+  const row = await loadOwnedRow(req, 'BookingPackage', 'catalog');
   await supabaseAdmin.from('BookingPackage').update({ is_active: false }).eq('id', row.id);
   res.json({ ok: true });
 }));
@@ -1437,26 +1845,49 @@ const buyPackageSchema = Joi.object({
   client_request_id: Joi.string().uuid(),
   // How the buyer found it: the business's own package link (default) or Pantopus's directory.
   way_in: Joi.string().valid('package_link', 'directory'),
+  // The price they were shown; another one now answers 409 PRICE_CHANGED and charges nothing.
+  expected_price_cents: Joi.number().integer().min(0),
+  // Without an account: where the receipt goes, and who it is from.
+  guest_email: Joi.string().max(320),
+  guest_name: Joi.string().trim().max(200).allow('', null),
 });
-router.post('/packages/:id/buy', validate(buyPackageSchema), asyncHandler(async (req, res) => {
+/** A guest's credit as its buyer may read it. */
+const guestCredit = (credit) => ({ id: credit.id, package_id: credit.package_id, total: credit.total, remaining: credit.remaining });
+router.post('/packages/:id/buy', guestCheckout.guestStartLimiter, validate(buyPackageSchema), asyncHandler(async (req, res) => {
   const { data: pkg } = await supabaseAdmin.from('BookingPackage').select('*').eq('id', req.params.id).eq('is_active', true).maybeSingle();
-  if (!pkg) return res.status(404).json({ error: 'PACKAGE_NOT_FOUND' });
-  const result = await packages.purchasePackage({ pkg, buyerUserId: req.user.id, clientRequestId: req.body?.client_request_id,
-    wayIn: req.body?.way_in || null });
-  if (!result.success) {
-    const status = result.error === 'BUSINESS_CANNOT_RECEIVE' ? 409 : 400;
-    return res.status(status).json({ error: result.error, message: result.message });
+  // A draft or closed business sells nothing (as its booking page takes no bookings).
+  if (!pkg || (pkg.owner_type === 'business' && await isUnpublishedBusiness(pkg.owner_id))) {
+    return res.status(404).json({ error: 'PACKAGE_NOT_FOUND' });
   }
+  let guest = null;
+  let receipt = null;
+  if (!req.user) {
+    try {
+      guest = guestCheckout.guestFrom(req.body);
+      receipt = await guestCheckout.receiptTokenFor('package', pkg.id, guest.requestId);
+    } catch (err) {
+      if (!err.statusCode) throw err;
+      return res.status(err.statusCode).json({ error: err.code, message: err.message, ...(err.field ? { field: err.field } : {}) });
+    }
+  }
+  const result = await packages.purchasePackage({ pkg, buyerUserId: req.user?.id || null, clientRequestId: guest?.requestId || req.body?.client_request_id,
+    wayIn: req.body?.way_in || null, guest: guest ? guestCheckout.guestPayer(guest, receipt).guest : null,
+    expectedPriceCents: req.body?.expected_price_cents ?? null });
+  if (!result.success) {
+    const status = result.status || (result.error === 'BUSINESS_CANNOT_RECEIVE' ? 409 : 400);
+    return res.status(status).json({ error: result.error, message: result.message, ...(result.price_cents === undefined ? {} : { price_cents: result.price_cents }) });
+  }
+  if (guest) return res.status(201).json({ credit: guestCredit(result.credit), clientSecret: result.clientSecret || null, guest_receipt_token: receipt.token });
   res.status(201).json({ credit: result.credit, clientSecret: result.clientSecret || null });
 }));
 // The buyer's payment sheet closed: the pack is paid once Stripe says its hold was placed (captured here, or by the
 // webhook). Only a captured payment lets a session be used.
-router.post('/packages/credits/:creditId/confirm', asyncHandler(async (req, res) => {
+router.post('/packages/credits/:creditId/confirm', guestCheckout.guestTokenLimiter, asyncHandler(async (req, res) => {
   if (!/^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(String(req.params.creditId))
     && !/^[0-9a-f]{32}$/i.test(String(req.params.creditId))) return res.status(404).json({ error: 'CREDIT_NOT_FOUND' });
   let result;
   try {
-    result = await packages.confirmPurchase({ creditId: req.params.creditId, buyerUserId: req.user.id });
+    result = await packages.confirmPurchase({ creditId: req.params.creditId, buyerUserId: req.user?.id || null, guestToken: req.body?.guest_receipt_token });
   } catch (err) {
     logger.warn('[scheduling] package confirm failed', { creditId: req.params.creditId, error: err.message });
     return res.status(503).json({ error: 'PAYMENT_CHECK_FAILED', message: "We couldn't confirm this payment yet. Please try again in a moment." });
@@ -1465,12 +1896,13 @@ router.post('/packages/credits/:creditId/confirm', asyncHandler(async (req, res)
   if (!result.paid) {
     return res.status(409).json({ error: 'PAYMENT_NOT_COMPLETE', message: "This payment hasn't gone through yet.", payment_status: result.payment_status });
   }
+  if (!req.user) return res.json({ credit: guestCredit(result.credit), paid: true, ...guestCheckout.claimTokenFor({ kind: 'package', row: result.credit }) });
   res.json({ credit: result.credit, paid: true });
 }));
 // Customer's remaining paid (or free) credits — excludes abandoned unpaid checkouts and refunded/disputed packs.
 router.get('/my-packages', asyncHandler(async (req, res) => {
   const { data } = await supabaseAdmin.from('PackageCredit')
-    .select('*, BookingPackage:package_id ( name, sessions_count, owner_type, owner_id, event_type_id ), Payment:payment_id ( payment_status, refunded_amount, dispute_id, metadata )')
+    .select('*, BookingPackage:package_id ( name, sessions_count, owner_type, owner_id, event_type_id ), Payment:payment_id ( payment_status, refunded_amount, dispute_id, dispute_status, metadata )')
     .eq('buyer_user_id', req.user.id).order('purchased_at', { ascending: false });
   // Checked together: a recent unpaid checkout costs one Stripe read, and several must not queue behind each other.
   const shown = await Promise.all((data || []).map(async (row) => {
@@ -1492,53 +1924,183 @@ router.get('/my-packages', asyncHandler(async (req, res) => {
     }
     return null;
   }));
-  res.json({ credits: shown.filter(Boolean) });
+  res.json({ credits: await packages.describeCredits(shown.filter(Boolean)) });
+}));
+
+// A person's own business day. Even a manager cannot ask for someone else's.
+const dayQuery = Joi.object({
+  owner_type: Joi.string().valid('business').required(),
+  owner_id: Joi.string().uuid().required(),
+  visit_id: Joi.string().uuid(),
+  date: Joi.string().length(10).required(),
+  tz: Joi.string().max(128).pattern(/^[A-Za-z]/).required(),
+});
+
+// Resolve one stop on demand. A business admin looking at their own day
+// follows the same assignment and end-time checks as any other worker.
+async function dayDestination(visit, businessId, workerId, stillOnTeam) {
+  const read = () => supabaseAdmin.from('Booking')
+    .select('id, owner_type, owner_id, host_user_id, cohost_of_booking_id, event_type_id, location_mode, location_detail')
+    .eq('owner_type', 'business').eq('owner_id', businessId).eq('status', 'confirmed')
+    .eq('start_at', visit.start_at).eq('end_at', visit.end_at);
+  const { data, error } = await read().eq('id', visit.id).is('cohost_of_booking_id', null).maybeSingle();
+  if (error) throw error;
+  const places = data && await describeBookings([data], { viewer: 'business' });
+  // Resolve the primary and shadow together after the location lookup. A
+  // cancellation, changed time or lost assignment retires the old stop.
+  const [allowed, current] = await Promise.all([
+    stillOnTeam(), read().or(`id.eq.${visit.id},cohost_of_booking_id.eq.${visit.id}`),
+  ]);
+  if (!allowed) throw Object.assign(new Error('Forbidden'), { statusCode: 403, code: 'FORBIDDEN' });
+  if (current.error) throw current.error;
+  const primary = current.data.find((row) => row.id === visit.id && !row.cohost_of_booking_id);
+  if (!data || !primary || data.event_type_id !== primary.event_type_id ||
+      data.location_mode !== primary.location_mode || data.location_detail !== primary.location_detail ||
+      !current.data.some((row) => row.host_user_id === workerId && row.event_type_id === primary.event_type_id)) return null;
+  return places.get(visit.id)?.where_text || null;
+}
+
+router.get('/my-day', withOwner('view'), asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const { ownerType, ownerId } = req.scheduling;
+  if (ownerType !== 'business' || Object.keys(req.body || {}).length || dayQuery.validate(req.query).error) {
+    return res.status(400).json({ error: 'BAD_DAY' });
+  }
+  const businessId = ownerId.toLowerCase();
+  const workerId = req.user.id;
+  const membership = () => getActiveMembership(businessId, workerId, { throwOnError: true });
+  const seat = businessId !== workerId && await membership();
+  if (!seat?.id || getRoleRank(seat.role_base) < getRoleRank('staff')) {
+    return res.status(403).json({ error: 'FORBIDDEN' });
+  }
+  const stillOnTeam = async () => {
+    const current = await membership();
+    return current?.id === seat.id && current.role_base === seat.role_base;
+  };
+  const { date, tz } = req.query;
+  // A summary is optional. Never give the reader a stop, branch, or worker
+  // from the request. Read the manual calendar last so it wins any race.
+  let brief = null;
+  if (!req.query.visit_id && typeof availabilityService.dayBrief === 'function') {
+    try {
+      const { readWorkerDay } = require('../services/ai/readToolsSchedule');
+      brief = await readWorkerDay?.({
+        userId: workerId, businessId, membershipId: seat.id, role: seat.role_base, purpose: 'my_day',
+      }, { date, tz });
+    } catch {
+      // The independently authorized calendar remains available.
+    }
+  }
+  const day = await availabilityService.myDay({ businessId, workerId, date, tz });
+  if (!day) return res.status(400).json({ error: 'BAD_DAY' });
+  const visit = day.visits.find((v) => v.id === req.query.visit_id?.toLowerCase());
+  if (visit && Date.parse(visit.end_at) > Date.now()) {
+    const where = await dayDestination(visit, businessId, workerId, stillOnTeam);
+    if (where && Date.parse(visit.end_at) > Date.now()) visit.where_text = where;
+  } else if (!(await stillOnTeam())) {
+    return res.status(403).json({ error: 'FORBIDDEN' });
+  }
+  if (brief) {
+    const current = availabilityService.dayBrief(day, Date.now());
+    if (current && isDeepStrictEqual(brief, current)) day.brief = current;
+  }
+  res.json(day);
 }));
 
 // ============================================================
 // MY BOOKINGS (invitee/customer list across owners)
 // ============================================================
 
-// A business's booking as its customer sees it: the business hosts it and makes its changes. Which owner or staff
-// member hosts it, booked it for them, cancelled it or proposed a new time stays with the business's team (its
-// booking list and detail). The customer's own actions keep their own id.
-function customerBookingView(booking, viewerId) {
-  if (!booking || booking.owner_type !== 'business') return booking;
-  const asBusiness = (id) => (id == null ? null : String(id) === String(viewerId) ? id : booking.owner_id);
-  return {
-    ...booking,
-    host_user_id: asBusiness(booking.host_user_id),
-    created_by: asBusiness(booking.created_by),
-    cancelled_by: asBusiness(booking.cancelled_by),
-    proposed_by: asBusiness(booking.proposed_by),
-    proposed_host_id: asBusiness(booking.proposed_host_id),
-  };
-}
-
 router.get('/my-bookings', asyncHandler(async (req, res) => {
-  const email = req.user.email ? normalizeEmail(req.user.email) : null;
-  // Two parameterized queries (no filter-string interpolation), merged + deduped — matches by
-  // linked user id OR exact invitee_email (stored normalized at booking time).
-  const byUser = supabaseAdmin.from('Booking').select('*').eq('invitee_user_id', req.user.id).order('start_at', { ascending: false }).limit(200);
-  const byEmail = email
-    ? supabaseAdmin.from('Booking').select('*').eq('invitee_email', email).order('start_at', { ascending: false }).limit(200)
-    : Promise.resolve({ data: [] });
-  const [r1, r2] = await Promise.all([byUser, byEmail]);
-  if (r1.error) throw r1.error;
-  const seen = new Set();
-  const merged = [...(r1.data || []), ...(r2.data || [])]
-    .filter((b) => (seen.has(b.id) ? false : seen.add(b.id)))
-    .sort((a, b) => new Date(b.start_at) - new Date(a.start_at))
-    .slice(0, 200);
-  // "Book again" opens the booking page, so each row carries the page's slug while
-  // the page is live (null otherwise, and the clients hide the button).
-  const pageIds = [...new Set(merged.map((b) => b.page_id).filter(Boolean))];
-  const liveSlugs = new Map();
-  if (pageIds.length) {
-    const { data: pages } = await supabaseAdmin.from('BookingPage').select('id, slug, is_live').in('id', pageIds);
-    for (const p of pages || []) if (p.is_live) liveSlugs.set(p.id, p.slug);
+  res.json({ bookings: await myBookings.listMine(req.user) });
+}));
+
+// A waitlist place belongs to the account recorded at join. Never infer it from
+// an email address, an overlapping request, or membership of the host business.
+router.get('/my-waitlist', requireSchedulingOn, asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const now = new Date().toISOString();
+  const entries = await readAllRows((from, to) => supabaseAdmin.from('SchedulingWaitlist')
+    .select('id, owner_id, desired_from, desired_to, created_at, '
+      + 'event:EventType!event_type_id(owner_id, owner_type, name, visibility, is_active, '
+      + 'page:BookingPage!page_id(owner_id, owner_type, is_live))', { count: 'exact' })
+    .eq('invitee_user_id', req.user.id).eq('owner_type', 'business')
+    .eq('status', 'waiting').is('notified_at', null)
+    .or(`desired_to.is.null,desired_to.gt.${now}`)
+    .order('created_at').order('id').range(from, to));
+
+  // Keep withdrawal available after delisting without showing an unpublished name.
+  const published = await readByIds(entries.map(e => e.owner_id), ids => supabaseAdmin.from('BusinessProfile')
+    .select('business_user_id').eq('is_published', true).in('business_user_id', ids));
+  const names = await readByIds(published.map(p => p.business_user_id), ids => supabaseAdmin.from('User')
+    .select('id, name').eq('account_type', 'business').in('id', ids));
+  const businesses = new Map(names.map(row => [row.id, row.name]));
+  const waitlist = entries.map(({ id, owner_id, created_at, desired_from, desired_to, event }) => {
+    const page = event?.page;
+    const visible = businesses.has(owner_id) && event?.owner_type === 'business' && event.owner_id === owner_id
+      && event.is_active && event.visibility === 'public' && page?.owner_type === 'business' && page.owner_id === owner_id && page.is_live;
+    return {
+      id, desired_from, desired_to, created_at,
+      service_name: visible ? event.name : null,
+      business_name: visible ? businesses.get(owner_id) : null,
+    };
+  });
+  res.json({ waitlist });
+}));
+
+router.post('/my-waitlist/:id/leave', requireSchedulingOn, asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const missing = () => res.status(404).json({ error: 'NOT_FOUND', message: 'We couldn’t find that waitlist request.' });
+  if (Joi.string().uuid().validate(req.params.id).error) return missing();
+  if (Object.keys(req.body || {}).length) return res.status(400).json({ error: 'BAD_REQUEST' });
+  const mine = query => query.eq('id', req.params.id).eq('invitee_user_id', req.user.id).eq('owner_type', 'business');
+  const unavailable = () => res.status(503).json({
+    error: 'WAITLIST_UNCONFIRMED', message: 'We couldn’t confirm whether you left. Check your waitlist again.',
+  });
+  // Promotion and withdrawal compete for the same waiting row. A notice already
+  // claimed may still arrive. Never promise it has been recalled or cancel a visit.
+  const change = await mine(supabaseAdmin.from('SchedulingWaitlist').update({ status: 'cancelled' }))
+    .eq('status', 'waiting').is('notified_at', null).select('id, status').maybeSingle();
+  if (!change.error && change.data) return res.json({ waitlist: change.data });
+
+  // A previous request or a lost reply may already have removed this exact place.
+  const current = await mine(supabaseAdmin.from('SchedulingWaitlist').select('id, status, notified_at')).maybeSingle();
+  if (current.error) return unavailable();
+  if (!current.data) return missing();
+  const { id, status, notified_at } = current.data;
+  if (status === 'cancelled' && !notified_at) return res.json({ waitlist: { id, status } });
+  if (status === 'waiting' && !notified_at) return unavailable();
+  return res.status(409).json({
+    error: 'WAITLIST_CHANGED', message: 'An opening notice may already be on its way. Check your waitlist again.',
+  });
+}));
+
+// Opens one of them on this device: its manage link. Someone else's booking and none at all are answered the same.
+router.post('/my-bookings/:id/manage', requireSchedulingOn, asyncHandler(async (req, res) => {
+  const manageToken = await bookingService.manageTokenFor(req.params.id, req.user);
+  if (!manageToken) return res.status(404).json({ error: 'NOT_FOUND', message: "We couldn't find that booking." });
+  res.json({ manageToken });
+}));
+
+// Read only: the customer's own cancelled visit, never an invitation or a reservation.
+router.get('/my-bookings/:id/same-provider', requireSchedulingOn, asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (req.params.homeId || Joi.string().uuid().validate(req.params.id).error) return res.json({ option: null });
+  const option = await bookingService.sameProviderFor(req.user.id, req.params.id);
+  res.json({ option });
+}));
+
+// Their yes or no to the new time the business suggested (14-ordering-contract.md, section 9). Every answer carries the
+// booking as it stands, a refusal too.
+router.post('/my-bookings/:id/new-time', requireSchedulingOn, validate(Joi.object({ start_at: Joi.string().isoDate().required(), accept: Joi.boolean().required() })), asyncHandler(async (req, res) => {
+  try {
+    await require('../services/scheduling/newTime').answer(req.user, req.params.id, { startAt: req.body.start_at, accept: req.body.accept });
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    const booking = err.statusCode === 404 ? null : await myBookings.oneOfMine(req.user, req.params.id).catch(() => null);
+    return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message, ...(booking ? { booking } : {}) });
   }
-  res.json({ bookings: merged.map((b) => ({ ...customerBookingView(b, req.user.id), page_slug: liveSlugs.get(b.page_id) || null })) });
+  res.json({ booking: await myBookings.oneOfMine(req.user, req.params.id) });
 }));
 
 // ============================================================
@@ -1546,26 +2108,37 @@ router.get('/my-bookings', asyncHandler(async (req, res) => {
 // ============================================================
 // A note about a booking. The host's own words reach only an invitee who is a member, in the app; an invitee known only
 // by an email address gets fixed wording. At most three notes a day for one booking (bookingNudgeLimiter).
-router.post('/bookings/:id/nudge', requireSchedulingOn, bookingNudgeLimiter, validate(Joi.object({ message: Joi.string().max(1000).allow('', null) })), asyncHandler(async (req, res) => {
-  const booking = await loadOwnedBooking(req);
-  await assertCanManageOwner(booking.owner_type, booking.owner_id, req.user.id, 'edit');
+const loadBookingToEdit = asyncHandler(async (req, _res, next) => {
+  req.booking = await loadOwnedBooking(req, 'edit');
+  next();
+});
+// Who may send one is checked before it is counted: a refused try never uses up the booking's notes.
+router.post('/bookings/:id/nudge', requireSchedulingOn, validate(Joi.object({ message: Joi.string().max(1000).allow('', null) })), loadBookingToEdit, bookingNudgeLimiter, asyncHandler(async (req, res) => {
+  const { booking } = req;
   const fixed = 'A reminder about your upcoming booking.';
+  try {
+    await bookingService.assertNoBlock(booking, booking.invitee_user_id, "You can't message this person.", req.user.id);
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    return res.status(err.statusCode).json({ error: err.code, message: err.message });
+  }
   if (booking.invitee_user_id) {
     // The host detail is owner-only; the invitee's destination is My bookings.
     const link = booking.invitee_user_id === booking.host_user_id
       ? hostBookingLink(booking) : '/app/scheduling/my-bookings';
-    await notificationService.createNotification({ userId: booking.invitee_user_id, type: 'booking_nudge', title: 'A note about your booking', body: req.body.message || fixed, icon: '📅', link, metadata: { booking_id: booking.id }, context: 'personal' });
+    const from = await businessNameOf(booking);
+    await notificationService.createNotification({ userId: booking.invitee_user_id, type: 'booking_nudge', title: from ? `A note from ${from} about your booking` : 'A note about your booking', body: req.body.message || fixed, icon: '📅', link, metadata: { booking_id: booking.id }, context: 'personal' });
   } else if (booking.invitee_email) {
     await emailService.sendEmail({ to: booking.invitee_email, subject: 'A note about your booking', html: `<p>${fixed}</p>` });
   }
   res.json({ ok: true });
 }));
-router.post('/bookings/:id/propose-reschedule', validate(Joi.object({ start_at: Joi.string().isoDate().required(), host_user_id: Joi.string().uuid() })), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.proposeReschedule(b.id, req.user.id, req.body.start_at, req.body.host_user_id))));
+router.post('/bookings/:id/propose-reschedule', validate(Joi.object({ start_at: Joi.string().isoDate().required(), host_user_id: Joi.string().uuid(), reviewed: reviewedSchema })), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.proposeReschedule(b.id, req.user.id, req.body.start_at, req.body.host_user_id, { reviewed: req.body.reviewed }))));
 // Customer applies a package credit to their own booking (not owner-gated).
 router.post('/bookings/:id/apply-credit', validate(Joi.object({ credit_id: Joi.string().uuid().required() })), asyncHandler(async (req, res) => {
   const { data: booking } = await supabaseAdmin
     .from('Booking')
-    .select('id, invitee_user_id, payment_id, package_credit_id, event_type_id, owner_type, owner_id, status')
+    .select('id, invitee_user_id, payment_id, balance_invoice_id, package_credit_id, event_type_id, owner_type, owner_id, status, policy_snapshot')
     .eq('id', req.params.id)
     .maybeSingle();
   if (!booking) return res.status(404).json({ error: 'NOT_FOUND' });
@@ -1573,22 +2146,15 @@ router.post('/bookings/:id/apply-credit', validate(Joi.object({ credit_id: Joi.s
   if (booking.package_credit_id) return res.status(409).json({ error: 'ALREADY_APPLIED' });
   if (booking.payment_id) return res.status(409).json({ error: 'ALREADY_PAID', message: 'This booking is already being paid for.' });
   if (!['pending', 'confirmed'].includes(booking.status)) return res.status(409).json({ error: 'BAD_STATE', message: 'This booking can no longer take a credit.' });
-  // The credit must come from a package sold by this booking's owner, and (if the package is scoped
-  // to a specific event type) must match that event type.
-  const { data: credit } = await supabaseAdmin
-    .from('PackageCredit')
-    .select('id, buyer_user_id, BookingPackage:package_id ( owner_type, owner_id, event_type_id )')
-    .eq('id', req.body.credit_id)
-    .maybeSingle();
-  if (!credit || credit.buyer_user_id !== req.user.id) return res.status(404).json({ error: 'CREDIT_NOT_FOUND' });
-  const pkg = credit.BookingPackage;
-  if (pkg && (pkg.owner_type !== booking.owner_type || pkg.owner_id !== booking.owner_id)) {
-    return res.status(400).json({ error: 'CREDIT_WRONG_OWNER', message: 'This credit cannot be used here.' });
-  }
-  if (pkg && pkg.event_type_id && pkg.event_type_id !== booking.event_type_id) {
-    return res.status(400).json({ error: 'CREDIT_WRONG_EVENT_TYPE', message: 'This credit is for a different appointment type.' });
-  }
-  const result = await packages.redeemForBooking({ bookingId: booking.id, creditId: req.body.credit_id, userId: req.user.id });
+  // One visit is paid once: with a session, through its quote, or with its bill. One that costs nothing takes none.
+  if (booking.policy_snapshot?.quote_id) return res.status(409).json({ error: 'PAID_BY_QUOTE', message: 'This visit is paid through its quote.' });
+  if (!(priceOf(booking) > 0)) return res.status(422).json({ error: 'CREDIT_NOT_NEEDED', message: "There's nothing to pay for this, so your package keeps its session." });
+  const bill = await standingBill(booking);
+  if (bill?.status === 'paid') return res.status(409).json({ error: 'ALREADY_PAID', message: 'This visit is already paid for.' });
+  if (bill) return res.status(409).json({ error: 'ALREADY_BILLED', message: 'There is a bill for this visit already. To use a session instead, ask the business to cancel the bill first.' });
+  const refusal = await packages.creditRefusal({ creditId: req.body.credit_id, userId: req.user.id, target: booking });
+  if (refusal) return res.status(refusal.status).json({ error: refusal.error, message: refusal.message });
+  const result = await packages.redeemForBooking({ bookingId: booking.id, creditId: req.body.credit_id, userId: req.user.id, oldBillId: booking.balance_invoice_id });
   if (!result.success) return res.status(409).json({ error: result.error, message: result.message });
   res.json({ ok: true, remaining: result.remaining });
 }));
@@ -1597,18 +2163,30 @@ const recurringSchema = Joi.object({
   owner_id: Joi.string(),
   event_type_id: Joi.string().uuid().required(),
   sessions: Joi.array().items(Joi.string().isoDate()).min(1).max(52).required(),
+  client_request_id: Joi.string().uuid(),
   invitee_name: Joi.string().max(200).allow('', null),
   invitee_email: Joi.string().email().max(320).allow('', null),
+  invitee_phone: Joi.string().max(40).allow('', null), // as for one booking: with no email, it decides whether the account comes along
   invitee_timezone: Joi.string().max(64).allow('', null),
+  address: Joi.string().allow('', null), // as for one booking
+  from_booking_id: Joi.string().uuid().allow(null),
 });
 router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et || et.owner_type !== req.scheduling.ownerType || et.owner_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
   try {
+    const account = await bookingService.accountToRebook(et, {
+      fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, phone: req.body.invitee_phone, actorId: req.user.id,
+    });
+    await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
     const result = await bookingService.createRecurringBookings({
-      eventType: et, sessions: req.body.sessions,
-      invitee: { name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null, timezone: req.body.invitee_timezone },
-      createdVia: 'manual', actorUserId: req.user.id,
+      eventType: bookedByHand(et), sessions: req.body.sessions,
+      clientRequestId: req.body.client_request_id,
+      invitee: {
+        user_id: account, name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null,
+        phone: req.body.invitee_phone, timezone: req.body.invitee_timezone,
+      },
+      createdVia: 'manual', actorUserId: req.user.id, address: customerAddress(et, req.body.address, { required: false }),
     });
     res.status(201).json(result);
   } catch (err) {
@@ -1620,6 +2198,8 @@ router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema),
 // ============================================================
 // PAYMENTS STATUS + CONNECTED CALENDARS (read; OAuth sync deferred)
 // ============================================================
+// Only whether payouts are set up, open to every member: the event type price fields and the package list's payouts
+// notice depend on it, and a business's editors set prices without finance access.
 router.get('/payments/status', withOwner('view'), asyncHandler(async (req, res) => {
   const userId = req.scheduling.oc.owner_user_id; // null for home
   if (!userId) return res.json({ connected: false, applicable: false });
@@ -1640,19 +2220,105 @@ router.post('/connected-calendars/connect', asyncHandler(async (req, res) => {
 // ============================================================
 router.get('/event-types/:id/waitlist', asyncHandler(async (req, res) => {
   const et = await loadOwnedEventType(req);
-  const { data } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('event_type_id', et.id).eq('status', 'waiting').order('created_at');
-  res.json({ waitlist: data || [] });
+  const now = new Date().toISOString();
+  const manages = await canManageOwner(et.owner_type, et.owner_id, req.user.id, 'edit');
+  const columns = manages ? '*' : 'id, event_type_id, status, created_at, desired_from, desired_to';
+  const waitlist = await readAllRows((from, to) => supabaseAdmin.from('SchedulingWaitlist').select(columns, { count: 'exact' })
+    .eq('event_type_id', et.id).eq('owner_type', et.owner_type).eq('owner_id', et.owner_id).eq('status', 'waiting')
+    .or(`desired_to.is.null,desired_to.gt.${now}`).order('created_at').order('id').range(from, to));
+  await assertCanManageOwner(et.owner_type, et.owner_id, req.user.id, manages ? 'edit' : 'view');
+  res.set('Cache-Control', 'private, no-store');
+  res.json({ waitlist });
 }));
-router.post('/waitlist/:id/promote', asyncHandler(async (req, res) => {
-  const { data: entry } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('id', req.params.id).maybeSingle();
+
+router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(async (req, res) => {
+  const { data: entry, error: readError } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('id', req.params.id).maybeSingle();
+  if (readError) throw readError;
   if (!entry) return res.status(404).json({ error: 'NOT_FOUND' });
   await assertCanManageOwner(entry.owner_type, entry.owner_id, req.user.id, 'edit');
-  await supabaseAdmin.from('SchedulingWaitlist').update({ status: 'promoted', notified_at: new Date().toISOString() }).eq('id', entry.id);
-  if (entry.invitee_user_id) {
-    await notificationService.createNotification({ userId: entry.invitee_user_id, type: 'waitlist_promoted', title: 'A slot opened up', body: 'A spot is now available — book it before it fills.', icon: '🎟️', metadata: { event_type_id: entry.event_type_id }, context: 'personal' });
-  } else if (entry.invitee_email && schedulingOn()) {
-    await emailService.sendEmail({ to: entry.invitee_email, subject: 'A slot opened up', html: '<p>A spot is now available — book it before it fills.</p>' });
+  const unavailable = () => res.status(409).json({ error: 'WAITLIST_UNAVAILABLE', message: 'This request is no longer available.' });
+  const now = Date.now();
+  if (entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
+
+  const et = await bookingService.getEventTypeById(entry.event_type_id);
+  if (!et?.is_active || et.owner_id !== entry.owner_id || et.owner_type !== entry.owner_type) return unavailable();
+  const { data: page, error: pageError } = await supabaseAdmin.from('BookingPage').select('timezone, slug')
+    .eq('id', et.page_id).eq('owner_type', et.owner_type).eq('owner_id', et.owner_id)
+    .eq('is_live', true).eq('is_paused', false).maybeSingle();
+  if (pageError) throw pageError;
+  if (!page?.slug || !et.slug || (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id))) return unavailable();
+  try {
+    await bookingService.assertNoBlock(et, entry.invitee_user_id, "You can't message this person.", req.user.id);
+    if (entry.invitee_user_id && et.owner_type !== 'business' && await isBlocked(entry.invitee_user_id, req.user.id)) {
+      return unavailable();
+    }
+    await bookingService.assertMayBookFor(et, entry.invitee_email, req.user.id);
+  } catch (err) {
+    if (err.code === 'UNABLE_TO_BOOK') return unavailable();
+    throw err;
   }
+
+  // A notice invites the customer to choose. It never reserves the opening.
+  const lengths = waitlistLengths(et);
+  // An individual opening can always fit the shortest length. Class seats
+  // can require a specific duration to join an existing session.
+  let available = false;
+  for (const durationMin of et.assignment_mode === 'group' ? lengths : lengths.slice(0, 1)) {
+    const slots = await availabilityService.computeSlots({
+      ownerType: et.owner_type, ownerId: et.owner_id, eventType: et, durationMin, viewerTimezone: page.timezone,
+      from: entry.desired_from || new Date(now).toISOString(),
+      to: entry.desired_to || new Date(now + (et.max_horizon_days || 60) * 86400000).toISOString(),
+    });
+    if (slots.length) {
+      available = true;
+      break;
+    }
+  }
+  if (!available) {
+    return res.status(409).json({ error: 'NO_OPENING', message: 'No opening fits this request right now.' });
+  }
+
+  if (!entry.invitee_user_id) {
+    if (!entry.invitee_email) return unavailable();
+    const { data: suppressed, error: suppressionError } = await supabaseAdmin.from('EmailSuppression')
+      .select('id').eq('email_hash', hashEmail(entry.invitee_email))
+      .eq('owner_type', et.owner_type).eq('owner_id', et.owner_id).maybeSingle();
+    if (suppressionError) throw suppressionError;
+    if (suppressed) return unavailable();
+  }
+  const { title, body, link, html } = waitlistNotice(page.slug, et.slug);
+  // Two operators may see the same opening. Only one may send this notice.
+  const at = new Date().toISOString();
+  const { data: claimed, error } = await supabaseAdmin.from('SchedulingWaitlist')
+    .update({ status: 'promoted' }).eq('id', entry.id).eq('status', 'waiting')
+    .is('notified_at', null).or(`desired_to.is.null,desired_to.gt.${at}`).select('id').maybeSingle();
+  if (error) throw error;
+  if (!claimed) return unavailable();
+
+  // Claim before dispatch. A missing receipt might still mean a send, so don't blindly retry it.
+  let sent = false;
+  if (entry.invitee_user_id) {
+    const notice = await notificationService.createNotification({
+      userId: entry.invitee_user_id, type: 'waitlist_promoted', title, body, link, icon: '🎟️',
+      metadata: { event_type_id: entry.event_type_id }, context: 'personal', idempotencyKey: `waitlist:${entry.id}`,
+    });
+    sent = !!notice?.id;
+  } else if (entry.invitee_email && schedulingOn()) {
+    const result = await emailService.sendEmail({ to: entry.invitee_email, subject: title, html });
+    sent = result?.success === true && !result.preview;
+    if (result?.preview || ['EMAIL_REJECTED', 'EMAIL_UNAVAILABLE', 'EMAIL_INTERNAL_ADDRESS'].includes(result?.error)) {
+      // These outcomes are definitive non-sends. Leave the request available to its host.
+      const { error: resetError } = await supabaseAdmin.from('SchedulingWaitlist').update({ status: 'waiting' })
+        .eq('id', entry.id).eq('status', 'promoted').is('notified_at', null);
+      if (resetError) throw resetError;
+    }
+  }
+  if (!sent) {
+    return res.status(503).json({ error: 'NOTICE_UNCONFIRMED', message: 'We could not confirm the waitlist notice.' });
+  }
+  const { error: stampError } = await supabaseAdmin.from('SchedulingWaitlist')
+    .update({ notified_at: new Date().toISOString() }).eq('id', entry.id).eq('status', 'promoted');
+  if (stampError) throw stampError;
   res.json({ ok: true });
 }));
 
@@ -1691,17 +2357,25 @@ router.get('/polls/:id', asyncHandler(async (req, res) => {
   ]);
   res.json({ poll, options: options || [], votes: votes || [] });
 }));
-// Team availability (business round-robin pool) — per-member free grids.
+// Team availability — when each person on a business's team can be booked: worked out as a booking with them is, from the
+// opening hours (its main location's) and their own schedule when they set one.
 router.get('/team-availability', withOwner('view'), asyncHandler(async (req, res) => {
   if (req.scheduling.ownerType !== 'business') return res.status(400).json({ error: 'BUSINESS_ONLY' });
   const { from, to } = req.query;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
-  const { data: team } = await supabaseAdmin.from('BusinessTeam').select('user_id').eq('business_user_id', req.scheduling.ownerId).eq('is_active', true);
-  const memberIds = [...new Set((team || []).map((m) => m.user_id))];
-  const probe = { default_duration: 30, slot_interval_min: 30, buffer_before_min: 0, buffer_after_min: 0, min_notice_min: 0, max_horizon_days: 365, assignment_mode: 'one_on_one', schedule_id: null };
+  const team = await readAllRows((start, end) => supabaseAdmin.from('BusinessTeam')
+    .select('user_id', { count: 'exact' }).eq('business_user_id', req.scheduling.ownerId)
+    .eq('is_active', true).neq('role_base', 'viewer').order('id').range(start, end));
+  const memberIds = [...new Set(team.map((m) => m.user_id))];
+  const probe = { default_duration: 30, slot_interval_min: 30, buffer_before_min: 0, buffer_after_min: 0, min_notice_min: 0, max_horizon_days: 365, assignment_mode: 'one_on_one', availability_source: 'hybrid' };
   const freeByMember = {};
   for (const id of memberIds) {
-    freeByMember[id] = await availabilityService.computeSlots({ ownerType: 'user', ownerId: id, eventType: probe, from, to, viewerTimezone: req.query.tz });
+    const slots = await availabilityService.computeSlots({
+      ownerType: 'business', ownerId: req.scheduling.ownerId, hostUserId: id, eventType: probe, from, to, viewerTimezone: req.query.tz,
+    });
+    // A removed host can fall back to the owner's opening hours during this read.
+    // Only show times that can actually be assigned to this team member.
+    freeByMember[id] = slots.filter((slot) => slot.eligibleHosts.includes(id));
   }
   res.json({ members: memberIds, freeByMember });
 }));

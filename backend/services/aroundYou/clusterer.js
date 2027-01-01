@@ -1255,5 +1255,5 @@ async function clusterSections({ sections, rowsById, regionOfItem, regions, tier
 module.exports = {
   cleanPlace,
   clusterSections, eventTitle, eventBrief, normalLink, publishedAt, addToTimeline, STORY_COLUMNS, SOURCE_COLUMNS,
-  NOT_A_STORY, roadName,
+  NOT_A_STORY, roadName, roadOf, eventEnd, eventPlace,
 };

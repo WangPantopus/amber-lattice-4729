@@ -16,6 +16,8 @@ import SwiftUI
 // swiftlint:disable:next type_body_length
 struct RecurringSetupView: View {
     @State private var viewModel: RecurringSetupViewModel
+    @State private var choosingTime = false
+    @State private var proposedTime = TimeOfDay(hour: 0, minute: 0)
     @Environment(\.dismiss) private var dismiss
 
     init(viewModel: RecurringSetupViewModel) {
@@ -34,7 +36,7 @@ struct RecurringSetupView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .slotTakenSheet(
                 item: Binding(get: { viewModel.slotConflict }, set: { viewModel.slotConflict = $0 }),
-                tz: TimeZone.current.identifier,
+                tz: viewModel.timeZone.identifier,
                 onSelect: { _ in viewModel.dismissConflict() },
                 onPickAnother: { viewModel.dismissConflict() }
             )
@@ -63,16 +65,20 @@ struct RecurringSetupView: View {
     }
 
     private var loading: some View {
-        VStack(spacing: Spacing.s3) {
+        WideColumns {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .fill(Theme.Color.appSurfaceSunken)
                 .frame(height: 180)
+                .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .fill(Theme.Color.appSurfaceSunken)
                 .frame(height: 120)
+                .schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
         }
-        .padding(Spacing.s4)
+        .wideColumnsMargins()
+        .padding(.vertical, Spacing.s4)
         .frame(maxHeight: .infinity, alignment: .top)
+        .wideColumnsScreen()
         .accessibilityLabel("Loading")
     }
 
@@ -80,30 +86,47 @@ struct RecurringSetupView: View {
 
     private var configuring: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Text("Book the whole series in one go. We'll find the same time each week and flag any that's taken.")
+            // Where the screen holds two phone-wide columns: the weekday, time and count on the left, the dates
+            // they make on the right; elsewhere one column in this order.
+            WideColumns {
+                Text("\(viewModel.recapEventName) · \(viewModel.durationMin) min. Each visit is checked separately when you confirm.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
 
                 if viewModel.conflictHint {
-                    conflictBanner
+                    conflictBanner.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                 }
-                controlsCard
-                seriesStrip
-                EdgeOverline(text: viewModel.occurrenceOverline)
-                ForEach(viewModel.occurrences, id: \.index) { occurrence in
-                    occurrenceRow(occurrence)
+                controlsCard.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                if let problem = viewModel.dateProblem {
+                    Text(problem)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Color.warning)
+                        .schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                } else {
+                    seriesStrip.schedulingSection(.leading, order: 3, spacing: Spacing.s3)
+                    EdgeOverline(text: viewModel.occurrenceOverline).schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
+                    // Two across in a wide column, so a long series is in sight at once.
+                    SchedulingCardGrid(spacing: Spacing.s3, minimum: 300) {
+                        ForEach(viewModel.occurrences, id: \.index) { occurrence in
+                            occurrenceRow(occurrence)
+                        }
+                    }
+                    .schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
+                    summaryChip.schedulingSection(.trailing, order: 6, spacing: Spacing.s3)
                 }
-                summaryChip
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
         .safeAreaInset(edge: .bottom) {
-            EdgeDock {
-                PrimaryButton(title: "Review \(viewModel.count) bookings") {
+            EdgeDock(underTrailingColumn: true) {
+                PrimaryButton(title: viewModel.sessions.isEmpty ? "Review dates" : "Review \(viewModel.sessions.count) bookings") {
                     viewModel.review()
                 }
+                .disabled(viewModel.sessions.isEmpty)
             }
         }
     }
@@ -112,20 +135,34 @@ struct RecurringSetupView: View {
 
     private var recap: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                recapHeader
-                recapCard
-                recapTotalRow
+            // Where the screen holds two phone-wide columns: the series on the left, the totals on the right.
+            WideColumns {
+                recapHeader.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    Text("If a date is unavailable, the other visits can still be booked.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    recapCard
+                }
+                .disabled(viewModel.state == .confirming)
+                .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                recapTotalRow.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
         .safeAreaInset(edge: .bottom) {
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 PrimaryButton(
                     title: "Confirm \(viewModel.bookableCount) bookings",
                     isLoading: viewModel.state == .confirming
                 ) { await viewModel.confirm() }
-                GhostButton(title: "Adjust the series") { viewModel.backToConfigure() }
+                    .disabled(viewModel.bookableCount == 0 || viewModel.state == .confirming)
+                GhostButton(title: viewModel.removedIndices.isEmpty ? "Adjust the series" : "Reset dates and adjust the series") {
+                    viewModel.backToConfigure()
+                }
+                .disabled(viewModel.state == .confirming)
             }
         }
     }
@@ -140,7 +177,9 @@ struct RecurringSetupView: View {
                 Text("\(viewModel.bookableCount)-session series")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text(viewModel.recapEventName)
+                Text("\(viewModel.recapEventName) · \(viewModel.durationMin) min")
+                    .font(.subheadline)
+                Text("\(viewModel.cadence.rawValue) · \(viewModel.timeZone.identifier)")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
@@ -184,6 +223,8 @@ struct RecurringSetupView: View {
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(Circle())
                         .contentShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
+                        .hitAreaOnBigScreens(horizontal: 9, vertical: 9)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(weekdayDateLabel(occurrence.date))")
@@ -244,23 +285,31 @@ struct RecurringSetupView: View {
     private var controlsCard: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             field(label: "Repeats") {
-                HStack(spacing: Spacing.s2) {
-                    Icon(.arrowsRepeat, size: 15, color: viewModel.accent)
-                    Text("Weekly")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
-                    Spacer()
-                    Icon(.chevronDown, size: 16, color: Theme.Color.appTextMuted)
+                Menu {
+                    ForEach(RecurringSetupViewModel.Cadence.allCases) { cadence in
+                        Button(cadence.rawValue) { viewModel.setCadence(cadence) }
+                    }
+                } label: {
+                    HStack(spacing: Spacing.s2) {
+                        Icon(.arrowsRepeat, size: 15, color: viewModel.accent)
+                        Text(viewModel.cadence.rawValue)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.Color.appText)
+                        Spacer()
+                        Icon(.chevronDown, size: 16, color: Theme.Color.appTextMuted)
+                    }
+                    .padding(.horizontal, Spacing.s3)
+                    .frame(height: 42)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                            .stroke(Theme.Color.appBorder, lineWidth: 1)
+                    )
                 }
-                .padding(.horizontal, Spacing.s3)
-                .frame(height: 42)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
+                .accessibilityLabel("Repeats")
+                .accessibilityValue(viewModel.cadence.rawValue)
             }
-            field(label: "On") { weekdayChips }
-            field(label: "Time") { timeRow }
+            field(label: viewModel.cadence == .monthly ? "First visit" : "On") { weekdayChips }
+            field(label: "Time · \(viewModel.timeZone.identifier)") { timeRow }
             field(label: "How many") { countStepper }
         }
         .padding(Spacing.s3)
@@ -297,6 +346,8 @@ struct RecurringSetupView: View {
                                 .stroke(isSelected ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerCardHover(cornerRadius: Radii.md)
+                        .hitAreaOnBigScreens(vertical: 6)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Calendar(identifier: .gregorian).weekdaySymbols[index])
@@ -307,10 +358,10 @@ struct RecurringSetupView: View {
 
     private var timeRow: some View {
         HStack(spacing: 0) {
-            // The design's sky time pill (clock + time + chevron). A hidden
-            // system DatePicker is overlaid so the chip stays an interactive,
-            // platform-native time field while matching the pill visual.
-            ZStack {
+            Button {
+                proposedTime = viewModel.visitTime
+                choosingTime = true
+            } label: {
                 HStack(spacing: 7) {
                     Icon(.clock, size: 13, color: viewModel.accent)
                     Text(viewModel.timeLabel)
@@ -324,48 +375,64 @@ struct RecurringSetupView: View {
                 .background(viewModel.accentBg)
                 .overlay(Capsule().stroke(Theme.Color.primary100, lineWidth: 1))
                 .clipShape(Capsule())
-
-                DatePicker(
-                    "",
-                    selection: Binding(get: { viewModel.timeOfDay }, set: { viewModel.timeOfDay = $0 }),
-                    displayedComponents: .hourAndMinute
-                )
-                .labelsHidden()
-                .blendMode(.destinationOver)
-                .opacity(0.02)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .fixedSize()
+            .buttonStyle(.plain)
+            .accessibilityLabel("Visit time")
+            .accessibilityValue("\(viewModel.timeLabel) · \(viewModel.timeZone.identifier)")
+            .accessibilityIdentifier("scheduling.recurringSetup.time")
+            .sheet(isPresented: $choosingTime) {
+                SchedulingTimePickerSheet(title: "Visit time", time: $proposedTime) {
+                    viewModel.visitTime = proposedTime
+                    choosingTime = false
+                }
+            }
             Spacer()
         }
-        .accessibilityIdentifier("scheduling.recurringSetup.time")
     }
 
     private var countStepper: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Button { viewModel.toggleCountPicker() } label: {
-                    Text("for \(viewModel.count) sessions")
+                    Text(viewModel.endCondition == .count ? "for \(viewModel.count) sessions" : "Until a date")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 Spacer()
-                HStack(spacing: 0) {
-                    stepperButton(icon: .minus, enabled: viewModel.count > viewModel.minCount, accented: false) {
-                        viewModel.decrementCount()
+                if viewModel.endCondition == .untilDate {
+                    DatePicker(
+                        "Last possible date",
+                        selection: Binding(get: { viewModel.throughDate }, set: viewModel.setThroughDate),
+                        in: Calendar.current.startOfDay(for: Date())...,
+                        displayedComponents: .date
+                    )
+                    .environment(\.timeZone, viewModel.timeZone)
+                    .labelsHidden()
+                } else {
+                    HStack(spacing: 0) {
+                        stepperButton(icon: .minus, enabled: viewModel.count > viewModel.minCount, accented: false) {
+                            viewModel.decrementCount()
+                        }
+                        Text("\(viewModel.count)")
+                            .font(.system(size: 13, weight: .bold))
+                            .monospacedDigit()
+                            .frame(minWidth: 34, minHeight: 34)
+                        stepperButton(icon: .plus, enabled: viewModel.count < viewModel.maxCount, accented: true) {
+                            viewModel.incrementCount()
+                        }
                     }
-                    Text("\(viewModel.count)")
-                        .font(.system(size: 13, weight: .bold))
-                        .monospacedDigit()
-                        .frame(minWidth: 34, minHeight: 34)
-                    stepperButton(icon: .plus, enabled: viewModel.count < viewModel.maxCount, accented: true) { viewModel.incrementCount() }
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                            .stroke(Theme.Color.appBorder, lineWidth: 1.5)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 }
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1.5)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
             if viewModel.countPickerExpanded {
                 countPickerPanel
@@ -390,6 +457,8 @@ struct RecurringSetupView: View {
                             .background(isActive ? viewModel.accentBg : Color.clear)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                             .contentShape(Rectangle())
+                            .pointerCardHover(cornerRadius: Radii.sm)
+                            .hitAreaOnBigScreens(vertical: 7)
                     }
                     .buttonStyle(.plain)
                 }
@@ -420,13 +489,15 @@ struct RecurringSetupView: View {
                                 )
                                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                                 .contentShape(Rectangle())
+                                .pointerCardHover(cornerRadius: Radii.md)
+                                .hitAreaOnBigScreens(vertical: 5)
                         }
                         .buttonStyle(.plain)
                     }
                 }
             }
 
-            Text("We'll find \(viewModel.timeLabel) each week and flag any that's taken.")
+            Text("Availability at \(viewModel.timeLabel) is checked when you confirm.")
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -442,6 +513,8 @@ struct RecurringSetupView: View {
             Icon(icon, size: 14, color: enabled ? (accented ? viewModel.accent : Theme.Color.appTextStrong) : Theme.Color.appTextMuted)
                 .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(horizontal: 5, vertical: 5)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -453,7 +526,7 @@ struct RecurringSetupView: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             HStack(spacing: Spacing.s1) {
                 Icon(.calendarRange, size: 13, color: Theme.Color.appTextSecondary)
-                Text("Your \(viewModel.count) \(viewModel.weekdayName)s")
+                Text("\(viewModel.sessions.count) visits · \(viewModel.patternLabel)")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextStrong)
             }
@@ -536,7 +609,7 @@ struct RecurringSetupView: View {
 
     private func occurrenceTileIcon(_ status: RecurringSetupViewModel.OccurrenceStatus) -> PantopusIcon {
         switch status {
-        case .open: .calendarCheck
+        case .open: .clock
         case .conflict: .alertCircle
         case .unavailable: .calendarX
         }
@@ -544,7 +617,7 @@ struct RecurringSetupView: View {
 
     private func occurrenceTileFg(_ status: RecurringSetupViewModel.OccurrenceStatus) -> Color {
         switch status {
-        case .open: Theme.Color.success
+        case .open: Theme.Color.appTextSecondary
         case .conflict: Theme.Color.warning
         case .unavailable: Theme.Color.appTextMuted
         }
@@ -552,7 +625,7 @@ struct RecurringSetupView: View {
 
     private func occurrenceTileBg(_ status: RecurringSetupViewModel.OccurrenceStatus) -> Color {
         switch status {
-        case .open: Theme.Color.successBg
+        case .open: Theme.Color.appSurfaceSunken
         case .conflict: Theme.Color.warningBg
         case .unavailable: Theme.Color.appSurfaceSunken
         }
@@ -571,16 +644,16 @@ struct RecurringSetupView: View {
         switch status {
         case .open:
             HStack(spacing: Spacing.s1) {
-                Icon(.check, size: 10, strokeWidth: 3, color: Theme.Color.success)
-                Text("Open")
+                Icon(.clock, size: 10, strokeWidth: 3, color: Theme.Color.appTextSecondary)
+                Text("Planned")
                     .font(.system(size: 10, weight: .bold))
                     .textCase(.uppercase)
-                    .foregroundStyle(Theme.Color.success)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
             }
             .padding(.horizontal, Spacing.s2)
             .padding(.vertical, 2)
-            .background(Theme.Color.successBg)
-            .overlay(Capsule().stroke(Theme.Color.successLight, lineWidth: 1))
+            .background(Theme.Color.appSurfaceSunken)
+            .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
         case .conflict:
             HStack(spacing: Spacing.s1) {
@@ -609,7 +682,7 @@ struct RecurringSetupView: View {
         HStack(spacing: Spacing.s3) {
             Icon(.arrowsRepeat, size: 15, color: viewModel.accent)
             VStack(alignment: .leading, spacing: 1) {
-                Text("\(viewModel.bookableCount) sessions · \(viewModel.weekdayName) \(viewModel.timeLabel)")
+                Text("\(viewModel.bookableCount) sessions · \(viewModel.patternLabel) \(viewModel.timeLabel)")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Theme.Color.primary700)
                 Text(summarySubtitle)
@@ -639,24 +712,47 @@ struct RecurringSetupView: View {
     // MARK: - Booked
 
     private func booked(count: Int) -> some View {
-        VStack(spacing: Spacing.s4) {
-            Spacer(minLength: 0)
-            EdgeIconHalo(icon: .checkCircle, tone: .success, size: 84)
-            VStack(spacing: Spacing.s2) {
-                Text("Your series is booked")
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                Text("\(count) \(count == 1 ? "session" : "sessions") confirmed. We've sent the details along.")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 250)
+        let complete = count == viewModel.receipt.count
+        let uncertain = viewModel.receipt.contains { $0.outcome == .uncertain }
+        return ScrollView {
+            WideColumns {
+                VStack(spacing: Spacing.s3) {
+                    EdgeIconHalo(icon: complete ? .checkCircle : .clock, tone: complete ? .success : .warning, size: 84)
+                    Text(uncertain ? "Check your calendar" : "\(count) of \(viewModel.receipt.count) booked")
+                        .font(.headline)
+                        .foregroundStyle(Theme.Color.appText)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(uncertain ? "We couldn’t verify every date. Check your bookings before trying again."
+                        : "Only visits marked Booked are confirmed.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    ForEach(viewModel.receipt) { visit in
+                        VStack(alignment: .leading, spacing: Spacing.s1) {
+                            Text(EdgeFormat.dayTime(visit.id, tz: viewModel.timeZone.identifier) ?? visit.id)
+                                .font(.body)
+                                .foregroundStyle(Theme.Color.appText)
+                            Text(visit.outcome.rawValue)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(visit.outcome == .confirmed ? Theme.Color.success : Theme.Color.appTextSecondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        Divider()
+                    }
+                }
+                .schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
             }
-            Spacer(minLength: 0)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
-        .padding(.horizontal, Spacing.s5)
+        .wideColumnsScreen()
         .safeAreaInset(edge: .bottom) {
-            EdgeDock { PrimaryButton(title: "Done") { dismiss() } }
+            EdgeDock(underTrailingColumn: true) { PrimaryButton(title: "Done") { dismiss() } }
         }
     }
 
@@ -671,13 +767,13 @@ struct RecurringSetupView: View {
     }
 
     private func weekdayDateLabel(_ date: Date) -> String {
-        formatted(date, template: "EEEMMMd")
+        formatted(date, template: "EEEyMMMd")
     }
 
     private func formatted(_ date: Date, template: String) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US")
-        formatter.timeZone = .current
+        formatter.timeZone = viewModel.timeZone
         formatter.setLocalizedDateFormatFromTemplate(template)
         return formatter.string(from: date)
     }

@@ -213,6 +213,16 @@ final class AccessCodesViewModel: ListOfRowsDataSource {
         rebuild()
     }
 
+    /// A tap on a row shows its code.
+    func opened(_ secretId: String) {
+        revealedIds = [secretId]
+        rebuild()
+    }
+
+    func code(_ secretId: String) -> HomeAccessSecretDTO? {
+        secrets.first { $0.id == secretId }
+    }
+
     /// Copy the secret's literal value to the system clipboard. Fires the
     /// "Code copied" toast on success — the toast clears after ~2 seconds.
     func copyValue(for secretId: String) {
@@ -248,9 +258,7 @@ final class AccessCodesViewModel: ListOfRowsDataSource {
             guard generation == readGeneration, !Task.isCancelled else { return }
             secrets = response.secrets
             loadedOnce = true
-            canManage = response.canManage == true && response.allowedVisibilities?.contains {
-                AccessVisibility(rawValue: $0) != nil
-            } == true
+            canManage = Self.canManage(response)
             rebuild()
         } catch {
             guard generation == readGeneration, !Task.isCancelled else { return }
@@ -261,6 +269,11 @@ final class AccessCodesViewModel: ListOfRowsDataSource {
                 ? AccessCodesRefusal.list
                 : "Couldn't load access codes. Try again.")
         }
+    }
+
+    /// The person may change codes, and shares with someone this app knows.
+    static func canManage(_ response: HomeAccessSecretsResponse) -> Bool {
+        response.canManage == true && response.allowedVisibilities?.contains { AccessVisibility(rawValue: $0) != nil } == true
     }
 
     // MARK: - Toast
@@ -421,5 +434,31 @@ final class AccessCodesViewModel: ListOfRowsDataSource {
     static func mask(for value: String) -> String {
         let length = max(1, min(12, value.count))
         return String(repeating: "•", count: max(length, 4))
+    }
+}
+
+/// The code open beside the list on a big screen.
+extension AccessCodesViewModel: AccessCodeReader {
+    var isReadingCodes: Bool {
+        if case .loading = state { return true }
+        return false
+    }
+
+    var readFailure: String? {
+        if case let .error(message) = state { return message }
+        return nil
+    }
+
+    func readAgain() async {
+        await load()
+    }
+
+    func editCode(_ secretId: String) {
+        openKebab(for: secretId)
+    }
+
+    /// The list closes a row it lost.
+    func hasLost(_: String) -> Bool {
+        false
     }
 }

@@ -54,7 +54,6 @@ fun PlaceSectionCard(
     sparkline: Boolean = false,
     actionLabel: String? = null,
     inline: Boolean = false,
-    compact: Boolean = false,
     onTap: (() -> Unit)? = null,
     onAction: (() -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
@@ -147,7 +146,7 @@ fun PlaceSectionCard(
         modifier =
             tappable
                 .fillMaxWidth()
-                .padding(if (compact) 14.dp else 16.dp)
+                .padding(16.dp)
                 .testTag("place.section.$title"),
     ) {
         Row(

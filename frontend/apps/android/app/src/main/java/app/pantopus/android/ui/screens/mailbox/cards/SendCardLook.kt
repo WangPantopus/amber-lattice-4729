@@ -914,7 +914,7 @@ internal fun lookTakeBackLine(
     if (comesRightAway(to, arrival)) {
         RIGHT_AWAY_NO_TAKE_BACK
     } else if (to is CardRecipient.Email || to is CardRecipient.Link) {
-        "You can take it back until they open it."
+        "You can take it back until they save it to a mailbox."
     } else {
         "You can take it back until the carrier picks it up at 7 a.m. their time."
     }
@@ -958,9 +958,9 @@ internal fun lookCard(
         mood = PhotoStyles.of(card?.front)?.mood ?: card?.mood ?: design.mood,
         front = card?.front,
         // A thank-you card (cards-next Wave 5): its name, strip and cream envelope, as it will arrive.
-        name = card?.name?.takeIf { card.isThankYou },
-        strip = card?.strip?.takeIf { card.isThankYou },
-        cream = card?.isThankYou == true && card.envelope == "cream",
+        name = card?.ownName,
+        strip = card?.ownStrip,
+        cream = card?.cream == true,
     )
 }
 

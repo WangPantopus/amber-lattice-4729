@@ -44,11 +44,15 @@ data class PlanGuestRow(
     val inviteId: String? = null,
     val requestId: String? = null,
     val removal: PlanGuestRemoval? = null,
+    /** Not in: there is only an invitation to take back. */
+    val onlyInvited: Boolean = false,
     /** How many come with this row: adults (or people) and kids. */
     val adults: Int = 1,
     val kids: Int = 0,
     /** The holidays' chip in (extras section 3): whether they said they paid, and `who` for "Mark paid". */
     val chipIn: PlanChipInMarkDto? = null,
+    /** What they wrote with their answer ("I'll bring bread"). The invitation doesn't have it; the plan's people do. */
+    val note: String? = null,
 )
 
 /** The counts at the top: "{9} coming · {6 adults, 3 kids}", "{2} maybe", "{3} haven't answered". */
@@ -137,13 +141,18 @@ data class PlanGuestsUi(
                             adults = person.partySize,
                             kids = person.kidsCount ?: 0,
                             chipIn = person.chipIn,
+                            note = person.note,
                         )
                     }
             return invited + others
         }
 
     /** "Maybe". */
-    val maybe: List<PlanGuestRow> get() = rows.filter { it.state == STATE_MAYBE }.map { inviteRow(it, plan?.people.orEmpty()) }
+    val maybe: List<PlanGuestRow>
+        get() =
+            rows.filter { it.state == STATE_MAYBE }.map { row ->
+                inviteRow(row, plan?.people.orEmpty()).let { it.copy(onlyInvited = it.removal == PlanGuestRemoval.Invite) }
+            }
 
     /** "Haven't answered": accounts, addresses, opened text invites, then one row a text invite nobody opened. */
     val noAnswer: List<PlanGuestRow>
@@ -169,6 +178,7 @@ data class PlanGuestsUi(
                         channel = row.channel.takeIf { row.person == null },
                         inviteId = row.id,
                         removal = PlanGuestRemoval.Invite.takeIf { row.canCancel },
+                        onlyInvited = true,
                     )
                 }
             val unopened =
@@ -252,6 +262,7 @@ data class PlanGuestsUi(
             adults = guest?.adults ?: match?.partySize ?: row.party?.adults ?: 1,
             kids = guest?.kids ?: match?.kidsCount ?: row.party?.kids ?: 0,
             chipIn = row.chipIn ?: match?.chipIn,
+            note = match?.note,
         )
     }
 

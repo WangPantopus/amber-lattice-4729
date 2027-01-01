@@ -5,14 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { getAuthToken } from '@pantopus/api';
 import * as api from '@pantopus/api';
 import { Building2, Shield, CheckCircle, XCircle, Clock } from 'lucide-react';
+import { ROLE_LABELS, ROLE_LINES } from '@/components/business/seats/SeatCard';
 
-const ROLE_LABELS: Record<string, string> = {
-  owner: 'Owner',
-  admin: 'Admin',
-  editor: 'Editor',
-  staff: 'Staff',
-  viewer: 'Viewer',
-};
 
 export default function SeatInviteAcceptPage() {
   return (
@@ -57,7 +51,6 @@ function SeatInviteAcceptContent() {
       setLoading(false);
       return;
     }
-    if (!isLoggedIn) { setLoading(false); return; }
     void loadInvite();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, mounted, isLoggedIn]);
@@ -122,17 +115,30 @@ function SeatInviteAcceptContent() {
     );
   }
 
-  // Invite details require authentication. Keep the invitation as the return
-  // destination instead of turning a signed-out visitor into an invalid-token error.
-  if (!isLoggedIn && token) {
+  // Signed out: who invites them, to what, and which address it was sent to. Answering needs their account; the
+  // invitation is where they come back to, and an account made here starts with that address.
+  if (!isLoggedIn && token && (invite || !error)) {
     const returnTo = encodeURIComponent(`/invite/seat?token=${token}`);
+    const email = invite?.invite_email?.includes('@') ? invite.invite_email : null;
+    const prefill = email ? `&email=${encodeURIComponent(email)}` : '';
     return (
       <div className="min-h-screen bg-app flex items-center justify-center p-4">
         <div className="bg-surface rounded-2xl border border-app shadow-lg p-8 max-w-md w-full text-center space-y-4">
-          <h1 className="text-lg font-semibold text-app">Business Seat Invitation</h1>
-          <p className="text-sm text-app-secondary">Sign in with the invited email to review this invitation before accepting.</p>
-          <button onClick={() => router.push(`/login?redirectTo=${returnTo}`)} className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700">Log in to review invitation</button>
-          <button onClick={() => router.push(`/register?redirectTo=${returnTo}`)} className="text-sm text-violet-600 hover:underline">Create an account</button>
+          <h1 className="text-lg font-semibold text-app break-words">
+            {invite?.business?.name ? `${invite.business.name} invites you to its team` : 'You’re invited to a team'}
+          </h1>
+          {invite && (
+            <p className="text-sm text-app-secondary">
+              As {ROLE_LABELS[invite.role_base] || invite.role_base}: {ROLE_LINES[invite.role_base]}
+            </p>
+          )}
+          <p className="text-sm text-app-secondary break-words">
+            {email
+              ? <>Sent to <strong className="text-app">{email}</strong>. Sign in with that address to answer.</>
+              : 'Sign in with the address it was sent to.'}
+          </p>
+          <button onClick={() => router.push(`/login?redirectTo=${returnTo}`)} className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700">Sign in to review the invitation</button>
+          <button onClick={() => router.push(`/register?redirectTo=${returnTo}${prefill}`)} className="text-sm text-violet-600 hover:underline">Create an account</button>
         </div>
       </div>
     );
@@ -146,7 +152,7 @@ function SeatInviteAcceptContent() {
           <div className="w-12 h-12 rounded-xl bg-red-50 flex items-center justify-center mx-auto mb-4">
             <XCircle className="w-6 h-6 text-red-500" />
           </div>
-          <h2 className="text-lg font-semibold text-app mb-2">Invitation Error</h2>
+          <h2 className="text-lg font-semibold text-app mb-2">This invitation can’t be opened</h2>
           <p className="text-sm text-app-secondary mb-6">{error}</p>
           <button
             onClick={() => router.push('/app')}
@@ -201,8 +207,7 @@ function SeatInviteAcceptContent() {
           <div className="w-14 h-14 rounded-xl bg-white/20 flex items-center justify-center mx-auto mb-4">
             <Building2 className="w-7 h-7 text-white" />
           </div>
-          <h1 className="text-xl font-bold text-white">Business Seat Invitation</h1>
-          <p className="text-violet-200 text-sm mt-1">You&apos;ve been invited to join a business team</p>
+          <h1 className="text-xl font-bold text-white">You&apos;re invited to a team</h1>
         </div>
 
         {/* Details */}
@@ -218,7 +223,7 @@ function SeatInviteAcceptContent() {
           {/* Seat details */}
           <div className="rounded-xl border border-app bg-surface-raised p-4 space-y-3">
             <div className="flex justify-between items-center">
-              <span className="text-sm text-app-secondary">Your seat name</span>
+              <span className="text-sm text-app-secondary">Your name on the team</span>
               <span className="text-sm font-medium text-app">{invite?.display_name || 'Team member'}</span>
             </div>
             <div className="flex justify-between items-center">
@@ -227,14 +232,14 @@ function SeatInviteAcceptContent() {
                 {ROLE_LABELS[invite?.role_base || ''] || invite?.role_base || 'Viewer'}
               </span>
             </div>
-
+            {ROLE_LINES[invite?.role_base || ''] && <p className="text-xs text-app-secondary">{ROLE_LINES[invite?.role_base || '']}</p>}
           </div>
 
           {/* Privacy notice */}
           <div className="flex items-start gap-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3">
             <Shield className="w-4 h-4 text-violet-600 flex-shrink-0 mt-0.5" />
             <p className="text-xs text-violet-700">
-              <strong>Your privacy is protected.</strong> When you accept, you&apos;ll interact through your seat identity. Your personal profile, connections, and activity are never shared with the business.
+              <strong>Your own profile stays private.</strong> Customers see your name on the team. Your profile, connections and activity aren&apos;t shared with the business.
             </p>
           </div>
 
@@ -258,7 +263,7 @@ function SeatInviteAcceptContent() {
               disabled={accepting || declining}
               className="flex-1 px-4 py-2.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 disabled:opacity-50 transition"
             >
-              {accepting ? 'Accepting…' : (isLoggedIn ? 'Accept & join' : 'Log in to accept')}
+              {accepting ? 'Accepting…' : (isLoggedIn ? 'Accept & join' : 'Sign in to accept')}
             </button>
           </div>
 

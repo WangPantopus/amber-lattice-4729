@@ -32,6 +32,8 @@ export default function Screen({ open, onClose, title, close = 'back', right, fo
     const onKey = (e: KeyboardEvent) => {
       // Only the top screen answers Escape.
       if (e.key !== 'Escape' || !panel.current) return;
+      // A question over it answers its own Escape.
+      if (document.querySelector('[role="alertdialog"]')) return;
       const screens = document.querySelectorAll('[data-profile-screen]');
       if (screens[screens.length - 1] !== panel.current) return;
       e.stopPropagation();

@@ -66,8 +66,7 @@ data class ManualBookingUiState(
     val inviteeEmail: String = "",
     val inviteePhone: String = "",
     val note: String = "",
-    val skipApproval: Boolean = false,
-    val skipNotifications: Boolean = false,
+    val address: String = "",
     val creating: Boolean = false,
     val createError: String? = null,
     val createdBookingId: String? = null,
@@ -76,6 +75,14 @@ data class ManualBookingUiState(
 ) {
     val zoneName: String get() = zone.id.substringAfterLast('/').replace('_', ' ')
     val tzLabel: String get() = "Times in $zoneName · tap to change"
+
+    /** A business's service done at the customer's: where to go, if they know it. */
+    val goesToInvitee: Boolean
+        get() = pillar == SchedulingPillar.Business && eventTypes.any { it.id == selectedEventTypeId && it.locationMode == "ask" }
+
+    /** Who was told of the booking, by the email they were booked with; nothing goes to a phone number. */
+    val inviteeTold: String?
+        get() = inviteeName.trim().substringBefore(' ').takeIf { contactMode == ContactMode.Email && inviteeEmail.isNotBlank() }
 
     val canContinue: Boolean
         get() =
@@ -172,9 +179,7 @@ class ManualBookingViewModel
 
         fun setNote(value: String) = _state.update { it.copy(note = value) }
 
-        fun setSkipApproval(value: Boolean) = _state.update { it.copy(skipApproval = value) }
-
-        fun setSkipNotifications(value: Boolean) = _state.update { it.copy(skipNotifications = value) }
+        fun setAddress(value: String) = _state.update { it.copy(address = value.take(MAX_ADDRESS)) }
 
         fun selectDay(day: LocalDate) {
             _state.update { it.copy(selectedDay = day, daySlots = slotsForDay(day)) }
@@ -297,6 +302,7 @@ class ManualBookingViewModel
                     inviteePhone = if (current.contactMode == ContactMode.Phone) current.inviteePhone.trim().ifBlank { null } else null,
                     inviteeTimezone = zone.id,
                     intakeAnswers = current.note.trim().takeIf { it.isNotEmpty() }?.let { mapOf("note" to it) },
+                    address = current.address.trim().takeIf { current.goesToInvitee && it.isNotEmpty() },
                 )
             when (val r = repo.createBooking(owner, body)) {
                 is NetworkResult.Success ->
@@ -392,5 +398,8 @@ class ManualBookingViewModel
             const val WINDOW_DAYS = 14L
             const val SECONDS_PER_DAY = 86_400L
             const val ALT_COUNT = 3
+
+            /** The server's limit. */
+            const val MAX_ADDRESS = 300
         }
     }

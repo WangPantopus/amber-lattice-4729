@@ -44,7 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.users.InviteProgressDto
 import app.pantopus.android.data.api.models.users.MonthlyReceiptDto
+import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.you.me.InviteProgressCard
 import app.pantopus.android.ui.screens.you.me.MonthlyReceiptCard
 import app.pantopus.android.ui.theme.PantopusColors
@@ -66,18 +68,24 @@ internal fun OwnerTopBar(
     cover: Boolean,
     onClose: () -> Unit,
     onShare: (() -> Unit)?,
+    /** The bar's Profile tab (founder, 2026-12-03): ☰, the side menu, where the cover has ✕. */
+    onMenu: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s1).testTag("ownerProfileTopBar"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProfileIconButton(
-            icon = if (cover) PantopusIcon.X else PantopusIcon.ChevronLeft,
-            label = if (cover) "Close" else "Back",
-            onClick = onClose,
-            iconSize = if (cover) 24.dp else 26.dp,
-            testTag = "ownerProfileClose",
-        )
+        if (onMenu != null) {
+            NavigationMenuButton(onClick = onMenu, testTag = "profile.menu")
+        } else {
+            ProfileIconButton(
+                icon = if (cover) PantopusIcon.X else PantopusIcon.ChevronLeft,
+                label = if (cover) "Close" else "Back",
+                onClick = onClose,
+                iconSize = if (cover) 24.dp else 26.dp,
+                testTag = "ownerProfileClose",
+            )
+        }
         Text(
             text = "Your profile",
             fontSize = 17.sp,
@@ -153,6 +161,8 @@ internal fun PreviewBanner(
 internal fun PreviewAsSheet(
     onPick: (PreviewAudience) -> Unit,
     onDismiss: () -> Unit,
+    /** Today's three, or the link, the six distances and connections (the profile with sources, phase 5). */
+    audiences: List<PreviewAudience> = PreviewAudience.CLASSIC,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -184,7 +194,7 @@ internal fun PreviewAsSheet(
                 modifier = Modifier.padding(start = Spacing.s1, end = Spacing.s1, top = Spacing.s1, bottom = Spacing.s4),
             )
             AboutCard(tag = "ownerPreviewChoices") {
-                PreviewAudience.entries.forEachIndexed { index, audience ->
+                audiences.forEachIndexed { index, audience ->
                     if (index > 0) AboutDivider()
                     PreviewChoiceRow(audience = audience, onClick = { onPick(audience) })
                 }
@@ -211,6 +221,7 @@ private fun PreviewChoiceRow(
             PreviewAudience.Anyone -> Triple(PantopusIcon.Globe, PantopusColors.primary600, PantopusColors.primary100)
             PreviewAudience.Neighbors -> Triple(PantopusIcon.Home, PantopusColors.home, PantopusColors.homeBg)
             PreviewAudience.Connections -> Triple(PantopusIcon.Users, PantopusColors.magic, PantopusColors.magicBg)
+            else -> Triple(PantopusIcon.MapPin, PantopusColors.home, PantopusColors.homeBg)
         }
     Row(
         modifier =
@@ -249,10 +260,12 @@ internal fun OwnerTips(
     tips: List<OwnerTip>,
     onOpen: (OwnerTip) -> Unit,
     onDismiss: (OwnerTip) -> Unit,
+    /** The gap above: under the actions today; none under the sources page's header card, which has its own. */
+    topPadding: androidx.compose.ui.unit.Dp = Spacing.s4,
 ) {
     if (tips.isEmpty()) return
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = Spacing.s4).testTag("ownerTips"),
+        modifier = Modifier.fillMaxWidth().padding(top = topPadding).testTag("ownerTips"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         tips.forEach { tip ->
@@ -362,6 +375,8 @@ internal fun OwnerAccountSection(
     onShareMonth: () -> Unit,
     onOpenInvite: () -> Unit,
     onLogOut: () -> Unit,
+    /** This page has no Record tab, where Saved is otherwise. */
+    listsSaved: Boolean = false,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).testTag("ownerAccountSection"),
@@ -384,6 +399,10 @@ internal fun OwnerAccountSection(
                 AboutDivider()
                 AccountRow(PantopusIcon.Hand, "Support trains", null, navigation.onOpenSupportTrains, "ownerRowSupportTrains")
                 AboutDivider()
+                if (listsSaved) {
+                    AccountRow(PantopusIcon.Bookmark, "Saved", null, { SavedDoor.openAll() }, "ownerRowSaved")
+                    AboutDivider()
+                }
                 AccountRow(PantopusIcon.Bookmark, "Saved places", null, navigation.onOpenSavedPlaces, "ownerRowSavedPlaces")
                 AboutDivider()
                 AccountRow(
@@ -418,7 +437,7 @@ internal fun OwnerAccountSection(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
             ) {
                 PantopusIconImage(icon = PantopusIcon.DoorOpen, contentDescription = null, size = 20.dp, tint = PantopusColors.error)
-                Text(text = "Log out", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.error)
+                Text(text = "Sign out", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.error)
             }
         }
         Spacer(Modifier.height(Spacing.s6))
@@ -702,7 +721,7 @@ internal fun PreviewHeaderActions(
     firstName: String,
 ) {
     ProfileActionRow(profileLargeText()) {
-        when (audience) {
+        when (audience.classic) {
             PreviewAudience.Anyone ->
                 ProfileActionButton(
                     title = "Join Pantopus to connect with $firstName",
@@ -712,10 +731,8 @@ internal fun PreviewHeaderActions(
                     modifier = Modifier.weight(1f),
                     testTag = "ownerPreviewJoin",
                 )
-            PreviewAudience.Neighbors -> {
+            PreviewAudience.Neighbors ->
                 ProfileActionButton("Connect", PantopusIcon.UserPlus, primary = true, onClick = {}, modifier = Modifier.weight(1f))
-                ProfileActionButton("Message", PantopusIcon.MessageSquare, primary = false, onClick = {}, modifier = Modifier.weight(1f))
-            }
             PreviewAudience.Connections -> {
                 ProfileActionButton("Message", PantopusIcon.MessageSquare, primary = true, onClick = {}, modifier = Modifier.weight(1f))
                 ProfileActionButton(
@@ -727,6 +744,7 @@ internal fun PreviewHeaderActions(
                     trailingIcon = PantopusIcon.ChevronDown,
                 )
             }
+            else -> Unit
         }
     }
 }

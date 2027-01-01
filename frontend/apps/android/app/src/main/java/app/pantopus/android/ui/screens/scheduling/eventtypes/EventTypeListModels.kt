@@ -27,6 +27,8 @@ data class EventTypeRowUi(
     val slug: String? = null,
     /** "N hosts" pill next to the name (design EventRow `hosts`); null hides it. */
     val hostsBadge: String? = null,
+    /** More than one seat: it keeps a waitlist for when it is full. */
+    val hasSeats: Boolean = false,
 )
 
 /**

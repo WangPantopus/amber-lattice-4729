@@ -109,11 +109,13 @@ struct FeedRadiusSuggestionBanner: View {
                     .padding(.vertical, 6)
                     .background(isExpand ? Theme.Color.primarySolid : Theme.Color.magic)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulseRadiusSuggestionApply")
             Button(action: onDismiss) {
                 Icon(.x, size: 16, color: Theme.Color.appTextMuted)
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss radius suggestion")

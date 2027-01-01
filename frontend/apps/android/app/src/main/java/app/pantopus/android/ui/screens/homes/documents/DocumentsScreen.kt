@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.security.SecureScreenEffect
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
 import app.pantopus.android.data.api.models.homes.HomeDocumentDto
@@ -56,6 +57,8 @@ fun DocumentsScreen(
         viewModel.load()
         Analytics.track(AnalyticsEvent.ScreenDocumentsViewed)
     }
+
+    SecureScreenEffect()
 
     Box(modifier = Modifier.fillMaxSize().testTag("documentsList")) {
         ListOfRowsScreen(

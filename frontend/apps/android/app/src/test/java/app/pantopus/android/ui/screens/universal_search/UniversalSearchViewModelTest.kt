@@ -2,7 +2,7 @@
 
 package app.pantopus.android.ui.screens.universal_search
 
-import app.pantopus.android.data.api.models.universalsearch.UniversalSearchGigDto
+import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchProfileDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -70,7 +70,7 @@ class UniversalSearchViewModelTest {
     fun `task projection falls back to untitled and maps the gig route`() {
         val row =
             UniversalSearchViewModel.projectTask(
-                UniversalSearchGigDto(id = "g1", title = null, category = "handyman", price = 80.0),
+                GigDto(id = "g1", title = "", category = "handyman", price = 80.0),
             )
         assertEquals("Untitled Task", row.title)
         assertEquals("handyman", row.subtitle)

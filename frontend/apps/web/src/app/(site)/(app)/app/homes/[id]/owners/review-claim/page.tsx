@@ -16,6 +16,11 @@ import { RETURN_REFRESH_MS, transientFailure } from '@/components/home/returnRef
 
 type ClaimTab = 'ownership' | 'residency';
 
+// A claim on a home that already has an owner, or a disputed one: Pantopus decides it, and the server keeps who made it
+// and their documents from the people at the home (homeClaimRoutingService.isAgainstHousehold).
+const pantopusDecides = (claim: { routing_classification?: string | null; claim_phase_v2?: string | null; challenge_state?: string | null }) =>
+  claim.routing_classification === 'challenge_claim' || claim.claim_phase_v2 === 'challenged' || claim.challenge_state === 'challenged';
+
 function ReviewClaimContent() {
   const router = useRouter();
   const { id: homeId } = useParams<{ id: string }>();
@@ -202,7 +207,7 @@ function ReviewClaimContent() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-app-text">
-                      {claim.claimant?.name || claim.claimant?.username || 'Unknown claimant'}
+                      {claim.claimant?.name || claim.claimant?.username || (pantopusDecides(claim) ? 'Someone' : 'Unknown claimant')}
                     </p>
                     <p className="text-xs text-app-text-muted">
                       Method: {claim.claimant?.method || claim.method || 'Unknown'}
@@ -235,11 +240,11 @@ function ReviewClaimContent() {
                   ) : null}
                 </div>
 
-                {claim.claim_phase_v2 === 'challenged' ? (
+                {pantopusDecides(claim) ? (
                   <div className="mb-3 flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
                     <Shield className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-700" />
                     <p className="text-sm text-amber-800">
-                      This claim is in the challenge path and should go through admin review.
+                      This home already has an owner, so Pantopus reviews this claim. You can’t see who made it or their documents, and there’s nothing for you to decide.
                     </p>
                   </div>
                 ) : null}
@@ -248,6 +253,11 @@ function ReviewClaimContent() {
                 {actionLoading === claim.id ? (
                   <div className="flex justify-center py-3">
                     <div className="animate-spin h-5 w-5 border-2 border-emerald-600 border-t-transparent rounded-full" />
+                  </div>
+                ) : pantopusDecides(claim) ? (
+                  <div className="inline-flex items-center gap-2 rounded-full bg-app-surface-sunken px-3 py-2 text-sm font-semibold text-app-text-secondary">
+                    <Shield className="h-4 w-4" />
+                    Pantopus reviews this
                   </div>
                 ) : comparison?.incumbent?.has_verified_owner && ['initiated', 'evidence_submitted', 'under_review'].includes(claim.claim_phase_v2 || '') ? (
                   <div className="flex items-center gap-2">
@@ -263,11 +273,6 @@ function ReviewClaimContent() {
                       className="w-10 h-10 flex items-center justify-center border border-amber-200 bg-amber-50 rounded-lg hover:bg-amber-100 transition">
                       <Flag className="w-4 h-4 text-amber-500" />
                     </button>
-                  </div>
-                ) : claim.claim_phase_v2 === 'challenged' ? (
-                  <div className="inline-flex items-center gap-2 rounded-full bg-app-surface-sunken px-3 py-2 text-sm font-semibold text-app-text-secondary">
-                    <Shield className="h-4 w-4" />
-                    Admin review required
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">

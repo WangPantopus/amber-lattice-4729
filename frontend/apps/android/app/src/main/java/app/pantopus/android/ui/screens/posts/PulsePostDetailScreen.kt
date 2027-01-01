@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.posts
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -45,9 +48,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.ai.AIScreenContext
+import app.pantopus.android.data.api.models.posts.BusinessReplyAttachmentRequest
+import app.pantopus.android.data.api.models.posts.BusinessReplyOptionDto
 import app.pantopus.android.data.api.models.posts.PostDetailDto
 import app.pantopus.android.data.api.models.posts.PostReactionEmoji
+import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.data.plans.PlanFormat
+import app.pantopus.android.data.posts.BusinessReplyRules
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshNotice
@@ -56,6 +63,9 @@ import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.components.rememberShareTextWithCompletion
+import app.pantopus.android.ui.screens.businesses.BusinessActionLink
+import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
+import app.pantopus.android.ui.screens.businesses.rememberBusinessActionOpener
 import app.pantopus.android.ui.screens.compose.pulse.PulseComposePurpose
 import app.pantopus.android.ui.screens.compose.pulse.PulseLostFoundContactPref
 import app.pantopus.android.ui.screens.compose.pulse.PulseLostFoundKind
@@ -64,6 +74,7 @@ import app.pantopus.android.ui.screens.feed.pulse.PULSE_ACTION_TOAST_MILLIS
 import app.pantopus.android.ui.screens.feed.pulse.PostStatusPill
 import app.pantopus.android.ui.screens.feed.pulse.PulseEventDetails
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCopy
+import app.pantopus.android.ui.screens.feed.pulse.PulsePostKind
 import app.pantopus.android.ui.screens.feed.pulse.PulseQuotedPostCard
 import app.pantopus.android.ui.screens.feed.pulse.PulseRepostChooserSheet
 import app.pantopus.android.ui.screens.feed.pulse.PulseToastAction
@@ -71,6 +82,8 @@ import app.pantopus.android.ui.screens.feed.pulse.aroundTopicTitle
 import app.pantopus.android.ui.screens.feed.pulse.pulseEventDetails
 import app.pantopus.android.ui.screens.feed.pulse.pulseStory
 import app.pantopus.android.ui.screens.feed.pulse.toastButton
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
+import app.pantopus.android.ui.screens.insights.OwnInsights
 import app.pantopus.android.ui.screens.pennames.PenNameCardSheet
 import app.pantopus.android.ui.screens.pennames.PenNameChoiceViewModel
 import app.pantopus.android.ui.screens.pennames.PenNameCopy
@@ -132,11 +145,18 @@ internal fun dealDetailLine(post: PostDetailDto): String? {
     return listOfNotNull(business, expiry).joinToString(" · ").ifEmpty { null }
 }
 
-internal fun alertDetailLine(post: PostDetailDto): String? {
+/** What a Heads-up warns of. [newNames]: "Heads-up · Road hazard", as its card says it; nothing for "Other". */
+internal fun alertDetailLine(
+    post: PostDetailDto,
+    newNames: Boolean = false,
+): String? {
     if (post.postType != "alert") return null
+    if (newNames) {
+        val kind = PulsePostKind.of(post)
+        return kind.line(answers = 0, going = 0).takeIf { it != kind.name }
+    }
     val kind = post.safetyAlertKind?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    val label = PulseSafetyAlertKind.fromKey(kind)?.label ?: kind.replace('_', ' ').replaceFirstChar { it.titlecase() }
-    return "Alert type: $label"
+    return "Alert type: ${PulseSafetyAlertKind.labelFor(kind)}"
 }
 
 /**
@@ -171,6 +191,10 @@ fun PulsePostDetailScreen(
     onEdit: (String) -> Unit = {},
     /** "Nearby Providers" tap-through. Carries the business *username*. */
     onOpenBusiness: (String) -> Unit = {},
+    /** Wave F: a business's name on a reply (a Pulse reply), so its page counts the visit as from there. */
+    onOpenBusinessFromReply: (String) -> Unit = onOpenBusiness,
+    /** Where the action chip on a business's reply leads (Wave B). */
+    businessActions: BusinessActionRoutes = BusinessActionRoutes(),
     onContentLoaded: () -> Unit = {},
     /** Ask Pantopus about this post (AI assistant phase 1); null hides the button. */
     onAsk: ((AIScreenContext) -> Unit)? = null,
@@ -184,6 +208,8 @@ fun PulsePostDetailScreen(
     onOpenSavedPosts: (() -> Unit)? = null,
     /** Opened to reply (a card's "Reply" on Today's Around you): the reply box is ready to type in. */
     focusReply: Boolean = false,
+    /** The new Pulse is on for the person: the kind goes by its name there ([PulsePostKind]). */
+    newNames: Boolean = false,
     viewModel: PulsePostDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -204,6 +230,10 @@ fun PulsePostDetailScreen(
     val replyTarget by viewModel.replyTarget.collectAsStateWithLifecycle()
     val nearbyProviders by viewModel.nearbyProviders.collectAsStateWithLifecycle()
     val commentsLoading by viewModel.commentsLoading.collectAsStateWithLifecycle()
+    val businessReplyOptions by viewModel.businessReplyOptions.collectAsStateWithLifecycle()
+    val selectedReplyBusinessId by viewModel.selectedReplyBusinessId.collectAsStateWithLifecycle()
+    val selectedReplyAttachment by viewModel.selectedReplyAttachment.collectAsStateWithLifecycle()
+    val openAction = rememberBusinessActionOpener(businessActions, onProblem = viewModel::showProblem)
 
     // Saveable, so an open Report, Delete or reply Delete dialog survives a theme, font-size or rotation change.
     var showsReportReasons by rememberSaveable { mutableStateOf(false) }
@@ -245,9 +275,14 @@ fun PulsePostDetailScreen(
             viewModel.postChanges.collect { viewModel.refetchInPlace() }
         }
     }
-    LaunchedEffect(Unit) { viewModel.loadNearbyProviders() }
+    LaunchedEffect(Unit) {
+        viewModel.loadNearbyProviders()
+        viewModel.loadBusinessReplyOptions()
+    }
     LaunchedEffect(state) {
-        if (state is PulsePostDetailUiState.Loaded) onContentLoaded()
+        val shown = state
+        // Gone, or not theirs to see, has arrived too: opening it again at the next launch wouldn't help.
+        if (shown is PulsePostDetailUiState.Loaded || (shown is PulsePostDetailUiState.Error && !shown.retryable)) onContentLoaded()
     }
 
     LaunchedEffect(didDelete) {
@@ -295,6 +330,7 @@ fun PulsePostDetailScreen(
                 val content = s.content
                 PulsePostDetailLoadedContent(
                     content = content,
+                    isOwnPost = viewModel.isOwner,
                     actionPending = likePending || savePending,
                     refreshNotice = refreshNotice,
                     composerText = composer,
@@ -308,13 +344,18 @@ fun PulsePostDetailScreen(
                         ),
                     // Only its author still sees a post a moderator removed, so nothing offers to spread it.
                     topBarSecondaryAction =
-                        if (!content.post.canShareExternally) {
+                        if (!content.post.canSendInChat) {
                             null
                         } else {
                             ContentDetailTopBarAction(
                                 icon = PantopusIcon.Share,
                                 contentDescription = "Share post",
-                                onClick = { launchShareSheet() },
+                                menu =
+                                    listOfNotNull(
+                                        "Send in a chat" to { SendInChat.open("post", content.post.id) },
+                                        ("Share link" to { launchShareSheet() }).takeIf { content.post.canShareExternally },
+                                    ),
+                                onClick = {},
                             )
                         },
                     topBarTertiaryAction =
@@ -334,9 +375,12 @@ fun PulsePostDetailScreen(
                     onOpenProfile = onOpenProfile,
                     nearbyProviders = nearbyProviders,
                     onOpenBusiness = onOpenBusiness,
+                    onOpenBusinessFromReply = onOpenBusinessFromReply,
                     onReactionTap = { viewModel.tapReaction() },
                     onChooseReaction = viewModel::chooseReaction,
                     onSendTap = { viewModel.sendComment() },
+                    ownName = viewModel.ownName,
+                    ownPictureUrl = viewModel.ownPictureUrl,
                     onShowMoreReplies = { viewModel.showMoreReplies() },
                     replyingToName = replyTarget?.authorName,
                     onCancelReply = { viewModel.cancelReply() },
@@ -357,6 +401,13 @@ fun PulsePostDetailScreen(
                         penNameIsPostAuthor = isPostAuthor
                         openPenNameId = id
                     },
+                    businessReplyOptions = businessReplyOptions,
+                    selectedReplyBusinessId = selectedReplyBusinessId,
+                    selectedReplyAttachment = selectedReplyAttachment,
+                    onSelectReplyBusiness = viewModel::selectReplyBusiness,
+                    onSelectReplyAttachment = viewModel::selectReplyAttachment,
+                    onOpenAction = openAction,
+                    newNames = newNames,
                 )
             }
         }
@@ -420,8 +471,10 @@ fun PulsePostDetailScreen(
                     viewModel.dismissOverflowMenu()
                     viewModel.toggleSave()
                 }
-                val isRemoved = (state as? PulsePostDetailUiState.Loaded)?.content?.post?.isRemovedByModerator == true
-                if (!isRemoved) {
+                val loaded = (state as? PulsePostDetailUiState.Loaded)?.content
+                val isRemoved = loaded?.post?.isRemovedByModerator == true
+                // Not on their own post under a made-up name, as on its card (PulsePostCardContent.canRepost).
+                if (!isRemoved && (isReposted || loaded?.madeUp?.isYou != true)) {
                     // Opens the Repost chooser (contract §2).
                     OverflowAction(
                         label = if (isReposted) PulsePostCopy.UNDO_REPOST else PulsePostCopy.REPOST,
@@ -442,6 +495,12 @@ fun PulsePostDetailScreen(
                         label = if (pinned) ProfilePinCopy.UNPIN else ProfilePinCopy.PIN,
                         testTag = "pulsePostDetail-profilePin",
                     ) { viewModel.toggleProfilePin() }
+                }
+                if (viewModel.isOwner && loaded != null) {
+                    OverflowAction(label = "View insights", testTag = "pulsePostDetail-insights") {
+                        viewModel.dismissOverflowMenu()
+                        OwnInsights.open("${if (viewModel.isPlanPost) "plan" else "post"}/${loaded.post.id}")
+                    }
                 }
                 if (viewModel.isOwner && viewModel.isPlanPost) {
                     // A plan's own post changes or is cancelled from its plan, which tells everyone.
@@ -641,6 +700,7 @@ fun PulsePostDetailLoadedContent(
     composerText: String,
     onComposerTextChange: (String) -> Unit,
     isSending: Boolean,
+    isOwnPost: Boolean = false,
     actionPending: Boolean = false,
     topBarAction: ContentDetailTopBarAction? = null,
     topBarSecondaryAction: ContentDetailTopBarAction? = null,
@@ -650,11 +710,15 @@ fun PulsePostDetailLoadedContent(
     /** Organically matched local businesses — empty hides the card. */
     nearbyProviders: List<NearbyProviderRow> = emptyList(),
     onOpenBusiness: (String) -> Unit = {},
+    onOpenBusinessFromReply: (String) -> Unit = onOpenBusiness,
     /** An Event's Going. */
     onReactionTap: () -> Unit = {},
     /** An emoji tapped under the post (a chip, or the picker's). */
     onChooseReaction: (PostReactionEmoji) -> Unit = {},
     onSendTap: () -> Unit = {},
+    /** Whoever is signed in, as the reply box shows them: their picture, or the letters of their own name. */
+    ownName: String = "You",
+    ownPictureUrl: String? = null,
     onShowMoreReplies: () -> Unit = {},
     replyingToName: String? = null,
     onCancelReply: () -> Unit = {},
@@ -674,6 +738,16 @@ fun PulsePostDetailLoadedContent(
     onChooseReplyPostAs: (PenNameVoice) -> Unit = {},
     /** A made-up name's photo or name was tapped: its id, and whether it is the post's own author. */
     onOpenPenName: (String, Boolean) -> Unit = { _, _ -> },
+    /** Wave B: verified businesses eligible to reply publicly on this Pulse post. */
+    businessReplyOptions: List<BusinessReplyOptionDto> = emptyList(),
+    selectedReplyBusinessId: String? = null,
+    selectedReplyAttachment: BusinessReplyAttachmentRequest? = null,
+    onSelectReplyBusiness: (String?) -> Unit = {},
+    onSelectReplyAttachment: (BusinessReplyAttachmentRequest?) -> Unit = {},
+    /** The action chip on a business's reply was tapped. */
+    onOpenAction: (BusinessActionLink) -> Unit = {},
+    /** The kind by the new Pulse's name for it ([PulsePostKind]); false keeps the older Pulse's. */
+    newNames: Boolean = false,
 ) {
     // A story Today's Around you posted for an outlet: the page names the outlet and sets the headline apart from the
     // outlet's summary, as its card does. Null for every other post.
@@ -708,9 +782,13 @@ fun PulsePostDetailLoadedContent(
                         if (outlet != null) "via ${content.authorDisplayName} · ${content.timeAndLocality}" else content.timeAndLocality,
                     intent = content.intent,
                     intentLabel =
-                        aroundTopicTitle(content.post.lifecycleMetadata?.aroundYou)
-                            ?: PulseComposePurpose.entries.firstOrNull { it.postType == content.post.postType }?.label
-                            ?: content.intent.label,
+                        if (newNames) {
+                            PulsePostKind.of(content.post).name
+                        } else {
+                            aroundTopicTitle(content.post.lifecycleMetadata?.aroundYou)
+                                ?: PulseComposePurpose.entries.firstOrNull { it.postType == content.post.postType }?.label
+                                ?: content.intent.label
+                        },
                     // A business author opens its page, and only while it has a published one (the web links none).
                     onAvatarTap =
                         if (madeUp != null) {
@@ -771,12 +849,46 @@ fun PulsePostDetailLoadedContent(
             }
         },
         body = {
+            val selectedBizOption = selectedReplyBusinessId?.let { id -> businessReplyOptions.firstOrNull { it.businessId == id } }
+            val aboveSlot: (@Composable () -> Unit)? =
+                when {
+                    businessReplyOptions.isNotEmpty() -> {
+                        {
+                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                                BusinessReplyComposerControls(
+                                    options = businessReplyOptions,
+                                    selectedBusinessId = selectedReplyBusinessId,
+                                    selectedAttachment = selectedReplyAttachment,
+                                    composerLength = composerText.trim().length,
+                                    isFollowup = replyingToName != null,
+                                    onSelectBusiness = onSelectReplyBusiness,
+                                    onSelectAttachment = onSelectReplyAttachment,
+                                )
+                                if (selectedBizOption == null) {
+                                    replyPostAs?.let { row -> PenNamePostAsRow(state = row, onChoose = onChooseReplyPostAs) }
+                                }
+                            }
+                        }
+                    }
+                    replyPostAs != null -> {
+                        { PenNamePostAsRow(state = replyPostAs, onChoose = onChooseReplyPostAs) }
+                    }
+                    else -> null
+                }
             BodyReactionsBody(
                 body = story?.summary ?: content.post.content,
                 headline = story?.headline,
-                composerPlaceholder = "What do you think? People around here can read your reply…".takeIf { story != null },
+                composerPlaceholder =
+                    when {
+                        selectedBizOption != null -> "Reply as ${selectedBizOption.name}…"
+                        story != null -> "What do you think? People around here can read your reply…"
+                        else -> null
+                    },
                 focusComposer = focusReply,
-                detailLine = dealDetailLine(content.post) ?: lostFoundDetailLine(content.post) ?: alertDetailLine(content.post),
+                detailLine =
+                    dealDetailLine(content.post)
+                        ?: lostFoundDetailLine(content.post)
+                        ?: alertDetailLine(content.post, newNames),
                 eventDetails = eventDetails(content.post),
                 source = content.post.source,
                 // "Pulse, reinvented" (PHASE-6 O): beside its picture in the new Pulse's window, the page leaves the media to it.
@@ -785,17 +897,33 @@ fun PulsePostDetailLoadedContent(
                 reactions = content.reactions,
                 onReactionTap = onReactionTap,
                 onChooseReaction = onChooseReaction,
-                composerAvatarUrl = null,
-                composerAvatarName = "You",
+                composerAvatarUrl = ownPictureUrl,
+                composerAvatarName = ownName,
                 composerText = composerText,
                 onComposerTextChange = onComposerTextChange,
                 isSending = isSending,
                 onSendTap = onSendTap,
                 comments = content.comments,
                 postedRecently = content.postedWithinHour,
+                isOwnPost = isOwnPost,
                 hiddenReplyCount = content.hiddenReplyCount,
                 onShowMoreReplies = onShowMoreReplies,
                 onCommentAvatarTap = onOpenProfile,
+                onCommentBusinessTap = onOpenBusinessFromReply,
+                onCommentActionTap = { row, attachment ->
+                    (attachment.businessId ?: row.authorUserId)?.let { businessId ->
+                        onOpenAction(
+                            BusinessActionLink(
+                                type = attachment.type,
+                                id = attachment.planId ?: attachment.id,
+                                businessId = businessId,
+                                businessName = row.authorName,
+                                href = attachment.href,
+                                source = BusinessBeaconSource.PulseReply.key,
+                            ),
+                        )
+                    }
+                },
                 mediaLocationBadge = content.post.locationName,
                 replyingToName = replyingToName,
                 onCancelReply = onCancelReply,
@@ -806,7 +934,7 @@ fun PulsePostDetailLoadedContent(
                 repliesClosedNote = if (content.post.isRemovedByModerator) "Replies are off for this post." else null,
                 commentsLoading = commentsLoading,
                 loadingCommentCount = content.post.commentCount,
-                aboveComposer = replyPostAs?.let { row -> { PenNamePostAsRow(state = row, onChoose = onChooseReplyPostAs) } },
+                aboveComposer = aboveSlot,
                 onMadeUpAuthorTap = { id -> onOpenPenName(id, false) },
                 // The post it quotes, under its own text and media (contract §8.3).
                 belowMedia =
@@ -932,3 +1060,175 @@ private fun postAskLabel(post: PostDetailDto): String =
         ?: "This post"
 
 private const val POST_ASK_LABEL_MAX = 60
+
+/** Why this business may reply here, and what it costs of the week's replies. */
+private fun BusinessReplyOptionDto.basisLine(isFollowup: Boolean): String =
+    when {
+        replyBasis == "mention" -> "Mentions your business"
+        replyBasis == "place_tag" -> "Tagged at your business"
+        replyBasis == "thread_followup" || (isFollowup && totalRepliesOnPost > 0) -> "Following up in your own thread is free"
+        else -> "${weeklyReplies.used} of ${weeklyReplies.limit} replies to local matches used this week"
+    }
+
+/** Why the server would turn this business's reply down, said before it is written; null when it wouldn't. */
+private fun BusinessReplyOptionDto.refusal(isFollowup: Boolean): String? =
+    when {
+        if (isFollowup) canReplyFollowup || canReply else canReply -> null
+        totalRepliesOnPost > 0 && !canReplyFollowup -> "$name has sent all its replies on this post."
+        alreadyReplied -> "$name already replied. Tap Reply under a comment to answer it."
+        else -> "$name has used its ${weeklyReplies.limit} replies to local matches this week."
+    }
+
+/** Wave B: Business reply identity switcher, weekly quota status, and single action chip picker above the composer. */
+@Composable
+private fun BusinessReplyComposerControls(
+    options: List<BusinessReplyOptionDto>,
+    selectedBusinessId: String?,
+    selectedAttachment: BusinessReplyAttachmentRequest?,
+    composerLength: Int,
+    isFollowup: Boolean,
+    onSelectBusiness: (String?) -> Unit,
+    onSelectAttachment: (BusinessReplyAttachmentRequest?) -> Unit,
+) {
+    val selected = selectedBusinessId?.let { id -> options.firstOrNull { it.businessId == id } }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("pulsePostDetail-businessReplySwitcher"),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BusinessReplyChip(
+                label = "Personal",
+                selected = selected == null,
+                isBusiness = false,
+                tag = "pulsePostDetail-replyAs-personal",
+                onClick = { onSelectBusiness(null) },
+            )
+            options.forEach { option ->
+                BusinessReplyChip(
+                    label = option.name,
+                    selected = selected?.businessId == option.businessId,
+                    isBusiness = true,
+                    tag = "pulsePostDetail-replyAs-${option.businessId}",
+                    onClick = { onSelectBusiness(option.businessId) },
+                )
+            }
+        }
+        if (selected != null) {
+            val refusal = selected.refusal(isFollowup)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = refusal ?: selected.basisLine(isFollowup),
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (refusal != null) PantopusColors.warning else PantopusColors.business,
+                    modifier = Modifier.weight(1f).testTag("pulsePostDetail-businessReplyNote"),
+                )
+                Text(
+                    text = "$composerLength / ${BusinessReplyRules.MAX_CHARS}",
+                    fontSize = 11.5.sp,
+                    color = if (composerLength > BusinessReplyRules.MAX_CHARS) PantopusColors.error else PantopusColors.appTextMuted,
+                )
+            }
+            val choices = selected.attachmentChoices
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("pulsePostDetail-businessReplyActions"),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+            ) {
+                BusinessReplyChip(
+                    label = "No action",
+                    selected = selectedAttachment == null,
+                    isBusiness = false,
+                    tag = "pulsePostDetail-replyAction-none",
+                    onClick = { onSelectAttachment(null) },
+                )
+                BusinessReplyChip(
+                    label = "Business page",
+                    selected = selectedAttachment?.type == "business_page",
+                    isBusiness = true,
+                    tag = "pulsePostDetail-replyAction-page",
+                    onClick = { onSelectAttachment(BusinessReplyAttachmentRequest(type = "business_page")) },
+                )
+                BusinessReplyChip(
+                    label = "Message for a quote",
+                    selected = selectedAttachment?.type == "message_quote",
+                    isBusiness = true,
+                    tag = "pulsePostDetail-replyAction-quote",
+                    onClick = { onSelectAttachment(BusinessReplyAttachmentRequest(type = "message_quote")) },
+                )
+                choices?.catalogItems.orEmpty().forEach { item ->
+                    BusinessReplyChip(
+                        label = item.label.ifBlank { item.name },
+                        selected = selectedAttachment?.type == "catalog_item" && selectedAttachment.id == item.id,
+                        isBusiness = true,
+                        tag = "pulsePostDetail-replyAction-catalog-${item.id}",
+                        onClick = {
+                            onSelectAttachment(BusinessReplyAttachmentRequest(type = "catalog_item", id = item.id))
+                        },
+                    )
+                }
+                choices?.plans.orEmpty().forEach { plan ->
+                    BusinessReplyChip(
+                        label = plan.title,
+                        selected = selectedAttachment?.type == "plan" && selectedAttachment.planId == plan.planId,
+                        isBusiness = true,
+                        tag = "pulsePostDetail-replyAction-plan-${plan.planId}",
+                        onClick = {
+                            onSelectAttachment(BusinessReplyAttachmentRequest(type = "plan", planId = plan.planId))
+                        },
+                    )
+                }
+                choices?.bookingLinks.orEmpty().forEach { link ->
+                    BusinessReplyChip(
+                        label = link.name,
+                        selected = selectedAttachment?.type == "booking_link" && selectedAttachment.eventTypeId == link.eventTypeId,
+                        isBusiness = true,
+                        tag = "pulsePostDetail-replyAction-booking-${link.eventTypeId}",
+                        onClick = {
+                            onSelectAttachment(BusinessReplyAttachmentRequest(type = "booking_link", eventTypeId = link.eventTypeId))
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BusinessReplyChip(
+    label: String,
+    selected: Boolean,
+    isBusiness: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val activeBg = if (isBusiness) PantopusColors.business else PantopusColors.primary600
+    val shape = RoundedCornerShape(Radii.pill)
+    Text(
+        text = label,
+        fontSize = 12.sp,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        color = if (selected) PantopusColors.appTextInverse else PantopusColors.appText,
+        modifier =
+            Modifier
+                .clip(shape)
+                .background(if (selected) activeBg else PantopusColors.appSurface)
+                .border(1.dp, if (selected) activeBg else PantopusColors.appBorder, shape)
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .testTag(tag),
+    )
+}

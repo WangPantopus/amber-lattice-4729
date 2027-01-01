@@ -6,6 +6,9 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, MapPin, MessageCircle, Users } from 'lucide-react';
 import { blocks, plans } from '@pantopus/api';
+import MapsButton from '@/components/map/MapsMenu';
+import InsightsLink from '@/components/insights/InsightsLink';
+import SavePlanButton from '@/components/saved/SavePlanButton';
 import { KindGlyph, kindColors } from '@/components/plans/planKind';
 import {
   buttonClass,
@@ -22,12 +25,21 @@ import { toast } from '@/components/ui/toast-store';
 import { ages, labelFor } from '@/components/plans/PlanKindFields';
 import PlanDatePoll, { type ParticipationProps } from '@/components/plans/PlanDatePoll';
 import PlanInvitations, { InviteFriend } from '@/components/plans/PlanInvitations';
+import { askAboutTable } from '@/components/tableRequests/moves';
+import { cancelOf } from '@/components/plans/lostChange';
 import { BringList, ChipInCard, GiftCard, downloadCalendar } from '@/app/(site)/plans/[id]/GuestAnswer';
 import PlanPhotoAlbum from '@/components/plans/PlanPhotoAlbum';
 import { PlanAfterActions, isPlanToday } from '@/components/plans/PlanFollowUp';
 import PayToJoin from '@/app/(site)/plans/[id]/PayToJoin';
 import { PlanChecks, TipLater } from '@/components/plans/PlanChecks';
 import { PlanPaymentReturn } from '@/components/plans/PlanPayment';
+import { buildPlanShareUrl } from '@pantopus/utils';
+import ShareButton from '@/components/chat/send/ShareButton';
+import PlanTableRow from '@/components/tableRequests/PlanTableRow';
+import { isRefusal } from '@/components/tableRequests/moves';
+import { askFirst } from '@/components/takenCareOf/useSettling';
+import RefundNote from '@/components/money/RefundNote';
+import KidsNote from '@/components/plans/KidsNote';
 
 const reasons: Record<string, string> = {
   too_far: 'You can ask to join when you’re closer to this plan.',
@@ -41,7 +53,10 @@ const reasons: Record<string, string> = {
 
 export default function PlanPage() {
   const { id } = useParams<{ id: string }>();
-  const previousId = useSearchParams().get('peopleFrom') || undefined;
+  const query = useSearchParams();
+  const previousId = query.get('peopleFrom') || undefined;
+  // Made from a time agreed on in a chat: the other person is picked already.
+  const agreedId = query.get('agreed') || undefined;
   const router = useRouter();
   const { gps, refreshGPS } = usePlansArea();
   const client = useQueryClient();
@@ -54,7 +69,9 @@ export default function PlanPage() {
     refetchOnWindowFocus: 'always',
     refetchInterval: 30_000,
   });
-  const plan = detail.isError ? undefined : detail.data;
+  // A read that didn't arrive leaves what they are filling in for the café; a no from the server ends it.
+  const [askingTable, setAskingTable] = useState(false);
+  const plan = detail.isError && !(askingTable && !isRefusal(detail.error)) ? undefined : detail.data;
   const refresh = useCallback(() => {
     void client.invalidateQueries({ queryKey: ['plans'] });
   }, [client]);
@@ -108,10 +125,16 @@ export default function PlanPage() {
       </div>
     );
 
-  const cancel = () => {
+  const cancel = async () => {
     if (
       role === 'guest' &&
-      !window.confirm(['Leave this plan and its chat?', plan.paid?.leave_text].filter(Boolean).join(' '))
+      !(await askFirst({
+        title: 'Leave this plan and its chat?',
+        description: plan.paid?.leave_text || undefined,
+        confirmLabel: 'Leave plan',
+        cancelLabel: 'Not now',
+        variant: 'destructive',
+      }))
     )
       return;
     action.mutate(() =>
@@ -132,7 +155,11 @@ export default function PlanPage() {
           <KindGlyph className="h-4 w-4" kind={plan.kind} />
           {plan.label_text || plans.kindNames[plan.kind]}
         </span>
-        <h2 className="break-words text-2xl font-bold">{plan.title}</h2>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h2 className="min-w-0 flex-1 break-words text-2xl font-bold">{plan.title}</h2>
+          {/* A private plan goes by its invitations, never by a link. */}
+          <ShareButton kind="plan" id={plan.id} title={plan.title} url={plan.audience === 'invited' ? undefined : buildPlanShareUrl(plan.id)} />
+        </div>
         <p className="font-medium">{planTime(plan, true)}</p>
         <p className="text-sm text-app-secondary">
           {plan.place_kind === 'online' ? 'Online' : plan.area.label} · Hosted by{' '}
@@ -153,6 +180,8 @@ export default function PlanPage() {
           {plan.spots_left} {plan.spots_left === 1 ? 'spot' : 'spots'} left
           {plan.audience === 'invited' ? ' · Private plan' : ''}
         </p>
+        {!isHost && <SavePlanButton key={'save-' + id} planId={id} saved={plan.saved === true} />}
+        {isHost && !plan.business && <InsightsLink path={`plan/${id}`} />}
       </header>
       {plan.business && <PlanPaymentReturn key={'PlanPaymentReturn-' + id} id={id} onComplete={refresh} />}
       {plan.deal && (
@@ -220,17 +249,12 @@ export default function PlanPage() {
             <p className="font-medium">{plan.place.name}</p>
             {plan.place.address && <p className="text-sm">{plan.place.address}</p>}
             {plan.place.latitude != null && plan.place.longitude != null && (
-              <a
+              <MapsButton
                 className="inline-block text-sm font-semibold text-primary-700"
-                href={
-                  'https://www.google.com/maps/dir/?api=1&destination=' +
-                  encodeURIComponent(plan.place.latitude + ',' + plan.place.longitude)
-                }
-                target="_blank"
-                rel="noreferrer"
+                place={{ latitude: plan.place.latitude, longitude: plan.place.longitude, name: plan.place.name }}
               >
                 Get directions
-              </a>
+              </MapsButton>
             )}
             {plan.place.link && /^https?:\/\//i.test(plan.place.link) && (
               <a
@@ -245,6 +269,7 @@ export default function PlanPage() {
             {plan.place.note && <p className="whitespace-pre-wrap break-words text-sm">{plan.place.note}</p>}
           </section>
         )}
+      {isHost && <PlanTableRow row={plan.table_row} onAsking={setAskingTable} />}
       {isIn && active && !plan.dates && plan.starts_at && (
         <div className="flex flex-wrap gap-2">
           <button
@@ -291,7 +316,12 @@ export default function PlanPage() {
         <PlanPhotoAlbum key={'photos-' + id} id={id} summary={plan.photos} />
       )}
       {isIn && plan.state === 'ended' && (
-        <PlanAfterActions card={plan} samePeople={!!past.data?.plans.some((p) => p.post_id === id)} />
+        <PlanAfterActions
+          card={plan}
+          samePeople={!!past.data?.plans.some((p) => p.post_id === id)}
+          hasPhotos={Boolean(plan.photos)}
+          onDetailPage
+        />
       )}
       {isIn && (
         <section className="space-y-2">
@@ -329,25 +359,29 @@ export default function PlanPage() {
                   </button>
                 )}
                 {person.deal?.state === 'used' && ' · Deal used'}
-                {isHost && person.reconfirm_needed && ' · Reconfirmation requested'}
+                {isHost && person.reconfirm_needed && ' · Hasn’t answered since the change'}
                 {isHost && active && person.request_id && (
                   <button
                     className="ml-3 text-sm text-primary-700"
                     disabled={busy}
-                    onClick={() => {
+                    onClick={async () => {
                       if (
-                        window.confirm(
-                          'Remove ' +
-                            person.display_name +
-                            ' from this plan and its chat?' +
-                            (person.paid ? ' Their paid spot will be refunded.' : ''),
-                        )
+                        await askFirst({
+                          title: 'Remove ' + person.display_name + ' from this plan and its chat?',
+                          description: person.paid ? 'Their paid spot will be refunded.' : undefined,
+                          confirmLabel: 'Remove',
+                          cancelLabel: 'Not now',
+                          variant: 'destructive',
+                        })
                       )
                         action.mutate(() => plans.decide(id, person.request_id!, 'remove'));
                     }}
                   >
                     Remove guest
                   </button>
+                )}
+                {isHost && person.note && (
+                  <p className="whitespace-pre-wrap break-words text-app-secondary">“{person.note}”</p>
                 )}
               </li>
             ))}
@@ -373,7 +407,7 @@ export default function PlanPage() {
       )}
       {isHost && plan.headcount && (
         <p className="text-sm font-medium">
-          {plan.headcount.adults} adults · {plan.headcount.kids} kids
+          {plan.headcount.adults} {plan.headcount.adults === 1 ? 'adult' : 'adults'} · {plan.headcount.kids} {plan.headcount.kids === 1 ? 'kid' : 'kids'}
           {plan.answers
             ? ' · ' + plan.answers.maybe + ' maybe · ' + plan.answers.no_answer + ' unanswered'
             : ''}
@@ -386,12 +420,13 @@ export default function PlanPage() {
         plan.invites.invited ||
         plan.invites.said_yes ||
         plan.invites.cant_make_it) ? (
-        <PlanInvitations key={'PlanInvitations-' + id} plan={plan} previousId={previousId} />
+        <PlanInvitations key={'PlanInvitations-' + id} plan={plan} previousId={previousId} agreedId={agreedId} />
       ) : null}
       {role === 'guest' && active && <InviteFriend key={'InviteFriend-' + id} plan={plan} />}
       {plan.paid && (
         <div className="space-y-2">
           <p className="font-semibold">{plan.paid.text}</p>
+          <RefundNote note={plan.paid.refund_note} className="text-sm" />
           {plan.paid.receipt?.link && (
             <Link className="text-primary-700" href={plan.paid.receipt.link}>
               View booking receipt
@@ -418,8 +453,9 @@ export default function PlanPage() {
             <button
               className={secondaryClass}
               disabled={busy}
-              onClick={() => {
-                if (window.confirm(plan.group_pay!.give_back!.text))
+              onClick={async () => {
+                const { text, label } = plan.group_pay!.give_back!;
+                if (await askFirst({ title: `${label}?`, description: text, confirmLabel: 'Give back', cancelLabel: 'Not now', variant: 'destructive' }))
                   action.mutate(() => plans.giveBackSpots(id));
               }}
             >
@@ -439,6 +475,7 @@ export default function PlanPage() {
       {role === 'guest' && active && (
         <div className="space-y-2">
           <p className="font-semibold">You’re going</p>
+          <MyWords plan={plan} />
           {plan.my_request?.reconfirm_needed && (
             <button
               className={buttonClass}
@@ -452,15 +489,22 @@ export default function PlanPage() {
             <button
               className={secondaryClass}
               disabled={busy}
-              onClick={() => {
-                if (window.confirm('Change your answer to Maybe and release your spots?'))
+              onClick={async () => {
+                if (
+                  await askFirst({
+                    title: 'Change your answer to Maybe and release your spots?',
+                    confirmLabel: 'Change to Maybe',
+                    cancelLabel: 'Not now',
+                    givesUp: true,
+                  })
+                )
                   action.mutate(() => plans.answerInvitation(id, 'maybe'));
               }}
             >
               Maybe
             </button>
           )}
-          <button className={secondaryClass} disabled={busy} onClick={cancel}>
+          <button className={secondaryClass} disabled={busy} onClick={() => void cancel()}>
             {plan.my_invite ? 'Can’t make it' : 'Leave plan'}
           </button>
           {plan.paid?.leave_text && <p className="text-sm text-app-muted">{plan.paid.leave_text}</p>}
@@ -477,8 +521,9 @@ export default function PlanPage() {
               ? 'Chat opens when you’re in.'
               : 'Meeting details and chat will appear when you’re in.'}
           </p>
+          <MyWords plan={plan} />
           {active && (
-            <button className={secondaryClass} disabled={busy} onClick={cancel}>
+            <button className={secondaryClass} disabled={busy} onClick={() => void cancel()}>
               Withdraw request
             </button>
           )}
@@ -599,9 +644,15 @@ export default function PlanPage() {
           <button
             disabled={busy}
             className={secondaryClass}
-            onClick={() => {
+            onClick={async () => {
               if (
-                window.confirm('Block ' + plan.host.display_name + '? Their plans will be hidden from you.')
+                await askFirst({
+                  title: 'Block ' + plan.host.display_name + '?',
+                  description: 'Their plans will be hidden from you.',
+                  confirmLabel: 'Block',
+                  cancelLabel: 'Not now',
+                  variant: 'destructive',
+                })
               )
                 action.mutate(async () => {
                   await blocks.blockUser(plan.host.user_id);
@@ -618,6 +669,7 @@ export default function PlanPage() {
 }
 
 function HostTools({ plan, busy, run }: ParticipationProps) {
+  const client = useQueryClient();
   const [cancelling, setCancelling] = useState(false);
   return (
     <section className="space-y-3 border-t border-app pt-4">
@@ -636,18 +688,22 @@ function HostTools({ plan, busy, run }: ParticipationProps) {
       {cancelling && (
         <form
           className="space-y-2 rounded-xl bg-surface-muted p-3"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             const data = new FormData(e.currentTarget);
             const repeat = data.get('repeat') as 'keep' | 'stop' | null;
             if (
-              window.confirm(
-                repeat === 'stop'
-                  ? 'Cancel this plan and stop future dates?'
-                  : 'Cancel this plan and tell the guests?',
-              )
+              await askFirst({
+                title: repeat === 'stop' ? 'Cancel this plan and stop future dates?' : 'Cancel this plan and tell the guests?',
+                confirmLabel: 'Cancel plan',
+                cancelLabel: 'Keep it',
+                variant: 'destructive',
+              })
             )
-              run(() => plans.cancel(plan.id, String(data.get('note') || ''), repeat || undefined));
+              run(async () => {
+                const answer = await cancelOf(plan.id, () => plans.cancel(plan.id, String(data.get('note') || ''), repeat || undefined));
+                void askAboutTable(client, answer?.table_question);
+              });
           }}
         >
           {plan.repeat && (
@@ -689,6 +745,15 @@ function JoinRequests({ plan, busy, run }: ParticipationProps) {
     refetchOnWindowFocus: 'always',
     refetchInterval: 30_000,
   });
+  // Somebody who asks through the shared link, without an account, is on the invitation list; they ask the same thing.
+  const invites = useQuery({
+    queryKey: ['plans', 'invites', id],
+    queryFn: () => plans.invitations(id),
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: 30_000,
+  });
+  const asking = (invites.data?.invites ?? []).filter((row) => row.can_ok);
   return (
     <section ref={section} id="requests" className="space-y-2 border-t border-app pt-4">
       <h3 className="font-semibold">Join requests</h3>
@@ -700,9 +765,37 @@ function JoinRequests({ plan, busy, run }: ParticipationProps) {
         <p role="status">Loading requests…</p>
       ) : (
         <>
-          {requests.data?.pending.length === 0 && (
+          {requests.data?.pending.length === 0 && asking.length === 0 && (
             <p className="text-sm text-app-muted">No pending requests.</p>
           )}
+          {asking.map((row) => {
+            const name = row.guest?.name || row.person?.display_name || row.known_name || row.email || 'A guest';
+            const party = row.guest || row.party;
+            return (
+              <div key={row.id} className="space-y-2 rounded-xl border border-app p-3">
+                <p className="font-semibold">{name}</p>
+                <p className="text-sm">
+                  From your shared link
+                  {party ? ` · ${party.adults} adult${party.adults === 1 ? '' : 's'}${party.kids ? ` · ${party.kids} kid${party.kids === 1 ? '' : 's'}` : ''}` : ''}
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    disabled={busy}
+                    className={buttonClass}
+                    onClick={() => {
+                      if (!home || window.confirm('Accept and share your home address and meeting note with this guest?'))
+                        run(() => plans.approveInvite(id, row.id, home));
+                    }}
+                  >
+                    Approve
+                  </button>
+                  <button disabled={busy} className={secondaryClass} onClick={() => run(() => plans.revokeInvite(id, row.id))}>
+                    Decline
+                  </button>
+                </div>
+              </div>
+            );
+          })}
           {requests.data?.pending.map((request) => (
             <div key={request.id} className="space-y-2 rounded-xl border border-app p-3">
               <p className="font-semibold">{request.user.display_name}</p>
@@ -745,6 +838,7 @@ function JoinRequests({ plan, busy, run }: ParticipationProps) {
                 {requests.data.waitlisted.map((r) => (
                   <li key={r.id}>
                     {r.user.display_name} · Party of {r.party_size}
+                    {r.note && <p className="whitespace-pre-wrap break-words text-app-secondary">“{r.note}”</p>}
                   </li>
                 ))}
               </ol>
@@ -753,6 +847,16 @@ function JoinRequests({ plan, busy, run }: ParticipationProps) {
         </>
       )}
     </section>
+  );
+}
+
+/** What this person wrote with their answer, and who reads it. */
+function MyWords({ plan }: { plan: plans.Detail }) {
+  if (!plan.my_request?.note) return null;
+  return (
+    <p className="whitespace-pre-wrap break-words text-sm text-app-secondary">
+      You wrote to {plan.host.display_name}: “{plan.my_request.note}”
+    </p>
   );
 }
 
@@ -820,6 +924,9 @@ function AskForm({ plan, busy, run }: ParticipationProps) {
           />
         </label>
       )}
+      {plan.kind !== 'playdate' && plan.kids_welcome === false && plan.audience === 'invited' && (
+        <KidsNote hostFirst={plan.host.display_name.split(' ')[0]} />
+      )}
       {plan.kind === 'playdate' && (
         <>
           <fieldset>
@@ -840,6 +947,7 @@ function AskForm({ plan, busy, run }: ParticipationProps) {
       <label className="block text-sm">
         Say hello (optional)
         <textarea className={fieldClass} name="note" maxLength={280} />
+        <span className="text-xs text-app-muted">Only {plan.host.display_name} reads this.</span>
       </label>
       <button className={buttonClass} disabled={busy}>
         {joinLabel}

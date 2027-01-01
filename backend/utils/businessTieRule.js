@@ -5,7 +5,8 @@
  * Clark County in docs/product/business-graph/07-data-design.md section 3:
  *
  *  - tied  : the names read as the same AND (the same phone OR the same street address and ZIP). Right 53 times in
- *            53 in the hand check.
+ *            53 in the hand check. A name that says it is inside another place ("Labcorp at Walgreens") is that place
+ *            only with the same phone.
  *  - offer : only the phone agrees, or only the exact name agrees in the same town. Shown to the owner as
  *            "Is this also you?" and never published on its own (one owner's phone can serve two businesses).
  *  - none  : anything else. A fuzzy name alone never ties: across a county it was wrong 19 times in 20.
@@ -71,6 +72,20 @@ function namesAgree(a, b) {
   return sameBusinessName(a, b) || shortenedNameMatch(a, b) || shortenedNameMatch(b, a);
 }
 
+// "Labcorp at Walgreens", "AFC Sushi @ Fred Meyer", "Toss'd (in U.S. Bank Centre)": the shop, then the place it is in.
+const INSIDE = /^(.+?)(?:\s+(?:at|inside)\s+|\s*@\s*|\s*\((?:at|in|inside)\s+)/i;
+const SMALL_WORDS = new Set(['a', 'an', 'and', 'at', 'by', 'for', 'in', 'of', 'on', 'to', 'with']);
+
+/** Does one of two names say it is a shop inside the place the other names? In 2026, with two phones, it was one of its own 56 times in 60. */
+function insideOther(a, b) {
+  const shopIn = (name, place) => {
+    const shop = nameWords((INSIDE.exec(name || '') || [])[1]).filter((word) => !SMALL_WORDS.has(word));
+    const words = new Set(nameWords(place));
+    return shop.length > 0 && !shop.some((word) => words.has(word));
+  };
+  return shopIn(a, b) || shopIn(b, a);
+}
+
 /** A US phone typed any common way, as E.164 (+1XXXXXXXXXX), or null. Same rule as the phone check's. */
 function normalizePhone(input) {
   const digits = String(input || '').replace(/\D/g, '');
@@ -119,11 +134,11 @@ function tie(a, b) {
   const samePhone = Boolean(phoneA) && phoneA === normalizePhone(b.phone_e164 || b.phone);
   const streetA = normalizeStreet(a.street ?? a.address, a.zipcode);
   const sameStreet = Boolean(streetA) && streetA === normalizeStreet(b.street ?? b.address, b.zipcode);
-  if ((samePhone || sameStreet) && namesAgree(a.name, b.name)) return 'tied';
+  if ((samePhone || (sameStreet && !insideOther(a.name, b.name))) && namesAgree(a.name, b.name)) return 'tied';
   if (samePhone) return 'offer';
   const folded = foldName(a.name);
   if (folded && folded === foldName(b.name) && sameTown(a, b)) return 'offer';
   return 'none';
 }
 
-module.exports = { tie, namesAgree, shortenedNameMatch, foldName, normalizePhone, normalizeStreet };
+module.exports = { tie, namesAgree, insideOther, shortenedNameMatch, foldName, normalizePhone, normalizeStreet };

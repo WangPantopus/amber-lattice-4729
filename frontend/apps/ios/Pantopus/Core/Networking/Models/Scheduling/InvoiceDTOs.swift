@@ -16,6 +16,12 @@ public struct InvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
     public let recipientUserId: String?
     public let totalCents: Int?
     public let currency: String?
+    /// `draft` · `sent` · `viewed` · `paid` · `void` · `overdue`; nil on an old row.
+    public let status: String?
+    public let paidAt: String?
+    public let refundedCents: Int?
+    /// `pay_link` · `counter_qr` for one paid from its link or at the counter; nil or `invoice` for one sent by name.
+    public let wayIn: String?
     /// Structured line items (shape varies); kept as flexible JSON.
     public let lineItems: JSONValue?
     public let createdAt: String?
@@ -25,7 +31,10 @@ public struct InvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         case businessUserId = "business_user_id"
         case recipientUserId = "recipient_user_id"
         case totalCents = "total_cents"
-        case currency
+        case currency, status
+        case paidAt = "paid_at"
+        case refundedCents = "refunded_cents"
+        case wayIn = "way_in"
         case lineItems = "line_items"
         case createdAt = "created_at"
     }

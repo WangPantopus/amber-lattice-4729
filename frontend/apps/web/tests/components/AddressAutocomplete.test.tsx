@@ -126,14 +126,21 @@ describe('keyboard navigation', () => {
     await waitFor(() => expect(onSelectNormalized).toHaveBeenCalled());
   });
 
-  test('Enter with no active option does not select, so forms still submit', async () => {
+  test('Enter with no active option does not select in a form, so the form still submits', async () => {
     const user = userEvent.setup();
-    setup();
+    const onSubmit = jest.fn((e) => e.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <AddressAutocomplete value="123 Main" onChange={jest.fn()} onSelectNormalized={jest.fn()} />
+        <button type="submit">Search</button>
+      </form>,
+    );
     const input = screen.getByRole('combobox');
     await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(2));
 
     await user.type(input, '{Enter}');
     expect(mockResolve).not.toHaveBeenCalled();
+    expect(onSubmit).toHaveBeenCalled();
   });
 
   test('Escape closes the list without selecting', async () => {
@@ -154,7 +161,7 @@ describe('errors', () => {
     setup();
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(/failed to load suggestions/i);
+    expect(alert).toHaveTextContent(/couldn’t load suggestions/i);
 
     const input = screen.getByRole('combobox');
     expect(input).toHaveAttribute('aria-invalid', 'true');
