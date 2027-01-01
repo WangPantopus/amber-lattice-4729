@@ -63,6 +63,8 @@ data class CrewDayOfferPage(
     val roster: CrewTeamsDto,
     val request: CrewDayRequestDto?,
     val service: CrewDayServiceDto?,
+    // Structural equality alone cannot distinguish omitted terms from explicit empty objects or lists.
+    val protectedTrip: Boolean = check.offer.hasTripConditions,
 ) {
     val offer get() = check.offer
 
@@ -77,25 +79,27 @@ data class CrewDayOfferPage(
     }
 }
 
-/** Pool requests may be combined. The offer's own request, when present, identifies its street. */
-internal fun CrewDayRequestDto.owns(
+/** Several pooled requests may share one street. Only the nested offer identifies its own request. */
+private fun CrewDayRequestDto.offersWithId(id: String) = (listOfNotNull(myOffer) + myOffers.orEmpty()).filter { it.id == id }
+
+internal fun CrewDayListDto.listsOffer(
     id: String,
     requestId: String,
-): Boolean =
-    (listOfNotNull(myOffer) + myOffers.orEmpty()).any {
-        it.id == id && (it.requestId ?: this.id) == requestId
-    }
+    allowArchived: Boolean = false,
+): Boolean {
+    val listed = requests.flatMap { it.offersWithId(id) }
+    val matches = listed.all { it.requestId == requestId } && (allowArchived || listed.isNotEmpty())
+    return canEdit && requestId.isNotBlank() && id.isNotBlank() && matches
+}
 
 private fun CrewDayCalendarCheckDto.forEditor(
     business: String,
     id: String,
     list: CrewDayListDto,
 ): Boolean {
-    if (!list.canEdit || business.isBlank()) return false
-    if (id.isBlank() || offer.id != id) return false
-    val requestId = offer.requestId?.takeIf { it.isNotBlank() } ?: return false
-    // An archived street may no longer be listed. Only an authenticated calendar can prove it then.
-    return if (businessUserId != null) businessUserId == business else list.requests.any { it.owns(id, requestId) }
+    if (business.isBlank() || offer.id != id || !offer.hasPermissions) return false
+    if (namesBusiness && businessUserId != business) return false
+    return list.listsOffer(id, offer.requestId.orEmpty(), allowArchived = namesBusiness)
 }
 
 private const val CHANGED_OFFER = 409
@@ -153,7 +157,7 @@ class CrewDayCalendarViewModel
             if (reply is NetworkResult.Failure) return denied(reply.error)
             val check = (reply as NetworkResult.Success).data
             if (!current() || !check.forEditor(businessId, id, crew)) return denied(NetworkError.Forbidden)
-            val request = crew.requests.firstOrNull { it.owns(id, check.offer.requestId.orEmpty()) }
+            val request = crew.requests.firstOrNull { it.offersWithId(id).isNotEmpty() }
             val service = crew.services.firstOrNull { it.key == request?.service }
             val roster = crews.teams(businessId)
             if (!current()) return NetworkResult.Failure(NetworkError.Forbidden)

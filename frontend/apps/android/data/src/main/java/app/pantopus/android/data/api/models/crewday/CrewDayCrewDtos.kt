@@ -142,6 +142,8 @@ data class CrewDayMyOfferCanDto(
     val decline: Boolean = false,
 )
 
+private val absentOfferPermissions = CrewDayMyOfferCanDto()
+
 /** A crew's own offer for a street that asked. Chosen isn't open: the crew checks its calendar first. */
 @JsonClass(generateAdapter = true)
 data class CrewDayMyOfferDto(
@@ -164,8 +166,8 @@ data class CrewDayMyOfferDto(
     @Json(name = "min_homes") val minHomes: Int? = null,
     val commitment: String? = null,
     val capacity: Int? = null,
-    val worth: CrewDayTripTermsDto? = null,
-    @Json(name = "worth_text") val worthText: List<String>? = null,
+    val worth: CrewDayTripTermsDto? = absentTerms,
+    @Json(name = "worth_text") val worthText: List<String>? = absentText,
     val group: CrewDayReadyGroupDto? = null,
     val status: String = "",
     val title: String? = null,
@@ -176,7 +178,7 @@ data class CrewDayMyOfferDto(
     @Json(name = "expires_text") val expiresText: String? = null,
     @Json(name = "confirm_by_text") val confirmByText: String? = null,
     @Json(name = "crew_day_id") val crewDayId: String? = null,
-    val can: CrewDayMyOfferCanDto = CrewDayMyOfferCanDto(),
+    val can: CrewDayMyOfferCanDto = absentOfferPermissions,
     /** "5+ homes fit this offer"; null for one or none. */
     @Json(name = "fits_text") val fitsText: String? = null,
     /** Chosen, and only somebody on duty at Pantopus is missing: the crew's time to answer doesn't run yet. */
@@ -191,7 +193,10 @@ data class CrewDayMyOfferDto(
     @Json(name = "can_open") val canOpen: Boolean = false,
     @Json(name = "open_text") val openText: String? = null,
     @Json(name = "team_id") val teamId: String? = null,
-)
+) {
+    val hasTripConditions: Boolean get() = worth !== absentTerms || worthText !== absentText
+    val hasPermissions: Boolean get() = can !== absentOfferPermissions
+}
 
 @JsonClass(generateAdapter = true)
 data class CrewDayMyOfferResponse(
@@ -202,6 +207,7 @@ data class CrewDayMyOfferResponse(
 data class CrewDayReadyGroupDto(
     /** Goes back with the yes: the server takes none to another group. */
     val version: String? = null,
+    @Json(name = "waits_for_pantopus") val waitsForPantopus: Boolean = false,
     /** `checking`: it waits for the yes. `short`: a home left, and the crew may come for fewer. */
     val state: String = "",
     val title: String = "",
@@ -238,10 +244,13 @@ data class CrewDayReadyGroupCanDto(
     val decline: Boolean = false,
 )
 
+// Moshi uses this instance only when the field is absent. Explicit null and empty string are both refusals.
+private val absentBusiness = String(charArrayOf())
+
 /** `GET /api/crew-days/offers/:id/calendar`: what this crew has that day, as far as Pantopus knows. */
 @JsonClass(generateAdapter = true)
 data class CrewDayCalendarCheckDto(
-    @Json(name = "business_user_id") val businessUserId: String? = null,
+    @Json(name = "business_user_id") val businessUserId: String? = absentBusiness,
     val offer: CrewDayMyOfferDto = CrewDayMyOfferDto(),
     val jobs: List<CrewDayJobDto> = emptyList(),
     @Json(name = "can_confirm") val canConfirm: Boolean = false,
@@ -249,7 +258,9 @@ data class CrewDayCalendarCheckDto(
     val clash: CrewDayJobDto? = null,
     /** What was found, and that jobs taken by phone can't be seen. */
     val text: String? = null,
-)
+) {
+    val namesBusiness: Boolean get() = businessUserId !== absentBusiness
+}
 
 @JsonClass(generateAdapter = true)
 data class CrewDayConfirmOfferBody(

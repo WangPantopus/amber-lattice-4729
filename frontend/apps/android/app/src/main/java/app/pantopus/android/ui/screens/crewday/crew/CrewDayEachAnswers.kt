@@ -79,14 +79,14 @@ internal fun DutyNotice(heard: String?) {
 /** The crew may open its day from its calendar now. */
 internal val CrewDayCalendarCheckDto.opens: Boolean
     get() {
-        if (!canConfirm || clash != null) return false
+        if (!canConfirm || clash != null || !offer.hasPermissions) return false
         val group = offer.group
         return when {
             group != null ->
-                offer.status == "chosen" && group.state == "checking" && group.can.accept &&
+                offer.status == "chosen" && group.state == "checking" && group.can.accept && !group.waitsForPantopus &&
                     !group.version.isNullOrBlank() && group.stops > 0 && (group.totalCents ?: 0) > 0
-            offer.waitsForHomes -> offer.canOpen && offer.worth == null && offer.worthText.isNullOrEmpty()
-            else -> offer.status == "chosen" && offer.can.confirm && !offer.pooled
+            offer.waitsForHomes -> offer.canOpen && !offer.hasTripConditions
+            else -> offer.status == "chosen" && offer.can.confirm && !offer.waitsForPantopus && !offer.pooled
         }
     }
 
