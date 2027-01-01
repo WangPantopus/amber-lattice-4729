@@ -42,6 +42,11 @@ enum CrewDayStopEndpoints {
         step(id, "resume")
     }
 
+    /// `POST /homes/:id/stop-report`: what was done, until a price is proposed.
+    static func stopReport(home id: String, _ body: CrewDayStopReportBody) -> Endpoint {
+        Endpoint(method: .post, path: home(id, "stop-report"), body: body)
+    }
+
     /// `POST /homes/:id/existing-damage`.
     static func existingDamage(home id: String, note: String, photoPaths: [String]) -> Endpoint {
         Endpoint(method: .post, path: home(id, "existing-damage"), body: Damage(note: note, photoPaths: photoPaths))

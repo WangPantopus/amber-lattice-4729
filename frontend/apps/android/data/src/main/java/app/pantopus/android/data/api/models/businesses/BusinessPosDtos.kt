@@ -11,6 +11,23 @@ data class PosLocationDto(
     val name: String? = null,
 )
 
+/** "Which of your places is this register's?", with the server's words for what the answer means. */
+@JsonClass(generateAdapter = true)
+data class RegisterPlaceDto(
+    val question: String = "",
+    val places: List<PosLocationDto> = emptyList(),
+    /** One of [places], one that is closed since, [ALL], or null: not said yet. */
+    val chosen: String? = null,
+    val text: String? = null,
+    /** The chosen place is closed, so its items are sold nowhere. */
+    val problem: String? = null,
+) {
+    companion object {
+        /** The answer that names no place: one count for all of them. */
+        const val ALL = "all"
+    }
+}
+
 /** One provider: what it would take to connect it, or how the connection stands. */
 @JsonClass(generateAdapter = true)
 data class PosProviderDto(
@@ -37,6 +54,8 @@ data class PosProviderDto(
     /** `ok`, `syncing`, `error`, or null before the first sync. */
     @Json(name = "last_sync_status") val lastSyncStatus: String? = null,
     @Json(name = "last_sync_error") val lastSyncError: String? = null,
+    /** Null where it isn't asked: a shop with one place, or not Square. */
+    val place: RegisterPlaceDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -80,6 +99,9 @@ data class PosSettingsRequest(
     @Json(name = "sync_catalog") val syncCatalog: Boolean? = null,
     @Json(name = "sync_inventory") val syncInventory: Boolean? = null,
     @Json(name = "push_orders") val pushOrders: Boolean? = null,
+    @Json(name = "place_id") val placeId: String? = null,
+    /** How many items set to other places may move there: the number the shop said yes to. */
+    @Json(name = "replace_places") val replacePlaces: Int? = null,
 )
 
 @JsonClass(generateAdapter = true)

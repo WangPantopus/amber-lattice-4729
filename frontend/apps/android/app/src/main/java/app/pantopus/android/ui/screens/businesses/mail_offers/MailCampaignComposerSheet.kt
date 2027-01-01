@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetDto
+import app.pantopus.android.data.api.models.mailoffers.ComposerGoalDto
 import app.pantopus.android.data.api.models.mailoffers.ReachEstimateDto
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.MapPreview
@@ -271,8 +272,17 @@ private fun GoalPicker(
     val goals = state.help?.goals.orEmpty()
     if (goals.isEmpty()) return
     Overline("What do you want from this?")
-    ChipRow(goals, goals.firstOrNull { it.key == state.form.goal }, { it.label }, { "mailComposer.goal.${it.key}" }) { goal ->
-        viewModel.chooseGoal(goal)
+    val remaining = state.help?.remaining?.takeIf { it.items.isNotEmpty() }
+    val selling = remaining?.let { ComposerGoalDto(MailCampaignComposerViewModel.SELL_REMAINING, it.label) }
+    val picked = if (state.form.isSelling) selling else goals.firstOrNull { it.key == state.form.goal }
+    ChipRow(goals + listOfNotNull(selling), picked, { it.label }, { "mailComposer.goal.${it.key}" }) { goal ->
+        if (goal == selling) viewModel.toggleSelling() else viewModel.chooseGoal(goal)
+    }
+    val chosen = state.form.sellItemId
+    if (chosen != null && remaining?.items.orEmpty().none { it.id == chosen }) ItemGone(remaining != null, viewModel::toggleSelling)
+    if (remaining != null && state.form.isSelling) {
+        Overline(remaining.question)
+        RemainingItems(remaining, state.form.sellItemId, viewModel::sell)
     }
 }
 
@@ -1088,6 +1098,10 @@ private fun BudgetStep(
     // What to expect says what paper costs too; the comparison stands here only without it.
     if (state.locked || state.forecast is ComposerForecast.NotHere || state.forecast is ComposerForecast.Failed) {
         state.reach?.takeIf { it.canLaunch && it.usps != null && it.pantopus != null }?.let { PaperComparison(it) }
+    }
+
+    if (form.sellItemId != null) {
+        PauseSoldOut(form.pauseSoldOut, enabled = !state.locked) { on -> viewModel.edit { it.copy(pauseSoldOut = on) } }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s4), modifier = Modifier.bringIntoViewRequester(dayChoice)) {

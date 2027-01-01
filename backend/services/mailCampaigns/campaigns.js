@@ -263,6 +263,7 @@ async function buildDraft(businessUserId, actorUserId, input, now = new Date()) 
     goal: input.goal || null,
     sell_item_id: sellItemId,
     pause_when_sold_out: Boolean(sellItemId) && input.pause_when_sold_out === true,
+    item_headline: (sellItemId && input.item_headline) || null,
     // What the composer chose, kept so a later change starts from the same answers.
     deliver_on: input.deliver_on || null,
     expires_in_days: input.expires_on ? null : (input.expires_in_days || 14),
@@ -422,6 +423,7 @@ function composerOf(row) {
     name: row.name || null,
     goal: creative.goal || null,
     sell_item_id: creative.sell_item_id || null,
+    item_headline: creative.item_headline || null,
     pause_when_sold_out: creative.pause_when_sold_out === true,
     format: row.format,
     audience_mode: row.audience_mode,
@@ -467,6 +469,7 @@ function inputOf(row) {
     name: row.name,
     goal: creative.goal || undefined,
     sell_item_id: creative.sell_item_id || undefined,
+    item_headline: creative.item_headline || undefined,
     pause_when_sold_out: creative.pause_when_sold_out === true,
     format: row.format,
     audience_mode: row.audience_mode,

@@ -12,6 +12,9 @@
  *  - A slot is offered only when the business still has time to answer and to prepare: the order's accept deadline
  *    (PC-INV-2) starts when the shop is next open, never passes 5 days from now (a card hold lasts 7) and never
  *    passes the time preparing must start.
+ *  - A bag with a batch in it (batch.js) has a window of its own: slots run inside it and the opening hours, until its last moment to order. They count from
+ *    where the window starts; from the opening time, as all others, where the shop takes only so many orders at a time. The shop's notice, days ahead and
+ *    choice of offering later times are for what else is in the bag. A shop that offers a batch can answer while it is closed too.
  *  - Whether a slot is full is the database's to say when the order is placed (place_scheduled_business_order, under
  *    a lock);
  *    the count read here only greys a full slot out.
@@ -20,6 +23,7 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const settingsOf = require('./settings');
+const batches = require('./batch');
 const { loadBusinessHours, openWindows } = require('../scheduling/businessHours');
 
 const MINUTE = 60 * 1000;
@@ -87,6 +91,18 @@ function stretches(hours, fromMs, toMs) {
   return out;
 }
 
+/** These open stretches as far as they lie in a batch's window; the same ones without a window. `grid`: they start only where a slot of the shop's own does. */
+function within(open, window, step, grid) {
+  if (!window) return open;
+  const [from, until] = [Date.parse(window.from), Date.parse(window.until)];
+  return open.map((w) => {
+    const start = Math.max(w.start, from);
+    return { start: grid ? w.start + Math.ceil((start - w.start) / step) * step : start, end: Math.min(w.end, until) };
+  }).filter((w) => w.end > w.start);
+}
+/** Whether what else is in a bag beside a batch can't be ordered for later at all. */
+const onlyNow = (settings, window) => Boolean(window?.others.length) && !settingsOf.scheduleView(settings).scheduled_pickup_enabled;
+
 /** When the business can next answer an order: now if it is open, else its next opening; null when it never opens. */
 function answerFrom(open, nowMs) {
   for (const w of open) {
@@ -110,6 +126,16 @@ function deadlineIn({ open, settings, zone, scheduledMs, prepMinutes, nowMs }) {
   const laterDay = at(scheduledMs, zone).toISODate() > at(nowMs, zone).toISODate();
   const minutes = Math.max(settings.accept_timeout_minutes, laterDay ? LATER_DAY_ACCEPT_MINUTES : 0);
   return Math.min(from + minutes * MINUTE, cap);
+}
+
+/**
+ * Until when an order for `scheduledMs` can be placed, in ms: before then check() says yes, from then on no. The shop's notice, and its time to
+ * answer and to prepare: one that is closed by then has to be asked before it closed. `open`: stretches() from now. Null when it never could.
+ */
+function lastMoment({ open, settings, scheduledMs, prepMinutes }) {
+  const takes = (settings.accept_timeout_minutes + prepMinutes) * MINUTE;
+  const answers = open.filter((w) => w.start + takes <= scheduledMs).pop();
+  return answers ? Math.min(answers.end, scheduledMs - takes, scheduledMs - settings.min_schedule_lead_minutes * MINUTE) : null;
 }
 
 /** The hours a location is scheduled by: { hours, zone }, or null when it keeps none (or nobody knows where it is). */
@@ -136,10 +162,11 @@ async function slotCounts(businessUserId, locationId, fromMs, toMs) {
  * The pickup times a buyer can choose (wire contract 4.2). `settings`: the business's, resolved; `location`: its
  * pickup location ({ id, timezone }) or null; `days`: how many days to list (cut to the business's own);
  * `prepMinutes`: what the bag takes to prepare, where the caller knows it is longer than the business's usual (the
- * rule `check` holds a time to), so no time is listed that this bag could not have.
+ * rule `check` holds a time to), so no time is listed that this bag could not have. `last`: with each time `order_by`, until when it can be ordered.
+ * `window`: the one the batches in the bag share (batch.sharedWindow), or null. `none`: something in the bag can't be ordered, so there is no time for it.
  */
-async function list({ businessUserId, settings, location, days = null, prepMinutes = null, nowMs = Date.now() }) {
-  const on = settingsOf.scheduleView(settings).scheduled_pickup_enabled && !settingsOf.pausedUntil(settings, nowMs);
+async function list({ businessUserId, settings, location, days = null, prepMinutes = null, last = false, nowMs = Date.now(), window = null, none = false }) {
+  const on = (window ? settings.ordering_enabled : settingsOf.scheduleView(settings).scheduled_pickup_enabled) && !settingsOf.pausedUntil(settings, nowMs);
   const read = on ? await hoursOf(businessUserId, location) : null;
   const zone = read?.zone || location?.timezone || null;
   const head = {
@@ -150,28 +177,36 @@ async function list({ businessUserId, settings, location, days = null, prepMinut
     min_schedule_lead_minutes: settings.min_schedule_lead_minutes,
     location_id: location?.id || null,
     server_time: iso(nowMs),
+    ...(window ? { pickup_window: { from: window.from, until: window.until, order_until: window.order_until, no_shared_time: window.clash || onlyNow(settings, window) } } : {}),
   };
-  if (!on || !read) return { ...head, days: [] };
+  if (none || !on || !read || (window && (window.clash || onlyNow(settings, window) || Date.parse(window.order_until) <= nowMs))) return { ...head, days: [] };
 
   const step = settings.slot_interval_minutes * MINUTE;
   const wanted = Number.isSafeInteger(days) && days >= 1 ? Math.min(days, settings.max_schedule_days) : settings.max_schedule_days;
-  const lastStart = at(nowMs, zone).plus({ days: wanted }).toMillis();
+  // What is in the bag beside a batch keeps the shop's own notice and days ahead.
+  const byShop = !window || window.others.length > 0;
+  const lastStart = !byShop ? Date.parse(window.until) : at(nowMs, zone).plus({ days: wanted }).toMillis();
   const open = stretches(read.hours, nowMs, lastStart + step);
-  const from = answerFrom(open, nowMs);
+  const from = window ? nowMs : answerFrom(open, nowMs);
   // No slot at all when the business cannot answer within the 5 days a card hold allows.
   if (from === null || from + settings.accept_timeout_minutes * MINUTE > nowMs + ACCEPT_WITHIN_MS) return { ...head, days: [] };
   const prep = Number.isSafeInteger(prepMinutes) && prepMinutes > 0 ? prepMinutes : settings.default_prep_minutes;
-  const firstStart = Math.max(nowMs + settings.min_schedule_lead_minutes * MINUTE,
+  const firstStart = Math.max(!byShop ? 0 : nowMs + settings.min_schedule_lead_minutes * MINUTE,
     from + (settings.accept_timeout_minutes + prep) * MINUTE);
 
   const starts = [];
-  for (const w of open) {
+  for (const w of within(open, window, step, Boolean(settings.max_orders_per_slot))) {
     for (let t = w.start; t + step <= w.end && t <= lastStart; t += step) if (t >= firstStart) starts.push(t);
   }
   if (!starts.length) return { ...head, days: [] };
   const limit = settings.max_orders_per_slot;
   const taken = limit ? await slotCounts(businessUserId, location.id, starts[0], starts[starts.length - 1]) : new Map();
 
+  // A batch has its own last moment; a shop that is closed until then can answer all the same (check).
+  const orderBy = (t) => {
+    if (!window) return lastMoment({ open, settings, scheduledMs: t, prepMinutes: prep }) ?? nowMs;
+    return Math.min(Date.parse(window.order_until), t - (settings.accept_timeout_minutes + prep) * MINUTE, byShop ? t - settings.min_schedule_lead_minutes * MINUTE : Infinity);
+  };
   const today = at(nowMs, zone).toISODate();
   const byDay = new Map();
   for (const t of starts) {
@@ -179,6 +214,7 @@ async function list({ businessUserId, settings, location, days = null, prepMinut
     if (!byDay.has(date)) byDay.set(date, { date, label: dayLabel(date, today, zone), slots: [] });
     byDay.get(date).slots.push({
       start_at: iso(t), end_at: iso(t + step), label: rangeText(t, t + step, zone), available: !limit || (taken.get(t) || 0) < limit,
+      ...(last ? { order_by: iso(orderBy(t)) } : {}),
     });
   }
   return { ...head, days: [...byDay.values()] };
@@ -228,25 +264,37 @@ function asked(body) {
  * Whether the time asked for is a slot this order can have now. Answers { slot } or { refusal } (a 409 the caller
  * raises, or lists as a preview warning). `slot`: { scheduled_for_at, pickup_window_end_at, timezone, text,
  * accept_deadline_at, accept_within_minutes: how long the shop has, where its time runs from the order }. `prepMinutes`: what this bag takes to prepare. Whether the slot is full is not asked here.
+ * `window`: the one the batches in the bag share, or null.
  */
-async function check({ businessUserId, settings, location, want, prepMinutes, nowMs = Date.now() }) {
-  if (!settingsOf.scheduleView(settings).scheduled_pickup_enabled) return { refusal: slotUnavailable('scheduling_off') };
+async function check({ businessUserId, settings, location, want, prepMinutes, nowMs = Date.now(), window = null }) {
+  if (window?.clash) return { refusal: batches.clashRefusal(window) };
+  if (onlyNow(settings, window)) return { refusal: batches.onlyNowRefusal(window) };
+  if (!window && !settingsOf.scheduleView(settings).scheduled_pickup_enabled) return { refusal: slotUnavailable('scheduling_off') };
   const read = await hoursOf(businessUserId, location);
   if (!read) return { refusal: slotUnavailable('not_a_slot') };
   const { zone } = read;
   const step = settings.slot_interval_minutes * MINUTE;
   const { startMs } = want;
   if (want.endMs !== null && want.endMs !== startMs + step) return { refusal: slotUnavailable('not_a_slot') };
-  if (startMs < nowMs + settings.min_schedule_lead_minutes * MINUTE) return { refusal: slotUnavailable('too_soon') };
-  if (startMs > horizon(settings, zone, nowMs)) return { refusal: slotUnavailable('too_far') };
+  if (window) {
+    if (startMs < Date.parse(window.from) || startMs + step > Date.parse(window.until)) return { refusal: batches.timeRefusal(window) };
+    if (startMs <= nowMs) return { refusal: slotUnavailable('too_soon') };
+  }
+  if (!window || window.others.length) {
+    if (startMs < nowMs + settings.min_schedule_lead_minutes * MINUTE) return { refusal: slotUnavailable('too_soon') };
+    if (startMs > horizon(settings, zone, nowMs)) return { refusal: slotUnavailable('too_far') };
+  }
   const open = stretches(read.hours, nowMs, startMs + step);
-  const inside = open.find((w) => startMs >= w.start && startMs + step <= w.end);
+  const inside = within(open, window, step, Boolean(settings.max_orders_per_slot)).find((w) => startMs >= w.start && startMs + step <= w.end);
   if (!inside || (startMs - inside.start) % step !== 0) return { refusal: slotUnavailable('not_a_slot') };
-  const deadline = deadlineIn({ open, settings, zone, scheduledMs: startMs, prepMinutes, nowMs });
+  const cap = Math.min(nowMs + ACCEPT_WITHIN_MS, startMs - prepMinutes * MINUTE);
+  // For a batch, a shop that is closed until then has as long as any order may wait (as acceptDeadline gives it).
+  const longest = window && cap - nowMs >= settings.accept_timeout_minutes * MINUTE ? cap : null;
+  const deadline = deadlineIn({ open, settings, zone, scheduledMs: startMs, prepMinutes, nowMs }) ?? longest;
   if (deadline === null) return { refusal: slotUnavailable('too_soon') };
   // An open shop answers within so many minutes of the order; else by a time that stands still, from its next opening or before it is prepared.
   const later = nowMs + 5 * MINUTE;
-  const stands = deadlineIn({ open, settings, zone, scheduledMs: startMs, prepMinutes, nowMs: later }) === deadline;
+  const stands = (deadlineIn({ open, settings, zone, scheduledMs: startMs, prepMinutes, nowMs: later }) ?? (window ? Math.min(later + ACCEPT_WITHIN_MS, startMs - prepMinutes * MINUTE) : null)) === deadline;
   return {
     slot: {
       scheduled_for_at: iso(startMs), pickup_window_end_at: iso(startMs + step), timezone: zone,
@@ -315,5 +363,5 @@ module.exports = {
   list, keptList, forget, asked, check, isFull, acceptDeadline, answerableFrom, prepStartMs, payoutAfter, pickupText, slotCounts, SLOT_FULL, COUNTED, PREP_ALERT_MINUTES,
   LATER_DAY_ACCEPT_MINUTES, ACCEPT_WITHIN_MS,
   // For the checks of this module alone.
-  _internals: { stretches, answerFrom, deadlineIn, dayLabel, rangeText },
+  _internals: { stretches, answerFrom, deadlineIn, lastMoment, dayLabel, rangeText },
 };

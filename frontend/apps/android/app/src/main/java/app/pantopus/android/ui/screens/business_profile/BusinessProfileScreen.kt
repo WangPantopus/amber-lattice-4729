@@ -105,6 +105,7 @@ import app.pantopus.android.ui.screens.business_profile.components.OtherLocation
 import app.pantopus.android.ui.screens.business_profile.components.ProfileActionPills
 import app.pantopus.android.ui.screens.business_profile.components.ServicesList
 import app.pantopus.android.ui.screens.business_profile.components.StatStrip
+import app.pantopus.android.ui.screens.business_profile.storefront.LocalSearchPickup
 import app.pantopus.android.ui.screens.business_profile.storefront.ReplaceBagDialog
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontActions
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontBagBar
@@ -218,6 +219,7 @@ fun BusinessProfileScreen(
     var goneWords by remember { mutableStateOf<String?>(null) }
     val bag by bagViewModel.bag.collectAsStateWithLifecycle()
     var choosing by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchPlaceId by rememberSaveable { mutableStateOf<String?>(null) }
     var showsBag by rememberSaveable { mutableStateOf(false) }
     var askedPickupAt by rememberSaveable { mutableStateOf<String?>(null) }
     var buysGiftCard by rememberSaveable { mutableStateOf(false) }
@@ -363,9 +365,11 @@ fun BusinessProfileScreen(
             return@LaunchedEffect
         }
         val item = loaded.storefront.item(opening.itemId)
-        if (item?.inStock == false) viewModel.showToast("${item.name} is sold out right now.")
+        // A batch says in its own sheet why it can't be ordered: sold out, too late or stopped.
+        if (item?.inStock == false && !item.opensByLink) viewModel.showToast("${item.name} is sold out right now.")
         opening.offerDeliveryId?.let { bagViewModel.useCoupon(it, BusinessBeaconSource.MailCoupon.key) }
-        if (item?.canAdd == true) {
+        if (item?.opensByLink == true) {
+            searchPlaceId = opening.searchPlaceId
             choosing = item.id
         } else if ((opening.itemId == null || item != null) && opensBag(loaded.businessId)) {
             // An item that isn't on the page comes before the bag, which waits until it is known.
@@ -406,9 +410,12 @@ fun BusinessProfileScreen(
                     if (choosing == wanted) choosing = null
                 }
                 opening.marksItem -> Unit
-                found?.inStock == false -> viewModel.showToast("${found.name} is sold out right now.")
+                found?.inStock == false && found.batch == null -> viewModel.showToast("${found.name} is sold out right now.")
                 // Never over something they opened meanwhile.
-                found?.canAdd == true && !showsBag && choosing == null -> choosing = found.id
+                found?.opensByLink == true && !showsBag && choosing == null -> {
+                    searchPlaceId = opening.searchPlaceId.takeIf { wanted == opening.itemId }
+                    choosing = found.id
+                }
             }
             if (wanted == toMark) marked = wanted
             val wasLinked = wanted == opening.itemId && !opening.marksItem
@@ -569,7 +576,10 @@ fun BusinessProfileScreen(
                                     bagViewModel.add(item.line(emptySet()), orderWayIn, storefront?.placeFor(item, opening))
                                     viewModel.showToast("Added ${item.name}")
                                 },
-                                onOpen = { choosing = it.id },
+                                onOpen = {
+                                    searchPlaceId = null
+                                    choosing = it.id
+                                },
                                 onBook = {
                                     viewModel.tapped(BusinessBeaconEvent.Book)
                                     onBookService(it)
@@ -655,17 +665,67 @@ fun BusinessProfileScreen(
         if (loaded != null && storefront != null && !loaded.viewerOnTeam) {
             storefront.item(choosing)?.let { item ->
                 val wasSuggested = opening.suggested != null && opening.wantedIds().any { it.equals(item.id, ignoreCase = true) }
-                CompositionLocalProvider(LocalSavedProducts provides savedProducts) {
-                    StorefrontItemSheet(
-                        item = item,
-                        suggested = wasSuggested,
-                        onAdd = { line ->
-                            bagViewModel.add(line, orderWayIn, storefront.placeFor(item, opening))
-                            choosing = null
-                            if ((opening.bag || wasSuggested) && !showsBag) showsBag = true else viewModel.showToast("Added ${item.name}")
-                        },
-                        onDismiss = { choosing = null },
-                    )
+                val at = searchPlaceId
+                val place = storefront.places.places.firstOrNull { it.id == at }
+                val canOrderLater = storefront.commerce.scheduledPickupEnabled == true || item.batch != null
+                val problem =
+                    when {
+                        at == null -> null
+                        place == null || !storefront.places.isSold(item.id, place) ||
+                            !item.canAdd || storefront.commerce.pausedUntil != null ||
+                            (storefront.places.openNow[place.id] == false && !canOrderLater) ->
+                            "Pickup is unavailable there. Choose another location or item."
+                        !bag.isEmpty && (bag.locationId ?: storefront.places.placeFor(bag)?.id) != at ->
+                            "Your bag is for a different pickup location. Review it before adding this item."
+                        else -> null
+                    }
+                if (problem != null) {
+                    LaunchedEffect(problem) {
+                        choosing = null
+                        searchPlaceId = null
+                        viewModel.showToast(problem)
+                    }
+                } else {
+                    CompositionLocalProvider(LocalSavedProducts provides savedProducts, LocalSearchPickup provides at) {
+                        StorefrontItemSheet(
+                            item = item,
+                            suggested = wasSuggested,
+                            onAdd = { line ->
+                                choosing = null
+                                searchPlaceId = null
+                                if (at == null) {
+                                    bagViewModel.add(line, orderWayIn, storefront.placeFor(item, opening))
+                                    if ((opening.bag || wasSuggested) && !showsBag) {
+                                        showsBag = true
+                                    } else {
+                                        viewModel.showToast(
+                                            "Added ${item.name}",
+                                        )
+                                    }
+                                } else {
+                                    scope.launch {
+                                        if (bagViewModel.addFromSearch(
+                                                linkOwner,
+                                                loaded.businessId,
+                                                line,
+                                                orderWayIn,
+                                                at,
+                                                storefront.places,
+                                            )
+                                        ) {
+                                            showsBag = true
+                                        } else {
+                                            viewModel.showToast("Your bag changed. Review it before adding this item.")
+                                        }
+                                    }
+                                }
+                            },
+                            onDismiss = {
+                                choosing = null
+                                searchPlaceId = null
+                            },
+                        )
+                    }
                 }
             }
             if (asksToReplace) {
@@ -909,6 +969,7 @@ internal fun BusinessProfileLoadedFrame(
                 // No shield on the chip for an unverified business.
                 chipIcon = if (content.header.isVerified) PantopusIcon.ShieldCheck else null,
                 status = bannerStatus(content.status),
+                isShop = content.storefront != null,
             )
             StatStrip(stats = content.stats)
             Column(
@@ -1097,6 +1158,17 @@ private fun Sections(
     /** Asks again for the item they came for, where that couldn't be read. */
     onFindAgain: (() -> Unit)? = null,
 ) {
+    // Lead with the catalog on ordering profiles. It includes services as well.
+    content.storefront?.let { storefront ->
+        SectionHeader(title = "Order for pickup")
+        StorefrontMenu(
+            storefront,
+            storefrontActions,
+            markedId = markedId,
+            note = onFindAgain?.let { again -> { ItemUnread(onTryAgain = again) } },
+        )
+    }
+
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
     }
@@ -1112,21 +1184,9 @@ private fun Sections(
     // Plans with businesses (B6): its upcoming plans, right under the page's top, only when there are any.
     BusinessUpcomingPlans(upcomingPlans, onOpenPlan)
 
-    // Wave 1: its punch card, above the menu that fills it.
     content.punchCard?.let { program ->
         SectionHeader(title = "Punch card")
         PunchCard(program, program.viewerCard)
-    }
-
-    // Wave D: what can be ordered, near the top of the page; it lists the services too, so their own section goes.
-    content.storefront?.let { storefront ->
-        SectionHeader(title = "Order for pickup")
-        StorefrontMenu(
-            storefront,
-            storefrontActions,
-            markedId = markedId,
-            note = onFindAgain?.let { again -> { ItemUnread(onTryAgain = again) } },
-        )
     }
 
     // Only while gift cards are on for the person, and the business takes cards.

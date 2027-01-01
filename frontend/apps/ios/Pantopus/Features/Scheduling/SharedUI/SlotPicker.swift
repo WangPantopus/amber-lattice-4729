@@ -62,6 +62,7 @@ public struct SlotPicker: View {
     private let dstHint: String?
     /// A coming day with no times can be tapped too, and says so. Off, only the days with times can.
     private let opensDaysWithNoTimes: Bool
+    private let showsFinishTimes: Bool
     private let onSelectDate: (Date) -> Void
     private let onSelectSlot: (SlotDTO) -> Void
     private let onChangeMonth: (Int) -> Void
@@ -85,6 +86,7 @@ public struct SlotPicker: View {
         selectedSlotStart: String? = nil,
         dstHint: String? = nil,
         opensDaysWithNoTimes: Bool = false,
+        showsFinishTimes: Bool = false,
         members: [SchedulingMemberFreeBusy] = [],
         waitlistCount: Int? = nil,
         onSelectDate: @escaping (Date) -> Void,
@@ -107,6 +109,7 @@ public struct SlotPicker: View {
         self.selectedSlotStart = selectedSlotStart
         self.dstHint = dstHint
         self.opensDaysWithNoTimes = opensDaysWithNoTimes
+        self.showsFinishTimes = showsFinishTimes
         self.members = members
         self.waitlistCount = waitlistCount
         self.onSelectDate = onSelectDate
@@ -293,7 +296,7 @@ public struct SlotPicker: View {
                             ForEach(groupSlots, id: \.self) { slot in
                                 SchedulingSlotRow(
                                     time: timeLabel(for: slot),
-                                    detail: nil,
+                                    detail: finishLabel(for: slot),
                                     accent: accent,
                                     isSelected: slot.start == selectedSlotStart
                                 ) {
@@ -430,10 +433,29 @@ public struct SlotPicker: View {
         return fmt.string(from: next)
     }
 
+    private func finishLabel(for slot: SlotDTO) -> String? {
+        guard showsFinishTimes else { return nil }
+        guard let start = SchedulingTime.parseUTC(slot.start), let end = SchedulingTime.parseUTC(slot.end),
+              let time = clockTime(slot.end) else { return nil }
+        if !calendar.isDate(start, inSameDayAs: end), let day = ConfirmFormat.dayLine(startUTC: slot.end, tz: timeZoneIdentifier) {
+            return "Done \(day) at \(time)"
+        }
+        return "Done \(time)"
+    }
+
     private func timeLabel(for slot: SlotDTO) -> String {
-        SchedulingTime.localString(
-            utcISO: slot.start, tz: timeZoneIdentifier, dateStyle: .none, timeStyle: .short
-        ) ?? slot.startLocal ?? slot.start
+        clockTime(slot.start) ?? slot.startLocal ?? slot.start
+    }
+
+    private func clockTime(_ iso: String) -> String? {
+        guard let date = SchedulingTime.parseUTC(iso),
+              let time = SchedulingTime.localString(date: date, tz: timeZoneIdentifier, dateStyle: .none, timeStyle: .short)
+        else { return nil }
+        // A repeated hour can have two real slots. Label both sides of the clock change.
+        let zone = calendar.timeZone
+        guard showsFinishTimes, zone.secondsFromGMT(for: date.addingTimeInterval(-86400)) !=
+            zone.secondsFromGMT(for: date.addingTimeInterval(86400)) else { return time }
+        return "\(time) \(DiscoveryTimeZone.abbreviation(for: timeZoneIdentifier, at: date))"
     }
 
     private func slotGroup(for slot: SlotDTO) -> SlotGroup {

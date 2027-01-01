@@ -29,6 +29,8 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
     @Kept var pausedCents: Int
     @Kept var refundedCents: Int
     @Kept var cardProblemCents: Int
+    /// Counted in `homes` and in no sum: their work stopped, and no price for it is agreed yet.
+    @Kept var stoppedHomes: Int
 
     private enum CodingKeys: String, CodingKey {
         case homes, rates
@@ -46,5 +48,6 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
         case pausedCents = "paused_cents"
         case refundedCents = "refunded_cents"
         case cardProblemCents = "card_problem_cents"
+        case stoppedHomes = "stopped_homes"
     }
 }

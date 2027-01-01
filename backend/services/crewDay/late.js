@@ -1,0 +1,282 @@
+'use strict';
+
+/**
+ * A crew that is late on a pilot day (docs/product/crew-day/README.md). The hours a home agreed to never move without its yes.
+ *
+ *  - `told`: it still comes within them, and the home hears its new time.
+ *  - `asked`: outside them, but the same day and wholly within the pilot's hours, with time enough to answer. Nothing moves; the
+ *    home is asked, twice a day at most, and only its yes moves it.
+ *  - `cannot`: everything else. The visit stays as it was, the home hears that the crew may not make it, and the crew offers another
+ *    day or ends that visit free.
+ *
+ * Each waiting home hears something at once. Silence is never a yes, and an old yes sets nothing: every question has an id of its
+ * own, and a newer one ends it. The question stands beside the visit as `proposal.late_ask`, that it can't be reached as
+ * `proposal.cant_reach`, so that every app reads it where it reads the visit's own state.
+ */
+
+const crypto = require('crypto');
+const { DateTime } = require('luxon');
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const pilot = require('./pilot');
+const rules = require('./rules');
+const store = require('./store');
+
+const { CrewDayError, ON_ROUTE } = rules;
+const CHOICES = [15, 30, 60, 90];
+const ASKS_A_DAY = 2;
+// It can answer until this long before the new time begins, and has this long at least.
+const BEFORE_MINUTES = 30;
+const LEAST_MINUTES = 10;
+const WINDOW_MINUTES = 60;
+const SAME_TAP_MS = 2 * 60 * 1000;
+const RECORD = 'running_late';
+
+const bookings = () => require('./bookings');
+const notices = () => require('./notices');
+const nowIso = () => new Date().toISOString();
+const askOf = (b) => b.proposal?.late_ask || null;
+const waits = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.missed_at;
+/** Asked, and it can still answer. */
+const live = (b, now = Date.now()) => askOf(b)?.state === 'offered' && waits(b) && Date.parse(askOf(b).due_at) > now;
+const local = (at, day) => at.setZone(day.timezone);
+/** The question can be about an earlier time too: said by the offer itself. */
+const laterOr = (asked) => (asked.offer?.early ? 'earlier' : 'later');
+const lateOr = (asked) => (asked.offer?.early ? 'They could come earlier.' : 'They\'re running late.');
+const hoursOf = (offer) => rules.formatWindow(offer.window_start, offer.window_end);
+const agreedText = (b) => rules.formatWindow(b.window_start, b.window_end);
+const count = (n) => (n === 1 ? '1 home' : `${n} homes`);
+/** What stands beside a visit, without the parts named. */
+function without(proposal, ...keys) {
+  const rest = Object.fromEntries(Object.entries(proposal || {}).filter(([key]) => !keys.includes(key)));
+  return Object.keys(rest).length ? rest : null;
+}
+
+/** `proposal` once it comes in time after all: an open question is over, and how often it was asked today stays. */
+function inTime(b) {
+  const rest = without(b.proposal, 'cant_reach');
+  return rest?.late_ask?.state === 'offered' ? { ...rest, late_ask: { ...rest.late_ask, state: 'ended' } } : rest;
+}
+
+// ── Which kind ─────────────────────────────────────────────────
+
+/** Whether a home can be asked to take `start` to `end` instead, and until when it may answer. Null when it can't. */
+function mayAsk(b, day, start, end, now) {
+  const from = local(start, day);
+  const to = local(end, day);
+  if (from.toISODate() !== b.service_date || to.toISODate() !== b.service_date || !pilot.withinHours(from, to)) return null;
+  if (require('./askDate').waiting(b) || rules.extraOpen(b) || rules.stopped(b)) return null;
+  const due = from.minus({ minutes: BEFORE_MINUTES });
+  if (due.toMillis() - now < LEAST_MINUTES * 60000) return null;
+  const before = askOf(b);
+  const n = before?.date === b.service_date ? before.n : 0;
+  const offer = { date: b.service_date, window_start: from.toFormat('HH:mm'), window_end: to.toFormat('HH:mm') };
+  // The same question again is no second one.
+  const same = live(b, now) && before.offer.window_start === offer.window_start && before.offer.window_end === offer.window_end;
+  return same || n < ASKS_A_DAY ? { offer, same, n: same ? n : n + 1, due_at: due.toUTC().toISO() } : null;
+}
+
+/** What becomes of one waiting home when the crew comes `minutes` later than it said or than now. */
+function kindOf(b, day, minutes, now = Date.now()) {
+  const ends = rules.localInstant(b.service_date, b.window_end, day.timezone);
+  const from = DateTime.max(b.eta_start ? DateTime.fromISO(b.eta_start) : DateTime.fromMillis(now), rules.localInstant(b.service_date, b.window_start, day.timezone));
+  const comes = from.plus({ minutes });
+  if (comes < ends) return { kind: 'told', comes, eta: b.eta_start ? { start: comes, end: DateTime.min(DateTime.fromISO(b.eta_end).plus({ minutes }), ends) } : null };
+  // To the next quarter of an hour, for an hour, and the work still has to fit before the pilot's day is over.
+  const start = DateTime.fromMillis(Math.ceil(comes.toMillis() / 900000) * 900000);
+  const last = pilot.dayEnds(b.service_date, day.timezone);
+  const end = DateTime.min(start.plus({ minutes: WINDOW_MINUTES }), last);
+  const fits = start.plus({ minutes: day.minutes_per_home || WINDOW_MINUTES }) <= last && end > start;
+  const ask = fits ? mayAsk(b, day, start, end, now) : null;
+  return ask ? { kind: 'asked', ...ask } : { kind: 'cannot' };
+}
+
+// ── What is written and said ───────────────────────────────────
+
+const unchanged = (b) => (q) => q.eq('updated_at', b.updated_at).is('started_at', null);
+const event = (day, booking, userId, kind, data) => store.addEvent({ day, booking, actorUserId: userId, actorRole: 'crew', kind, data, visibleTo: 'both' });
+
+async function ask(b, day, userId, { offer, n, due_at: due }) {
+  const { state: _state, ...was } = askOf(b) || {};
+  const asked = await bookings().transition(b, ON_ROUTE, { proposal: { ...without(b.proposal, 'late_ask', 'cant_reach'), late_ask: { id: crypto.randomUUID(), state: 'offered', offer, from: { window_start: rules.hhmm(b.window_start), window_end: rules.hhmm(b.window_end) }, date: b.service_date, n, asked_at: nowIso(), due_at: due, ...(was.id ? { before: was.id } : {}) } } }, unchanged(b));
+  await event(day, asked, userId, 'late_asked', { offer, due_at: due });
+  await notices().lateAsked(day, asked).catch(() => {});
+  return asked;
+}
+async function cannot(b, day, userId) {
+  const known = Boolean(b.proposal?.cant_reach);
+  const { late_ask: open } = b.proposal || {};
+  // A question that is still open can't be kept any more either.
+  const proposal = { ...without(b.proposal, 'late_ask', 'cant_reach'), ...(open ? { late_ask: { ...open, state: open.state === 'offered' ? 'ended' : open.state } } : {}), cant_reach: b.proposal?.cant_reach || { at: nowIso() } };
+  const said = await bookings().transition(b, ON_ROUTE, { proposal }, unchanged(b));
+  if (known) return said;
+  await event(day, said, userId, 'eta_changed', { outside: true });
+  await notices().lateCannot(day, said).catch(() => {});
+  return said;
+}
+async function told(b, day, userId, minutes, { eta }) {
+  const { walk_up: walk } = b.proposal || {};
+  // What a home at the truck was told when it joined isn't true any more, nor that it can't be reached. A question is answered by this.
+  const rest = { ...inTime(b), ...(walk ? { walk_up: { ...walk, arrives_text: null, done_by_text: null } } : {}) };
+  const updated = await bookings().transition(b, ON_ROUTE, { proposal: Object.keys(rest).length ? rest : null, ...(eta ? { eta_start: eta.start.toUTC().toISO(), eta_end: eta.end.toUTC().toISO(), eta_updated_at: nowIso() } : {}) }, unchanged(b));
+  await event(day, updated, userId, 'eta_changed', { minutes, window_start: updated.window_start, window_end: updated.window_end });
+  await (eta ? notices().etaChanged(day, updated) : notices().runningLate(day, updated, minutes)).catch(() => {});
+  return updated;
+}
+
+/** One sentence for the crew. */
+function sentence(homes) {
+  const of = (kind) => homes.filter((one) => one.kind === kind);
+  const [heard, asked, none] = [of('told'), of('asked'), of('cannot')];
+  const names = none.map((one) => one.label);
+  return [heard.length ? `${count(heard.length)} heard it.` : null, asked.length ? `We asked ${asked.length === homes.length ? count(asked.length) : asked.length} whether later is fine.` : null,
+    none.length ? `Offer ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`} another day.` : null].filter(Boolean).join(' ') || 'No home is waiting.';
+}
+const KIND_TEXT = { told: 'Heard it', asked: 'Asked whether later is fine', cannot: 'Can\'t be reached today. Offer another day.' };
+
+/** The same tap by somebody within two minutes, with no other in between: written once, and whoever comes second reads its answer. */
+async function once(day, date, minutes, userId, run) {
+  const { data: newest, error } = await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('crew_day_id', day.id).eq('kind', RECORD).eq('data->>date', date).gte('created_at', new Date(Date.now() - SAME_TAP_MS).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw store.unavailable('late_before', error);
+  // 60, then 90, then 60 again is a new 60: what the first one asked is over.
+  const last = newest?.data?.minutes === minutes ? newest : null;
+  const h = crypto.createHash('sha256').update([RECORD, day.id, date, minutes, newest?.id || Math.floor(Date.now() / SAME_TAP_MS)].join('|')).digest('hex');
+  const id = last?.id || `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+  if (!last) {
+    const { data: mine, error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert({ id, crew_day_id: day.id, actor_user_id: userId, actor_role: 'crew', kind: RECORD, visible_to: 'operator', data: { date, minutes } }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
+    if (unsaved) throw store.unavailable('late_once', unsaved);
+    if (mine.length) {
+      const result = await run();
+      const { error: lost } = await supabaseAdmin.from('CrewDayEvent').update({ data: { date, minutes, result } }).eq('id', id);
+      if (lost) logger.warn('crewDay.late_answer_unsaved', { crewDayId: day.id, error: lost.message });
+      return result;
+    }
+  }
+  for (let i = 0; i < 20; i += 1) {
+    /* eslint-disable no-await-in-loop -- the first tap is still telling the homes */
+    const { data: now } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('id', id).maybeSingle();
+    if (now?.data?.result) return now.data.result;
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    /* eslint-enable no-await-in-loop */
+  }
+  throw new CrewDayError(409, 'CHANGED', 'The homes are being told right now. Refresh in a moment.');
+}
+
+/** POST /:id/running-late { minutes } on a pilot day: { date, moved, told, asked, cannot, text, homes: [{ id, label, kind, text, window_text }] }. */
+async function runningLate(day, rows, { userId, minutes, date }) {
+  return once(day, date, minutes, userId, async () => {
+    const labels = await require('./reads').labelsOf(day);
+    const homes = [];
+    for (const row of rows) {
+      for (let left = 4; left > 0; left -= 1) {
+        /* eslint-disable no-await-in-loop -- a few homes; again only when a home changed in between */
+        const b = left === 4 ? row : await bookings().loadBooking(row.id);
+        if (!waits(b) || b.service_date !== date) break;
+        const found = kindOf(b, day, minutes);
+        try {
+          const after = found.kind === 'told' ? await told(b, day, userId, minutes, found) : found.kind === 'cannot' ? await cannot(b, day, userId) : found.same ? b : await ask(b, day, userId, found);
+          homes.push({ id: b.id, label: labels.get(String(b.id)) || 'Home', kind: found.kind, window_text: agreedText(after), text: found.kind === 'asked' ? `Asked about ${hoursOf(found.offer)}` : KIND_TEXT[found.kind] });
+          break;
+        } catch (err) {
+          if (err.code !== 'CHANGED' || left === 1) { logger.warn('crewDay.late_home', { bookingId: b.id, error: err.message }); break; }
+        }
+        /* eslint-enable no-await-in-loop */
+      }
+    }
+    const n = (kind) => homes.filter((one) => one.kind === kind).length;
+    const result = { date, moved: n('told'), told: n('told'), asked: n('asked'), cannot: n('cannot'), text: sentence(homes), homes };
+    // An app made before this shows no list: whoever said it hears it as well.
+    if (result.asked || result.cannot) await notices().lateForCrew(day, userId, result.text).catch(() => {});
+    return result;
+  });
+}
+
+/** Before the tap: what each choice would do, for whoever is on the route. Null when there is nothing to say. */
+function preview(day, rows, now = Date.now()) {
+  if (!pilot.binds(day) || !['open', 'in_progress'].includes(day.status)) return null;
+  const homes = rows.filter((b) => waits(b) && b.service_date === rules.todayIn(day.timezone) && !rules.asking(b));
+  if (!homes.length) return null;
+  return { choices: CHOICES.map((minutes) => {
+    const kinds = homes.map((b) => kindOf(b, day, minutes, now).kind);
+    const [t, a, c] = ['told', 'asked', 'cannot'].map((kind) => kinds.filter((one) => one === kind).length);
+    return { minutes, told: t, asked: a, cannot: c, text: [t ? `${count(t)} ${t === 1 ? 'hears' : 'hear'} it.` : null, a ? `${t ? a : count(a)} ${a === 1 ? 'is' : 'are'} asked first.` : null, c ? `${t || a ? c : count(c)} can't be reached today.` : null].filter(Boolean).join(' ') };
+  }) };
+}
+
+/** Why a home can't be asked about an earlier time now, for the crew. */
+function whyNotEarlier(b, day, start, end, now) {
+  if (!pilot.withinHours(local(start, day), local(end, day))) return `For now, visits are ${pilot.hoursText(b.service_date)}.`;
+  if (require('./askDate').waiting(b) || rules.extraOpen(b) || rules.stopped(b)) return 'It has something else to answer first.';
+  if (local(start, day).minus({ minutes: BEFORE_MINUTES }).toMillis() - now < LEAST_MINUTES * 60000) return 'There isn\'t enough time left to ask it about coming earlier.';
+  return 'It was asked about other times today already.';
+}
+
+/** "On our way" with an arrival outside the hours a home agreed to: it is asked or told, and the crew reads which (409). */
+async function earlyOnTheWay(b, day, userId, start, end) {
+  const asked = mayAsk(b, day, start, end, Date.now());
+  const from = rules.formatTime(rules.localInstant(b.service_date, b.window_start, day.timezone).toISO(), day.timezone);
+  if (!asked) throw new CrewDayError(409, 'OUTSIDE_WINDOW', `This home agreed to ${agreedText(b)}, so it expects you from ${from}. ${whyNotEarlier(b, day, start, end, Date.now())}`, { field: 'eta_start', kind: 'early', asked_until_text: null, next: null });
+  if (!asked.same) await ask(b, day, userId, { ...asked, offer: { ...asked.offer, early: true } });
+  throw new CrewDayError(409, 'HOME_ASKED', `This home agreed to ${agreedText(b)}. We asked whether ${hoursOf(asked.offer)} is fine. Until it says yes, it expects you from ${from}.`, { field: 'eta_start', kind: 'asked', asked_until_text: rules.formatTime(asked.due_at, day.timezone), next: null });
+}
+async function outsideOnTheWay(b, day, userId, start, end) {
+  const now = Date.now();
+  const asked = mayAsk(b, day, start, end, now);
+  if (asked) {
+    if (!asked.same) await ask(b, day, userId, asked);
+    throw new CrewDayError(409, 'HOME_ASKED', `This home agreed to ${agreedText(b)}. We asked whether ${hoursOf(asked.offer)} is fine. You'll hear from it.`, { field: 'eta_start', kind: 'asked', asked_until_text: rules.formatTime(asked.due_at, day.timezone), next: null });
+  }
+  await cannot(b, day, userId);
+  throw new CrewDayError(409, 'OUTSIDE_WINDOW', `This home agreed to ${agreedText(b)}. Offer it another day. It moves when it says yes.`, { field: 'eta_start', kind: 'cannot', asked_until_text: null, next: 'new_time' });
+}
+
+// ── The home's answer ──────────────────────────────────────────
+
+const over = () => new CrewDayError(409, 'ASK_CLOSED', 'This is over. Your visit stays as you agreed.');
+/** POST /visits/:id/ask-answer { id, answer: "yes" | "no" } for this question. The date stays, so the card isn't asked again. */
+async function answerHome(booking, day, who, body = {}) {
+  const asked = askOf(booking);
+  if (body.answer === 'yes' && asked.state === 'answered') return booking;
+  if (body.answer === 'no' && asked.state === 'refused') return booking;
+  if (!['yes', 'no'].includes(body.answer)) throw new CrewDayError(422, 'VALIDATION', 'Pick an answer.', { field: 'answer' });
+  if (!live(booking)) throw over();
+  const yes = body.answer === 'yes';
+  const { offer } = asked;
+  const at = (time) => rules.localInstant(offer.date, time, day.timezone).toUTC().toISO();
+  // Only this question, and only while it stands: a newer one has another id.
+  const mine = (q) => q.eq('proposal->late_ask->>id', asked.id).eq('proposal->late_ask->>state', 'offered').is('started_at', null).eq('updated_at', booking.updated_at);
+  const saved = await bookings().transition(booking, ON_ROUTE, { proposal: { ...booking.proposal, late_ask: { ...asked, state: yes ? 'answered' : 'refused', closed_at: nowIso() } },
+    ...(yes ? { window_start: offer.window_start, window_end: offer.window_end, ...(booking.eta_start ? { eta_start: at(offer.window_start), eta_end: at(offer.window_end), eta_updated_at: nowIso() } : {}) } : {}) }, mine);
+  await store.addEvent({ day, booking: saved, actorUserId: who.userId || null, actorRole: 'household', kind: yes ? 'late_accepted' : 'late_kept', data: { offer }, visibleTo: 'both' });
+  await notices().lateAnswered(day, saved, yes).catch(() => {});
+  return saved;
+}
+/** Nobody answered: the visit stands as agreed. By the clock. */
+async function endUnanswered(booking, day) {
+  const asked = askOf(booking);
+  const ended = await bookings().transition(booking, ON_ROUTE, { proposal: { ...booking.proposal, late_ask: { ...asked, state: 'ended', closed_at: nowIso() } } }, (q) => q.eq('proposal->late_ask->>id', asked.id).eq('proposal->late_ask->>state', 'offered').eq('updated_at', booking.updated_at));
+  await store.addEvent({ day, booking: ended, actorRole: 'system', kind: 'late_unanswered', data: { offer: asked.offer }, visibleTo: 'both' });
+  await notices().lateAnswered(day, ended, null).catch(() => {});
+  return true;
+}
+
+/** As an entry of `asks`, in the shape of a question about another day (./askDate.js). */
+function view(b, day, side, { crewName = 'The crew' } = {}) {
+  const asked = askOf(b);
+  if (!asked || asked.date !== b.service_date || !rules.COMMITTED.includes(b.status) || asked.date < rules.todayIn(day.timezone)) return null;
+  const home = side === 'household';
+  const state = live(b) ? 'offered' : asked.state === 'offered' ? 'ended' : asked.state;
+  const [later, first] = [hoursOf(asked.offer), hoursOf(asked.from)];
+  const base = { id: asked.id, kind: 'date', by: 'crew', state, note: null, crew_note: null, dates: [], offer: state === 'offered' ? { ...asked.offer, text: `Today, ${later}` } : null, card: null, answer_text: null, ends_text: null, text: null, actions: [] };
+  if (state === 'offered') {
+    const until = rules.formatTime(asked.due_at, day.timezone);
+    return home ? { ...base, title: `Can ${crewName} come ${later} today?`, text: `${lateOr(asked)} Nothing changes unless you say yes: without an answer your visit stays ${first}.`, ends_text: `Answer by ${until}.`,
+      actions: [{ key: 'yes', label: `Come ${later}`, style: 'primary' }, { key: 'no', label: `Keep ${first}`, style: 'secondary' }] }
+      : { ...base, title: `Asked whether ${later} is fine`, text: `Until it says yes, its visit stays ${first}.`, ends_text: `It answers by ${until}.` };
+  }
+  const answers = { answered: home ? `The crew comes ${later}.` : `It said yes: ${later}.`, refused: home ? `You kept ${first}.` : `It keeps ${first}. If you can't make it, offer another day.`, ended: home ? `Your visit stays ${first}.` : `No answer. Its visit stays ${first}. If you can't make it, offer another day.` };
+  return { ...base, title: home ? `Your crew asked to come ${laterOr(asked)}` : `You asked to come ${laterOr(asked)}`, answer_text: answers[state] };
+}
+
+module.exports = { earlyOnTheWay, laterOr, lateOr, CHOICES, askOf, live, kindOf, runningLate, preview, outsideOnTheWay, answerHome, endUnanswered, view, inTime };

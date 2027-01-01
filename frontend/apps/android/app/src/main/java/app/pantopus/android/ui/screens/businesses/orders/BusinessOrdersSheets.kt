@@ -49,10 +49,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
+import app.pantopus.android.data.api.models.orders.RewardBackDto
+import app.pantopus.android.ui.components.PantopusCheckbox
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.businesses.catalog.OptionStockMenu
 import app.pantopus.android.ui.screens.businesses.money.MoneySegmented
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.orders.CommerceBanner
@@ -224,6 +227,9 @@ private fun StockSheet(
                 rows.forEachIndexed { index, row ->
                     if (index > 0) HorizontalDivider(color = palette.borderSubtle)
                     StockLine(row, working = row.id in ui.stock.working) { viewModel.setInStock(row.id, !row.inStock) }
+                    OptionStockMenu(row.id, row.name, row.groups, working = row.id in ui.stock.working) { inStock, option ->
+                        viewModel.setInStock(row.id, inStock, option)
+                    }
                 }
         }
     }
@@ -399,6 +405,9 @@ private fun OrderRefundSheet(
     // Another figure, another decision: nothing chosen for the last one stays.
     var part by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(false) }
     var amount by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf("") }
+    // Whether the punch-card reward they used comes back too. The line stays when a live message, which leaves it out, takes the order's place.
+    var givesReward by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(true) }
+    val used = remember(order.id, ui.refundSeen) { order.rewardBack }
     val working = order.id in ui.working
     val cents = if (part) MoneyText.centsFromDollars(amount)?.takeIf { it in 1..left } else left
     OrdersSheetFrame(
@@ -426,15 +435,44 @@ private fun OrderRefundSheet(
                 fieldTestTag = "businessOrders.refund.amount",
             )
         }
+        // Asked only of a refund that brings back all there is.
+        val reward = used?.takeIf { !part || (cents ?: 0) >= it.allBackCents }
+        reward?.let { RewardLine(it, on = givesReward, enabled = !working) { on -> givesReward = on } }
         // "A full refund cancels this order."
         order.refundAsk?.refundNote?.takeIf { cents == left }?.let { CommerceBanner(it, CommerceTone.Wait) }
         CommerceButton(
             title = if (cents != null) "Refund ${MoneyText.money(cents)}" else "Refund",
-            onClick = { viewModel.refund(order.id, cents.takeIf { part }, askId) },
+            onClick = { viewModel.refund(order.id, cents.takeIf { part }, askId, givesReward.takeIf { reward?.canGive == true }) },
             style = CommerceButtonStyle.Danger,
             loading = working,
             enabled = cents != null && cents > 0,
             modifier = Modifier.fillMaxWidth().testTag("businessOrders.refund.confirm"),
+        )
+    }
+}
+
+@Composable
+private fun RewardLine(
+    reward: RewardBackDto,
+    on: Boolean,
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Column {
+        PantopusCheckbox(
+            isChecked = on && reward.canGive,
+            onCheckedChange = onChange,
+            label = reward.title,
+            enabled = enabled && reward.canGive,
+            modifier = Modifier.fillMaxWidth().testTag("businessOrders.refund.reward"),
+        )
+        // Under the words, past the box.
+        Text(
+            reward.text,
+            color = commercePalette.textSecondary,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            modifier = Modifier.padding(start = 22.dp + Spacing.s2),
         )
     }
 }
@@ -536,7 +574,9 @@ private fun RefundStepSheet(
             CommerceButton(
                 title = gone?.question?.yes ?: "Check and finish",
                 // Without the request that is gone; one already sent goes again as it was.
-                onClick = { viewModel.refund(order.id, gone?.amountCents ?: unsure?.sent?.amountCents) },
+                onClick = {
+                    viewModel.refund(order.id, gone?.amountCents ?: unsure?.sent?.amountCents, giveRewardBack = gone?.giveRewardBack)
+                },
                 style = CommerceButtonStyle.Danger,
                 loading = working,
                 modifier = Modifier.fillMaxWidth().testTag("businessOrders.refundStep.yes"),

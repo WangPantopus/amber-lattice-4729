@@ -32,6 +32,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     public let scheduledStart: String?
     public let paymentId: String?
     public let paymentStatus: String?
+    let repeatReceipt: GigRepeatReceipt?
     public let engagementMode: String?
     public let scheduleType: String?
     public let payType: String?
@@ -67,6 +68,8 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     /// Pre-start acknowledgement from the worker — `starting_now` or
     /// `running_late`. Drives the "I'm on it" affordance (hidden once set).
     public let workerAckStatus: String?
+    /// The exact database timestamp is part of the next acknowledgement.
+    public let workerAckUpdatedAt: String?
     /// ETA in minutes riding a `running_late` worker-ack (1–480). Feeds
     /// the "Running ~X min late" badge on the active-task strip.
     public let workerAckEtaMinutes: Int?
@@ -136,6 +139,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         case attachments
         case startedAt = "started_at"
         case workerAckStatus = "worker_ack_status"
+        case workerAckUpdatedAt = "worker_ack_updated_at"
         case workerAckEtaMinutes = "worker_ack_eta_minutes"
         case lastWorkerReminderAt = "last_worker_reminder_at"
         case cancellationPolicy = "cancellation_policy"
@@ -172,6 +176,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         scheduledStart = try c.decodeIfPresent(String.self, forKey: .scheduledStart)
         paymentId = try c.decodeIfPresent(String.self, forKey: .paymentId)
         paymentStatus = try c.decodeIfPresent(String.self, forKey: .paymentStatus)
+        repeatReceipt = status == "completed" && ownerConfirmedAt != nil ? try? GigRepeatReceipt(from: decoder) : nil
         engagementMode = try c.decodeIfPresent(String.self, forKey: .engagementMode)
         scheduleType = try c.decodeIfPresent(String.self, forKey: .scheduleType)
         payType = try c.decodeIfPresent(String.self, forKey: .payType)
@@ -195,6 +200,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         attachments = try? c.decode([String].self, forKey: .attachments)
         startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
         workerAckStatus = try c.decodeIfPresent(String.self, forKey: .workerAckStatus)
+        workerAckUpdatedAt = try c.decodeIfPresent(String.self, forKey: .workerAckUpdatedAt)
         workerAckEtaMinutes = try c.decodeIfPresent(Int.self, forKey: .workerAckEtaMinutes)
         lastWorkerReminderAt = try c.decodeIfPresent(String.self, forKey: .lastWorkerReminderAt)
         cancellationPolicy = try c.decodeIfPresent(String.self, forKey: .cancellationPolicy)
@@ -254,6 +260,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         attachments: [String]? = nil,
         startedAt: String? = nil,
         workerAckStatus: String? = nil,
+        workerAckUpdatedAt: String? = nil,
         workerAckEtaMinutes: Int? = nil,
         lastWorkerReminderAt: String? = nil,
         cancellationPolicy: String? = nil,
@@ -287,6 +294,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         self.scheduledStart = scheduledStart
         self.paymentId = paymentId
         self.paymentStatus = paymentStatus
+        repeatReceipt = nil
         self.engagementMode = engagementMode
         self.scheduleType = scheduleType
         self.payType = payType
@@ -309,6 +317,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         self.attachments = attachments
         self.startedAt = startedAt
         self.workerAckStatus = workerAckStatus
+        self.workerAckUpdatedAt = workerAckUpdatedAt
         self.workerAckEtaMinutes = workerAckEtaMinutes
         self.lastWorkerReminderAt = lastWorkerReminderAt
         self.cancellationPolicy = cancellationPolicy
@@ -329,6 +338,28 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
 public struct GigCoordinate: Decodable, Sendable, Hashable {
     public let latitude: Double?
     public let longitude: Double?
+}
+
+/// The detail response names the assigned person separately from the assignment ID.
+/// Older receipts can still open even if they lack the fields for planning a repeat.
+struct GigRepeatReceipt: Decodable, Hashable {
+    struct Party: Decodable, Hashable {
+        let id: String
+        let type: String
+        let displayName: String?
+    }
+
+    let creator: Party
+    let acceptedBy: Party?
+    let workerCompletedAt: String?
+    let completionProblemAt: String?
+    let blocked: GigBlockedDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case creator, acceptedBy, blocked
+        case workerCompletedAt = "worker_completed_at"
+        case completionProblemAt = "completion_problem_at"
+    }
 }
 
 /// Privacy-safe coarse location surfaced on map / in-bounds responses.

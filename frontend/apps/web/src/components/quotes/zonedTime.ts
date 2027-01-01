@@ -2,7 +2,7 @@
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-function safeZone(timeZone?: string | null): string | undefined {
+export function safeZone(timeZone?: string | null): string | undefined {
   if (!timeZone) return undefined;
   try { new Intl.DateTimeFormat('en-US', { timeZone }); return timeZone; } catch { return undefined; }
 }
@@ -33,6 +33,48 @@ export function zonedIso(date: string, time: string, timeZone?: string | null): 
   const skipped = off();
   if (skipped > 0) at += skipped;
   return Number.isFinite(at) ? new Date(at).toISOString() : null;
+}
+
+// A wall time can describe zero or two instants on a clock-change day. Try the
+// offsets on both sides of that day and require exactly one round trip.
+export function uniqueWallTime(day: string, time: string, zone: string): number | null {
+  if (!safeZone(zone) || !/^\d{2}:\d{2}$/.test(time)) return null;
+  const local = Date.parse(`${day}T${time}:00Z`);
+  if (!Number.isFinite(local)) return null;
+  const matches = new Set<number>();
+  for (const offset of [-1, 0, 1]) {
+    const sample = local + offset * 86_400_000;
+    const shown = wallTime(new Date(sample), zone);
+    const at = local + sample - Date.parse(`${shown.date}T${shown.time}:00Z`);
+    const check = wallTime(new Date(at), zone);
+    if (check.date === day && check.time === time) matches.add(at);
+  }
+  return matches.size === 1 ? [...matches][0] : null;
+}
+
+// An appointment's finish limit stays on the clock chosen in the picker,
+// even when someone switches the display zone while reviewing the visit.
+export type FinishBy = { time: string; zone: string };
+export type FinishParams = { finish_by?: string; finish_tz?: string };
+
+export function readFinishBy({ finish_by, finish_tz }: FinishParams): FinishBy | null {
+  if (finish_by === undefined && finish_tz === undefined) return null;
+  const zone = typeof finish_tz === 'string' && safeZone(finish_tz);
+  // Keep a damaged limit on, with an empty time that must be chosen again.
+  const valid = zone && typeof finish_by === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(finish_by);
+  return { time: valid ? finish_by : '', zone: zone || '' };
+}
+
+export function writeFinishBy(params: URLSearchParams, limit: FinishBy | null) {
+  if (!limit) return;
+  params.set('finish_by', limit.time);
+  params.set('finish_tz', limit.zone);
+}
+
+export function fitsFinishBy(start: number, end: number, limit: FinishBy): boolean {
+  if (!Number.isFinite(start) || !(end > start)) return false;
+  const cutoff = uniqueWallTime(wallTime(new Date(start), limit.zone).date, limit.time, limit.zone);
+  return cutoff !== null && end <= cutoff;
 }
 
 /** A date some days from today where the business is ("2026-12-22"). */

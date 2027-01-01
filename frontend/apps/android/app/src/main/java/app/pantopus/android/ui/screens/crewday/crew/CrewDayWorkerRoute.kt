@@ -33,7 +33,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
-private val OVER = setOf("cancelled", "done")
+private val CrewDayDetailDto.over: Boolean get() = status == "done" || calledOff
 
 /** The day for someone who works its route and nothing more: the stop to do now, what to do there, and what comes after. */
 @Composable
@@ -57,10 +57,12 @@ internal fun CrewDayWorkerRoute(
             CrewDayQuiet(
                 listOfNotNull(day.title, route?.total?.takeIf { it > 0 }?.let(::stops), day.windowText).joinToString(", "),
             )
+            AddressNote(day)
         }
         CrewDayProblem(problem)
+        OutOfReach(day, viewModel, actions)
         when {
-            day.status in OVER -> CrewDayStateCard(day.state.tone, day.state.title, null)
+            day.over -> CrewDayStateCard(day.state.tone, day.state.title, null)
             !day.onRoute -> {
                 CrewDayStateCard(
                     "neutral",
@@ -81,7 +83,7 @@ internal fun CrewDayWorkerRoute(
             NotNow(home, next.second.key, busy, actions) { steps(it, USUAL_ARRIVAL) }
         } else if (finished) {
             CrewDayStateCard("good", "Every stop is reported", "The reports arrived. Thanks.")
-        } else if (day.status !in OVER && held.isEmpty() && route.stops.none { it.stop != null }) {
+        } else if (!day.over && held.isEmpty() && route.stops.none { it.stop != null }) {
             Ahead(day, route)
         }
         Others(route, next?.first, busy, actions, viewModel)

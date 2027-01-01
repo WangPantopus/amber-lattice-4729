@@ -63,7 +63,15 @@ extension CrewDayFormModel {
     var usualFields: CrewDayFormBody.Fields {
         let all = fields
         var kept = CrewDayFormBody.Fields()
-        kept.priceOptions = all.priceOptions
+        // Said about one day: the next one is asked anew.
+        kept.priceOptions = all.priceOptions.map { prices in
+            prices.map { price in
+                var price = price
+                price.askAgain()
+                price.trip = nil
+                return price
+            }
+        }
         kept.addOns = all.addOns
         kept.included = all.included
         kept.excluded = all.excluded
@@ -72,7 +80,7 @@ extension CrewDayFormModel {
         kept.taxRateBp = all.taxRateBp
         kept.capacity = all.capacity
         kept.radiusM = all.radiusM
-        kept.minutesPerHome = .some(draft.minutesPerHome)
+        kept.minutesPerHome = .some(minutes)
         return kept
     }
 }

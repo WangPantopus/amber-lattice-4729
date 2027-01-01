@@ -10,7 +10,9 @@ import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.orders.BusinessOrderCountsDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
+import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
+import app.pantopus.android.data.api.models.orders.ItemOptionRef
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.net.NetworkError
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -106,7 +109,7 @@ sealed interface RefundStep {
     data class Unsure(val sent: SentRefund, val again: Boolean = false) : RefundStep
 
     /** The customer took the request back, or it ended, a moment before. */
-    data class Gone(val question: RefundQuestion, val amountCents: Int?) : RefundStep
+    data class Gone(val question: RefundQuestion, val amountCents: Int?, val giveRewardBack: Boolean? = null) : RefundStep
 
     /**
      * Something was refunded, or the request was answered, while the sheet was open: nothing in it is so any more. [waits]:
@@ -123,6 +126,7 @@ data class StockRow(
     val inStock: Boolean,
     val provider: String?,
     val left: Int?,
+    val groups: List<CatalogModifierGroupDto> = emptyList(),
 )
 
 data class OrdersStockUi(
@@ -281,6 +285,14 @@ class BusinessOrdersViewModel
             viewModelScope.launch {
                 orders.queueEvents().collect { event -> event.order?.let { arrived(it, event.pendingOrdersCount) } }
             }
+            // Their place on the team ended, or no longer has the orders: the next read says so, and empties the screen.
+            viewModelScope.launch {
+                orders.queueEnded().filter { it == businessId }.collect {
+                    joined = false
+                    readJob?.cancel()
+                    read()
+                }
+            }
             // Heard live or read again: the refund sheet's amounts go as soon as they aren't so any more.
             viewModelScope.launch {
                 _ui.map { it.refundedMeanwhile }.distinctUntilChanged().collect { words ->
@@ -388,13 +400,21 @@ class BusinessOrdersViewModel
 
         private fun readFailed(error: NetworkError) {
             val problem = error.commerceProblem(READ_FAILED)
+            val words = if (error == NetworkError.NotFound) NOT_HERE else problem.message
+            if (error == NetworkError.NotFound || error is NetworkError.Forbidden) {
+                // Not theirs to see (any more): nothing of a customer stays, on the lists or on a sheet over them.
+                closedCursor = null
+                itemsRightAsked = false
+                orders.noteNewOrders(businessId, 0)
+                return _ui.update { BusinessOrdersUi(loading = false, failed = words, tab = it.tab, focusId = it.focusId) }
+            }
             _ui.update {
                 // What is on the screen stays: a counter with a queue in front of it doesn't lose it to one bad read.
                 val blank = it.active.isEmpty() && it.loading
                 it.copy(
                     loading = false,
                     refreshing = false,
-                    failed = if (blank) (if (error == NetworkError.NotFound) NOT_HERE else problem.message) else null,
+                    failed = if (blank) words else null,
                 )
             }
         }
@@ -630,12 +650,13 @@ class BusinessOrdersViewModel
             orderId: String,
             amountCents: Int?,
             askId: String? = null,
+            giveRewardBack: Boolean? = null,
         ) {
             if (orderId in _ui.value.working) return
             val before = sentRefunds.of(orderId)
             // As it was when the sheet opened, never the newest: a live message may have moved it unseen.
             val seen = _ui.value.refundSeen
-            val sent = before ?: SentRefund(UUID.randomUUID().toString(), amountCents, askId, expectedCents = seen)
+            val sent = before ?: SentRefund(UUID.randomUUID().toString(), amountCents, askId, seen, giveRewardBack)
             sentRefunds.keep(orderId, sent)
             _ui.update { it.copy(working = it.working + orderId, sheetError = null) }
             viewModelScope.launch {
@@ -647,6 +668,7 @@ class BusinessOrdersViewModel
                             clientRequestId = sent.id,
                             askId = sent.askId,
                             expectedRefundedCents = sent.expectedCents,
+                            giveRewardBack = sent.giveRewardBack,
                         )
                     val answer = orders.refund(businessId, orderId, request)
                     val error = answer.error
@@ -680,7 +702,9 @@ class BusinessOrdersViewModel
                     silent -> RefundStep.Unsure(sent, again)
                     code != CONFLICT -> null
                     else ->
-                        problem.confirm?.takeIf { problem.code == CommerceCode.ASK_GONE }?.let { RefundStep.Gone(it, sent.amountCents) }
+                        problem.confirm
+                            ?.takeIf { problem.code == CommerceCode.ASK_GONE }
+                            ?.let { RefundStep.Gone(it, sent.amountCents, sent.giveRewardBack) }
                             // It isn't as they saw it any more: the same button would only be refused again.
                             ?: RefundStep.Moved(
                                 words = problem.refundedSince?.trimEnd('.') ?: problem.message,
@@ -855,14 +879,16 @@ class BusinessOrdersViewModel
 
         fun retryStock() = readStock()
 
+        /** With [option], only that size or extra. */
         fun setInStock(
             itemId: String,
             inStock: Boolean,
+            option: ItemOptionRef? = null,
         ) {
             if (itemId in _ui.value.stock.working) return
             _ui.update { it.copy(stock = it.stock.copy(working = it.stock.working + itemId)) }
             viewModelScope.launch {
-                val result = orders.setInStock(businessId, itemId, inStock)
+                val result = orders.setInStock(businessId, itemId, inStock, option)
                 _ui.update { ui ->
                     val stock = ui.stock.copy(working = ui.stock.working - itemId)
                     if (result !is NetworkResult.Success) return@update ui.copy(stock = stock)
@@ -876,7 +902,8 @@ class BusinessOrdersViewModel
                                             row
                                         } else {
                                             row.copy(
-                                                inStock = now.inStock ?: inStock,
+                                                inStock = now.inStock ?: row.inStock,
+                                                groups = now.modifiers ?: row.groups,
                                                 left = now.stockQuantity.takeIf { now.trackInventory == true },
                                             )
                                         }
@@ -982,6 +1009,7 @@ class BusinessOrdersViewModel
                 inStock = dto.inStock != false,
                 provider = dto.externalProvider,
                 left = dto.stockQuantity.takeIf { dto.trackInventory == true },
+                groups = dto.modifiers.orEmpty(),
             )
 
         private fun countsOf(rows: List<BusinessOrderDto>) =
