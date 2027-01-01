@@ -32,6 +32,8 @@ data class StorefrontCommerceDto(
     @Json(name = "catalog_unread") val catalogUnread: Boolean? = null,
     /** The shop brings orders out to the car, and where to park; null while it doesn't. */
     @Json(name = "car_side_instructions") val carSideInstructions: String? = null,
+    /** What counts at each location, only where one has words of its own; the shop's above are its main location's. */
+    @Json(name = "location_words") val locationWords: List<LocationWordsDto>? = null,
 )
 
 /** One pickup window a customer can order for (`GET /api/businesses/:businessId/pickup-slots`). */

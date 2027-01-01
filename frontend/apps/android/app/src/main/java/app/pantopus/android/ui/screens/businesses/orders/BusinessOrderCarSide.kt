@@ -111,5 +111,6 @@ internal fun CarSideSetting(
             fontSize = 13.sp,
             lineHeight = 18.sp,
         )
+        LocationWords(LocationText.Park, form.parkAt, form.places, canEdit) { onChange(form.copy(places = it)) }
     }
 }

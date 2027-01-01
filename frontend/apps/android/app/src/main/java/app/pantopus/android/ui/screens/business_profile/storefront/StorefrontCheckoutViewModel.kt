@@ -108,8 +108,11 @@ data class StorefrontCheckoutUi(
     /** Where this bag is picked up. */
     val place: StorefrontPlace? get() = places.placeFor(bag)
 
-    /** Sent only for a business with several; otherwise the server uses its one. */
-    val placeId: String? get() = place?.id?.takeIf { places.places.size > 1 }
+    /**
+     * Sent only for a business with several; otherwise the server uses its one. A single one that isn't the main location is named too: the
+     * server would take that, somebody's home for one, and the bag shows the other.
+     */
+    val placeId: String? get() = place?.takeIf { places.places.size > 1 || !it.isMain }?.id
 
     /** What is in the bag and isn't sold there: said on its line, and left out of the price. */
     val notHere: List<BagLine> get() = bag.lines.filterNot { places.isSold(it.itemId, place) }

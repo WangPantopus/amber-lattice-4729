@@ -9,9 +9,9 @@
 import Foundation
 
 extension StorefrontCheckoutModel {
-    /// Where to park, while it can be chosen.
+    /// Where to park at the location it is picked up at, while it can be chosen.
     var carParkAt: String? {
-        carOff ? nil : parkAt
+        carOff ? nil : pickupPlace?.words.map(\.parkAt) ?? parkAt
     }
 
     var goesToCar: Bool {

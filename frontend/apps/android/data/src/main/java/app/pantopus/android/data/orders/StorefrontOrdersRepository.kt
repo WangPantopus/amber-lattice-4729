@@ -352,6 +352,14 @@ open class StorefrontOrdersRepository
         /** By business id, as the server answered a change made on this phone: the side menu's line follows at once. */
         open val savedSettings: SharedFlow<Pair<String, CommerceSettingsDto>> = _savedSettings.asSharedFlow()
 
+        /** A map within a change as an object of its own: put() alone writes it as text. */
+        private fun asJson(value: Any?): Any =
+            when (value) {
+                null -> JSONObject.NULL
+                is Map<*, *> -> JSONObject().also { into -> value.forEach { (key, one) -> into.put(key.toString(), asJson(one)) } }
+                else -> value
+            }
+
         /** Sends only the keys in [changes]; a null value goes as an explicit null, which clears it. */
         open suspend fun updateSettings(
             businessId: String,
@@ -360,7 +368,7 @@ open class StorefrontOrdersRepository
             val result =
                 safeApiCall {
                     val json = JSONObject()
-                    changes.forEach { (key, value) -> json.put(key, value ?: JSONObject.NULL) }
+                    changes.forEach { (key, value) -> json.put(key, asJson(value)) }
                     api.updateSettings(businessId, json.toString().toRequestBody(JSON)).commerceSettings
                 }
             (result as? NetworkResult.Success)?.let { _savedSettings.tryEmit(businessId to it.data) }

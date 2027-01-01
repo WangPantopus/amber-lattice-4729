@@ -30,6 +30,10 @@ struct StorefrontSettingsSheet: View {
     @State private var schedule: ScheduledPickupSettings?
     /// Nil on a server that doesn't bring orders out to the car.
     @State private var carSide: CarSideSettings?
+    /// What each location says for itself; empty for a shop with one.
+    @State private var locationWords: [LocationWordsDTO]
+    /// As they were when the sheet opened: the settings under it are read again, and what a colleague saved meanwhile isn't changed here.
+    @State private var wordsBefore: [LocationWordsDTO]
     @State private var takesTableRequests: Bool
     @State private var error: String?
     /// Counted, so that the same refusal twice is shown twice.
@@ -62,6 +66,8 @@ struct StorefrontSettingsSheet: View {
         _phone = State(initialValue: settings.smsAlertPhone ?? "")
         _schedule = State(initialValue: settings.scheduledPickup)
         _carSide = State(initialValue: settings.carSide)
+        _locationWords = State(initialValue: settings.locationWords)
+        _wordsBefore = State(initialValue: settings.locationWords)
         _takesTableRequests = State(initialValue: settings.tableRequestsOff != true)
     }
 
@@ -145,19 +151,6 @@ struct StorefrontSettingsSheet: View {
         }
     }
 
-    /// Only once somebody has turned them off: from there on they are turned on again here.
-    @ViewBuilder private var tables: some View {
-        if settings.tableRequestsOff != nil {
-            Section {
-                Toggle("People can ask for a table", isOn: $takesTableRequests)
-                    .disabled(!settings.canEdit)
-                    .accessibilityIdentifier("storefrontSettings.tables")
-            } footer: {
-                Text("They see your answer in the app. Nothing is charged.")
-            }
-        }
-    }
-
     private var answering: some View {
         Section {
             Stepper("Answer within \(wait) min", value: $wait, in: 5...60, step: 5)
@@ -177,6 +170,14 @@ struct StorefrontSettingsSheet: View {
                 .onChange(of: instructions) { _, new in if new.count > 300 { instructions = String(new.prefix(300)) } }
                 .accessibilityIdentifier("storefrontSettings.instructions")
             privateStreet
+            BusinessLocationWords(
+                field: \.pickup,
+                about: "Where to pick up",
+                tag: "pickup",
+                shop: instructions,
+                places: $locationWords,
+                canEdit: settings.canEdit
+            )
         }
         .disabled(!settings.canEdit)
     }
@@ -189,7 +190,9 @@ struct StorefrontSettingsSheet: View {
             )
         }
         if let carSide {
-            CarSideSection(side: Binding(get: { carSide }, set: { self.carSide = $0 }), canEdit: settings.canEdit)
+            CarSideSection(
+                side: Binding(get: { carSide }, set: { self.carSide = $0 }), places: $locationWords, canEdit: settings.canEdit
+            )
         }
     }
 
@@ -317,6 +320,7 @@ struct StorefrontSettingsSheet: View {
             patch.carSideOn = changed(carSide.isOn, from: old.isOn)
             patch.carParkAt = changed(parkAt, from: old.parkAt)
         }
+        patch.locationWords = LocationWordsChange(from: wordsBefore, to: locationWords, cars: carSide?.isOn == true)
         if let wasOff = settings.tableRequestsOff { patch.tableRequestsOff = changed(!takesTableRequests, from: wasOff) }
         return addTexts(to: patch)
     }
@@ -340,6 +344,19 @@ struct StorefrontSettingsSheet: View {
 }
 
 extension StorefrontSettingsSheet {
+    /// Only once somebody has turned them off: from there on they are turned on again here.
+    @ViewBuilder private var tables: some View {
+        if settings.tableRequestsOff != nil {
+            Section {
+                Toggle("People can ask for a table", isOn: $takesTableRequests)
+                    .disabled(!settings.canEdit)
+                    .accessibilityIdentifier("storefrontSettings.tables")
+            } footer: {
+                Text("They see your answer in the app. Nothing is charged.")
+            }
+        }
+    }
+
     @ViewBuilder private var texting: some View {
         if settings.smsAlertAvailable, settings.canEdit {
             Section {
@@ -445,7 +462,8 @@ private extension StorefrontSettingsSheet {
         let switches = takesOrders == settings.orderingEnabled && takesCards == settings.prepaidEnabled
             && takesPickupPay == settings.payAtPickupEnabled && acceptsByItself == settings.autoAcceptPrepaid
             && texts == settings.smsAlertEnabled
-        return words && switches && prep == settings.defaultPrepMinutes && wait == settings.acceptTimeoutMinutes
+        let places = LocationWordsChange(from: wordsBefore, to: locationWords, cars: true) == nil
+        return words && switches && places && prep == settings.defaultPrepMinutes && wait == settings.acceptTimeoutMinutes
             && schedule == settings.scheduledPickup && carSide == settings
             .carSide && takesTableRequests == (settings.tableRequestsOff != true)
     }

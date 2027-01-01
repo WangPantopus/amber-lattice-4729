@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.orders.LocationWordsDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.orders.CommerceCode
@@ -36,17 +37,35 @@ import app.pantopus.android.ui.theme.Spacing
 data class CarSideUi(
     val parkAt: String? = null,
     val off: Boolean = false,
+    /** Where to come and to park at each location, where one has words of its own. */
+    val places: List<LocationWordsDto> = emptyList(),
 ) {
     /** As the server just priced the bag: the page can be minutes old. */
     fun after(preview: OrderPreviewDto): CarSideUi =
-        if (preview.warnings.orEmpty().any { it.code == CommerceCode.CAR_SIDE_OFF }) CarSideUi(off = true) else this
+        if (preview.warnings.orEmpty().any { it.code == CommerceCode.CAR_SIDE_OFF }) copy(parkAt = null, off = true) else this
 
     companion object {
         /** A page that wasn't read says nothing: what the bag has stands until the server answers. */
         fun of(commerce: StorefrontCommerceDto?): CarSideUi =
-            CarSideUi(parkAt = commerce?.carSideInstructions, off = commerce != null && commerce.carSideInstructions == null)
+            CarSideUi(
+                parkAt = commerce?.carSideInstructions,
+                off = commerce != null && commerce.carSideInstructions == null,
+                places = commerce?.locationWords.orEmpty(),
+            )
     }
 }
+
+private val StorefrontCheckoutUi.wordsHere: LocationWordsDto? get() = car.places.firstOrNull { it.locationId == place?.id }
+
+/** Where to park at the location it is picked up at. */
+internal val StorefrontCheckoutUi.parkAt: String? get() = if (car.off) null else wordsHere?.carSideInstructions ?: car.parkAt
+
+/** Where to come there, as the server just said it. While it hasn't answered for a location that was just chosen, the page's words for it. */
+internal val StorefrontCheckoutUi.comeTo: String?
+    get() {
+        val here = wordsHere?.takeIf { pricing || failed != null }
+        return (if (here != null) here.pickupInstructions else preview?.pickupInstructions)?.takeIf { it.isNotBlank() }
+    }
 
 internal val StorefrontCheckoutUi.goesToCar: Boolean get() = bag.toCar && !car.off
 
@@ -82,7 +101,7 @@ internal fun CarSideChoice(
             },
         )
     }
-    if (ui.car.parkAt == null && !ui.goesToCar) return
+    if (ui.parkAt == null && !ui.goesToCar) return
     CommerceCard {
         Row(
             modifier =
@@ -105,7 +124,7 @@ internal fun CarSideChoice(
             Checkbox(checked = ui.goesToCar, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = palette.accent))
         }
         if (ui.goesToCar) {
-            ui.car.parkAt?.let {
+            ui.parkAt?.let {
                 Text(typedAfter("Where to park:", it), color = palette.textStrong, fontSize = 13.5.sp, lineHeight = 19.sp)
             }
             Text(

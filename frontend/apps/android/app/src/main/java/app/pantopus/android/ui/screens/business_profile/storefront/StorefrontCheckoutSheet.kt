@@ -217,7 +217,7 @@ private fun PickupCard(
                     }
                 }
             }
-            preview?.pickupInstructions?.takeIf { it.isNotBlank() && !ui.goesToCar }?.let {
+            ui.comeTo?.takeIf { !ui.goesToCar }?.let {
                 Text(
                     it,
                     color = palette.textStrong,

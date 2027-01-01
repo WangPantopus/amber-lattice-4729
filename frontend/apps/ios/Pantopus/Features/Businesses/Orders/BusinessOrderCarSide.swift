@@ -75,6 +75,8 @@ extension BusinessOrdersViewModel {
 @MainActor
 struct CarSideSection: View {
     @Binding var side: CarSideSettings
+    /// Where to park at each location, for a shop with several.
+    @Binding var places: [LocationWordsDTO]
     let canEdit: Bool
 
     static let parkMissing = "Say where to park, so that you find each other."
@@ -89,6 +91,9 @@ struct CarSideSection: View {
                     .onChange(of: side.parkAt) { _, new in if new.count > 300 { side.parkAt = String(new.prefix(300)) } }
                     .accessibilityLabel("Where to park")
                     .accessibilityIdentifier("storefrontSettings.car.parkAt")
+                BusinessLocationWords(
+                    field: \.parkAt, about: "Where to park", tag: "parkAt", shop: side.parkAt, places: $places, canEdit: canEdit
+                )
             }
         } footer: {
             Text(

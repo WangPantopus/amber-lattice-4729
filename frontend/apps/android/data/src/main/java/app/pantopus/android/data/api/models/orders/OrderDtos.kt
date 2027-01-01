@@ -468,6 +468,8 @@ data class CommerceSettingsDto(
     /** Orders are brought out to the car, and where to park; null from a server without it. */
     @Json(name = "car_side_enabled") val carSideEnabled: Boolean? = null,
     @Json(name = "car_side_instructions") val carSideInstructions: String? = null,
+    /** Each location's own words, for a shop with several; null for every other, and from an older server. */
+    @Json(name = "location_words") val locationWords: List<LocationWordsDto>? = null,
 ) {
     override fun toString(): String = "CommerceSettingsDto(orderingEnabled=$orderingEnabled)"
 }
