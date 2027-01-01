@@ -725,6 +725,18 @@ const sponsor = (sponsorId: string) => `${sponsors}/${id(sponsorId)}`;
 export const adminSponsors = () => get<AdminCrewSponsors>(sponsors);
 export const adminSponsor = (sponsorId: string) => get<{ sponsor: AdminCrewSponsor }>(sponsor(sponsorId));
 export const adminSponsorReport = (sponsorId: string) => get<{ report: AdminCrewSponsorReport }>(`${sponsor(sponsorId)}/report`);
+type SponsorReceipt = { cents: number; ref: string };
+type SponsorResult = { sponsor: AdminCrewSponsor };
+export const adminSponsorCreate = (data: { crew_day_id: string; payer_name: string; crew_agreed: true }) => post<SponsorResult>(sponsors, data);
+export const adminSponsorPaid = (sponsorId: string, data: SponsorReceipt & { collection_cents: number }) => post<SponsorResult>(`${sponsor(sponsorId)}/paid`, data);
+export const adminSponsorStop = (sponsorId: string, reason: string) => post<SponsorResult>(`${sponsor(sponsorId)}/stop`, { reason });
+export const adminSponsorFinish = (sponsorId: string) => post<SponsorResult>(`${sponsor(sponsorId)}/finish`, {});
+export const adminSponsorReturned = (sponsorId: string, data: SponsorReceipt) => post<SponsorResult>(`${sponsor(sponsorId)}/returned`, data);
+export const adminSponsorTakenBack = (sponsorId: string, data: SponsorReceipt) => post<SponsorResult>(`${sponsor(sponsorId)}/taken-back`, data);
+export const adminSponsorFraud = (sponsorId: string, creditId: string, note: string) =>
+  post<SponsorResult>(`${sponsor(sponsorId)}/credits/${id(creditId)}/fraud`, { note });
+export const adminSettleCredit = (creditId: string, how: 'paid' | 'given_up', note: string) =>
+  post<{ settled: boolean; how: 'paid' | 'given_up' }>(`${admin}/credits/${id(creditId)}/settled`, { how, note });
 export const adminUnsettledCredits = () => get<{ credits: AdminCrewUnsettledCredit[] }>(`${admin}/credits/to-settle`);
 
 export const adminPeople = (visitId: string) => get<AdminCrewDayPeople>(`${admin}/visits/${id(visitId)}/people`);
