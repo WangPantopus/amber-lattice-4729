@@ -24,13 +24,14 @@ export interface TakeOut {
 type Report = { photos: crewDays.CrewDayPhoto[]; label: string; lead?: boolean; returning?: boolean };
 const paths = (list: string[]) => Array.isArray(list) && list.every((p) => typeof p === 'string' && p && p === p.trim()) && new Set(list).size === list.length;
 
-// Permissions span all the visit's reports. A singleton needs a replacement even when another report has more.
+// Unreadable photos can be named by the server without a signed image. A single named path must be marked
+// as the last one. With more paths, the server also checks for a readable survivor on the same report.
 function permission(photos: Report['photos'], out?: crewDays.CrewDayPhotoOut | null) {
   if (!Array.isArray(photos)) return null;
   const shown = photos.map((photo) => photo?.path);
   if (!shown.length || !paths(shown) || !out || !paths(out.paths) || !paths(out.only) ||
     !shown.every((path) => out.paths.includes(path)) || !out.only.every((path) => out.paths.includes(path)) ||
-    (shown.length === 1 && !out.only.includes(shown[0]))) return null;
+    (out.paths.length === 1 && !out.only.includes(shown[0]))) return null;
   return JSON.stringify([shown, out.paths, out.only]);
 }
 
