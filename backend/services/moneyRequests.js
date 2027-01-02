@@ -500,7 +500,7 @@ async function refundRequest({ invoiceId, userId, clientRequestId }) {
       const map = {
         DISPUTED: [409, 'disputed', 'This payment was disputed, so a refund goes through Pantopus support.'],
         PAID_OUT: [409, 'refund_window_closed', 'This payment has already been paid out. Contact Pantopus support to refund it.'],
-        REFUND_ACTIVE: [409, 'refund_in_progress', 'A refund of this payment is still going through. Try again in a moment.'],
+        REFUND_ACTIVE: [409, 'refund_in_progress', err.refundRequest?.waitsForPerson ? "A refund of this payment hasn't gone through, and Pantopus is looking at it." : 'A refund of this payment is still going through. Try again in a moment.'],
         PROVIDER_REFUND_PENDING: [409, 'refund_in_progress', 'A refund of this payment is still going through. Try again in a moment.'],
       };
       const [status, code, message] = map[err.code] || [err.statusCode, err.code || 'REFUND_REFUSED', err.message];

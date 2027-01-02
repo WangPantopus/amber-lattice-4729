@@ -8,6 +8,8 @@
  *  - A task shown to it is a 'task.matched' line (businessLeads.js writes them through reserve_task_leads).
  *  - What it reads of a task is what the public task says, with a distance from the shown area: never the street, the
  *    notes about getting in, who posted it, or how many others have it.
+ *  - The distance, and the business's own location it was measured from, are the ones on that line. Neither is worked out
+ *    again, and neither is ever told to the poster.
  *  - Its answer is an ordinary quote (services/quotes), once for a task. Passing is a dismissed task, told to nobody.
  *  - Nothing here sends a notice. The customer hears of a quote as of any other.
  */
@@ -18,11 +20,11 @@ const db = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { isUuid } = require('../../utils/pagingValues');
 const parsePoint = require('../../utils/parsePostGISPoint');
-const { haversineMiles } = require('../../utils/geo');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { money, businessClock, feeBasisFor } = require('../businessMoney/shared');
 const { licenceForAll, distanceOf } = require('../dispatch/candidates');
 const { whenLabel, dayLabel } = require('../dispatch/scope');
+const { placeName } = require('../businessCommerce/soldAt');
 const trades = require('../dispatch/trades');
 
 const FLAG = 'business_task_leads';
@@ -82,10 +84,19 @@ async function placesOf(businessId) {
   return (data || []).map((row) => parsePoint(row.location)).filter(Boolean);
 }
 
-/** Miles from the business's nearest place to a shown point; null without a place. */
-function milesTo(places, point) {
-  const all = places.map((place) => haversineMiles(place.latitude, place.longitude, point.latitude, point.longitude));
-  return all.length ? Math.min(...all) : null;
+/**
+ * The business's locations by name (id → "Downtown, Camas"), for which one a task was near: of the open ones only when
+ * there are several, and of a closed one always. By name and town alone, since some keep their street to themselves.
+ */
+async function placeNames(businessId) {
+  const { data, error } = await db.from('BusinessLocation').select('id, label, city, is_active').eq('business_user_id', businessId)
+    .order('is_active', { ascending: false }).order('id').limit(1000);
+  if (error) throw unavailable();
+  const several = data.filter((row) => row.is_active).length > 1;
+  return new Map(data.filter((row) => several || !row.is_active).map((row) => {
+    const name = placeName({ label: row.label, city: row.city });
+    return [row.id, name && (row.is_active ? name : `${name}, closed since`)];
+  }));
 }
 
 const licensedFor = async (businessId, keys) => (await licenceForAll(businessId, keys)).active === true;
@@ -250,9 +261,9 @@ async function cleansHomes(businessId) {
 
 // ── The list ─────────────────────────────────────────────────
 
-/** The tasks shown to the business that it neither answered nor passed on, newest first: [{ gigId, at }]. */
+/** The tasks shown to the business that it neither answered nor passed on, newest first, each with what its line says. */
 async function shownTo(businessId, gigId = null) {
-  let query = db.from('BusinessAuditLog').select('target_id, created_at').eq('business_user_id', businessId)
+  let query = db.from('BusinessAuditLog').select('target_id, created_at, metadata').eq('business_user_id', businessId)
     .eq('action', 'task.matched').gte('created_at', new Date(Date.now() - LISTED_DAYS * 86400000).toISOString());
   if (gigId) query = query.eq('target_id', gigId);
   const { data: rows, error } = await query.order('created_at', { ascending: false }).limit(LISTED);
@@ -265,7 +276,10 @@ async function shownTo(businessId, gigId = null) {
   ]);
   if (quoted.error || passed.error) throw unavailable();
   const over = new Set([...quoted.data.map((row) => row.source_gig_id), ...passed.data.map((row) => row.gig_id)]);
-  return rows.filter((row) => !over.has(row.target_id)).map((row) => ({ gigId: row.target_id, at: row.created_at }));
+  return rows.filter((row) => !over.has(row.target_id)).map((row) => ({
+    gigId: row.target_id, at: row.created_at, version: row.metadata?.scope_version,
+    placeId: row.metadata?.location_id || null, miles: Number(row.metadata?.distance_miles) || null,
+  }));
 }
 
 const SCHEDULE_WORDS = { asap: 'As soon as possible', today: 'Today', flexible: 'Flexible' };
@@ -282,7 +296,8 @@ function priceText({ pay_type: type, price }) {
 }
 
 /** A task as the business may have it now, with its poster for the server alone; null when it may not any more. */
-async function current(businessId, gigId, context) {
+async function current(businessId, row, context) {
+  const { gigId } = row;
   const { inquiryTask } = require('./publication');
   const { data: gig, error } = await db.from('Gig').select('user_id').eq('id', gigId).eq('status', 'open').maybeSingle();
   if (error) throw unavailable();
@@ -291,12 +306,13 @@ async function current(businessId, gigId, context) {
   const task = await inquiryTask(gigId, gig.user_id, null, undefined, { withOffers: true });
   const work = task && workOf(task);
   if (!work || !(await isOn(gig.user_id)) || !(await mayHave(businessId, context.profile, task, work, gig.user_id))) return null;
-  const miles = milesTo(context.places, task.point);
+  // A task that moved counts a new version: the distance on the line is no longer its distance, so it isn't said.
+  const miles = row.version === task.scopeVersion ? row.miles : null;
   return {
     posterId: gig.user_id, task, work,
     lead: {
       id: gigId, title: task.title, description: task.description, kind: work.key, kind_label: work.label,
-      distance_text: miles === null ? null : distanceOf(miles * MILE).text,
+      distance_text: miles === null ? null : distanceOf(miles * MILE).text, place_text: context.names.get(row.placeId) || null,
       when_text: whenText(task.shown, context.zone), price_text: priceText(task.shown),
       task_path: `/app/gigs/${gigId}`,
     },
@@ -304,8 +320,8 @@ async function current(businessId, gigId, context) {
 }
 
 async function contextOf(businessId) {
-  const [profile, places, zone] = await Promise.all([profileOf(businessId), placesOf(businessId), businessClock(businessId)]);
-  return { profile, places, zone };
+  const [profile, names, zone] = await Promise.all([profileOf(businessId), placeNames(businessId), businessClock(businessId)]);
+  return { profile, names, zone };
 }
 
 async function list(businessId) {
@@ -313,7 +329,7 @@ async function list(businessId) {
   const leads = [];
   for (let i = 0; i < rows.length; i += 5) {
     const found = await Promise.all(rows.slice(i, i + 5).map(async (row) => {
-      const now = await current(businessId, row.gigId, context);
+      const now = await current(businessId, row, context);
       return now && { ...now.lead, shown_at: new Date(row.at).toISOString() };
     }));
     leads.push(...found.filter(Boolean));
@@ -329,7 +345,7 @@ async function open(businessId, gigId) {
   if (!isUuid(gigId)) throw fail(404, 'NOT_FOUND', 'Not found');
   const [row] = await shownTo(businessId, gigId);
   if (!row) throw gone();
-  const found = await current(businessId, gigId, await contextOf(businessId));
+  const found = await current(businessId, row, await contextOf(businessId));
   if (!found) throw gone();
   return found;
 }

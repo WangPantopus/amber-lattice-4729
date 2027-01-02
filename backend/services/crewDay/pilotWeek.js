@@ -59,7 +59,7 @@ function needs(day, week, rows, now = Date.now()) {
 async function placesIn(weeks) {
   const out = new Map(weeks.map((week) => [week, { ids: Array.from({ length: limit() }, (_, i) => idOf(week, i + 1)), taken: [] }]));
   const weekById = new Map([...out].flatMap(([week, { ids }]) => ids.map((id) => [id, week])));
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id, crew_day_id, created_at').in('id', [...weekById.keys()]);
+  const { data, error } = await store.inParts([...weekById.keys()], 100, (some) => supabaseAdmin.from('CrewDayEvent').select('id, crew_day_id, created_at').in('id', some));
   if (error) throw store.unavailable(KIND, error);
   if (!data.length) return out;
   const dayIds = [...new Set(data.map((e) => e.crew_day_id))];

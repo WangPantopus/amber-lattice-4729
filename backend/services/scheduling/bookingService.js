@@ -1701,9 +1701,12 @@ async function isUnanswered(row) {
   return wasRequested(row.id);
 }
 
-/** A booking nobody paid for in time gives its time back, quietly unless the business had heard of it. */
+/**
+ * A booking nobody paid for in time gives its time back, quietly unless the business had heard of it. Throws BAD_STATE when
+ * it was paid for this moment: the business may have been told it's booked, so it stays.
+ */
 async function letGoUnpaid(bookingId) {
-  await cancelBooking(bookingId, null, NOT_PAID_IN_TIME, 'system', { quiet: !(await wasRequested(bookingId)) });
+  await cancelBooking(bookingId, null, NOT_PAID_IN_TIME, 'system', { quiet: !(await wasRequested(bookingId)), unpaidOnly: true });
 }
 
 /**
@@ -1830,11 +1833,12 @@ async function declineBooking(bookingId, actorUserId, reason, { reviewed = null 
  * Cancel a booking. One already cancelled, or turned down after a payment, stays as it is: a refund still owed for it is
  * tried again, and the answer says where that stands.
  * @param {string} actorRole  'host' | 'invitee' | 'system' — gates invitee-side rules, and what a business gives back.
- * @param {{ quiet?: boolean, reviewed?: object, leaving?: boolean }} [options]  quiet: tells nobody (a checkout nobody finished).
+ * @param {{ quiet?: boolean, reviewed?: object, leaving?: boolean, unpaidOnly?: boolean }} [options]  quiet: tells nobody (a checkout nobody finished).
  *   reviewed: what the booking showed (versionReviewed). Checked before any refund starts.
  *   leaving: its customer deletes their account, so it ends whatever the service allows, and only the business is told
+ *   unpaidOnly: only while nobody has paid for it, which the save itself checks; else BAD_STATE
  */
-async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host', { quiet = false, reviewed = null, leaving = false } = {}) {
+async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host', { quiet = false, reviewed = null, leaving = false, unpaidOnly = false } = {}) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   const { status } = ctx.booking;
@@ -1842,21 +1846,22 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
     if (status === 'cancelled' && schedulingOn()) await bookingMoney.settleBillOnCancel(ctx.booking); // as it may not have been with the cancel
     return { ...ctx.booking, cancellation_payment: (await bookingMoney.cancelOutcome(ctx.booking, { retry: true })).answer };
   }
-  assertTransition(ctx.booking, ['pending', 'confirmed'], 'cancel');
+  const from = unpaidOnly ? ['pending'] : ['pending', 'confirmed'];
+  assertTransition(ctx.booking, from, 'cancel');
   if (actorRole === 'invitee' && !leaving && !guestMayCancel(ctx.booking, ctx.eventType)) {
     throw new BookingError('This booking cannot be cancelled by the guest.', 403, 'INVITEE_CANCEL_DISABLED');
   }
   if (actorRole === 'invitee') assertNotStarted(ctx.booking, 'cancel');
   const expectedVersion = versionReviewed(ctx.booking, reviewed);
   await joinLostPayment(ctx.booking, 'cancelled');
-  const ended = ctx.booking.payment_id ? null : await transitionBooking(bookingId, ['pending', 'confirmed'], {
+  const ended = ctx.booking.payment_id ? null : await transitionBooking(bookingId, from, {
     status: 'cancelled', cancel_reason: reason || null, cancelled_by: actorUserId || null,
     ics_sequence: (ctx.booking.ics_sequence || 0) + 1, // iTIP CANCEL must outrank prior REQUESTs
   }, expectedVersion, { unpaid: true });
   // Not ended, and its checkout joined its payment since it was read: it ends as a paid one does.
   if (!ctx.booking.payment_id && !ended) ctx.booking.payment_id = await readPaymentId(bookingId, 'cancelled');
   const result = ctx.booking.payment_id
-    ? await payments.cancelPaidBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason, byOwner: actorRole !== 'invitee' })
+    ? await payments.cancelPaidBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason, byOwner: actorRole !== 'invitee', unpaidOnly })
     : { booking: ended, transitioned: true };
   const updated = result.booking;
   if (!updated && reviewed) throw changedSince();

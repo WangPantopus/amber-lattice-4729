@@ -672,6 +672,7 @@ export default function BookingDetailPage() {
             onDone={refetch}
             assigned={detail.assigned_member}
             candidates={detail.reassign_candidates}
+            seats={detail.eventType?.seat_cap}
           />
           <CancelRefundSheet
             open={sheet === "cancel"}
