@@ -38,6 +38,8 @@ struct FastCheckVerifiedView: View {
     let onMailCode: (() -> Void)?
     let onGoToPlace: () -> Void
 
+    @Environment(\.verifiedLeadsBack) private var verifiedLeadsBack
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
@@ -79,7 +81,7 @@ struct FastCheckVerifiedView: View {
                 .padding(.bottom, Spacing.s5)
             }
             FastCheckDock {
-                PrimaryButton(title: "Go to your Place") { onGoToPlace() }
+                PrimaryButton(title: verifiedLeadsBack ? "Go back" : "Go to your Place") { onGoToPlace() }
                     .accessibilityIdentifier("fastCheck.goToPlace")
             }
         }

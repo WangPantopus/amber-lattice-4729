@@ -146,6 +146,7 @@ fun GigLifecycleSections(
             }
         }
     }
+    gig?.automaticBooking?.let { AutomaticBookingSection(it, gig, bids, viewModel, deals) }
     // Single source of truth with the projection: whenever this panel
     // renders, the read-only "N bids" module is suppressed above it.
     // Launch cut #4 (Open Gigs): the owner's bids panel (accept / counter / reject) is hidden.
@@ -153,7 +154,7 @@ fun GigLifecycleSections(
         gig != null && GigDetailViewModel.Projection.ownerPanelHandlesBids(gig, viewModel.viewerIsOwner()) && LaunchFeatures.openGigs
 
     if (ownerSeesBidsPanel && deals != null && gig != null) {
-        ComparePanel(gig, bids.count { it.status?.lowercase() in listOf("pending", "countered", "pending_payment") }, deals)
+        ComparePanel(gig, bids.count { it.beingBooked == true || it.status?.lowercase() in OFFERS_WAITING }, deals)
     }
     if (ownerSeesBidsPanel && gig?.hasPostedPrice == true) {
         GigOfferPicksPanel(viewModel)
@@ -269,6 +270,7 @@ fun GigLifecycleSections(
             onWorkerAck = { arrival?.let(viewModel::workerAck) },
             onRunningLate = { runningLateSheetVisible = true },
             onStartTask = { viewModel.startTask() },
+            startLine = gig?.automaticBooking?.takeIf { it.startIsAhead }?.startLine,
             startWaits = newPrice is GigNewPrice.Waiting,
             onConfirmCompletion = { if (confirmation == null) viewModel.load() else completionPrompt = confirmation },
             confirmingCompletion = confirmingCompletion,
@@ -556,7 +558,7 @@ private fun GigOwnerBidsPanel(
             bids.forEach { bid ->
                 GigOwnerBidRow(
                     bid = bid,
-                    busy = actionInFlightBidId != null,
+                    busy = actionInFlightBidId != null || bids.any { it.beingBooked == true },
                     onAccept = { onAccept(bid) },
                     onCounter = { onCounter(bid) },
                     onReject = { onReject(bid) },
@@ -599,7 +601,7 @@ private fun GigOwnerBidRow(
 ) {
     val identity = bid.bidderIdentity()
     val name = identity?.resolvedDisplayName() ?: "Bidder"
-    val rejected = bid.status?.lowercase() in listOf("rejected", "declined", "withdrawn")
+    val rejected = bid.beingBooked != true && bid.status?.lowercase() in listOf("rejected", "declined", "withdrawn")
     val countered = bid.hasPendingCounter
     val amount = bid.bidAmount ?: bid.amount ?: 0.0
     // With large text the pill moves under the name instead of squeezing it.
@@ -664,6 +666,8 @@ private fun GigOwnerBidRow(
             Text(text = message, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
         }
         when {
+            // Pantopus is asking the bank for this one: its badge says so, and there is nothing to tap.
+            bid.beingBooked == true -> Unit
             rejected ->
                 if (bid.badge == null) {
                     Text(
@@ -982,6 +986,8 @@ private fun GigActiveTaskPanel(
     onConfirmCompletion: () -> Unit,
     onReportNoShow: () -> Unit,
     onCantMakeIt: () -> Unit,
+    /** From when the helper can start, in the place of the button. */
+    startLine: String? = null,
     /** The helper asked for a new price: Start waits for the answer. */
     startWaits: Boolean = false,
     /** Owner's confirm-completion request is running; the button shows it. */
@@ -1095,6 +1101,7 @@ private fun GigActiveTaskPanel(
                     onClick = onRunningLate,
                 )
             }
+            startLine?.let { GigNoteBox(it, Modifier.testTag("gigDetail.startLine")) }
             if (panel.showStartTask) {
                 ActivePanelButton(
                     label = "Start task",
@@ -1177,6 +1184,8 @@ private fun GigActiveTaskPanel(
         }
     }
 }
+
+private val OFFERS_WAITING = setOf("pending", "countered", "pending_payment")
 
 private val PHASE_LABELS = listOf("Assigned", "In progress", "Marked done", "Confirmed")
 

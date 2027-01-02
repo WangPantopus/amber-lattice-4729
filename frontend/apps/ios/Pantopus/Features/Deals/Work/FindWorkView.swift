@@ -108,10 +108,17 @@ struct FindWorkView: View {
                 content: { goal }
             )
             if model.levels.count > 1 {
-                DealLevels(choices: model.levels, chosen: model.level, identifier: "findWork") { level in
-                    Keyboard.close()
-                    withAnimation(.easeInOut(duration: 0.2)) { model.level = level }
-                }
+                DealLevels(
+                    choices: model.levels,
+                    chosen: model.level,
+                    identifier: "findWork",
+                    verifyBack: model.ruleId.map(IdentityCheckBack.deal) ?? .findWork,
+                    onVerified: { await model.readVerified() },
+                    onChoose: { level in
+                        Keyboard.close()
+                        withAnimation(.easeInOut(duration: 0.2)) { model.level = level }
+                    }
+                )
             }
             DealOverline(text: "Your rules")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {

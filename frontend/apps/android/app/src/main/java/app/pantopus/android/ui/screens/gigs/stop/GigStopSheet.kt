@@ -27,9 +27,11 @@ import app.pantopus.android.data.api.models.gigs.GigStopPreview
 import app.pantopus.android.data.api.models.gigs.GigStopReason
 import app.pantopus.android.data.gigs.GigStopValidation
 import app.pantopus.android.ui.screens.deals.ChoiceKind
+import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealChoice
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealLabel
+import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.handover.SafetyWays
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
@@ -130,9 +132,11 @@ private fun GigStopPreviewForm(
                 Modifier.testTag("gigStop.biggerThanDescribed"),
             )
         }
+        // Right before the tap, and by the reason that is chosen: an emergency isn't late.
+        preview.lateLine?.let { DealCard(it, null, Modifier.testTag("gigStop.late"), tone = DealTone.Warn, live = true) }
         TextButton(
             onClick = { coordinator.submit(reason) },
-            enabled = state.maySubmit && (!listed || chosen != null),
+            enabled = state.maySubmit && (!listed || chosen != null || preview.reasonNeeded == false),
             modifier = Modifier.testTag("gigStop.confirm"),
         ) { Text("Confirm ${GigStopPresentation.label(preview.action, bidding).lowercase()}") }
     }

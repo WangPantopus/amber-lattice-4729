@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.data.api.models.deals.DealLevelDto
+import app.pantopus.android.data.api.models.deals.DealLevelThenDto
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.DealTermsDto
@@ -72,6 +73,8 @@ data class HandleItTaskUi(
     val loading: Boolean = true,
     /** Saved, or nothing to do here any more. */
     val done: Boolean = false,
+    /** Saved, and the level has a page of its own that comes next: the instruction's id. */
+    val next: String? = null,
     /** The kind of work it is, for "Repeat this". */
     val category: String? = null,
 )
@@ -257,7 +260,10 @@ class HandleItViewModel
                     val terms = dto(sheet)
                     // What was read is what is turned on, and nothing else.
                     when (val result = saver.turnOn(DealRole.Poster, now, terms, gigId, ruleId, revision)) {
-                        is DealSaved.Done -> _ui.update { it.copy(done = true) }
+                        is DealSaved.Done -> {
+                            val asksNext = sheet.next?.kind == DealLevelThenDto.HOLD_PERMISSION
+                            _ui.update { it.copy(done = true, next = result.dealId.takeIf { asksNext }) }
+                        }
                         is DealSaved.Problems -> still { it.copy(problems = result.list) }
                         is DealSaved.Exists -> still { it.copy(warning = result.words) }
                         is DealSaved.Refused -> {
@@ -348,11 +354,18 @@ fun HandleItTaskSheet(
     onPreference: (memoryId: String) -> Unit,
     /** The form of something that repeats, filled in with these. */
     onRepeat: (terms: DealFields, repeat: DealFields) -> Unit,
+    /** What Pantopus may do beyond the level is allowed on a page of its own, after this one. */
+    onPermission: (dealId: String) -> Unit,
     viewModel: HandleItViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
-    LaunchedEffect(ui.done) { if (ui.done) onClose() }
+    LaunchedEffect(ui.done) {
+        if (ui.done) {
+            onClose()
+            ui.next?.let(onPermission)
+        }
+    }
     val sheet = ui.sheet
     if (sheet != null) {
         HandleItSheet(

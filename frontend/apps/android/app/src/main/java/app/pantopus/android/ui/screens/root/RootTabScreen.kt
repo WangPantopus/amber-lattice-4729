@@ -793,7 +793,16 @@ internal fun publicProfileRoute(userId: String): String = ChildRoutes.publicProf
 
 internal fun settingsPaymentsRoute(): String = ChildRoutes.SETTINGS_PAYMENTS
 
-internal fun addHomeRoute(): String = ChildRoutes.ADD_HOME
+internal fun editTaskRoute(gigId: String): String = ChildRoutes.editGig(gigId)
+
+/** [comesBack]: once the home is added, to the page it was opened from, instead of to the home. */
+internal fun addHomeRoute(comesBack: Boolean = false): String =
+    if (comesBack) "${ChildRoutes.ADD_HOME}?${ChildRoutes.COMES_BACK}=true" else ChildRoutes.ADD_HOME
+
+/** Where a document about a home stands that is being looked at. */
+internal fun homeStatusRoute(homeId: String): String = ChildRoutes.waitingRoom(homeId)
+
+internal fun editProfileRoute(): String = ChildRoutes.EDIT_PROFILE
 
 internal fun listingDetailPattern(): String = ChildRoutes.LISTING_DETAIL
 
@@ -849,7 +858,8 @@ private object ChildRoutes {
     const val MY_HOMES = "homes/my-homes"
     const val MY_CLAIMS = "homes/my-claims"
     const val ADD_HOME = "homes/add"
-    const val ADD_HOME_WITH_TARGET = "$ADD_HOME?joinHome={joinHome}&address={address}"
+    const val COMES_BACK = "comesBack"
+    const val ADD_HOME_WITH_TARGET = "$ADD_HOME?joinHome={joinHome}&address={address}&$COMES_BACK={$COMES_BACK}"
 
     fun joinHome(homeId: String): String = "$ADD_HOME?joinHome=$homeId"
 
@@ -3157,7 +3167,7 @@ private fun NavHostController.navigateToRootTab(
  * A verify-sheet door opens its real flow (Wedge v2 D3); the Place dashboard and the Place detail pages share it. The
  * fast checks (FASTVERIFY) open on the per-way verify route, with [address] for their words.
  */
-private fun NavHostController.openPlaceVerify(
+internal fun NavHostController.openPlaceVerify(
     method: PlaceVerifyMethod,
     homeId: String,
     address: String = "",
@@ -9119,6 +9129,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 navController.popBackStack()
                                 navController.navigate(ChildRoutes.gigDetail(gigId))
                             },
+                            onPermission = { dealId, gigId ->
+                                // Back from there leads to the task: it is posted, and stays so.
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.gigDetail(gigId))
+                                navController.openOnce(HoldPages.permission(dealId, gigId))
+                            },
                             preselectedCategoryKey = raw,
                         )
                     }
@@ -9435,6 +9451,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             onOpenGigDetail = { gigId ->
                                 navController.popBackStack()
                                 navController.navigate(ChildRoutes.gigDetail(gigId))
+                            },
+                            onPermission = { dealId, gigId ->
+                                // Back from there leads to the task: it is posted, and stays so.
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.gigDetail(gigId))
+                                navController.openOnce(HoldPages.permission(dealId, gigId))
                             },
                             preselectedCategoryKey = null,
                         )
@@ -11356,8 +11378,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 nullable = true
                                 defaultValue = null
                             },
+                            navArgument(ChildRoutes.COMES_BACK) {
+                                type = NavType.BoolType
+                                defaultValue = false
+                            },
                         ),
                 ) { entry ->
+                    // Opened from a page that waits for a home: that page has the next step.
+                    val comesBack = entry.arguments?.getBoolean(ChildRoutes.COMES_BACK) == true
                     // Opened from the Place tab (or Today's add-home request, which lands as the Place tab does):
                     // a Home it creates is the tab's root once a fresh list says it can be opened.
                     val opensPlace =
@@ -11371,7 +11399,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenHomes = { homeId ->
                             navController.popBackStack()
                             val host = currentPlaceHost
-                            if (homeId != null && host != null) {
+                            if (comesBack) {
+                                Unit
+                            } else if (homeId != null && host != null) {
                                 host.landOnAddedHome(homeId)
                                 navController.openTabRoot(PantopusRoute.Place)
                             } else {
@@ -11386,7 +11416,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenVerify = { homeId ->
                             navController.popBackStack()
                             val host = currentPlaceHost
-                            if (host != null) {
+                            if (comesBack) {
+                                Unit
+                            } else if (host != null) {
                                 verifyHomeId = homeId
                                 host.landOnAddedHome(homeId)
                                 navController.openTabRoot(PantopusRoute.Place)

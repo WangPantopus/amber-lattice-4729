@@ -229,6 +229,8 @@ fun DealCard(
     onClick: (() -> Unit)? = null,
     /** A screen reader says it as soon as it appears. */
     live: Boolean = false,
+    /** Only [more] stands on it, with a heading of its own. */
+    plain: Boolean = false,
     more: (@Composable ColumnScope.() -> Unit)? = null,
 ) = Row(
     modifier =
@@ -245,7 +247,7 @@ fun DealCard(
     horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = tone.title)
+        if (!plain) Text(title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = tone.title)
         line?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary)
         }

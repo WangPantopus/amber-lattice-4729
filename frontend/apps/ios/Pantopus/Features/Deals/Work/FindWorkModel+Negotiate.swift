@@ -42,9 +42,10 @@ extension FindWorkModel {
     }
 
     func choices(in seen: Seen) {
-        // One that is chosen and isn't there now says why, in gray, beside the one there is.
+        // One that is chosen and isn't there now says why, in gray, beside the one there is. One that takes a verified home and
+        // identity stands there with the way to it.
         levels = DealLevelChoice.from(seen.levels, handles: true).filter { choice in
-            (choice.isOffered || choice.id == level) && !(repeating.isOn && choice.id == .handle)
+            (choice.isOffered || choice.needsVerified != nil || choice.id == level) && !(repeating.isOn && choice.id == .handle)
         }
         if let most = seen.automatic?.most { mostJobs = max(1, most) }
         coversOptions = seen.coversOptions ?? []
@@ -130,6 +131,12 @@ extension FindWorkModel {
     func readAnew() {
         readTerms = nil
         Task { await readBack() }
+    }
+
+    /// Back from verifying: whether it is offered now. Nothing that was filled in is touched.
+    func readVerified() async {
+        readTerms = nil
+        await readBack()
     }
 
     /// What was read is about other terms, or too old.

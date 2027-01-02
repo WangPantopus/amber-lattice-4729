@@ -4,6 +4,7 @@ package app.pantopus.android.data.api.models.gigs
 
 import app.pantopus.android.core.identity.MadeUpUsername
 import app.pantopus.android.data.api.models.connect.PayoutSetupDto
+import app.pantopus.android.data.api.models.deals.AutomaticBookingDto
 import app.pantopus.android.data.api.models.deals.BidScopeDto
 import app.pantopus.android.data.api.models.deals.DealBadgeDto
 import app.pantopus.android.data.api.models.deals.GigRequirementDto
@@ -183,6 +184,10 @@ data class GigDto(
     @Json(name = "time_window_end") val timeWindowEnd: String? = null,
     /** The clock at the task (`gig_scope`): a helper's "10 to 11 AM" is meant there. */
     @Json(name = "time_zone") val timeZone: String? = null,
+    /** Pantopus booked its helper by itself; for its two people alone. */
+    @Json(name = "automatic_booking") val automaticBooking: AutomaticBookingDto? = null,
+    /** Which version of the task this is, for whoever may answer it: goes back unchanged with their offer (`deal_auto_hire`). */
+    @Json(name = "read_key") val readKey: String? = null,
 ) {
     fun posterIdentity(): GigCreator? = creator ?: legacyCreator
 
@@ -273,6 +278,8 @@ data class GigBidDto(
     @Json(name = "bid_amount") val bidAmount: Double? = null,
     val amount: Double? = null,
     val status: String? = null,
+    /** Pantopus is booking this one for its poster, and asks their bank. [status] says something else to every version of the app. */
+    @Json(name = "being_booked") val beingBooked: Boolean? = null,
     /** On a task that says what it includes: where the bid stands, in the server's one word for it. */
     val badge: DealBadgeDto? = null,
     val message: String? = null,
@@ -399,6 +406,8 @@ data class PlaceBidBody(
     @Json(name = "starts_at") val startsAt: String? = null,
     @Json(name = "ends_at") val endsAt: String? = null,
     val scope: BidScopeDto? = null,
+    /** The task as it was shown when they began to answer; left out where it wasn't shown. */
+    @Json(name = "read_key") val readKey: String? = null,
 )
 
 /** `POST /api/gigs/:gigId/bids` envelope. */

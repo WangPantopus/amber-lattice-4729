@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { PageFrame, RowsWaiting } from '@/components/takenCareOf/parts';
 import { useBeside } from '@/components/takenCareOf/useTwoColumns';
 import { TAKEN_CARE_OF_PATH, useAnyDeal } from '@/lib/takenCareOf';
@@ -14,6 +14,7 @@ export default function DealPage({ id }: { id: string }) {
   const router = useRouter();
   const allowed = useDealPage(useAnyDeal(), usePathname(), '/app/today');
   const deal = useDeal(id, allowed).data;
+  const changing = useSearchParams().get('change') === 'instructions';
   // A weekend's days stand left, the job that is open right (drawing 76).
   const wide = useBeside();
   const [picked, setPicked] = useState<string | null>(null);
@@ -21,7 +22,7 @@ export default function DealPage({ id }: { id: string }) {
   const job = schedule ? (schedule.breakdown.jobs.some((one) => one.gig_id === picked) ? picked : firstJob(schedule)) : null;
   const page = (
     <PageFrame title={deal?.title ?? 'Your request'} back={TAKEN_CARE_OF_PATH} testId="deal.screen">
-      {allowed ? <DealView id={id} titled={!!deal?.title} job={job} onJob={schedule ? setPicked : undefined} onGone={() => router.replace(TAKEN_CARE_OF_PATH)} /> : <RowsWaiting rows={3} label="Loading" />}
+      {allowed ? <DealView id={id} changing={changing} titled={!!deal?.title} job={job} onJob={schedule ? setPicked : undefined} onGone={() => router.replace(TAKEN_CARE_OF_PATH)} /> : <RowsWaiting rows={3} label="Loading" />}
     </PageFrame>
   );
   return (

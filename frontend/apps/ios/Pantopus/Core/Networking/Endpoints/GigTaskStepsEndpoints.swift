@@ -10,6 +10,11 @@
 import Foundation
 
 enum GigTaskStepsEndpoints {
+    /// `POST /api/gigs/:gigId/booking-seen`: "I booked Alex for you" stood on the poster's screen. Twice changes nothing.
+    static func bookingSeen(gigId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/gigs/\(gigId)/booking-seen")
+    }
+
     /// `POST /api/gigs/:gigId/new-time`. The old time stands until the helper says yes.
     static func suggestNewTime(gigId: String, start: String, note: String?) -> Endpoint {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/new-time", body: GigSuggestNewTimeBody(start: start, note: note))

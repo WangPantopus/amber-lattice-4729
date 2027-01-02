@@ -24,8 +24,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +51,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.core.security.SensitiveClipboard
@@ -59,6 +63,8 @@ import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.deals.bid.BidPurpose
+import app.pantopus.android.ui.screens.deals.compare.Covering
+import app.pantopus.android.ui.screens.deals.compare.LocalCovering
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.offerWord
@@ -107,6 +113,12 @@ fun GigDetailScreen(
     val tipState by tipRecovery.state.collectAsStateWithLifecycle()
     val saved by viewModel.saved.collectAsStateWithLifecycle()
     val stopState by viewModel.taskStop.state.collectAsStateWithLifecycle()
+    // What a bid says they read is what stands on this page.
+    SideEffect { deals?.readKey = { viewModel.gigSnapshot()?.readKey } }
+    // What changed while the app was away, an automatic booking for one.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.left() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.returned() }
+    val covering = remember { Covering() }
     // Bidder side — the viewer's own live bid, if any.
     val viewerBid by viewModel.viewerBid.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -126,6 +138,7 @@ fun GigDetailScreen(
         toastText = text
         toastIsError = isError
     }
+    SideEffect { covering.isUp = toastText != null }
     val formSaid = deals?.said?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(formSaid) {
         formSaid?.let {
@@ -367,123 +380,136 @@ fun GigDetailScreen(
     val myTalks = deals?.let { hiltViewModel<MyTalkViewModel>() }
     val myTalk = myTalks?.let { MyTalkOf(it, state, viewModel.canDiscuss(), deals, showToast) }
     val detailState = tipRecoveryDetailState(state, tipState).withTerms(myTalk?.start)
-    ContentDetailShell(
-        state = detailState,
-        onBack = onBack,
-        onPrimaryAction = {
-            val gig = (state as? ContentDetailUiState.Loaded)?.content?.hero
-            when {
-                (detailState as? ContentDetailUiState.Loaded)?.content?.dock?.primary?.enabled != true -> Unit
-                // Poster on a completed gig → Send-a-tip sheet (Block 3D).
-                viewModel.canTip() || tipState.originalAmount != null -> {
-                    showTipSheet = true
-                    tipRecovery.prepare()
+    CompositionLocalProvider(LocalCovering provides covering) {
+        ContentDetailShell(
+            state = detailState,
+            onBack = onBack,
+            onPrimaryAction = {
+                val gig = (state as? ContentDetailUiState.Loaded)?.content?.hero
+                when {
+                    (detailState as? ContentDetailUiState.Loaded)?.content?.dock?.primary?.enabled != true -> Unit
+                    // Poster on a completed gig → Send-a-tip sheet (Block 3D).
+                    viewModel.canTip() || tipState.originalAmount != null -> {
+                        showTipSheet = true
+                        tipRecovery.prepare()
+                    }
+                    // Assigned worker on an in-progress task → Delivery Proof sheet.
+                    viewModel.canMarkDelivered() -> {
+                        proofAssignment = viewModel.deliveryAssignment() ?: return@ContentDetailShell
+                        deliveryTarget =
+                            DeliveryProofTarget(
+                                id = "deliver",
+                                gigId = viewModel.currentGigId(),
+                                gigTitle = gig?.title ?: "this task",
+                                paid = viewModel.isPaidTask(),
+                                photoRequired = viewModel.gigSnapshot()?.deliveryProofRequired == true,
+                            )
+                    }
+                    // Assigned worker → start the task (the Task progress panel's action).
+                    viewModel.canStartTask() -> viewModel.startTask()
+                    // Phase 5 work item 3 — instant accept claims the task directly.
+                    viewModel.canInstantAccept() -> viewModel.instantAccept()
+                    // The bid form asks what they provide; a yes to a price does too, once the task asks for something.
+                    deals != null && viewModel.canSayYes() && asked > 0 -> deals.onBid(BidPurpose.Yes)
+                    // A set price: one tap says yes to it.
+                    viewModel.canSayYes() -> viewModel.sayYesToPrice()
+                    deals != null -> deals.onBid(BidPurpose.Bid)
+                    // The viewer already bid → the same sheet in edit mode,
+                    // pre-filled; `bidId != null` flips submit to a PUT update.
+                    viewModel.viewerCanEditBid() ->
+                        sheetTarget = editBidTarget(viewModel, viewerBid, gig?.title)
+                    else -> {
+                        viewModel.formOpened()
+                        sheetTarget =
+                            EditBidSheetTarget(
+                                id = "new-bid",
+                                gigId = viewModel.currentGigId(),
+                                gigTitle = gig?.title ?: "this task",
+                                bidId = null,
+                                word = offerWord(viewModel.gigSnapshot()?.priceStyle, category = viewModel.gigSnapshot()?.category),
+                            )
+                    }
                 }
-                // Assigned worker on an in-progress task → Delivery Proof sheet.
-                viewModel.canMarkDelivered() -> {
-                    proofAssignment = viewModel.deliveryAssignment() ?: return@ContentDetailShell
-                    deliveryTarget =
-                        DeliveryProofTarget(
-                            id = "deliver",
-                            gigId = viewModel.currentGigId(),
-                            gigTitle = gig?.title ?: "this task",
-                            paid = viewModel.isPaidTask(),
-                            photoRequired = viewModel.gigSnapshot()?.deliveryProofRequired == true,
-                        )
+            },
+            onSecondaryAction = openChat,
+            onQuietAction = {
+                when {
+                    myTalk?.start != null -> myTalks?.suggest()
+                    deals != null && asked > 0 -> deals.onBid(BidPurpose.Suggest)
+                    else -> {
+                        viewModel.formOpened()
+                        showSuggestSheet = true
+                    }
                 }
-                // Assigned worker → start the task (the Task progress panel's action).
-                viewModel.canStartTask() -> viewModel.startTask()
-                // Phase 5 work item 3 — instant accept claims the task directly.
-                viewModel.canInstantAccept() -> viewModel.instantAccept()
-                // The bid form asks what they provide; a yes to a price does too, once the task asks for something.
-                deals != null && viewModel.canSayYes() && asked > 0 -> deals.onBid(BidPurpose.Yes)
-                // A set price: one tap says yes to it.
-                viewModel.canSayYes() -> viewModel.sayYesToPrice()
-                deals != null -> deals.onBid(BidPurpose.Bid)
-                // The viewer already bid → the same sheet in edit mode,
-                // pre-filled; `bidId != null` flips submit to a PUT update.
-                viewModel.viewerCanEditBid() ->
-                    sheetTarget = editBidTarget(viewModel, viewerBid, gig?.title)
-                else ->
-                    sheetTarget =
-                        EditBidSheetTarget(
-                            id = "new-bid",
-                            gigId = viewModel.currentGigId(),
-                            gigTitle = gig?.title ?: "this task",
-                            bidId = null,
-                            word = offerWord(viewModel.gigSnapshot()?.priceStyle, category = viewModel.gigSnapshot()?.category),
-                        )
-            }
-        },
-        onSecondaryAction = openChat,
-        onQuietAction = {
-            when {
-                myTalk?.start != null -> myTalks?.suggest()
-                deals != null && asked > 0 -> deals.onBid(BidPurpose.Suggest)
-                else -> showSuggestSheet = true
-            }
-        },
-        onRetry = { viewModel.load() },
-        onMessageCounterparty = openChat,
-        onOpenCounterparty = onOpenProfile,
-        overflowItems = overflowItems,
-        // P1.C — bookmark toggle in the top bar; optimistic flip with
-        // revert + toast on failure.
-        topBarAccessory = {
-            // Launch cut #4 (Open Gigs): no task bookmarks.
-            if (LaunchFeatures.openGigs) {
-                GigSaveToggle(
-                    saved = saved,
-                    onToggle = { viewModel.toggleSave(showToast) },
-                )
-            }
-        },
-        notice = {
-            if (state is ContentDetailUiState.Loaded) {
-                GigNewTime(viewModel, asked = true) { showRescheduleSheet = true }
-                GigPayoutSetup(viewModel, showToast)
-                deals?.let { ways ->
-                    // The discussion first, then their bid.
-                    myTalk?.item?.let { MyTalkNotice(it, ways) }
-                    BidOutdated(viewModel, ways)
-                }
-            }
-        },
-        scrollFooter = {
-            if (state is ContentDetailUiState.Loaded) {
-                GigLifecycleSections(viewModel, deals, onSuggestNewTime = { showRescheduleSheet = true })
-                if (viewModel.isCompletedWorker()) {
-                    app.pantopus.android.ui.components.GigWorkerBusinessPromptCard(
-                        onCreateBusiness = onCreateBusiness,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                }
-                if (viewModel.isCompletedOwner()) {
-                    app.pantopus.android.ui.components.GigOwnerInviteWorkerCard(
-                        workerName = null,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                }
-                // Bidder side — "Your bid" with Update / Withdraw and,
-                // while a counter-offer is live, Accept / Decline.
-                // Launch cut #4 (Open Gigs): bids and task Q&A are hidden.
-                if (viewModel.isSetPrice()) {
-                    if (LaunchFeatures.openGigs && !viewModel.viewerIsPartOfTask()) GigMyOfferPanel(viewModel, deals)
-                } else if (viewModel.showViewerBidPanel() && LaunchFeatures.openGigs) {
-                    val heroTitle = (state as? ContentDetailUiState.Loaded)?.content?.hero?.title
-                    GigViewerBidPanel(
-                        viewModel = viewModel,
-                        onEditBid = {
-                            if (deals != null) deals.onBid(BidPurpose.Bid) else sheetTarget = editBidTarget(viewModel, viewerBid, heroTitle)
-                        },
-                    )
-                }
+            },
+            onRetry = { viewModel.load() },
+            onMessageCounterparty = openChat,
+            onOpenCounterparty = onOpenProfile,
+            overflowItems = overflowItems,
+            // P1.C — bookmark toggle in the top bar; optimistic flip with
+            // revert + toast on failure.
+            topBarAccessory = {
+                // Launch cut #4 (Open Gigs): no task bookmarks.
                 if (LaunchFeatures.openGigs) {
-                    GigQuestionsSection(viewModel) { message -> showToast(message, true) }
+                    GigSaveToggle(
+                        saved = saved,
+                        onToggle = { viewModel.toggleSave(showToast) },
+                    )
                 }
-            }
-        },
-    )
+            },
+            notice = {
+                if (state is ContentDetailUiState.Loaded) {
+                    GigNewTime(viewModel, asked = true) { showRescheduleSheet = true }
+                    GigPayoutSetup(viewModel, showToast)
+                    deals?.let { ways ->
+                        // The discussion first, then their bid.
+                        myTalk?.item?.let { MyTalkNotice(it, ways) }
+                        BidOutdated(viewModel, ways)
+                    }
+                }
+            },
+            scrollFooter = {
+                if (state is ContentDetailUiState.Loaded) {
+                    GigLifecycleSections(viewModel, deals, onSuggestNewTime = { showRescheduleSheet = true })
+                    if (viewModel.isCompletedWorker()) {
+                        app.pantopus.android.ui.components.GigWorkerBusinessPromptCard(
+                            onCreateBusiness = onCreateBusiness,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
+                    }
+                    if (viewModel.isCompletedOwner()) {
+                        app.pantopus.android.ui.components.GigOwnerInviteWorkerCard(
+                            workerName = null,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
+                    }
+                    // Bidder side — "Your bid" with Update / Withdraw and,
+                    // while a counter-offer is live, Accept / Decline.
+                    // Launch cut #4 (Open Gigs): bids and task Q&A are hidden.
+                    if (viewModel.isSetPrice()) {
+                        if (LaunchFeatures.openGigs && !viewModel.viewerIsPartOfTask()) GigMyOfferPanel(viewModel, deals)
+                    } else if (viewModel.showViewerBidPanel() && LaunchFeatures.openGigs) {
+                        val heroTitle = (state as? ContentDetailUiState.Loaded)?.content?.hero?.title
+                        GigViewerBidPanel(
+                            viewModel = viewModel,
+                            onEditBid = {
+                                if (deals != null) {
+                                    deals.onBid(
+                                        BidPurpose.Bid,
+                                    )
+                                } else {
+                                    sheetTarget = editBidTarget(viewModel, viewerBid, heroTitle)
+                                }
+                            },
+                        )
+                    }
+                    if (LaunchFeatures.openGigs) {
+                        GigQuestionsSection(viewModel) { message -> showToast(message, true) }
+                    }
+                }
+            },
+        )
+    }
 
     // Phase 5 — invisible anchor for the instant-accept dock CTA.
     if (viewModel.canInstantAccept()) {
@@ -745,6 +771,7 @@ private fun editBidTarget(
     gigTitle: String?,
 ): EditBidSheetTarget? {
     val bid = viewerBid ?: return null
+    viewModel.formOpened()
     return EditBidSheetTarget(
         id = "edit-bid-${bid.id}",
         gigId = viewModel.currentGigId(),
