@@ -21,7 +21,6 @@ const rules = require('./rules');
 const store = require('./store');
 
 const { CrewDayError, ON_ROUTE } = rules;
-const GONE_AFTER_HOURS = 24;
 const UUID = /^[0-9a-f-]{36}$/i;
 const VISIT = 'id, crew_day_id, status, service_date, window_start, started_at, done_at, missed_at, hold_state, cancel_reason, route_position, add_on_ids, line_items, extra, proposal, created_at, day:crew_day_id!inner(id, kind, business_user_id, service, timezone, confirmed_at, assigned_user_ids)';
 
@@ -44,12 +43,12 @@ const stateOf = (b) => (rules.stopped(b) ? 'stopped' : b.started_at ? 'started' 
 const workOf = (b, day) => [rules.SERVICES[day.service] ? day.service : 'other', ...(b.add_on_ids?.length ? ['add_ons'] : []), ...((b.line_items || []).some((item) => item.kind === 'extra') ? ['extra_work'] : [])];
 const byRoute = (a, b) => (a.route_position ?? 1e6) - (b.route_position ?? 1e6) || String(a.created_at).localeCompare(String(b.created_at));
 /** That home's day, midnight to midnight on its street. */
-const dayOf = (b, day) => { const from = DateTime.fromISO(b.service_date, { zone: day.timezone }).startOf('day'); return { from, until: from.plus({ days: 1 }), gone: from.plus({ days: 1 }).plus({ hours: GONE_AFTER_HOURS }) }; };
+const dayOf = (b, day) => { const from = DateTime.fromISO(b.service_date, { zone: day.timezone }).startOf('day'); return { from, until: from.plus({ days: 1 }), gone: from.plus({ days: 1 }).plus({ hours: access.LEFT_HOURS }) }; };
 
 /** Whether this stop is this worker's now: its day is on or about to begin, or it is over since less than a day and nobody reported. */
 function shown(b, day, now) {
   const { until, gone } = dayOf(b, day);
-  if (now.toMillis() < until.toMillis()) return (access.awaited(b, day) || Boolean(b.started_at && ON_ROUTE.includes(b.status))) && now >= access.eveningBefore(b.service_date, day.timezone);
+  if (now.toMillis() < until.toMillis()) return (access.awaited(b, day) || (rules.stopped(b) && Boolean(day.confirmed_at)) || Boolean(b.started_at && ON_ROUTE.includes(b.status))) && now >= access.eveningBefore(b.service_date, day.timezone);
   return now < gone && (b.started_at ? ON_ROUTE.includes(b.status) : reportOf(b, day, now.toMillis()) === 'late');
 }
 function view(b, day, n, now) {
