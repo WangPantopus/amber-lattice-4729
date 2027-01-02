@@ -2,8 +2,9 @@
 //  BagDelivery.swift
 //  Pantopus
 //
-//  Whether a bag is picked up or brought by the shop, to which of the person's homes, and when. Where it goes lives only while the bag is
-//  open: it goes to the server with the bag it is priced for, and is never kept on this phone. The bag keeps that it is to be brought.
+//  Whether a bag is picked up, brought by the shop or shipped, to which of the person's homes, and for one brought, when. Where it
+//  goes lives only while the bag is open: it goes to the server with the bag it is priced for, and is never kept on this phone. The
+//  bag keeps that it is to be brought or shipped.
 //
 
 import Foundation
@@ -55,7 +56,7 @@ final class BagDelivery {
         let text: String
     }
 
-    /// Why this bag isn't brought.
+    /// Why this bag isn't brought, or shipped.
     enum Reason: String {
         case belowMinimum = "below_minimum"
         case notDeliverable = "item_not_deliverable"
@@ -63,6 +64,9 @@ final class BagDelivery {
         case tooFar = "too_far"
         case distanceUnknown = "distance_unknown"
         case taxUndecided = "tax_undecided"
+        case notShippable = "item_not_shippable"
+        case otherState = "other_state"
+        case stateUnknown = "state_unknown"
         case closed
         /// They have no home it could go to.
         case needsHome
@@ -71,12 +75,12 @@ final class BagDelivery {
 
         /// About the home, not the bag: another home might do.
         var isAboutHome: Bool {
-            [.tooFar, .distanceUnknown, .taxUndecided].contains(self)
+            [.tooFar, .distanceUnknown, .taxUndecided, .otherState, .stateUnknown].contains(self)
         }
 
         /// About the bag: it goes with what is in it.
         var isAboutBag: Bool {
-            [.belowMinimum, .notDeliverable].contains(self)
+            [.belowMinimum, .notDeliverable, .notShippable].contains(self)
         }
     }
 
@@ -86,10 +90,14 @@ final class BagDelivery {
         var words: String?
         /// What the server said of the shop's delivery with it.
         var said: BagFulfillmentDTO?
+        /// The way it is said of.
+        var way = FulfillmentWay.delivery
     }
 
-    /// It is to be brought.
+    /// It is to be brought or shipped, by `sentBy`.
     var isOn = false
+    /// Delivery or shipping; says nothing while `isOn` is false.
+    var sentBy = FulfillmentWay.delivery
     /// What the shop offers for this bag, kept while the next answer is on its way. Empty at a shop that brings nothing.
     var ways: [FulfillmentOptionDTO] = []
     /// Nil until they are read.
@@ -114,6 +122,12 @@ final class BagDelivery {
     var not: Not?
     /// Theirs, as on their account.
     @ObservationIgnored var name = ""
+
+    /// As the bag was left. A link that names a pickup time is for a pickup.
+    func restore(from bag: StorefrontBag?, pickupAt: String?) {
+        sentBy = bag?.ships == true ? .shipping : .delivery
+        isOn = pickupAt == nil && (bag?.delivers == true || bag?.ships == true)
+    }
 
     func way(_ way: FulfillmentWay) -> FulfillmentOptionDTO? {
         ways.first { $0.way == way }
