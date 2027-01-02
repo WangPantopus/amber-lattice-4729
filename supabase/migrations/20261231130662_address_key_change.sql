@@ -8,6 +8,8 @@
 --
 -- And what staff need to answer for an address:
 --  * A third reason to keep one past its time: legal. Only staff set it and only staff lift it; the end of a card dispute doesn't.
+--    It also stands when the order ends before the shop accepts it, which otherwise empties the address and its holds at once, and while it
+--    stands the customer can't put another address over this one (correct_order_address is that of 20261231130530 with this one condition).
 --  * An order nobody finishes kept its address for good. Now one that nobody touched for 90 days, counted from its last step or the day it was
 --    promised for, whichever is later, starts the same 30 days. Never while money is moving, in dispute or held, and never one that is paid
 --    for and still waits: that is money somebody has to give back or a parcel somebody has to bring. To start those too, take the one
@@ -215,7 +217,10 @@ BEGIN
   IF (TG_OP = 'INSERT' OR OLD.address_sealed IS NULL) AND NEW.status NOT IN ('pending_payment', 'placed') THEN
     RAISE EXCEPTION 'order_address: a % order takes no address', NEW.status USING ERRCODE = 'PT409'; END IF;
   IF TG_OP = 'UPDATE' AND NEW.status IS DISTINCT FROM OLD.status THEN
-    IF NEW.status IN ('declined', 'expired') OR (NEW.status IN ('cancelled', 'no_show') AND NEW.accepted_at IS NULL) THEN
+    IF (NEW.status IN ('declined', 'expired') OR (NEW.status IN ('cancelled', 'no_show') AND NEW.accepted_at IS NULL)) AND 'legal' = ANY (NEW.address_holds) THEN
+      -- As for one that was accepted and called off. The hold keeps it past that day, and lifting it gives the 30 days.
+      NEW.address_clear_after := v_now + interval '7 days';
+    ELSIF NEW.status IN ('declined', 'expired') OR (NEW.status IN ('cancelled', 'no_show') AND NEW.accepted_at IS NULL) THEN
       NEW.address_sealed := NULL;
       NEW.address_cleared_at := v_now;
       NEW.address_clear_after := NULL;
@@ -235,6 +240,29 @@ BEGIN
   RETURN NEW;
 END $function$;
 
+-- That of 20261231130530, and refused while the address is kept for a court or an authority.
+CREATE OR REPLACE FUNCTION public.correct_order_address(p_order_id uuid, p_sealed text, p_before text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+ SET lock_timeout TO '5s'
+AS $function$
+DECLARE o "BusinessOrder";
+BEGIN
+  IF p_sealed IS NULL OR p_before IS NULL THEN RAISE EXCEPTION 'correct_order_address: both sealed addresses are required'; END IF;
+  SELECT * INTO o FROM "BusinessOrder" b WHERE b.id = p_order_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'error', 'ORDER_NOT_FOUND'); END IF;
+  IF o.fulfillment_mode NOT IN ('local_delivery', 'shipping') OR o.fulfillment_terms IS NULL OR o.address_sealed IS NULL OR o.status NOT IN ('placed', 'accepted', 'preparing', 'ready')
+    OR o.delivery->>'called_off_at' IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'error', 'ORDER_MOVED_ON'); END IF;
+  IF o.delivery->>'state' = 'out' THEN RETURN jsonb_build_object('ok', false, 'error', 'ON_ITS_WAY'); END IF;
+  IF 'legal' = ANY (o.address_holds) THEN RETURN jsonb_build_object('ok', false, 'error', 'ADDRESS_STAYS'); END IF;
+  IF o.address_sealed <> p_before THEN RETURN jsonb_build_object('ok', false, 'error', 'CHANGED_MEANWHILE'); END IF;
+  UPDATE "BusinessOrder" SET address_sealed = p_sealed, updated_at = clock_timestamp(),
+    delivery = coalesce(o.delivery, '{}'::jsonb) || jsonb_build_object('rev', coalesce((o.delivery->>'rev')::integer, 0) + 1, 'last', jsonb_build_object('step', 'address'), 'from', NULL)
+   WHERE id = o.id RETURNING * INTO o;
+  RETURN jsonb_build_object('ok', true, 'order', to_jsonb(o));
+END $function$;
+
 REVOKE ALL ON FUNCTION public.order_address_guard() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.order_address_money(public."BusinessOrder") FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.order_address_untouched_since(public."BusinessOrder") FROM PUBLIC, anon, authenticated;
@@ -242,6 +270,8 @@ REVOKE ALL ON FUNCTION public.hold_order_address(uuid, text, boolean) FROM PUBLI
 REVOKE ALL ON FUNCTION public.clear_order_addresses(integer) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.untouched_order_addresses(uuid[], boolean) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.remove_untouched_order_address(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.correct_order_address(uuid, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.correct_order_address(uuid, text, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.order_address_money(public."BusinessOrder") TO service_role;
 GRANT EXECUTE ON FUNCTION public.order_address_untouched_since(public."BusinessOrder") TO service_role;
 GRANT EXECUTE ON FUNCTION public.hold_order_address(uuid, text, boolean) TO service_role;
