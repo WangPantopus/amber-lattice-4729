@@ -576,7 +576,7 @@ async function manageTokenFor(bookingId, user) {
   return token;
 }
 
-async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null, linkToken = null, wayIn = null }) {
+async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null, linkToken = null, wayIn = null, walkIn = false }) {
   if (!eventType || !eventType.is_active) throw new BookingError('Event type is not available.', 404, 'EVENT_TYPE_UNAVAILABLE');
   if (creditId) await assertCreditPays(eventType, { invitee, creditId, offerRedemptionId });
   // Booked with a mail coupon (Wave E): from here on the service costs its price less the coupon, and any deposit is
@@ -686,7 +686,9 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
       // The use of a single-use link this was booked with (linkIsFree).
       ...(linkToken ? { one_off: { token_id: linkToken.id, used_at: linkToken.consumed_at } } : {}),
       // A business's customer who came by a link Pantopus's MCP server gave an AI assistant (payments.bookingWayIn).
-      ...(wayIn === 'mcp_agent' && eventType.owner_type === 'business' ? { way_in: wayIn } : {}) },
+      ...(wayIn === 'mcp_agent' && eventType.owner_type === 'business' ? { way_in: wayIn } : {}),
+      // Called from the shop's walk-in line: nobody to write to, and their name stays in the line (walkInLine.js).
+      ...(walkIn ? { walk_in: true } : {}) },
     buffer_before_min: eventType.buffer_before_min || 0,
     buffer_after_min: eventType.buffer_after_min || 0,
     enforce_exclusive: enforceExclusive,
@@ -768,6 +770,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
       page,
       kind: booking.status === 'pending' ? 'request' : 'confirmed',
       manageToken: token,
+      ...(walkIn ? { calledBy: actorUserId } : {}),
     });
   }
 

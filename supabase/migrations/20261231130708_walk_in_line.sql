@@ -1,7 +1,8 @@
 -- The walk-in line of a shop: who is waiting at the door, in order. They stand in the waiting list's own table.
 --   SchedulingWaitlist.line_at    the place in the line (moved back by "Skip"). Null: an ordinary waiting-list request.
 --   BookingPage.walk_in_line      for each place of the business, today's settings: closed for today, and the wait the shop set.
--- A person's row ends by itself: desired_to is the end of the line's day. A booking made from the line has the row's id.
+-- A person's row ends by itself: desired_to is the end of the line's day. A booking made from the line has the row's
+-- id, and never the name. The row is deleted a day after that end (jobs/closedReportsCleanup.js).
 begin;
 
 alter table public."SchedulingWaitlist" add column if not exists line_at timestamptz;

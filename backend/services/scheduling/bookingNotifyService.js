@@ -293,8 +293,10 @@ function customerWords({ kind, name, service, when, proposed, by, back, nothing,
  * @param {'business'|'customer'} [args.by]  who did it, for a business's customer
  * @param {string|null} [args.back]  what comes back to their card, in words (schedulingPaymentsService.backText)
  * @param {string|null} [args.nothing]  reschedule_proposed: what happens when they don't answer
+ * @param {string} [args.calledBy]  who called them from the shop's walk-in line: whoever serves them hears (the owners when nobody in
+ *   particular does), and never who called
  */
-async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null, nothing = null }) {
+async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null, nothing = null, calledBy = null }) {
   try {
     const { booking, onTeam } = await withCurrentTeam(given, { orOwners: true });
     const inviteeTz = await customerZone(booking) || (page && page.timezone) || 'UTC';
@@ -397,8 +399,9 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
     // --- Host, then owner when distinct — respect each person's notification prefs.
     // A business host or owner resolves to the business's owners (appRecipients).
     const hostIds = await appRecipients(booking.host_user_id);
-    const ownerIds = (await appRecipients(booking.owner_user_id)).filter((id) => !hostIds.includes(id));
-    for (const userId of customerOnly ? [] : [...hostIds, ...ownerIds]) {
+    const ownerIds = calledBy && hostIds.length ? [] : (await appRecipients(booking.owner_user_id)).filter((id) => !hostIds.includes(id));
+    if (calledBy) copy.hostBody = `Walk-in, ${eventName}, ${DateTime.fromISO(booking.start_at, { zone: await hostZone(booking, page) }).toFormat('h:mm a')}`;
+    for (const userId of customerOnly ? [] : [...hostIds, ...ownerIds].filter((id) => id !== calledBy)) {
       if (!(await notifyPrefs.hostWants(userId, kind))) continue;
       await notifyAppUser(userId, {
         type: copy.invType === 'booking_request' ? 'booking_request' : copy.invType,

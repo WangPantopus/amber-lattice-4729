@@ -905,7 +905,8 @@ function startJobs(options = {}) {
 
   // ─── Closed Reports Cleanup ───
   // Runs daily at 4:50 AM UTC.
-  // Empties the words and the person kept in a report, 90 days after the admin closed it.
+  // Empties the words and the person kept in a report, 90 days after the admin closed it, and first deletes the first
+  // names of shops' walk-in lines, a day after the line's day.
   scheduleCron('50 4 * * *', wrapJob('closedReportsCleanup', closedReportsCleanup), {
     scheduled: true,
     timezone: 'UTC',

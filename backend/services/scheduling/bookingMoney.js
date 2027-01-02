@@ -220,6 +220,8 @@ async function cancelText(booking) {
 
 // ── The bill for what is left ────────────────────────────────
 
+/** Called from the shop's walk-in line. */
+const isWalkIn = (booking) => booking.policy_snapshot?.walk_in === true;
 const isOwing = (booking, described) => described?.balance_state === 'not_billed' && ['confirmed', 'completed'].includes(booking.status);
 
 /** True when the business can bill what is left of this booking now. */
@@ -230,7 +232,8 @@ function canCollect(booking, described) {
 /**
  * What a pay-link would ask for, when the business can't bill what is left only because its guest has no account: for
  * filling in the form the apps already have. Null when there is nothing to ask for, or this business has no pay-links.
- * @returns {Promise<{ booking_id: string, amount_cents: number, label: string }|null>} label: "Deep clean, Dec 14", what
+ * @returns {Promise<{ booking_id: string, amount_cents: number, label: string, at_shop?: boolean }|null>} at_shop: a walk-in,
+ *   whom no link can be sent to: its code is shown at the shop. label: "Deep clean, Dec 14", what
  *   the payer reads. booking_id goes back with the form, which makes the link this booking's bill (payLinkBill).
  */
 async function payLinkFor(booking, described, serviceName) {
@@ -240,7 +243,8 @@ async function payLinkFor(booking, described, serviceName) {
   if (cents < PAY_LINK_MIN || cents > PAY_LINK_MAX) return null;
   const [on, zone] = await Promise.all([isFeatureEnabled('business_pay_links', String(booking.owner_id)), businessClock(booking.owner_id)]);
   if (!on) return null;
-  return { booking_id: booking.id, amount_cents: cents, label: `${(serviceName || 'Visit').slice(0, 200)}, ${DateTime.fromISO(booking.start_at, { zone }).toFormat('LLL d')}` };
+  return { booking_id: booking.id, amount_cents: cents, label: `${(serviceName || 'Visit').slice(0, 200)}, ${DateTime.fromISO(booking.start_at, { zone }).toFormat('LLL d')}`,
+    ...(isWalkIn(booking) ? { at_shop: true } : {}) };
 }
 
 /** The bill of a booking that isn't cancelled, or null. */
@@ -881,8 +885,9 @@ async function remindToCollect(booking) {
     if (!billed && !(await payLinkFor(booking, described))) return;
     await tellMoneyPeople(booking, {
       key: 'booking-balance',
-      title: (who) => `Collect ${described.balance_text} from ${who}`,
-      body: billed ? 'Their visit is done. Send the bill in one tap.' : 'Their visit is done. Send them a payment link.',
+      title: (who) => `Collect ${described.balance_text} from ${isWalkIn(booking) ? 'a walk-in' : who}`,
+      body: billed ? 'Their visit is done. Send the bill in one tap.'
+        : isWalkIn(booking) ? 'Their visit is done. Take the payment at your shop: the booking has a code they can scan.' : 'Their visit is done. Send them a payment link.',
       link: require('./bookingNotifyService').hostBookingLink(booking),
       amountCents: described.balance_cents,
     });

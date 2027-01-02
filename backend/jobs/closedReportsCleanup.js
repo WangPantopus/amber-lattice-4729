@@ -9,6 +9,8 @@
 // A report that is still open, or open again, keeps everything.
 // Runs daily at 4:50 AM UTC, a batch at a time; running it twice changes
 // nothing more.
+// The same run first deletes the first names of shops' walk-in lines, a day
+// after the line's day (walkInLine.forgetNames, which never fails this job).
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -36,6 +38,7 @@ async function empty(table, cutoff) {
 }
 
 async function closedReportsCleanup() {
+  await require('../services/scheduling/walkInLine').forgetNames();
   const cutoff = new Date(Date.now() - KEPT_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const emptied = { posts: await empty('PostReport', cutoff), items: await empty('ListingReport', cutoff) };
   if (emptied.posts || emptied.items) logger.info('[ClosedReportsCleanup] Words of old closed reports emptied', emptied);

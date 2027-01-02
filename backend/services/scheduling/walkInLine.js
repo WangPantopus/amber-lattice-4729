@@ -5,11 +5,14 @@
 // with a place in the line (SchedulingWaitlist.line_at); migration 20261231130708 says what is stored.
 // A line lasts from 4 AM to 4 AM on the place's clock. Every row carries that end (desired_to), so a new day starts empty.
 // Calling somebody books them through createBooking, with the row's own id: nobody can be called twice.
-// Names are for the team members who manage bookings; the routes ask for that right, for reading too.
+// Names are for the team members who manage bookings; the routes ask for that right, for reading too. A first name stands in
+// its row and nowhere else: the booking, and all that is made from it (notices, receipts, bills), says "Walk-in". The row
+// goes a day after its line's day has ended (forgetNames).
 // ============================================================
 
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const { readByIds } = require('../businessMoney/shared');
 const availabilityService = require('./availabilityService');
 const bookingService = require('./bookingService');
@@ -21,6 +24,8 @@ const { placesOf, placeName } = require('./businessResources');
 const MIN_MS = 60000;
 const DAY_STARTS_AT = 4; // o'clock
 const MAX_WAITING = 100;
+const NAME = 'Walk-in';
+const KEPT_MS = 24 * 60 * MIN_MS;
 
 const walkInLineOn = (env = process.env) => String(env.WALK_IN_LINE || '').trim() === '1';
 const fail = (statusCode, code, message) => Object.assign(new Error(message), { statusCode, code });
@@ -124,8 +129,11 @@ async function servedNow(shop) {
   const hosts = new Map((await readByIds([...new Set(rows.map((row) => row.host_user_id).filter(Boolean))],
     (some) => supabaseAdmin.from('User').select('id, first_name, name, username').in('id', some))).map((user) => [user.id, user.first_name || user.name || user.username]));
   const names = new Map(shop.services.map((service) => [service.id, service.name]));
+  // Somebody called from the line: their first name is in their row, which has the booking's id.
+  const called = new Map((await readByIds(rows.map((row) => row.id), (some) => supabaseAdmin.from('SchedulingWaitlist').select('id, invitee_name')
+    .in('id', some).eq('owner_type', 'business').eq('owner_id', shop.businessId).not('line_at', 'is', null))).map((row) => [row.id, row.invitee_name]));
   return rows.sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at)).map((row) => ({
-    booking_id: row.id, host: hosts.get(row.host_user_id) || null, name: row.invitee_name || 'A customer', service: names.get(row.event_type_id) || null,
+    booking_id: row.id, host: hosts.get(row.host_user_id) || null, name: called.get(row.id) || row.invitee_name || 'A customer', service: names.get(row.event_type_id) || null,
     since_text: shortClock(Date.parse(row.start_at), shop.zone), until_text: shortClock(Date.parse(row.end_at), shop.zone),
   }));
 }
@@ -218,7 +226,7 @@ async function callPerson(businessId, id, { actorUserId, book }) {
   if (!(await turn(id, ['waiting', 'promoted'], 'promoted'))) throw notInLine();
   try {
     await bookingService.createBooking({
-      id, eventType: book(fromTheDoor(service)), startIso: first.start, invitee: { name, timezone: shop.zone }, createdVia: 'manual', actorUserId,
+      id, eventType: book(fromTheDoor(service)), startIso: first.start, invitee: { name: NAME, timezone: shop.zone }, createdVia: 'manual', actorUserId, walkIn: true,
     });
   } catch (err) {
     if (await bookingMade(id)) throw alreadyCalled(name);
@@ -265,4 +273,29 @@ async function setLine(businessId, { locationId, open, waitMin }) {
   return shop.place.id;
 }
 
-module.exports = { walkInLineOn, lineDay, readLine, addAtTheDoor, callPerson, skipPerson, removePerson, setLine };
+/**
+ * Deletes the rows of every line whose day ended more than a day ago, on the place's clock (desired_to), with the names in
+ * them: whether the line is switched on or not. Runs daily in closedReportsCleanup, a batch at a time. Never throws.
+ */
+async function forgetNames({ now = Date.now(), batch = 200, batches = 50 } = {}) {
+  const before = new Date(now - KEPT_MS).toISOString();
+  const old = (query) => query.not('line_at', 'is', null).lt('desired_to', before);
+  let gone = 0;
+  try {
+    for (let i = 0; i < batches; i += 1) {
+      const { data, error } = await old(supabaseAdmin.from('SchedulingWaitlist').select('id')).order('desired_to').limit(batch);
+      if (error) throw error;
+      if (!data.length) break;
+      const done = await old(supabaseAdmin.from('SchedulingWaitlist').delete().in('id', data.map((row) => row.id))).select('id');
+      if (done.error) throw done.error;
+      gone += done.data.length;
+      if (data.length < batch) break;
+    }
+    if (gone) logger.info('[walkInLine] old rows deleted', { count: gone });
+  } catch {
+    logger.error('[walkInLine] old rows not deleted', { deletedBefore: gone });
+  }
+  return gone;
+}
+
+module.exports = { forgetNames, walkInLineOn, lineDay, readLine, addAtTheDoor, callPerson, skipPerson, removePerson, setLine };

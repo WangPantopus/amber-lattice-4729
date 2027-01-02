@@ -585,7 +585,13 @@ export interface OwnerBookingDetail {
   cancellation_payment?: BookingManageView["cancellation_payment"];
   where_text?: string | null;
   /** What a payment link would ask for; null when `actions.pay_link` is false. */
-  pay_link?: { booking_id?: string; amount_cents: number; label: string } | null;
+  pay_link?: {
+    booking_id?: string;
+    amount_cents: number;
+    label: string;
+    /** A walk-in, whom no link can be sent to: the code is shown at the shop. */
+    at_shop?: boolean;
+  } | null;
   /** The rooms and equipment a business's booking holds, for its team ("Room 2"). Absent from older servers. */
   reserved_text?: string | null;
   /** For someone who can change bookings: who it is with now (null: nobody on the team). Absent for anyone else. */

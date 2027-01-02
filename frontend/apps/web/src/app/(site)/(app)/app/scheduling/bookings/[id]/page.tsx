@@ -353,7 +353,7 @@ export default function BookingDetailPage() {
   const askForMoney = may("collect_balance", false) && balance
     ? { label: `Collect ${balance.balance_text}`, icon: Receipt, onClick: () => void collect() }
     : booking && detail && !detail.participant && detail.pay_link && may("pay_link", false)
-      ? { label: "Send a payment link", icon: Link2, onClick: () => router.push(payLinkForBookingHref(booking.owner_id, id)) }
+      ? { label: detail.pay_link.at_shop ? "Show a payment code" : "Send a payment link", icon: Link2, onClick: () => router.push(payLinkForBookingHref(booking.owner_id, id)) }
       : null;
   const canComplete = may("complete", false);
 

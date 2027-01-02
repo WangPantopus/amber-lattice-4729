@@ -548,9 +548,16 @@ function AddSheet({
               value={name}
               maxLength={60}
               autoComplete="off"
+              aria-describedby="line-name-kept"
               onChange={(e) => setName(e.target.value)}
               className={field}
             />
+            <p
+              id="line-name-kept"
+              className="mt-1 text-xs text-app-text-secondary"
+            >
+              First name only. It&apos;s gone the day after.
+            </p>
           </div>
           <div>
             <label

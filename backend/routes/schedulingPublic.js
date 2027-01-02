@@ -915,7 +915,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       ...(booking.policy_snapshot?.selected_host_only === true
         ? { selected_host_name: await selectedHostName(ctx, req.user?.id) } : {}),
       cancel_reason: booking.cancel_reason,
-      policy_snapshot: booking.policy_snapshot || null,
+      policy_snapshot: booking.policy_snapshot ? { ...booking.policy_snapshot, walk_in: undefined } : null, // that the shop called them in is the shop's own
       // The new time the business suggested, and the two answers to it (14-ordering-contract.md, section 9).
       ...await newTime.forLink(ctx.booking, page),
     },

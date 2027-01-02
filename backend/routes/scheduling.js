@@ -2361,7 +2361,7 @@ router.put('/walk-in-line/settings', ...lineChange, validate(Joi.object({
 }).or('open', 'wait_min')), lineAnswer((id, { body }) => walkInLine.setLine(id, { locationId: body.location_id, open: body.open, waitMin: body.wait_min })));
 router.post('/walk-in-line', ...lineChange, validate(Joi.object({
   ...linePlace, event_type_id: Joi.string().uuid().required(), name: Joi.string().trim().min(1).max(60).required(),
-})), lineAnswer((id, { body }) => walkInLine.addAtTheDoor(id, { locationId: body.location_id, eventTypeId: body.event_type_id, name: body.name }), 201));
+}), { hide: ['name'] }), lineAnswer((id, { body }) => walkInLine.addAtTheDoor(id, { locationId: body.location_id, eventTypeId: body.event_type_id, name: body.name }), 201));
 router.post('/walk-in-line/:id/call', ...lineChange, validate(Joi.object(lineOwner)),
   lineAnswer((id, req) => walkInLine.callPerson(id, req.params.id, { actorUserId: req.user.id, book: bookedByHand })));
 router.post('/walk-in-line/:id/skip', ...lineChange, validate(Joi.object({ ...lineOwner, seen: Joi.string().isoDate().required() })),
