@@ -67,6 +67,9 @@ struct CrewDayJobsDTO: Decodable, Hashable {
     }
 
     @KeptList var jobs: [Job]
+    /// When somebody is busy in a calendar outside Pantopus, without an id. Shown and counted, and never kept with the day: saved as
+    /// its busy hours they would outlast the calendar. Empty while calendars are off, and from an older server.
+    @KeptList var calendarTimes: [Job]
     @KeptPart var rule: Rule?
     /// Nil where no place is known, and from an older server.
     @KeptPart var daylight: Daylight?
@@ -74,10 +77,11 @@ struct CrewDayJobsDTO: Decodable, Hashable {
     @KeptPart var team: Team?
 
     /// A date that couldn't be read: nothing is known of it.
-    static let none = CrewDayJobsDTO(jobs: [], rule: nil, daylight: nil, team: nil)
+    static let none = CrewDayJobsDTO(jobs: [], calendarTimes: [], rule: nil, daylight: nil, team: nil)
 
     private enum CodingKeys: String, CodingKey {
         case jobs, daylight, team
+        case calendarTimes = "calendar_times"
         case rule = "pilot_day"
     }
 }

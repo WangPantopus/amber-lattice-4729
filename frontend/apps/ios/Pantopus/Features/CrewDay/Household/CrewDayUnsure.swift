@@ -36,6 +36,8 @@ struct CrewDayUnsure: Codable, Equatable {
     /// Another tap is allowed, but the refusal that said so carried no visit: the page still shows the old terms. The note goes
     /// with the next visit that comes.
     var waitsForPage = false
+    /// The bank has answered for it since, while its end isn't told yet: a yes to a lower price may follow it.
+    var bankAnswered: Bool?
     /// Something is stored, and nobody can say what: no tap that takes money until the person has checked again.
     private(set) var isUnreadable = false
     /// Where the whole file couldn't be read: the visits for which somebody has checked again.
@@ -113,6 +115,7 @@ struct CrewDayUnsure: Codable, Equatable {
         isHeard = read(.isHeard) ?? false
         checkedCardResult = read(.checkedCardResult)
         waitsForPage = read(.waitsForPage) ?? false
+        bankAnswered = read(.bankAnswered)
         card = read(.card)
     }
 
@@ -139,6 +142,18 @@ struct CrewDayUnsure: Codable, Equatable {
     /// A payment of finished work that went out without a number: only the server's word on the visit ends it.
     var isPlainPay: Bool {
         !isNumbered && !isApproval && (key == "pay" || key == "card")
+    }
+
+    /// The bank's page for a payment of finished work was cut off before the bank said yes, and the server says that the bank still
+    /// waits for the approval. Then "Pay" may be pressed again: the server ends that payment first and asks the bank anew. After
+    /// "Use another card" only where the page names that very card, for the same sum.
+    func mayPayAnew(on visit: CrewDayVisitDTO) -> Bool {
+        guard isApproval, !isNumbered, !bankSaidYes, visit.paymentNeedsApproval == true, let pay = visit.payBeside("pay") else {
+            return false
+        }
+        if key == "pay" { return true }
+        guard key == "card", isAbout(visit), let card = pay.cardLast4, !card.isEmpty else { return false }
+        return pay.text.contains(card)
     }
 
     /// Nothing of the visit's price is taken by it: the card is held, for a date too.

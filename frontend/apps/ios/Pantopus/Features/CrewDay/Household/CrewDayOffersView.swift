@@ -317,7 +317,7 @@ private struct CrewDayOfferCard: View {
     @ViewBuilder private var buttons: some View {
         if offer.can?.choose == true, !isClosed {
             PrimaryButton(title: "Ask \(name) to confirm", isLoading: model.busy == offer.id, isEnabled: model.busy == nil) {
-                await model.run(offer.id, CrewDayEndpoints.offer(offer.id, "choose"), done: "Asked. Nothing is booked yet.")
+                await model.press(offer.id, CrewDayEndpoints.offer(offer.id, "choose"), done: "Asked. Nothing is booked yet.")
             }
             .accessibilityIdentifier("crewDay.offer.choose")
         }
@@ -327,20 +327,22 @@ private struct CrewDayOfferCard: View {
                 icon: offer.recommendedByMe ? .checkCircle : .thumbsUp,
                 isBusy: model.busy == "recommend \(offer.id)"
             ) {
-                Task { await model.run("recommend \(offer.id)", CrewDayEndpoints.recommend(offer: offer.id, !offer.recommendedByMe)) }
+                Task {
+                    await model.press("recommend \(offer.id)", CrewDayEndpoints.recommend(offer: offer.id, !offer.recommendedByMe))
+                }
             }
             .disabled(model.busy != nil)
             .accessibilityIdentifier("crewDay.offer.recommend")
         }
         if offer.can?.changeMind == true {
             CrewDayQuietButton(title: "I changed my mind", isBusy: model.busy == "mind") {
-                Task { await model.run("mind", CrewDayEndpoints.offer(offer.id, "change-mind"), done: "Nobody is chosen now.") }
+                Task { await model.press("mind", CrewDayEndpoints.offer(offer.id, "change-mind"), done: "Nobody is chosen now.") }
             }
             .accessibilityIdentifier("crewDay.offer.changeMind")
         }
         if offer.can?.askAgain == true {
             GhostButton(title: "Ask if they're still free", isLoading: model.busy == "again \(offer.id)", isEnabled: model.busy == nil) {
-                await model.run(
+                await model.press(
                     "again \(offer.id)",
                     CrewDayEndpoints.offer(offer.id, "ask-again"),
                     done: "Asked. A yes comes as a new offer."

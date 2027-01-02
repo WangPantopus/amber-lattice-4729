@@ -33,6 +33,8 @@ final class CrewDayPageModel {
     private(set) var phase = CrewDayPhase<CrewDayDetailDTO>.loading
     private(set) var busy: String?
     private var readNumber = 0
+    /// What was pressed for all homes and has no answer yet.
+    var unanswered: [String: CrewDayPress] = [:]
     private var teamRead = 0
     private let reader = CrewDayReports.shared.asked
     private var needsConfirmationRead = false
@@ -126,6 +128,7 @@ final class CrewDayPageModel {
         if !isSameRoute { sheet = nil }
         if sheet == .past, day != self.day { sheet = nil }
         phase = .loaded(day)
+        noticeLate(on: day)
         CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
         comeUp(on: day)
     }
@@ -144,8 +147,7 @@ final class CrewDayPageModel {
         guard let day else { return }
         if next == .confirm, !canAskToConfirm { return }
         if next == .past || next == .team, !day.canEdit { return }
-        problem = nil
-        problemAt = nil
+        (problem, problemAt) = (nil, nil)
         sheet = next
     }
 
@@ -171,15 +173,15 @@ final class CrewDayPageModel {
         _ endpoint: Endpoint,
         said: (@MainActor (CrewDayDetailAnswer.Result?) -> String?)? = nil
     ) async {
-        guard busy == nil, day?.hasRouteAccess == true, currentReader else { return }
+        guard busy == nil, let before = day, before.hasRouteAccess, currentReader else { return }
         readNumber += 1
         let number = readNumber
         busy = key
-        problem = nil
-        problemAt = nil
-        var isOutdated = false
+        (problem, problemAt) = (nil, nil)
+        var (isOutdated, isLost) = (false, false)
         do {
             let answer = try await send(endpoint, asksCalendar: key != "confirm")
+            unanswered[key] = nil
             guard number == readNumber, currentReader else { throw CancellationError() }
             guard answer.crewDay.id == dayId, answer.crewDay.businessUserId == businessId else { throw APIError.notFound }
             if !answer.crewDay.hasRouteAccess {
@@ -193,6 +195,7 @@ final class CrewDayPageModel {
             // A home open beside the day reads again too.
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
+            refused(key, error)
             if CrewDayErrors.deniesAccess(error) || number != readNumber || !currentReader {
                 busy = nil
                 if !currentReader { clearPage() } else if CrewDayErrors.deniesAccess(error) { deny(error) }
@@ -207,10 +210,13 @@ final class CrewDayPageModel {
                 needsConfirmationRead = true
                 confirmationClosed = code == "DAY_NOT_OPEN"
             }
-            isOutdated = key == "confirm" || code == "TIME_TAKEN"
+            isLost = CrewDayErrors.leavesOpen(error)
+            isOutdated = key == "confirm" || ["TIME_TAKEN", "CHANGED", "PRESS_CHANGED", "PRESS_OLD"].contains(code ?? "") || isLost
         }
         busy = nil
-        if isOutdated { await load() }
+        guard isOutdated else { return }
+        await load()
+        lookAfter(key, since: isLost ? before : nil)
     }
 
     /// A step at the next stop, straight from the route.

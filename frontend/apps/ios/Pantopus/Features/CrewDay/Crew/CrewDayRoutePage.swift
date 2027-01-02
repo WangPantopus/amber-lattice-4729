@@ -36,7 +36,9 @@ struct CrewDayRouteSections: View {
             CrewDayStateCard(
                 tone: "neutral",
                 title: "You're not on this route",
-                words: "Addresses and access instructions are closed on your phone. There is nothing you need to do."
+                // A stop or a report that is still on its way stands above, with what to do about it.
+                words: "Addresses and access instructions are closed for you now."
+                    + (CrewDayKeptReports.any(dayId: day.id, homes: stops) ? "" : " There is nothing you need to do.")
             )
             .crewDaySection(.leading, 2)
         } else if !model.isOnDay {
@@ -70,6 +72,12 @@ struct CrewDayRouteSections: View {
         return CrewDayStateCard(tone: back.isEmpty ? "good" : "warn", title: title, words: words)
     }
 
+    /// Nobody who isn't on the route reads how many homes it has.
+    private var count: String? {
+        guard day.onRoute != false, !stops.isEmpty else { return nil }
+        return stops.count == 1 ? "1 stop" : "\(stops.count) stops"
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             Text(model.route?.dateText ?? day.offer.dateText)
@@ -77,11 +85,11 @@ struct CrewDayRouteSections: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             CrewDayWords(
-                text: [day.offer.title, stops.isEmpty ? nil : stops.count == 1 ? "1 stop" : "\(stops.count) stops", day.offer.windowText]
+                text: [day.offer.title, count, day.offer.windowText]
                     .compactMap { $0 }.joined(separator: ", "),
                 isQuiet: true
             )
-            if day.routes.count > 1 {
+            if day.onRoute != false, day.routes.count > 1 {
                 CrewDayPills(
                     choices: day.routes.map { ($0.date, "\($0.dateText) (\($0.total))") },
                     isOn: { $0 == model.route?.date },
@@ -141,13 +149,21 @@ struct CrewDayRouteSections: View {
             list("Not today", off.map { (-1, $0) }).crewDaySection(.trailing, 8)
         }
         if let time = model.route?.timeLeft {
-            CrewDayRouteTime(time: time, dateText: day.routes.count > 1 ? model.route?.dateText : nil, takesHomes: day.takesHomes)
-                .crewDaySection(.trailing, 9)
+            CrewDayRouteTime(
+                time: time,
+                dateText: day.routes.count > 1 ? model.route?.dateText : nil,
+                takesHomes: day.takesHomes,
+                showsCards: false
+            )
+            .crewDaySection(.trailing, 9)
         }
         if let route = model.route, route.done < route.total {
-            CrewDayIconButton(title: "Running late", icon: .clock) { model.open(.late) }
-                .accessibilityIdentifier("crewDay.day.late")
-                .crewDaySection(.trailing, 9)
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                CrewDayIconButton(title: "Running late", icon: .clock) { model.open(.late) }
+                    .accessibilityIdentifier("crewDay.day.late")
+                CrewDayLateUnheard(model: model)
+            }
+            .crewDaySection(.trailing, 9)
         }
     }
 
@@ -255,5 +271,18 @@ struct CrewDayStoppedStop: View {
                 CrewDayQuietButton(title: "Open this home") { onOpen(nil) }.accessibilityIdentifier("crewDay.stopped.open")
             }
         }
+    }
+}
+
+extension String {
+    /// For somebody who only works the route: never a sum, nor a sentence about a household's card. What else it says stays.
+    var forWorker: String? {
+        if contains("$") { return nil }
+        let parts = components(separatedBy: ". ").filter { part in
+            !["card hold", "their card", "its card", "its bank"].contains { part.localizedCaseInsensitiveContains($0) }
+        }
+        let rest = parts.joined(separator: ". ")
+        if rest.isEmpty { return nil }
+        return rest.hasSuffix(".") || !hasSuffix(".") ? rest : rest + "."
     }
 }

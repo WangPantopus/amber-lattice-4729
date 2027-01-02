@@ -126,14 +126,31 @@ struct CrewDayPaidPanel<Buttons: View>: View {
 /// The server's sentence beside a tap that asks the card anew: the sum, the card and what became of the earlier hold.
 struct CrewDayPayWords: View {
     let pay: CrewDayPayDTO
+    /// The bank has the approval already. Only what is shown changes: a yes is compared with the server's own words.
+    var isApproved = false
+
+    private var words: String {
+        let asks = " Your bank will ask you to approve it."
+        guard isApproved, pay.text.hasSuffix(asks) else { return pay.text }
+        return "\(pay.text.dropLast(asks.count)) This may take your payment of \(CrewDayMoney.text(pay.totalCents)) now."
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
             Icon(.creditCard, size: 15, color: Theme.Color.appText).accessibilityHidden(true)
-            CrewDayWords(text: pay.text)
+            CrewDayWords(text: words)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("crewDay.pay.text")
+    }
+}
+
+extension CrewDayVisitModel {
+    /// The tap isn't over, but its bank has answered for it, and nothing is charged while the report is open. Extra work may have
+    /// been paid with the same tap, so this is said of the visit itself alone.
+    var hasBankAnswered: Bool {
+        guard let unsure, unsure.bankAnswered == true, !unsure.isOver, !unsure.needsCardStatus else { return false }
+        return visit?.problem?.status == "open"
     }
 }
 
@@ -145,8 +162,9 @@ struct CrewDayUnsurePanel: View {
         if let unsure = model.unsure {
             CrewDayStateCard(
                 tone: "warn",
-                title: unsure.title,
-                words: unsure.saying(model.pendingWords)
+                title: model.hasBankAnswered ? "Your bank has answered" : unsure.title,
+                words: model.hasBankAnswered ? "Nothing was taken for the visit itself. Your bank may still show a hold."
+                    : unsure.saying(model.pendingWords)
             ) {
                 let isLooking = model.busy == "check"
                 if let cents = model.finishCents {
@@ -177,7 +195,7 @@ struct CrewDayPayPanel: View {
     var body: some View {
         let isFree = model.isFree
         CrewDayPanel(identifier: "crewDay.pay") {
-            CrewDayPayWords(pay: pay)
+            CrewDayPayWords(pay: pay, isApproved: model.visit?.paymentApproved == true)
             if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
             PrimaryButton(title: pay.button, isLoading: model.busy == "pay", isEnabled: isFree) { await model.pay(pay) }
                 .accessibilityIdentifier("crewDay.pay.button")
@@ -200,7 +218,7 @@ struct CrewDayReportPanel: View {
         let saidNothing = problem.saysNothing
         CrewDayPanel(title: saidNothing && problem.status != "open" ? "How it ended" : "Your report", identifier: "crewDay.report") {
             if saidNothing, problem.status == "open" {
-                CrewDayWords(text: "You paused the charge. Say what's wrong, so the crew can put it right.")
+                CrewDayWords(text: "Say what's wrong, so the crew can put it right.")
             } else if !saidNothing {
                 Text(problem.kindLabel).scaledFont(14.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
                 if let note = problem.note { CrewDayWords(text: note) }

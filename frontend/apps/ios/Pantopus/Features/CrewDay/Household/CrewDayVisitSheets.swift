@@ -16,6 +16,7 @@ extension CrewDayVisitModel.Sheet {
         switch self {
         case .reserve: !visit.canReserve
         case .dates, .dropDates: visit.proposal == nil
+        case .leave: !visit.actions.contains { $0.key == "leave" }
         default: false
         }
     }
@@ -374,10 +375,15 @@ private struct CrewDayReportSheet: View {
     private var line: String {
         if isStopped { return "The crew and Pantopus support read it." }
         if visit.status == "paid" { return "Pantopus support takes it from here." }
-        if isPaused { return "The charge is paused. Tell us what's wrong, so the crew and support can put it right." }
+        // Whether the charge is paused is the server's to say, on the page: a payment from before the report may be with the bank.
+        let rest = "until your report is settled."
+        if isPaused {
+            return "We won't ask your card for anything more \(rest) Tell us what's wrong, so the crew and support can put it right."
+        }
+        let support = "Pantopus support looks into it. Only your home is paused."
         return adds
-            ? "The charge waits while Pantopus support looks into it. Only your home is paused."
-            : "Once you send this, the charge waits while Pantopus support looks into it. Only your home is paused."
+            ? "We won't ask your card for anything more \(rest) \(support)"
+            : "Once you send this, we won't ask your card for anything more \(rest) \(support)"
     }
 
     private var words: String {
@@ -427,11 +433,14 @@ private struct CrewDayLeaveSheet: View {
     let model: CrewDayVisitModel
     /// Leaving, or taking none of the new dates.
     let leaves: Endpoint
+    /// It asked about a reserved visit: while it closes over a canceled one it doesn't turn into the other question.
+    @State private var wasReserved = false
 
     var body: some View {
-        let reserved = visit.agreement != nil
+        let reserved = visit.agreement != nil || wasReserved
         CrewDaySheet(
             title: reserved ? "Cancel your visit?" : "Close your request?",
+            line: "\(visit.day.title), \(visit.visit.text)",
             closes: "Close",
             isBusy: model.busy != nil,
             onClose: model.close
@@ -446,6 +455,7 @@ private struct CrewDayLeaveSheet: View {
             .accessibilityIdentifier("crewDay.leave.yes")
             GhostButton(title: reserved ? "Keep my visit" : "Keep it open", isEnabled: model.busy == nil) { model.sheet = nil }
         }
+        .onAppear { wasReserved = visit.agreement != nil }
     }
 }
 
