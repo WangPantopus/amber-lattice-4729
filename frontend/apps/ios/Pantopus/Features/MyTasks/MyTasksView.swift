@@ -29,6 +29,7 @@ public struct MyTasksView: View {
             // costs a task-less poster any vertical space.
             VStack(spacing: Spacing.s0) {
                 if LaunchFeatures.openGigs {
+                    VisitRequestCards(side: .sent)
                     InsightsRow(line: "Who looked, and what they offered") { insights = InsightsPath(path: "tasks") }
                 }
                 RebookRailView { gig in
