@@ -30,6 +30,7 @@ const { money } = require('../businessMoney/shared');
 const planTell = require('../plans/planTell');
 const tables = require('../tables');
 const dealRows = require('../deals/rows');
+const dealStore = require('../deals/store');
 const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, daysFrom, fullClock } = require('./plainTimes');
 
 const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, reminders to order again, check-backs, plan alerts and shop watches have stopped. Your briefings stay on.';
@@ -165,8 +166,11 @@ async function nextPickup(rule, now) {
       if (evening > now) return { at: evening.toMillis(), day: DateTime.fromISO(day.date, { zone: now.zoneName }), kinds: day.kinds };
     }
   } catch (err) {
-    // Without the day the row still says what it does.
-    if (![403, 404].includes(err?.statusCode)) logger.warn('taking_care.pickup_unread', { ruleId: rule.id, error: err.message });
+    // Without the day the row still says what it does, and that it couldn't be looked up.
+    if (![403, 404].includes(err?.statusCode)) {
+      logger.warn('taking_care.pickup_unread', { ruleId: rule.id, error: err.message });
+      return { failed: true };
+    }
   }
   return null;
 }
@@ -217,7 +221,8 @@ function weeklyRow(rule, { plan, runs, now, state }) {
   }, { state });
 }
 
-function pickupRow(rule, { name, next, runs, now, state }) {
+function pickupRow(rule, { name, next: found, runs, now, state }) {
+  const next = found?.failed ? null : found;
   const day = next && dayWords(next.day, now);
   // A day that needs its date is said by its evening: "Wednesday evening, December 30".
   const evening = next && day.includes(',') ? inZone(next.at, now.zoneName) : null;
@@ -381,6 +386,55 @@ function withForecast(one, found) {
     ...one, line: words.line, weather: words.weather, next_at: iso(Math.min(Date.parse(one.next_at) || Infinity, Date.parse(words.at))),
     detail: { sentence: `${words.says} ${detail.sentence}`, next: one.line, note }, controls: [...(words.tell ? [tellControl(plan.post_id)] : []), ...one.controls],
   };
+}
+
+// ─── When it was looked at ─────────────────────────────────────────────────
+
+const LATE_MS = 10 * 60 * 1000;
+// A search looks every 30 minutes and takes 15 for itself before it starts (services/deals/job.js). One whose next look is later than that
+// began a look and never got to write down what came of it.
+const DEAL_LOOK_MS = 32 * 60 * 1000;
+const DEAL_LEASE_MS = 15 * 60 * 1000;
+
+/**
+ * The last look that went well and the last one that didn't, as a line: "Checked at 7:00 PM.", or "We couldn't check at 7:00 PM. We'll
+ * try again." with the last good one after it. Only a row that is on says it, and one that nobody checks says nothing. New fields, which an
+ * older app leaves alone.
+ */
+function withCheck(one, { ok = null, failed = null } = {}, now, { what = '' } = {}) {
+  const [good, bad] = [ok, failed].map((at) => (typeof at === 'number' ? at : Date.parse(at)) || null);
+  if (one.state !== 'on' || (!good && !bad)) return one;
+  const at = (ms) => { const then = inZone(ms, now.zoneName); return daysFrom(then, now) === 0 ? `at ${fullClock(then)}` : dayAndTime(then, now); };
+  const didNot = Boolean(bad) && !(good >= bad);
+  return {
+    ...one, checked_at: iso(good), check_failed_at: didNot ? iso(bad) : null,
+    check_line: didNot ? `We couldn’t check ${what}${at(bad)}. We’ll try again.${good ? ` Last checked ${at(good)}.` : ''}` : `Checked ${what}${at(good)}.`,
+  };
+}
+
+/**
+ * What a rule keeps of its looks (rules.js, noteLook). A notice that went out was a look too. One that failed is tried again within the
+ * hour or the next evening: an older one is about something that is over.
+ */
+const looksOf = (rule, now) => {
+  const failed = Date.parse(rule.config?.check_failed_at);
+  return { ok: Math.max(Date.parse(rule.config?.checked_at) || 0, Date.parse(rule.last_run_at) || 0) || null, failed: failed > now.minus({ days: 2 }).toMillis() ? failed : null };
+};
+
+/** The deals' looks, from what their job keeps: Map(rule id → { ok, failed }). Unread, their rows say nothing of it. */
+async function dealLooks(deals, userId, now) {
+  const rows = deals.filter((one) => one.deal_id && one.state === 'on');
+  if (!rows.length) return new Map();
+  try {
+    return new Map((await dealStore.mine(userId)).map((rule) => {
+      const [changed, next] = [Date.parse(rule.updated_at), Date.parse(rule.next_run_at)];
+      const began = next - changed > DEAL_LOOK_MS && !rule.config?.quiet && next !== Date.parse(rule.ends_at) ? next - DEAL_LEASE_MS : null;
+      return [rule.id, { ok: rule.config?.compared_at || null, failed: began && began < now.toMillis() - LATE_MS ? began : null }];
+    }));
+  } catch (err) {
+    logger.warn('taking_care.looks_unread', { userId, error: err.message });
+    return new Map();
+  }
 }
 
 // ─── What was done ─────────────────────────────────────────────────────────
@@ -583,13 +637,14 @@ async function rowsNow(user, now, { weather = true } = {}) {
   const both = [...found.on, ...found.off];
   // A paused one says only that.
   const said = (list) => Promise.all(list.map(async (plan) => ({ plan, words: await planTell.watchedWords(plan, now, { read: weather && !found.paused }) })));
-  const [runs, plans, nameFor, pickups, forecasts, ofRows] = await Promise.all([
+  const [runs, plans, nameFor, pickups, forecasts, ofRows, looks] = await Promise.all([
     both.length ? rules.runDetails(both) : new Map(),
     planService.loadPlanRows(both.map((rule) => rule.config?.latest_plan_id).filter(isUuid)),
     memberNames(both),
     Promise.all(found.on.map(async (rule) => [rule.id, rule.kind === 'pickup_reminder' && !found.paused ? await nextPickup(rule, now) : null])),
     said(found.forecasts),
     weather ? said(found.forecastsOfRows) : [],
+    dealLooks(found.deals.coming, user.id, now),
   ]);
   const planOf = new Map(plans.map((plan) => [plan.post_id, plan]));
   const pickupOf = new Map(pickups);
@@ -597,13 +652,32 @@ async function rowsNow(user, now, { weather = true } = {}) {
   const forecastOf = new Map(ofRows.map((one) => [one.plan.post_id, one]));
   // A plan that is weekly and set to repeat has two rows until one of them ends: the forecast stands on the first.
   const weekly = new Set(found.on.map((rule) => rule.config?.latest_plan_id));
+  const FORECAST = { what: 'the forecast ' };
+  // The plan's row says when its forecast was looked at, while there is one; a post that failed comes first.
+  const withLooks = (one, looks, forecast) => (forecast && !(looks.failed > (looks.ok || 0)) && (forecast.words.looked.ok || forecast.words.looked.failed)
+    ? withCheck(one, forecast.words.looked, now, FORECAST) : withCheck(one, looks, now));
   const ruleRow = (rule, as) => (rule.kind === 'plan_repeat'
-    ? withForecast(weeklyRow(rule, { plan: planOf.get(rule.config?.latest_plan_id), runs: runs.get(rule.id), now, state: as }), forecastOf.get(rule.config?.latest_plan_id))
-    : pickupRow(rule, { name: nameFor(rule), next: pickupOf.get(rule.id), runs: runs.get(rule.id), now, state: as }));
+    ? withLooks(withForecast(weeklyRow(rule, { plan: planOf.get(rule.config?.latest_plan_id), runs: runs.get(rule.id), now, state: as }), forecastOf.get(rule.config?.latest_plan_id)), looksOf(rule, now), forecastOf.get(rule.config?.latest_plan_id))
+    : withCheck(pickupRow(rule, { name: nameFor(rule), next: pickupOf.get(rule.id), runs: runs.get(rule.id), now, state: as }), { ...looksOf(rule, now), ...(pickupOf.get(rule.id)?.failed ? { failed: now.toMillis() } : {}) }, now));
+  // Asked for a moment that is over, and still waiting: what runs it couldn't (followUps.js tries for three days).
+  const checkBack = (item) => withCheck(checkBackRow(item, { now, state }), { failed: Date.parse(item.due_at) < now.toMillis() - LATE_MS ? item.due_at : null }, now);
+  const series = (one) => {
+    const forecast = weekly.has(one.plan.post_id) ? null : forecastOf.get(one.plan.post_id);
+    const shown = withLooks(withForecast(seriesRow(one, { now, state }), forecast), {}, forecast);
+    // Over, and the next date isn't up: the job that posts it runs every few minutes (planSeries.js).
+    const late = one.plan.status === 'ended' && Date.parse(one.plan.post.event_end_date) < now.toMillis() - LATE_MS;
+    return late && state === 'on' ? { ...shown, checked_at: null, check_failed_at: null, check_line: 'The next one isn’t posted yet. We keep trying.' } : shown;
+  };
+  // Its own line says already that the forecast couldn't be read.
+  const weatherRow = (one) => {
+    const shown = withCheck(forecastRow(one, { now, state }), one.words.looked, now, FORECAST);
+    return shown.check_failed_at ? { ...shown, check_line: 'We’ll try again.' } : shown;
+  };
+  const dealRow = (one) => withCheck(one, one.deal_id ? { ok: looks.get(one.deal_id)?.ok || one.progress?.as_of, failed: looks.get(one.deal_id)?.failed } : {}, now);
   const comingUp = [
-    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.reminders.map((one) => reminderRow(one, { state })), ...found.series.map((one) => withForecast(seriesRow(one, { now, state }), weekly.has(one.plan.post_id) ? null : forecastOf.get(one.plan.post_id))), ...found.asks.map((ask) => askRow(ask, { now })),
-      ...found.refunds.map((one) => refundRow(one, { now })), ...forecasts.map((one) => forecastRow(one, { now, state })),
-      ...found.tables.map((one) => tableRow(one, { now })), ...found.deals.coming].sort(byDecision),
+    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map(checkBack), ...found.reminders.map((one) => reminderRow(one, { state })), ...found.series.map(series), ...found.asks.map((ask) => askRow(ask, { now })),
+      ...found.refunds.map((one) => refundRow(one, { now })), ...forecasts.map(weatherRow),
+      ...found.tables.map((one) => tableRow(one, { now })), ...found.deals.coming.map(dealRow)].sort(byDecision),
     ...found.alerts.map((alert) => alertRow(alert, { now, state })),
   ];
   const off = [
