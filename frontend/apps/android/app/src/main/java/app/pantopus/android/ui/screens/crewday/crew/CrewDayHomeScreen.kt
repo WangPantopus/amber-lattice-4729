@@ -303,6 +303,7 @@ private fun HomePrice(home: CrewDayHomeDto) {
     home.priceCents?.takeIf { home.seesMoney ?: (home.netCents != null || home.state.group == "ended") }?.let { price ->
         val back = home.refundedCents?.takeIf { it > 0 }
         val note = home.feeNote?.takeIf(String::isNotBlank)
+        val net = home.netCents.takeIf { back == null && note == null }
         CrewDayCard(title = "Price") {
             CrewDayRows(
                 listOfNotNull(
@@ -310,10 +311,10 @@ private fun HomePrice(home: CrewDayHomeDto) {
                     back?.let { CrewDayRowText("Given back", crewDollars(-it)) },
                     home.fee?.taxWithheldCents?.takeIf { it > 0 && back == null }?.let { CrewDayRowText(TAX_WITHHELD, crewDollars(-it)) },
                     // The server's share is of the whole price.
-                    home.netCents?.takeIf { back == null && note == null }?.let { CrewDayRowText("You keep", crewDollars(it), strong = true) },
+                    net?.let { CrewDayRowText("You keep", crewDollars(it), strong = true) },
                 ),
             )
-            if (home.fee?.taxInside == true && home.netCents != null && back == null) CrewDayQuiet("Sales tax is still inside.")
+            if (home.fee?.taxInside == true && net != null) CrewDayQuiet("Sales tax is still inside.")
             home.fee?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
             note?.let { CrewDayQuiet(it, Modifier.testTag("crewDay.home.feeNote")) }
         }
