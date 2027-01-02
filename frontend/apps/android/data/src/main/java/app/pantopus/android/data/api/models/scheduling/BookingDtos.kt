@@ -147,6 +147,8 @@ data class BookingDetailResponse(
     /** What a business's booking is and where, in words. */
     @Json(name = "service_name") val serviceName: String? = null,
     @Json(name = "where_text") val whereText: String? = null,
+    /** The rooms and equipment it holds ("Room 2"), for the business's own team; never in a customer's answer. */
+    @Json(name = "reserved_text") val reservedText: String? = null,
     /** What cancelling it does, for the business ("Priya gets $60.00 back."). */
     @Json(name = "cancel_text") val cancelText: String? = null,
     /** A cancelled or declined business booking that took a payment: what came of it, read only (Stripe isn't asked). */
