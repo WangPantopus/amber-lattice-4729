@@ -812,7 +812,7 @@ extension RootTabView {
              .verifyLandlord, .postcardVerification, .homeRecord, .homeClaimOwnership, .homeVerifyResidency,
              .notifications, .createBusiness, .businessProfile, .businessListing, .businessPage,
              .editBusinessPage, .taxAppeal, .findItem, .listingPart, .homeSearch, .dealRecap, .wallet, .paymentsSettings, .securityDevices,
-             .notificationSettings, .assistantMemory, .memoryPage, .assistantRules, .businessOwner, .businessOwnerSection,
+             .accountSettings, .notificationSettings, .assistantMemory, .memoryPage, .assistantRules, .businessOwner, .businessOwnerSection,
              .businessConversation, .viewAs, .waitingRoom, .homeOwnerNotice, .neighborMessage, .bookingDetail, .myBookings,
              .myPackages, .order, .myOrders, .activityHub, .businessOrders, .invoiceDetail, .dispatch, .businessDispatch, .table,
              .businessTables, .cards, .gigBids, .deal, .findWork, .dealStart, .crewDays, .crewDayAsk, .businessCrewDay,
