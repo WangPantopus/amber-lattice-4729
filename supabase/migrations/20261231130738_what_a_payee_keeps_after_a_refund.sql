@@ -1,19 +1,36 @@
 -- What the payee of a payment keeps after a refund, one rule for everything that says it: what the wallet was given less what it takes back
--- (settle_payment_refund_wallet, 20261231130649), to the cent. Earnings took the whole refund off the payee's share, and Insights the whole first fee off
+-- (settle_payment_refund_wallet, 20261231130737), to the cent. Earnings took the whole refund off the payee's share, and Insights the whole first fee off
 -- a smaller sale: $100.00 with a share of $90.00 and $40.00 refunded after the payout read $50.00 in both, and the wallet had $54.00.
 --   1. payment_refunded_at_share and payment_payee_keeps: the rule, as services/walletSettlementService.js keptBy has it. A captured late or no-show fee, a
 --      Crew Day visit with its own tax terms and a shop order whose tax Pantopus holds keep their own.
---   2. get_user_earnings (20260923000100) counts that; business_insights_payments_summary (20261231130580) takes its fees so that the net is that.
+--   2. get_user_earnings (20260923000100) counts that; business_insights_payments_summary (20261231130737, with its step `seen`) takes its fees so that the net is that.
+--   3. A share worked out anew for what a bank had taken, and that came back since (a dispute won late), is the first share again, as in `seen`.
 -- A share that is worked out anew before its payout is read as before. business_insights_payments, which the server asks only where the summary is missing, stays.
--- Backwards compatible: yes. Two functions replaced with the same signature, answer, owner and grants, two new ones for the server alone; no table, column or row
+-- Backwards compatible: yes. Two functions replaced with the same signature, answer, owner and grants, three new ones for the server alone; no table, column or row
 -- changes, and no money moves.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
--- How much had gone back when the stored share was last worked out: the share leaves that out.
+-- business_insights_payments_summary is replaced below by its newest body with this rule added. On an older one that body would be lost.
+DO $guard$
+BEGIN
+  IF position('came_back' IN pg_get_functiondef('public.business_insights_payments_summary(uuid,text[],timestamptz,timestamptz,timestamptz,timestamptz)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'This file comes after 20261231130737 (bank dispute note): business_insights_payments_summary isn''t that one yet';
+  END IF;
+END $guard$;
+
+-- A share that was worked out again for what a bank had taken, and that came back since (as `seen` in business_insights_payments_summary, and shared.feesNow).
+CREATE OR REPLACE FUNCTION public.payment_share_came_back(p_refunded bigint, p_meta jsonb)
+RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
+  SELECT CASE WHEN p_meta->>'repriced_refunded_amount' ~ '^[0-9]{1,9}$' AND p_meta->>'original_platform_fee_cents' ~ '^[0-9]{1,9}$'
+    THEN coalesce(p_refunded, 0) < (p_meta->>'repriced_refunded_amount')::bigint ELSE false END;
+$$;
+
+-- How much had gone back when the stored share was last worked out: the share leaves that out. Nothing where the first share counts again.
 CREATE OR REPLACE FUNCTION public.payment_refunded_at_share(p_refunded bigint, p_meta jsonb)
 RETURNS bigint LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
-  SELECT CASE WHEN jsonb_typeof(p_meta->'repriced_refunded_amount') = 'number' AND p_meta->>'repriced_refunded_amount' ~ '^[0-9]{1,9}$'
+  SELECT CASE WHEN public.payment_share_came_back(p_refunded, p_meta) THEN 0
+    WHEN jsonb_typeof(p_meta->'repriced_refunded_amount') = 'number' AND p_meta->>'repriced_refunded_amount' ~ '^[0-9]{1,9}$'
     THEN least((p_meta->>'repriced_refunded_amount')::bigint, coalesce(p_refunded, 0)) ELSE 0 END;
 $$;
 
@@ -27,6 +44,7 @@ DECLARE
   rate bigint; balance bigint; sale bigint; fee bigint; card bigint; net bigint;
 BEGIN
   IF p_status IN ('refunded_full', 'refunded') THEN RETURN 0; END IF;
+  IF public.payment_share_came_back(p_refunded, p_meta) AND p_meta->>'original_to_payee_cents' ~ whole THEN share := (p_meta->>'original_to_payee_cents')::bigint; END IF;
   IF p_meta #>> '{gig_fee,state}' = 'captured' AND jsonb_typeof(p_meta #> '{gig_fee,fee_cents}') = 'number' AND total > 0 THEN
     RETURN greatest(0, floor((p_meta #>> '{gig_fee,fee_cents}')::numeric * share / total) - floor(back::numeric * share / total))::bigint;
   END IF;
@@ -66,8 +84,10 @@ BEGIN
   RETURN share - floor((back - before)::numeric * share / (total - before))::bigint;
 END $$;
 
+REVOKE ALL ON FUNCTION public.payment_share_came_back(bigint, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.payment_refunded_at_share(bigint, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.payment_payee_keeps(text, text, bigint, bigint, bigint, bigint, numeric, bigint, jsonb, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.payment_share_came_back(bigint, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.payment_refunded_at_share(bigint, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.payment_payee_keeps(text, text, bigint, bigint, bigint, bigint, numeric, bigint, jsonb, boolean) TO service_role;
 
@@ -139,6 +159,20 @@ AS $function$
        AND p.payment_status = ANY (p_statuses)
        AND ((p.captured_at >= p_from AND p.captured_at < p_to) OR (p.captured_at >= p_prev_from AND p.captured_at < p_prev_to))
   ),
+  -- A share that was worked out again for what a bank had taken, and that came back since: the sale has its first fees again. The row keeps
+  -- those of its payout, by which what is owed is worked out (businessMoney/shared.feesNow has the same rule).
+  seen AS (
+    SELECT a.captured_at, a.amount_total, a.amount_to_payee, a.refunded_amount,
+           CASE WHEN b.came_back THEN (a.metadata->>'original_platform_fee_cents')::bigint ELSE a.amount_platform_fee END AS amount_platform_fee,
+           a.amount_processing_fee, a.tip_cents, a.payment_status, a.sold_type, a.fee_basis,
+           CASE WHEN b.came_back THEN a.metadata - 'business_card_fee_cents' ELSE a.metadata END AS metadata,
+           a.gig_id, a.fee_pct, a.transfer_completed_at, a.stripe_transfer_id
+      FROM asked a
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN a.metadata->>'repriced_refunded_amount' ~ '^[0-9]{1,9}$' AND a.metadata->>'original_platform_fee_cents' ~ '^[0-9]{1,9}$'
+                    THEN COALESCE(a.refunded_amount, 0) < (a.metadata->>'repriced_refunded_amount')::bigint ELSE false END AS came_back
+      ) b
+  ),
   paid AS (
     SELECT h.captured_at, COALESCE(f.taken, h.amount_total) AS amount_total, h.refunded_amount,
            CASE WHEN f.taken IS NULL THEN h.amount_platform_fee
@@ -153,7 +187,7 @@ AS $function$
                       OR h.metadata->>'type' IN ('listing_offer_checkout', 'dispatch'))
                 THEN public.payment_payee_keeps(h.payment_status::text, h.sold_type::text, h.amount_total, h.amount_to_payee, h.refunded_amount, h.tip_cents,
                   h.fee_pct, h.amount_processing_fee, h.metadata, h.transfer_completed_at IS NOT NULL) END AS keeps
-      FROM asked h
+      FROM seen h
       CROSS JOIN LATERAL (
         SELECT CASE WHEN h.metadata #>> '{gig_fee,state}' = 'captured' AND h.amount_to_payee IS NOT NULL AND h.amount_total > 0
                      AND jsonb_typeof(h.metadata #> '{gig_fee,fee_cents}') = 'number'
