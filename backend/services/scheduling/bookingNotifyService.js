@@ -38,8 +38,10 @@ function formatWhen(startIso, endIso, tz) {
   return `${s.toFormat('cccc, LLL d, yyyy')} · ${s.toFormat('h:mm a')} – ${e.toFormat('h:mm a')} (${s.toFormat('ZZZZ')})`;
 }
 
-/** The clock of whoever hosts, their booking page's; the guest's only when that isn't known. The guest reads their own. */
+/** The clock of whoever hosts, their booking page's; the guest's only when that isn't known. The guest reads their own.
+ * Of a quote's visit, its quote's: the business picked the time on that card, and its page may never have been set up. */
 async function hostZone(booking, page) {
+  if (booking.policy_snapshot?.quote_id) return await customerZone(booking) || 'UTC';
   if (page && page.timezone) return page.timezone;
   const { data } = booking.page_id
     ? await supabaseAdmin.from('BookingPage').select('timezone').eq('id', booking.page_id).maybeSingle() : { data: null };
