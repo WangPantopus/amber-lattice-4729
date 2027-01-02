@@ -8,6 +8,7 @@
  * them at that moment. The approval names a proposal and nothing else. Everything is checked again when it arrives: the same
  * person, the same place on the same team with the right to run its bookings, the business on their screen, and the visit as
  * it was. The move itself is bookingService.rescheduleBooking, as when somebody moves a booking by hand.
+ * While the business has paused Pantopus's help (businessPause.js) none is made, and a yes to one made before does nothing.
  *
  * `result.state` says what became of it. Without one it waits for an answer.
  *   moving      approved, and the move started. Only one approval gets here; it is never started again.
@@ -29,6 +30,7 @@ const { describeBookings } = require('../scheduling/bookingPlace');
 const { formatWhen } = require('../scheduling/bookingNotifyService');
 const { BOOKINGS_PERMISSION, customerZone, schedulingOn } = require('../scheduling/schedulingShared');
 const { isUuid } = require('./assistantKit');
+const { businessPaused, pausedWords } = require('./businessPause');
 
 const SWITCH = 'business_ask_actions';
 // The step's name and its request's kind (jobs/assistantAgentPurge.js keeps them 90 days).
@@ -56,6 +58,7 @@ const NOT_ALLOWED = () => new ProposalError(403, 'NOT_ALLOWED', 'You can’t cha
 const UNREAD = () => new ProposalError(503, 'TRY_AGAIN', 'We couldn’t check this right now. Please try again.');
 const CHANGED = ['VISIT_CHANGED', 'This visit changed after Pantopus made the suggestion. Nothing was moved. Look at the visit again.'];
 const NOT_FREE = ['TIME_NOT_FREE', 'That time is not free any more. The visit stays as it is. Choose another time.'];
+const PAUSED = ['PAUSED', pausedWords('The visit stays as it is. Open the booking to move it yourself.')];
 const STILL_CHECKING = 'We don’t know yet if the visit moved. Don’t move it again. Check in a minute or two.';
 
 const ms = (value) => Date.parse(value);
@@ -71,6 +74,11 @@ async function personOf(userId, businessId) {
   if (!acting.ok && acting.status === 503) throw UNREAD();
   if (!acting.ok || !seat?.id || seat.role_base !== acting.actor.role_base) throw NOT_ALLOWED();
   return { seatId: seat.id, role: seat.role_base, business: acting.business };
+}
+
+/** Throws while the business has paused Pantopus's help, and when that can't be read. */
+async function assertNotPaused(businessId) {
+  if (await businessPaused(businessId).catch(() => { throw UNREAD(); })) throw new ProposalError(409, ...PAUSED);
 }
 
 async function readVisit(businessId, bookingId) {
@@ -124,6 +132,7 @@ function pick(slots, booking, zone) {
 /** Up to three times this visit could move to. Nothing is kept or changed. */
 async function times(user, { bookingId, businessId }) {
   await personOf(user.id, businessId);
+  await assertNotPaused(businessId);
   const { booking, eventType } = await movableVisit(businessId, bookingId);
   const zone = await customerZone(booking);
   const from = Math.max(Date.now(), DateTime.fromMillis(ms(booking.start_at), { zone: zone || 'utc' }).startOf('day').toMillis());
@@ -289,6 +298,7 @@ async function answerOf(user, step, businessId) {
  */
 async function propose(user, { bookingId, businessId, startAt }) {
   const person = await personOf(user.id, businessId);
+  await assertNotPaused(businessId);
   const { booking, eventType } = await movableVisit(businessId, bookingId);
   await bookingService.assertNoBlock(booking, booking.invitee_user_id, 'This visit can’t be moved here. Open the booking.', user.id);
   const earlier = await latestFor(user.id, booking.id);
@@ -300,6 +310,7 @@ async function propose(user, { bookingId, businessId, startAt }) {
   const start = ms(startAt);
   if (!(start > Date.now()) || start === ms(booking.start_at) || !(await isFree(booking, eventType, isoOf(start)))) throw new ProposalError(409, ...NOT_FREE);
 
+  await assertNotPaused(businessId);
   // The earlier one goes first: when the new one can't be saved, the person has none, never the one they corrected.
   const now = new Date();
   const { error: asideError } = await mine(steps().update({ status: 'dismissed', result: { state: 'set_aside', at: now.toISOString() }, updated_at: now.toISOString(), done_at: now.toISOString() }), user.id)
@@ -361,6 +372,12 @@ function refusalOf(err) {
 /** Does the move, for the one approval that holds `step.result.claim`, and keeps how it ended. */
 async function move(step) {
   const { payload } = step;
+  // Asked once more now that this yes counts: a pause that was there first stops it, and one that comes later finds it under way.
+  const paused = await businessPaused(payload.business_id).catch(() => null);
+  if (paused !== false) {
+    const [code, message] = paused ? PAUSED : ['TRY_AGAIN', 'We couldn’t check this right now. Nothing was moved. Please choose a time again.'];
+    return finish(step, { state: 'not_moved', code, message });
+  }
   let booking;
   try {
     booking = await bookingService.rescheduleBooking(payload.booking_id, step.user_id, payload.to.start_at, 'host', payload.host_user_id, {
@@ -414,6 +431,8 @@ async function approve(user, id, businessId) {
       if (newest && newest.id !== step.id) now = await close(step, { state: 'set_aside' }) || await readStep(user.id, id);
       else if (!free) now = await close(step, { state: 'not_moved', code: NOT_FREE[0], message: NOT_FREE[1] }) || await readStep(user.id, id);
       else {
+        // It stays as it is, for a yes of their own after somebody resumed.
+        await assertNotPaused(businessId);
         const at = new Date().toISOString();
         const { data, error } = await mine(steps().update({ result: { state: 'moving', claim: crypto.randomUUID(), claimed_at: at }, updated_at: at }).eq('id', id), user.id)
           .eq('status', 'open').is('result->>state', null).gt('expires_at', at).select(STEP_FIELDS);
