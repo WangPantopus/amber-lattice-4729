@@ -548,13 +548,13 @@ businessRouter.patch('/:businessId/commerce-settings', privateAnswer, verifyToke
 // "Try it on an order": what one example order would cost a customer and leave the shop, with delivery settings not saved yet. A read, asked again
 // at each pause in typing: whole cents, or "none" for no free line and no smallest order.
 // Shipping has no smallest order.
-businessRouter.get('/:businessId/commerce-settings/:way(delivery|shipping)-example', privateAnswer, verifyToken, async (req, res) => {
+for (const way of ['delivery', 'shipping']) businessRouter.get(`/:businessId/commerce-settings/${way}-example`, privateAnswer, verifyToken, async (req, res) => {
   try {
     if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
     const cents = (key) => (req.query[key] === 'none' ? null : /^\d{1,9}$/.test(req.query[key]) ? Number(req.query[key]) : undefined);
     const [perms, { settings }] = await Promise.all([permsOf(req), settingsOf.read(req.params.businessId)]);
     res.json({ example: await delivery.example({
-      businessUserId: req.params.businessId, settings: { fee_cents: cents('fee_cents'), free_from_cents: cents('free_from_cents'), min_order_cents: req.params.way === 'shipping' ? null : cents('min_order_cents') }, way: req.params.way,
+      businessUserId: req.params.businessId, settings: { fee_cents: cents('fee_cents'), free_from_cents: cents('free_from_cents'), min_order_cents: way === 'shipping' ? null : cents('min_order_cents') }, way,
       taxBps: settings.tax_rate_bps, withOffer: req.query.with_offer !== '0', keeps: perms.finance || perms.refund,
     }) });
   } catch (err) {
