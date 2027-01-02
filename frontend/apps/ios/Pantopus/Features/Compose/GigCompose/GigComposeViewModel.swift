@@ -1320,8 +1320,6 @@ extension GigComposeViewModel {
             guard receipt.gigId == gigId else { throw APIError.invalidResponse }
             createdGigId = nil
             alreadyPosted = nil
-            // The id stays with the task that was taken back: posting again is a new one.
-            form.requestId = nil
             Task { await instructionSaver.forget() }
             transition(to: .review)
             infoMessage = "Task undone"
