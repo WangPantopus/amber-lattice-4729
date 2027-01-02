@@ -115,13 +115,14 @@ private struct CrewDayReservationOffer: View {
         ForEach(offer.addOns) { extra in
             CrewDayChoice(
                 title: extra.label,
-                detail: "\(CrewDayMoney.text(extra.priceCents)) more",
+                detail: CrewDayEstimate.more(extra.priceCents, addsTax: offer.addsTax),
                 isBox: true,
                 isOn: pick.addOns.contains(extra.id)
             ) { model.toggle(addOn: extra.id, for: offer.id) }
         }
-        if let option = offer.options.first(where: { $0.id == pick.optionId }), option.addsTax {
-            CrewDayRows(rows: [.init(label: "Your total", value: option.priceText, under: CrewDayEstimate.under)])
+        if offer.addsTax {
+            // The server works out the exact total once it is asked for; estimates aren't added up here.
+            CrewDayWords(text: CrewDayEstimate.under, isQuiet: true)
         } else if let total = model.total(offer) {
             CrewDayRows(rows: [.init(label: "Your total", value: CrewDayMoney.text(total), under: "Including tax")])
         }

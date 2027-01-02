@@ -340,8 +340,8 @@ struct CrewDayHomeDetails: View {
                 ForEach(model.options) { option in
                     CrewDayChoice(
                         title: option.label,
-                        detail: option.needsLook ? "The crew sends you a private price" : nil,
-                        aside: option.priceCents.map { option.addsTax ? CrewDayEstimate.text($0) : CrewDayMoney.text($0) } ?? "Quote",
+                        detail: option.needsLook ? "The crew sends you a private price" : option.estimate { CrewDayEstimate.text($0) },
+                        aside: option.addsTax ? nil : option.priceCents.map(CrewDayMoney.text) ?? "Quote",
                         isOn: model.optionId == option.id
                     ) { model.optionId = option.id }
                         .accessibilityIdentifier("crewDay.option.\(option.id)")
@@ -387,7 +387,8 @@ struct CrewDayHomeDetails: View {
                 ForEach(model.addOns) { extra in
                     CrewDayChoice(
                         title: extra.label,
-                        aside: extra.priceCents.map { "+\(CrewDayMoney.text($0))" } ?? "Quote",
+                        detail: extra.estimate { CrewDayEstimate.more($0, addsTax: true) },
+                        aside: extra.addsTax ? nil : extra.priceCents.map { "+\(CrewDayMoney.text($0))" } ?? "Quote",
                         isBox: true,
                         isOn: model.addOnIds.contains(extra.id)
                     ) { model.toggle(extra) }

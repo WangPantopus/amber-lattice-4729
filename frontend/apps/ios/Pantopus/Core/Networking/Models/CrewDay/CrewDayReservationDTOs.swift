@@ -99,6 +99,11 @@ struct CrewDayReservationPageDTO: Decodable, Hashable {
             case rainText = "rain_text"
             case addOns = "add_ons"
         }
+
+        /// All prices of one offer are of the same kind.
+        var addsTax: Bool {
+            options.contains(where: \.addsTax)
+        }
     }
 
     @KeptPart var can: Can?

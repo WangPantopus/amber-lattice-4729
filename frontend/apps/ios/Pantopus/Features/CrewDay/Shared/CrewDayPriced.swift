@@ -44,6 +44,18 @@ enum CrewDayEstimate {
     static func text(_ cents: Int, isLowest: Bool = false) -> String {
         "\(isLowest ? "From about" : "About") \(CrewDayMoney.text(cents)) with tax"
     }
+
+    /// An extra beside the work: "$20 more", or "About $21.76 more with tax".
+    static func more(_ cents: Int, addsTax: Bool) -> String {
+        addsTax ? "About \(CrewDayMoney.text(cents)) more with tax" : "\(CrewDayMoney.text(cents)) more"
+    }
+}
+
+extension CrewDayOptionDTO {
+    /// The estimate in words, under the name: too long to stand beside it. Nil where the tax is inside the price.
+    func estimate(_ words: (Int) -> String) -> String? {
+        addsTax ? priceCents.map(words) : nil
+    }
 }
 
 /// The estimate as the price of a page. It is a sentence, so it goes on in a second line where it has to.
