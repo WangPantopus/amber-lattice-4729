@@ -89,6 +89,8 @@ const sendSchema = Joi.object({
   expires_at: Joi.string().max(40).allow(null, '').optional(),
   catalog_item_id: Joi.string().uuid().allow(null).optional(),
   replaces_quote_id: Joi.string().uuid().allow(null).optional(),
+  // What the form showed the business, for a changed quote that answers a task. Left out, it isn't compared.
+  fee_basis: Joi.string().valid('pantopus', 'own').optional(),
 });
 
 const billFields = {
