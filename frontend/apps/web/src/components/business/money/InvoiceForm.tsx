@@ -164,8 +164,8 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
         const made = await api.businessMoney.createPayLink(businessId, { ...payload, client_request_id: pending.current.id });
         pending.current = null;
         setMadeLink({ url: made.invoice.pay_link_url || '',
-          // Someone else's, or an earlier tap's: what was typed here went nowhere.
-          emailText: start.bookingId && made.email.repeated ? 'This booking already has a payment link. This is it.'
+          // Someone else's, or an earlier tap's: only the address typed here counts.
+          emailText: start.bookingId && made.email.repeated ? ['This booking already has a payment link. This is it.', made.email.sent ? `It was emailed to ${made.invoice.recipient_email}.` : made.email.text].filter(Boolean).join(' ')
             : made.email.sent ? `Emailed to ${email.trim()}.` : made.email.text || null });
         onMade();
         return;

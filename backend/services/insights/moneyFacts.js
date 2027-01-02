@@ -133,7 +133,7 @@ async function spentOf(userId, span) {
   const [payments, atCounter, inPerson, stamps] = await Promise.all([
     paymentsOf('payer_id', userId, span),
     // Paid at the counter: no card payment here, and the day is when it was handed over.
-    readAllRows((a, b) => within(supabaseAdmin.from('BusinessOrder').select('id, total_cents', { count: 'exact' })
+    readAllRows((a, b) => within(supabaseAdmin.from('BusinessOrder').select('id, payment_mode, total_cents, counter_paid_at, completed_at', { count: 'exact' })
       .eq('customer_user_id', userId).eq('payment_mode', 'pay_at_pickup').eq('status', 'completed'), 'completed_at', span).order('id').range(a, b)),
     settledInPerson('buyer_id', userId, span),
     readAllRows((a, b) => within(supabaseAdmin.from('MailStampPurchase').select('id, credits', { count: 'exact' })
@@ -148,7 +148,10 @@ async function spentOf(userId, span) {
     refundedCents += back;
     add(kinds, kindOf(p), amount - back);
   }
-  const counterCents = sum(atCounter, (o) => Number(o.total_cents) || 0);
+  // One paid by card at the counter or by its link is among the payments already.
+  const named = require('../businessMoney/orderPayment');
+  const own = await named.paymentsOf(atCounter);
+  const counterCents = sum(atCounter.filter((o) => !named.moneyOf(own.get(o.id), o.counter_paid_at || o.completed_at)), (o) => Number(o.total_cents) || 0);
   add(kinds, 'order', counterCents);
   add(kinds, 'listing', inPerson);
   add(kinds, 'stamps', sum(stamps, (s) => BOOKS.find((b) => b.credits === s.credits)?.price_cents || 0));
