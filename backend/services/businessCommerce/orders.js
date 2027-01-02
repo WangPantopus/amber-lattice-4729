@@ -668,7 +668,8 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     // (A reward is asked for here only for an order priced with one: tender.sameAsk.)
     const stub = { loyalty: { applied: body.apply_loyalty_reward === true }, giftCard: null };
     if (!earlier.gift_card_id && tender.sentGiftCard(body)) {
-      stub.giftCard = await tender.tenderFor({ businessUserId, body, viewer, paymentMode: mode, totalCents: earlier.total_cents, network,
+      stub.giftCard = await tender.tenderFor({ businessUserId, body, viewer, paymentMode: mode, totalCents: earlier.total_cents,
+        cardTaxCents: tender.cardTaxOf(earlier.tax_terms, earlier.tax_cents), network,
         keepCard: Boolean(coupon) });
       try {
         if (!stub.giftCard) throw giftCardsOff(body);
@@ -1632,9 +1633,9 @@ async function refundIt(order, { amountCents = null, reason = null, note = null,
 }
 
 /** The refusal of an amount the card's part of a refund can't be, in this order's own figures: the business typed one amount. */
-function refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable }) {
-  const least = require('../businessMoney/refunds').MIN_REFUND_CENTS;
-  const most = giftLeft + refundable.max_partial_cents;
+function refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable, small = false }) {
+  const least = small ? 1 : require('../businessMoney/refunds').MIN_REFUND_CENTS;
+  const most = giftLeft + (small ? refundable.left_cents - refundable.tip_cents : refundable.max_partial_cents);
   const all = shared.money(giftLeft + cardLeft);
   const tip = refundable.tip_cents > 0 ? '; the tip stays with you unless you refund all of it' : '';
   const words = cardPart < least && refundable.can_partial
@@ -1645,7 +1646,8 @@ function refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable }) {
 
 /**
  * A refund of an order a gift card paid part or all of: it goes back to the gift card first, up to what the gift card
- * paid and has not got back, then to the buyer's own card through the money engine. Whether the card's part can be
+ * paid and has not got back, then to the buyer's own card through the money engine
+ * (the card first where Pantopus holds its tax: orderTender.cardPartOf). Whether the card's part can be
  * refunded is asked before anything goes back on the gift card, and each part is keyed by the request, so trying again
  * finishes the same refund and never makes a second one. `giftCards`: whether the caller may read gift-card keys.
  */
@@ -1658,10 +1660,12 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   const cardLeft = cardTaken ? payment.amount_total - (payment.refunded_amount || 0) : 0;
   // Names the order too: the same id sent for another order on the same gift card is another refund.
   const giftKey = `refund:${order.id}:${String(clientRequestId).toLowerCase()}`;
-  const [voided, back, earlier, prior] = await Promise.all([
+  const refundedNow = () => tender.refundedOf([order]).catch(() => { throw unavailable(); });
+  // Read before this request's own line below: what it counts in is then always found there too.
+  let back = await refundedNow();
+  const [voided, earlier, prior] = await Promise.all([
     // A gift card voided since takes nothing back and is owed nothing: what is left is the buyer's own card's part.
     tender.cardVoided(order),
-    tender.refundedOf([order]).catch(() => { throw unavailable(); }),
     // The same request again gives the gift card the same part as the first time, whatever has gone back since. Its
     // line is keyed by the request alone when all of the refund went to the gift card, and by the request and the
     // whole amount asked (`:split:<cents|all>`) when the buyer's card was asked for the rest.
@@ -1676,9 +1680,13 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   const toGiftAlone = (row) => row?.idempotency_key === giftKey || row?.idempotency_key === rewardKey;
   const sameRequest = (earlier.data || []).filter((row) => toGiftAlone(row) || row.idempotency_key.startsWith(`${giftKey}:split:`));
   earlier.data = sameRequest[0] || null;
+  if (earlier.data) back = await refundedNow();
   const giftBack = back.get(order.id) || 0;
   const giftLeft = voided ? 0 : order.gift_card_applied_cents - giftBack;
-  const giftPart = earlier.data ? earlier.data.amount_cents : all ? giftLeft : Math.min(amountCents, giftLeft);
+  // Where Pantopus holds the order's tax, the buyer's card comes first and every tax goes back to it. Asked again after only the card was asked, nothing is the gift card's.
+  const taxHeld = cardTaken && tender.holdsTaxBesideGift(order, payment);
+  const giftPart = earlier.data ? earlier.data.amount_cents : all ? giftLeft : !taxHeld ? Math.min(amountCents, giftLeft)
+    : prior.data ? 0 : amountCents - tender.cardPartOf(order, payment, giftBack, giftLeft, amountCents);
   const cardPart = all ? cardLeft : amountCents - giftPart;
   // What this request asks for, as its gift card line is keyed: sent again it must ask for the same. A request that
   // went back to the gift card alone and now asks the buyer's card too, or one that asked for another amount, is
@@ -1687,6 +1695,10 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   const splitKey = `${giftKey}:split:${all ? 'all' : amountCents}`;
   const reusedRefund = () => fail(409, 'REFUND_REQUEST_REUSED', `This refund was already made: ${shared.money(earlier.data.amount_cents)} went back to the gift card. To refund another amount, start a new refund.`);
   if (sameRequest.length > 1) throw reusedRefund();
+  // The card alone was asked the first time, so "all" under the same id is another refund.
+  if (all && prior.data && !earlier.data && giftLeft > 0) {
+    throw fail(409, 'REFUND_REQUEST_REUSED', 'This refund was already made, to the card. To refund another amount, start a new refund.');
+  }
   if (earlier.data && !prior.data && (toGiftAlone(earlier.data)
     // All of it went to the gift card: again it asks for that same amount (nothing more or less of the card), and
     // "all" only when the gift card had all it could take back.
@@ -1716,7 +1728,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     // after: whether the payment can be refunded at all, and this amount of it.
     await refunds.assertRefundable(payment.id, clientRequestId);
     const refundable = refunds.refundableOf(payment);
-    if (refunds.amountRefusal(refundable, cardAmount)) throw refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable });
+    if (refunds.amountRefusal(refundable, cardAmount, { small: taxHeld })) throw refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable, small: taxHeld });
   }
   const tellGift = (more = '') => events.giftRefunded(order, { cents: giftPart, key: giftKey, more })
     .catch((err) => logger.warn('businessOrders.refund_notice_skipped', { orderId: order.id, error: err.message }));
@@ -1736,6 +1748,10 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
       throw fail(409, 'NOT_REFUNDABLE', credited.reason === 'card_voided' ? "The gift card this order was paid with is no longer active, so its part can't go back to it."
         : "We couldn't put the refund back on the gift card. Please try again.", { again: credited.reason !== 'card_voided' });
     }
+    // The same request at the same moment wrote it first, with another split: the card's part worked out here doesn't go with it.
+    if (credited.creditedCents !== giftPart) {
+      throw fail(409, 'REFUND_STATE_CHANGED', 'This refund is already being made. Look at the order again in a moment.', { partly: false });
+    }
     // What a mail coupon brought in is less now, and the card's payment doesn't show it.
     if (payment) {
       await require('../coupons/offerRedemptions').saleChanged(payment)
@@ -1748,7 +1764,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   if (refundCard) {
     try {
       result = await refunds.refundBusinessPayment({
-        businessId: order.business_user_id, paymentId: payment.id, amountCents: cardAmount,
+        businessId: order.business_user_id, paymentId: payment.id, amountCents: cardAmount, small: taxHeld,
         reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
         note, clientRequestId, actorId, expectedRefundedCents: expectedRefundedCents === null ? null : payment.refunded_amount || 0,
         rewardBack: rewardBack && (voided || giftBack + (earlier.data ? 0 : giftPart) >= order.gift_card_applied_cents),

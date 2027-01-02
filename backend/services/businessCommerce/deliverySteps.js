@@ -361,7 +361,8 @@ async function leaveOut(order, body, { actorId, giftCards = false }) {
     const due = known.filter((one) => one.money === 'due').reduce((sum, one) => sum + one.cents, 0);
     // A card can't be given back less than fifty cents, so the least it can is given.
     const least = require('../businessMoney/refunds').MIN_REFUND_CENTS;
-    const onCard = cents - Math.max(0, left.gift - due);
+    // Not so where its card gets the tax back beside a gift card: that can be a few cents.
+    const onCard = tender.holdsTaxBesideGift(order, left.payment) ? 0 : cents - Math.max(0, left.gift - due);
     if (onCard > 0 && onCard < least) cents += least - onCard;
     // All that is left would be a refund of the whole order, and end it, with something still to bring.
     if (cents > 0 && cents > left.parts - due) throw fail(409, 'NOTHING_LEFT', `That is all the money left to give back for a part of this order. ${callItOff(order)}`);
