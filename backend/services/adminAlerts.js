@@ -619,22 +619,54 @@ async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt
   return deliver({ to, subject, text, html, label: 'refund-sent-back', meta: { paymentId: payment.id, refundId } });
 }
 
-/** A refund, or letting go of a card's hold, that Stripe turned down or didn't finish in several tries. Told once; it goes on once a day. */
-async function notifyRefundNotThrough({ request, payment, tries, refused }) {
+/**
+ * A refund, or letting go of a card's hold, that doesn't go through. Told once: when Stripe turned it down or didn't finish it in several tries (it goes on once
+ * a day), or with `why` when nothing more is sent by itself: 'unknown' (Stripe never said what became of it) or 'made_since' (somebody refunded at Stripe meanwhile).
+ * `task`: it is part of calling off a task, which ends only with our own refund: then one made at Stripe instead is no way out, and staff can't close it.
+ */
+async function notifyRefundNotThrough({ request, payment, tries, refused, why = null, task = false }) {
   const to = await recipients();
   if (!to.length) return false;
   const what = request.operation === 'release' ? 'Letting go of a card hold' : 'A refund';
   const amount = `$${(request.amount_cents / 100).toFixed(2)}`;
+  const release = request.operation === 'release';
+  const page = `${appBaseUrl()}/app/admin/handovers?money=${encodeURIComponent(`refund:${request.id}`)}`;
   const words = [
-    `${what} of ${amount} did not go through: Stripe ${refused ? 'refused it' : 'did not finish it'} ${tries} times. It is tried again once a day.`,
-    `Look at the payment at Stripe to see why.${request.operation === 'release' ? '' : ' If you give the money back there, Pantopus sees that before its next try and sends nothing.'}`,
+    why === 'made_since' ? `A refund of ${amount} was not sent: another refund of the same payment was made at Stripe after this one was asked for. Nothing more is sent by itself.`
+      : why ? `${what} of ${amount} did not go through: Stripe never said what became of it, and shows nothing of it. Nothing more is sent by itself.`
+        : `${what} of ${amount} did not go through: Stripe ${refused ? 'refused it' : 'did not finish it'} ${tries} times. It is tried again once a day.`,
+    `Until this is settled, the payment stays on "refund pending"${release ? '.' : task ? ', and the task isn’t called off yet.' : ', and whoever sold it is not paid what is left of it.'}`,
+    release ? 'Look at the payment at Stripe to see why. If you let the hold go there, Pantopus sees that by itself.'
+      : task ? `This refund is part of calling off a task. ${why === 'made_since' ? 'Please don’t give back any more at Stripe' : 'Please don’t give it back at Stripe'}: the task ends only with our own refund. ${why ? 'Whoever' : 'If it still doesn’t go through, whoever'} looks after Pantopus’s code finishes it together with the task. Take it here, and give them the numbers below:`
+      : why === 'made_since' ? 'Look at the payment at Stripe. If that refund takes the place of this one, close this one here:'
+        : `Look at the payment at Stripe to see why. If the money is still owed, you can give it back there: Pantopus sees that${why ? '' : ' before its next try'} and sends nothing. Then close this refund here${why ? ', a day after our last try at the earliest (Stripe may still finish it until then)' : ''}:`,
+    ...(release ? [] : [page]),
   ];
   const ids = [['Payment at Stripe', payment.stripe_payment_intent_id], ['Payment in Pantopus', payment.id], ['Refund request', request.id]];
   return deliver({ to, subject: `[Pantopus] ${what} of ${amount} does not go through`,
     text: [...words, ids.map(([name, id]) => `${name}: ${id}`).join('\n')].join('\n\n'),
-    html: `${words.map((one) => `<p>${escapeHtml(one)}</p>`).join('\n')}
+    html: `${words.map((one) => (one === page ? `<p><a href="${escapeHtml(page)}">This refund in Pantopus</a></p>` : `<p>${escapeHtml(one)}</p>`)).join('\n')}
 <ul>${ids.map(([name, id]) => `<li>${escapeHtml(name)}: <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`,
     label: 'refund-not-through', meta: { paymentId: payment.id, requestId: request.id } });
+}
+
+/** Staff had given a refund back at Stripe and closed ours, and then Stripe made ours after all: the customer may have the money twice. Told once. */
+async function notifyClosedRefundCame({ request, payment, refundId, givenCents }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
+  const page = `${appBaseUrl()}/app/admin/handovers?money=${encodeURIComponent(`refund:${request.id}`)}`;
+  const words = [
+    `Stripe made a refund of ${dollars(request.amount_cents)} that was closed in Pantopus. It was closed because ${dollars(givenCents)} had been given back in Stripe’s own pages instead.`,
+    'So the customer may have got the money twice, and whoever sold it may already be paid for what was left. Nothing of this is taken back by itself.',
+    'Look at the payment at Stripe and settle it with them. Who closed it, and when:', page,
+  ];
+  const ids = [['Payment at Stripe', payment.stripe_payment_intent_id], ['The refund that came', refundId], ['Payment in Pantopus', payment.id], ['Refund request', request.id]];
+  return deliver({ to, subject: `[Pantopus] A closed refund of ${dollars(request.amount_cents)} was made after all`,
+    text: [...words, ids.map(([name, id]) => `${name}: ${id}`).join('\n')].join('\n\n'),
+    html: `${words.map((one) => (one === page ? `<p><a href="${escapeHtml(page)}">This refund in Pantopus</a></p>` : `<p>${escapeHtml(one)}</p>`)).join('\n')}
+<ul>${ids.map(([name, id]) => `<li>${escapeHtml(name)}: <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`,
+    label: 'closed-refund-came', meta: { paymentId: payment.id, requestId: request.id } });
 }
 
 /**
@@ -715,6 +747,35 @@ async function notifyTaskCase({ caseId, caseNo, dueText }) {
   const say = 'Something went wrong with a task, and one of its two people asked us for help.';
   return deliver({ to, subject: `[Pantopus] Case ${caseNo} needs a look`, text: [say, `Answer by: ${dueText}`, url].join('\n\n'),
     html: `<p>${escapeHtml(say)}</p><ul><li>Answer by: ${escapeHtml(dueText)}</li></ul><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'task-case', meta: { caseId } });
+}
+
+/**
+ * A cardholder disputed a payment with their bank, or (`again`) the bank's deadline is near and nothing was sent (services/disputeDesk.js).
+ * What was sold in two words, the amount, the reason and the deadline: never who, and nothing of the sale itself.
+ */
+async function notifyBankDispute({ id, kind, amount, reason, due, again, inquiry, answer, owed }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/disputes?dispute=${encodeURIComponent(id)}`;
+  const subject = owed ? "[Pantopus] Won after a loss: the payee's money needs a person" : again ? '[Pantopus] Answer soon: a bank dispute' : `[Pantopus] ${inquiry ? 'A bank asks about a payment' : 'A customer disputed a payment with their bank'}`;
+  const say = owed ? `We lost this dispute, and now the bank decided for us and gave the money back to Pantopus. ${kind === 'Mail campaign' ? 'The campaign stays stopped. The business must get this much of its budget back' : 'The helper or shop must get this much back: their share'}. A person has to do that, and then say so on the page.`
+    : again ? "The bank's deadline is less than two days away, and nothing was sent. Without an answer we lose this money."
+    : answer ? 'Read what we have about this sale, and send it to the bank before the deadline. Pantopus sends nothing by itself.' : 'The bank is deciding. There is nothing to send now.';
+  const facts = [['What was sold', kind], [owed ? 'To give back' : 'Amount', amount], ['Reason', reason], ...(answer ? [['Answer before', due || 'not known yet: look at the page']] : [])];
+  return deliver({ to, subject, text: [say, facts.map(([name, value]) => `${name}: ${value}`).join('\n'), url].join('\n\n'),
+    html: `<p>${escapeHtml(say)}</p><ul>${facts.map(([name, value]) => `<li>${escapeHtml(name)}: ${escapeHtml(value)}</li>`).join('')}</ul><p><a href="${escapeHtml(url)}">Open it</a></p>`,
+    label: 'bank-dispute', meta: { id, again: Boolean(again) } });
+}
+
+/** A dispute was won after we had lost it, and something that ended with the loss needs a look (`words`, services/disputeDesk.js). Never who it was. */
+async function notifyLateWin({ id, kind, words }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/disputes?dispute=${encodeURIComponent(id)}`;
+  const facts = [['What was sold', kind], ['Payment in Pantopus', id]];
+  return deliver({ to, subject: '[Pantopus] Won after a loss: look at what ended with it', text: [...words, facts.map(([name, value]) => `${name}: ${value}`).join('\n'), url].join('\n\n'),
+    html: `${words.map((one) => `<p>${escapeHtml(one)}</p>`).join('')}<ul>${facts.map(([name, value]) => `<li>${escapeHtml(name)}: ${escapeHtml(value)}</li>`).join('')}</ul><p><a href="${escapeHtml(url)}">Open it</a></p>`,
+    label: 'late-win', meta: { id } });
 }
 
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
@@ -1066,10 +1127,13 @@ module.exports = {
   notifyReportToReview,
   notifyRefundSentBack,
   notifyRefundNotThrough,
+  notifyClosedRefundCame,
   notifyOwnRefundSentBack,
   notifyHandoverProblem, notifyHoldsStopped,
   notifyTaskFee,
   notifyTaskCase,
+  notifyBankDispute,
+  notifyLateWin,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,

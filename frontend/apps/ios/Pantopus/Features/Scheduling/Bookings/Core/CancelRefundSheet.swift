@@ -128,8 +128,8 @@ final class CancelRefundViewModel {
 
     /// After a business cancels: what came of the money, in the server's words for the business (`business_message`),
     /// else, from a server that doesn't word it, where the money hasn't simply gone back. Nil: as it was said before.
+    /// A person's or a home's gets words from the server only while somebody at Pantopus looks at the refund.
     var refundWords: String? {
-        guard isBusiness else { return nil }
         if let words = outcome?.businessMessage?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {
             return words
         }
