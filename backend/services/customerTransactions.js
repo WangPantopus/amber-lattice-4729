@@ -361,6 +361,8 @@ const PARTS = { invoice: invoiceParts, booking: bookingParts, quote: quoteParts,
  * has its own row.
  */
 function asReceipt(row, parts, page) {
+  // Its card hold is being let go: nothing was charged, so there is no receipt.
+  if (row.kind === 'package' && isHoldGoingBack(page.payments.get(page.credits.get(row.id)?.payment_id))) return null;
   if (row.kind !== 'booking') return parts;
   const payment = page.payments.get(page.bookings.get(row.id)?.payment_id);
   if (!payment || isHoldGoingBack(payment)) return null;
