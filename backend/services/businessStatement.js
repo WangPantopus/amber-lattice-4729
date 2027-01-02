@@ -159,9 +159,8 @@ function wentBackSince(p) {
  * The fees on what is left after such a refund, so that the share is what the wallet keeps (walletSettlementService.keptBy). Both shrink with the payment.
  * Pantopus's is rounded down, and a part cent goes to the payee; where the business pays the card fee too, that is the rest, so the line adds up.
  */
-function feesAfterRefund(p, { fee, card, taxHeld }) {
+function feesAfterRefund(p, kept, { fee, card, taxHeld }) {
   const [left, then] = [p.amount_total - p.refunded_amount, p.amount_total - refundedAtShare(p)];
-  const kept = keptBy(p);
   const both = Math.max(0, left - taxHeld - kept.cents);
   const pantopus = Math.min(both, kept.priced ? kept.priced.platformFeeCents : card ? Math.floor((fee * left) / then) : both);
   return { fee: pantopus, card: both - pantopus };
@@ -175,7 +174,7 @@ function lineOf(payment) {
   const stored = { fee: full ? 0 : (p.amount_platform_fee || 0), card: businessCardFee(p) };
   // Sales tax that Pantopus collects and sends in is not the business's.
   const taxHeld = taxHeldOf(p);
-  const { fee, card } = wentBackSince(p) ? feesAfterRefund(p, { ...stored, taxHeld }) : stored;
+  const { fee, card } = wentBackSince(p) ? feesAfterRefund(p, keptBy(payment), { ...stored, taxHeld }) : stored;
   const tipCard = tipCardFee(p, stored.card);
   const share = full ? 0 : (p.amount_total - refunded - fee - card - taxHeld);
   const { total: paidToSend, itemCharges } = orderFulfillment(p);

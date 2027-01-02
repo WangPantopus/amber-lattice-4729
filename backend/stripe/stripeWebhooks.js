@@ -1502,6 +1502,7 @@ async function afterWonDispute(payment, decided, lateWin) {
   if (lateWin) {
     await refunds.reopenInvoiceAfterLateWin(payment);
     if (payment.metadata?.crew_day_booking_id) await reopenVisit(payment);
+    await recountTaskCustomer(payment);
   }
   await repriceWhatIsLeft(payment);
 
@@ -1546,6 +1547,12 @@ async function repriceWhatIsLeft(payment) {
   });
 }
 
+/** What a task's customer paid the business in all is counted again, as after a refund (businessMoney/refunds.onRefundRecorded). Never throws. */
+async function recountTaskCustomer(payment) {
+  if (!payment.gig_id || !payment.payer_id) return;
+  await require('../services/businessCustomers').recountBusinessCustomer(payment.metadata?.business_user_id || payment.payee_id, payment.payer_id);
+}
+
 /** The bank took the money: it counts as refunded, in full or in part, and the payee's share of it came out of their wallet with that. */
 async function afterLostDispute(payment, decided) {
   // What the wallet couldn't cover is owed: what is there now pays toward it, the rest comes out of the payee's
@@ -1567,6 +1574,7 @@ async function afterLostDispute(payment, decided) {
 
   // The bank took the money back, so an invoice that was paid is not (or is paid less what was taken).
   await require('../services/paymentRefundService').settleInvoiceAfterRefund(payment, { strict: true });
+  await recountTaskCustomer(payment);
   // A street day's home says so too, as after any refund.
   if (payment.metadata?.crew_day_booking_id) await require('../services/crewDay/money').onRefundRecorded(payment);
   // A gift card whose whole purchase the bank took back is voided now, not at the next hourly run (Phase C1; never

@@ -4,7 +4,8 @@
 --   1. payment_refunded_at_share and payment_payee_keeps: the rule, as services/walletSettlementService.js keptBy has it. A captured late or no-show fee, a
 --      Crew Day visit with its own tax terms and a shop order whose tax Pantopus holds keep their own.
 --   2. get_user_earnings (20260923000100) counts that; business_insights_payments_summary (20261231130737, with its step `seen`) takes its fees so that the net is that.
---   3. A share worked out anew for what a bank had taken, and that came back since (a dispute won late), is the first share again, as in `seen`.
+--   3. A share worked out anew for what a bank had taken, and that came back since (a dispute won late), is priced for what has gone back
+--      now by share_after_late_win (20261231130737), by which the wallet's debt to the payee is worked out.
 -- A share that is worked out anew before its payout is read as before. business_insights_payments, which the server asks only where the summary is missing, stays.
 -- Backwards compatible: yes. Two functions replaced with the same signature, answer, owner and grants, three new ones for the server alone; no table, column or row
 -- changes, and no money moves.
@@ -25,6 +26,8 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
   SELECT CASE WHEN p_meta->>'repriced_refunded_amount' ~ '^[0-9]{1,9}$' AND p_meta->>'original_platform_fee_cents' ~ '^[0-9]{1,9}$'
     THEN coalesce(p_refunded, 0) < (p_meta->>'repriced_refunded_amount')::bigint ELSE false END;
 $$;
+REVOKE ALL ON FUNCTION public.payment_share_came_back(bigint, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.payment_share_came_back(bigint, jsonb) TO service_role;
 
 -- How much had gone back when the stored share was last worked out: the share leaves that out. Nothing where the first share counts again.
 CREATE OR REPLACE FUNCTION public.payment_refunded_at_share(p_refunded bigint, p_meta jsonb)
@@ -33,6 +36,11 @@ RETURNS bigint LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
     WHEN jsonb_typeof(p_meta->'repriced_refunded_amount') = 'number' AND p_meta->>'repriced_refunded_amount' ~ '^[0-9]{1,9}$'
     THEN least((p_meta->>'repriced_refunded_amount')::bigint, coalesce(p_refunded, 0)) ELSE 0 END;
 $$;
+REVOKE ALL ON FUNCTION public.payment_refunded_at_share(bigint, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.payment_refunded_at_share(bigint, jsonb) TO service_role;
+
+-- payment_payee_keeps below asks it with the rights of who asks. It reads no table.
+GRANT EXECUTE ON FUNCTION public.share_after_late_win(public."Payment", bigint) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.payment_payee_keeps(
   p_status text, p_sold_type text, p_total bigint, p_share bigint, p_refunded bigint, p_tip bigint, p_fee_pct numeric, p_processing bigint, p_meta jsonb, p_paid_out boolean)
@@ -80,15 +88,14 @@ BEGIN
     net := public.order_share_held_tax(p_total, p_tip, p_refunded, p_fee_pct, p_processing, p_meta);
     IF net IS NOT NULL THEN RETURN net; END IF;
   END IF;
+  IF public.payment_share_came_back(p_refunded, p_meta) AND jsonb_typeof(p_meta->'original_to_payee_cents') = 'number' THEN
+    RETURN public.share_after_late_win(jsonb_populate_record(NULL::public."Payment", jsonb_build_object('amount_total', p_total, 'amount_to_payee', p_share, 'refunded_amount', p_refunded,
+      'tip_cents', p_tip, 'fee_pct', p_fee_pct, 'amount_processing_fee', p_processing, 'sold_type', p_sold_type, 'metadata', p_meta)), (p_meta->>'repriced_refunded_amount')::bigint);
+  END IF;
   -- Every other payment, and one of those two whose amounts don't fit together until a person has settled it.
   RETURN share - floor((back - before)::numeric * share / (total - before))::bigint;
 END $$;
-
-REVOKE ALL ON FUNCTION public.payment_share_came_back(bigint, jsonb) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.payment_refunded_at_share(bigint, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.payment_payee_keeps(text, text, bigint, bigint, bigint, bigint, numeric, bigint, jsonb, boolean) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.payment_share_came_back(bigint, jsonb) TO service_role;
-GRANT EXECUTE ON FUNCTION public.payment_refunded_at_share(bigint, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.payment_payee_keeps(text, text, bigint, bigint, bigint, bigint, numeric, bigint, jsonb, boolean) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.get_user_earnings(p_user_id uuid, p_start_date timestamp with time zone DEFAULT NULL::timestamp with time zone, p_end_date timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS jsonb

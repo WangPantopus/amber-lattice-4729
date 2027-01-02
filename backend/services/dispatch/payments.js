@@ -471,8 +471,8 @@ async function stateOf(paymentId, dispatch = null) {
   if (!payment) return { payment_id: null, state: 'none' };
   const row = dispatch || (payment.sold_id ? await readDispatch(payment.sold_id).catch(() => null) : null);
   const captured = [...CAPTURED_STATES, 'refunded_partial', 'refunded_full'].includes(payment.payment_status) ? payment.amount_total : 0;
-  // After a refund: what the payee keeps, and the fee that is left.
-  const back = captured > 0 && payment.refunded_amount > 0;
+  // After a refund, also one by the bank that came back: what the payee keeps, and the fee that is left.
+  const back = captured > 0 && (payment.refunded_amount > 0 || payment.metadata?.repriced_refunded_amount > 0);
   const [fee, gets] = back ? [require('../businessStatement').lineOf(payment).fee, require('../walletSettlementService').payeeKeeps(payment)] : [payment.amount_platform_fee, payment.amount_to_payee];
   return {
     payment_id: payment.id,
