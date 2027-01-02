@@ -99,7 +99,12 @@ fun SendMoneySheet(
                 .testTag("sendMoney.sheet"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s4),
     ) {
-        Text(text = "Ask for payment", color = PantopusColors.appText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text = if (atShop) "Payment code" else "Ask for payment",
+            color = PantopusColors.appText,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+        )
         when (val hub = hubState) {
             SendHubState.Loading ->
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.testTag("sendMoney.loading")) {
@@ -522,7 +527,12 @@ private fun MadeLinkPanel(
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3), modifier = Modifier.testTag("sendMoney.madeLink")) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             PantopusIconImage(icon = PantopusIcon.CheckCircle, contentDescription = null, size = 20.dp, tint = PantopusColors.success)
-            Text("${if (atShop) "Scan to pay" else "Pay-link ready"} · ${link.totalText}", color = PantopusColors.appText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "${if (atShop) "Scan to pay" else "Pay-link ready"} · ${link.totalText}",
+                color = PantopusColors.appText,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+            )
         }
         if (!atShop) {
             Text(
