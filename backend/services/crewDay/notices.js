@@ -1033,3 +1033,22 @@ Object.assign(module.exports, { calendarOver, calendarKeys, bankWithoutVisit, ba
 /** Staff: a credit that stays kept. Its home's bank didn't take it, and then takes no later one either (./creditBank.js), or no payment has enough left for it. */
 const creditNotTaken = (day, credit, { noRoom = false } = {}) => team('A Crew Day credit couldn\'t go back', day, { type: visit('problem_opened'), body: `${noRoom ? `Money of a visit on ${day.title} went back already, so no payment has enough left for its ${rules.formatReceipt(credit.home_cents)} credit. It stays kept.` : `The bank of a home on ${day.title} didn't take ${rules.formatReceipt(credit.home_cents)} back, and it isn't sent again.`} Ask the home how it wants the money.` });
 Object.assign(module.exports, { creditNotTaken });
+/**
+ * To staff: what the nightly comparison of the money found and they haven't heard of yet (./moneyCheck.js). `found`: [{ mark, text }]; the texts have sums, and no name or address.
+ * Answers whether one of them was reached, so that the next night tells it again where nobody was. The key keeps the same news from arriving twice.
+ */
+async function moneyDiffers(day, found, now = Date.now()) {
+  const { data, error } = await supabaseAdmin.from('User').select('id').eq('role', 'admin');
+  if (error) { logger.error('crewDay.money_differs_untold', { error: error.message }); return false; }
+  const ids = data.map((u) => String(u.id));
+  const key = `crew-day-money:${require('crypto').createHash('sha256').update(found.map((one) => one.mark).sort().join()).digest('hex').slice(0, 32)}`;
+  const more = found.length > 3 ? ` And ${found.length - 3} more.` : '';
+  const title = found.length === 1 ? 'The money of Crew Days doesn\'t agree' : `${found.length} differences in the money of Crew Days`;
+  const body = `${found.slice(0, 3).map((one) => one.text).join(' ')}${more} No money was moved. New paid visits wait until it is explained.`;
+  const link = '/app/admin/crew-days/money-check';
+  await notify(ids, { type: visit('charge_stuck'), title, body, link, metadata: { checked_at: new Date(now).toISOString() }, push: false, key });
+  const { data: arrived, error: unread } = ids.length ? await store.inParts(ids.map((id) => `${key}:${id}`), 25, (some) => supabaseAdmin.from('Notification').select('id').in('idempotency_key', some)) : { data: [] };
+  if (unread || !arrived.length) { logger.error('crewDay.money_differs_untold', { found: found.length, staff: ids.length }); return false; }
+  return true;
+}
+Object.assign(module.exports, { moneyDiffers });
