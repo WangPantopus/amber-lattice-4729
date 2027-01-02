@@ -50,6 +50,7 @@ const memory = require('../services/ai/memory');
 const { needsYou } = require('../services/ai/needsYou');
 const { needsYouToday } = require('../services/ai/needsYouToday');
 const deals = require('../services/deals/instructions');
+const shopCards = require('../services/ai/shopTools');
 const { DealError, dealsOn, itemDealsOn, dealRoute, itemsOn, householdOn, OFF } = require('../services/deals/switches');
 const household = () => require('../services/deals/household');
 const homeRoute = (handler) => dealRoute(householdOn, OFF.household, handler);
@@ -932,7 +933,7 @@ function ruleRoute(handler) {
     try {
       await handler(req, res);
     } catch (err) {
-      if (err instanceof rules.RuleError) return res.status(err.status).json({ error: err.message, code: err.code });
+      if (err instanceof rules.RuleError || err instanceof shopCards.ShopCardError) return res.status(err.status).json({ error: err.message, code: err.code });
       if (err instanceof DealError) return res.status(err.status).json({ error: err.message, code: err.code, ...err.more });
       throw err;
     }
@@ -949,6 +950,9 @@ router.post('/rules', verifyToken, validate(Joi.object({ card_id: Joi.string().u
     const { status, rule } = await deals.confirm(req.user, dealCard);
     return res.status(status).json({ rule });
   }
+  // A shop watch, or somebody at home who reminds of a pickup, as their card showed it (services/ai/shopTools.js).
+  const shopCard = await shopCards.confirm(req.user, req.body.card_id);
+  if (shopCard) return res.status(shopCard.status).json({ ...shopCard.body, ...(await pauses.pausedNote(req.user)) });
   const { status, rule } = await rules.saveFromCard(req.user.id, req.body.card_id);
   res.status(status).json({ rule, ...(await pauses.pausedNote(req.user)) });
 }));

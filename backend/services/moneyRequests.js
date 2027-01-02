@@ -200,7 +200,7 @@ async function checkRequestLimits(askerId, payerId, payerName) {
     .eq('business_user_id', askerId).eq('way_in', 'person_request');
   const [today, open, toThem] = await Promise.all([
     countRows(base().gte('created_at', since)),
-    countRows(base().in('status', UNPAID)),
+    countRows(base().in('status', UNPAID).is('recipient_left_at', null)),
     countRows(base().in('status', UNPAID).eq('recipient_user_id', payerId)),
   ]);
   if (today >= REQUESTS_PER_DAY) throw fail(429, 'DAILY_LIMIT', `You've sent ${REQUESTS_PER_DAY} requests today. Try again tomorrow.`);
@@ -582,6 +582,11 @@ async function notify(userId, { type, title, body, link = null, key, row, roomId
   }
 }
 
+/** Whom a request was for is gone (businessMoney/leavingBills): whoever asked hears once, in the words given. */
+const tellUnpayable = (row, { title, body }) => notify(row.business_user_id, {
+  type: 'money_request_unpayable', title, body, key: `money-request-unpayable:${row.id}`, row,
+});
+
 /**
  * A person's request or Pay was just paid (invoicePayments.afterPaid, once): a Pay's card goes into the chat now, and
  * the person paid hears of it. Never throws. Answers false when the card could not be written (a Pay's card is its
@@ -636,5 +641,5 @@ async function checkPayable(row, payerId) {
 
 module.exports = {
   LIMITS, SETUP_PATH, eligibility, createRequest, startPay, closeRequest, refundRequest, tellRefunded, afterPersonPaid, requestQuote,
-  confirmAdult, checkPayable, checkPair, nameOf, reserveForCapture,
+  confirmAdult, checkPayable, checkPair, nameOf, reserveForCapture, tellUnpayable,
 };

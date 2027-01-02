@@ -16,7 +16,7 @@ const levels = require('../levels');
 const words = require('../words');
 const badges = require('../badge');
 const progress = require('../progress');
-const { DEAL_AUTO_HOLD, itemsOn, itemDealsOn, privateOn, privateOnOrThrow } = require('../switches');
+const { DEAL_AUTO_HOLD, DEAL_LEARNING, DEAL_PRIVATE, DISPATCH, itemsOn, itemDealsOn, privateOn, privateOnOrThrow, onNow } = require('../switches');
 const { hadSince } = require('../../featureFlagService');
 const facts = require('./facts');
 const offers = require('./offers');
@@ -510,12 +510,15 @@ async function askFor(row, found, { runRecord, stillOn }) {
   let left = ASKS_A_RUN;
   // With their role: a switch may be on for the team alone.
   const asker = await accountOf(row.user_id);
+  // What this search rests on (job.js isAllowed), asked again right before each question is stored: off is off at once. One that can't be read asks nobody, and the search is run again.
+  const names = [...(row.config.repeat_id ? [DEAL_LEARNING] : []), ...(row.config.level === 'negotiate' ? [require('../talk/talks').NEGOTIATION] : [])];
   // Only a listing whose seller chose this kind has these questions, and so with a private thing.
   for (const item of [...found.ask, ...(found.private?.ask || [])].filter((one) => one.why === 'facts' && !one.asked && facts.kindOf(one.listing) === row.config.kind)) {
     if (left <= 0 || !(await stillOn(row))) return;
     try {
       if (!item.private && !(await questions.reachable(item.listing, row.user_id))) continue;
-      await (item.private ? asks() : questions).ask(item.private ? asker : { id: row.user_id }, item.listing.id, item.open);
+      const allowed = () => onNow(asker, item.private ? [...names, DEAL_PRIVATE, DISPATCH] : names, { item: true });
+      if (!(await (item.private ? asks() : questions).ask(item.private ? asker : { id: row.user_id }, item.listing.id, item.open, { allowed }))) return;
       await runRecord(row, 'deal_item_asked', 'Asked a seller', { about: item.listing.title, ...(item.private ? { private_id: item.listing.id } : { listing_id: item.listing.id }), keys: item.open });
       left -= 1;
     } catch (err) {

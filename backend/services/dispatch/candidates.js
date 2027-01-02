@@ -170,19 +170,43 @@ async function ownBusinesses(userId, businessIds) {
   return own;
 }
 
-/** What the requester last paid this business, for "you paid them $180 last fall": or null. Never throws. */
+/**
+ * What the whole job of this bill cost, in cents, or null when its payments don't say so. A quote can have two bills, its deposit and its final bill:
+ * they count together, and a deposit alone is the price only when it covers all of it. What a booking left to pay isn't the whole. After any refund, the
+ * sum that was paid isn't what the job cost either (a bill refunded in full is void).
+ */
+async function paidForJob(invoice) {
+  const [parts, quote, booking] = await Promise.all([
+    invoice.quote_id ? supabaseAdmin.from('BusinessInvoice').select('status, total_cents, refunded_cents, quote_part').eq('quote_id', invoice.quote_id).not('paid_at', 'is', null) : { data: [invoice] },
+    invoice.quote_id ? supabaseAdmin.from('BusinessQuote').select('total_cents').eq('id', invoice.quote_id).maybeSingle() : { data: null },
+    supabaseAdmin.from('Booking').select('id').eq('balance_invoice_id', invoice.id).limit(1),
+  ]);
+  const failed = parts.error || quote.error || booking.error;
+  if (failed) throw failed;
+  const bills = parts.data;
+  if (booking.data.length || bills.some((bill) => bill.status !== 'paid' || Number(bill.refunded_cents) > 0)) return null;
+  const sum = bills.reduce((all, bill) => all + (Number(bill.total_cents) || 0), 0);
+  const whole = !invoice.quote_id || bills.some((bill) => bill.quote_part === 'balance') || (quote.data && sum >= Number(quote.data.total_cents));
+  return whole && sum ? sum : null;
+}
+
+/**
+ * What the requester last paid this business, for "you paid them $180 last fall": or null. The sum is one whole job's, or there is none
+ * (`last_paid_cents` null): then only when, and what for. Never throws.
+ */
 async function lastPaid(userId, businessId, record) {
   try {
-    const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('total_cents, paid_at, line_items, quote_id')
+    const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, status, total_cents, refunded_cents, paid_at, line_items, quote_id')
       .eq('business_user_id', businessId).eq('recipient_user_id', userId).eq('status', 'paid')
       .order('paid_at', { ascending: false }).limit(1);
     if (error) throw error;
     const invoice = data?.[0];
-    const cents = Number(invoice?.total_cents) || Number(record?.paid_cents) || 0;
+    // Paid in another way than by a bill: the customer record only has the sum of everything they ever paid there, which is no job's price.
+    const cents = invoice ? await paidForJob(invoice) : null;
     const at = invoice?.paid_at || record?.last_paid_at || null;
-    if (!cents || !at) return null;
-    const title = String(invoice?.line_items?.[0]?.description || '').replace(/^Deposit for /, '').slice(0, 120) || null;
-    return { last_paid_cents: cents, last_paid_text: money(cents), last_paid_at: new Date(at).toISOString(), job_title: title };
+    if (!at) return null;
+    const title = String(invoice?.line_items?.[0]?.description || '').replace(/^(Deposit|Balance) for /, '').slice(0, 120) || null;
+    return { last_paid_cents: cents, last_paid_text: cents ? money(cents) : null, last_paid_at: new Date(at).toISOString(), job_title: title };
   } catch (err) {
     logger.warn('dispatch.last_paid_unread', { businessId, error: err.message });
     return null;

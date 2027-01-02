@@ -141,6 +141,8 @@ export interface MoneyInvoiceRow {
   recipient_email: string | null;
   recipient: { id: string; name: string; username?: string | null; profile_picture_url?: string | null } | null;
   pay_link_url: string | null;
+  /** Nobody can pay it through Pantopus any more; it stays on record until the business voids it. */
+  unpayable?: boolean;
 }
 
 export const listInvoices = (businessId: string, params?: { page?: number; page_size?: number; status?: string; way?: 'invoice' | 'pay_link' | 'counter_qr' }) =>
