@@ -37,7 +37,7 @@ const LAST_HOUR = 20;
 const SHORT_HOURS = 2;
 // A crew that let a group wait without a word isn't asked for this street again for this long.
 const QUIET_DAYS = 14;
-const KINDS = { sent: 'group_sent', changed: 'group_changed', unanswered: 'group_unanswered', over: 'group_over' };
+const KINDS = { sent: 'group_sent', changed: 'group_changed', unanswered: 'group_unanswered', over: 'group_over', refused: 'group_refused' };
 
 const nowIso = () => new Date().toISOString();
 const offers = () => require('./offers');
@@ -266,13 +266,26 @@ async function giveBack(offer, why) {
 async function timeChanged(offer) {
   for (const { reservation } of await membersOf(offer)) await reservations().protect(reservation, offer.confirm_by); // eslint-disable-line no-await-in-loop -- eight at most
 }
+/** Its crew said yes, and Pantopus took nothing new just then (./offers.js, confirm). Written down once for this group: if its time runs out now, the crew wasn't silent. */
+async function refusedByUs(offerId) {
+  const offer = await offers().load(offerId);
+  if (!offer || !isGroup(offer) || await saidYes(offer)) return;
+  await store.addEvent({ day: await store.getDay(offer.request_id, { kind: 'request' }), actorRole: 'system', kind: KINDS.refused, data: { offer_id: offer.id }, visibleTo: 'operator' });
+}
+async function saidYes(offer) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('kind', KINDS.refused).eq('data->>offer_id', String(offer.id)).gte('created_at', offer.chosen_at).limit(1);
+  if (error) throw store.unavailable('groups_refused', error);
+  return data.length > 0;
+}
+// What was missing at Pantopus: that is never the crew's silence, and it may be asked again.
+const OURS = { no_duty: 'Pantopus had nobody on duty.', no_room: 'new paid visits were paused at Pantopus.' };
 /** Its time to answer ran out (./offers.js, end): after silence it isn't asked for this street for a while, a short group just ends. */
 async function ranOut(offer, request, { ours = false } = {}) {
-  if (ours) {
-    // Pantopus had nobody that day. That is never the crew's silence, and it may be asked again.
-    await store.addEvent({ day: request, actorRole: 'system', kind: KINDS.over, data: { offer_id: offer.id, reason: 'no_duty' }, visibleTo: 'operator' });
-    await notices().offerForCrew(request, offer, 'no_duty').catch(() => {});
-    await giveBack(offer, `can't come on ${rules.formatDay(offer.service_date, { long: true })}: Pantopus had nobody on duty.`);
+  const missing = ours ? 'no_duty' : await saidYes(offer) ? 'no_room' : null;
+  if (missing) {
+    await store.addEvent({ day: request, actorRole: 'system', kind: KINDS.over, data: { offer_id: offer.id, reason: missing }, visibleTo: 'operator' });
+    await notices().offerForCrew(request, offer, missing).catch(() => {});
+    await giveBack(offer, `can't come on ${rules.formatDay(offer.service_date, { long: true })}: ${OURS[missing]}`);
     return;
   }
   const short = (await membersOf(offer)).length < needsOf(offer);
@@ -328,7 +341,7 @@ async function forCrew(list, requestOf) {
     if (isGroup(offer)) {
       const group = await view(offer, requestOf.get(String(offer.request_id)), { changed: told?.data.replaced === true }); // eslint-disable-line no-await-in-loop -- a few offers of one crew
       out.set(String(offer.id), { group, title: group.title, text: [group.text, group.answer_by_text && `${group.answer_by_text}.`].filter(Boolean).join(' ') });
-    } else out.set(String(offer.id), { group: null, ...(told?.kind === KINDS.over && told.data.reason !== 'no_duty' ? { title: 'The group fell apart', text: 'Too few homes were left. Nobody was booked.' } : {}) });
+    } else out.set(String(offer.id), { group: null, ...(told?.kind === KINDS.over && !OURS[told.data.reason] ? { title: 'The group fell apart', text: 'Too few homes were left. Nobody was booked.' } : {}) });
   }
   return out;
 }
@@ -379,4 +392,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { stillTogether, isOn, isStaffed, runningFrom, isGroup, homesOf, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };
+module.exports = { stillTogether, isOn, isStaffed, runningFrom, isGroup, homesOf, form, homeLeft, giveBack, ranOut, timeChanged, refusedByUs, view, forCrew, mustBeRead, run };

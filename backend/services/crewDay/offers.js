@@ -638,7 +638,15 @@ async function calendar(offerId, userId) {
 /** Another team of the crew can go than the one it offered: from here on the offer is that team's. */
 const whoGoes = (read, { team_id: teamId } = {}) => (teams.on() && teamId ? { ...read, offer: { ...read.offer, team_id: String(teamId).toLowerCase() } } : read);
 /** POST /offers/:id/confirm { discoverable? }: the crew's yes. Only now a day opens, at the terms it offered. `ahead`: it was given beforehand (./yesAhead.js), and is recorded as that, never as a tap. */
-async function confirm(offerId, userId, body = {}, { ahead = null } = {}) {
+async function confirm(offerId, userId, body = {}, more = {}) {
+  try {
+    return await sayYes(offerId, userId, body, more);
+  } catch (err) {
+    if (err.code === 'PAID_ROUTES_PAUSED') await tripGroups().refusedByUs(offerId).catch((again) => logger.warn('crewDay.group_refusal_unkept', { offerId, error: again.message }));
+    throw err;
+  }
+}
+async function sayYes(offerId, userId, body, { ahead = null } = {}) {
   const { offer, request } = whoGoes(await forCrew(offerId, userId), body);
   if (offer.status === 'opened' && offer.crew_day_id) return offer.crew_day_id;
   // In a pool the crew opens its day by itself; nobody chose it for the others.
