@@ -132,7 +132,8 @@ async function suggest({ gigId, actor, start, note }) {
   const at = new Date(start || NaN);
   if (Number.isNaN(at.getTime())) throw fail('PAST', REFUSED.PAST[0], 400);
   // Of a booking that Pantopus made by itself: not before its helper has read the address, with time to come (21-hiring-hold-contract.md, section 10).
-  const { data: booked } = await db.from('Gig').select('*').eq('id', gigId).maybeSingle();
+  const { data: booked, error: unread } = await db.from('Gig').select('*').eq('id', gigId).maybeSingle();
+  if (unread) throw fail('NEW_TIME_NOT_SAVED', 'This couldn’t be saved. Please try again.', 503);
   const soon = booked?.user_id === actor.id ? await require('./deals/spend/taskBooking').moveRefusal(booked, at.getTime()) : null;
   if (soon) throw fail(soon.code, soon.error);
   await notCalledOff(booked, actor);
@@ -147,7 +148,8 @@ async function suggest({ gigId, actor, start, note }) {
 
 /** @param {'yes'|'no'|'withdraw'} answer */
 async function answer({ gigId, orderId, actor, answer: what }) {
-  const { data: before } = await db.from('Gig').select('*').eq('id', gigId).maybeSingle();
+  const { data: before, error: unread } = await db.from('Gig').select('*').eq('id', gigId).maybeSingle();
+  if (unread) throw fail('NEW_TIME_NOT_SAVED', 'This couldn’t be saved. Please try again.', 503);
   const old = before ? await agreedStartOf(before) : null;
   if (what === 'yes') await notCalledOff(before, actor);
   const { gig, order, first } = await rpc('answer_gig_new_time', { p_gig_id: gigId, p_order_id: orderId, p_actor_id: actor.id, p_answer: what });
