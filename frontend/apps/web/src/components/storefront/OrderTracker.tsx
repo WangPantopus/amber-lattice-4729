@@ -429,10 +429,11 @@ export default function OrderTracker({ id }: { id: string }) {
           ))}
         </ul>
         {order.customer_note && <p className="mt-2 text-sm text-app-text-secondary">Your note: “{order.customer_note}”</p>}
-        <PriceLines priced={order} reward={order.loyalty_reward_applied} giftCard={order.gift_card ? { last4: order.gift_card.last4, appliedText: order.gift_card.applied_text, dueLabel: 'On your card', dueText: order.amount_due_text ?? order.total_text } : null}
+        <PriceLines priced={order} reward={order.loyalty_reward_applied} giftCard={order.gift_card ? { last4: order.gift_card.last4, appliedText: order.gift_card.applied_text, refundedText: order.gift_card.refund_text ? order.gift_card.refunded_text : null, dueLabel: 'On your card', dueText: order.amount_due_text ?? order.total_text } : null}
           refundedText={order.refunded_cents ? order.refunded_text : null} returned={order.refund} className="mt-3 border-t border-app-border-subtle pt-2" />
         {/* Its own card above says the same, with what can be done about it. */}
         {order.refund?.note && !order.help?.title && <p className="mt-2 text-sm font-semibold text-app-text" data-testid="order-returned-note">{order.refund.note}</p>}
+        {order.gift_card?.refund_text && (order.refunded_cents ?? 0) < order.total_cents && <p className="mt-2 text-sm text-app-text-secondary" data-testid="order-gift-refund">{order.gift_card.refund_text}</p>}
         {order.paid_with && <p className="mt-2 text-sm text-app-text-secondary" data-testid="order-paid-with">{order.paid_with}</p>}
       </section>
 
