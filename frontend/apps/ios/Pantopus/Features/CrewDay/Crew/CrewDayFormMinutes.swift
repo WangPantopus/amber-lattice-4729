@@ -36,7 +36,7 @@ struct CrewDayFormMinutes: View {
     private var hint: String {
         var words = ["Your way there included, so a day never takes more homes than fit."]
         if let fits = model.fitting { words.append(fits) }
-        if !model.draft.hasOtherWork, let jobs = model.jobs, !jobs.isEmpty { words.append(CrewDayFormModel.words(jobs)) }
+        if !model.draft.hasOtherWork, let jobs = model.taken, !jobs.isEmpty { words.append(CrewDayFormModel.words(jobs)) }
         return words.joined(separator: " ")
     }
 }
@@ -74,7 +74,7 @@ struct CrewDayFormOtherWork: View {
     @ViewBuilder private var otherWork: some View {
         if model.draft.date == nil {
             CrewDayWords(text: "Pick the date to see your other jobs.", isQuiet: true)
-        } else if let jobs = model.jobs {
+        } else if let jobs = model.taken {
             CrewDayWords(text: CrewDayFormModel.words(jobs), isQuiet: true)
             if let others = model.otherTeamsWords { CrewDayQuietLine(icon: .users, text: others) }
         }
@@ -97,7 +97,7 @@ private extension CrewDayFormModel {
     /// "5 homes fit in these hours."
     var fitting: String? {
         guard let fits else { return nil }
-        let isWhole = draft.busy.isEmpty && (jobs ?? []).isEmpty
+        let isWhole = draft.busy.isEmpty && (taken ?? []).isEmpty
         return (fits == 0 ? "No home fits" : "\(fits) \(fits == 1 ? "home fits" : "homes fit")")
             + (isWhole ? " in these hours." : " in the time left.")
     }

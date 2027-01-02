@@ -382,6 +382,14 @@ struct CrewDayMoneyCard: View {
     }
 }
 
+extension CrewDayMoneyDTO {
+    /// A called-off day still shows what was paid, paused or given back on it.
+    var hasMoved: Bool {
+        projectedNetCents != 0 || [collectedCents, awaitingPayoutCents, paidOutCents, inReviewCents, pausedCents, refundedCents]
+            .contains { $0 > 0 }
+    }
+}
+
 /// What isn't the crew's, never the card's fee under Pantopus's name.
 private enum CrewDayFees {
     static func rows(_ money: CrewDayMoneyDTO) -> [CrewDayRows.Row] {

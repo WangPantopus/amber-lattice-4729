@@ -91,6 +91,12 @@ final class CrewDayRequestModel {
         }
     }
 
+    /// A step at one offer, far down a long page: what went wrong is said at the press too. The reason stays at the top.
+    func press(_ key: String, _ endpoint: Endpoint, done: String? = nil) async {
+        guard busy == nil, await !run(key, endpoint, done: done), let problem else { return }
+        toast = ToastMessage(text: problem, kind: .error)
+    }
+
     func change(_ key: String, _ change: CrewDayRequestChange, done: String? = nil) async {
         await run(key, CrewDayEndpoints.change(request: id, change), done: done)
     }

@@ -153,6 +153,8 @@ final class CrewDayVisitModel {
         if visit.status == "paid", self.visit?.status != "paid" { (problem, caseProblem) = (nil, nil) }
         // What was said about moving is over once the visit is on another day.
         if let before = self.visit?.visit.date, before != visit.visit.date { moving.problem = nil }
+        // The extra work is closed: nothing offers another card for it, nor says so.
+        if extraNeedsCard, visit.extra == nil { (problem, extraNeedsCard) = (nil, false) }
         phase = .loaded(visit)
         bankIsOld = false
         termsAreOld = false

@@ -128,6 +128,7 @@ final class CrewDayPageModel {
         if !isSameRoute { sheet = nil }
         if sheet == .past, day != self.day { sheet = nil }
         phase = .loaded(day)
+        if unanswered["late"]?.isSeen(on: day) == true { unanswered["late"] = nil }
         CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
         comeUp(on: day)
     }
@@ -146,8 +147,7 @@ final class CrewDayPageModel {
         guard let day else { return }
         if next == .confirm, !canAskToConfirm { return }
         if next == .past || next == .team, !day.canEdit { return }
-        problem = nil
-        problemAt = nil
+        (problem, problemAt) = (nil, nil)
         sheet = next
     }
 
@@ -211,7 +211,7 @@ final class CrewDayPageModel {
                 confirmationClosed = code == "DAY_NOT_OPEN"
             }
             isLost = CrewDayErrors.leavesOpen(error)
-            isOutdated = key == "confirm" || ["TIME_TAKEN", "CHANGED"].contains(code ?? "") || isLost
+            isOutdated = key == "confirm" || ["TIME_TAKEN", "CHANGED", "PRESS_CHANGED", "PRESS_OLD"].contains(code ?? "") || isLost
         }
         busy = nil
         guard isOutdated else { return }

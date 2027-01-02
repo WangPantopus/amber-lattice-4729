@@ -51,8 +51,18 @@ extension CrewDayFormModel {
         onDate?.jobs.filter { !$0.otherTeam }
     }
 
-    var rainJobs: [CrewDayJobsDTO.Job]? {
-        onRainDate?.jobs.filter { !$0.otherTeam }
+    /// The same times from this team's calendars outside Pantopus. They never go into the form's own busy hours.
+    var calendarTimes: [CrewDayJobsDTO.Job] {
+        onDate?.calendarTimes.filter { !$0.otherTeam } ?? []
+    }
+
+    /// Everything known of that day, to read.
+    var taken: [CrewDayJobsDTO.Job]? {
+        jobs.map { $0 + calendarTimes }
+    }
+
+    var rainTaken: [CrewDayJobsDTO.Job]? {
+        onRainDate.map { ($0.jobs + $0.calendarTimes).filter { !$0.otherTeam } }
     }
 
     /// Other teams' jobs that day: shown, and no time of this one's.

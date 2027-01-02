@@ -152,6 +152,8 @@ struct CrewDayProblemDTO: Decodable, Hashable {
     @KeptPart var returnDays: ReturnDays?
     @KeptList var history: [Entry]
     @KeptPart var can: Can?
+    /// The reader's own side asked for another look. Nil from a server that doesn't say whose appeal it was.
+    @KeptPart var myAppeal: Bool?
     /// Where the money stands, in one line.
     @KeptPart var moneyText: String?
     /// "CD-1F2E-3D4C", to name when somebody calls or writes. The server's, never built here.
@@ -181,6 +183,7 @@ struct CrewDayProblemDTO: Decodable, Hashable {
         case kindLabel = "kind_label"
         case outcomeText = "outcome_text"
         case returning = "return"
+        case myAppeal = "my_appeal"
         case returnDays = "return_days"
         case moneyText = "money_text"
     }

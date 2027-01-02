@@ -21,7 +21,8 @@ extension CrewDayPageModel {
     /// The minutes of a "Running late" for the route on screen that went out and was never answered. Some homes may not know of it,
     /// and nobody finishes it but the same press again.
     var lateUnheard: Int? {
-        guard busy != "late", let said = unanswered["late"]?.said.split(separator: " "), said.count == 2,
+        guard busy != "late", let press = unanswered["late"], !press.isOver("late"),
+              case let said = press.said.split(separator: " "), said.count == 2,
               String(said[1]) == route?.date ?? day?.offer.serviceDate else { return nil }
         return Int(said[0])
     }
@@ -42,7 +43,10 @@ struct CrewDayLateUnheard: View {
         if let minutes = model.lateUnheard {
             CrewDayQuietLine(
                 icon: .clock,
-                text: "We haven't heard back about \"\(minutes) minutes\" yet, so some homes may not know. Tell the homes again."
+                // Only a server that knows the press by its number moves nobody twice.
+                text: "We haven't heard back about \"\(minutes) minutes\" yet. " + (model.day?.onceNumbers == true
+                    ? "Some homes may not know. Tell the homes again."
+                    : "The homes may know already. Check their times here first: telling them again would move them once more.")
             )
             .accessibilityIdentifier("crewDay.late.unheard")
         }

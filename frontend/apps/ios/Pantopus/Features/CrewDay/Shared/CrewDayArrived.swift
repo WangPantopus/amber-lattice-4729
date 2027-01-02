@@ -113,7 +113,7 @@ enum CrewDayArrived {
     private static func report(_ key: String, _ before: CrewDayProblemDTO?, _ now: CrewDayProblemDTO?) -> Bool {
         switch key {
         case "report": words(before) != words(now)
-        case "appeal": before?.can?.appeal == true && now?.can?.appeal != true
+        case "appeal": isAppealed(before, now)
         // The report stays open, and its help can't be asked for twice.
         case "case_help": before?.can?.help == true && now?.status == "open" && now?.can?.help == false
         case "case_accept": isSameOffer(before, now) && now?.offer?.status == "accepted" && offer(before) != offer(now)
@@ -128,10 +128,16 @@ enum CrewDayArrived {
     private static func answer(_ key: String, _ before: CrewDayProblemDTO?, _ now: CrewDayProblemDTO?) -> Bool {
         switch key {
         case "case_finish", "case_lower_price": now?.offer != nil && before?.offer?.id != now?.offer?.id
-        case "case_appeal": before?.can?.appeal == true && now?.can?.appeal == false
+        case "case_appeal": isAppealed(before, now)
         case "case_returned": before?.returning?.status != "reported" && now?.returning?.status == "reported"
         default: false
         }
+    }
+
+    /// Its button also goes once the other side appealed first, or the time for it is over. Only the server knows whose appeal it was.
+    private static func isAppealed(_ before: CrewDayProblemDTO?, _ now: CrewDayProblemDTO?) -> Bool {
+        guard before?.can?.appeal == true, let now, now.can?.appeal != true else { return false }
+        return now.myAppeal == true
     }
 
     private static func request(_ visit: CrewDayVisitDTO) -> [String] {
@@ -172,11 +178,25 @@ struct CrewDayPress {
     /// The words, or the minutes and the date: anything else is another press.
     let said: String
     var at = Date()
+    /// What the page said of each home that waited then.
+    var waiting: [String: CrewDayStateDTO] = [:]
 
-    /// After half an hour without an answer the same words are meant anew. Minutes never are: sent anew they would move every home
-    /// a second time.
+    /// After a while without an answer the same words, or minutes, are meant anew. The homes' times stand on the page by then.
     func isOver(_ key: String) -> Bool {
-        key == "message" && Date().timeIntervalSince(at) > 30 * 60
+        Date().timeIntervalSince(at) > (key == "late" ? 15 : 30) * 60
+    }
+
+    /// Every home that waited then reads something else now, or waits no more: they were all told.
+    func isSeen(on day: CrewDayDetailDTO) -> Bool {
+        guard !waiting.isEmpty else { return false }
+        let now = Self.waiting(on: day, at: said.split(separator: " ").last.map(String.init))
+        return waiting.contains { now[$0.key] != nil } && waiting.allSatisfy { now[$0.key] != $0.value }
+    }
+
+    static func waiting(on day: CrewDayDetailDTO?, at date: String?) -> [String: CrewDayStateDTO] {
+        let stops = day?.routes.first { $0.date == date }?.stops ?? []
+        let open = stops.filter { ["booked", "on_the_way"].contains($0.status) && $0.startedText == nil && $0.stop == nil }
+        return Dictionary(open.map { ($0.id, $0.state) }) { first, _ in first }
     }
 }
 
@@ -186,7 +206,8 @@ extension CrewDayPageModel {
             unanswered[key]?.at = Date()
             return press.number
         }
-        let press = CrewDayPress(said: said)
+        var press = CrewDayPress(said: said)
+        if key == "late" { press.waiting = CrewDayPress.waiting(on: day, at: said.split(separator: " ").last.map(String.init)) }
         unanswered[key] = press
         return press.number
     }
@@ -202,7 +223,8 @@ extension CrewDayPageModel {
 
     /// Read again after a lost answer. Where the step arrived, its sheet closes, and the page says the rest.
     func lookAfter(_ key: String, since before: CrewDayDetailDTO?) {
-        guard let before, busy == nil, problemKey == key, let day, CrewDayArrived.day(key, before, day) else { return }
+        guard let before, busy == nil, problemKey == key, let day,
+              CrewDayArrived.day(key, before, day) || (key == "late" && unanswered[key] == nil) else { return }
         problem = nil
         sheet = nil
         NotificationCenter.default.post(name: .crewDaysChanged, object: nil)

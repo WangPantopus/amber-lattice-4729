@@ -59,7 +59,7 @@ struct CrewDayFormRain: View {
 
     private var free: String {
         let held = "The time isn't held for you. We check again before you offer it."
-        guard let jobs = model.rainJobs, !jobs.isEmpty else { return held }
+        guard let jobs = model.rainTaken, !jobs.isEmpty else { return held }
         return "On your calendar then: \(jobs.map { "\($0.what), \($0.timeText)" }.joined(separator: "; ")). \(held)"
     }
 }
