@@ -141,7 +141,7 @@ async function look(row, { personaId, fanUserId }) {
   // have worked and the refund not.
   if (subscription && !ours && await isBlocked(personaId, fanUserId)) {
     try {
-      await personaWebhookHandlers.handlePersonaSubscriptionCreated(subscription, opts.stripeAccount);
+      await personaWebhookHandlers.handlePersonaSubscriptionCreated(subscription, opts.stripeAccount, { justRead: true });
     } catch (err) {
       throw unclear('what a blocked person paid could not be given back', err);
     }
@@ -168,7 +168,7 @@ async function look(row, { personaId, fanUserId }) {
   // As if the lost message came now: the same checks, and the same one row and one welcome when it comes at this moment too.
   logger.warn('persona.checkout.message_missing', { subscriptionId: subscription.id, personaId });
   try {
-    await personaWebhookHandlers.handlePersonaSubscriptionCreated(subscription, opts.stripeAccount);
+    await personaWebhookHandlers.handlePersonaSubscriptionCreated(subscription, opts.stripeAccount, { justRead: true });
   } catch (err) {
     logger.info('persona.checkout.recorded_elsewhere', { subscriptionId: subscription.id, error: err.message });
   }

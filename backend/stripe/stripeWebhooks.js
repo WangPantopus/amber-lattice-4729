@@ -2357,7 +2357,8 @@ async function resolveAudienceIdentityForSubscriptionMetadata(meta) {
   };
 }
 
-async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = null) {
+async function handlePersonaSubscriptionCreated(told, stripeAccountId = null, { justRead = false } = {}) {
+  let subscription = told;
   const meta = subscription?.metadata || {};
   if (!meta.persona_id || !meta.persona_tier_id || !meta.fan_user_id) return;
 
@@ -2413,13 +2414,35 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
     return;
   }
 
+  // The message can come days late, so Stripe is asked how it is now. No answer
+  // throws, and the message comes again. One that is over gives nobody a
+  // membership, and a row without it (somebody who follows for free) stays.
+  if (stripeAccountId && !justRead) {
+    try {
+      subscription = await stripe.subscriptions.retrieve(told.id, stripeAccountOpts(stripeAccountId));
+    } catch (err) {
+      if (err?.code !== 'resource_missing') throw err;
+      subscription = null;
+    }
+    if (!subscription || PERSONA_SUBSCRIPTION_OVER.includes(subscription.status)) {
+      logger.info('persona.subscription.created.over_already', { subscriptionId: told.id, personaId: meta.persona_id });
+      return;
+    }
+  }
+  // The level follows the billed price, as in "updated": it may have changed since.
+  const priceId = subscriptionPriceId(subscription);
+  const billedTier = priceId ? assertSupabaseOk(await supabaseAdmin
+    .from('PersonaTier').select('id').eq('persona_id', meta.persona_id).eq('stripe_price_id', priceId).maybeSingle(),
+  'persona.subscription.created.tier_lookup_error', { subscriptionId: subscription.id }).data : null;
+  const tierId = billedTier?.id || meta.persona_tier_id;
+
   const { identity: audienceIdentity, fanSnapshot } =
     await resolveAudienceIdentityForSubscriptionMetadata(meta);
   const fanHandle = String(fanSnapshot.fan_handle || meta.fan_handle || '');
   const payload = {
     persona_id: meta.persona_id,
     user_id: meta.fan_user_id,
-    tier_id: meta.persona_tier_id,
+    tier_id: tierId,
     audience_identity_id: audienceIdentity?.id || null,
     fan_handle: fanSnapshot.fan_handle || fanHandle,
     fan_handle_normalized: fanSnapshot.fan_handle_normalized || fanHandle.toLowerCase(),
@@ -2473,7 +2496,7 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
       subscriptionId: subscription.id,
       personaId: meta.persona_id,
       fanUserId: meta.fan_user_id,
-      tierId: meta.persona_tier_id,
+      tierId,
       fanHandle: fanHandle,
     });
     if (ctx) {
