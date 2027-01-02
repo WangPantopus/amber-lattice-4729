@@ -35,8 +35,15 @@ async function placesOf(items, { lat, lon, locations = null, directory }) {
     if (locations && !locations.get(row.business_user_id)?.has(row.id)) continue;
     if (locations && !row.is_primary && (!row.is_customer_facing || row.location_type !== 'storefront')) continue;
     shop.open.add(row.id);
-    if (row.is_primary === true || (!locations && !shop.main)) shop.main = { id: row.id, main: true, timezone: row.timezone };
     const shown = toPublicBusinessLocation(row);
+    if (row.is_primary === true || (!locations && !shop.main)) {
+      shop.main = { id: row.id, main: true, timezone: row.timezone };
+      // The point a home-based shop shows, measured as the directory does: to the nearest 100 m.
+      if (shown.is_home_based && shown.location) {
+        const meters = haversineMiles(lat, lon, shown.location.latitude, shown.location.longitude) * MILES_TO_METERS;
+        Object.assign(shop.main, { name: placeName(shown), town: shown.city || null, meters: Math.round(meters / 100) * 100 });
+      }
+    }
     // Where somebody can go: an address that is shown, and its point.
     if (shown.address && shown.location) {
       const meters = haversineMiles(lat, lon, shown.location.latitude, shown.location.longitude) * MILES_TO_METERS;
@@ -49,11 +56,14 @@ async function placesOf(items, { lat, lon, locations = null, directory }) {
     if (!shop) return locations ? { outside: true } : null;
     const at = soldAt(item, shop.open);
     if (locations) {
+      // The directory says a shop's nearest place: its entry is about the main one only when that is the one.
+      const listed = directory?.get(item.business_user_id);
+      const listsMain = Boolean(listed) && listed.location_id === shop.main?.id;
       // Never fall back to the main address for a branch-only item. A shop's primary
       // location can still use its existing public distance when it has no street to show.
       const place = shop.places.find((one) => !at || at.includes(one.id));
-      if (place) return place.main && shop.open.size === 1 && directory?.has(item.business_user_id) ? null : place;
-      if (!shop.places.length && shop.main && directory?.has(item.business_user_id) && (!at || at.includes(shop.main.id))) return null;
+      if (place) return place.main && shop.open.size === 1 && listsMain ? null : place;
+      if (!shop.places.length && shop.main && listed && (!at || at.includes(shop.main.id))) return listsMain || shop.main.meters === undefined ? null : shop.main;
       return { outside: true };
     }
     if (at && !at.length) return { nowhere: true };

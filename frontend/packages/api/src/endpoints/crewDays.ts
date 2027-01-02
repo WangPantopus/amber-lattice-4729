@@ -553,7 +553,7 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   /** The button to go ahead early, its sheet, and the number that goes back with the tap: the homes that are sure. Null when none is; left out by an older server. */
   confirm_with?: { homes: number; button: string; title: string; fixing: number; fixing_text: string | null } | null;
   /** False: this reader opens no home of this day. Left out by an older server. */ homes_open?: boolean;
-  business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
+  business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; /** For whoever may edit: sent back with a save, so that it never writes over somebody else's change (409 CHANGED, `fields`). */ form_version?: string; center: { latitude: number; longitude: number }; radius_m: number;
   mix?: { text: string } | null;
   team?: { id: string; name: string; equipment: CrewNamedResource[]; needs: string[] } | null;
   /** What a home reads of this day right now, for the crew to see. */ public_standing?: CrewDayStanding | null;

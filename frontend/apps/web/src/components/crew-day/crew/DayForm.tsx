@@ -492,8 +492,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
               set(own);
               return;
             }
-            // Which homes a price is for was said in the last work's own questions, and so was what it is compared with.
-            set({ service: e.target.value, not_taxed: false, ...itsMinutes, price_options: form.price_options.map(({ takes: _takes, usual_item_id: _usual, minutes: _minutes, ...one }) => askAgain(one)), ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
+            // Which homes a price is for was said in the last work's own questions, and so was what it is compared with, and that the insurance covers it.
+            set({ service: e.target.value, not_taxed: false, ...itsMinutes, price_options: form.price_options.map(({ takes: _takes, usual_item_id: _usual, minutes: _minutes, covered: _covered, ...one }) => askAgain(one.package ? { ...one, id: undefined } : one)), ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
     </>
   );
   const calendar = asksMinutes && !useTime && listed?.length ? ` On your calendar: ${listed.join('; ')}.` : '';
