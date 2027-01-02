@@ -57,6 +57,8 @@ export default function SettingsPage() {
   const showPhone = (pending.show_phone ?? user?.show_phone ?? false) as boolean;
   const [deleting, setDeleting] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  // Why the last try to delete didn't go through: the dialog comes back with it, as it may say what to do first.
+  const [deleteProblem, setDeleteProblem] = useState<{ text: string; code?: string } | null>(null);
   const deleteOperation = useRef<symbol | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState<{
     operation: symbol; hasPassword: boolean; current: () => boolean;
@@ -155,10 +157,11 @@ export default function SettingsPage() {
       accountDeletion.pending = false;
       stopWatching();
       if (!confirmation.current()) return;
-      toast.error((err as { message?: string })?.message || 'Account deletion failed');
+      const { message, code } = (err || {}) as { message?: string; code?: string };
+      setDeleteProblem({ text: message || 'Account deletion failed. Please try again.', code });
       deleteOperation.current = null;
       setDeleting(false);
-      setShowDeleteModal(false);
+      setShowDeleteModal(true);
     }
   };
 
@@ -465,7 +468,7 @@ export default function SettingsPage() {
                   <p className="text-sm text-red-600">Permanently delete your account and all data</p>
                 </div>
                 <button
-                  onClick={() => setShowDeleteModal(true)}
+                  onClick={() => { setDeleteProblem(null); setShowDeleteModal(true); }}
                   disabled={deleting}
                   className="px-6 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                 >
@@ -504,6 +507,7 @@ export default function SettingsPage() {
       />}
       <AccountDeleteModal
         open={showDeleteModal}
+        problem={deleteProblem}
         onClose={() => setShowDeleteModal(false)}
         onConfirm={handleDeleteAccount}
       />
