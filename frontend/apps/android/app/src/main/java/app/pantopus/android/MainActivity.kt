@@ -185,6 +185,8 @@ class MainActivity : FragmentActivity() {
     private val toastController = ToastController()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Restore the normal app theme immediately after the branded launch screen.
+        setTheme(R.style.Theme_Pantopus)
         super.onCreate(savedInstanceState)
         // First, so the copies are in memory before the first screens ask for them.
         savedCopyReadAhead.start()

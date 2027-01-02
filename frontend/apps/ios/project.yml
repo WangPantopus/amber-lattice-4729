@@ -148,8 +148,7 @@ targets:
         # Reading" capability: the release build adds the entitlement and its two Info.plist keys when the store
         # profile carries it (scripts/add-nfc-reading.sh), and without them the app doesn't offer it.
         NFCReaderUsageDescription: "When you shake hands, Pantopus reads the Android phone you hold your iPhone against."
-        UILaunchScreen:
-          UIColorName: LaunchBackground
+        UILaunchStoryboardName: LaunchScreen
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UISupportedInterfaceOrientations~ipad:

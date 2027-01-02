@@ -20,7 +20,8 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import * as api from '@pantopus/api';
 import type { ResidencyClaimVerification } from '@pantopus/api';
-import { LayoutDashboard, ShieldCheck, ShieldAlert, ShieldX, Loader2, Search, Clock } from 'lucide-react';
+import { ShieldCheck, ShieldAlert, ShieldX, Loader2, Search, Clock } from 'lucide-react';
+import { PantopusMark } from '@/components/brand/PantopusMark';
 
 type CheckState =
   | { phase: 'idle' }
@@ -182,9 +183,7 @@ export default function VerifyClaim({ initialCode }: { initialCode?: string }) {
     <main className="min-h-screen bg-app-bg">
       <div className="max-w-[480px] mx-auto px-4 sm:px-5 pt-8 pb-16">
         <Link href="/start" className="inline-flex items-center gap-2.5 mb-7">
-          <span className="w-8 h-8 rounded-[9px] bg-primary-600 flex items-center justify-center">
-            <LayoutDashboard size={18} strokeWidth={2.25} className="text-white" />
-          </span>
+          <PantopusMark size={32} variant="tile" />
           <span className="text-[17px] font-bold text-app-text -tracking-[0.01em]">Pantopus</span>
         </Link>
 

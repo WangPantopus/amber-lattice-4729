@@ -455,17 +455,21 @@ private struct RootTabsWhenOrdered: View {
 }
 
 /// Launch-time splash while we hydrate the session from the keychain.
+/// Mirrors `LaunchScreen.storyboard` seamlessly: centered white waving octopus
+/// on Pantopus Red (light mode) or pure black (dark mode), with no text or spinner.
 private struct SplashView: View {
     var body: some View {
         ZStack {
-            Theme.Color.appBg.ignoresSafeArea()
-            VStack(spacing: Spacing.s4) {
-                PantopusMark(size: 64)
-                    .accessibilityHidden(true)
-                ProgressView()
-            }
-            .centeredClearOfFold()
+            Color("LaunchBackground", bundle: Theme.bundle)
+                .ignoresSafeArea()
+            Image("PantopusLaunch", bundle: Theme.bundle)
+                .resizable()
+                .scaledToFit()
+                .accessibilityHidden(true)
+                .centeredClearOfFold()
+                .ignoresSafeArea()
         }
+        .accessibilityElement()
         .accessibilityLabel("Loading Pantopus")
     }
 }

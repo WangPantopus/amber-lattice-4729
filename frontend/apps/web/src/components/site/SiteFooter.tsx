@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { LayoutDashboard } from 'lucide-react';
+import { PantopusMark } from '@/components/brand/PantopusMark';
 import { MAIN_FOOTER_COLUMNS } from '@/lib/site/footerLinks';
 
 // The footer of the company, policy, property-record and address-lookup pages: the site's main sections from the one
@@ -13,7 +13,7 @@ export default function SiteFooter({ note }: { note?: string }) {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-8 mb-12">
           <div className="col-span-2 sm:col-span-3 lg:col-span-2">
             <div className="flex items-center gap-2.5 mb-3">
-              <LayoutDashboard className="w-5 h-5 text-primary-600" />
+              <PantopusMark size={24} variant="reverse" />
               <span className="text-lg font-bold text-white">Pantopus</span>
             </div>
             <p className="text-sm text-slate-400 leading-relaxed max-w-xs">

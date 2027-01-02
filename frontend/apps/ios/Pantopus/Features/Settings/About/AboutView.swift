@@ -30,13 +30,8 @@ public struct AboutView: View {
 
     private var headerView: some View {
         VStack(spacing: Spacing.s2) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(Theme.Color.primary600)
-                    .frame(width: 96, height: 96)
-                PantopusMark(size: 56, variant: .reverse)
-            }
-            .accessibilityHidden(true)
+            PantopusMark(size: 96, variant: .tile)
+                .accessibilityHidden(true)
             Text("Pantopus")
                 .pantopusTextStyle(.h2)
                 .foregroundStyle(Theme.Color.appText)

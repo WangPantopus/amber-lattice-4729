@@ -45,9 +45,11 @@ import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.OpenInAppViewModel.OpenInAppUiState
+import app.pantopus.android.ui.theme.MarkVariant
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.PantopusMark
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -378,28 +380,12 @@ private fun BoxScope.DockColumn(content: @Composable () -> Unit) {
     }
 }
 
-/**
- * The design `PantopusMark`: a sky-gradient rounded-square (≈0.28·size radius)
- * carrying the concentric-ring brand glyph (mirrors iOS `PantopusMark` hand-drawn
- * at DeepLinkHandoffView.swift:229–242, and deeplink-handoff-frames.jsx:64–65).
- * Uses [PantopusIcon.Concentric] which maps to RadioButtonChecked — the closest
- * available ring-with-dot approximation of the three-concentric-ring SVG.
- */
+/** Primary Pantopus C brand tile (white waving octopus on Pantopus Red). */
 @Composable
 private fun BrandMark(size: Dp) {
-    Box(
-        modifier =
-            Modifier
-                .size(size)
-                .clip(RoundedCornerShape(size * 0.28f))
-                .background(SchedulingPillar.Personal.avatarBrush()),
-        contentAlignment = Alignment.Center,
-    ) {
-        PantopusIconImage(
-            icon = PantopusIcon.Concentric,
-            contentDescription = "Pantopus",
-            size = size * 0.6f,
-            tint = PantopusColors.appTextInverse,
-        )
-    }
+    PantopusMark(
+        size = size,
+        variant = MarkVariant.Tile,
+        contentDescription = "Pantopus",
+    )
 }

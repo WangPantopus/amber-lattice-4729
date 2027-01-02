@@ -4,10 +4,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -18,12 +18,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.R
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.core.routing.PendingDeepLinkStore
 import app.pantopus.android.core.security.AppLockHost
@@ -40,7 +44,6 @@ import app.pantopus.android.ui.screens.inbox.items.SendInChatHost
 import app.pantopus.android.ui.screens.profile.NamePromptHost
 import app.pantopus.android.ui.screens.root.ProvideScrollAwayHeaders
 import app.pantopus.android.ui.screens.root.RootTabScreen
-import app.pantopus.android.ui.theme.PantopusColors
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
@@ -235,17 +238,26 @@ private fun PlaceLaunchHost(openAuth: Boolean = false) {
     }
 }
 
-/** Launch-time splash while we hydrate the session from DataStore. */
+/**
+ * Launch-time splash while we hydrate the session from DataStore.
+ * Mirrors the system launch screen: centered white waving octopus on Pantopus Red
+ * (light mode) or pure black (dark mode), with no text or spinner.
+ */
 @Composable
 private fun SplashScreen() {
     Box(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(PantopusColors.appBg),
+                .background(colorResource(id = R.color.pantopus_launch_background)),
         contentAlignment = Alignment.Center,
     ) {
-        CircularProgressIndicator(color = PantopusColors.primary600)
+        Image(
+            painter = painterResource(id = R.drawable.pantopus_launch_mark),
+            contentDescription = "Loading Pantopus",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 
