@@ -256,7 +256,7 @@ async function tell(offerId, request, homes = null) {
     if (day && NOT_YET.includes(day.status)) return;
     if (day && day.status !== 'cancelled') {
       const all = homes ? [] : (await store.bookingsByDay([day.id])).get(String(day.id)) || [];
-      const left = all.filter((b) => b.cancelled_by === 'household' && b.cancelled_at && Date.parse(b.cancelled_at) >= Date.parse(yes.opened)).length;
+      const left = all.filter((b) => b.consent_at && b.cancelled_by === 'household' && Date.parse(b.cancelled_at) >= Date.parse(yes.opened)).length;
       const many = homes || all.filter((b) => rules.COMMITTED.includes(b.status)).length;
       await require('./notices').openedAhead(request, offer, day.id, { homes: many || left ? many : null, left, said: yes.at, most: yes.most_homes });
     }
