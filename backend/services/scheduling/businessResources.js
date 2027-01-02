@@ -2,7 +2,7 @@
 
 // ============================================================
 // A business's rooms, chairs and equipment, and what each of its services needs. Kept in the business's own private record
-// (BusinessPrivate.booking_resources); migration 20261231130562 says how, and decides in the database who holds what:
+// (BusinessPrivate.booking_resources); migration 20261231130622 says how, and decides in the database who holds what:
 // a booking takes its person and everything the service needs together, or nothing (BusinessResourceClaim).
 // The business's own team reads it. Customers only ever see that a time isn't offered: no name, no reason, no id.
 // ============================================================
