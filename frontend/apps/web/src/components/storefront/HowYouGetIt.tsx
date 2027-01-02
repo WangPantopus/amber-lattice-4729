@@ -121,7 +121,7 @@ export function WhyNotDelivered({ not, option, shop, pickupText, deliveryText, o
       <div className="mt-3 space-y-2">
         {reason === 'below_minimum' && <button type="button" onClick={onMore} className={first} data-testid="not-delivered-more">Add something small</button>}
         {ABOUT_HOME.has(reason) && otherHome && <button type="button" onClick={onAnotherHome} className={first} data-testid="not-delivered-home">Choose another home</button>}
-        {deliveryText && <button type="button" onClick={onDeliver} className={`${first} justify-between gap-3`} data-testid="not-shipped-deliver"><span>Get it delivered</span><span className="tabular-nums">{deliveryText}</span></button>}
+        {deliveryText && reason !== 'needs_home' && reason !== 'needs_account' && <button type="button" onClick={onDeliver} className={`${first} justify-between gap-3`} data-testid="not-shipped-deliver"><span>Get it delivered</span><span className="tabular-nums">{deliveryText}</span></button>}
         {(reason === 'item_not_deliverable' || reason === 'item_not_shippable') && !allBlocked && blockedNames.length > 0 && <button type="button" onClick={onTakeOut} className={first} data-testid="not-delivered-take-out">Take {blockedNames.length === 1 ? blockedNames[0] : 'these'} out and get the rest {reason === 'item_not_shippable' ? 'shipped' : 'delivered'}</button>}
         {/* In a tab of its own: this bag stays open, and finds the home when they come back to it. */}
         {reason === 'needs_home' && <a href={waitingHome ? '/app/homes' : '/app/homes/new'} target="_blank" rel="noopener" className={first} data-testid="not-delivered-add-home">{waitingHome ? 'See how it stands' : 'Add your home'}<span className="sr-only"> (opens a new tab)</span></a>}

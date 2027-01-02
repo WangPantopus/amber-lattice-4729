@@ -236,6 +236,11 @@ function Receipts({ items, onOpen }: { items: ai.TakenCareReceipt[]; onOpen?: (i
   return <RowList>{items.map((item) => <Row key={item.id} look={kindLook(item.kind)} title={item.title} line={item.line} href={webPathForAppLink(item.link)} onOpen={onOpen ? () => onOpen(item.id) : undefined} testId="takenCareOf.receipt" />)}</RowList>;
 }
 
+/** When Pantopus last looked, or that it couldn't: nothing found and not looked aren't the same. */
+function CheckLine({ row, className }: { row: ai.TakenCareRow; className: string }) {
+  return row.check_line ? <span className={`${className} ${row.check_failed_at ? 'font-semibold text-app-warning' : 'text-app-text-secondary'}`} data-testid="takenCareOf.checked">{row.check_line}</span> : null;
+}
+
 const quick = (row: ai.TakenCareRow) => row.controls.filter((control) => control.on_row && control.kind !== 'open' && !isDealControl(control.kind));
 const leads = (row: ai.TakenCareRow) => row.controls.filter((control) => control.on_row && control.kind === 'open');
 
@@ -285,7 +290,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
       {[{ title: 'Working for you', testId: 'takenCareOf.working', rows: page.coming_up.filter(working) }, { title: 'Coming up', testId: 'takenCareOf.comingUp', rows: page.coming_up.filter((row) => !working(row)) }].map((part) => (part.rows.length ? (
         <Section key={part.title} title={part.title} testId={part.testId}>
           <RowList>
-            {part.rows.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.progress?.headline ?? row.title} line={<>{row.progress?.facts.length ? <span data-testid="takenCareOf.progress">{factsOf(row.progress)}</span> : row.line}<Badge badge={row.badge} className="mt-1 !flex" />{row.often ? <span className="mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold"><Repeat aria-hidden className="h-3.5 w-3.5 shrink-0" />{row.often}</span> : null}{row.home_line ? <><br /><span className="font-semibold text-primary-700">{row.home_line}</span></> : null}</>} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
+            {part.rows.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.progress?.headline ?? row.title} line={<>{row.progress?.facts.length ? <span data-testid="takenCareOf.progress">{factsOf(row.progress)}</span> : row.line}<Badge badge={row.badge} className="mt-1 !flex" />{row.often ? <span className="mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold"><Repeat aria-hidden className="h-3.5 w-3.5 shrink-0" />{row.often}</span> : null}{row.home_line ? <><br /><span className="font-semibold text-primary-700">{row.home_line}</span></> : null}<CheckLine row={row} className="mt-0.5 block text-[13px]" /></>} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
               // The one thing to do about it now, such as reading the terms that are settled.
               under={row.deal_id && row.controls.some((control) => control.on_row && isDealControl(control.kind)) ? <DealControls controls={row.controls} dealId={row.deal_id} revision={row.revision ?? 1} about={row.title} role={roleOf(row.kind)} onRow busy={controls.busy !== null} /> : undefined}
               tag={repeats[row.id] ? <><Repeat aria-hidden className="h-3.5 w-3.5" />{repeats[row.id]}</> : null} />)}
@@ -353,6 +358,7 @@ function OneThing({ row, controls }: { row: ai.TakenCareRow; controls: Controls 
         <div className="mb-4 rounded-2xl border border-app-border bg-app-surface p-4">
           {next ? <h2 className="text-[16px] font-bold leading-6 text-app-text">{next}</h2> : row.state !== 'on' ? <h2 className="text-[16px] font-bold leading-6 text-app-text">{row.line}</h2> : null}
           {note ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary">{note}</p> : null}
+          <CheckLine row={row} className="mt-1 block text-[15px] leading-6" />
           {row.state === 'paused' ? <ResumeButton controls={controls} className="mt-3 lg:hidden" /> : null}
         </div>
       ) : null}

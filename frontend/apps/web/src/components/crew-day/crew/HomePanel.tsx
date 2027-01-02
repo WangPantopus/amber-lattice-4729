@@ -103,7 +103,7 @@ const today = (zone: string) => new Date().toLocaleDateString('en-CA', { timeZon
 
 /** One home for its crew: what it needs, its private conversation, and every step of its visit. */
 export default function HomePanel({ homeId, board, dayId, first = null, known = null, pilot = null, manager, onChanged, onReported, onClose }: { homeId: string; board: CrewScope; dayId: string; first?: Step; /** The home as the route shows it: enough to stop work before anything else has loaded. */ known?: crewDays.CrewDayHome | null; /** What the first paid days keep to. */ pilot?: crewDays.CrewDayPilot | null; /** For somebody who only works the route: whom they call. */ manager?: crewDays.CrewDayPhone | null; onChanged: () => void; onReported: () => void; onClose: () => void }) {
-  const { ask, current, revoke, prompt } = useCrewAccess(board.revoke, board.current);
+  const { ask, current, revoke, prompt } = useCrewAccess(board.revoke, board.current, board.offRoute);
   const prices = useContext(DayPrices);
   const calendar = useCalendarCheck(homeId);
   const [home, setHome, begin] = useShown<Home | null>(null);
@@ -320,7 +320,7 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
       {home.stop && <Stopped stop={home.stop} />}
       {home.stop && !home.stop.cleared && <ManagerCall phone={manager} />}
       <ExtraPending home={home} onOver={load} />
-      {home.package && <PackageWork key={JSON.stringify([home.id, home.package])} scope={home.package} homeId={home.id} board={{ current, revoke }} busy={Boolean(busy)}
+      {home.package && <PackageWork key={JSON.stringify([home.id, home.package])} scope={home.package} homeId={home.id} board={{ current, revoke, offRoute: board.offRoute }} busy={Boolean(busy)}
         propose={actions.some((action) => action.key === 'extra') ? (more, time) => {
           open('extra');
           setCents(more);

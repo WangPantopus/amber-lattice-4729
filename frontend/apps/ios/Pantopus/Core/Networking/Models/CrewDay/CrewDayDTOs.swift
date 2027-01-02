@@ -66,6 +66,13 @@ struct CrewDayOptionDTO: Decodable, Hashable, Identifiable {
     @Kept var id: String
     @Kept var label: String
     @Kept var needsLook: Bool
+    let package: String?
+    let open: Bool?
+    let minutes: Int?
+    let workMinutes: Int?
+    let between: Int?
+    let can: [String: Bool]?
+    let covered: Bool?
     @KeptPart var priceCents: Int?
     /// Both ways' totals, while there is something to compare.
     @KeptPart var compare: CrewDayCompareDTO?
@@ -75,7 +82,8 @@ struct CrewDayOptionDTO: Decodable, Hashable, Identifiable {
     @KeptPart var trip: CrewDayTrip?
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, compare, usual, trip
+        case id, label, compare, usual, trip, package, open, minutes, between, can, covered
+        case workMinutes = "work_minutes"
         case needsLook = "needs_look"
         case priceCents = "price_cents"
         case usualItemId = "usual_item_id"
@@ -190,6 +198,8 @@ struct CrewDayGoingDTO: Decodable, Hashable {
 
 /// `GET /public/:code`: the offer, whether it takes homes, and who is reading it.
 struct CrewDayInvitationDTO: Decodable, Hashable {
+    let credit: CrewDayCreditDTO?
+
     struct Viewer: Decodable, Hashable {
         /// `crew`, `household` or `none`.
         @Kept var role: String
@@ -213,6 +223,7 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
     let offer: CrewDayOfferDTO
     /// `open`, `full`, `closed`, `cancelled`, `fell_through` or `done`.
     let availability: String
+    let packages: CrewDayPackageQuestions?
     /// "Reserve by …" or "Book by …"; none once it is closed.
     let bookByLine: String?
     let viewer: Viewer?
@@ -223,7 +234,7 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
     let byItself: CrewDayByItselfDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case availability, viewer, today
+        case availability, viewer, today, packages, credit
         case byItself = "by_itself"
         case bookByLine = "book_by_line"
         case paidRoutes = "paid_routes"
@@ -232,9 +243,11 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
     init(from decoder: any Decoder) throws {
         offer = try CrewDayOfferDTO(from: decoder)
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        packages = try container.decodeIfPresent(CrewDayPackageQuestions.self, forKey: .packages)
         availability = (try? container.decodeIfPresent(String.self, forKey: .availability)) ?? ""
         bookByLine = try? container.decodeIfPresent(String.self, forKey: .bookByLine)
         viewer = try? container.decodeIfPresent(Viewer.self, forKey: .viewer)
+        credit = try? container.decodeIfPresent(CrewDayCreditDTO.self, forKey: .credit)
         paidRoutes = try? container.decodeIfPresent(CrewDayPaidRoutesDTO.self, forKey: .paidRoutes)
         byItself = try? container.decodeIfPresent(CrewDayByItselfDTO.self, forKey: .byItself)
         // Where nothing paid is taken nobody is told that a visit fits.
@@ -245,12 +258,13 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
 /// `POST /public/:code/quote`: the price for one home, and whether the day reaches it.
 struct CrewDayPriceDTO: Decodable, Hashable {
     @Kept var inArea: Bool
+    let fit: CrewDayPackageFit?
     @KeptPart var priceCents: Int?
     @Kept var taxCents: Int
     @KeptPart var message: String?
 
     private enum CodingKeys: String, CodingKey {
-        case message
+        case message, fit
         case inArea = "in_area"
         case priceCents = "price_cents"
         case taxCents = "tax_cents"
@@ -386,5 +400,19 @@ struct CrewDayDatesDTO: Decodable, Hashable {
         case id, note, dates
         case cardText = "card_text"
         case deadlineText = "deadline_text"
+    }
+}
+
+/// A credit never changes the quoted or agreed price. Use only the notice written for this reader.
+struct CrewDayCreditDTO: Decodable, Hashable {
+    let text: String
+    let note: String?
+    let payerName: String?
+    let crewCents: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case text, note
+        case payerName = "payer_name"
+        case crewCents = "crew_cents"
     }
 }
