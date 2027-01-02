@@ -167,15 +167,15 @@ async function mustHaveSeen(booking, day, operatorId, amount, note) {
   const mine = last && String(last.by) === String(operatorId);
   // Their own decision was the last thing that happened here: they know it, and only the same press once more is a question.
   if (mine && asNow(last) && !same(last)) return;
-  // One whose money the bank sent back again came to nothing, and may be made anew.
-  if (mine && last.refund_id && last.price_cents === now.price_cents && last.back_cents - last.amount_cents === now.back_cents) return;
   const told = (booking.proposal?.staff_told || []).filter((one) => String(one.by) === String(operatorId) && asNow(one));
   if (told.length && !told.some(same)) return;
   const at = last && `${rules.formatTime(last.at, day.timezone)} on ${rules.formatDay(DateTime.fromISO(last.at).setZone(day.timezone).toISODate())}`;
   const name = mine || !last ? 'You' : (await require('./caseFile').staff().catch(() => [])).find((one) => String(one.id) === String(last.by))?.name || 'Somebody else at Pantopus';
   const sum = last && rules.formatReceipt(last.amount_cents);
   const what = last ? `${name} ${last.refund_id ? `gave back ${sum}` : `took ${sum} off`} at ${at}.` : 'This visit got cheaper, or money went back, since it was booked.';
-  const stands = `It costs ${rules.formatReceipt(now.price_cents)} now${now.back_cents ? `, and ${rules.formatReceipt(now.back_cents)} is back` : ''}.`;
+  // A refund that the household's bank sent back stays counted as given back, and is made again from the list of those (../returnedRefunds.js), never by a second decision here.
+  const owed = now.back_cents ? await giveBack().notArrived(booking) : 0;
+  const stands = `It costs ${rules.formatReceipt(now.price_cents)} now${now.back_cents ? `, and ${rules.formatReceipt(now.back_cents)} was given back` : ''}.${owed ? ` Their bank sent ${rules.formatReceipt(owed)} of it back to us. Make that refund again in Stripe.` : ''}`;
   await money.patch(booking.id, { proposal: { ...(booking.proposal || {}), staff_told: [...(booking.proposal?.staff_told || []), { by: operatorId, amount_cents: amount, note: note || null, ...now, at: nowIso() }].slice(-10) } }, asRead(booking));
   throw Object.assign(new CrewDayError(409, 'CHANGED', `Nothing was done now. ${what} ${stands} To do more, write a different note.`), { now: booking.id });
 }

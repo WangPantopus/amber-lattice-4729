@@ -66,6 +66,12 @@ async function begun(booking) {
   return data.length > 0;
 }
 
+/** What was given back for this visit and the household's bank sent back to us, in cents: it still hasn't reached them. */
+async function notArrived(booking) {
+  const stands = await require('../returnedRefunds').ofPayments(await paymentsNow(booking));
+  return [...stands.values()].reduce((sum, one) => sum + one.owed, 0);
+}
+
 /** Asks for the rest, the latest extra first and the visit's own payment last. Answers whether all of it is back. */
 async function push(booking) {
   const { id, to_cents: target, by, operator_id: operatorId = null } = refundOf(booking);
@@ -150,4 +156,4 @@ function text(booking, side) {
   return back ? `${rules.formatReceipt(back)} went back to ${whose}. We're still sending the other ${rules.formatReceipt(rest)}, and keep trying.` : `${rules.formatReceipt(rest)} is on its way back to ${whose}. We keep trying until it is there.`;
 }
 
-module.exports = { decided, pending, begun, refundOf, goOn, run, text };
+module.exports = { notArrived, decided, pending, begun, refundOf, goOn, run, text };
