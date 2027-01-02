@@ -352,6 +352,8 @@ function cardForStaff(b, day, state) {
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
   const checked = (looked) => state('waiting', 'Card is being checked', 'warn', `${looked ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
   if (b.proposal?.letting_go?.lost) return checked(again.lookedInto(b));
+  // A new card was asked after the one that was refused, and nobody knows how that ended.
+  if (rules.unknownCard(b)) return checked(again.lookedInto(b));
   if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', b.status === 'booked' ? `Off the route. Fixes its card by ${at(b.hold_fix_by)}` : 'Off the route until it is fixed.', b.hold_fix_by);
   return b.status === 'booked' && (rules.changingCard(b) || (rules.betweenCards(b) && !again.asking(b))) ? checked(again.bankTook(b)) : null;
 }

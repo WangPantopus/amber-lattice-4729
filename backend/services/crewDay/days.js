@@ -731,8 +731,11 @@ async function decide(day) {
   await require('./money').holdDay(day);
   // One that is giving another card has let its first hold go for a moment: neither counted nor missing, it is waited for, as long as the database waits for a card that is being asked.
   // After that it isn't counted, whatever our own record says of the hold that its bank was asked to end, and its place waits for the bank (rules.bankUntil).
-  const changing = ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => b.status === 'booked' && (rules.betweenCards(b) || rules.changingCard(b)));
-  if (changing.length && Date.now() < Date.parse(day.decide_by) + 30 * 60 * 1000) return false;
+  const rows = ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => b.status === 'booked');
+  const changing = rows.filter((b) => rules.betweenCards(b) || rules.changingCard(b));
+  // One whose hold is lost is waited for in the same time: until its bank has answered (the clock asks it, askDate.finishMoves), and then until the home has confirmed its card again. Only a new hold counts.
+  const lost = rules.waitsForLost(day) ? rows.filter((b) => rules.holdLost(b) || confirmsLate(b, day)) : [];
+  if ((changing.length || lost.length) && Date.now() < rules.decideEnd(day)) return false;
   for (const home of changing.filter(rules.changingCard)) if (!await require('./money').notCounted(home, day)) return false; // eslint-disable-line no-await-in-loop -- one, as a rule
   const { data: outcome, error } = await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
   // One of its homes is being changed this very moment: nothing was decided, and the next run asks again.
@@ -741,10 +744,21 @@ async function decide(day) {
     return false;
   }
   if (error) throw store.unavailable('decide', error);
-  if (outcome === 'confirmed') await announceConfirmed(await store.getDay(day.id));
-  else if (outcome === 'short') await fellThrough(await store.getDay(day.id));
+  if (outcome === 'confirmed') {
+    const now = await store.getDay(day.id);
+    // The trip goes without them, and they may still join it: from now on with the time that any home has on such a day.
+    for (const home of lost.filter((b) => confirmsLate(b, day))) await require('./money').patch(home.id, { hold_fix_by: require('./money').fixBy(home, now) }, require('./money').asRead(home)); // eslint-disable-line no-await-in-loop -- one, as a rule
+    await announceConfirmed(now);
+  } else if (outcome === 'short') {
+    // For Pantopus's staff alone: it would have gone with them. The crew reads no reason.
+    const held = rows.filter((b) => b.hold_state === 'placed' && !rules.notHeld(b)).length;
+    if (lost.length && held < day.min_homes && held + lost.length >= day.min_homes) await store.addEvent({ day, actorRole: 'system', kind: 'short_by_lost_hold', data: { homes: lost.length, held }, visibleTo: 'operator' });
+    await fellThrough(await store.getDay(day.id));
+  }
   return ['confirmed', 'short'].includes(outcome);
 }
+/** Its bank said that its hold is gone while the decision waited, and it was asked to confirm its card until the end of that (money.confirmBy). */
+const confirmsLate = (b, day) => b.hold_state === 'failed' && b.hold_failure === require('./again').LOST && Date.parse(b.hold_fix_by) > Date.parse(day.decide_by);
 
 /** A conditional day whose deadline passed short of its minimum: it closes, everyone hears, and nobody pays. */
 async function closeShort(day, now = new Date()) {

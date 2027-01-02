@@ -224,6 +224,11 @@ async function answerDate(bookingId, who, body = {}) {
   return updated;
 }
 
+/** For a home whose hold was lost before its day was decided: why it wasn't counted. Never that it didn't answer, or that its card was refused. Only the home reads it. */
+function notCounted(home) {
+  if (rules.holdLost(home)) return 'We couldn\'t confirm your card in time. Your bank may still show a hold. We let it go and never charge it.';
+  return home.status === 'booked' && home.hold_state === 'failed' && home.hold_failure === require('./again').LOST && !home.proposal?.letting_go ? 'We couldn\'t confirm your card in time. Nothing was charged.' : null;
+}
 /** Every home that hasn't been worked on ends free; one whose work began or is done stays as it is. */
 async function endHomes(day, by, reason, note = null) {
   const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => rules.LEAVABLE.includes(b.status) && !b.started_at);
@@ -231,7 +236,7 @@ async function endHomes(day, by, reason, note = null) {
   for (const home of homes) {
     /* eslint-disable no-await-in-loop -- at most a few dozen, each with its own hold */
     try {
-      const done = await bookings().end(day, home, { by, reason, note, guard: (q) => q.is('started_at', null) });
+      const done = await bookings().end(day, home, { by, reason, note: note || (reason === 'minimum_not_met' ? notCounted(home) : null), guard: (q) => q.is('started_at', null) });
       await notices.ended(day, done, reason, note).catch(() => {});
       ended += 1;
     } catch (err) {
