@@ -4164,7 +4164,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
 
   // Compute live gig counts + fetch skills in parallel
   const [postedRes, skillsRes] = await Promise.allSettled([
-    supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true }).eq('user_id', userData.id),
+    require('../services/gigSides').openToAll(supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true })).eq('user_id', userData.id),
     supabaseAdmin.from('UserSkill').select('skill_name').eq('user_id', userData.id).order('display_order', { ascending: true }),
   ]);
 

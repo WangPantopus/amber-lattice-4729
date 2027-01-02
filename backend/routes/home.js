@@ -17,6 +17,7 @@ const { ilikeContains } = require('../utils/escapeIlike');
 const { businessesByText } = require('../services/businessDiscovery/textSearch');
 const { computeAddressHash, expandAbbreviations } = require('../utils/normalizeAddress');
 const homeAuthorityService = require('../services/homeAuthorityService');
+const { openToAll } = require('../services/gigSides');
 const homeListService = require('../services/homeListService');
 const homeCreateService = require('../services/homeCreateService');
 const homeInstantClaimService = require('../services/homeInstantClaimService');
@@ -2762,7 +2763,8 @@ router.delete('/:id/public-data/:dataId', verifyToken, async (req, res) => {
 /**
  * GET /api/homes/:id/gigs
  * Tasks the household posted from this Home (Gig.origin_home_id), newest
- * first. Drafts stay private to their poster. The poster chooses
+ * first. Drafts stay private to their poster, and so does what the poster
+ * can still undo or asked one helper to do. The poster chooses
  * origin_home_id, so only tasks posted by someone who can access this Home
  * are listed.
  */
@@ -2773,21 +2775,27 @@ router.get('/:id/gigs', verifyToken, requireSharedHomeContent, async (req, res) 
     const access = await checkHomePermission(homeId, req.user.id, 'home.view');
     if (!access.hasAccess) return res.status(403).json({ error: 'No access to this home' });
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
-    const { data: rows, error } = await supabaseAdmin
+    const ofHome = (only) => only(supabaseAdmin
       .from('Gig')
       .select('id, title, status, price, category, scheduled_start, created_at, user_id, created_by')
-      .eq('origin_home_id', homeId)
-      .neq('status', 'draft')
+      .eq('origin_home_id', homeId))
       .order('created_at', { ascending: false })
       .limit(200);
-    if (error) throw error;
+    const reads = await Promise.all([
+      ofHome(openToAll),
+      ofHome((query) => query.neq('status', 'draft').or(`user_id.eq.${req.user.id},created_by.eq.${req.user.id}`)),
+    ]);
+    const failed = reads.find((read) => read.error);
+    if (failed) throw failed.error;
+    const rows = [...new Map(reads.flatMap((read) => read.data || []).map((gig) => [gig.id, gig])).values()]
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
     const posterOf = (gig) => gig.created_by || gig.user_id;
-    const posters = [...new Set((rows || []).map(posterOf).filter(Boolean))];
+    const posters = [...new Set(rows.map(posterOf).filter(Boolean))];
     const household = new Set();
     await Promise.all(posters.map(async (posterId) => {
       if ((await checkHomePermission(homeId, posterId)).hasAccess) household.add(posterId);
     }));
-    const gigs = (rows || []).filter((gig) => household.has(posterOf(gig))).slice(0, limit)
+    const gigs = rows.filter((gig) => household.has(posterOf(gig))).slice(0, limit)
       .map(({ id, title, status, price, category, scheduled_start, created_at }) => (
         { id, title, status, price, category, scheduled_start, created_at }));
     res.json({ gigs });

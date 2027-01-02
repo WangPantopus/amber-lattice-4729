@@ -28,6 +28,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const { smallOnes } = require('../marketplace/listingPhotos');
 const { loadChatPeople } = require('../chatPeople');
+const { onlyReleasedGigs, openToAll } = require('../gigSides');
 const { holdingWords, holdsWord, namesHold } = require('../../utils/typedWords');
 const { ilikeContains, quoteFilterValue } = require('../../utils/escapeIlike');
 const { wantedText } = require('../../utils/wantedBudget');
@@ -301,6 +302,13 @@ const supportTrain = {
 
 const TASK_NOTES = { draft: 'Not posted yet', assigned: 'Taken', in_progress: 'Under way', completed: 'Done', cancelled: 'Cancelled' };
 
+/** Of other people's tasks, the ids this person may open: what is open to all, and what was given or offered to them. */
+async function tasksToRead(ids, viewerId) {
+  const [all, theirs] = await Promise.all([rowsBy('Gig', 'id', ids, 'id', openToAll),
+    rowsBy('Gig', 'id', ids, 'id', (query) => onlyReleasedGigs(query).or(`accepted_by.eq.${viewerId},preferred_helper_id.eq.${viewerId}`))]);
+  return new Set([...all.keys(), ...theirs.keys()]);
+}
+
 const task = {
   kind: 'task', label: 'Task', plural: 'Tasks', noun: 'a task', icon: 'briefcase', action: 'See the task', anyChat: true,
   on: () => isLaunchFeatureEnabled('open_gigs'),
@@ -308,7 +316,8 @@ const task = {
     const [rows, blocked] = await Promise.all([
       rowsBy('Gig', 'id, user_id, accepted_by, title, category, price, status', ids), viewer.blocked(),
     ]);
-    return new Map([...rows].filter(([, row]) => String(row.user_id) === viewer.id || (row.status !== 'draft' && !blocked.has(String(row.user_id)))).map(([id, row]) => [id, card({
+    const open = await tasksToRead([...rows.values()].filter((row) => String(row.user_id) !== viewer.id && !blocked.has(String(row.user_id))).map((row) => row.id), viewer.id);
+    return new Map([...rows].filter(([id, row]) => String(row.user_id) === viewer.id || open.has(id)).map(([id, row]) => [id, card({
       title: line(row.title, 90),
       detail: join(words(row.category), Number(row.price) > 0 ? dollars(row.price) : null) || null,
       note: TASK_NOTES[row.status] || 'Open',
@@ -321,7 +330,7 @@ const task = {
     const own = supabaseAdmin.from('Gig').select('id').eq('user_id', viewer.id).neq('status', 'cancelled')
       .order('created_at', { ascending: false }).limit(LIMIT);
     if (!typed) return idsOf(own);
-    const [mine, open] = await Promise.all([idsOf(holdingWords(own, typed, ['title'])), idsOf(holdingWords(supabaseAdmin.from('Gig').select('id')
+    const [mine, open] = await Promise.all([idsOf(holdingWords(own, typed, ['title'])), idsOf(holdingWords(openToAll(supabaseAdmin.from('Gig').select('id'))
       .eq('status', 'open').neq('user_id', viewer.id), typed, ['title']).order('created_at', { ascending: false }).limit(LIMIT))]);
     return [...mine, ...open];
   },
