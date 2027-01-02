@@ -18,7 +18,7 @@ final class BookingDetailViewModel {
 
     let owner: SchedulingOwner
     let bookingId: String
-    private let push: @MainActor (SchedulingRoute) -> Void
+    let push: @MainActor (SchedulingRoute) -> Void
     private let actions: BookingActions
     private let actor: @MainActor () -> String?
 
@@ -39,7 +39,7 @@ final class BookingDetailViewModel {
     private var teamNameHost: String?
     /// The team was asked for the name of whoever has this booking, whatever came back.
     private var teamWasRead = false
-    private var mayWrite = false
+    private(set) var rights = BookingTeamRights()
     private var generation = 0
     private var quietReads = (asked: 0, shown: 0)
     private var didLoad = false
@@ -363,9 +363,9 @@ extension BookingDetailViewModel {
         return switch status {
         case .pending: may(\.approve) || may(\.decline)
         case .confirmed, .active: may(\.reschedule) || canMessage
-        case .noShow: canMessage
-        // Rebook and Follow up have nothing behind them yet, so they aren't drawn.
-        default: false
+        case .noShow: canMessage || canBookAgain
+        // Follow up has nothing behind it yet, so it isn't drawn.
+        default: canBookAgain
         }
     }
 
@@ -379,14 +379,12 @@ extension BookingDetailViewModel {
 
     /// At a business: for whoever may write as it, the rule its Inbox has.
     var canMessage: Bool {
-        guestId != nil && (businessId == nil || mayWrite)
+        guestId != nil && (businessId == nil || rights.writes)
     }
 
     func readAccess() async {
         guard let businessId else { return }
-        let access = await NavigationDrawerAccess.read(for: .business(id: businessId, title: "", subtitle: ""))
-        // Not known: offered, and the server says no to whoever may not.
-        mayWrite = access.map { NavigationDrawerDestination.businessInbox.isAllowed(by: $0) } ?? true
+        rights = await BookingTeamRights.read(businessId: businessId)
     }
 
     /// Opens the conversation with whoever booked: as the business for a business's booking, the one its quotes are

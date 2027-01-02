@@ -90,16 +90,43 @@ final class ManualBookingViewModel: WizardModel {
     var doubleBookConflict: DoubleBookConflict?
     var showDoubleBook = false
 
+    /// Whoever is booked in again, from their earlier booking; nil for somebody new.
+    private(set) var again: BookingAgain?
+
     private let client: SchedulingClient
 
     init(
         owner: SchedulingOwner,
+        from: String? = nil,
         push: @escaping @MainActor (SchedulingRoute) -> Void,
         client: SchedulingClient
     ) {
         self.owner = owner
         self.push = push
         self.client = client
+        again = BookingAgain(owner: owner, fromId: from, client: client)
+    }
+
+    /// Who the booking is for, as it goes out. Only the contact that is chosen, and a phone number beside the email of
+    /// the same person's earlier booking.
+    var person: BookingAgain.Person {
+        let email = contactMode == .email ? nonEmpty(inviteeEmail) : nil
+        let sameEmail = email != nil && email?.lowercased() == again?.earlier?.inviteeEmail?.lowercased()
+        let phone = contactMode == .phone || (sameEmail && again?.isLinked == true) ? nonEmpty(inviteePhone) : nil
+        return BookingAgain.Person(name: nonEmpty(inviteeName) ?? "", email: email, phone: phone)
+    }
+
+    /// The form as their earlier booking had it: on to the time when its service can still be booked.
+    private func fillIn(from earlier: EarlierBooking) {
+        inviteeName = earlier.inviteeName ?? ""
+        inviteeEmail = earlier.inviteeEmail ?? ""
+        inviteePhone = earlier.inviteePhone ?? ""
+        contactMode = inviteeEmail.isEmpty && !inviteePhone.isEmpty ? .phone : .email
+        address = earlier.customerAddress ?? ""
+        guard let service = eventTypes.first(where: { $0.id == earlier.eventTypeId }) else { return }
+        selectedEventTypeId = service.id
+        step = .time
+        Task { await loadSlots() }
     }
 
     var selectedEventType: EventTypeDTO? {
@@ -232,7 +259,9 @@ final class ManualBookingViewModel: WizardModel {
         eventTypesPhase = .loading
         do {
             let response: EventTypesResponse = try await client.request(SchedulingEndpoints.getEventTypes(owner: owner))
+            await again?.read()
             eventTypes = response.eventTypes.filter { $0.isActive ?? true }
+            if let earlier = again?.earlier { fillIn(from: earlier) }
             eventTypesPhase = .loaded
         } catch let error as SchedulingError {
             eventTypesPhase = .error(error.userMessage ?? "Couldn't load event types")
@@ -358,19 +387,20 @@ final class ManualBookingViewModel: WizardModel {
         defer { isCreating = false }
         guard let eventTypeId = selectedEventTypeId, let start = selectedSlotStart else { return }
         createError = nil
-        let trimmedName = inviteeName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let person = person
         let request = CreateBookingRequest(
             eventTypeId: eventTypeId,
             startAt: start,
-            inviteeName: trimmedName.isEmpty ? nil : trimmedName,
-            inviteeEmail: contactMode == .email ? nonEmpty(inviteeEmail) : nil,
-            inviteePhone: contactMode == .phone ? nonEmpty(inviteePhone) : nil,
+            inviteeName: nonEmpty(person.name),
+            inviteeEmail: person.email,
+            inviteePhone: person.phone,
             inviteeTimezone: tz,
             address: takesAddress ? nonEmpty(address) : nil
         )
         do {
+            let linked = again.flatMap { $0.isLinked ? BookAgainRequest(booking: request, fromBookingId: $0.fromId) : nil }
             let response: BookingResponse = try await client.request(
-                SchedulingEndpoints.createBooking(owner: owner, request)
+                linked.map { SchedulingEndpoints.bookAgain(owner: owner, $0) } ?? SchedulingEndpoints.createBooking(owner: owner, request)
             )
             createdBookingId = response.booking.id
             step = .created
@@ -427,6 +457,7 @@ final class ManualBookingViewModel: WizardModel {
     }
 
     private func resetForAnother() {
+        again = nil
         step = .eventType
         selectedEventTypeId = nil
         selectedSlotStart = nil

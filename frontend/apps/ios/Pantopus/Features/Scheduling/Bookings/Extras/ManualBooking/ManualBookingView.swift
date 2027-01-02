@@ -35,6 +35,7 @@ struct ManualBookingView: View {
         .keysRest(while: viewModel.showDoubleBook)
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
+        .task(id: viewModel.person) { await viewModel.again?.ask(viewModel.person) }
         .onChange(of: viewModel.shouldDismiss) { _, shouldDismiss in
             if shouldDismiss { dismiss() }
         }
@@ -330,6 +331,7 @@ struct ManualBookingView: View {
         if viewModel.takesAddress {
             labeledField(label: "Their address", icon: .mapPin, placeholder: "Street, city (optional)", text: $viewModel.address)
         }
+        BookingAgainLine(again: viewModel.again)
     }
 
     /// Frame 3 — verified invitee card (onbehalf-frames.jsx lines 192–201).
@@ -442,6 +444,7 @@ struct ManualBookingView: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
 
+        BookingAgainLine(again: viewModel.again)
         if let createError = viewModel.createError {
             ExtrasInlineError(message: createError)
         }
