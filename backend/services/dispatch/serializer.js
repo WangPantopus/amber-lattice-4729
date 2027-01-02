@@ -528,7 +528,7 @@ function forFulfiller(dispatch, invite, context, { distance = null, supportUrl =
       mark_in_motion: status === 'scheduled',
       report_done: ['scheduled', 'in_motion'].includes(status),
       // Their own money, given back in full while it hasn't been paid out (the dispatch rail only).
-      refund: Array.isArray(payment) && ['confirmed', 'recorded'].includes(status) && payment.some((one) => one.state === 'captured' && one.paid_out === false),
+      refund: Array.isArray(payment) && ['confirmed', 'recorded'].includes(status) && payment.some((one) => ['captured', 'frozen'].includes(one.state) && one.paid_out === false),
     },
   };
 }

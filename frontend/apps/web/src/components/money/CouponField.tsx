@@ -52,6 +52,8 @@ export default function CouponField({ businessId, username, fits, onUse, disable
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  // Some of them couldn't be asked about.
+  const [missed, setMissed] = useState(false);
   const saved = useQuery({
     queryKey: ['coupons', 'saved', businessId ?? username ?? fits?.what ?? ''],
     queryFn: async () => {
@@ -60,11 +62,19 @@ export default function CouponField({ businessId, username, fits, onUse, disable
       if (!fits) return here;
       // Every saved one is asked about, a dozen at a time.
       const fitting: mailCoupons.SavedCoupon[] = [];
+      let failed = false;
+      const fitsHere = (coupon: mailCoupons.SavedCoupon) => fits.check(coupon).catch((error) => {
+        // Only an answer says that it doesn't fit: a check that failed is told, and can be made again.
+        const { status } = apiError(error);
+        if (!status || status === 408 || status === 429 || status >= 500) failed = true;
+        return false;
+      });
       for (let from = 0; from < here.length; from += 12) {
         const some = here.slice(from, from + 12);
-        const answers = await Promise.all(some.map((c) => fits.check(c).catch(() => false)));
+        const answers = await Promise.all(some.map(fitsHere));
         fitting.push(...some.filter((_, i) => answers[i]));
       }
+      setMissed(failed);
       return fitting;
     },
     enabled: getAuthToken() !== null,
@@ -73,7 +83,15 @@ export default function CouponField({ businessId, username, fits, onUse, disable
     staleTime: 0,
   });
   const coupons = saved.data ?? [];
-  if (coupons.length === 0) return null;
+  const unread = missed || (fits && saved.isError) ? (
+    <p role="status" className="text-xs text-app-text-secondary" data-testid="coupons-unread">
+      We couldn’t check your coupons.{' '}
+      <button type="button" disabled={disabled || saved.isFetching} onClick={() => void saved.refetch()} className="font-semibold underline disabled:opacity-50">
+        {saved.isFetching ? 'Checking…' : 'Try again'}
+      </button>
+    </p>
+  ) : null;
+  if (coupons.length === 0) return unread;
 
   const take = async (coupon: mailCoupons.SavedCoupon) => {
     if (busy) return;
@@ -98,11 +116,14 @@ export default function CouponField({ businessId, username, fits, onUse, disable
 
   if (!open) {
     return (
-      <button type="button" disabled={disabled} onClick={() => setOpen(true)} data-testid="use-a-coupon"
-        className="flex items-center gap-2 text-sm font-semibold text-app-text underline disabled:opacity-50">
-        <Ticket className="h-4 w-4 text-amber-600" aria-hidden />
-        {coupons.length === 1 ? `Use your coupon: ${coupons[0].label}` : `Use a coupon (you saved ${coupons.length})`}
-      </button>
+      <div className="space-y-2">
+        <button type="button" disabled={disabled} onClick={() => setOpen(true)} data-testid="use-a-coupon"
+          className="flex items-center gap-2 text-sm font-semibold text-app-text underline disabled:opacity-50">
+          <Ticket className="h-4 w-4 text-amber-600" aria-hidden />
+          {coupons.length === 1 ? `Use your coupon: ${coupons[0].label}` : `Use a coupon (you saved ${coupons.length})`}
+        </button>
+        {unread}
+      </div>
     );
   }
   return (
@@ -124,6 +145,7 @@ export default function CouponField({ businessId, username, fits, onUse, disable
           );
         })}
       </ul>
+      {unread}
       <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); typed(); }}>
         <div className="min-w-0 flex-1">
           <label htmlFor={id} className="mb-1 block text-xs font-medium text-app-text-secondary">Or type its code</label>
