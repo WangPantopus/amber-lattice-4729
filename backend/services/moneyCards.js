@@ -34,7 +34,7 @@ const REFUNDABLE_PAYMENT_STATES = new Set(['captured_hold']);
 const OFFER_BUSINESS_AFTER = 2;
 
 const INVOICE_COLUMNS = 'id, business_user_id, recipient_user_id, line_items, memo, total_cents, status, paid_at, refunded_cents, '
-  + 'way_in, pay_link_token, plan_post_id, payment_id, closed_reason';
+  + 'way_in, pay_link_token, plan_post_id, payment_id, closed_reason, recipient_left_at';
 
 const same = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
 
@@ -81,6 +81,9 @@ const LABELS = {
   refunded: { payer: 'Refunded', payee: 'Refunded' },
   partly_refunded: { payer: 'Partly refunded', payee: 'Partly refunded' },
 };
+
+/** What the sender of a bill reads once whoever it was for is gone. Never that an account was deleted, or whose. */
+const unpayableText = (invoice) => `This ${invoice.way_in === 'person_request' ? 'request' : 'bill'} can't be paid through Pantopus any more`;
 
 /** The display of one side: its chat name (a Local Profile for a person, never the private account's name). */
 function partyOf(userId, people, accounts) {
@@ -176,6 +179,7 @@ function payerWords(invoice, state, returned) {
  * when they are neither the payer nor the one paid.
  */
 function cardFromRow(invoice, viewerId, { people, accounts, refundable, offerOn = null, returned = null }) {
+  const left = Boolean(invoice.recipient_left_at);
   const role = same(viewerId, invoice.recipient_user_id) ? 'payer' : same(viewerId, invoice.business_user_id) ? 'payee' : null;
   if (!role || invoice.plan_post_id) return null;
   const kind = kindOf(invoice);
@@ -190,15 +194,16 @@ function cardFromRow(invoice, viewerId, { people, accounts, refundable, offerOn 
     kind,
     viewer_role: role,
     from: partyOf(fromId, people, accounts),
-    to: partyOf(toId, people, accounts),
+    to: left ? { id: null, name: 'someone', username: null, profile_picture_url: null, is_business: false } : partyOf(toId, people, accounts),
     what_for: whatFor(invoice),
     amount_cents: Number(invoice.total_cents || 0),
     amount_text: money(invoice.total_cents),
     state,
-    label: said.label,
+    label: left && toPay ? 'Not paid' : said.label,
     paid_at: invoice.paid_at || null,
     refunded_cents: said.refunded_cents,
-    refund_note: said.refund_note,
+    // The line under the amount, in every app.
+    refund_note: left && toPay ? `${unpayableText(invoice)}.` : said.refund_note,
     actions: {
       pay: role === 'payer' && toPay,
       decline: role === 'payer' && toPay && kind === 'request',
@@ -263,7 +268,9 @@ async function cardsForMessages(messages, identityUserId) {
       // the room's members are exactly the invoice's two sides.
       if (!same(message.user_id, invoice.business_user_id) && !same(message.user_id, invoice.recipient_user_id)) continue;
       const inRoom = members.get(String(message.room_id)) || new Set();
-      if (inRoom.size !== 2 || !inRoom.has(String(invoice.business_user_id).toLowerCase())
+      // Whom it was for has left: the room has only the one who sent it.
+      if (invoice.recipient_left_at ? inRoom.size !== 1 || !inRoom.has(String(invoice.business_user_id).toLowerCase())
+        : inRoom.size !== 2 || !inRoom.has(String(invoice.business_user_id).toLowerCase())
         || !inRoom.has(String(invoice.recipient_user_id).toLowerCase())) continue;
       const card = cardFromRow(invoice, identityUserId, { ...parties, refundable, offerOn, returned });
       if (card) out.set(message.id, card);
@@ -360,5 +367,5 @@ async function toPayCount(userId) {
 
 module.exports = {
   CARD_KIND, kindOf, isPersonRow, whatFor, stateOf, cardFromRow, cardsForMessages, cardForViewer, isCardMessage,
-  readableLine, writeCard, partiesFor, partyOf, toPayCount, LABELS, payerWords, returnedOf,
+  readableLine, writeCard, partiesFor, partyOf, toPayCount, LABELS, payerWords, returnedOf, unpayableText,
 };

@@ -6325,13 +6325,11 @@ const ACCOUNT_DELETE_OWN_ROWS = [
 ];
 
 // The rows steps 2c and 3 delete besides those: the person's chat messages,
-// wallet ledger, payouts, subscriptions and seeder configs, and payments (only
-// reached when no payment history is kept). account_deletion_dry_run replays
-// all of these before anything changes.
+// wallet ledger, payouts, subscriptions and seeder configs. Never payments: an
+// account that has one isn't deleted. account_deletion_dry_run replays all of
+// these before anything changes.
 const ACCOUNT_DELETE_OTHER_ROWS = [
   { table: 'ChatMessage', column: 'user_id' },
-  { table: 'Payment', column: 'payer_id' },
-  { table: 'Payment', column: 'payee_id' },
   { table: 'WalletTransaction', column: 'user_id' },
   { table: 'Payout', column: 'user_id' },
   { table: 'Subscription', column: 'user_id' },
@@ -6459,8 +6457,7 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // (not status): money that is authorized, captured and held, moving,
     // disputed or being refunded, or a partial refund whose remaining
     // earnings are not yet released, must finish first, as must a payout in
-    // flight. The deletion below removes these rows, so an unreadable list
-    // must never look like "no payments".
+    // flight. An unreadable list must never look like "no payments".
     const moneyInFlight = new Set(['setup_pending', 'ready_to_authorize', 'authorize_pending', 'authorized',
       'capture_pending', 'captured_hold', 'transfer_scheduled', 'transfer_pending', 'disputed', 'refund_pending']);
     const { data: userPaymentStates, error: paymentStateError } = await supabaseAdmin
@@ -6720,20 +6717,16 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     // ── 3. Delete rows from RESTRICT-constrained tables ──────────
     // These have ON DELETE RESTRICT and would block User deletion.
-    // Order matters: Refund → Payment → Payout, WalletTransaction, Subscription
-
-    // Delete refunds linked to user's payments first
-    const { data: userPayments, error: userPaymentsError } = await supabaseAdmin
-      .from('Payment')
-      .select('id')
-      .or(`payer_id.eq.${userId},payee_id.eq.${userId}`);
-    if (userPaymentsError) return stopDeletion('restrict', 'Payment', userPaymentsError);
-    const paymentIds = (userPayments || []).map(p => p.id);
+    // No payment is ever deleted. One begun since the check above may still be taken, so it stops the deletion here, and
+    // the next try is refused above with the reason.
+    const paymentBegun = async () => {
+      const { data, error } = await supabaseAdmin.from('Payment').select('id').or(`payer_id.eq.${userId},payee_id.eq.${userId}`).limit(1);
+      return error || (data?.length ? { code: 'PAYMENT_BEGUN' } : null);
+    };
+    const begun = await paymentBegun();
+    if (begun) return stopDeletion('restrict', 'Payment', begun);
 
     const restrictDeletes = [
-      // Refunds that reference these payments, then the payments themselves
-      ...(paymentIds.length > 0 ? [{ table: 'Refund', run: () => supabaseAdmin.from('Refund').delete().in('payment_id', paymentIds) }] : []),
-      { table: 'Payment', run: () => supabaseAdmin.from('Payment').delete().or(`payer_id.eq.${userId},payee_id.eq.${userId}`) },
       // Wallet transactions (RESTRICT on user_id AND wallet_id)
       { table: 'WalletTransaction', run: () => supabaseAdmin.from('WalletTransaction').delete().eq('user_id', userId) },
       // Payouts (RESTRICT on user_id)
@@ -6816,6 +6809,10 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // free, and the business hears once), and the address, name, email, phone and answers go from all of them. The last
     // step before the account itself: a cancelled booking can't be taken back. What stopped here goes on with a retry.
     // Only the account's own: a booking a guest made, or the business typed in, with the same email stays.
+    // Nothing is cancelled for a deletion that a payment begun meanwhile would stop anyway. One that begins after this makes
+    // the User delete below fail (Payment.payer_id and payee_id are RESTRICT).
+    const begunSince = await paymentBegun();
+    if (begunSince) return stopDeletion('bookings', 'Payment', begunSince);
     const restores = [];
     let theirQuotes = null;
     let theirBills = null;
@@ -6885,8 +6882,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       .or([...new Set(Object.values(NOTICES_ABOUT_ONE_PERSON))].map((key) => `metadata->>${key}.eq.${userId}`).join(','));
     if (noticesError) logger.warn('Account deletion: notices about them not cleared', { userId, errorCode: noticesError.code || null });
 
-    // Their quotes and unpaid bills went with the account: so do the notices a business got of those quotes, and it hears
-    // once of a job and of a bill that ended this way.
+    // Their quotes went with the account: so do the notices a business got of those, and it hears once of a job that ended this
+    // way. Their unpaid bills stayed with whoever sent them, who hears once of each that it can't be paid any more.
     const told = await theirQuotes.finish(theirBills.ids).catch((err) => logger.warn('Account deletion: quote notices not cleared', { userId, error: err.message }));
     await theirBills.finish(told || undefined).catch((err) => logger.warn('Account deletion: bill notices not sent', { userId, error: err.message }));
 

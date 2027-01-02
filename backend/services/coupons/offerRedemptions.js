@@ -762,7 +762,7 @@ async function releaseForResident({ deliveryId, user, expectedReservationVersion
     const invoice = await invoices.readInvoice(meta.invoice_id);
     if (!invoice || invoice.business_user_id !== redemption.merchant_id
         || invoice.payment_id !== payment.id || invoice.stripe_payment_intent_id !== intentId
-        || (invoice.recipient_user_id && invoice.recipient_user_id !== user.id)
+        || invoice.recipient_left_at || (invoice.recipient_user_id && invoice.recipient_user_id !== user.id)
         || (invoice.checkout_payer_id && invoice.checkout_payer_id !== user.id)) throw changed();
     // A named invoice issued before business payouts may still use the primary
     // owner's wallet. Resolve that exception from the invoice, never the client.

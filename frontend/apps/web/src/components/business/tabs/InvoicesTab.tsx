@@ -286,6 +286,9 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
                   </div>
                 </div>
 
+                {row.unpayable && !['paid', 'void'].includes(inv.status) && (
+                  <p className="mt-2 text-xs text-app-text-secondary">This bill can&apos;t be paid through Pantopus any more.</p>
+                )}
                 {inv.memo && <p className="text-xs text-app-text-secondary italic mt-2">{inv.memo}</p>}
 
                 {/* Line items */}
@@ -326,7 +329,7 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
                   )}
                   {canManage && ['sent', 'viewed', 'overdue'].includes(inv.status) && (
                     <button onClick={() => handleVoid(inv.id)} className="text-xs text-red-600 font-medium hover:underline">
-                      {kind === 'pay_link' ? 'Cancel link' : 'Void Invoice'}
+                      {kind === 'pay_link' && !row.unpayable ? 'Cancel link' : 'Void Invoice'}
                     </button>
                   )}
                 </div>
