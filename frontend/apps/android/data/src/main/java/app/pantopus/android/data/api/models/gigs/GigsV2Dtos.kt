@@ -76,7 +76,13 @@ data class GigScoredOfferDto(
             status = status,
             message = message,
             createdAt = createdAt,
-            bidder = bidder,
+            // The compact row only receives the projected bid. Carry both review fields from the same source.
+            bidder =
+                if (bidder?.reviewCount == null && trustCapsule?.reviewCount != null) {
+                    bidder?.copy(averageRating = trustCapsule.averageRating, reviewCount = trustCapsule.reviewCount)
+                } else {
+                    bidder
+                },
             isSuggestedPrice = isSuggestedPrice,
             bidderVerifiedHome = bidderVerifiedHome,
             bidderIsNew = bidderIsNew,
