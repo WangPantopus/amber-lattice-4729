@@ -255,13 +255,26 @@ function roomFor(now, key, cents, charges, business = null) {
 /**
  * Refuses while nothing new is taken, or when `cents` would find no room. For a step that commits nothing yet: it claims nothing.
  * `about`: { day, booking } of whoever is turned away, for the record. `business`: whose own limit counts, the day's unless it is said.
+ * Where a crew is known it also asks what a home that books is asked (../businessMoney/crewDayCommitment.js, mayCommit), so no day opens that no home could book.
  */
 async function mustBeOpen(reader, { cents = 0, charges = cents ? 1 : 0, about = {}, business = about.day?.business_user_id } = {}) {
   const now = await standing();
   const room = roomFor(now, null, cents, charges, business);
-  if (now.state === 'open' && room) return;
+  if (now.state === 'open' && room && (!business || await mayBook(business, cents, charges))) return;
   checks.refused({ ...about, gate: gateOf(now, room) });
   throw refusal(now.state, reader);
+}
+/** Only the sum and the number of charges count there: `cents` is divided among them. Without an amount: whether any room is left. */
+async function mayBook(business, cents, charges) {
+  const each = charges ? Math.floor(cents / charges) : 0;
+  const list = each ? Array.from({ length: charges }, (_, i) => ({ cents: i ? each : cents - each * (charges - 1) })) : [];
+  try {
+    return await require('../businessMoney/crewDayCommitment').mayCommit({ businessUserId: business, charges: list });
+  } catch (err) {
+    if (err.code !== 'PAID_ROUTES_PAUSED') throw UNREAD();
+    logger.info('crewDay.opening_refused', { reason: err.reason || null });
+    return false;
+  }
 }
 
 /**
