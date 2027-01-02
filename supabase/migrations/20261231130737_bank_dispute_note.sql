@@ -20,12 +20,16 @@ SET LOCAL statement_timeout = '60s';
 DO $guard$
 DECLARE live text:=pg_get_functiondef('public.settle_payment_refund_wallet(uuid)'::regprocedure);
 BEGIN
- IF position('order_share_held_tax' IN live)=0 OR position('sales_tax:=balance_cents-sale' IN live)=0 THEN
+ IF position('order_share_held_tax' IN live)=0 OR position('round(p.amount_total::numeric*10000/(10000+rate))<>pretax' IN live)=0 THEN
   RAISE EXCEPTION 'This file comes after 20261231130647 (refund of a shop order after its payout) and 20261231130649 (visit price to the cent): settle_payment_refund_wallet doesn''t have both yet';
  END IF;
  live:=pg_get_functiondef('public.business_insights_payments_summary(uuid,text[],timestamptz,timestamptz,timestamptz,timestamptz)'::regprocedure);
  IF position('gig_fee,state' IN live)=0 OR position('payment_held_tax' IN live)=0 THEN
   RAISE EXCEPTION 'This file comes after 20261231130580 (Insights count the fee that was taken): business_insights_payments_summary isn''t that one yet';
+ END IF;
+ -- And a later one, which counts what a payee keeps after a refund, has to come after this file and have `seen` in it: here it would be lost.
+ IF position('payment_payee_keeps' IN live)>0 THEN
+  RAISE EXCEPTION 'business_insights_payments_summary already counts what a payee keeps (payment_payee_keeps): that file has to come after this one, and start from its body';
  END IF;
 END $guard$;
 
