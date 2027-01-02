@@ -267,6 +267,7 @@ async function unresolved(payment) {
     message: 'The payment and automatic purchase records disagree. Check the original hold before taking any action.',
     metadata: { paymentId: payment.id }, dedup_key: `item-hold-binding-${payment.id}`,
   });
+  await require('../moneyCases').report(`payment:${payment.id}`, { kind: 'hold_unclear', cents: payment.amount_total, payment_id: payment.id });
   return 'unresolved';
 }
 
