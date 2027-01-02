@@ -30,8 +30,11 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** The same no a page would get, for a stop that was taken from somebody off the route. */
-private val OFF_ROUTE = NetworkError.Forbidden("""{"code":"$NOT_ON_ROUTE_TEAM"}""")
+/** The same no a page would get, in the same words, for a stop that was taken from somebody off the route. */
+private val OFF_ROUTE =
+    NetworkError.Forbidden(
+        """{"code":"$NOT_ON_ROUTE_TEAM","error":"Only the people working this route can open its homes. Ask an owner to add you."}""",
+    )
 
 /** Work somebody stopped that the server hasn't confirmed: nobody is known to have been told. No street is kept. */
 @JsonClass(generateAdapter = true)

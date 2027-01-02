@@ -62,6 +62,8 @@ object StripePaymentSheets {
         publishableKey: String? = null,
         /** What the sheet's own button does, in place of Stripe's "Pay" or "Set up". */
         buttonLabel: String? = null,
+        /** A flow with its own wallet offer must opt out when Google Pay wasn't offered. */
+        allowGooglePay: Boolean = true,
     ): PaymentSheet.Configuration {
         configurePublishableKey(context, publishableKey)
         val customer =
@@ -73,7 +75,7 @@ object StripePaymentSheets {
         return PaymentSheet.Configuration(
             merchantDisplayName = MERCHANT_DISPLAY_NAME,
             customer = customer,
-            googlePay = googlePayConfiguration(context),
+            googlePay = if (allowGooglePay) googlePayConfiguration(context) else null,
             primaryButtonLabel = buttonLabel,
         )
     }

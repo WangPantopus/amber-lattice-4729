@@ -96,6 +96,9 @@ data class CrewDayBoardActions(
 enum class CrewDayBoardSheet { Share, Confirm, Move, Message, Late, Team, Past, Cancel }
 
 private const val DAY_REFRESH_MS = 30_000L
+
+/** The server's words, for one that sends none. */
+internal const val NOT_ON_ROUTE = "Not on the route yet"
 private val ASKABLE = setOf("open", "in_progress")
 
 @Composable
@@ -135,7 +138,7 @@ fun CrewDayBoardScreen(
     CrewDayRefreshing(DAY_REFRESH_MS) { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
-            sheet = null
+            if (!done.late || sheet == CrewDayBoardSheet.Late) sheet = null
             done.notice?.let(toast::success)
         }
     }
@@ -186,16 +189,19 @@ fun CrewDayBoardScreen(
         CrewDayColumn(stands = page.state.key) {
             BoardHead(page)
             page.credits.forEach { CrewDayCredit(it) }
+            page.couldGo?.text?.takeIf { it.isNotBlank() && page.rain == null }?.let {
+                CrewDayCard(title = "Homes that need another day") { CrewDayQuiet(it) }
+            }
             if (page.canEdit) CrewDayPaused(page.paidRoutes)
             if (sheet == null) CrewDayProblem(problem)
             OutOfReach(page, viewModel, guarded)
             BoardFirst(page, busy, guarded, viewModel, ::open)
             val onDay = page.onTheDay
-            if (onDay && route != null && route.total + route.offRoute.size > 0) {
+            if (onDay && route != null && route.total + route.notYet.size > 0) {
                 Route(page, route, busy, guarded, viewModel, onDate = { routeDate = it }, ::open)
             }
             // On the day, a stop is in the route above: listed once.
-            val above = if (onDay && route != null) (route.stops + route.offRoute).map { it.id }.toSet() else emptySet()
+            val above = if (onDay && route != null) (route.stops + route.notYet).map { it.id }.toSet() else emptySet()
             val groups =
                 page.groups.map {
                         group ->
@@ -343,6 +349,7 @@ private fun BoardFirst(
                 CrewDayChip("${rain.declined} declined")
             }
             CrewDayQuiet("Homes answer by ${rain.deadlineText.orEmpty()}. No answer releases that spot, free.")
+            day.couldGo?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         }
     }
 }
@@ -443,9 +450,9 @@ private fun Route(
                 }
             }
         }
-        if (route.offRoute.isNotEmpty()) {
-            CrewDayHeading("Off the route until their card is fixed")
-            route.offRoute.forEach { home -> HomeRow(home) { actions.onOpenHome(home.id, null) } }
+        if (route.notYet.isNotEmpty()) {
+            CrewDayHeading(route.notOnRouteText ?: NOT_ON_ROUTE)
+            route.notYet.forEach { home -> HomeRow(home) { actions.onOpenHome(home.id, null) } }
         }
         if (route.done < route.total) {
             CrewDayButton(
@@ -498,6 +505,9 @@ private fun NoHomes(
     }
 }
 
+/** The server's own words in the statement. */
+internal const val TAX_WITHHELD = "Sales tax, collected by Pantopus"
+
 /** A percent only where it is true for every home of the day; the amount is the server's own. */
 private fun CrewDayMoneyDto.feeRows(): List<CrewDayRowText> {
     val rate = feePct?.takeIf { !feeMixed && it > 0 }?.let { " (${percent(it)} before tax)" }.orEmpty()
@@ -527,10 +537,13 @@ private fun Money(
             "Paid out to you" to money.paidOutCents,
             "In review, not charged yet" to money.inReviewCents,
             "Paused with support" to money.pausedCents,
-            "Card needs attention" to money.cardProblemCents,
+            NOT_ON_ROUTE to maxOf(money.offRouteCents, money.cardProblemCents),
             "Refunded" to money.refundedCents,
         )
     val ink = PantopusColors.appTextInverse
+    // No "$0" for what nobody can say yet.
+    val counted = money.homes - money.stoppedHomes - (money.waiting?.homes ?: 0)
+    val known = money.working?.all != true && (money.waiting == null || counted > 0)
     Column(
         modifier =
             Modifier
@@ -543,9 +556,9 @@ private fun Money(
     ) {
         Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
             Text("Projected for you", style = PantopusTextStyle.small, color = ink)
-            Text(crewDollars(money.projectedNetCents), style = PantopusTextStyle.h1, color = ink)
+            if (known) Text(crewDollars(money.projectedNetCents), style = PantopusTextStyle.h1, color = ink)
             Text(
-                "${homes(money.homes - money.stoppedHomes)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
+                "${homes(counted)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
                 style = PantopusTextStyle.small,
                 color = ink,
             )
@@ -558,14 +571,19 @@ private fun Money(
             }
         }
         HorizontalDivider(color = ink.copy(alpha = FADED))
-        CrewDayRows(
-            listOf(CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents))) + money.feeRows(),
-            ink = ink,
-            quiet = ink,
-        )
+        if (known) {
+            CrewDayRows(
+                listOf(CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents))) + money.feeRows() +
+                    listOfNotNull(money.taxWithheldCents.takeIf { it > 0 }?.let { CrewDayRowText(TAX_WITHHELD, crewDollars(-it)) }),
+                ink = ink,
+                quiet = ink,
+            )
+        }
         // Each rate in the server's words: who pays the card's fee goes with it.
         money.rates.filter { it.text.isNotBlank() }.forEach { Text(it.text, style = PantopusTextStyle.small, color = ink) }
         money.moved?.text?.let { Text(it, style = PantopusTextStyle.small, color = ink) }
+        money.working?.text?.let { Text(it, style = PantopusTextStyle.small, color = ink) }
+        money.waiting?.text?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = ink) }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         if (real.any { it.second > 0 }) {
             CrewDayRows(

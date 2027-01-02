@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** What a Crew Day page shows: a skeleton, why it can't be read, or what the server says now. */
@@ -42,10 +43,21 @@ sealed interface CrewDayUiState<out T> {
 
 val <T> CrewDayUiState<T>.loaded: T? get() = (this as? CrewDayUiState.Loaded)?.data
 
+private const val SIGNED_OUT = 401
+private const val LAST_REFUSAL = 499
+
+/** Neither a yes nor a no: without signal, or a fault of the server. */
+private val NetworkError.hasNoAnswer: Boolean get() = code.let { it == null || it > LAST_REFUSAL }
+
+/** What was read isn't for this person any more, or not until they sign in again: names, addresses, messages and sums go with such an answer. */
+internal val NetworkError.endsReading: Boolean get() = code == SIGNED_OUT || CrewDayUiState.Error(this).closed
+
 /** What a finished step tells its screen: [key] closes the sheet it came from, [notice] is said at the bottom. */
 data class CrewDayDone(
     val key: String,
     val notice: String? = null,
+    /** A read found it out, and not the tap: another sheet may be open by now, and stays. */
+    val late: Boolean = false,
 )
 
 /**
@@ -79,6 +91,9 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     /** Whether a quiet read may replace the page now (not while something is typed that it would change). */
     protected open val mayRefresh: Boolean get() = _busy.value == null
 
+    /** Whether a quiet read may ask at all: a page that may not change now can still hear that it isn't this person's any more. */
+    protected open val mayAsk: Boolean get() = mayRefresh
+
     /** Only pages that call [closeIfDenied] close for the lifetime of this entry.
      * A new entry starts with an authorized read. An older reply cannot reopen this one.
      */
@@ -100,13 +115,21 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         _unread.value = false
         _problem.value = null
         _busy.value = null
+        unheard.forget()
     }
 
     /** What is on the page may not be this person's any more: it goes, and only a read asked from here on fills the page again. */
     protected fun hide() {
         if (accessLost) return
         shown = ++asked
+        exits++
+        unheard.forget()
         _state.value = CrewDayUiState.Loading
+    }
+
+    /** Takes a part off the page that this person may not see any more, also while nothing else may change it. */
+    protected fun without(part: (T) -> T) {
+        _state.update { now -> (now as? CrewDayUiState.Loaded)?.let { CrewDayUiState.Loaded(part(it.data)) } ?: now }
     }
 
     fun load() {
@@ -128,9 +151,13 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     /** How often the page went away: a step that began before doesn't bring it back. */
     private var exits = 0
 
+    /** How many readings have come back with this page's content: one that failed, or wasn't asked, doesn't count. */
+    protected var reads = 0
+        private set
+
     /** Reads again; [quiet]: a failure leaves the page as it is. */
     suspend fun refresh(quiet: Boolean = true) {
-        if (accessLost || (quiet && !mayRefresh)) return
+        if (accessLost || (quiet && !mayAsk)) return
         val turn = ++asked
         val result = read()
         if (accessLost) return
@@ -139,18 +166,26 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
                 _unread.value = false
                 // A read that began before a step can't put back the page from before it, nor cut in while one runs.
                 val first = _state.value !is CrewDayUiState.Loaded
-                if (turn > shown && (first || mayRefresh)) put(turn, result.data)
+                if (turn > shown && (first || mayRefresh)) {
+                    reads++
+                    put(turn, result.data)
+                    unheard.late(result.data)?.let {
+                        clearProblem()
+                        _done.tryEmit(it)
+                    }
+                }
             }
             is NetworkResult.Failure -> {
-                _unread.value = result.error.code.let { it == null || it > REFUSALS.last }
+                _unread.value = result.error.hasNoAnswer
                 val refused = CrewDayUiState.Error(result.error)
                 // Asked before what the page shows now: a later answer has let this person in since.
-                val leaves = leavesWhenClosed && refused.closed && turn > shown
+                val leaves = result.error.endsReading && (leavesWhenClosed || !refused.closed) && turn > shown
                 if (_state.value !is CrewDayUiState.Loaded || leaves) _state.value = refused
                 if (leaves) {
                     // A read that began before this one can't bring it back either.
                     shown = turn
                     exits++
+                    unheard.forget()
                     hasLeft()
                 }
             }
@@ -176,8 +211,9 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     protected fun finish(
         key: String,
         notice: String? = null,
+        late: Boolean = false,
     ) {
-        if (!accessLost) _done.tryEmit(CrewDayDone(key, notice))
+        if (!accessLost) _done.tryEmit(CrewDayDone(key, notice, late))
     }
 
     protected fun working(key: String?) {
@@ -191,7 +227,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         key: String,
         notice: String? = null,
         call: suspend () -> NetworkResult<T>,
-    ) = stepSaying(key, { notice }, call)
+    ) = stepSaying(key, { notice }, call = call)
 
     protected open fun mayStep(): Boolean = !accessLost
 
@@ -201,6 +237,8 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     protected fun stepSaying(
         key: String,
         notice: (T) -> String?,
+        /** True once this press itself wasn't sent: its sheet stays open with what was typed, and the notice is said there. */
+        stays: () -> Boolean = { false },
         call: suspend () -> NetworkResult<T>,
     ) {
         if (!mayStep() || _busy.value != null) return
@@ -215,7 +253,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
                 is NetworkResult.Success -> {
                     if (here == exits) show(result.data)
                     _busy.value = null
-                    finish(key, notice(result.data))
+                    if (stays()) say(notice(result.data)) else finish(key, notice(result.data))
                 }
                 is NetworkResult.Failure -> {
                     _busy.value = null
@@ -225,8 +263,11 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         }
     }
 
+    /** For steps that the other side would be told of twice if they went out twice. */
+    protected val unheard = CrewDayUnheard<T> { read() }
+
     /** Says why, and reads the page again when the server answered: a refusal often means the page is an old one. */
-    protected suspend fun refused(error: NetworkError) {
+    protected open suspend fun refused(error: NetworkError) {
         if (accessLost) return
         _problem.value = error.crewDayMessage
         if (error.code in REFUSALS) refresh()

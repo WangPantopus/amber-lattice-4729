@@ -146,6 +146,23 @@ data class CrewDayForm(
             addOns = template.addOns.map { it.copy(id = null) },
         )
 
+    /** This form on the street of [other]. */
+    fun placeOf(other: CrewDayForm): CrewDayForm =
+        copy(streetLabel = other.streetLabel, city = other.city, state = other.state, center = other.center, radiusM = other.radiusM)
+
+    /** This form on the date and at the hours of [other], with its deadline, its rain date and the crew's own work that day. */
+    fun timesOf(other: CrewDayForm): CrewDayForm =
+        copy(
+            serviceDate = other.serviceDate,
+            windowStart = other.windowStart,
+            windowEnd = other.windowEnd,
+            bookingClosesAt = other.bookingClosesAt,
+            busy = other.busy,
+            rainDate = other.rainDate,
+            rainStart = other.rainStart,
+            rainEnd = other.rainEnd,
+        )
+
     /** At these hours; with another start its deadlines are worked out anew. */
     fun at(
         start: String,

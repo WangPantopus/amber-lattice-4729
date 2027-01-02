@@ -27,7 +27,7 @@ internal val CrewDayRequestDto.eachAnswers: Boolean get() = pool != null || pool
 internal val CrewDayMyOfferDto.waitsForHomes: Boolean get() = pooled && status == "pending"
 
 /** Enough homes said yes for what it needs. */
-internal val CrewDayMyOfferDto.ready: Boolean get() = waitsForHomes && enough && canOpen
+internal val CrewDayMyOfferDto.ready: Boolean get() = group != null || (waitsForHomes && enough && canOpen)
 
 /** Where homes answer one by one an offer needs no payouts yet: they read that this crew can't be booked so far. */
 internal fun CrewDayListDto.mayOffer(request: CrewDayRequestDto): Boolean {
@@ -42,6 +42,7 @@ internal fun WhatHomesSay(
     saidAbove: Boolean,
     onOpen: () -> Unit,
 ) {
+    offer.reservedText?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
     if (!saidAbove) Text(offer.worksText ?: FEW_YET, style = smallBold, color = PantopusColors.appText)
     if (!offer.canOpen) {
         // Then it is the reason why not.
@@ -57,13 +58,22 @@ internal fun WhatHomesSay(
     )
 }
 
-/** Said before the yes. */
+/** Said before the yes. Homes that reserved are on the day at once; one that only said it works decides then. */
 internal fun CrewDayMyOfferDto.whatOpeningDoes(): String =
-    if (waitsForHomes) {
-        "Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total for itself."
-    } else {
-        "Opening it books nobody. Each home checks its own price and decides."
+    when {
+        reservedText != null ->
+            "Homes that reserved this day are on it at once. Homes that only said it works hear it now, and confirm for themselves."
+        waitsForHomes ->
+            "Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total for itself."
+        else -> "Opening it books nobody. Each home checks its own price and decides."
     }
+
+/** Homes that reserved are ready for this offer: answered on its calendar's page, where all of the group stands. */
+@Composable
+internal fun GroupWaits(
+    offer: CrewDayMyOfferDto,
+    onOpen: () -> Unit,
+) = CrewDayButton("Check your calendar", onOpen, Modifier.testTag("crewDays.offer.group.${offer.id}"))
 
 /** The crew's yes was heard, and only somebody on duty at Pantopus is missing: nothing went wrong. */
 @Composable

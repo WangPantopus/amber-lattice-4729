@@ -20,7 +20,7 @@ import app.pantopus.android.ui.theme.Spacing
 // no visit, and nothing here says that there is one.
 
 internal const val HOLD_SOON = "There's no visit until your card is held. We stop after about 5 minutes."
-private const val NOT_HELD = "You don't have a visit, and nothing was charged. Write to the crew below about another day."
+private const val NOT_HELD = "You don't have a visit. Write to the crew below about another day."
 
 /** Null once the crew is on its way or at work, or the visit went to another date: then it is a visit like any other. */
 internal val CrewDayVisitDto.today: CrewDayWalkUpDto?
@@ -66,7 +66,7 @@ internal fun TodayState(
                 CrewDaySaid(
                     "warn",
                     visit.state.title,
-                    listOfNotNull(visit.state.body, "We stop after about 5 minutes. Nothing was charged."),
+                    listOfNotNull(visit.state.body, "We stop after about 5 minutes."),
                 )
             "joined" ->
                 CrewDaySaid("good", now.title ?: visit.state.title, listOfNotNull(visit.arrives(now), visit.state.body))

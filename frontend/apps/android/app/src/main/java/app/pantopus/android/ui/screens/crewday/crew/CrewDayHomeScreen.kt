@@ -108,8 +108,12 @@ fun CrewDayHomeScreen(
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
-            sheet = null
-            viewModel.cancelPhotoCheck()
+            val theirs = !done.late || sheet == done.key
+            if (theirs) {
+                sheet = null
+                viewModel.cancelPhotoCheck()
+                if (done.late) viewModel.answerPhotos.clear()
+            }
             done.notice?.let(toast::success)
         }
     }
@@ -294,6 +298,30 @@ private fun StepButton(
 )
 
 @Composable
+private fun HomePrice(home: CrewDayHomeDto) {
+    // An older server sends a worker the price too; there is no net then, and neither is shown.
+    home.priceCents?.takeIf { home.seesMoney ?: (home.netCents != null || home.state.group == "ended") }?.let { price ->
+        val back = home.refundedCents?.takeIf { it > 0 }
+        val note = home.feeNote?.takeIf(String::isNotBlank)
+        val net = home.netCents.takeIf { back == null && note == null }
+        CrewDayCard(title = "Price") {
+            CrewDayRows(
+                listOfNotNull(
+                    CrewDayRowText(home.scope?.takeIf(String::isNotBlank) ?: home.details ?: "Total", crewDollars(price)),
+                    back?.let { CrewDayRowText("Given back", crewDollars(-it)) },
+                    home.fee?.taxWithheldCents?.takeIf { it > 0 && back == null }?.let { CrewDayRowText(TAX_WITHHELD, crewDollars(-it)) },
+                    // The server's share is of the whole price.
+                    net?.let { CrewDayRowText("You keep", crewDollars(it), strong = true) },
+                ),
+            )
+            if (home.fee?.taxInside == true && net != null) CrewDayQuiet("Sales tax is still inside.")
+            home.fee?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
+            note?.let { CrewDayQuiet(it, Modifier.testTag("crewDay.home.feeNote")) }
+        }
+    }
+}
+
+@Composable
 private fun HomeFacts(
     home: CrewDayHomeDto,
     original: CrewDayPhotoOut?,
@@ -306,21 +334,7 @@ private fun HomeFacts(
             CrewDayPhotos(home.requestPhotos, "Photo from the household")
         }
     }
-    // An older server sends a worker the price too; there is no net then, and neither is shown.
-    home.priceCents?.takeIf { home.seesMoney ?: (home.netCents != null || home.state.group == "ended") }?.let { price ->
-        val back = home.refundedCents?.takeIf { it > 0 }
-        CrewDayCard(title = "Price") {
-            CrewDayRows(
-                listOfNotNull(
-                    CrewDayRowText(home.scope?.takeIf(String::isNotBlank) ?: home.details ?: "Total", crewDollars(price)),
-                    back?.let { CrewDayRowText("Given back", crewDollars(-it)) },
-                    // The server's share is of the whole price.
-                    home.netCents?.takeIf { back == null }?.let { CrewDayRowText("You keep", crewDollars(it), strong = true) },
-                ),
-            )
-            home.fee?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
-        }
-    }
+    HomePrice(home)
     CrewDayDamageNoted(home.existingDamage)
     HomeCase(home, returning, onStep)
     if (home.photos.isNotEmpty()) {

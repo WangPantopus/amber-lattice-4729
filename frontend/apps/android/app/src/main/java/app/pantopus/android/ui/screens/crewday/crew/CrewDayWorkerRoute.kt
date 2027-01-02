@@ -269,10 +269,10 @@ private fun Others(
             }
         }
     }
-    if (route.offRoute.isNotEmpty()) {
+    if (route.notYet.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            CrewDayHeading("Off the route until their card is fixed")
-            route.offRoute.forEach { home -> HomeRow(home.withoutMoney()) { actions.onOpenHome(home.id, null) } }
+            CrewDayHeading(route.notOnRouteText ?: NOT_ON_ROUTE)
+            route.notYet.forEach { home -> HomeRow(home.withoutMoney()) { actions.onOpenHome(home.id, null) } }
         }
     }
 }
