@@ -113,7 +113,7 @@ export interface CrewDayResult {
 export interface CrewDaySeason { key: string; label: string; days: number; homes: number; result_cents: number; per_hour_cents: number | null; text: string }
 export interface CrewDayStatementHome {
   /** "Moved to Tue, Jan 12", or null. */ moved_text?: string | null;
-  /** A stand-in that opens nothing where `homes_open` is false; may be left out there, as `visit_text` is. */ id?: string; /** "Home A": never a name or an address. */ label: string; visit_text?: string; state?: string | null; basis_text: string | null; paid_cents: number | null; refunded_cents: number; fee_cents: number | null; card_fee_cents: number | null; net_cents: number | null; tax_cents: number | null;
+  /** A stand-in that opens nothing where `homes_open` is false; may be left out there, as `visit_text` is. */ id?: string; /** "Home A": never a name or an address. */ label: string; visit_text?: string; state?: string | null; basis_text: string | null; paid_cents: number | null; refunded_cents: number; fee_cents: number | null; card_fee_cents: number | null; net_cents: number | null; tax_cents: number | null; /** Sales tax Pantopus keeps back and sends on itself, in neither fee nor `net_cents`. Left out by an older server. */ tax_withheld_cents?: number | null;
   /** False: an estimate. */ final: boolean; /** Whether it is in the lines. */ counted: boolean; payout: { key: 'none' | 'waiting' | 'paused' | 'disputed' | 'sent'; text: string; at: string | null };
 }
 /** The lines add up to `net` to the cent; nothing is added up by a client. What is taken off is negative. */
@@ -506,6 +506,7 @@ export interface CrewDayHome {
 }
 export interface CrewDayHomePage extends CrewDayHome {
   /** Who collects the sales tax of this very home, in words. Left out by an older server. */ tax_note?: string | null;
+  /** Why no extra work can be proposed now, for whoever may set its price; null or left out: it can. */ extra_not_now_text?: string | null;
   /** Given to whoever may take a photo out of the report: which ones, and which need another in their place. */ photo_out?: CrewDayPhotoOut | null;
   day: { id: string; title: string; timezone: string; window_start: string; window_end: string; tax_included: boolean };
   proof?: CrewDayProof['proof'];
@@ -518,7 +519,7 @@ export interface CrewDayMoney {
   /** Homes that moved to another date, outside the sums until their work is done. */ moved?: { homes: number; text: string } | null;
   /** One line for each rate its homes pay, adding up to the sums below. */ rates?: { basis: 'own' | 'pantopus'; fee_pct: number; text: string; homes: number; customer_total_cents: number; fee_cents: number; net_cents: number }[];
   homes: number; /** One rate among them: true for all only without `fee_mixed`. */ fee_pct: number | null; /** Homes pay different rates. */ fee_mixed?: boolean; customer_total_cents: number; fee_cents: number;
-  /** The same sum apart: what Pantopus takes, and the card's fee where the crew bears it. Left out by an older server. */ commission_cents?: number; card_fee_cents?: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
+  /** The same sum apart: what Pantopus takes, and the card's fee where the crew bears it. Left out by an older server. */ commission_cents?: number; card_fee_cents?: number; /** Sales tax Pantopus keeps back and sends on itself, in no fee and not in the crew's sum. */ tax_withheld_cents?: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
   in_review_cents: number; paused_cents: number; refunded_cents: number; card_problem_cents: number; /** What homes pay that aren't on the route yet, outside the sums above. Left out by an older server, which has it in `card_problem_cents`. */ off_route_cents?: number; /** Homes whose work stopped: outside these sums until they have a price. */ stopped_homes?: number;
 }
 /** Package prices come from the same forms as the crew's own prices. The service supplies the labels, questions and proof. */

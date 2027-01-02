@@ -9,7 +9,7 @@ import { apiError } from '@/components/money/money';
 import { isServerBehind } from '@/lib/optionalRead';
 import { NotMine } from '../lostTap';
 import { useShown } from '../newest';
-import { Busy, Card, Rows, StateCard, When, besideRound, crewButton, quietButton, secondaryButton } from '../parts';
+import { Busy, Card, Rows, StateCard, TAX_WITHHELD, When, besideRound, crewButton, quietButton, secondaryButton } from '../parts';
 import { CLOSED, ReloadButton, closedText } from './closedPage';
 import { useCrewAccess } from './useCrewAccess';
 
@@ -29,6 +29,7 @@ function HomeRows({ home }: { home: Home }) {
       ...(home.refunded_cents ? [{ label: 'Went back', value: dollars(-home.refunded_cents) }] : []),
       ...(home.fee_cents ? [{ label: 'Pantopus fee', value: dollars(-home.fee_cents) }] : []),
       ...(home.card_fee_cents ? [{ label: 'Card fee', value: dollars(-home.card_fee_cents) }] : []),
+      ...(home.tax_withheld_cents && home.tax_withheld_cents > 0 ? [{ label: TAX_WITHHELD, value: dollars(-home.tax_withheld_cents) }] : []),
       { label: <>{net}{home.basis_text && <span className="block text-[0.8125rem] font-normal leading-5">{home.basis_text}</span>}</>, value: dollars(home.net_cents), strong: true, wide: true },
     ]} />
   );

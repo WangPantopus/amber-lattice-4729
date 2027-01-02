@@ -10,6 +10,9 @@ import { absoluteMediaUrl } from '@/lib/publicShare';
 type Tone = crewDays.Tone;
 
 /** "$176", "$176.50": whole dollars without cents, as the server writes them. */
+/** The server's own words for it in the statement's lines. */
+export const TAX_WITHHELD = 'Sales tax, collected by Pantopus';
+
 export function dollars(cents: number): string {
   const n = Math.abs(cents) / 100;
   return `${cents < 0 ? '−' : ''}$${n.toLocaleString('en-US', Number.isInteger(n) ? {} : { minimumFractionDigits: 2 })}`;

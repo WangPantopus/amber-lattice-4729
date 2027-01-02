@@ -16,7 +16,7 @@ import { businessTabHref } from '@/components/business/workspaceTabs';
 import { toast } from '@/components/ui/toast-store';
 import AskLine from '../AskLine';
 import { useShown } from '../newest';
-import { Busy, Card, Chip, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton, toFirstMissing, CreditLine } from '../parts';
+import { Busy, Card, Chip, Field, Problem, Progress, Rows, StateCard, TAX_WITHHELD, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton, toFirstMissing, CreditLine } from '../parts';
 import DatesForm from './DatesForm';
 import HomePanel, { DayPrices, AccessNote, AddressOpens, DoHere, EtaPicker, ExtraPending, mapsPlaceOf, sayOnTheWay, sureToStart, type Step } from './HomePanel';
 import { boundBy } from './pilot';
@@ -196,6 +196,7 @@ function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
   // Two different things, each from the server: what Pantopus takes, and the card's fee where the crew bears it.
   const fees: [string, number][] = money.commission_cents === undefined || money.card_fee_cents === undefined ? [['Pantopus fee and card fees', money.fee_cents]]
     : [['Pantopus fee', money.commission_cents], ...(money.card_fee_cents > 0 ? [['Card fees', money.card_fee_cents] as [string, number]] : [])];
+  if (money.tax_withheld_cents && money.tax_withheld_cents > 0) fees.push([TAX_WITHHELD, money.tax_withheld_cents]);
   // Every home paid: nothing about the amount is a projection any more. What went back is out of both sums already; added
   // here, it could stand in for a home that still has to pay.
   const settled = money.collected_cents > 0 && money.collected_cents >= money.customer_total_cents && !money.stopped_homes && !money.in_review_cents && !money.paused_cents && !money.card_problem_cents && !money.off_route_cents;
