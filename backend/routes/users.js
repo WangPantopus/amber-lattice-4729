@@ -6810,19 +6810,34 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       return stopDeletion('invoice_reminders', 'BusinessInvoice', err);
     }
 
-    // ── 3f. Bookings: the address a business was to come to ──────
-    // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so the address
-    // the person gave for one done at theirs is cleared while the booking still names them; nothing would find it after.
-    // One booked with no account is theirs by their email, and only once they have confirmed it: an address typed at
-    // sign-up may be someone else's, whose bookings keep where to go.
-    let restoreBookingAddresses = null;
+    // ── 3f. Bookings and waiting requests ───────────────────────
+    // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so while they
+    // still name the account, those to come end as if the person had cancelled them (the seat, the room and the time are
+    // free, and the business hears once), and the address, name, email, phone and answers go from all of them. The last
+    // step before the account itself: a cancelled booking can't be taken back. What stopped here goes on with a retry.
+    // Only the account's own: a booking a guest made, or the business typed in, with the same email stays.
+    const restores = [];
+    let theirQuotes = null;
+    let theirBills = null;
+    const restoreBookings = async () => {
+      for (const restore of restores) {
+        await restore().catch((err) => logger.error('Bookings not put back after a failed account deletion', { userId, error: err.message }));
+      }
+    };
     try {
+      const leavingCustomer = require('../services/scheduling/leavingCustomer');
       const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
-      const forgotten = await require('../services/scheduling/bookingPlace').forgetAddresses(userId, email);
-      restoreBookingAddresses = forgotten.restore;
-      if (forgotten.count) logger.info('Account deletion cleared the address on bookings', { userId, count: forgotten.count });
+      theirQuotes = await require('../services/quotes/quoteNotices').ofLeaving(userId);
+      const ended = await leavingCustomer.endComing(userId);
+      restores.push((await require('../services/scheduling/bookingPlace').forgetAddresses(userId)).restore);
+      const forgotten = await leavingCustomer.forgetCustomer(userId, email);
+      restores.push(forgotten.restore);
+      restores.push((await leavingCustomer.forgetVotes(userId)).restore);
+      theirBills = await require('../services/businessMoney/leavingBills').ofLeaving(userId);
+      if (forgotten.count) logger.info('Account deletion cleared the bookings', { userId, count: forgotten.count, ended });
     } catch (err) {
-      return stopDeletion('booking_addresses', 'Booking', err);
+      await restoreBookings();
+      return stopDeletion('bookings', 'Booking', err);
     }
 
     // Whom the last email goes to, once the account is gone (4c).
@@ -6843,10 +6858,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     if (deleteError) {
       logger.error('User row deletion failed', { userId, error: deleteError.message, errorCode: deleteError.code || null });
-      // The account stays, so the addresses its bookings had (3f) go back: a business still has to find its way there.
-      if (restoreBookingAddresses) {
-        await restoreBookingAddresses().catch((err) => logger.error('Booking addresses not put back after a failed account deletion', { userId, error: err.message }));
-      }
+      // The account stays, so what its bookings had (3f) goes back: a business still has to know who came, and where.
+      await restoreBookings();
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 
@@ -6871,6 +6884,11 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       .in('type', Object.keys(NOTICES_ABOUT_ONE_PERSON))
       .or([...new Set(Object.values(NOTICES_ABOUT_ONE_PERSON))].map((key) => `metadata->>${key}.eq.${userId}`).join(','));
     if (noticesError) logger.warn('Account deletion: notices about them not cleared', { userId, errorCode: noticesError.code || null });
+
+    // Their quotes and unpaid bills went with the account: so do the notices a business got of those quotes, and it hears
+    // once of a job and of a bill that ended this way.
+    const told = await theirQuotes.finish(theirBills.ids).catch((err) => logger.warn('Account deletion: quote notices not cleared', { userId, error: err.message }));
+    await theirBills.finish(told || undefined).catch((err) => logger.warn('Account deletion: bill notices not sent', { userId, error: err.message }));
 
     // ── 4c. The last email: the account was deleted ──────────────
     // For whoever didn't do this themselves. The answer doesn't wait for it, and it never fails the deletion.

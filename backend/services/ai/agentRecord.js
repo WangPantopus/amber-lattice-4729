@@ -77,12 +77,14 @@ async function insertRequest(row) {
 }
 
 async function insertSteps(rows) {
-  if (!rows.length) return;
+  if (!rows.length) return true;
   try {
     const { error } = await supabaseAdmin.from('AgentStep').insert(rows);
     if (error) throw new Error(error.message);
+    return true;
   } catch (err) {
     recordFailed('steps', err, { requestId: rows[0].request_id, types: [...new Set(rows.map((row) => row.type))].join(',') });
+    return false;
   }
 }
 
@@ -118,7 +120,9 @@ function chatTurn({ userId, conversationId }) {
   const writes = [];
   const add = (fields) => {
     const step = { request_id: id, user_id: userId, seq: ++seq, ...fields };
-    writes.push(created.then((ok) => (ok ? insertSteps([step]) : null)));
+    const write = created.then((ok) => (ok ? insertSteps([step]) : false));
+    writes.push(write);
+    return write;
   };
   let closed = false;
   return {
@@ -135,9 +139,10 @@ function chatTurn({ userId, conversationId }) {
         error: failed ? toolErrorCode(result, known) : null,
       });
     },
-    card(envelope) {
+    /** `keep`: what the server alone keeps of the card, for its yes. Resolves to whether the card is on record. */
+    card(envelope, keep = null) {
       const fields = proposalFields(envelope);
-      if (fields) add(fields);
+      return fields ? add({ ...fields, ...(keep ? { result: keep } : {}) }) : Promise.resolve(false);
     },
     /** End the request: done, or couldnt with a short error code. The screen's home is kept when it is theirs. */
     async close({ status = 'done', error = null, homeId = null } = {}) {
