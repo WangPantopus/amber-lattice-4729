@@ -102,7 +102,7 @@ BEGIN
     INSERT INTO public."BusinessAuditLog" (business_user_id, actor_user_id, action, target_type, target_id, metadata, created_at)
     VALUES (v_id, NULL, 'task.matched', 'Gig', g.id, jsonb_build_object('scope_version', g.scope_version)
       || CASE WHEN p_locations IS NULL THEN '{}'::jsonb
-              ELSE jsonb_build_object('location_id', p_locations[i], 'distance_miles', p_miles[i]) END, clock_timestamp())
+              ELSE jsonb_build_object('location_id', p_locations[i], 'distance_miles', round(p_miles[i] * 2) / 2) END, clock_timestamp())
     ON CONFLICT (target_id, business_user_id) WHERE action = 'task.matched' DO NOTHING;
     IF FOUND THEN
       v_shown := v_shown + 1;
