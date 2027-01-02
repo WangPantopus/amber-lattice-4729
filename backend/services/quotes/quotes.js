@@ -261,8 +261,8 @@ function depositError(subtotal, tax, deposit) {
  * When the quote stops being good: the end of that day where the business is, so "Good until Dec 22" is true. A day
  * asked for ("2026-12-22") is the business's own day, not midnight in London.
  */
-function goodUntil(asked, zone) {
-  const now = DateTime.now().setZone(zone);
+function goodUntil(asked, zone, at = DateTime.now()) {
+  const now = at.setZone(zone);
   const day = !asked ? now.plus({ days: GOOD_FOR_DAYS }) : DAY.test(asked) ? DateTime.fromISO(asked, { zone }) : DateTime.fromISO(asked).setZone(zone);
   if (!day.isValid) throw fail(422, 'VALIDATION', 'Choose a day.', { field: 'expires_at' });
   // To the second, as it is saved: in the day's last second the day is over.
@@ -271,6 +271,9 @@ function goodUntil(asked, zone) {
   if (day.startOf('day') > now.plus({ days: MAX_GOOD_FOR_DAYS })) throw fail(422, 'VALIDATION', `A quote can be good for up to ${MAX_GOOD_FOR_DAYS} days.`, { field: 'expires_at' });
   return until.toUTC().toISO();
 }
+
+/** Nobody accepts a job whose time has come: a quote with an earlier start is good until then. */
+const endOf = (startAt, until) => (startAt && Date.parse(startAt) < Date.parse(until) ? startAt : until);
 
 const cleanText = (value) => String(value || '').replace(/\s+/g, ' ').trim();
 const cleanLines = (items) => items.map((item) => ({ description: cleanText(item.description), amount_cents: item.amount_cents, quantity: item.quantity || 1 }));
@@ -313,8 +316,7 @@ async function checkedQuote(businessId, body) {
     deposit_cents: deposit,
     start_at: startAt,
     duration_min: startAt ? body.duration_min || null : null,
-    // Nobody accepts a job whose time has come.
-    expires_at: startAt && Date.parse(startAt) < Date.parse(until) ? startAt : until,
+    expires_at: endOf(startAt, until),
     catalog_item_id: body.catalog_item_id || null,
   };
 }
@@ -385,6 +387,38 @@ function sameQuote(saved, wanted) {
   return key(saved) === key(wanted);
 }
 
+/** To the letter: `sameQuote` reads past capitals, which is right for a retry and not for a correction. */
+const sameWords = (saved, columns) => JSON.stringify([saved.title, saved.line_items.map((l) => l.description)]) === JSON.stringify([columns.title, columns.line_items.map((l) => l.description)]);
+
+/** What a quote says, but for how long it is good for. */
+const sameButDay = (saved, columns) => sameWords(saved, columns)
+  && sameQuote(saved, { ...columns, customer_user_id: saved.customer_user_id, replaces_quote_id: saved.replaces_quote_id });
+
+// Two presses this far apart are one answer, also when midnight falls between them.
+const SAME_PRESS_MS = 2 * 60 * 1000;
+
+/**
+ * Whether `body` says just what this quote says already, its last day included, while the customer can still accept it.
+ * Throws what sending it would refuse. The last day is compared as the end of the day it was turned into; with no day
+ * chosen, as the usual end counted from now or from two minutes ago.
+ */
+async function alreadySays(businessId, saved, body) {
+  const open = () => saved.status === 'sent' && Date.parse(saved.expires_at) > Date.now();
+  if (!open() || !same(saved.customer_user_id, body.customer_user_id)) return false;
+  const columns = await checkedQuote(businessId, body);
+  if (!open() || !sameButDay(saved, columns)) return false;
+  const ends = [columns.expires_at];
+  if (!body.expires_at) ends.push(endOf(columns.start_at, goodUntil(null, await shared.businessClock(businessId), DateTime.now().minus(SAME_PRESS_MS))));
+  return ends.some((end) => Date.parse(end) === Date.parse(saved.expires_at));
+}
+
+/** What is new in a changed quote, for the customer's words: its price, only its last day (written out), or the rest. */
+async function whatChanged(businessId, old, columns) {
+  if (old.total_cents !== columns.total_cents) return { price: true };
+  if (!sameButDay(old, columns)) return {};
+  return { goodUntil: shared.dayText(columns.expires_at, await shared.businessClock(businessId)) };
+}
+
 /**
  * POST /businesses/:id/quotes — sends a quote, or (replacesQuoteId) changes one. The caller has checked quotes.manage.
  * Answers { quote, made }: made is false when a retry found the first.
@@ -412,15 +446,17 @@ async function send({ businessId, businessName, actorId, body, invited = false }
   if (columns.deposit_cents > 0 && !(await shared.payoutAccountReady(businessId))) {
     throw fail(409, 'PAYOUTS_NOT_READY', 'Set up payouts for this business before asking for a deposit.');
   }
+  let changed = null;
   if (replacesId) {
     const old = await businessQuote(businessId, replacesId);
     if (!same(old.customer_user_id, customerId)) throw notFound();
     await settlePayments(old);
+    changed = await whatChanged(businessId, old, columns);
   }
 
   const { data, error } = await supabaseAdmin.rpc('send_business_quote', {
     p_quote: { ...columns, business_user_id: businessId, customer_user_id: customerId, created_by_user_id: actorId, replaces_quote_id: replacesId, client_request_id: clientRequestId },
-    p_message: quoteCards.readableLine({ businessName, totalCents: columns.total_cents, title: columns.title, replaces: Boolean(replacesId) }),
+    p_message: quoteCards.readableLine({ businessName, totalCents: columns.total_cents, title: columns.title, changed }),
   });
   if (error) {
     // Blocked since it was checked: the database refused the card, and the quote with it.
@@ -438,7 +474,7 @@ async function send({ businessId, businessName, actorId, body, invited = false }
   if (replacesId && !invited) await dispatchLink().quoteReplaced(replacesId, quote);
   void audit({ businessUserId: businessId, actorUserId: actorId, action: replacesId ? 'quotes.revise' : 'quotes.send', targetType: 'BusinessQuote',
     targetId: quote.id, metadata: { total_cents: quote.total_cents, deposit_cents: quote.deposit_cents, ...(replacesId ? { replaces_quote_id: replacesId } : {}) } });
-  void quoteNotices.quoteArrived(quote, businessName);
+  void quoteNotices.quoteArrived(quote, businessName, changed);
   return { quote, made: true };
 }
 
@@ -1836,7 +1872,7 @@ async function markDone({ businessId, quoteId, actorId }) {
 
 module.exports = {
   listMine, endBySupport,
-  cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
+  cardFor, detail, list, preview, send, alreadySays, withdraw, accept, decline, billPreview, bill, markDone,
   customerCancel, setVisitAddress, sweepHeldVisits, letGoForVisit, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
   checkVisitFree,
   checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid, onInvoiceRefunded,

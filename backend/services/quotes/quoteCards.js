@@ -423,10 +423,16 @@ function wakeCard(quoteId) {
     .then(({ error }) => error && logger.warn('quoteCards.not_woken', { quoteId, error: error.message }), () => null);
 }
 
-/** The sentence apps without the card show, the same for both people. */
-function readableLine({ businessName, totalCents, title, replaces }) {
+/**
+ * The sentence apps without the card show, the same for both people. `changed` (quotes.whatChanged) for a quote that
+ * replaces another: it says "to $175.00" only when the price is new.
+ */
+function readableLine({ businessName, totalCents, title, changed = null }) {
   const name = String(businessName || 'A business').slice(0, 80);
-  return replaces ? `${name} changed the quote to ${money(totalCents)}: ${title}` : `${name} sent a quote for ${money(totalCents)}: ${title}`;
+  const price = money(totalCents);
+  if (!changed) return `${name} sent a quote for ${price}: ${title}`;
+  if (changed.price) return `${name} changed the quote to ${price}: ${title}`;
+  return changed.goodUntil ? `The quote from ${name} for ${price} is now good until ${changed.goodUntil}: ${title}` : `${name} changed the quote, the price is still ${price}: ${title}`;
 }
 
 module.exports = {
