@@ -202,7 +202,12 @@ export default function ConfirmFlow({
   const couponDelivery = coupon?.deliveryId ?? null;
   const needsCouponPreview = Boolean(couponDelivery && signedIn === true && paidEnabled && !eventType.requires_approval);
   const [couponPreviewPending, setCouponPreviewPending] = useState(false);
+  // The check failed: the coupon stays chosen, and nothing is booked and it can't be taken off until the server answers.
+  // A booking already made with it, whose answer was lost, would hold it.
+  const [couponUnread, setCouponUnread] = useState(false);
+  const [couponAsked, setCouponAsked] = useState(0);
   useEffect(() => {
+    setCouponUnread(false);
     if (!couponDelivery || signedIn !== true) { setCouponPreviewPending(false); return; }
     // The server takes a coupon only on a business's service paid for when it is booked.
     if (!paidEnabled) { setCouponPreviewPending(false); setCouponNote("Your coupon can't be used on this booking: it isn't paid for here. Use it on the bill, or in store."); return; }
@@ -218,20 +223,24 @@ export default function ConfirmFlow({
         // A reload can meet this very booking's hold. A preview gives us
         // neither permission to release it nor a new price to charge.
         const problem = apiError(err);
+        if (problem.code === "COUPON_IN_USE") {
+          setCheckOriginal("coupon");
+          return;
+        }
         if (
-          problem.code === "COUPON_IN_USE" ||
           !problem.status ||
           problem.status === 408 ||
           problem.status === 429 ||
           problem.status >= 500
         ) {
-          setCheckOriginal("coupon");
+          setCouponNote(null);
+          setCouponUnread(true);
           return;
         }
         setCouponNote(`Your coupon wasn't taken off: ${problem.message}`);
       });
     return () => { cancelled = true; };
-  }, [couponDelivery, signedIn, paidEnabled, eventType.requires_approval, eventType.price_cents, slug, eventTypeSlug]);
+  }, [couponDelivery, signedIn, paidEnabled, eventType.requires_approval, eventType.price_cents, slug, eventTypeSlug, couponAsked]);
   const waitingForCoupon = Boolean(couponDelivery && (signedIn === null || (needsCouponPreview && (couponPreviewPending || (!couponOff && !couponNote)))));
   // The service at its price less the coupon, as the server will book it (a deposit stays a deposit while both
   // parts can still be put on a card).
@@ -937,6 +946,12 @@ export default function ConfirmFlow({
                 onUse={(taken) => { setErrorMsg(null); setCoupon({ redemptionId: taken.redemptionId, deliveryId: taken.deliveryId }); }}
               />
             ) : null}
+            {couponUnread ? (
+              <p className="rounded-xl border border-app-warning-light bg-app-warning-bg px-3 py-2 text-xs leading-4 text-app-warning" role="alert" data-testid="booking-coupon-unread">
+                We couldn’t check your coupon, so the price above is without it.{" "}
+                <button type="button" onClick={() => setCouponAsked((n) => n + 1)} className="font-semibold underline">Try again</button>
+              </p>
+            ) : null}
             {coupon && couponOff && !submitting ? (
               <button type="button" onClick={() => void removeCoupon()} data-testid="remove-coupon"
                 className="px-0.5 text-xs font-semibold text-app-text-secondary underline">Remove the coupon</button>
@@ -1017,7 +1032,7 @@ export default function ConfirmFlow({
                 priceMode(eventType) === "free" && (
                   <Check className="h-4 w-4" aria-hidden />
                 )}
-              {step === "review" && waitingForCoupon ? "Checking coupon…" : ctaLabel}
+              {step === "review" && waitingForCoupon ? (couponUnread ? "Check your coupon first" : "Checking coupon…") : ctaLabel}
             </button>
           )}
         </div>

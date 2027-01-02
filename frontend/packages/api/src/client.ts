@@ -298,6 +298,14 @@ let _onUnauthorized: (() => void | Promise<void>) | null = null;
 let _onAuthEvent: ((event: AuthClientEvent) => void) | null = null;
 const isDev = process.env.NODE_ENV !== 'production';
 
+/**
+ * True while this page's own "Delete account" waits for its answer. The server
+ * ends the session before it answers, so another read's 401 is only handed back
+ * to its caller then: the page that asked stays until it knows what came of it.
+ */
+export const accountDeletion = { pending: false };
+const isAccountDeletion = (config: SessionBoundRequest) => config.method === 'delete' && config.url === '/api/users/account';
+
 // Home requests can contain private addresses, access records and postal codes,
 // including JSON strings retained for exact retries. Keep the entire exchange
 // out of development diagnostics; recursive field redaction cannot cover it.
@@ -884,7 +892,8 @@ async function handleRequestError(failure: unknown): Promise<HttpResponse> {
   let didInvalidateSession = false;
 
   // Handle 401 Unauthorized — try refresh token first for persistent sessions
-  if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
+  if (error.response?.status === 401 && originalRequest && !originalRequest._retry
+    && (!accountDeletion.pending || isAccountDeletion(originalRequest))) {
     const reqUrl = originalRequest.url || '';
     // Only skip refresh-and-retry for actual auth endpoints whose 401s are
     // expected (wrong credentials, expired codes, etc.). Use exact path
