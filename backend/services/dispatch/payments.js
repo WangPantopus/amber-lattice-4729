@@ -723,17 +723,20 @@ const endedByUs = (asked) => asked.status === 'canceled' && /^refused:/.test(ask
 
 /**
  * The refunds of these payments, payment id → the newest first. Also what somebody gave back in Stripe's own pages and we never asked for:
- * those have no id. One that we ended counts as never asked for.
+ * those have no id. One that we ended counts as never asked for, and one that ended because the bank gave the payer as much after a dispute
+ * counts as gone through, while that dispute stands lost.
  */
 async function refundsOfMany(paymentIds) {
   const { readByIds } = require('../businessMoney/shared');
   const ids = [...new Set(paymentIds)];
   const [asked, atStripe] = await Promise.all([
-    readByIds(ids, (some) => supabaseAdmin.from('PaymentRefundRequest').select('id, payment_id, status, description, amount_cents, provider_refund_id, provider_status, created_at').eq('operation', 'refund').in('payment_id', some)),
+    readByIds(ids, (some) => supabaseAdmin.from('PaymentRefundRequest').select('id, payment_id, status, description, amount_cents, provider_refund_id, provider_status, created_at, payment:payment_id(dispute)').eq('operation', 'refund').in('payment_id', some)),
     readByIds(ids, (some) => supabaseAdmin.from('PaymentRefundReceipt').select('payment_id, status, amount_cents, provider_refund_id, created_at:provider_created_at').is('request_id', null).eq('status', 'succeeded').in('payment_id', some)),
   ]).catch(() => { throw unavailable(); });
   const out = new Map(ids.map((id) => [id, []]));
-  for (const one of [...asked.filter((request) => !endedByUs(request)), ...atStripe]) out.get(one.payment_id)?.push(one);
+  const { bankGave } = require('../paymentRefundService');
+  const counted = asked.filter((request) => !endedByUs(request)).map((request) => (bankGave(request, request.payment) ? { ...request, status: 'succeeded' } : request));
+  for (const one of [...counted, ...atStripe]) out.get(one.payment_id)?.push(one);
   for (const list of out.values()) list.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   return out;
 }
