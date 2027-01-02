@@ -210,7 +210,10 @@ fun CrewDayVisitScreen(
         toast = toast,
     ) { read ->
         // Beside what the bank approved, paying and another card have their buttons there, and nowhere else on the page.
-        val page = read.householdPage(unknown || finishing != null)
+        val silent = unknown || finishing != null
+        val asked = remember(payNote, approved) { viewModel.lastAsked() }
+        val page = read.pageWhile(silent, asked)
+        val answers = read.answers(silent, asked)
         // Where the server offers no such tap, its own words say how the visit stands, also that the bank is being asked.
         val doubt = !read.bankWaiting && (payNote?.known == false || finishing?.seen == false) && read.offersPaying
         val thread = remember { BringIntoViewRequester() }
@@ -277,7 +280,7 @@ fun CrewDayVisitScreen(
                         CrewDayCard { CrewDayCrewLine(crew, onOpen = { actions.onOpenBusiness(crew.businessUserId) }) }
                     }
                 }
-                val report: @Composable () -> Unit = { Report(page, busy, viewModel) { open(CrewDayVisitSheet.Appeal) } }
+                val report: @Composable () -> Unit = { Report(page, busy, viewModel, answers) { open(CrewDayVisitSheet.Appeal) } }
                 val said = problem.takeIf { showing == null && foot.isEmpty() }
                 if (!unknown && finishing == null) CrewDayDebitPanel(page, viewModel.debit, busy == null)
                 when (stage) {

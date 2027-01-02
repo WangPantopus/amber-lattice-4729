@@ -916,6 +916,8 @@ data class CrewDayOrderBody(
 data class CrewDayLateBody(
     val minutes: Int,
     val date: String,
+    /** The press it belongs to: the same one again, after a lost answer, reaches nobody twice. Null from where nothing is numbered. */
+    @Json(name = "client_request_id") val clientRequestId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

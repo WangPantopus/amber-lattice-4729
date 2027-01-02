@@ -505,23 +505,31 @@ class CrewDayVisitViewModel
             tap: CrewDayPayTap,
             notice: String? = null,
             numbered: Boolean = visit?.numbers(tap) == true,
+            /** The offer or the extra work it says yes to. */
+            to: String? = null,
             call: suspend (tryId: String?) -> NetworkResult<CrewDayVisitResponse>,
         ) {
             if (busy.value != null || _payNote.value != null) return
             clearProblem()
             working(key)
-            goesOut(by = tap.takeIf { !numbered && it in setOf(CrewDayPayTap.Pay, CrewDayPayTap.Card) })
+            goesOut(CrewDayAsked(tap.name, to))
             viewModelScope.launch {
-                val note = noted(tap, numbered = numbered) ?: return@launch
+                val note = noted(tap, about = to, numbered = numbered) ?: return@launch
                 ended(key, note, sending(note) { call(note.tryId) }, notice)
             }
         }
 
-        /** Which tap that was, where it went out without a number: a "Pay", or another card for a payment that failed. Null for any other. */
-        private var sentAs: CrewDayPayTap? = null
+        /** Which tap that was; null where it can't be the one the page asks about later. */
+        private var sentAs: CrewDayAsked? = null
+
+        /** The last tap that takes money and has no end yet, also where only its bank is still to answer; null where nobody can say which. */
+        internal fun lastAsked(): CrewDayAsked? {
+            val note = _payNote.value?.takeIf { it.kind != CrewDayPayTap.Check.name } ?: return bank.asked
+            return CrewDayAsked(note.kind, note.about)
+        }
 
         /** A step goes to the server whose answer may ask the bank. */
-        private fun goesOut(by: CrewDayPayTap? = null) {
+        private fun goesOut(by: CrewDayAsked? = null) {
             sentAs = by
             sentAt = departures
             sentBy = notes.person()
@@ -559,7 +567,8 @@ class CrewDayVisitViewModel
                 bankStillWaits(note, answer) -> refresh()
                 answer is NetworkResult.Success -> went(key, answer.data, notice)
                 answer is NetworkResult.Failure -> {
-                    sayOf(note.ofMine(answer), answer.error.crewDayMessage)
+                    val waits = answer.error.crewDayCode == BANK_SILENT
+                    if (waits) finish(key, answer.error.crewDayMessage) else sayOf(note.ofMine(answer), answer.error.crewDayMessage)
                     refresh()
                 }
             }
@@ -805,11 +814,29 @@ class CrewDayVisitViewModel
             val extra = visit?.extra ?: return
             val body = CrewDayExtraAnswerBody(extra.id, approve, extra.totalCents)
             if (approve) return approveExtra(body)
-            step("decline_extra") { repository.answerExtra(id, body).also(::extraAnswered).visitAlone() }
+            sayNo(DECLINE_EXTRA) { repository.answerExtra(id, body).also(::extraAnswered).visitAlone() }
+        }
+
+        /**
+         * A no that asks no card. Where the bank is still to answer the yes to the same thing it can't be given: the server's sentence says so once,
+         * and the visit read anew shows what can.
+         */
+        private fun sayNo(
+            key: String,
+            call: suspend () -> NetworkResult<CrewDayVisitDto>,
+        ) {
+            var said: String? = null
+            stepSaying(key, { said }) {
+                val answer = call()
+                val error = (answer as? NetworkResult.Failure)?.error
+                if (error?.crewDayCode != BANK_SILENT) return@stepSaying answer
+                said = error.crewDayMessage
+                (repository.visit(id) as? NetworkResult.Success) ?: visit?.let { NetworkResult.Success(it) } ?: answer
+            }
         }
 
         private fun approveExtra(body: CrewDayExtraAnswerBody) =
-            paying(EXTRA_YES, CrewDayPayTap.Extra) { repository.answerExtra(id, body.copy(tryId = it)).also(::extraAnswered) }
+            paying(EXTRA_YES, CrewDayPayTap.Extra, to = body.id) { repository.answerExtra(id, body.copy(tryId = it)).also(::extraAnswered) }
 
         private fun extraAnswered(result: NetworkResult<*>) {
             val code = (result as? NetworkResult.Failure)?.error?.crewDayCode
@@ -857,7 +884,7 @@ class CrewDayVisitViewModel
                 if (now != null && same) {
                     val numbered = now.numbers(CrewDayPayTap.Pay)
                     val note = noted(CrewDayPayTap.Pay, numbered = numbered) ?: return@launch
-                    goesOut(by = CrewDayPayTap.Pay.takeIf { !numbered })
+                    goesOut(CrewDayAsked(CrewDayPayTap.Pay.name))
                     return@launch ended(PAY, note, sending(note) { repository.pay(id, shown.yes(), note.tryId) })
                 }
                 now?.let(::show)
@@ -924,7 +951,7 @@ class CrewDayVisitViewModel
             val about = came?.cardTerms?.shown
             val numbers = came?.numbers(CrewDayPayTap.Check) == true
             val note = if (numbers) noted(CrewDayPayTap.Check, about) ?: return else null
-            val ask = CrewDayBankPage.Ask(asked, note, about, came?.approvalTerms(), who, sentAs?.name.takeIf { note == null })
+            val ask = CrewDayBankPage.Ask(asked, note, about, came?.approvalTerms(), who, sentAs)
             // Also one that came back to the front before the answer did: the visit is read anew first.
             if (front && departures == sentAt) return openBank(ask)
             hold(ask)
@@ -1043,9 +1070,9 @@ class CrewDayVisitViewModel
             val body = CrewDaySettleBody(answer, offer?.id, offer?.totalCents.takeIf { answer == ACCEPT }, shown?.yes())
             if (answer == ACCEPT) {
                 // A yes to a lower price or to the work put right lets the payment go on.
-                paying("$SETTLE$answer", CrewDayPayTap.Settle) { repository.settleProblem(id, body.copy(tryId = it)) }
+                paying("$SETTLE$answer", CrewDayPayTap.Settle, to = offer?.id) { repository.settleProblem(id, body.copy(tryId = it)) }
             } else {
-                step("$SETTLE$answer") { repository.settleProblem(id, body).visitAlone() }
+                sayNo("$SETTLE$answer") { repository.settleProblem(id, body).visitAlone() }
             }
         }
 
@@ -1232,6 +1259,7 @@ class CrewDayVisitViewModel
                 // This card takes its place. What was open about the one before can't block it any more.
                 bank.settled()
                 val seen = visit ?: return@launch working(null)
+                sentAs = CrewDayAsked(CrewDayPayTap.Card.name, HOLD.takeUnless { cardTerms.read.value?.pays == true })
                 if (cardTerms.plain == card || !seen.numbers(CrewDayPayTap.Card)) {
                     sayPlainYes(card, terms)
                 } else {
@@ -1295,7 +1323,6 @@ class CrewDayVisitViewModel
             val waited = visit?.waitsForCard == true
             val pays = cardTerms.read.value?.pays == true
             val note = if (pays) noted(CrewDayPayTap.Card, numbered = false) ?: return else null
-            sentAs = CrewDayPayTap.Card.takeIf { pays }
             cardTerms.goesPlain(card, terms)
             cardTerms.sending(numbered = false, once = pays)
             val body = CrewDayCardBody(card, yes = terms.yes())
@@ -1684,6 +1711,7 @@ class CrewDayVisitViewModel
                 working(null)
                 return paying(CARD, CrewDayPayTap.Card, numbered = false) { repository.changeCard(id, CrewDayCardBody(setup)) }
             }
+            sentAs = CrewDayAsked(CrewDayPayTap.Card.name, HOLD)
             cardTerms.goesPlain(setup, terms = null)
             when (val result = repository.changeCard(id, CrewDayCardBody(setup))) {
                 is NetworkResult.Success -> {
@@ -1938,6 +1966,9 @@ class CrewDayVisitViewModel
             const val ASK_DATE = "ask_date"
             const val ACCEPT = "accept"
             const val HELP = "help"
+
+            /** Not now: the bank is still to answer an earlier yes. */
+            private const val BANK_SILENT = "BANK_SILENT"
             const val PRICE_PHOTOS = 3
             private const val SETUP = "crewDay.card.setup"
             private const val SAVED = "crewDay.card.saved"

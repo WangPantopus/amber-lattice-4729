@@ -267,6 +267,8 @@ data class CrewDayExtraDto(
     @Json(name = "expires_text") val expiresText: String? = null,
     /** The server's clock as it answered: what is left is counted from it, never from the phone's. */
     @Json(name = "server_now") val serverNow: String? = null,
+    /** False while the bank is still to answer the yes to it. Null from an older server. */
+    @Json(name = "can_decline") val canDecline: Boolean? = null,
 )
 
 /** How the last extra ended, in the server's words. */
@@ -451,6 +453,9 @@ data class CrewDayOfferToSettleDto(
     @Json(name = "you_keep_cents") val youKeepCents: Int? = null,
     /** To the household: the sum and the card a yes pays with; null when the hold that stands can be taken. */
     val pay: CrewDayPayDto? = null,
+    /** To the household, of an open offer only: what may be answered now. A lower price waits while a bank is silent. Null from an older server. */
+    @Json(name = "can_accept") val canAccept: Boolean? = null,
+    @Json(name = "can_decline") val canDecline: Boolean? = null,
 ) {
     val isOpen: Boolean get() = status == "open"
 
@@ -1328,6 +1333,8 @@ data class CrewDayShareAddressBody(
 @JsonClass(generateAdapter = true)
 data class CrewDayTextBody(
     val text: String,
+    /** The press it belongs to: the same one again, after a lost answer, reaches nobody twice. Null from where nothing is numbered. */
+    @Json(name = "client_request_id") val clientRequestId: String? = null,
 )
 
 /** Reserving for exactly the total that was shown, or ([quoteNo] null) another card for the visit. */

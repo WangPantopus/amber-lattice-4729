@@ -44,6 +44,23 @@ internal fun CrewDayVisitDto.numbers(tap: CrewDayPayTap): Boolean = tries.orEmpt
 /** What the server says of the very tap in this note; null where it says nothing of it. */
 internal fun CrewDayPayNote.ofMine(answer: NetworkResult<CrewDayVisitResponse>): CrewDayTryDto? = answer.tried?.takeIf { it.id == tryId }
 
+/** A tap that takes money, by its name, and what it said yes to. A hold's other card names [HOLD]: it isn't for a payment that failed. */
+internal data class CrewDayAsked(
+    val tap: String?,
+    val to: String? = null,
+) {
+    /** It may have been the yes to that very offer or extra work. Also where nobody can say any more which tap it was. */
+    fun mayBeYesTo(
+        what: CrewDayPayTap,
+        id: String?,
+    ): Boolean {
+        val known = CrewDayPayTap.entries.firstOrNull { it.name == tap && it != CrewDayPayTap.Check } ?: return true
+        return known == what && (to == null || to == id)
+    }
+}
+
+internal const val HOLD = "hold"
+
 internal const val CARD_STATUS_TEXT = "We can't confirm this card change. Check the visit before doing anything else."
 
 /** Another card that went out with a number: only what the server says of that very number ends it. Without one the older rules stay. */

@@ -30,7 +30,10 @@ data class CrewDayPayNote(
     val numbered: Boolean = false,
     /** How it ended is known, but something of the visit is still open: until that is over too, nothing may be tapped anew. */
     val known: Boolean = false,
-    /** With the bank's own page: the server's code for the card it was opened for. It says nothing about the card, and another one has another. */
+    /**
+     * With the bank's own page: the server's code for the card it was opened for. It says nothing about the card, and another one has another.
+     * With a yes to an offer or to extra work: the server's id of that.
+     */
     val about: String? = null,
 ) {
     val tryId: String? get() = id.takeIf { numbered }
@@ -70,8 +73,10 @@ data class CrewDayBankNote(
     val about: String?,
     val cents: Int?,
     val word: CrewDayBankWord,
-    /** The tap it came to, where the server takes no number for it: what the visit says of its payment can end the question then. */
+    /** The tap it came to. Where the server takes no number for the bank's word, what the visit says of its payment can end the question then. */
     val by: String? = null,
+    /** What that tap said yes to, where it was one of several things: the server's id of an offer or of extra work. */
+    val to: String? = null,
 )
 
 /**
@@ -221,8 +226,15 @@ class CrewDayPayNotes
             val said = runCatching { JSONObject(bankFileOf(visitId).readText()) }.getOrNull() ?: return null
             val word = CrewDayBankWord.entries.firstOrNull { it.name == said.text("word") } ?: return null
             val cents = said.optInt("cents").takeIf { it > 0 }
-            return CrewDayBankNote(said.text("accountId").orEmpty(), said.text("noteId"), said.text("about"), cents, word, said.text("by"))
-                .takeIf { it.accountId == me }
+            return CrewDayBankNote(
+                accountId = said.text("accountId").orEmpty(),
+                noteId = said.text("noteId"),
+                about = said.text("about"),
+                cents = cents,
+                word = word,
+                by = said.text("by"),
+                to = said.text("to"),
+            ).takeIf { it.accountId == me }
         }
 
         /** On the disk before this returns. False: it isn't there, or its person isn't signed in any more. */
@@ -238,6 +250,7 @@ class CrewDayPayNotes
                         .put("numbered", false)
                         .put("word", note.word.name)
                         .putOpt("by", note.by)
+                        .putOpt("to", note.to)
                         .putOpt("noteId", note.noteId)
                         .putOpt("about", note.about)
                         .putOpt("cents", note.cents)

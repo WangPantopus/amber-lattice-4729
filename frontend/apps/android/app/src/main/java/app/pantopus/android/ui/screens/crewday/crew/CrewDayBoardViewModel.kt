@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCanDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayLateHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
@@ -245,6 +246,7 @@ class CrewDayBoardViewModel
             _team.value = null
             _past.value = null
             _outOfReach.value = null
+            _lateUnheard.value = null
             reach = CrewDayReachDto()
             calendarReview.drop()
         }
@@ -350,7 +352,12 @@ class CrewDayBoardViewModel
             _outOfReach.value = missed.takeIf { it.isNotEmpty() }?.let { CrewDayOutOfReach(late.text, it) }
             // With homes out of reach the page says it, and there it stays.
             if (missed.isEmpty()) late.text ?: "${homes(late.moved)} told." else null
-        }) { repository.runningLate(dayId, minutes, date) }
+        }) { repository.runningLate(dayId, minutes, date).also { _lateUnheard.value = repository.lateUnheard(dayId) } }
+
+        private val _lateUnheard = MutableStateFlow(repository.lateUnheard(dayId))
+
+        /** A "Running late" that got no answer: the same press can go out again. */
+        val lateUnheard: StateFlow<CrewDayLateBody?> = _lateUnheard.asStateFlow()
 
         private val _outOfReach = MutableStateFlow<CrewDayOutOfReach?>(null)
 

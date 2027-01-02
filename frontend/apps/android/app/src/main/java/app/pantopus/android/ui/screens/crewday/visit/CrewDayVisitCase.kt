@@ -42,6 +42,7 @@ internal fun Report(
     visit: CrewDayVisitDto,
     busy: String?,
     viewModel: CrewDayVisitViewModel,
+    answers: CrewDayAnswers,
     onAppeal: () -> Unit,
 ) {
     val report = visit.problem ?: return
@@ -50,21 +51,19 @@ internal fun Report(
     if (offer != null && offer.isOpen) {
         CrewDayCard(title = offerTitle(visit, offer), modifier = Modifier.testTag("crewDay.case.offer")) {
             CrewDaySettleOffer(offer, report.originalTotalCents)
-            if (report.can.answer) {
-                Answer(
-                    offer,
-                    busy,
-                    onAccept = { if (offer.kind == LOWER_PRICE) accepting = true else viewModel.settle(CrewDayVisitViewModel.ACCEPT) },
-                ) {
-                    viewModel.settle("decline")
+            if (answers.yes || answers.no) {
+                val accept: () -> Unit = {
+                    if (offer.kind == LOWER_PRICE) accepting = true else viewModel.settle(CrewDayVisitViewModel.ACCEPT)
                 }
+                val decline: () -> Unit = { viewModel.settle("decline") }
+                Answer(offer, busy, accept.takeIf { answers.yes }, decline.takeIf { answers.no })
             }
         }
     }
     // While the return visit is only agreed, the card at the top of the page says so already.
     report.comingBack?.takeIf { it.status != "booked" }?.let { back ->
         CrewDayComingBack(back)
-        if (back.status == "reported" && report.can.answer) IsItRight(visit.payBeside("answer"), busy, viewModel)
+        if (back.status == "reported" && (answers.yes || answers.no)) IsItRight(visit.payBeside("answer"), busy, viewModel, answers)
     }
     // Opened by Pantopus over the crew's late report: the household said nothing, and nothing is missing from it.
     val theirs = !report.isBare || report.can.withdraw || report.photos.isNotEmpty()
@@ -99,7 +98,7 @@ internal fun Report(
         }
     }
     CrewDayHistory(report.history)
-    if (accepting && offer != null && offer.isOpen) {
+    if (accepting && answers.yes && offer?.isOpen == true) {
         AcceptSheet(visit, offer, busy, onClose = { accepting = false }) {
             accepting = false
             viewModel.settle(CrewDayVisitViewModel.ACCEPT, offer.pay)
@@ -113,25 +112,30 @@ private fun IsItRight(
     pay: CrewDayPayDto?,
     busy: String?,
     viewModel: CrewDayVisitViewModel,
+    answers: CrewDayAnswers,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         PayWords(pay)
-        CrewDayButton(
-            "It's right now",
-            { viewModel.settle(CrewDayVisitViewModel.ACCEPT, pay) },
-            Modifier.testTag("crewDay.case.right"),
-            busy = busy == CrewDayVisitViewModel.SETTLE + CrewDayVisitViewModel.ACCEPT,
-            enabled = busy == null,
-        )
-        CrewDayButton(
-            "Still not right",
-            { viewModel.settle("decline") },
-            Modifier.testTag("crewDay.case.notRight"),
-            CrewDayButtonStyle.Secondary,
-            busy = busy == CrewDayVisitViewModel.SETTLE + "decline",
-            enabled = busy == null,
-        )
-        CrewDayQuiet("If it's right, the case closes and the payment goes on.")
+        if (answers.yes) {
+            CrewDayButton(
+                "It's right now",
+                { viewModel.settle(CrewDayVisitViewModel.ACCEPT, pay) },
+                Modifier.testTag("crewDay.case.right"),
+                busy = busy == CrewDayVisitViewModel.SETTLE + CrewDayVisitViewModel.ACCEPT,
+                enabled = busy == null,
+            )
+        }
+        if (answers.no) {
+            CrewDayButton(
+                "Still not right",
+                { viewModel.settle("decline") },
+                Modifier.testTag("crewDay.case.notRight"),
+                CrewDayButtonStyle.Secondary,
+                busy = busy == CrewDayVisitViewModel.SETTLE + "decline",
+                enabled = busy == null,
+            )
+        }
+        if (answers.yes) CrewDayQuiet("If it's right, the case closes and the payment goes on.")
     }
 }
 
@@ -159,8 +163,9 @@ private fun offerTitle(
 private fun Answer(
     offer: CrewDayOfferToSettleDto,
     busy: String?,
-    onAccept: () -> Unit,
-    onDecline: () -> Unit,
+    /** Null for an answer that can't be given now. */
+    onAccept: (() -> Unit)?,
+    onDecline: (() -> Unit)?,
 ) {
     val yes =
         when (offer.kind) {
@@ -169,21 +174,25 @@ private fun Answer(
             else -> "That settles it"
         }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        CrewDayButton(
-            yes,
-            onAccept,
-            Modifier.testTag("crewDay.case.accept"),
-            busy = busy == CrewDayVisitViewModel.SETTLE + CrewDayVisitViewModel.ACCEPT,
-            enabled = busy == null,
-        )
-        CrewDayButton(
-            "No, that doesn't settle it",
-            onDecline,
-            Modifier.testTag("crewDay.case.decline"),
-            CrewDayButtonStyle.Secondary,
-            busy = busy == CrewDayVisitViewModel.SETTLE + "decline",
-            enabled = busy == null,
-        )
+        if (onAccept != null) {
+            CrewDayButton(
+                yes,
+                onAccept,
+                Modifier.testTag("crewDay.case.accept"),
+                busy = busy == CrewDayVisitViewModel.SETTLE + CrewDayVisitViewModel.ACCEPT,
+                enabled = busy == null,
+            )
+        }
+        if (onDecline != null) {
+            CrewDayButton(
+                "No, that doesn't settle it",
+                onDecline,
+                Modifier.testTag("crewDay.case.decline"),
+                CrewDayButtonStyle.Secondary,
+                busy = busy == CrewDayVisitViewModel.SETTLE + "decline",
+                enabled = busy == null,
+            )
+        }
         CrewDayQuiet("Saying nothing keeps this open. It never counts as a yes.")
     }
 }

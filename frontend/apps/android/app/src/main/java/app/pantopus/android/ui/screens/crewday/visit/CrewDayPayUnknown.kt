@@ -19,8 +19,10 @@ import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.theme.Spacing
 
-/** Every step that takes money, and the no beside extra work: after a yes that got no answer it would be a second one. */
-private val TAKES_MONEY = setOf("looks_good", "fix_card", "approve_extra", "decline_extra", "pick_date")
+/** Every step that takes money, and the no beside extra work: after a yes to it that got no answer it would be a second one. */
+private val TAKES_MONEY = setOf("looks_good", "fix_card", "approve_extra", DECLINE_EXTRA, "pick_date")
+
+internal const val DECLINE_EXTRA = "decline_extra"
 
 /**
  * The visit while nobody knows whether a tap that takes money went through: everything on it but those taps. What isn't about money stays,
@@ -34,6 +36,38 @@ internal fun CrewDayVisitDto.withoutPaying(): CrewDayVisitDto =
         problem = problem?.let { it.copy(can = it.can.copy(answer = false)) },
         asks = asks.map { ask -> if (ask.holdsCard) ask.copy(actions = ask.actions.filterNot { it.key == "yes" }) else ask },
     )
+
+/**
+ * The visit's page. While it isn't known what became of [asked], the last tap that takes money ([silent]), the no beside extra work stays: it asks
+ * no card. Not where that tap may have been the yes to the same work, nor where the server says that it can't be given now.
+ */
+internal fun CrewDayVisitDto.pageWhile(
+    silent: Boolean,
+    asked: CrewDayAsked?,
+): CrewDayVisitDto {
+    val page = householdPage(silent)
+    val keeps = silent && !bankWaiting && asked?.mayBeYesTo(CrewDayPayTap.Extra, extra?.id) == false
+    val steps = if (keeps) actions.filter { it.key == DECLINE_EXTRA || it in page.actions } else page.actions
+    return page.copy(actions = if (extra?.canDecline == false) steps.filterNot { it.key == DECLINE_EXTRA } else steps)
+}
+
+/** What may be said now to the crew's offer, or to what it says it has put right. */
+internal data class CrewDayAnswers(
+    val yes: Boolean,
+    val no: Boolean,
+)
+
+/** The same for an open report. What the server says of an offer counts while that is open; of a return visit it says nothing there. */
+internal fun CrewDayVisitDto.answers(
+    silent: Boolean,
+    asked: CrewDayAsked?,
+): CrewDayAnswers {
+    val may = problem?.can?.answer == true && !bankWaiting
+    val offer = problem?.offer
+    val open = offer?.takeIf { it.isOpen }
+    val ours = silent && asked?.mayBeYesTo(CrewDayPayTap.Settle, offer?.id) != false
+    return CrewDayAnswers(yes = may && !silent && open?.canAccept != false, no = may && !ours && open?.canDecline != false)
+}
 
 /** Its yes moves the visit, and the hold with it. The same question from a crew that is late names no card, and takes none. */
 internal val CrewDayAskDto.holdsCard: Boolean get() = card != null && actions.any { it.key == "yes" }

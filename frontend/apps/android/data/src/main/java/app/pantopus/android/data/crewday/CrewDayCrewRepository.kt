@@ -67,6 +67,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -83,6 +84,9 @@ open class CrewDayCrewRepository
     constructor(
         private val api: CrewDayCrewApi,
     ) {
+        private val presses = CrewDayPresses()
+        private val lateUnheard = ConcurrentHashMap<String, CrewDayLateBody>()
+
         open suspend fun list(businessId: String): NetworkResult<CrewDayListDto> = crewDayCall { api.list(businessId) }
 
         /** Null: the server couldn't read them. */
@@ -314,7 +318,7 @@ open class CrewDayCrewRepository
         open suspend fun messageAll(
             dayId: String,
             text: String,
-        ): NetworkResult<CrewDayStep> = stepOf { api.messageAll(dayId, CrewDayTextBody(text)) }
+        ): NetworkResult<CrewDayStep> = presses.once("message $dayId", text) { stepOf { api.messageAll(dayId, CrewDayTextBody(text, it)) } }
 
         /** Whether homes may join on the day itself, and the minutes kept free after each. */
         open suspend fun setWalkUps(
@@ -336,11 +340,18 @@ open class CrewDayCrewRepository
             homeIds: List<String>,
         ): NetworkResult<CrewDayStep> = stepOf { api.setOrder(dayId, CrewDayOrderBody(homeIds)) }
 
+        /** The last "Running late" of this day, while nobody knows whether every home was told. */
+        open fun lateUnheard(dayId: String): CrewDayLateBody? = lateUnheard[dayId]
+
         open suspend fun runningLate(
             dayId: String,
             minutes: Int,
             date: String,
-        ): NetworkResult<CrewDayStep> = stepOf { api.runningLate(dayId, CrewDayLateBody(minutes, date)) }
+        ): NetworkResult<CrewDayStep> =
+            presses.once("late $dayId", "$minutes $date") { stepOf { api.runningLate(dayId, CrewDayLateBody(minutes, date, it)) } }.also {
+                val silent = (it as? NetworkResult.Failure)?.error?.isSilent == true
+                if (silent) lateUnheard[dayId] = CrewDayLateBody(minutes, date) else lateUnheard.remove(dayId)
+            }
 
         // ── One home ──
 

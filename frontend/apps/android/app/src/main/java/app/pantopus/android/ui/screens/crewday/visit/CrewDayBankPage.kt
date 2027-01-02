@@ -58,6 +58,9 @@ internal class CrewDayBankPage(
             return was.noteId?.let { CrewDayPayNote(was.accountId, CrewDayPayTap.Check.name, it, numbered = true, about = was.about) }
         }
 
+    /** The tap it was opened for; null where nobody can say. */
+    val asked: CrewDayAsked? get() = kept?.let { CrewDayAsked(it.by, it.to) }
+
     /** That very note, where it still stands. */
     val own: CrewDayPayNote? get() = notes.of(visitId)?.takeIf { it.isSame(opening) && it.about == about }
 
@@ -140,7 +143,8 @@ internal class CrewDayBankPage(
         was: CrewDayApproved?,
     ) {
         if (was == null || was.sure || was != _approved.value) return
-        val by = kept?.takeIf { it.noteId == null }?.by ?: return
+        val by = kept?.takeIf { it.noteId == null && it.to == null }?.by ?: return
+        if (by != CrewDayPayTap.Pay.name && by != CrewDayPayTap.Card.name) return
         if (now.status != PAYMENT_FAILED || now.pay == null) return
         val none = by == CrewDayPayTap.Pay.name && now.noPaymentOpen == true
         val waits = now.paymentNeedsApproval == true && now.waitsOn(was) && now.pay.names(was)
@@ -159,13 +163,13 @@ internal class CrewDayBankPage(
         note: CrewDayPayNote?,
         about: String?,
         cents: Int?,
-        by: String?,
+        by: CrewDayAsked?,
     ): Boolean {
         settled()
         val who = notes.person() ?: return false
         here = true
         notes.goesToBank(visitId)
-        if (notes.keepBank(visitId, CrewDayBankNote(who, note?.id, about, cents, CrewDayBankWord.Open, by))) return true
+        if (notes.keepBank(visitId, CrewDayBankNote(who, note?.id, about, cents, CrewDayBankWord.Open, by?.tap, by?.to))) return true
         closed()
         return false
     }
@@ -190,8 +194,8 @@ internal class CrewDayBankPage(
         val about: String?,
         val terms: List<Any?>?,
         val who: String,
-        /** The tap it came to, where the server takes no number for it. */
-        val by: String?,
+        /** The tap it came to. */
+        val by: CrewDayAsked?,
     )
 
     /** Still the current tap, of the same person. A server that takes no number for it writes no note: then no tap at all may stand. */
