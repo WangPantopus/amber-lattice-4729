@@ -32,7 +32,7 @@ const partsText = (c: Counts, parts: [keyof Counts, string][]) => parts.filter((
 
 /** What a number is made of, in the order it is read. */
 const COLUMNS: { label: string; means: string; cell: (c: Counts) => string }[] = [
-  { label: 'People', means: 'Different people with an account.', cell: (c) => num(c.people) },
+  { label: 'People', means: 'Different people with an account in one week. Weeks can’t be added up: many of them are the same people.', cell: (c) => (c.people === null ? '—' : num(c.people)) },
   { label: 'Used', means: 'Chat turns, drafts, checks and briefs. A chat counts for Ask Pantopus, also when it led to a card of another product.', cell: (c) => num(c.uses) },
   { label: 'Suggested', means: 'Cards with a button that somebody was shown.', cell: (c) => num(c.proposals) },
   { label: 'Approved', means: 'Cards where a button that does something was pressed.', cell: (c) => num(c.approved) },
@@ -65,6 +65,7 @@ function Table({ first, rows, least }: { first: string; rows: { key: string; lab
                 {row.open ? <button type="button" onClick={row.open} className="min-h-[44px] text-left text-violet-700 hover:underline dark:text-violet-300">{row.label}</button> : <span className="flex min-h-[44px] items-center">{row.label}</span>}
               </th>
               {row.cell.few ? <td colSpan={COLUMNS.length} className="px-3 py-2 text-app-text-secondary">{row.strong ? 'Too few people to show this.' : `Fewer than ${least} people in a week.`}</td>
+                : row.cell.unread ? <td colSpan={COLUMNS.length} className="px-3 py-2 text-app-text-secondary">This week couldn’t be counted. Try again in a minute.</td>
                 : row.cell.people === 0 ? <td colSpan={COLUMNS.length} className="px-3 py-2 text-app-text-secondary">Nobody used it.</td>
                   : COLUMNS.map((one) => <td key={one.label} className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-app-text">{one.cell(row.cell as Counts)}</td>)}
             </tr>
@@ -121,7 +122,7 @@ export default function AdminAssistantPage() {
           </div>
         ) : !card ? <div role="status" aria-label="Loading the numbers" className="h-64 animate-pulse rounded-xl bg-app-surface motion-reduce:animate-none" /> : (
           <>
-            <p className="max-w-3xl text-sm text-app-text-secondary">The last {card.weeks.length} finished weeks, Monday to Sunday in Pacific time. Counts only: nobody’s words or names are read. A row that stands on fewer than {card.min_distinct_people} people isn’t shown, and a total leaves those weeks out.</p>
+            <p className="max-w-3xl text-sm text-app-text-secondary">The last {card.weeks.length} finished weeks, Monday to Sunday in Pacific time. Counts only: nobody’s words or names are read. A row that stands on fewer than {card.min_distinct_people} people isn’t shown, and a total leaves those weeks out. Each week was counted once, the first time this page was opened after it ended, and doesn’t change any more.</p>
             <div className="grid max-w-3xl gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor={ids.product} className="mb-1 block text-sm font-semibold text-app-text">Product</label>
@@ -143,9 +144,9 @@ export default function AdminAssistantPage() {
             {one ? (
               <Table first="Week" least={card.min_distinct_people} rows={[{ key: 'all', label: one.total_of === card.weeks.length ? `All ${card.weeks.length} weeks` : `${one.total_of} of ${card.weeks.length} weeks`, cell: one.total, strong: true }, ...card.weeks.map((each, i) => ({ key: each, label: weekText(each), cell: one.weeks[i] }))]} />
             ) : (
-              <Table first="Product" least={card.min_distinct_people} rows={[{ key: 'all', label: at < 0 && card.all.total_of < card.weeks.length ? `All products, ${card.all.total_of} of ${card.weeks.length} weeks` : 'All products', cell: pick(card.all), strong: true }, ...card.products.map((each) => ({ key: each.key, label: at < 0 && !each.total.few && each.total_of < card.weeks.length ? `${each.label}, ${each.total_of} of ${card.weeks.length} weeks` : each.label, cell: pick(each), open: () => setProduct(each.key) }))]} />
+              <Table first="Product" least={card.min_distinct_people} rows={[{ key: 'all', label: at < 0 && card.all.total_of < card.weeks.length ? `All products, ${card.all.total_of} of ${card.weeks.length} weeks` : 'All products', cell: pick(card.all), strong: true }, ...card.products.map((each) => ({ key: each.key, label: at < 0 && !each.total.few && !each.total.unread && each.total_of < card.weeks.length ? `${each.label}, ${each.total_of} of ${card.weeks.length} weeks` : each.label, cell: pick(each), open: () => setProduct(each.key) }))]} />
             )}
-            {top && !top.few && PARTS.some((each) => partsText(top, each.parts)) ? (
+            {top && !top.few && !top.unread && PARTS.some((each) => partsText(top, each.parts)) ? (
               <ul className="space-y-1 text-sm text-app-text" data-testid="admin-assistant-parts">
                 {PARTS.map((each) => ({ label: each.label, text: partsText(top, each.parts) })).filter((each) => each.text).map((each) => <li key={each.label}><span className="font-medium">{each.label}, {one ? one.label : 'all products'}: </span>{each.text}</li>)}
               </ul>
@@ -156,8 +157,8 @@ export default function AdminAssistantPage() {
                 <dl className="mt-2 space-y-2 text-sm">
                   {COLUMNS.map((each) => <div key={each.label}><dt className="inline font-medium text-app-text">{each.label}: </dt><dd className="inline text-app-text-secondary">{each.means}</dd></div>)}
                 </dl>
-                <p className="mt-3 text-sm text-app-text-secondary">A chat turn that led to a card is in the cost of that card’s product, and in the use of Ask Pantopus. A card is in the week it was shown. Cards in a chat somebody deleted are gone.</p>
-                {card.without_account.uses ? <p className="mt-3 text-sm text-app-text-secondary">Not in the table: {num(card.without_account.uses)} model calls without an account: an address somebody looked up without signing in, or an account that is closed since.</p> : null}
+                <p className="mt-3 text-sm text-app-text-secondary">A chat turn that led to a card is in the cost of that card’s product, and in the use of Ask Pantopus. A card is in the week it was shown. What became of it after the week was counted isn’t in it, and cards in a chat that was deleted before are gone.</p>
+                <p className="mt-3 text-sm text-app-text-secondary">Model calls without an account aren’t counted: an address somebody looked up without signing in, or an account that was closed before its week was counted. So the whole cost is a little higher.</p>
               </section>
               <section data-testid="admin-assistant-unknown">
                 <h2 className="text-base font-semibold text-app-text">What we can’t tell yet</h2>
