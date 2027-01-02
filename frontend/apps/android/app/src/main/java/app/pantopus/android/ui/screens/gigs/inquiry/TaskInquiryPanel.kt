@@ -144,7 +144,12 @@ private fun BusinessRow(
         if (business.sentAt != null && !isOut) {
             Text("Asked", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
         } else {
-            val action = if (isOut) "Check" else if (saved != null) "Draft" else "Ask"
+            val action =
+                when {
+                    isOut -> "Check"
+                    saved != null -> "Draft"
+                    else -> "Ask"
+                }
             CareButton(
                 action,
                 onEdit,

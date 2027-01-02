@@ -26,7 +26,8 @@ data class CleaningWords(
                 "$ask$place It’s for one visit. Please let me know the full price, and what is and isn’t included."
             else ->
                 "$ask$place I’d like it ${often.label.lowercase(Locale.US)}, and we’d agree on each visit after the first. " +
-                    "Please let me know the full price of the first visit, the price of each visit after it, and what is and isn’t included."
+                    "Please let me know the full price of the first visit, the price of each visit after it, " +
+                    "and what is and isn’t included."
         }
     }
 }
