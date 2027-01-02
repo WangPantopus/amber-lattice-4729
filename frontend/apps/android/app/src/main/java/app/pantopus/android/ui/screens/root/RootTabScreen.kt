@@ -661,6 +661,7 @@ import app.pantopus.android.ui.screens.scheduling.bookings.BookingDetailScreen
 import app.pantopus.android.ui.screens.scheduling.bookings.BookingsInboxScreen
 import app.pantopus.android.ui.screens.scheduling.bookings.MyDayScreen
 import app.pantopus.android.ui.screens.scheduling.bookings.MyDayVisitScreen
+import app.pantopus.android.ui.screens.scheduling.bookings.moveday.moveDayRoute
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.BookingSearchFilterScreen
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.GroupRosterScreen
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.ManualBookingScreen
@@ -6853,6 +6854,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onBack = { navController.popBackStack(SchedulingRoutes.MY_DAY_VISIT, inclusive = true) },
                     )
                 }
+                // Launch cut #5 (Public scheduling): hidden for the first launch.
+                if (LaunchFeatures.publicScheduling) moveDayRoute(navController, schedulingOwnerNavArgs())
                 composable(
                     route = SchedulingRoutes.BOOKING_DETAIL,
                     arguments =

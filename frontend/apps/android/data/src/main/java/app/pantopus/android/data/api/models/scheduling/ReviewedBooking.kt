@@ -15,6 +15,13 @@ data class ReviewedBooking(
     val hostUserId: String?,
 )
 
+/** One of several visits as they were on the screen: [ReviewedBooking] with whose it is. */
+data class ShownVisit(
+    val id: String,
+    val startAt: String,
+    val hostUserId: String?,
+)
+
 /** What this booking shows now, to send with a change to it. */
 fun BookingDto.reviewed(): ReviewedBooking? = startAt?.let { ReviewedBooking(startAt = it, hostUserId = hostUserId) }
 
@@ -29,21 +36,42 @@ class ReviewedBookingJsonAdapter {
             writer.nullValue()
             return
         }
-        val previous = writer.serializeNulls
-        writer.serializeNulls = true
+        writer.shown(id = null, startAt = value.startAt, hostUserId = value.hostUserId)
+    }
+
+    @ToJson
+    fun toJson(
+        writer: JsonWriter,
+        value: ShownVisit,
+    ) = writer.shown(id = value.id, startAt = value.startAt, hostUserId = value.hostUserId)
+
+    private fun JsonWriter.shown(
+        id: String?,
+        startAt: String,
+        hostUserId: String?,
+    ) {
+        val previous = serializeNulls
+        serializeNulls = true
         try {
-            writer.beginObject()
-            writer.name("start_at").value(value.startAt)
-            writer.name("host_user_id").value(value.hostUserId)
-            writer.endObject()
+            beginObject()
+            if (id != null) name("id").value(id)
+            name("start_at").value(startAt)
+            name("host_user_id").value(hostUserId)
+            endObject()
         } finally {
-            writer.serializeNulls = previous
+            serializeNulls = previous
         }
     }
 
     /** Requests only; Moshi wants both directions. */
     @FromJson
     fun fromJson(reader: JsonReader): ReviewedBooking? {
+        reader.skipValue()
+        return null
+    }
+
+    @FromJson
+    fun visitFromJson(reader: JsonReader): ShownVisit? {
         reader.skipValue()
         return null
     }

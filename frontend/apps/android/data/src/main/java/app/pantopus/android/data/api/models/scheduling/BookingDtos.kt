@@ -65,6 +65,8 @@ data class BookingDto(
     /** Another time the business suggested (`booking_new_time`; contract 14, section 9). */
     @Json(name = "new_time") val newTime: BookingNewTimeDto? = null,
     @Json(name = "policy_snapshot") val policySnapshot: Map<String, Any?>? = null,
+    /** On a business's list, for whoever runs its bookings: the last new time asked about. */
+    val asked: AskedNewTimeDto? = null,
 )
 
 /** A fresh public choice for one cancelled visit. The host id is specific to this service. */
