@@ -24,7 +24,6 @@ const { isUnpublishedBusiness } = require('../../utils/visibilityPolicy');
 const { UNPUBLISHED_BUSINESS_REFUSAL } = require('../chatBusinessAccess');
 const { audit } = require('../businessActing');
 const { isFeatureEnabled } = require('../featureFlagService');
-const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 const shared = require('../businessMoney/shared');
 const invoicePayments = require('../businessMoney/invoicePayments');
 const invoiceSending = require('../businessMoney/invoices');
@@ -239,11 +238,6 @@ async function listMine(customerId, { status = null, cursor = null, limit = 20 }
 
 // ── Sending ──────────────────────────────────────────────────
 
-async function businessZone(businessId) {
-  const zone = await shared.businessTimeZone(businessId);
-  return zone !== 'UTC' && DateTime.local({ zone }).isValid ? zone : FALLBACK_TIME_ZONE;
-}
-
 /** The most a part deposit can be: the tax is on the final bill, whose lines must cover it and the card minimum. */
 function depositMax(subtotal, tax) {
   const most = subtotal - Math.max(tax, invoicePayments.MIN_CARD_CENTS);
@@ -297,7 +291,7 @@ async function checkedQuote(businessId, body) {
   if (body.start_at && new Date(body.start_at).getTime() > Date.now() + MAX_START_AHEAD_DAYS * 24 * 60 * 60 * 1000) {
     throw fail(422, 'VALIDATION', 'Choose a time within the next year.', { field: 'start_at' });
   }
-  const zone = await businessZone(businessId);
+  const zone = await shared.businessClock(businessId);
   const startAt = body.start_at ? new Date(body.start_at).toISOString() : null;
   const until = goodUntil(body.expires_at, zone);
   if (body.catalog_item_id) {
@@ -334,7 +328,7 @@ async function preview(businessId, body) {
   const [basis, ready, zone] = await Promise.all([
     quoteFeeBasis({ businessUserId: businessId, customerUserId: body.customer_user_id || null }),
     shared.payoutAccountReady(businessId).then(Boolean),
-    businessZone(businessId),
+    shared.businessClock(businessId),
   ]);
   const most = depositMax(subtotal, tax);
   // One-tap deposits, in whole dollars; none the rules refuse.

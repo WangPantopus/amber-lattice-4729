@@ -18,7 +18,7 @@ const { isFeatureEnabled } = require('../featureFlagService');
 const { zoneFor, inZone, monthDay, fullClock, iso } = require('../ai/plainTimes');
 const { money } = require('../businessMoney/shared');
 const { describeBookings } = require('./bookingPlace');
-const { schedulingOn } = require('./schedulingShared');
+const { customerZone, schedulingOn } = require('./schedulingShared');
 
 const SWITCH = 'booking_new_time';
 const TAKEN = ['SLOT_TAKEN', 'SLOT_FULL', 'DAILY_CAP_REACHED'];
@@ -61,18 +61,18 @@ function wordsOf(booking, { zone, name, service, now: at }) {
 }
 
 /** Where the clock of a customer's booking is read: where they booked it, else theirs, else the booking page's for a guest. */
-const zoneOf = async (booking, userId, page = null) => booking.invitee_timezone || (userId ? await zoneFor(userId) : page?.timezone || 'UTC');
+const zoneOf = async (booking, userId, page = null) => await customerZone(booking) || (userId ? await zoneFor(userId) : page?.timezone || 'UTC');
 
 /** The words for each of these bookings of one customer (null: a guest) that has a suggested time: booking id → the words. */
 async function wordsFor(userId, bookings, { now, zoneFrom }) {
   const open = bookings.filter((booking) => isOpen(booking, userId, now.getTime()));
   if (!open.length) return new Map();
   const { isBlocked } = require('../blockService');
-  const [described, zone, blocked] = await Promise.all([describeBookings(open, { viewer: 'customer', viewerId: userId }), zoneFrom(),
+  const [described, zone, zones, blocked] = await Promise.all([describeBookings(open, { viewer: 'customer', viewerId: userId }), zoneFrom(), Promise.all(open.map(customerZone)),
     // Across a block the booking can't be moved (bookingService.assertNoBlock): only keeping it is offered.
     Promise.all(open.map((booking) => (userId ? isBlocked(userId, booking.owner_id).catch(() => false) : false)))]);
   return new Map(open.map((booking, i) => {
-    const { stays: _stays, ...words } = wordsOf(booking, { zone: booking.invitee_timezone || zone, name: described.get(booking.id)?.with_name, service: described.get(booking.id)?.service_name, now });
+    const { stays: _stays, ...words } = wordsOf(booking, { zone: zones[i] || zone, name: described.get(booking.id)?.with_name, service: described.get(booking.id)?.service_name, now });
     return [booking.id, blocked[i] ? { ...words, actions: words.actions.filter((one) => one.kind !== 'booking_new_time_yes') } : words];
   }));
 }

@@ -11,7 +11,7 @@ const returnedRefunds = require('../returnedRefunds');
 const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
-const { businessTimeZone, money, payerShortName, readByIds } = require('../businessMoney/shared');
+const { businessClock, money, payerShortName, readByIds } = require('../businessMoney/shared');
 const { chargeNowCents, MIN_CARD_CENTS, DECLINED, backText, cancelRefundCents, cancellationPayment, missedRefundCents, payoutAfter, supportUrl } = require('./schedulingPaymentsService');
 const { heldForDeposit, schedulingOn } = require('./schedulingShared');
 
@@ -238,7 +238,7 @@ async function payLinkFor(booking, described, serviceName) {
   const { PAY_LINK_MIN, PAY_LINK_MAX } = payLinks();
   const cents = described.balance_cents;
   if (cents < PAY_LINK_MIN || cents > PAY_LINK_MAX) return null;
-  const [on, zone] = await Promise.all([isFeatureEnabled('business_pay_links', String(booking.owner_id)), businessTimeZone(booking.owner_id)]);
+  const [on, zone] = await Promise.all([isFeatureEnabled('business_pay_links', String(booking.owner_id)), businessClock(booking.owner_id)]);
   if (!on) return null;
   return { booking_id: booking.id, amount_cents: cents, label: `${(serviceName || 'Visit').slice(0, 200)}, ${DateTime.fromISO(booking.start_at, { zone }).toFormat('LLL d')}` };
 }
