@@ -6607,15 +6607,16 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     const cameBefore = await moneyCame();
     if (cameBefore) return stopDeletion('money', cameBefore.table || null, cameBefore);
 
-    // Their paid memberships end at Stripe before anything else changes, so a stop here has deleted
+    // Paid memberships, theirs and their members', end at Stripe before anything else changes, so a stop here has deleted
     // nothing. One that can't be ended stops the deletion: without its row nothing here would know that it goes on.
     // Whatever stops it later, the answer also says which have ended.
     const leavingMemberships = require('../services/leavingMemberships');
     const ended = [];
+    const maybeCharged = [];
     const answer = res.json.bind(res);
     res.json = (body) => answer(body.error && ended.length ? { ...body, error: [body.error, ...ended].join(' ') } : body);
     try {
-      await leavingMemberships.endAll(userId, (sentence) => ended.push(sentence));
+      await leavingMemberships.endAll(userId, (sentence, sure) => { ended.push(sentence); if (!sure) maybeCharged.push(sentence); });
       if (ended.length) logger.info('Account deletion ended memberships', { userId, ended: ended.length });
     } catch (err) {
       if (!err.reply) throw err;
@@ -6920,7 +6921,7 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     // ── 4c. The last email: the account was deleted ──────────────
     // For whoever didn't do this themselves. The answer doesn't wait for it, and it never fails the deletion.
-    authNotify.accountDeleted({ recipient: lastRecipient }).catch(() => {});
+    authNotify.accountDeleted({ recipient: lastRecipient, also: maybeCharged }).catch(() => {});
 
     // ── 5. Delete Supabase Auth user ─────────────────────────────
     try {

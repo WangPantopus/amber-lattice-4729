@@ -256,6 +256,7 @@ router.post('/cancel', async (req, res) => {
 //   * period_unused: not yet supported — placeholder for v1.1 cancel-
 //     and-refund-the-rest UX. Returns 400 in this prompt.
 // ---------------------------------------------------------------------------
+const REFUND_NOT_MADE = { error: "We couldn't give the money back yet. Your membership hasn't changed. Please try again.", code: 'refund_not_made' };
 const refundRequestSchema = Joi.object({
   reason: Joi.string().valid('sla_missed', 'period_unused').required(),
   thread_id: Joi.string().uuid().allow(null, ''),
@@ -295,8 +296,14 @@ router.post('/refund-request',
       // so the reply must have fallen due in this period: an older
       // missed reply was a previous period's.
       const DAY_MS = 24 * 3600 * 1000;
-      const periodStartMs = membership.current_period_start
-        ? new Date(membership.current_period_start).getTime() : null;
+      let periodStartMs;
+      try {
+        // Stripe's: what is stored here may be older, or missing.
+        periodStartMs = (await lifecycleService.periodAtStripe(membership))?.start * 1000 || null;
+      } catch (err) {
+        logger.error('persona_membership.refund_period_unread', { membershipId: membership.id, error: err.message });
+        return res.status(503).json(REFUND_NOT_MADE);
+      }
       let threadQuery = supabaseAdmin
         .from('PersonaDmThread')
         .select('id, created_at')
@@ -341,9 +348,10 @@ router.post('/refund-request',
       logger.error('persona_membership.refund_issue_failed', {
         membershipId: membership.id, error: err.message,
       });
+      if (lifecycleService.refused(err)) await lifecycleService.tellStaffRefundNotMade(membership, 'sla_missed_reply_policy', err);
       return res.status(503).json(err.code === 'NOTHING_PAID'
         ? { error: "Nothing was paid for this period yet, so there is nothing to give back. Your membership hasn't changed.", code: 'nothing_paid' }
-        : { error: "We couldn't give the money back yet. Your membership hasn't changed. Please try again.", code: 'refund_not_made' });
+        : REFUND_NOT_MADE);
     }
 
     // Cancel at period end so the fan keeps their access through the
