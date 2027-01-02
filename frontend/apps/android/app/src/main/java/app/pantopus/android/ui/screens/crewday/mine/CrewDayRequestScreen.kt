@@ -178,6 +178,7 @@ fun CrewDayRequestScreen(
     onBack: () -> Unit,
     onOpenInvitation: (code: String) -> Unit,
     onOpenVisit: (bookingId: String) -> Unit,
+    onReserve: (requestId: String, offerId: String?, homeId: String?) -> Unit,
     onAskPantopus: AskPantopus? = null,
     viewModel: CrewDayRequestViewModel = hiltViewModel(),
 ) {
@@ -216,12 +217,14 @@ fun CrewDayRequestScreen(
         val request = page.request
         val ordering = CrewDayOfferOrdering(request.fitOrder, order) { order = it }
         val can = request.can
+        val reserved = request.liveReservation
         // The offer whose sheet was open ran out or was taken back, before or with the tap: its sheet is gone, and the page says so.
         val lost = choosing != null && request.offers.none { it.id == choosing }
         // The offer that was just answered went with the refusal, or nobody answers for themselves here any more: said at the top.
         val at = saidTo?.takeIf(request::asks)
         val astray = saidTo != null && at == null && problem != null
         CrewDayColumn(stands = "${request.status}${page.role}$lost$astray") {
+            request.reservation?.let { ReservationLine(it) { onReserve(request.id, null, it.homeId) } }
             RequestHead(request)
             request.lastNo?.takeIf { it.text.isNotBlank() }?.let { no ->
                 CrewDayStateCard("neutral", no.text, no.note?.takeIf(String::isNotBlank)?.let { "\u201C$it\u201D" })
@@ -266,7 +269,8 @@ fun CrewDayRequestScreen(
             }
             if (request.pool != null) {
                 val wrong = at?.let { id -> problem?.let { id to it } }
-                EachAnswers(request, ordering, busy, wrong, viewModel::sayWorks, onOpenInvitation, onOpenVisit)
+                val ways = CrewDayWays(onOpenInvitation, onOpenVisit) { onReserve(request.id, it, null) }
+                EachAnswers(request, ordering, busy, wrong, viewModel::sayWorks, ways)
             } else if (request.offers.isNotEmpty()) {
                 CrewDayPaused(page.paidRoutes)
                 // One that ran out stays readable, but nobody comes for it.
@@ -285,18 +289,21 @@ fun CrewDayRequestScreen(
                 ordering.sorted(request.offers) { it.id }.forEach { offer ->
                     OfferToChoose(offer, taking, busy, viewModel, ordering.reason(offer.id)) { choosing = offer.id }
                 }
-                val running = request.offers.count { it.status in RUNNING }
-                if (running > 0) AskAboutOffers(request.id, running, onAskPantopus)
             }
+            // Where a street chooses and where each home answers for itself.
+            val running = request.offers.count { it.status in RUNNING }
+            if (running > 0) AskAboutOffers(request.id, running, onAskPantopus)
             OtherWays(otherWays, request.offers.isNotEmpty(), busy, viewModel, onOpenInvitation)
             request.nextWord?.text?.takeIf(String::isNotBlank)?.let {
                 CrewDayIconLine(PantopusIcon.Clock, it, style = PantopusTextStyle.small)
             }
-            CrewDayTimeline("What happened", request.steps)
+            if (reserved == null) CrewDayTimeline("What happened", request.steps)
             if (page.role == "nearby") Join(request, busy, viewModel)
             if (page.role == "starter") Yours(request, busy, viewModel) { answering = true }
-            Promises()
-            if (can?.withdraw == true || can?.leave == true) {
+            Promises(reserved = reserved != null)
+            if (reserved?.waits == true && (can?.withdraw == true || can?.leave == true)) {
+                CrewDayQuiet("To take back your request, leave your reservation first.")
+            } else if (can?.withdraw == true || can?.leave == true) {
                 CrewDayButton(
                     if (can.leave) "Don't count me in any more" else "Take back my request",
                     { leaving = true },
@@ -341,18 +348,20 @@ fun CrewDayRequestScreen(
 private fun RequestHead(request: CrewDayRequestDto) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
         CrewDayHeading(listOfNotNull(request.serviceLabel, request.monthsText).joinToString(", "), style = PantopusTextStyle.h2)
-        val where = listOf(request.streetLabel, request.city).filter(String::isNotBlank).joinToString(", ")
-        val open = request.openDays.isNotEmpty()
-        CrewDayQuiet(listOf(where, if (open) "" else "Interested, not booked.").filter(String::isNotBlank).joinToString(". "))
+        val where = listOf(request.streetLabel, request.city).filter(String::isNotBlank).distinct().joinToString(", ")
+        val further = request.openDays.isNotEmpty() || request.liveReservation != null
+        CrewDayQuiet(listOf(where, if (further) "" else "Interested, not booked.").filter(String::isNotBlank).joinToString(". "))
         request.homesText?.let { CrewDayQuiet("$it nearby. Each decides alone.") }
     }
+    // Its reservation says above where it stands.
+    if (request.liveReservation != null) return
     val openDays = request.openDays
     if (openDays.isNotEmpty()) return OpenDayState(openDays)
     request.statusText?.let { status ->
         CrewDayStateCard(
             if (request.offer != null || request.offers.any { it.can.choose || it.can.works }) "good" else "info",
             status,
-            request.answerNote,
+            if (request.offers.any { it.can.works }) "Say which days work for you, as many as you like." else request.answerNote,
             deadline = request.endsText,
         )
     }
@@ -379,7 +388,7 @@ private fun AskAboutOffers(
 
 /** What stays true whatever happens here. */
 @Composable
-private fun Promises() {
+private fun Promises(reserved: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CrewDayIconLine(
             PantopusIcon.EyeOff,
@@ -387,12 +396,14 @@ private fun Promises() {
             style = PantopusTextStyle.small,
             color = PantopusColors.appTextSecondary,
         )
-        CrewDayIconLine(
-            PantopusIcon.Ban,
-            "Interest isn't a reservation. No card is asked for.",
-            style = PantopusTextStyle.small,
-            color = PantopusColors.appTextSecondary,
-        )
+        if (!reserved) {
+            CrewDayIconLine(
+                PantopusIcon.Ban,
+                "Interest isn't a reservation. No card is asked for.",
+                style = PantopusTextStyle.small,
+                color = PantopusColors.appTextSecondary,
+            )
+        }
     }
 }
 

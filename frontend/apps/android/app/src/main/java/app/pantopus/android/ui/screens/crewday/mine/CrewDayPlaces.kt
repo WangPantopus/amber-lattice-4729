@@ -30,6 +30,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayUnsentReports
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayWithoutSignal
 import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.endsReading
 import app.pantopus.android.ui.screens.crewday.semibold
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
@@ -61,7 +62,7 @@ class TodayCrewDaysViewModel
         /** The last read got no answer. */
         val unread: StateFlow<Boolean> = _unread.asStateFlow()
 
-        /** A read that fails leaves the card as it was; Today says for itself when the phone is offline. */
+        /** A read without an answer leaves the card as it was, a refused one takes it away; Today says for itself when the phone is offline. */
         fun load() {
             viewModelScope.launch {
                 when (val read = repository.today()) {
@@ -69,7 +70,10 @@ class TodayCrewDaysViewModel
                         _today.value = read.data
                         _unread.value = false
                     }
-                    is NetworkResult.Failure -> _unread.value = read.error.code.let { it == null || it >= SERVER_FAULT }
+                    is NetworkResult.Failure -> {
+                        if (read.error.endsReading) _today.value = CrewDaysTodayResponse()
+                        _unread.value = read.error.code.let { it == null || it >= SERVER_FAULT }
+                    }
                 }
             }
         }

@@ -11,6 +11,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayInsteadBody
+import app.pantopus.android.data.api.models.crewday.CrewDayInsteadDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNamedDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPayDto
@@ -22,20 +24,28 @@ import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayYesTermsDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.crewday.CrewDayBankWord
 import app.pantopus.android.data.crewday.CrewDayPayNote
 import app.pantopus.android.data.crewday.CrewDayPayNotes
 import app.pantopus.android.data.crewday.CrewDaysRepository
 import app.pantopus.android.data.crewday.crewDayCode
+import app.pantopus.android.data.crewday.crewDayFirstPayment
 import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.data.crewday.refusedCrewWallet
 import app.pantopus.android.data.crewday.visitAlone
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetails
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDraft
+import app.pantopus.android.ui.screens.crewday.CrewDayOnce
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
+import app.pantopus.android.ui.screens.crewday.endsReading
 import app.pantopus.android.ui.screens.crewday.loaded
+import app.pantopus.android.ui.screens.crewday.timesAppealed
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,12 +54,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 /** What Stripe is asked for next: the card form, or the bank's own approval of one payment. */
 sealed interface CrewDayCardAsk {
-    data class Form(
+    class Form internal constructor(
         val setup: CrewDayCardSetupDto,
+        internal val ready: CrewWalletReady?,
         val button: String,
     ) : CrewDayCardAsk
 
@@ -112,7 +124,26 @@ class CrewDayVisitViewModel
         /** Another card where the visit says what a tap agrees to. A reservation and extra work keep their own way below. */
         val cardTerms = CrewDayCardTerms(kept)
 
-        private val bank = CrewDayBankPage(kept, notes, id)
+        private val bank = CrewDayBankPage(notes, id)
+
+        /** What the bank said yes to, while nobody knows what came of it; see [finishApproved]. */
+        internal val approved: StateFlow<CrewDayApproved?> get() = bank.approved
+        internal val wallet = CrewDayWallet()
+        internal val debit = CrewDayDebit(this, repository, notes, id)
+
+        internal val mayStartDebit: Boolean get() = front && mayRefresh && payNote.value == null && !unread.value
+
+        internal fun doingDebit(on: Boolean) {
+            if (on) clearProblem()
+            working(if (on) "debit" else null)
+        }
+
+        internal fun showDebit(fresh: CrewDayVisitDto) = show(fresh)
+
+        internal fun checkDebitAgain(message: String?) {
+            say(message)
+            load()
+        }
 
         private val visit: CrewDayVisitDto? get() = state.value.loaded
 
@@ -130,15 +161,28 @@ class CrewDayVisitViewModel
         private var late: CrewDayBankPage.Ask? = null
         private var ready: CrewDayBankPage.Ask? = null
 
-        /** This home isn't this person's any more: the page says so instead of showing what stood there. */
-        private var lostAccess = false
+        /** This visit isn't this person's any more: the page says so instead of showing what stood there. */
+        override val leavesWhenClosed: Boolean get() = true
 
-        override val leavesWhenClosed: Boolean get() = lostAccess
+        override fun hasLeft() {
+            homeSaveRead++
+            _homeSave.value = null
+            unsureLeft = false
+            leaveCard()
+            discardChange()
+            // The page went, not a card change. One that is really open has its note, and that says so.
+            cardTerms.clearStatus()
+        }
 
         override suspend fun read(): NetworkResult<CrewDayVisitDto> {
+            val payer = notes.person()
+            val review = replacement
             val began = cardTerms.reading()
             val refusals = datesRefused
+            val bankWas = bank.approved.value
             val note = notes.of(id)
+            // A visit read while the tap was still on its way may be from before it.
+            val wasOut = note?.let(notes::isUnderWay) == true
             val answer = askedFirst(note)
             // Only where the page can take it now: else what stands there from before would have its buttons back.
             if (note != null && answer != null) {
@@ -146,15 +190,54 @@ class CrewDayVisitViewModel
                 if (mayRefresh) judged(note, answer)
             }
             val result = answer?.visitAlone()?.takeIf { it is NetworkResult.Success } ?: quietly(note, repository.visit(id))
+            checkReplacement(review, result)
+            if (note?.strictCard == true || cardTerms.statusOnly.value) cardReadDenied(payer, result)?.let { return it }
             if (result is NetworkResult.Success) {
-                paidMeanwhile(result.data, note)
+                if (mayRefresh) {
+                    debit.read(payer, result.data)
+                    bank.follow(result.data)
+                    bank.endedBy(result.data, bankWas)
+                }
+                val ended = endedByVisit(result.data, note, wasOut)
                 if (refusals == datesRefused && mayRefresh) _termsOld.value = false
                 if (result.data.isPaid) unsay(paid = true)
+                sayLeft(result.data)
                 // Nothing was noted any more when this read began: another page of this visit has seen the end of it.
                 if (note == null && mayRefresh) _payNote.value = notes.of(id)
                 if (_payNote.value == null && cardTerms.follow(result.data, began)) clearProblem()
+                sayNotThrough(result.data, ended)
             }
             return result
+        }
+
+        /** Canceled after all: that it couldn't be reached says nothing any more. */
+        private fun sayLeft(now: CrewDayVisitDto) {
+            if (!unsureLeft || now.status != CANCELLED) return
+            unsureLeft = false
+            clearProblem()
+        }
+
+        /** The visit itself says that nothing is open of the payment whose answer got lost. */
+        private fun sayNotThrough(
+            now: CrewDayVisitDto,
+            ended: CrewDayPayNote?,
+        ) {
+            if (ended?.isPlainPay != true || now.isPaid || now.noPaymentOpen != true) return
+            sayOf(null, NONE_OPEN + if (now.offersPaying) " You can try again." else "")
+        }
+
+        private fun cardReadDenied(
+            payer: String?,
+            result: NetworkResult<CrewDayVisitDto>,
+        ): NetworkResult.Failure? {
+            val wrongVisit = result is NetworkResult.Success && result.data.id != id
+            val error =
+                if (payer == null || payer != notes.person() || wrongVisit) {
+                    NetworkError.Forbidden
+                } else {
+                    (result as? NetworkResult.Failure)?.error ?: return null
+                }
+            return if (closeIfDenied(error)) NetworkResult.Failure(error) else null
         }
 
         /**
@@ -165,6 +248,8 @@ class CrewDayVisitViewModel
             note: CrewDayPayNote?,
             visit: NetworkResult<CrewDayVisitDto>,
         ): NetworkResult<CrewDayVisitDto> {
+            // A numbered card change was checked first, even for a paid visit.
+            if (note?.strictCard == true) return visit
             val number = note?.takeIf { !it.known && !notes.isUnderWay(it) }?.tryId
             val quiet = visit is NetworkResult.Success && !visit.data.offersPaying && !visit.data.isPaid
             // Read meanwhile: another view may have closed that one and begun another.
@@ -174,15 +259,17 @@ class CrewDayVisitViewModel
             return answer.visitAlone().takeIf { it is NetworkResult.Success } ?: visit
         }
 
-        /** What a read asks before the visit itself, where the tap in [note] or the bank's page left something open; null for nothing. */
+        /**
+         * What a read asks before the visit itself, where the tap in [note] or the bank's page left something open; null for nothing. It only asks
+         * what became of a number, and never sends the bank's word: that can take the payment, so it waits for a press that says so.
+         */
         private suspend fun askedFirst(note: CrewDayPayNote?): NetworkResult<CrewDayVisitResponse>? {
-            // The app was closed while the bank's page was open: ask what Stripe says before anything else.
-            val fromBank = bank.isOpen && _cardAsk.value == null
-            val own = if (fromBank) bank.own else null
-            if (fromBank) bank.closed()
+            bank.catchUp()
+            // The app was closed while the bank's page was open.
+            val own = if (bank.cutOff()) bank.own else null
             return when {
-                own != null -> sending(own) { wordOfBank(own.about, own.tryId) { own.isSame(notes.of(id)) } }
-                fromBank && bank.opening == null && bank.nothingStands -> wordOfBank(bank.about, number = null) { bank.nothingStands }
+                own != null && !notes.isUnderWay(own) -> own.tryId?.let { repository.settleTry(id, it) }
+                note?.strictCard == true && !notes.isUnderWay(note) -> note.tryId?.let { repository.settleTry(id, it) }
                 // Over, but something else was still open: what may be tapped now and the visit come in one answer.
                 note?.known == true -> note.tryId?.let { repository.settleTry(id, it) }
                 else -> null
@@ -190,18 +277,17 @@ class CrewDayVisitViewModel
         }
 
         /**
-         * The bank's page has closed. Another card may have been given since: then that yes isn't for it, nothing is sent, and a number is
-         * closed. Null: the visit couldn't be read, or [stands] says that by now it isn't about what stands here any more.
+         * The bank's page has closed with a yes, on a server that takes no number. Another card may have been given since: then that yes isn't for
+         * it, and nothing is sent. Null: the visit couldn't be read, or [stands] says that by now it isn't about what stands here any more.
          */
         private suspend fun wordOfBank(
             about: String?,
-            number: String?,
             stands: () -> Boolean,
         ): NetworkResult<CrewDayVisitResponse>? {
             val now = (repository.visit(id) as? NetworkResult.Success)?.data ?: return null
             if (!stands()) return null
-            if (about != null && now.asksFor(about)) return repository.checkCard(id, about, number)
-            return if (number == null) NetworkResult.Success(CrewDayVisitResponse(now)) else repository.settleTry(id, number)
+            val asked = about != null && now.asksFor(about)
+            return if (asked) repository.checkCard(id, about) else NetworkResult.Success(CrewDayVisitResponse(now))
         }
 
         // ── A tap that takes money, and whose answer got lost ──
@@ -215,6 +301,11 @@ class CrewDayVisitViewModel
          */
         val payNote: StateFlow<CrewDayPayNote?> = _payNote.asStateFlow()
 
+        private val _bankAnswered = MutableStateFlow<String?>(null)
+
+        /** The number of a tap that hasn't ended, and whose bank has said that it took nothing for it. Only the server's word about that very tap. */
+        val bankAnswered: StateFlow<String?> = _bankAnswered.asStateFlow()
+
         private val _payChecked = MutableStateFlow(false)
 
         /** The person had it checked, and it is still unknown. */
@@ -223,14 +314,40 @@ class CrewDayVisitViewModel
         private val _checking = MutableStateFlow(false)
         val checking: StateFlow<Boolean> = _checking.asStateFlow()
 
-        private suspend fun unknown() {
+        /** The server's own sentence where it was the one that couldn't tell. */
+        private suspend fun unknown(answer: NetworkResult<*>? = null) {
             _payChecked.value = false
             refresh()
+            val error = (answer as? NetworkResult.Failure)?.error
+            val said = error?.takeIf { it.code == NOT_NOW }?.crewDayMessage
+            if (said != null && said != error.message && _payNote.value != null) sayOf(null, said)
+        }
+
+        /** A duplicate can be closed while the original remains uncertain. Keep its number for status checks only. */
+        private suspend fun canUseCardReply(
+            note: CrewDayPayNote,
+            answer: NetworkResult<CrewDayVisitResponse>,
+        ): Boolean {
+            if (note.accountId != notes.person()) {
+                closeIfDenied(NetworkError.Forbidden)
+                return false
+            }
+            if (!note.isSame(notes.of(id))) return false
+            val now = (answer as? NetworkResult.Success)?.data?.booking
+            if (!note.onlyCardStatus(answer) && (now == null || now.id == id)) {
+                cardTerms.clearStatus()
+                return true
+            }
+            if (!cardTerms.statusOnly.value) discardChange()
+            if (note.tryId != null && !note.known && note.isOver(answer)) notes.known(id, note)
+            _payNote.value = notes.of(id)
+            return false
         }
 
         /**
          * What [answer] says of the tap in [note]. True: it is over. The note goes only when a new tap may follow or the visit is paid, and
          * only with the visit in the same answer: a page from before can't offer the same again, nor with the terms from before.
+         * For a card change with a number the server must first have said how that very number ended: on a paid visit it says `again` of none.
          */
         private suspend fun judged(
             note: CrewDayPayNote,
@@ -238,8 +355,14 @@ class CrewDayVisitViewModel
         ): Boolean {
             val over = note.isOver(answer)
             val now = (answer as? NetworkResult.Success)?.data?.booking
+            // An answer that says nothing of that tap changes nothing of this either.
+            note.ofMine(answer)?.let { mine -> _bankAnswered.value = mine.id.takeIf { !mine.known && mine.bankAnswered == true } }
+            if (note.strictCard && !canUseCardReply(note, answer)) return false
             val free = over && (note.tryId == null || (now != null && (now.isPaid || note.ofMine(answer)?.again == true)))
             if (free) unsay(paid = now?.isPaid == true)
+            if (over && note.kind == CrewDayPayTap.Check.name) {
+                if (note.neverChecked(answer)) bank.neverArrived(note) else bank.settled()
+            }
             when {
                 free -> notes.forget(id, note)
                 over && !note.known -> notes.known(id, note)
@@ -250,22 +373,27 @@ class CrewDayVisitViewModel
         }
 
         /**
-         * What a read says about the tap in [note], which was there when the read began: only that the visit is paid. That it still waits,
-         * or that a button is gone, says nothing about that tap, and neither does the time.
+         * What a read says about the tap in [note], which was there when the read began: that the visit is paid, and of one without a number
+         * what [endsPlain] says. That the visit still waits says nothing about that tap, and neither does the time. The note, where that ended it.
          */
-        private fun paidMeanwhile(
+        private fun endedByVisit(
             now: CrewDayVisitDto,
             note: CrewDayPayNote?,
-        ) {
-            if (note == null || !now.isPaid || !note.isSame(notes.of(id))) return
+            wasOut: Boolean,
+        ): CrewDayPayNote? {
+            // Only the server's word about its number ends a card change.
+            if (note == null || note.strictCard || !note.isSame(notes.of(id))) return null
+            val tells = now.isPaid || (!wasOut && mayRefresh && now.endsPlain(note))
+            if (!tells) return null
             // Another tap has paid. This one is still on its way from another page, and only its own answer ends it.
-            if (notes.isUnderWay(note)) return
+            if (notes.isUnderWay(note)) return null
             notes.forget(id, note)
             _payNote.value = notes.of(id)
             clearProblem()
+            return note
         }
 
-        /** Asks what became of that very tap; from a server without its number the visit is only read again. */
+        /** Asks what became of that very tap; from a server without its number the visit is only read again. It sends nothing that takes money. */
         fun checkAgain() {
             if (_checking.value) return
             _checking.value = true
@@ -274,14 +402,34 @@ class CrewDayVisitViewModel
                 // One that another page of this app has just sent is about to be answered there: here the visit is only read.
                 val mayAsk = note != null && !notes.isUnderWay(note)
                 val answer = note?.tryId?.takeIf { mayAsk }?.let { repository.settleTry(id, it) }
-                if (note != null && mayAsk && note.tryId == null) setAside(note)
-                if (note == null || answer == null || !settled(note, answer)) refresh()
-                _payChecked.value = _payNote.value?.known == false
+                note?.takeIf { mayAsk && it.tryId == null && !it.waitsForWord }?.let { setAside(it) }
+                if (note == null && bank.approved.value?.seen == false) {
+                    lookForBank()
+                } else if (note == null || answer == null || !settled(note, answer)) {
+                    refresh()
+                }
+                _payChecked.value = _payNote.value?.known == false || bank.approved.value?.seen == false
                 _checking.value = false
-                // The visit still asks for the payment, though the bank may have approved it: that word goes once more, as a new one.
-                if (note != null && answer != null && note.neverChecked(answer)) checkOnceMore(note)
             }
         }
+
+        /** Nobody heard what the bank said. Where the visit, read anew, still asks for that very card and sum, both ways on stand there. */
+        private suspend fun lookForBank() {
+            val was = bank.approved.value
+            val now = (repository.visit(id) as? NetworkResult.Success)?.data ?: return refresh()
+            if (!bank.nothingStands || busy.value != null) return refresh()
+            bank.follow(now)
+            bank.endedBy(now, was)
+            bank.lookedAt()
+            show(now)
+            clearProblem()
+        }
+
+        /** What a closed number says of itself isn't so where the bank's yes can still be finished. */
+        private fun bankStillWaits(
+            note: CrewDayPayNote,
+            answer: NetworkResult<CrewDayVisitResponse>,
+        ): Boolean = note.neverChecked(answer) && bank.approved.value?.let { visit?.waitsOn(it) } == true
 
         /**
          * A tap without a number, or a note that can't be read: nobody can ask for that very one. Once the visit has been read anew, the note
@@ -309,6 +457,7 @@ class CrewDayVisitViewModel
             }
             val now = (answer as? NetworkResult.Success)?.data?.booking
             val over = judged(note, answer)
+            if (note.strictCard && (now?.id != id || note.accountId != notes.person())) return false
             now?.let(::show)
             // Asked after any refusal, so this is the visit with what changed.
             if (now != null) _termsOld.value = false
@@ -318,6 +467,7 @@ class CrewDayVisitViewModel
             clearProblem()
             val mine = note.ofMine(answer)
             when {
+                bankStillWaits(note, answer) -> Unit
                 mine != null && mine.outcome in WENT_THROUGH -> finish(CHECKED, mine.text)
                 now?.isPaid != true -> sayOf(mine, mine?.text)
             }
@@ -331,7 +481,7 @@ class CrewDayVisitViewModel
             tried: CrewDayTryDto?,
             text: String?,
         ) {
-            saidOfTap = text?.let { it to (tried?.known == true && !tried.again) }
+            saidOfTap = text?.let { it to (tried?.known == true && tried.again != true) }
             say(text)
         }
 
@@ -348,8 +498,10 @@ class CrewDayVisitViewModel
         private suspend fun noted(
             tap: CrewDayPayTap,
             about: String? = null,
+            numbered: Boolean = visit?.numbers(tap) == true,
+            inPlaceOf: CrewDayPayNote? = null,
         ): CrewDayPayNote? {
-            val note = notes.keep(id, tap.name, numbered = visit?.numbers(tap) == true, about)
+            val note = notes.keep(id, tap.name, numbered, about, inPlaceOf)
             if (note != null && note == notes.of(id)) return note.also { mine = it }
             note?.let(notes::landed)
             working(null)
@@ -364,20 +516,38 @@ class CrewDayVisitViewModel
             key: String,
             tap: CrewDayPayTap,
             notice: String? = null,
+            numbered: Boolean = visit?.numbers(tap) == true,
+            /** The offer or the extra work it says yes to. */
+            to: String? = null,
+            /** A silent tap that this one may follow. */
+            inPlaceOf: CrewDayPayNote? = null,
             call: suspend (tryId: String?) -> NetworkResult<CrewDayVisitResponse>,
         ) {
-            if (busy.value != null || _payNote.value != null) return
+            val stands = _payNote.value
+            if (busy.value != null || (stands != null && !stands.isSame(inPlaceOf))) return
             clearProblem()
             working(key)
-            goesOut()
+            goesOut(CrewDayAsked(tap.name, to))
             viewModelScope.launch {
-                val note = noted(tap) ?: return@launch
+                val note = noted(tap, about = to, numbered = numbered, inPlaceOf = inPlaceOf) ?: return@launch
+                // The card change that stood there had its own words; this yes is the tap to ask about now.
+                if (inPlaceOf?.strictCard == true) cardTerms.clearStatus()
                 ended(key, note, sending(note) { call(note.tryId) }, notice)
             }
         }
 
+        /** Which tap that was; null where it can't be the one the page asks about later. */
+        private var sentAs: CrewDayAsked? = null
+
+        /** The last tap that takes money and has no end yet, also where only its bank is still to answer; null where nobody can say which. */
+        internal fun lastAsked(): CrewDayAsked? {
+            val note = _payNote.value?.takeIf { it.kind != CrewDayPayTap.Check.name } ?: return bank.asked
+            return CrewDayAsked(note.kind, note.about)
+        }
+
         /** A step goes to the server whose answer may ask the bank. */
-        private fun goesOut() {
+        private fun goesOut(by: CrewDayAsked? = null) {
+            sentAs = by
             sentAt = departures
             sentBy = notes.person()
         }
@@ -401,14 +571,21 @@ class CrewDayVisitViewModel
             answer: NetworkResult<CrewDayVisitResponse>,
             notice: String? = null,
         ) {
+            if (answer is NetworkResult.Failure) wallet.refused(answer.error.crewDayCode)
             val over = judged(note, answer)
+            if (note.strictCard && !over) {
+                working(null)
+                return unknown(answer)
+            }
             (answer as? NetworkResult.Success)?.data?.booking?.let(::show)
             working(null)
             when {
-                !over -> unknown()
+                !over -> unknown(answer)
+                bankStillWaits(note, answer) -> refresh()
                 answer is NetworkResult.Success -> went(key, answer.data, notice)
                 answer is NetworkResult.Failure -> {
-                    sayOf(note.ofMine(answer), answer.error.crewDayMessage)
+                    val waits = answer.error.crewDayCode == BANK_SILENT
+                    if (waits) finish(key, answer.error.crewDayMessage) else sayOf(note.ofMine(answer), answer.error.crewDayMessage)
                     refresh()
                 }
             }
@@ -428,6 +605,7 @@ class CrewDayVisitViewModel
 
         override fun onCleared() {
             mine?.let(notes::landed)
+            bank.gone()
             reportPhotos.clear()
             pricePhotos.clear()
             askPhotos.clear()
@@ -523,7 +701,32 @@ class CrewDayVisitViewModel
 
         // ── Steps ──
 
-        fun leave() = step(LEAVE) { repository.leave(id) }
+        fun leave() = step(LEAVE) { asLeft(repository.leave(id)) }
+
+        /** Canceling went out and got no answer: once a read shows it, nothing says any more that it didn't work. */
+        private var unsureLeft = false
+
+        /** The very answer that said nothing about it. */
+        private var leftUnheard: NetworkError? = null
+
+        /** Canceling without an answer is said as that, and the visit is read: only its own status says that it has ended. */
+        override suspend fun refused(error: NetworkError) {
+            super.refused(error)
+            if (error !== leftUnheard) return
+            leftUnheard = null
+            if (!unsureLeft) return
+            say(LEFT_UNHEARD)
+            refresh()
+        }
+
+        /** Where only the answer got lost the visit says so at once. One that still stands keeps the question open, with why. */
+        private suspend fun asLeft(answer: NetworkResult<CrewDayVisitDto>): NetworkResult<CrewDayVisitDto> {
+            leftUnheard = (answer as? NetworkResult.Failure)?.error?.takeIf { it.missingCardReply }
+            unsureLeft = leftUnheard != null
+            if (!unsureLeft) return answer
+            val now = repository.visit(id) as? NetworkResult.Success
+            return now?.takeIf { it.data.status == CANCELLED }?.also { unsureLeft = false } ?: answer
+        }
 
         fun setAccess(note: String) =
             step(ACCESS, if (note.isBlank()) "Removed." else "Saved for the crew.") {
@@ -578,7 +781,7 @@ class CrewDayVisitViewModel
 
         fun cancelDates() {
             val proposal = visit?.proposal ?: return
-            step(NO_DATE) { repository.pickDate(id, CrewDayNewDateBody(proposal.id, "cancel")).visitAlone() }
+            step(NO_DATE) { asLeft(repository.pickDate(id, CrewDayNewDateBody(proposal.id, "cancel")).visitAlone()) }
         }
 
         // ── What was asked as a step of its own ──
@@ -642,14 +845,33 @@ class CrewDayVisitViewModel
             val extra = visit?.extra ?: return
             val body = CrewDayExtraAnswerBody(extra.id, approve, extra.totalCents)
             if (approve) return approveExtra(body)
-            step("decline_extra") { repository.answerExtra(id, body).also(::extraAnswered).visitAlone() }
+            sayFree(DECLINE_EXTRA) { repository.answerExtra(id, body).also(::extraAnswered).visitAlone() }
+        }
+
+        /**
+         * An answer that asks no card. Where the bank is still to answer the yes to the same thing it can't be given: the server's sentence says so once,
+         * and the visit read anew shows what can.
+         */
+        private fun sayFree(
+            key: String,
+            call: suspend () -> NetworkResult<CrewDayVisitDto>,
+        ) {
+            var said: String? = null
+            stepSaying(key, { said }) {
+                val answer = call()
+                val error = (answer as? NetworkResult.Failure)?.error
+                if (error?.crewDayCode != BANK_SILENT) return@stepSaying answer
+                said = error.crewDayMessage
+                (repository.visit(id) as? NetworkResult.Success) ?: visit?.let { NetworkResult.Success(it) } ?: answer
+            }
         }
 
         private fun approveExtra(body: CrewDayExtraAnswerBody) =
-            paying(EXTRA_YES, CrewDayPayTap.Extra) { repository.answerExtra(id, body.copy(tryId = it)).also(::extraAnswered) }
+            paying(EXTRA_YES, CrewDayPayTap.Extra, to = body.id) { repository.answerExtra(id, body.copy(tryId = it)).also(::extraAnswered) }
 
         private fun extraAnswered(result: NetworkResult<*>) {
-            _extraCard.value = (result as? NetworkResult.Failure)?.error?.crewDayCode == EXTRA_CARD_FAILED
+            val code = (result as? NetworkResult.Failure)?.error?.crewDayCode
+            _extraCard.value = code == EXTRA_CARD_FAILED || code == FORM_OLD || wallet.refused(code)
         }
 
         /** Stripe's form for another card, for this extra alone and exactly the total on screen. */
@@ -663,10 +885,90 @@ class CrewDayVisitViewModel
         }
 
         /** [shown]: the sum and the card that stood beside the button, or null where nothing did. */
-        fun looksGood(shown: CrewDayPayDto?) = paying(LOOKS_GOOD, CrewDayPayTap.LooksGood) { repository.looksGood(id, shown?.yes(), it) }
+        fun looksGood(shown: CrewDayPayDto?) {
+            if (visit?.bankWaiting == true) return
+            paying(LOOKS_GOOD, CrewDayPayTap.LooksGood) { repository.looksGood(id, shown?.yes(), it) }
+        }
 
         /** Pays what waits, for exactly the sum and the card in [shown]. */
-        fun pay(shown: CrewDayPayDto) = paying(PAY, CrewDayPayTap.Pay) { repository.pay(id, shown.yes(), it) }
+        fun pay(shown: CrewDayPayDto) {
+            val page = visit?.takeIf { it.bankWaiting != true } ?: return
+            if (page.paymentNeedsApproval == true) return payAnew(page, shown)
+            paying(PAY, CrewDayPayTap.Pay) { repository.pay(id, shown.yes(), it) }
+        }
+
+        /**
+         * The bank still waits for an approval, and this yes ends that payment and makes a new one. So the visit is read first, and the yes only
+         * goes out where it says the same right now, with the card and the sum that stood beside the button. Else the page shows how it stands.
+         */
+        private fun payAnew(
+            page: CrewDayVisitDto,
+            shown: CrewDayPayDto,
+        ) {
+            if (busy.value != null || _payNote.value != null) return
+            clearProblem()
+            working(PAY)
+            goesOut()
+            viewModelScope.launch {
+                val now = (repository.visit(id) as? NetworkResult.Success)?.data
+                val same = now?.stillAsks(page, shown) == true && sentBy == notes.person()
+                if (now != null && same) {
+                    val numbered = now.numbers(CrewDayPayTap.Pay)
+                    val note = noted(CrewDayPayTap.Pay, numbered = numbered) ?: return@launch
+                    goesOut(CrewDayAsked(CrewDayPayTap.Pay.name))
+                    return@launch ended(PAY, note, sending(note) { repository.pay(id, shown.yes(), note.tryId) })
+                }
+                now?.let(::show)
+                look()
+                if (visit?.isPaid != true) say(if (now == null) NOT_SENT else CHANGED_SINCE)
+            }
+        }
+
+        /**
+         * The home's yes to another of this crew's days, for exactly what stood there. Its visit stays until that worked. It can hold the
+         * card anew, so it goes by its number as every such yes, and a lost answer is asked about, never guessed.
+         */
+        fun moveTo(day: CrewDayInsteadDto) =
+            dateYes(MOVE, CrewDayPayTap.Instead, null) { number ->
+                repository.moveVisit(id, CrewDayInsteadBody(day.code, day.yes?.yes(), tryId = number))
+            }
+
+        private val _hiding = MutableStateFlow<CrewDayInsteadDto?>(null)
+
+        /** A day that is put away, as long as that can be taken back: the server has no way back. */
+        val hiding: StateFlow<CrewDayInsteadDto?> = _hiding.asStateFlow()
+        private var undoable: Job? = null
+        private val _putAway = MutableStateFlow(emptySet<String>())
+
+        /** Days whose "no" is on its way or there: they stay out of the list, and nothing takes that back. */
+        val putAway: StateFlow<Set<String>> = _putAway.asStateFlow()
+
+        fun hideDay(day: CrewDayInsteadDto) {
+            undoable?.cancel()
+            // Another one still waits: it is put away now.
+            _hiding.value?.let { before -> viewModelScope.launch { putAway(before) } }
+            _hiding.value = day
+            undoable =
+                viewModelScope.launch {
+                    delay(UNDO_MS)
+                    // From here on it can't be undone, so nothing offers that.
+                    _putAway.update { it + day.code }
+                    _hiding.value = null
+                    viewModelScope.launch { putAway(day) }
+                }
+        }
+
+        private suspend fun putAway(day: CrewDayInsteadDto) {
+            _putAway.update { it + day.code }
+            val done = repository.hideInstead(id, day.code)
+            if (done is NetworkResult.Success && busy.value == null) show(done.data)
+            if (done is NetworkResult.Failure) _putAway.update { it - day.code }
+        }
+
+        fun keepShowing() {
+            undoable?.cancel()
+            _hiding.value = null
+        }
 
         /** The bank's own page. Where the word after it takes a number, that is on the disk first; else the page doesn't open. */
         private suspend fun askBank(approve: CrewDayApproveDto?) {
@@ -675,12 +977,12 @@ class CrewDayVisitViewModel
             // Another person than the one whose step went out: this approval is none of theirs, and nothing is noted for them.
             val who = sentBy?.takeIf { it == notes.person() }
             // Something else of the visit is still open: no approval beside it.
-            if (who == null || _payNote.value != null) return
+            if (who == null || _payNote.value != null || visit?.bankWaiting == true) return
             val came = visit
             val about = came?.cardTerms?.shown
             val numbers = came?.numbers(CrewDayPayTap.Check) == true
             val note = if (numbers) noted(CrewDayPayTap.Check, about) ?: return else null
-            val ask = CrewDayBankPage.Ask(asked, note, about, came?.approvalTerms(), who)
+            val ask = CrewDayBankPage.Ask(asked, note, about, came?.approvalTerms(), who, sentAs)
             // Also one that came back to the front before the answer did: the visit is read anew first.
             if (front && departures == sentAt) return openBank(ask)
             hold(ask)
@@ -690,7 +992,15 @@ class CrewDayVisitViewModel
         private fun openBank(ask: CrewDayBankPage.Ask) {
             // Under way again from here to the bank's answer, so that nothing asks what became of it meanwhile.
             ask.note?.let(notes::leaves)
-            bank.opened(ask.note, ask.about)
+            if (!bank.opened(ask.note, ask.about, visit?.cardTerms?.totalCents, ask.by)) {
+                // Nothing was sent for it yet.
+                ask.note?.let {
+                    notes.landed(it)
+                    notes.forget(id, it)
+                }
+                _payNote.value = notes.of(id)
+                return say(NOT_STARTED)
+            }
             ready = ask
             _cardAsk.value = CrewDayCardAsk.Bank(ask.approve)
         }
@@ -705,10 +1015,12 @@ class CrewDayVisitViewModel
         fun pageInFront(shown: Boolean) {
             if (front && !shown) departures++
             front = shown
+            if (!shown) leaveCard()
             // Asked but not on the screen yet: it waits like one that came late.
             if (shown || _cardAsk.value !is CrewDayCardAsk.Bank) return
             _cardAsk.value = null
             bank.closed()
+            bank.settled()
             ready?.let(::hold)
         }
 
@@ -730,10 +1042,7 @@ class CrewDayVisitViewModel
                 val closed = (answer as? NetworkResult.Failure)?.let { CrewDayUiState.Error(it.error).closed } == true
                 when {
                     !bank.isCurrent(ask) -> _payNote.value = notes.of(id)
-                    closed -> {
-                        lostAccess = true
-                        refresh(quiet = false)
-                    }
+                    closed -> refresh(quiet = false)
                     now == null -> {
                         hold(ask)
                         say(NOT_ASKED)
@@ -743,7 +1052,7 @@ class CrewDayVisitViewModel
                         hold(ask)
                         openLateBankPage()
                     }
-                    ask.terms != null && now.approvalTerms() == ask.terms -> {
+                    !now.bankWaiting && ask.terms != null && now.approvalTerms() == ask.terms -> {
                         show(now)
                         clearProblem()
                         openBank(ask)
@@ -771,8 +1080,8 @@ class CrewDayVisitViewModel
 
         /** Only the server's yes is a pause: without one the form says so, unless the visit shows it went through after all. */
         private suspend fun notPaused(error: NetworkError) {
-            val refused = error.code?.let { it < SERVER_FAULT } == true
-            say(if (refused) error.crewDayMessage else "We couldn't confirm that the payment is paused. Sending this pauses it.")
+            val refused = !error.missingCardReply
+            say(if (refused) error.crewDayMessage else "We don't know whether your report got through. You can send it here.")
             refresh()
             if (visit?.problem?.isOpen == true) clearProblem()
         }
@@ -788,28 +1097,66 @@ class CrewDayVisitViewModel
             shown: CrewDayPayDto? = null,
         ) {
             val offer = visit?.problem?.offer
-            if (offer == null && answer != HELP) return
-            val body = CrewDaySettleBody(answer, offer?.id, offer?.totalCents.takeIf { answer == ACCEPT }, shown?.yes())
-            if (answer == ACCEPT) {
+            if (answer == HELP) {
+                val asked: (CrewDayVisitDto) -> Boolean = { it.problem?.let { case -> case.isOpen && !case.can.help } == true }
+                val help = CrewDaySettleBody(HELP, offer?.id)
+                return stepOnce(CrewDayOnce("$SETTLE$HELP", HELP, { null }, asked)) { repository.settleProblem(id, help).visitAlone() }
+            }
+            if (offer == null) return
+            val body = CrewDaySettleBody(answer, offer.id, offer.totalCents.takeIf { answer == ACCEPT }, shown?.yes())
+            // A yes to coming back asks no card: a payment nobody knows the end of doesn't keep it waiting.
+            val free = offer.isOpen && offer.kind == COME_BACK && (_payNote.value != null || bank.approved.value != null)
+            if (answer == ACCEPT && !free) {
+                val passed =
+                    _payNote.value?.takeIf {
+                        offer.isOpen && offer.canAccept == true && it.tryId != null && it.tryId == _bankAnswered.value &&
+                            visit?.numbers(CrewDayPayTap.Settle) == true && bank.approved.value == null
+                    }
                 // A yes to a lower price or to the work put right lets the payment go on.
-                paying("$SETTLE$answer", CrewDayPayTap.Settle) { repository.settleProblem(id, body.copy(tryId = it)) }
+                paying("$SETTLE$answer", CrewDayPayTap.Settle, to = offer.id, inPlaceOf = passed) {
+                    repository.settleProblem(id, body.copy(tryId = it))
+                }
             } else {
-                step("$SETTLE$answer") { repository.settleProblem(id, body).visitAlone() }
+                sayFree("$SETTLE$answer") { repository.settleProblem(id, body).visitAlone() }
             }
         }
 
         /** Opened with one press, by mistake: the payment goes on as before. */
         fun unpause() = step(UNPAUSE, "Unpaused. Nothing was reported.") { repository.withdrawProblem(id) }
 
-        fun appeal(note: String) = step(APPEAL, "Pantopus support looks again.") { repository.appealProblem(id, note.trim()) }
+        fun appeal(note: String) {
+            val words = note.trim()
+            val before = visit?.problem?.history.orEmpty().timesAppealed(words)
+            val arrived: (CrewDayVisitDto) -> Boolean = {
+                it.problem?.let { case -> case.myAppeal || case.history.timesAppealed(words) > before } == true
+            }
+            stepOnce(CrewDayOnce(APPEAL, words, { "Pantopus support looks again." }, arrived)) { repository.appealProblem(id, words) }
+        }
+
+        /** A step that Pantopus support is told of. Where only its answer got lost the visit says so, and it isn't sent twice. */
+        private fun stepOnce(
+            step: CrewDayOnce<CrewDayVisitDto>,
+            call: suspend () -> NetworkResult<CrewDayVisitDto>,
+        ) = stepSaying(step.key, step.notice) { unheard.send(step, call) {} }
 
         private val _homeSave = MutableStateFlow<CrewDayHomeSaveDto?>(null)
 
         /** What saving this visit to the home would keep; null until read, and from a server that can't. */
         val homeSave: StateFlow<CrewDayHomeSaveDto?> = _homeSave.asStateFlow()
 
+        private var homeSaveRead = 0
+
+        /** Without an answer it stays. A refusal takes it away, and with it the names of who lives there. */
         fun readHomeSave() {
-            viewModelScope.launch { (repository.homeSave(id) as? NetworkResult.Success)?.let { _homeSave.value = it.data } }
+            val turn = ++homeSaveRead
+            viewModelScope.launch {
+                val answer = repository.homeSave(id)
+                when (answer) {
+                    is NetworkResult.Success -> if (turn == homeSaveRead) _homeSave.value = answer.data
+                    // Also where another read has begun since: the names go now, and only that one's answer can bring them back.
+                    is NetworkResult.Failure -> if (answer.error.endsReading) _homeSave.value = null
+                }
+            }
         }
 
         /** [read]: what stood on the sheet. When somebody else can read it by now, or the price changed, it is read again first. */
@@ -819,10 +1166,16 @@ class CrewDayVisitViewModel
         ) = step(HOME_SAVE, "Saved to your home.") {
             when (val saved = repository.saveToHome(id, showPrice, read.shown)) {
                 is NetworkResult.Success -> {
+                    homeSaveRead++
                     _homeSave.value = saved.data
                     repository.visit(id)
                 }
-                is NetworkResult.Failure -> saved.also { readHomeSave() }
+                is NetworkResult.Failure -> {
+                    // Not theirs to save any more: the names go now, whether or not the next read gets an answer.
+                    if (saved.error.endsReading) _homeSave.value = null
+                    readHomeSave()
+                    saved
+                }
             }
         }
 
@@ -837,36 +1190,91 @@ class CrewDayVisitViewModel
 
         // ── Another card, with a yes to the terms beside the button ──
 
-        private var wantsForm = false
+        /** This visit's refused setup stays retired in memory across sheet dismissal and failed reads. */
+        private class RefusedWallet(
+            val payer: String,
+            val retired: String,
+        ) {
+            fun allows(setup: CrewDayCardSetupDto): Boolean =
+                setup.setupIntentId.isNotBlank() && setup.setupIntentId != retired && setup.clientSecret.isNotBlank()
+        }
+
+        /** Each review has its own lifetime and must check the terms on that sheet again. */
+        private class Replacement(
+            val refusal: RefusedWallet,
+            val visit: CrewDayVisitDto,
+        ) {
+            val payer: String get() = refusal.payer
+        }
+
+        private var reviewVersion = 0
+        private var refusedWallet: RefusedWallet? = null
+        private var replacement: Replacement? = null
+
+        private fun startReview(): Boolean {
+            val refusal = refusedWallet ?: return true
+            val seen = visit ?: return false
+            // A new sheet or another choice after a decline. This only binds the review, never authorizes a setup or a send.
+            if (replacement == null) replacement = Replacement(refusal, seen)
+            if (cardTerms.chosen.value == refusal.retired) {
+                discardChange()
+                return false
+            }
+            return reviewStillOpen()
+        }
 
         /** Stripe's form only saves the card: it covers the terms, so the yes is a tap of its own after it. */
         fun takeCard() {
-            if (busy.value != null) return
-            clearProblem()
-            working(CARD)
-            wantsForm = true
-            viewModelScope.launch {
-                val setup = repository.cardSetup(id)
-                if (!wantsForm) return@launch
-                wantsForm = false
-                when (setup) {
-                    is NetworkResult.Success -> {
-                        cardTerms.formOpened(setup.data.setupIntentId)
-                        _cardAsk.value = CrewDayCardAsk.Form(setup.data, "Save this card")
-                    }
-                    is NetworkResult.Failure -> {
-                        working(null)
-                        refused(setup.error)
-                    }
-                }
-            }
+            if (busy.value != null || cardTerms.read.value == null || cardTerms.statusOnly.value) return
+            if (startReview()) openForm("Save this card", forTerms = true)
         }
 
-        /** The sheet was closed: a form that hasn't come up yet stays away. A yes that is on its way goes on, and the page shows it. */
-        fun leaveCard() {
-            if (!wantsForm) return
-            wantsForm = false
-            working(null)
+        private fun checkReplacement(
+            review: Replacement?,
+            result: NetworkResult<CrewDayVisitDto>,
+        ) {
+            if (review == null || review !== replacement) return
+            val now = (result as? NetworkResult.Success)?.data
+            if (now?.canReplaceCardFrom(review.visit) == true && review.payer == notes.person() && notes.of(id) == null) return
+            leaveCard()
+            discardChange()
+            _payNote.value = notes.of(id)
+        }
+
+        private fun reviewStillOpen(): Boolean {
+            val review = replacement ?: return refusedWallet == null
+            val samePayer = review.payer == notes.person()
+            val sameTerms = visit?.canReplaceCardFrom(review.visit) == true && cardTerms.read.value?.terms == review.visit.cardTerms
+            val current = front && !accessLost && !unread.value && notes.of(id) == null
+            if (samePayer && sameTerms && current) return true
+            discardChange()
+            _payNote.value = notes.of(id)
+            if (!samePayer) closeIfDenied(NetworkError.Forbidden)
+            return false
+        }
+
+        /** A resume read can still be in flight. Each replacement tap needs its own read, including after the card sheet. */
+        private suspend fun confirmReplacement(
+            review: Replacement?,
+            version: Int,
+            consent: CrewDayYesTermsDto? = null,
+        ): Boolean {
+            if (review == null) return refusedWallet == null
+            if (consent != null && consent != review.visit.cardTerms) return false
+            val result = repository.visit(id)
+            return when {
+                review !== replacement -> false
+                cardReadDenied(review.payer, result) != null -> {
+                    discardChange()
+                    false
+                }
+                !front || version != reviewVersion -> false
+                else -> {
+                    checkReplacement(review, result)
+                    if (review !== replacement && result is NetworkResult.Success) show(result.data)
+                    review === replacement && reviewStillOpen()
+                }
+            }
         }
 
         private fun cardTaken(result: CrewDayCardResult) {
@@ -875,58 +1283,237 @@ class CrewDayVisitViewModel
             if (result is CrewDayCardResult.Refused) say(result.message ?: "Your card couldn't be saved. Try another card.")
         }
 
+        /** Writing the new number can suspend while the person leaves or another read closes the review. */
+        private fun stillReviewed(
+            typed: Replacement?,
+            version: Int,
+            note: CrewDayPayNote,
+        ): Boolean {
+            if (typed == null) return true
+            val current = typed === replacement && version == reviewVersion && front && !accessLost
+            if (current && typed.payer == note.accountId && typed.payer == notes.person()) return true
+            notes.landed(note)
+            notes.forget(id, note)
+            discardChange()
+            _payNote.value = notes.of(id)
+            working(null)
+            return false
+        }
+
         /** The yes, to exactly the [terms] that stood beside the button, with the card that was typed. */
         fun sayYes(terms: CrewDayYesTermsDto) {
-            val card = cardTerms.chosen.value
-            if (busy.value != null || _payNote.value != null || card == null) return
-            val waited = visit?.waitsForCard == true
+            val card = cardTerms.chosen.value ?: return
+            val free = busy.value == null && _payNote.value == null
+            if (visit == null || !free || !startReview()) return
+            val typed = replacement
+            val version = reviewVersion
             clearProblem()
             working(CARD)
             goesOut()
-            val once = cardTerms.read.value?.pays == true || visit?.numbers(CrewDayPayTap.Card) == true
             viewModelScope.launch {
-                val note = if (once) noted(CrewDayPayTap.Card) ?: return@launch else null
-                cardTerms.sending(once)
-                val body = CrewDayCardBody(card, yes = terms.yes(), tryId = note?.tryId)
-                val answer = if (note == null) repository.changeCard(id, body) else sending(note) { repository.changeCard(id, body) }
-                if (note != null && !judged(note, answer)) {
-                    (answer as? NetworkResult.Success)?.data?.booking?.let(::show)
-                    cardTerms.unanswered()
-                    working(null)
-                    return@launch unknown()
-                }
-                when (answer) {
-                    is NetworkResult.Success -> {
-                        cardTerms.drop()
-                        answer.data.booking?.let(::show)
-                        working(null)
-                        went(CARD, answer.data)
-                    }
-                    is NetworkResult.Failure -> yesRefused(answer.error, note?.ofMine(answer), waited)
+                if (!confirmReplacement(typed, version, terms)) return@launch working(null)
+                val finishing = bank.approved.value
+                if ((cardTerms.plain != null || finishing != null) && !standsAsSent(card, terms, finishing)) return@launch
+                // This card takes its place. What was open about the one before can't block it any more.
+                bank.settled()
+                val seen = visit ?: return@launch working(null)
+                sentAs = CrewDayAsked(CrewDayPayTap.Card.name, HOLD.takeUnless { cardTerms.read.value?.pays == true })
+                if (cardTerms.plain == card || !seen.numbers(CrewDayPayTap.Card)) {
+                    sayPlainYes(card, terms)
+                } else {
+                    sayNumberedYes(card, terms, seen, typed, version)
                 }
             }
         }
 
-        /** From an older server a hold without an answer can be asked for again, card and terms as they are: it knows one it has done. */
+        private suspend fun sayNumberedYes(
+            card: String,
+            terms: CrewDayYesTermsDto,
+            seen: CrewDayVisitDto,
+            typed: Replacement?,
+            version: Int,
+        ) {
+            val note = noted(CrewDayPayTap.Card, numbered = true)?.takeIf { stillReviewed(typed, version, it) } ?: return
+            replacement = null
+            cardTerms.plainAnswered()
+            cardTerms.sending(numbered = true)
+            val body = CrewDayCardBody(card, yes = terms.yes(), tryId = note.tryId)
+            val answer =
+                sending(note) {
+                    val result = repository.changeCard(id, body)
+                    val refusal = (result as? NetworkResult.Failure)?.error
+                    if (typed == null && refusal?.refusedCrewWallet(note.tryId) == true) {
+                        offerReplacement(note, seen, terms, version, refusal, card)
+                        null
+                    } else {
+                        result
+                    }
+                } ?: return
+            if (!sameCardPayer()) return
+            if (!judged(note, answer)) {
+                if (cardTerms.chosen.value == card) discardChange()
+                working(null)
+                return unknown(answer)
+            }
+            when (answer) {
+                is NetworkResult.Success -> yesTaken(answer.data)
+                is NetworkResult.Failure -> yesRefused(answer.error, note.ofMine(answer))
+            }
+        }
+
+        private suspend fun yesTaken(answer: CrewDayVisitResponse) {
+            cardTerms.drop()
+            cardTerms.plainAnswered()
+            answer.booking?.let(::show)
+            working(null)
+            went(CARD, answer)
+        }
+
+        /**
+         * The same where the server takes no number, or took none when this card went out first. A payment is noted, and after a lost answer no
+         * button pays until the visit says more. A hold without an answer can be asked for again, card and terms as they are, on a new press.
+         */
+        private suspend fun sayPlainYes(
+            card: String,
+            terms: CrewDayYesTermsDto,
+        ) {
+            val before = cardTerms.plain == card
+            val waited = visit?.waitsForCard == true
+            val pays = cardTerms.read.value?.pays == true
+            val note = if (pays) noted(CrewDayPayTap.Card, numbered = false) ?: return else null
+            cardTerms.goesPlain(card, terms)
+            cardTerms.sending(numbered = false, once = pays)
+            val body = CrewDayCardBody(card, yes = terms.yes())
+            val answer = if (note == null) repository.changeCard(id, body) else sending(note) { repository.changeCard(id, body) }
+            if (!sameCardPayer()) return
+            if (note != null && !judged(note, answer)) {
+                (answer as? NetworkResult.Success)?.data?.booking?.let(::show)
+                cardTerms.unanswered()
+                working(null)
+                return unknown(answer)
+            }
+            when (answer) {
+                is NetworkResult.Success -> yesTaken(answer.data)
+                is NetworkResult.Failure -> {
+                    if (!before && !answer.error.missingCardReply) cardTerms.plainAnswered()
+                    yesRefused(answer.error, tried = null, waited)
+                }
+            }
+        }
+
+        /**
+         * A card went out before without a number, and its answer was lost. Nobody can ask for that very tap, so the visit is read before the
+         * next yes goes out. Where that can't be read nothing is sent; where anything stands otherwise, the page shows it for a yes of its own.
+         */
+        private suspend fun standsAsSent(
+            card: String,
+            terms: CrewDayYesTermsDto?,
+            /** The bank approved another card before this one. If that hold stands by now, this one isn't sent: there are never two. */
+            finishing: CrewDayApproved? = null,
+        ): Boolean {
+            val seen = visit
+            val answer = repository.visit(id)
+            if (cardReadDenied(sentBy, answer) != null) return false
+            val now = (answer as? NetworkResult.Success)?.data
+            if (now == null) {
+                working(null)
+                say(NOT_SENT)
+                return false
+            }
+            val unchanged = cardTerms.plain != card || cardTerms.plainShown == now.cardTerms?.shown
+            val waits = finishing == null || now.waitsOn(finishing)
+            val same = seen != null && unchanged && waits && now.standsAs(seen) && now.cardTerms == terms
+            show(now)
+            if (same) return true
+            forgetCard()
+            cardTerms.plainAnswered()
+            cardTerms.begin(now)
+            working(null)
+            finish(CARD)
+            say(LOOK_FIRST.takeUnless { now.isPaid })
+            return false
+        }
+
+        /** Keep the number in flight during this read. Asking for its history would lose the one direct answer. */
+        private suspend fun offerReplacement(
+            note: CrewDayPayNote,
+            seen: CrewDayVisitDto,
+            terms: CrewDayYesTermsDto,
+            version: Int,
+            error: NetworkError,
+            retired: String,
+        ) {
+            cardTerms.drop()
+            if (!sameCardPayer()) return
+            wallet.refused(error.crewDayCode)
+            val result = repository.visit(id)
+            if (cardReadDenied(note.accountId, result) != null) return discardChange()
+            val now = (result as? NetworkResult.Success)?.data
+            val current = front && !accessLost && version == reviewVersion && visit === seen && note == notes.of(id)
+            val reviewed =
+                note.accountId == sentBy && retired.isNotBlank() && terms == cardTerms.read.value?.terms && terms == seen.cardTerms
+            if (now != null) show(now)
+            if (current && reviewed && now?.canReplaceCardFrom(seen) == true) {
+                notes.forget(id, note)
+                if (notes.of(id) == null && sameCardPayer()) {
+                    _payNote.value = null
+                    val refusal = RefusedWallet(note.accountId, retired)
+                    refusedWallet = refusal
+                    replacement = Replacement(refusal, now)
+                    cardTerms.beginReplacement(now)
+                    say(error.crewDayMessage)
+                    working(null)
+                    return
+                }
+            }
+            discardChange()
+            _payNote.value = notes.of(id)
+            working(null)
+        }
+
+        private fun discardChange() {
+            forgetCard()
+            cardTerms.discardChange()
+            saidOfTap = null
+            clearProblem()
+        }
+
+        private fun sameCardPayer(): Boolean {
+            if (sentBy != null && sentBy == notes.person()) return true
+            discardChange()
+            closeIfDenied(NetworkError.Forbidden)
+            return false
+        }
+
         private suspend fun yesRefused(
             error: NetworkError,
             tried: CrewDayTryDto?,
-            waited: Boolean,
+            /** Without a number: the visit waited for a card when this one went out. */
+            waited: Boolean = false,
         ) {
-            val lost = error.gotNoAnswer
-            if (error.crewDayCode in CARD_REFUSED) cardTerms.drop()
-            if (!lost) cardTerms.refused(error.crewDayCode)
+            val code = error.crewDayCode
+            val lost = error.missingCardReply
+            if (wallet.refused(code) || code in CARD_REFUSED) cardTerms.drop()
+            if (!lost) cardTerms.refused(code)
             working(null)
+            error.crewDayFirstPayment?.let { _firstPaid.value = it }
             sayOf(tried, error.crewDayMessage)
             refresh()
+            // Neither a yes nor a no: the sheet goes, and the page shows the visit with the server's words.
+            if (code == STATUS_ONLY) return finish(CARD)
             // It waited for a card and doesn't any more: this one went through before the answer was lost, now or at the tap before this one.
-            val unknown = lost || error.crewDayCode == NOT_NEEDED
+            val unknown = lost || code == NOT_NEEDED
             if (unknown && waited && visit?.waitsForCard == false) {
                 cardTerms.drop()
                 clearProblem()
                 finish(CARD)
             }
         }
+
+        private val _firstPaid = MutableStateFlow<String?>(null)
+
+        /** The same words as the visit's own `first_payment`, from the refusal of a card that came after it was paid. */
+        val firstPaid: StateFlow<String?> = _firstPaid.asStateFlow()
 
         // ── The card ──
 
@@ -937,7 +1524,9 @@ class CrewDayVisitViewModel
             /** They ticked that they may arrange this work; null where it wasn't asked. */
             mayArrange: Boolean? = null,
         ) {
-            if (busy.value != null) return
+            if (busy.value != null || visit?.bankWaiting == true) return
+            // An older card action without consent terms cannot bypass the typed review.
+            if (review?.quote == null && refusedWallet != null) return
             val quote = review?.quote
             val revision = quote?.packageRevision
             if (review?.packagePrice == true) {
@@ -963,23 +1552,116 @@ class CrewDayVisitViewModel
             load()
         }
 
-        private fun openForm(button: String) {
-            cardTerms.formLeft()
-            clearProblem()
-            working(CARD)
+        private class CardRequest(
+            val payer: String,
+            val visit: CrewDayVisitDto,
+            val forTerms: Boolean,
+        ) {
+            var setup: Job? = null
+            var payerChanged = false
+        }
+
+        private var pendingForm: CardRequest? = null
+        private var presentedForm: CardRequest? = null
+
+        init {
             viewModelScope.launch {
-                if (kept.get<Boolean>(SAVED) == true) return@launch sendCard()
-                when (val setup = repository.cardSetup(id)) {
-                    is NetworkResult.Success -> {
-                        kept[SETUP] = setup.data.setupIntentId
-                        _cardAsk.value = CrewDayCardAsk.Form(setup.data, button)
+                notes.people().collect { payer ->
+                    bank.followPerson(payer)
+                    if (sentBy != payer) reviewVersion++
+                    if (refusedWallet?.let { it.payer != payer } == true) {
+                        refusedWallet = null
+                        discardChange()
+                        closeIfDenied(NetworkError.Forbidden)
                     }
-                    is NetworkResult.Failure -> {
-                        working(null)
-                        refused(setup.error)
-                    }
+                    pendingForm?.let { if (it.payer != payer) leaveCard() }
+                    presentedForm?.let { if (it.payer != payer) it.payerChanged = true }
                 }
             }
+        }
+
+        private fun openForm(
+            button: String,
+            forTerms: Boolean = false,
+        ) {
+            val payer = notes.person() ?: return
+            val seen = visit?.takeIf { it.id == id && !it.bankWaiting } ?: return
+            if (!front || !mayRefresh || _payNote.value != null) return
+            cardTerms.clearStatus()
+            if (!forTerms) cardTerms.formLeft()
+            clearProblem()
+            working(CARD)
+            if (!forTerms && kept.get<Boolean>(SAVED) == true) {
+                viewModelScope.launch { sendCard() }
+                return
+            }
+            val request = CardRequest(payer, seen, forTerms)
+            val typed = replacement.takeIf { forTerms }
+            val version = reviewVersion
+            pendingForm = request
+            request.setup =
+                viewModelScope.launch {
+                    if (forTerms && !confirmReplacement(typed, version)) {
+                        if (pendingForm === request) leaveCard()
+                        return@launch
+                    }
+                    val ready = wallet.ready()
+                    if (!stillAsking(request)) return@launch
+                    val setup = repository.cardSetup(id, ready != null)
+                    if (!stillAsking(request)) return@launch
+                    when (setup) {
+                        is NetworkResult.Success -> offerForm(typed, CrewDayCardAsk.Form(setup.data, ready, button))
+                        is NetworkResult.Failure -> {
+                            pendingForm = null
+                            working(null)
+                            refused(setup.error)
+                        }
+                    }
+                }
+        }
+
+        private fun offerForm(
+            typed: Replacement?,
+            form: CrewDayCardAsk.Form,
+        ) {
+            if (typed?.refusal?.allows(form.setup) == false) {
+                leaveCard()
+                discardChange()
+            } else {
+                _cardAsk.value = form
+            }
+        }
+
+        private fun sameVisit(request: CardRequest): Boolean =
+            !request.payerChanged && request.payer == notes.person() && request.visit === visit
+
+        private fun stillAsking(request: CardRequest): Boolean {
+            if (pendingForm !== request) return false
+            val current = front && sameVisit(request)
+            if (current && (!request.forTerms || reviewStillOpen())) return true
+            leaveCard()
+            return false
+        }
+
+        /** The page or its review closed while waiting for readiness, setup or a wallet notice. */
+        fun leaveCard() {
+            reviewVersion++
+            val request = pendingForm ?: return
+            pendingForm = null
+            request.setup?.cancel()
+            if (_cardAsk.value is CrewDayCardAsk.Form) _cardAsk.value = null
+            working(null)
+        }
+
+        /** Claim this exact request once, only after the final readiness check. */
+        internal fun presentForm(form: CrewDayCardAsk.Form): Boolean {
+            val request = pendingForm ?: return false
+            if (_cardAsk.value !== form || !stillAsking(request)) return false
+            pendingForm = null
+            presentedForm = request
+            if (request.forTerms) cardTerms.formOpened(form.setup.setupIntentId) else kept[SETUP] = form.setup.setupIntentId
+            cardAskShown()
+            return true
         }
 
         fun cardAskShown() {
@@ -987,7 +1669,14 @@ class CrewDayVisitViewModel
         }
 
         fun cardFormEnded(result: CrewDayCardResult) {
-            if (cardTerms.formOpen) return cardTaken(result)
+            val request = presentedForm ?: return restoredForm(result)
+            presentedForm = null
+            if (!sameVisit(request) || request.forTerms != cardTerms.formOpen) {
+                if (request.forTerms) cardTerms.formLeft() else forgetCard()
+                working(null)
+                return
+            }
+            if (request.forTerms) return cardTaken(result)
             when (result) {
                 CrewDayCardResult.Done -> {
                     kept[SAVED] = true
@@ -1000,6 +1689,13 @@ class CrewDayVisitViewModel
                     say(result.message ?: "Your card couldn't be saved. Try another card.")
                 }
             }
+        }
+
+        /** Android ended the app behind Stripe's form: the card that was typed stays. Nothing goes out without a new press. */
+        private fun restoredForm(result: CrewDayCardResult) {
+            if (cardTerms.formOpen) return cardTaken(result)
+            if (result is CrewDayCardResult.Refused) say(result.message ?: "Your card couldn't be saved. Try another card.")
+            if (result == CrewDayCardResult.Done && kept.get<String>(SETUP) != null && kept.get<String>(EXTRA) == null) kept[SAVED] = true
         }
 
         private fun currentPrice(
@@ -1024,29 +1720,19 @@ class CrewDayVisitViewModel
                 return approveExtra(answer)
             }
             val quoteNo = kept.get<Int>(QUOTE_NO)
-            if (quoteNo == null && visit?.numbers(CrewDayPayTap.Card) == true) {
-                forgetCard()
-                working(null)
-                return paying(CARD, CrewDayPayTap.Card) { repository.changeCard(id, CrewDayCardBody(setup, tryId = it)) }
-            }
+            if (quoteNo == null) return sendChange(setup)
             val revision = kept.get<String>(PACKAGE_REVISION)
-            if (quoteNo != null && !currentPrice(quoteNo, revision)) return reviewPackage()
-            val result =
-                if (quoteNo != null) {
-                    val body =
-                        CrewDayCardBody(
-                            setup,
-                            quoteNo,
-                            kept[TOTAL],
-                            consent = true,
-                            mayArrange = kept[MAY_ARRANGE],
-                            packageRevision = revision,
-                        )
-                    repository.reserve(id, body)
-                } else {
-                    repository.changeCard(id, CrewDayCardBody(setup))
-                }
-            when (result) {
+            if (!currentPrice(quoteNo, revision)) return reviewPackage()
+            val body =
+                CrewDayCardBody(
+                    setup,
+                    quoteNo,
+                    kept[TOTAL],
+                    consent = true,
+                    mayArrange = kept[MAY_ARRANGE],
+                    packageRevision = revision,
+                )
+            when (val result = repository.reserve(id, body)) {
                 is NetworkResult.Success -> {
                     forgetCard()
                     result.data.booking?.let(::show)
@@ -1063,32 +1749,76 @@ class CrewDayVisitViewModel
                     val answered = result.error.code != null
                     if (answered && result.error.crewDayCode != QUOTE_CHANGED) forgetCard()
                     working(null)
-                    cardRefused(result.error, reserving = quoteNo != null)
+                    reservationRefused(result.error)
+                }
+            }
+        }
+
+        /** Another card, where the visit doesn't say what a tap agrees to. One that is saved already is only sent again when no answer came. */
+        private suspend fun sendChange(setup: String) {
+            if (cardTerms.plain != null && !standsAsSent(setup, terms = null)) return
+            if (cardTerms.plain != setup && visit?.numbers(CrewDayPayTap.Card) == true) {
+                cardTerms.plainAnswered()
+                forgetCard()
+                working(null)
+                return paying(CARD, CrewDayPayTap.Card) { repository.changeCard(id, CrewDayCardBody(setup, tryId = it)) }
+            }
+            // A payment that failed is paid with it now: noted, and after a lost answer only the server's word on the visit ends it.
+            if (visit?.status == "payment_failed") {
+                forgetCard()
+                working(null)
+                return paying(CARD, CrewDayPayTap.Card, numbered = false) { repository.changeCard(id, CrewDayCardBody(setup)) }
+            }
+            sentAs = CrewDayAsked(CrewDayPayTap.Card.name, HOLD)
+            cardTerms.goesPlain(setup, terms = null)
+            when (val result = repository.changeCard(id, CrewDayCardBody(setup))) {
+                is NetworkResult.Success -> {
+                    forgetCard()
+                    cardTerms.plainAnswered()
+                    result.data.booking?.let(::show)
+                    working(null)
+                    finish(CARD)
+                    askBank(result.data.approve)
+                }
+                is NetworkResult.Failure -> {
+                    if (result.error.code != null) forgetCard()
+                    if (!result.error.missingCardReply) cardTerms.plainAnswered()
+                    working(null)
+                    wallet.refused(result.error.crewDayCode)
+                    say(result.error.crewDayMessage)
+                    refresh()
+                    val wentThrough = visit?.let { now -> now.actions.none { it.key == "fix_card" } } == true
+                    if (result.error.missingCardReply && wentThrough) {
+                        forgetCard()
+                        clearProblem()
+                        finish(CARD)
+                    }
                 }
             }
         }
 
         /** Says why and reads the visit again, whatever went wrong: the server may have booked it before the answer was lost. */
-        private suspend fun cardRefused(
-            error: NetworkError,
-            reserving: Boolean,
-        ) {
+        private suspend fun reservationRefused(error: NetworkError) {
+            wallet.refused(error.crewDayCode)
             val gone = error.crewDayCode == TIME_TAKEN
             say(error.crewDayMessage + if (gone) " If your bank still shows a hold, it's being let go." else "")
             refresh()
-            val lost = error.gotNoAnswer
+            val lost = error.missingCardReply
             val now = visit ?: return
             // On the day itself the last opening can go while the card is asked: nothing is left to hold, and the page says so.
-            if (reserving && now.agreement == null && !now.canReserve()) return finish(CARD)
-            val wentThrough = if (reserving) now.agreement != null else now.actions.none { it.key == "fix_card" }
-            if (lost && wentThrough) {
+            if (now.agreement == null && !now.canReserve()) return finish(CARD)
+            if (lost && now.agreement != null) {
                 forgetCard()
                 clearProblem()
                 finish(CARD)
             }
         }
 
-        fun bankEnded(result: CrewDayCardResult) {
+        /** [isClosed]: whether the payment that was asked about is canceled by now; asked where the page ended without a yes. */
+        fun bankEnded(
+            result: CrewDayCardResult,
+            isClosed: suspend (CrewDayApproveDto) -> Boolean,
+        ) {
             bank.closed()
             val own = bank.own
             // What stands here is another tap, or another person's: what the bank says is none of theirs, and nothing of it is touched.
@@ -1098,25 +1828,46 @@ class CrewDayVisitViewModel
             }
             if (result == CrewDayCardResult.Done) {
                 val before = bank.opening
+                // From here on it can be finished, also after the app was closed.
+                bank.said(CrewDayBankWord.Yes)
                 viewModelScope.launch {
                     when {
                         own != null -> approved(own)
-                        // Its number is closed by now, and nothing else was begun: the bank's yes goes out all the same, with a new one.
-                        before != null -> checkOnceMore(before)
+                        before != null -> closedMeanwhile(before)
                         else -> approvedUnnumbered()
                     }
                 }
                 return
             }
+            bank.settled()
             own?.let(notes::landed)
-            val said = (result as? CrewDayCardResult.Refused)?.message ?: "Your bank didn't approve this. Try another card."
-            sayOf(null, said)
+            val asked = ready?.approve
+            val free = busy.value == null
+            if (free) working(CHECK)
             viewModelScope.launch {
+                // A press on another phone ends the payment this page was open for. That isn't the bank's no.
+                val cut = asked != null && withTimeoutOrNull(CLOSED_MS) { isClosed(asked) } == true
+                if (free) working(null)
+                val no = (result as? CrewDayCardResult.Refused)?.message ?: "Your bank didn't approve this. Try another card."
+                val said = if (cut) CLOSED_BEFORE else no
+                // That nothing was taken is only said once the visit was asked.
+                if (!cut) sayOf(null, said)
                 // Its word never goes out: the number is closed, so that a new tap may follow.
                 val closed = own?.tryId?.let { settled(own, repository.settleTry(id, it)) } == true
                 if (!closed) refresh()
                 if (visit?.isPaid != true && own.isLast()) sayOf(null, said)
             }
+        }
+
+        /**
+         * Only a refusal with a code is an answer: a visit that still asks for that card then offers another one beside it. After silence, 408,
+         * 429 or a fault of the server the payment may be through, or the hold stand, already.
+         */
+        private suspend fun bankRefused(error: NetworkError) {
+            if (error.missingCardReply) return refresh()
+            if (error.crewDayCode != null) bank.heard(error.crewDayMessage)
+            refresh()
+            if (bank.approved.value?.text == null) say(error.crewDayMessage)
         }
 
         /** No other tap was begun since. */
@@ -1130,12 +1881,7 @@ class CrewDayVisitViewModel
         }
 
         /** The bank's page has closed with a yes. What that means for the visit only the server says, by this very number. */
-        private suspend fun approved(
-            note: CrewDayPayNote?,
-            /** A number that was closed before it arrived: the word goes once more. */
-            more: Boolean = true,
-        ) {
-            if (note == null) return
+        private suspend fun approved(note: CrewDayPayNote) {
             if (busy.value != null) {
                 notes.landed(note)
                 _payNote.value = notes.of(id)
@@ -1151,34 +1897,78 @@ class CrewDayVisitViewModel
             if (now == null || about == null || !now.asksFor(about)) return notAbout(note, now)
             val answer = sending(note) { repository.checkCard(id, about, note.tryId) }
             ended(CHECK, note, answer)
-            if (more && note.neverChecked(answer)) checkOnceMore(note, more = false)
         }
 
-        /** The same on a server that takes no number for it. */
+        /**
+         * Its number is closed by now, and nothing else was begun. Where the server closed it before any word arrived, the bank's yes can still be
+         * finished, on a press: nothing is sent here. Without an answer that stays open too, and the press reads the visit first.
+         */
+        private suspend fun closedMeanwhile(before: CrewDayPayNote) {
+            val answer = before.tryId?.let { repository.settleTry(id, it) }
+            if (!bank.nothingStands || busy.value != null) return look()
+            if (answer is NetworkResult.Success) {
+                if (!before.neverChecked(answer)) bank.settled()
+                answer.data.booking?.let(::show)
+            }
+            look()
+        }
+
+        /** The same on a server that takes no number for it. While its answer is lost the page offers [finishApproved], and sends nothing itself. */
         private suspend fun approvedUnnumbered() {
             if (busy.value != null) return
             clearProblem()
             working(CHECK)
-            val answer = wordOfBank(bank.about, number = null) { bank.nothingStands }
+            heardOfBank(wordOfBank(bank.about) { bank.nothingStands })
+        }
+
+        /**
+         * The bank said yes, or may have, and its word got lost or never went out. It can take the payment or hold the card. So it goes out again
+         * only on a press, once for each, and only where the visit, read anew, still waits for that very card and for the sum in [cents], which
+         * stood beside the button.
+         */
+        fun finishApproved(cents: Int) {
+            val again = bank.approved.value?.takeIf { it.seen } ?: return
+            if (busy.value != null || _payNote.value != null) return
+            clearProblem()
+            working(CHECK)
+            goesOut()
+            viewModelScope.launch {
+                val now = (repository.visit(id) as? NetworkResult.Success)?.data
+                // Another person, another tap or another approval by now.
+                if (!bank.nothingStands || bank.approved.value?.about != again.about) return@launch look()
+                if (now?.waitsOn(again) == true && now.sumToFinish(again) == cents) {
+                    if (!now.numbers(CrewDayPayTap.Check)) {
+                        bank.sent(null)
+                        return@launch heardOfBank(repository.checkCard(id, again.about))
+                    }
+                    val note = noted(CrewDayPayTap.Check, again.about, numbered = true) ?: return@launch
+                    bank.sent(note)
+                    return@launch ended(CHECK, note, sending(note) { repository.checkCard(id, again.about, note.tryId) })
+                }
+                now?.let(::show)
+                now?.let(bank::follow)
+                working(null)
+                when {
+                    now == null -> say(NOT_ASKED)
+                    bank.approved.value == null -> finish(CHECK)
+                    else -> say(SUM_CHANGED)
+                }
+            }
+        }
+
+        private suspend fun heardOfBank(answer: NetworkResult<CrewDayVisitResponse>?) {
             working(null)
             when (answer) {
                 is NetworkResult.Success -> {
                     answer.data.booking?.let(::show)
-                    finish(CHECK)
+                    // Still asked for: that isn't a no. It is being checked.
+                    val open = bank.approved.value?.let { visit?.waitsOn(it) } == true
+                    if (open) bank.heard() else bank.settled()
+                    if (!open) finish(CHECK)
                 }
-                is NetworkResult.Failure -> refused(answer.error)
+                is NetworkResult.Failure -> bankRefused(answer.error)
                 null -> look()
             }
-        }
-
-        /** The word whose number was closed before it arrived, with a new one, where the visit still waits for that very card. */
-        private suspend fun checkOnceMore(
-            note: CrewDayPayNote,
-            more: Boolean = true,
-        ) {
-            val free = notes.of(id) == null && note.accountId == notes.person()
-            val waits = free && visit?.let { it.offersPaying && it.asksFor(note.about) } == true
-            if (waits) approved(noted(CrewDayPayTap.Check, note.about), more) else look()
         }
 
         /**
@@ -1190,6 +1980,7 @@ class CrewDayVisitViewModel
             now: CrewDayVisitDto?,
         ) {
             notes.landed(note)
+            if (now != null) bank.settled()
             now?.let(::show)
             val number = note.tryId
             if (now == null || number == null) {
@@ -1205,6 +1996,7 @@ class CrewDayVisitViewModel
 
         /** A sheet opened anew starts with a new card: one saved for an earlier try is not used without being shown. */
         fun forgetCard() {
+            replacement = null
             listOf(SETUP, SAVED, QUOTE_NO, TOTAL, EXTRA, MAY_ARRANGE, PACKAGE_REVISION).forEach { kept.remove<Any>(it) }
         }
 
@@ -1213,11 +2005,15 @@ class CrewDayVisitViewModel
             const val BOOKING_ID_KEY = "bookingId"
             const val REVIEW_KEY = "review"
             const val DETAILS = "details"
+            const val MOVE = "instead"
+            private const val UNDO_MS = 15_000L
             const val CARD = "card"
             const val ACCESS = "access"
             const val DATES = "dates"
             const val REPORT = "report"
             const val LEAVE = "leave"
+            private const val CANCELLED = "cancelled"
+            private const val LEFT_UNHEARD = "We got no answer, so your visit may not be canceled. Its page says how it stands."
             const val NO_DATE = "cancel_dates"
             const val APPEAL = "appeal"
             const val UNPAUSE = "unpause"
@@ -1229,6 +2025,9 @@ class CrewDayVisitViewModel
             const val ASK_DATE = "ask_date"
             const val ACCEPT = "accept"
             const val HELP = "help"
+
+            /** Not now: the bank is still to answer an earlier yes. */
+            private const val BANK_SILENT = "BANK_SILENT"
             const val PRICE_PHOTOS = 3
             private const val SETUP = "crewDay.card.setup"
             private const val SAVED = "crewDay.card.saved"
@@ -1238,13 +2037,33 @@ class CrewDayVisitViewModel
             private const val EXTRA = "crewDay.card.extra"
             private const val MAY_ARRANGE = "crewDay.card.mayArrange"
             private const val CARD_DECLINED = "CARD_DECLINED"
-            private val CARD_REFUSED = setOf(CARD_DECLINED, "PAYMENT_METHOD_INVALID")
+            private const val STATUS_ONLY = "CARD_STATUS_ONLY"
 
+            /** Google Pay's form stood open too long. The next press opens a new one, with the same ways to pay. */
+            private const val FORM_OLD = "WALLET_FORM_OLD"
+            private val CARD_REFUSED = setOf(CARD_DECLINED, "PAYMENT_METHOD_INVALID", FORM_OLD, STATUS_ONLY)
+
+            /** The server's word when the visit waits for no card any more. */
+            private const val NOT_NEEDED = "NOT_EDITABLE"
+            private const val SUM_CHANGED = "The amount changed, so nothing was sent. Look at it before you go on."
+            private const val CHANGED_SINCE = "Your visit changed since you looked, so nothing was sent. Look at it before you pay."
+            private const val CLOSED_BEFORE = "That approval was closed before it was finished, so nothing was taken with it."
+            private const val CLOSED_MS = 5_000L
+            private const val NOT_SENT = "We couldn't read your visit, so nothing was sent. Please try again."
+
+            /** The website's words for the same. */
+            private const val LOOK_FIRST =
+                "Your visit changed since you pressed, so nothing was sent again. Look at it before you use a card."
+
+            private const val NONE_OPEN = "We see no open payment for this visit."
+
+            /** The server couldn't say, and wrote nothing down. */
+            private const val NOT_NOW = 503
             private const val NOT_STARTED =
                 "This couldn't start, because your phone couldn't save it first. Nothing was sent. Free up some space, then try again."
             private const val CHANGED = 409
             private const val CHECKED = "checked"
-            private const val CHECK = "card_check"
+            const val CHECK = "card_check"
 
             /** The website's words for the same. */
             private const val NOT_ASKED = "We couldn't read your visit, so your bank wasn't asked. Please try again."
@@ -1256,8 +2075,6 @@ class CrewDayVisitViewModel
             private const val LOOKS_GOOD = "looks_good"
             private const val EXTRA_YES = "approve_extra"
 
-            /** "This visit doesn't need a card now." */
-            private const val NOT_NEEDED = "NOT_EDITABLE"
             private const val EXTRA_CARD_FAILED = "EXTRA_CARD_FAILED"
             private const val QUOTE_CHANGED = "QUOTE_CHANGED"
         }

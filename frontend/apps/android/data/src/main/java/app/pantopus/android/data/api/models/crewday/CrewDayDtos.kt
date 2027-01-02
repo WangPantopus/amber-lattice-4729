@@ -267,6 +267,8 @@ data class CrewDayExtraDto(
     @Json(name = "expires_text") val expiresText: String? = null,
     /** The server's clock as it answered: what is left is counted from it, never from the phone's. */
     @Json(name = "server_now") val serverNow: String? = null,
+    /** False while the bank is still to answer the yes to it. Null from an older server. */
+    @Json(name = "can_decline") val canDecline: Boolean? = null,
 )
 
 /** How the last extra ended, in the server's words. */
@@ -386,6 +388,7 @@ data class CrewDayDatesDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayVisitTimeDto(
     val text: String = "",
+    val date: String? = null,
     @Json(name = "starts_at") val startsAt: String? = null,
     @Json(name = "ends_at") val endsAt: String? = null,
     /** This time no longer stands: new dates are being picked, or the visit was missed. */
@@ -450,6 +453,9 @@ data class CrewDayOfferToSettleDto(
     @Json(name = "you_keep_cents") val youKeepCents: Int? = null,
     /** To the household: the sum and the card a yes pays with; null when the hold that stands can be taken. */
     val pay: CrewDayPayDto? = null,
+    /** To the household, of an open offer only: what may be answered now. A lower price waits while a bank is silent. Null from an older server. */
+    @Json(name = "can_accept") val canAccept: Boolean? = null,
+    @Json(name = "can_decline") val canDecline: Boolean? = null,
 ) {
     val isOpen: Boolean get() = status == "open"
 
@@ -477,6 +483,37 @@ data class CrewDayPayDto(
 data class CrewDayChargeOkDto(
     @Json(name = "total_cents") val totalCents: Int,
     @Json(name = "card_last4") val cardLast4: String?,
+)
+
+/** One of them: the same work at the same total. What stands here is what the home says yes to. */
+@JsonClass(generateAdapter = true)
+data class CrewDayInsteadDto(
+    val code: String = "",
+    val date: String = "",
+    @Json(name = "date_text") val dateText: String = "",
+    @Json(name = "window_start") val windowStart: String = "",
+    @Json(name = "window_end") val windowEnd: String = "",
+    @Json(name = "window_text") val windowText: String = "",
+    @Json(name = "total_cents") val totalCents: Int = 0,
+    @Json(name = "price_text") val priceText: String? = null,
+    val hold: String? = null,
+    /** What becomes of the hold on its card. */
+    @Json(name = "card_text") val cardText: String? = null,
+    val text: String? = null,
+    /** This day's own yes: what a tap on it agrees to, in the words of [cardText]. */
+    val yes: CrewDayYesTermsDto? = null,
+) {
+    /** Nobody can agree to a day without its own yes, to the very sum and words that stand here. */
+    val canMove: Boolean get() = yes != null && yes.isWhole && yes.totalCents == totalCents && yes.text == cardText
+}
+
+/** Another day by its code, with the [yes] that stood there; without one it is only put away. */
+@JsonClass(generateAdapter = true)
+data class CrewDayInsteadBody(
+    val code: String,
+    val yes: CrewDayYesBody? = null,
+    /** This very tap, where the server takes its number. */
+    @Json(name = "try_id") val tryId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -578,6 +615,8 @@ data class CrewDayProblemDto(
     @Json(name = "owner_text") val ownerText: String? = null,
     val history: List<CrewDayCaseLineDto> = emptyList(),
     val can: CrewDayCaseCanDto = CrewDayCaseCanDto(),
+    /** This reader's own side has asked for another look at the decision. Missing before that, and from an older server. */
+    @Json(name = "my_appeal") val myAppeal: Boolean = false,
     /** One line on where the money stands. */
     @Json(name = "money_text") val moneyText: String? = null,
     /** The agreement before anything was taken off. */
@@ -722,15 +761,39 @@ data class CrewDayVisitDto(
     @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
     /** What stands beside a tap that pays; null while the hold that stands can be taken. */
     val pay: CrewDayPayDto? = null,
+    /** An earlier payment paid it, and the card given after that wasn't used. Null also where nobody can say. */
+    @Json(name = "first_payment") val firstPayment: CrewDayFirstPaymentDto? = null,
+    /** True only where it is certain that no payment of this visit is open. Anything else means: not known. */
+    @Json(name = "no_payment_open") val noPaymentOpen: Boolean? = null,
+    /** True only where the bank itself says that this very payment still waits for the home's approval. */
+    @Json(name = "payment_needs_approval") val paymentNeedsApproval: Boolean? = null,
+    /** True only where the bank itself says that this very payment has the home's approval and isn't taken yet. */
+    @Json(name = "payment_approved") val paymentApproved: Boolean? = null,
+    /** Only present on the signed-in payer's own read. */
+    val bank: CrewDayDebitDto? = null,
     /** What was asked as a step of its own, the open ones first. */
     val asks: List<CrewDayAskDto> = emptyList(),
     /** Null while this visit can't ask to move. */
     @Json(name = "can_ask_date") val canAskDate: CrewDayCanAskDateDto? = null,
+    /** Other days this crew has open that would take this very visit; none where that is off. */
+    val instead: List<CrewDayInsteadDto> = emptyList(),
     /** What a tap agrees to at the bank, for each way that is offered now; null from an older server. */
     val yes: CrewDayYesWaysDto? = null,
     /** The taps that take a number, each by the last part of its address (`pay`, `looks-good`…); null from an older server. */
     val tries: List<String>? = null,
     @Json(name = "package") val pack: CrewDayPackageDto? = null,
+) {
+    /** The ones of [instead] this home can say yes to. */
+    val otherDays: List<CrewDayInsteadDto> get() = instead.filter { it.canMove }
+}
+
+/** The payment that went through before another card was given. */
+@JsonClass(generateAdapter = true)
+data class CrewDayFirstPaymentDto(
+    @Json(name = "card_brand") val cardBrand: String? = null,
+    @Json(name = "card_last4") val cardLast4: String? = null,
+    /** Shown as it is. */
+    val text: String = "",
 )
 
 /** The ways that ask for such a yes. [card]: another card for this visit, or the same one confirmed. */
@@ -781,6 +844,8 @@ data class CrewDayAskedOfferDto(
 data class CrewDayAskDto(
     val id: String = "",
     val kind: String = "",
+    /** Who asked: `crew` or `household`. */
+    val by: String = "",
     /** `open`, `offered`, `answered`, `refused`, `ended`, `taken_back`, or `moving`: agreed, and the bank isn't done with the old hold. */
     val state: String = "",
     val title: String = "",
@@ -876,6 +941,8 @@ data class CrewDayCompareCanDto(
     @Json(name = "ask_again") val askAgain: Boolean = false,
     /** To say that this offer works for this home; only on a street where each home answers for itself. */
     val works: Boolean = false,
+    /** To reserve it before the crew has said yes. */
+    val reserve: Boolean = false,
 )
 
 /** One crew's offer for a request. Choosing it books nobody and opens nothing: the crew then checks its calendar. */
@@ -1023,9 +1090,18 @@ data class CrewDayRequestDto(
     val pool: CrewDayPoolDto? = null,
     /** The same, to a crew that may not offer there yet. */
     val pooled: Boolean = false,
+    /** What this home reserved there before a crew said yes. */
+    val reservation: CrewDayReservationLineDto? = null,
     /** Why each running offer fits this home, and orders it may choose; null with fewer than two, and while it is off. */
     @Json(name = "fit_order") val fitOrder: CrewDayFitDto? = null,
-)
+) {
+    val where: String get() = if (cityOnly) "in $city" else "on $streetLabel"
+
+    val whereInCity: String get() = if (cityOnly) where else "$where, $city"
+}
+
+/** A request without its street has the city in that place. Outside the class: what makes the JSON code takes no private property in it. */
+private val CrewDayRequestDto.cityOnly: Boolean get() = streetLabel.isBlank() || streetLabel.equals(city, ignoreCase = true)
 
 /** [text] stands under every order: no crew can pay for a place, and Pantopus recommends none. */
 @JsonClass(generateAdapter = true)
@@ -1126,16 +1202,21 @@ data class CrewDayVisitResponse(
     @Json(name = "try") val tried: CrewDayTryDto? = null,
 )
 
-/** One tap that takes money, by its number. The app goes by [known] and [again]; [outcome] is only for words, and a new one is no error. */
+/** One tap by its number. A card change needs a recognized final outcome and both flags. */
 @JsonClass(generateAdapter = true)
 data class CrewDayTryDto(
     val id: String = "",
     val outcome: String = "",
     /** That tap is over. Else nobody can say yet what became of it. */
     val known: Boolean = false,
-    /** A new tap may be offered, with a number of its own. */
-    val again: Boolean = false,
+    /** Whether a new tap may be offered. Null means the answer omitted this decision. */
+    val again: Boolean? = null,
     val text: String? = null,
+    /**
+     * True, and sent only then: the tap hasn't ended, but its bank has said that nothing was taken for it. The crew's offer may be accepted
+     * meanwhile, in the place of that tap.
+     */
+    @Json(name = "bank_answered") val bankAnswered: Boolean? = null,
 )
 
 /** The payment the household's bank wants it to approve. */
@@ -1146,9 +1227,53 @@ data class CrewDayApproveDto(
     @Json(name = "publishable_key") val publishableKey: String? = null,
 )
 
+/** An existing choice can still be serviced when new bank choices are unavailable. */
+@JsonClass(generateAdapter = true)
+data class CrewDayDebitDto(
+    val state: String = "",
+    val text: String = "",
+    val account: String? = null,
+    @Json(name = "can_change") val canChange: Boolean = false,
+    val shown: String? = null,
+    @Json(name = "total_cents") val totalCents: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+class CrewDayDebitSetupDto(
+    @Json(name = "setup_intent_id") val setupIntentId: String,
+    @Json(name = "client_secret") val clientSecret: String,
+    @Json(name = "publishable_key") val publishableKey: String? = null,
+    val text: String,
+    val shown: String,
+    @Json(name = "total_cents") val totalCents: Int,
+)
+
+/** Both choices echo the exact amount and terms. Only saving a new bank supplies a setup. */
+@JsonClass(generateAdapter = true)
+class CrewDayDebitBody(
+    val shown: String,
+    @Json(name = "total_cents") val totalCents: Int,
+    @Json(name = "setup_intent_id") val setupIntentId: String? = null,
+) {
+    init {
+        require(shown.isNotBlank() && totalCents > 0)
+    }
+}
+
+@JsonClass(generateAdapter = true)
+data class CrewDayCardDeviceBody(val device: Map<String, String>? = null)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayPayWithDto(
+    val use: String? = null,
+    val wallets: List<String> = emptyList(),
+    val text: String? = null,
+)
+
 /** `POST /api/crew-days/visits/:id/card-setup`: what the card sheet opens with. */
 @JsonClass(generateAdapter = true)
 data class CrewDayCardSetupDto(
+    @Json(name = "pay_with") val payWith: CrewDayPayWithDto? = null,
     @Json(name = "setup_intent_id") val setupIntentId: String = "",
     @Json(name = "client_secret") val clientSecret: String = "",
     @Json(name = "customer_id") val customerId: String? = null,
@@ -1224,6 +1349,8 @@ data class CrewDayShareAddressBody(
 @JsonClass(generateAdapter = true)
 data class CrewDayTextBody(
     val text: String,
+    /** The press it belongs to: the same one again, after a lost answer, reaches nobody twice. Null from where nothing is numbered. */
+    @Json(name = "client_request_id") val clientRequestId: String? = null,
 )
 
 /** Reserving for exactly the total that was shown, or ([quoteNo] null) another card for the visit. */

@@ -2,13 +2,13 @@ package app.pantopus.android.ui.screens.crewday.visit
 
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -37,7 +37,11 @@ internal fun HomeSaveRow(
     onOpen: () -> Unit,
 ) {
     val save by viewModel.homeSave.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { viewModel.readHomeSave() }
+    // Also after the app was away, and under the open sheet: who can read it may have changed.
+    LifecycleResumeEffect(viewModel) {
+        viewModel.readHomeSave()
+        onPauseOrDispose { }
+    }
     val now = save ?: return
     if (!now.canSave && !now.saved && now.why == null) return
     CrewDayCard {

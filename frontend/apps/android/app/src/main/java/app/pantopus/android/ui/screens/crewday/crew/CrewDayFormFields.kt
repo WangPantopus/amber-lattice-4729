@@ -91,7 +91,8 @@ private fun WorkAndTime(
     if (ui.can("service") && !viewModel.offering) {
         CrewDayCard(title = "The work") {
             CrewDaySelect("Service", ui.list.services.map { it.key to it.label }, ui.form.service, viewModel::pickService)
-            ui.otherService?.let { CrewDayCaution(it) }
+            val closed = ui.list.services.firstOrNull { it.key == ui.form.service }?.closedText?.takeIf(String::isNotBlank)
+            (closed ?: ui.otherService)?.let { CrewDayCaution(it) }
         }
     }
     if (ui.can("service_date")) {
@@ -252,7 +253,8 @@ private fun Street(
     )
     AddressSuggestionList(suggestions, "crewDay.street", keepAboveKeyboard = true) { picked ->
         val line = picked.address.orEmpty()
-        val at = CrewDayPointDto(picked.latitude ?: 0.0, picked.longitude ?: 0.0)
+        // Without its point a street has no middle, and the form asks for one from the list.
+        val at = picked.latitude?.let { latitude -> picked.longitude?.let { CrewDayPointDto(latitude, it) } }
         viewModel.typeStreet(line)
         viewModel.change {
             it.copy(streetLabel = line.streetOnly(), city = picked.city.orEmpty(), state = picked.state.orEmpty(), center = at)
@@ -360,8 +362,17 @@ private fun OtherWork(
     when {
         form.serviceDate.isEmpty() -> CrewDayQuiet("Pick the date to see your other jobs.")
         jobs == null -> Unit
+        jobs.isEmpty() && ui.calendarTimes.isNotEmpty() -> Unit
         jobs.isEmpty() -> CrewDayQuiet("Nothing is on your Pantopus calendar that day. Add the hours you're busy.")
         else -> CrewDayQuiet("On your calendar: ${jobs.map { "${it.what}, ${it.timeText}" }.distinct().joinToString("; ")}.")
+    }
+    if (ui.calendarTimes.isNotEmpty()) {
+        val each = ui.calendarTimes.map { job -> "${job.what}, ${job.timeText}" + job.teamName?.let { " ($it)" }.orEmpty() }
+        CrewDayIconLine(
+            PantopusIcon.Calendar,
+            "${each.distinct().joinToString("; ")}. That time is left out already, so you don't have to add it.",
+            Modifier.testTag("crewDay.form.calendarTimes"),
+        )
     }
     if (others.isNotEmpty()) {
         val each = others.joinToString("; ") { job -> "${job.what}, ${job.timeText}" + job.teamName?.let { " ($it)" }.orEmpty() }
@@ -508,7 +519,7 @@ private fun Prices(
                 label = "Sales tax inside these prices, %",
                 value = ui.tax,
                 onValue = viewModel::typeTax,
-                hint = "You report and pay it.",
+                hint = ui.list.taxNote?.takeIf(String::isNotBlank),
                 max = 6,
                 testTag = "crewDay.editor.tax",
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),

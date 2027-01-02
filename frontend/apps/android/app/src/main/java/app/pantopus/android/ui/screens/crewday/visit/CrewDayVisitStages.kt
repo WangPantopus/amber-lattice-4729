@@ -67,11 +67,14 @@ internal fun FinishedWork(
     /** It isn't known whether the last tap paid: where the visit stood before it, and "Use another card to pay", would mislead. */
     payUnknown: Boolean,
 ) {
-    if (!payUnknown) CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine)
+    // The server's title is still the one from before the approval. Only what is shown changes.
+    val approved = visit.paymentApproved == true && visit.payBeside(CrewDayVisitViewModel.PAY) != null
+    val title = if (approved) "Your bank gave its approval" else visit.state.title
+    if (!payUnknown) CrewDayStateCard(visit.state.tone, title, visit.state.body, deadline = visit.state.deadlineLine)
     CrewDayProblem(problem)
     visit.payBeside(CrewDayVisitViewModel.PAY)?.let { pay ->
         CrewDayCard {
-            PayWords(pay)
+            PayWords(pay, approved)
             CrewDayButton(
                 pay.button,
                 { onPay(pay) },
@@ -123,8 +126,11 @@ private fun Private(text: String) =
 
 /** What was paid, for what and with which card, first; then the few things that can still be done. */
 @Composable
+@Suppress("LongParameterList")
 internal fun Receipt(
     visit: CrewDayVisitDto,
+    /** From the refusal of a card that came after it was paid; the visit's own words go first. */
+    firstPaid: String?,
     problem: String?,
     busy: String?,
     onStep: (String) -> Unit,
@@ -150,6 +156,8 @@ internal fun Receipt(
             }
             Text("${visit.day.serviceLabel} by ${visit.crewName}", style = semibold, color = PantopusColors.appText)
         }
+        val first = visit.firstPayment?.text?.takeIf(String::isNotBlank) ?: firstPaid
+        if (visit.status == "paid") first?.let { CrewDayQuiet(it, Modifier.testTag("crewDay.receipt.firstPayment")) }
         visit.agreement?.let { terms ->
             CrewDayRows(
                 visitRows(visit) + CrewDayRowText("Visit", visit.visit.text) + priceRows(terms) + cardRows(terms),

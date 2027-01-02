@@ -108,8 +108,12 @@ fun CrewDayHomeScreen(
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
-            sheet = null
-            viewModel.cancelPhotoCheck()
+            val theirs = !done.late || sheet == done.key
+            if (theirs) {
+                sheet = null
+                viewModel.cancelPhotoCheck()
+                if (done.late) viewModel.answerPhotos.clear()
+            }
             done.notice?.let(toast::success)
         }
     }

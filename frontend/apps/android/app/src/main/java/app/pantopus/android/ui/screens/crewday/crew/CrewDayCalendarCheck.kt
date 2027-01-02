@@ -20,7 +20,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
+import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReadyGroupDto
 import app.pantopus.android.data.api.models.crewday.CrewTeamDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
@@ -115,7 +117,35 @@ class CrewDayCalendarViewModel
 
         override suspend fun read(): NetworkResult<CrewDayCalendarCheckDto> {
             lookForTeams()
-            return repository.checkCalendar(id)
+            return repository.checkCalendar(id).also { if (it is NetworkResult.Success) it.data.noted() }
+        }
+
+        private val _readGroup = MutableStateFlow<CrewDayReadyGroupDto?>(null)
+
+        /** The group that was read: the yes and the no are for it, and for no other. */
+        val readGroup: StateFlow<CrewDayReadyGroupDto?> = _readGroup.asStateFlow()
+
+        private fun CrewDayCalendarCheckDto.noted() {
+            if (_readGroup.value == null) _readGroup.value = offer.group
+        }
+
+        /** The one that stands there now was read too. */
+        fun readAgain() {
+            _readGroup.value = state.value.loaded?.offer?.group
+            clearProblem()
+        }
+
+        /** Yes to the group that was read; [fewer]: for the homes that are left. */
+        fun come(fewer: Boolean) {
+            val group = _readGroup.value ?: return
+            val yes =
+                CrewDayConfirmOfferBody(
+                    stops = group.stops,
+                    totalCents = group.totalCents,
+                    version = group.version,
+                    guarantee = true.takeIf { fewer },
+                )
+            open { repository.confirmOffer(id, yes.copy(calendarChecked = it)) }
         }
 
         private val _heard = MutableStateFlow<String?>(null)
@@ -124,13 +154,18 @@ class CrewDayCalendarViewModel
         val heard: StateFlow<String?> = _heard.asStateFlow()
 
         fun confirm(discoverable: Boolean) {
+            val other = picked.value.takeIf { it != state.value.loaded?.offer?.teamId }
+            open { repository.confirmOffer(id, CrewDayConfirmOfferBody(discoverable, other, it)) }
+        }
+
+        /** [yes] gets what the crew said to the question about its own calendar. */
+        private fun open(yes: suspend (calendarChecked: Boolean?) -> NetworkResult<String>) {
             if (busy.value != null) return
             working(OPENED)
             clearProblem()
             _heard.value = null
             viewModelScope.launch {
-                val other = picked.value.takeIf { it != state.value.loaded?.offer?.teamId }
-                val day = calendarReview.submit { repository.confirmOffer(id, discoverable, other, it) }
+                val day = calendarReview.submit(send = yes)
                 working(null)
                 when (day) {
                     is NetworkResult.Success -> {
@@ -211,6 +246,14 @@ fun CrewDayCalendarScreen(
         val offer = check.offer
         // Another team's time may be free where the offer's isn't: the server has the last word.
         val other = picked?.takeIf { it != offer.teamId }
+        val group = offer.group
+        if (group != null) {
+            GroupToAnswer(check, group, busy, problem.takeUnless { declining }, heard, viewModel) {
+                viewModel.clearProblem()
+                declining = true
+            }
+            return@CrewDayPage
+        }
         Column(modifier = Modifier.fillMaxSize()) {
             CrewDayColumn(modifier = Modifier.weight(1f)) {
                 OfferState(check)
