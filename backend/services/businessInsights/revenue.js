@@ -15,6 +15,8 @@
  *   paid_transactions  payments captured in the window        (sales)
  *   avg_order_cents    gross ÷ paid_transactions, rounded; null with none
  *   by_basis           gross by who brought the customer (fee_basis 'own' → own, otherwise pantopus)
+ * A fee that Pantopus corrected is counted as on the statement: the sale at the fee it was sold at, and what came back in the window in which it was decided
+ * (linePayments' `corrected`; in fees_cents and net_cents).
  *   trend              gross against the previous window, whole percent; null when that window had none
  *
  * Beside them, what no card payment shows (business_insights_other_sales). None of it is in the figures above, so
@@ -59,7 +61,8 @@ async function otherSales(businessId, w) {
 async function revenueSection(businessId, w) {
   // One read: this window's payments (aggregated in SQL via business_insights_payments), and the previous window's paid total for the trend.
   const [payments, other] = await Promise.all([linePayments(businessId, w), otherSales(businessId, w)]);
-  const current = payments.summary || totalsOf(payments.current);
+  const current = { ...(payments.summary || totalsOf(payments.current)) };
+  for (const [key, cents] of Object.entries(payments.corrected || {})) current[key] += cents;
   return {
     gross_cents: current.gross,
     net_cents: current.net,

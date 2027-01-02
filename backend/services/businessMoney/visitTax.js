@@ -229,8 +229,10 @@ async function settleVisit(payment, charges) {
     .select('crew_visit_terms, fee_cents').eq('id', payment.sold_id).eq('payment_id', payment.id)
     .eq('business_user_id', meta.business_user_id).eq('stripe_payment_intent_id', payment.stripe_payment_intent_id).maybeSingle();
   const t = invoice?.crew_visit_terms;
-  if (error || t?.v !== 1 || t.booking_id !== meta.crew_day_booking_id || t.fee_pct !== payment.fee_pct
-    || t.fee_basis !== payment.fee_basis || t.card_fee_by !== meta.card_fee_by || t.tax.total_cents !== payment.amount_total
+  // What was agreed stays on the invoice when Pantopus corrects the fee afterwards (./feeCorrection.js).
+  const sold = require('./feeCorrection').asSold(payment);
+  if (error || t?.v !== 1 || t.booking_id !== meta.crew_day_booking_id || t.fee_pct !== sold.fee_pct
+    || t.fee_basis !== sold.fee_basis || t.card_fee_by !== sold.metadata.card_fee_by || t.tax.total_cents !== payment.amount_total
     || ['pretax_cents', 'tax_cents', 'tax_rate_bp', 'tax_collected_by'].some(k => meta[k] !== t.tax[k])) return null;
   if (meta.card_fee_reported_at) {
     return meta.card_fee_source === 'reported' && money(meta.card_fee_cents)

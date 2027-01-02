@@ -8,13 +8,17 @@
  *   paid − refunded − Pantopus's fee − the business's card fee = the business's share (paid out, on its way, or held
  *   while disputed)
  *
+ * A fee that Pantopus corrected (feeCorrection.js) stands on a line of its own: the lines above it are the sale as it was sold.
+ *
  * The customer is a first name and last initial (money invariant 8); on a Crew Day's link, the house they gave first.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const { businessCardFee, disputeHolds, markInWallet } = require('../businessStatement');
 const shared = require('./shared');
 const refunds = require('./refunds');
+const fees = require('./feeCorrection');
 
 const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full', 'refund_pending', 'disputed'];
 const KIND_LABEL = { invoice: 'Invoice', pay_link: 'Pay-link', counter_qr: 'Counter QR', booking: 'Booking', package: 'Package',
@@ -55,8 +59,10 @@ function payoutText(p, timeZone = 'UTC') {
   return when ? `On its way: paid out after ${when}.` : 'On its way.';
 }
 
-/** The figures of one payment, as the business sees them. Pure over the row. */
-function figures(p) {
+/** The figures of one payment, as the business sees them. Pure over the row. `share` has in it what a corrected fee gave back (`corrected`). */
+function figures(row) {
+  const p = fees.asSold(row);
+  const corrected = fees.correctedCents(row);
   const full = p.payment_status === 'refunded_full';
   const tip = p.tip_cents || 0;
   const tax = Number(p.metadata?.tax_cents || 0);
@@ -64,12 +70,13 @@ function figures(p) {
   const refunded = p.refunded_amount || 0;
   const pantopusFee = full ? 0 : (p.amount_platform_fee || 0);
   const cardFee = businessCardFee(p);
-  const share = full ? 0 : p.amount_total - refunded - pantopusFee - cardFee;
-  return { subtotal: p.amount_total - tip - tax - sent, ...(sent ? { sentFee: sent - charges, charges } : {}), tax, tip, paid: p.amount_total, refunded, pantopusFee, cardFee, share };
+  const share = full ? 0 : p.amount_total - refunded - pantopusFee - cardFee + corrected;
+  return { subtotal: p.amount_total - tip - tax - sent, ...(sent ? { sentFee: sent - charges, charges } : {}), tax, tip, paid: p.amount_total, refunded, pantopusFee, cardFee, ...(corrected ? { corrected } : {}), share };
 }
 
-function lines(p) {
-  const f = figures(p);
+function lines(row) {
+  const f = figures(row);
+  const p = fees.asSold(row);
   const out = [{ key: 'subtotal', label: 'Subtotal', cents: f.subtotal, text: shared.money(f.subtotal) }];
   if (f.sentFee) out.push({ key: 'fulfillment_fee', label: p.metadata.fulfillment_mode === 'shipping' ? 'Shipping' : 'Delivery', cents: f.sentFee, text: shared.money(f.sentFee) });
   if (f.charges) out.push({ key: 'item_charges', label: 'Big item charges', cents: f.charges, text: shared.money(f.charges) });
@@ -83,6 +90,7 @@ function lines(p) {
     const tipOnly = p.metadata?.card_fee_by !== 'business';
     out.push({ key: 'card_fee', label: tipOnly ? 'Card fee on the tip' : 'Card fee', cents: -f.cardFee, text: `−${shared.money(f.cardFee)}` });
   }
+  if (f.corrected) out.push({ key: 'fee_corrected', label: 'Fee corrected', cents: f.corrected, text: `+${shared.money(f.corrected)}` });
   out.push({ key: 'yours', label: 'Yours', cents: f.share, text: shared.money(f.share) });
   return out;
 }
@@ -110,7 +118,7 @@ function summary(p, names, houses) {
     kind,
     kind_text: row ? 'Crew Day' : KIND_LABEL[kind] || SOLD_LABEL[p.sold_type] || 'Sale',
     customer: { user_id: p.payer_id, name: row ? shared.withHouse(row, name) : name },
-    brought_by: p.fee_basis === 'pantopus' ? 'pantopus' : 'own',
+    brought_by: p.fee_basis === 'pantopus' && !fees.correctionOf(p) ? 'pantopus' : 'own',
     paid_cents: f.paid, paid_text: shared.money(f.paid),
     tip_cents: f.tip, refunded_cents: f.refunded, yours_cents: f.share, yours_text: shared.money(f.share),
     payment_status: p.payment_status,
@@ -121,8 +129,11 @@ function summary(p, names, houses) {
   };
 }
 
-/** A business's payment in full: its lines, payout and what can be refunded now. */
-async function detail(payment) {
+/**
+ * A business's payment in full: its lines, payout and what can be refunded now. `manages`: whether it is read by somebody who may also manage the
+ * money, who alone can question the fee and reads what came of it (feeCases.js).
+ */
+async function detail(payment, { manages = false } = {}) {
   if (payment.metadata?.package_refund_holds) {
     // Sessions held for a refund that has since failed come back before the business sees what it can refund.
     await refunds.settlePackageHolds(payment);
@@ -131,7 +142,11 @@ async function detail(payment) {
   }
   const [names, houses] = await Promise.all([payerNames([payment.payer_id]), crewDayRows([payment]),
     markInWallet(refunds.businessOf(payment), [payment])]);
-  const credit = await refunds.packageCreditOf(payment);
+  const [credit, question] = await Promise.all([refunds.packageCreditOf(payment), manages ? require('./feeCases').forBusiness(payment).catch((err) => {
+    // The page is worth more than this one part of it.
+    logger.warn('paymentViews.fee_question_skipped', { paymentId: payment.id, error: err.message });
+    return null;
+  }) : null]);
   return {
     ...summary(payment, names, houses),
     lines: lines(payment),
@@ -140,6 +155,7 @@ async function detail(payment) {
     receipt_mail_id: payment.metadata?.receipt_mail_id || null,
     refundable: refunds.refundableOf(payment, credit),
     tip_note: payment.tip_cents ? 'A partial refund leaves the tip with you; a full refund returns it.' : null,
+    ...(question ? { fee_question: question } : {}),
   };
 }
 

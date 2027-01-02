@@ -627,7 +627,9 @@ async function processPendingTransfers() {
           }
           // ─── Transition to transfer_scheduled (concurrency guard) ───
           try {
-            await transitionPaymentStatus(payment.id, PAYMENT_STATES.TRANSFER_SCHEDULED);
+            const scheduled = await transitionPaymentStatus(payment.id, PAYMENT_STATES.TRANSFER_SCHEDULED);
+            // The share as it stands now that nothing else can change it: its fee may have been corrected since this run read it (businessMoney/feeCases.js).
+            if (scheduled?.amount_to_payee > 0) transferAmount = scheduled.amount_to_payee;
           } catch (transErr) {
             // If transition fails, another process probably got here first
             logger.warn('processPendingTransfers: transition to transfer_scheduled failed (likely race)', {

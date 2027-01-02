@@ -64,6 +64,11 @@ function publicPayment(payment) {
     const { gig_tip_delivery_v1: _delivery, ...metadata } = visible.metadata;
     visible.metadata = metadata;
   }
+  // Who at Pantopus corrected a fee, and why, is for the business's own page alone (services/businessMoney/feeCorrection.js).
+  if (visible.metadata?.fee_correction) {
+    const { fee_correction: _corrected, ...metadata } = visible.metadata;
+    visible.metadata = metadata;
+  }
   return visible;
 }
 // What a sale costs its seller is the seller's alone: the buyer of an item reads what they pay, and nothing of the fee.

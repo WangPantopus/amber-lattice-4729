@@ -603,6 +603,8 @@ router.post('/item-problems/:offerId', async (req, res) => {
 // GET  /open-money?subject=…       all of them, or one
 // GET  /open-money/bank?subject=…  what Stripe says about one, asked at this moment
 // POST /open-money                 { subject, action: 'take', from } | { subject, action: 'resolve', note, kind } | { subject, action: 'reopen' }
+// In the same list, as `fees`: a business that says a sale's customer was its own already (services/businessMoney/feeCases.js), subject fee:<payment>.
+// Somebody answers it: { subject, action: 'take', from } | { subject, action: 'decide', round, yes, note }. Here a yes does move money: it corrects the fee, once.
 // ============================================================
 const openMoney = (act) => async (req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -614,10 +616,22 @@ const openMoney = (act) => async (req, res) => {
     return res.status(503).json({ error: req.method === 'GET' ? 'We couldn’t read these. Please try again.' : 'That wasn’t saved. Please try again.', code: 'UNAVAILABLE' });
   }
 };
-router.get('/open-money', openMoney((req, cases) => cases.list({ adminId: req.user.id, find: typeof req.query.subject === 'string' && req.query.subject ? req.query.subject : null })));
+router.get('/open-money', openMoney(async (req, cases) => {
+  const feeCases = require('../services/businessMoney/feeCases');
+  const find = typeof req.query.subject === 'string' && req.query.subject ? req.query.subject : null;
+  if (feeCases.paymentIdOf(find)) return { open: [], resolved: [], more: false, fees: [await feeCases.oneOf(find, req.user.id)] };
+  const [money, fees] = await Promise.all([cases.list({ adminId: req.user.id, find }), find ? [] : feeCases.list({ adminId: req.user.id })]);
+  return { ...money, fees };
+}));
 router.get('/open-money/bank', openMoney((req, cases) => cases.bank(String(req.query.subject || ''))));
 router.post('/open-money', openMoney(async (req, cases) => {
-  const { subject, action, from, note, kind } = req.body || {};
+  const { subject, action, from, note, kind, round, yes } = req.body || {};
+  const feeCases = require('../services/businessMoney/feeCases');
+  if (['take', 'decide'].includes(action) && feeCases.paymentIdOf(subject)) {
+    const answered = await feeCases[action]({ subject, adminId: req.user.id, from: typeof from === 'string' ? from : null, round, yes, note });
+    auditLog(`fee_case_${action}`, req.user.id, { subject, case_id: answered.id, ...(action === 'decide' ? { yes } : {}) });
+    return { fee: await feeCases.oneOf(subject, req.user.id) };
+  }
   if (!['take', 'resolve', 'reopen'].includes(action) || typeof subject !== 'string') throw Object.assign(new Error('Look at this again.'), { statusCode: 400, code: 'INVALID_REQUEST' });
   const row = await cases[action]({ subject, adminId: req.user.id, from: typeof from === 'string' ? from : null, note, kind });
   auditLog(`open_money_${action}`, req.user.id, { subject, case_id: row.id });

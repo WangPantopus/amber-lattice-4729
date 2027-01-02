@@ -21,6 +21,7 @@
  *     GET   /:businessId/counter-qr           the counter QR's link and tip setting; PATCH { tips_on }
  *     GET   /:businessId/payments             its captured payments across every rail; /:paymentId one in full
  *     POST  /:businessId/payments/:paymentId/refund   all or part, until paid out (business_invoice_refunds)
+ *     POST  /:businessId/payments/:paymentId/fee-question   "This was already my customer": Pantopus looks at the fee
  *     GET   /:businessId/statement            the month (business_statement); statement.csv the same as a spreadsheet
  *     GET   /:businessId/statement/comparison a month that is over, by product and location (closed_month_report too)
  *     GET   /:businessId/customers            people you know (business_statement or business_insights_v2; insights.view,
@@ -52,6 +53,7 @@ const invoicePayments = require('../services/businessMoney/invoicePayments');
 const invoiceSending = require('../services/businessMoney/invoices');
 const businessRefunds = require('../services/businessMoney/refunds');
 const paymentViews = require('../services/businessMoney/paymentViews');
+const feeCases = require('../services/businessMoney/feeCases');
 const payLinks = require('../services/businessMoney/payLinks');
 const customers = require('../services/businessMoney/customers');
 const moneyCards = require('../services/moneyCards');
@@ -80,6 +82,12 @@ async function actingFor(req, res, permission, { needsVerified = false } = {}) {
     return null;
   }
   return acting;
+}
+
+/** Whether this person may also manage the business's money. Anything unclear is a no. */
+async function managesMoney(req) {
+  const acting = await actingForBusiness({ businessUserId: req.params.businessId, actorUserId: req.user.id, permission: 'finance.manage' });
+  return acting.ok;
 }
 
 /** Errors thrown by the money services carry their status, code and message (safe to show). */
@@ -818,7 +826,7 @@ router.get('/:businessId/payments/:paymentId', verifyToken, async (req, res) => 
     if (!UUID.test(String(paymentId))) return res.status(404).json({ error: 'Payment not found', code: 'NOT_FOUND' });
     const payment = await paymentViews.readBusinessPayment(businessId, paymentId);
     if (!payment) return res.status(404).json({ error: 'Payment not found', code: 'NOT_FOUND' });
-    res.json({ payment: await paymentViews.detail(payment) });
+    res.json({ payment: await paymentViews.detail(payment, { manages: await managesMoney(req) }) });
   } catch (err) {
     sendError(res, err, 'Failed to load the payment', 'Business payment detail error');
   }
@@ -849,9 +857,34 @@ router.post('/:businessId/payments/:paymentId/refund', verifyToken, validate(ref
       clientRequestId: req.body.client_request_id, actorId: req.user.id,
       expectedRefundedCents: req.body.expected_refunded_cents ?? null,
     });
-    res.json({ refund: result.refund, payment: await paymentViews.detail(result.payment) });
+    res.json({ refund: result.refund, payment: await paymentViews.detail(result.payment, { manages: true }) });
   } catch (err) {
     sendError(res, err, 'Failed to refund the payment', 'Business refund error');
+  }
+});
+
+const feeQuestionSchema = Joi.object({
+  reason: Joi.string().trim().min(5).max(500).required(),
+  way: Joi.string().valid(...Object.keys(feeCases.WAYS)).required(),
+});
+
+/**
+ * POST /:businessId/payments/:paymentId/fee-question { reason, way }: the business says that the customer of this sale was its own already, and a person
+ * at Pantopus answers (services/businessMoney/feeCases.js). The same press twice reads the first. Answers the payment's page.
+ */
+router.post('/:businessId/payments/:paymentId/fee-question', verifyToken, financialWriteLimiter, validate(feeQuestionSchema), async (req, res) => {
+  try {
+    const { businessId, paymentId } = req.params;
+    if (!(await moneyReadsOn(businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    if (!(await actingFor(req, res, 'finance.view'))) return;
+    if (!(await actingFor(req, res, 'finance.manage'))) return;
+    const payment = UUID.test(String(paymentId)) ? await paymentViews.readBusinessPayment(businessId, paymentId) : null;
+    if (!payment) return res.status(404).json({ error: 'Payment not found', code: 'NOT_FOUND' });
+    const { case: row, first } = await feeCases.ask({ payment, businessId, userId: req.user.id, reason: req.body.reason, way: req.body.way });
+    if (first) await audit(businessId, req.user.id, 'fee_question', 'payment', paymentId, { case_id: row.id, way: req.body.way });
+    res.status(first ? 201 : 200).json({ payment: await paymentViews.detail(payment, { manages: true }) });
+  } catch (err) {
+    sendError(res, err, 'Failed to send this', 'Fee question error');
   }
 });
 
