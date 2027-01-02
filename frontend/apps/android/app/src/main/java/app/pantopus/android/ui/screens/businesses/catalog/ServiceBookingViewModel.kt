@@ -77,9 +77,9 @@ data class ServiceBookingUi(
     val bookingUntouched: Boolean
         get() =
             saved?.let {
-                listOf(on, pay, where, deposit, cancel, durationMin, requiresApproval, staff) ==
-                    listOf(it.on, it.pay, it.where, it.depositText, it.cancel, it.durationMin, it.requiresApproval, it.staffUserIds.toSet()) &&
-                    needs?.isNew != true
+                needs?.isNew != true &&
+                    listOf(on, pay, where, deposit, cancel, durationMin, requiresApproval, staff) ==
+                    listOf(it.on, it.pay, it.where, it.depositText, it.cancel, it.durationMin, it.requiresApproval, it.staffUserIds.toSet())
             } ?: true
 
     /** Something in the sheet, or in the item's form under it, isn't saved: leaving for another screen loses it. */

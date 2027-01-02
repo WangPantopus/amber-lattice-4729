@@ -108,7 +108,7 @@ fun BookerLandingScreen(
             onOtherWays = viewModel::cannotBook,
         )
     } else if (cannotBook != null) {
-        val leave: () -> Unit = { if (straightToTimes) onBack() else viewModel.refresh() }
+        val leave: () -> Unit = { if (straightToTimes) onBack() else viewModel.load() }
         BackHandler(onBack = leave)
         OtherWaysPage(other = cannotBook.other, doors = otherWays, onBack = leave)
     } else {

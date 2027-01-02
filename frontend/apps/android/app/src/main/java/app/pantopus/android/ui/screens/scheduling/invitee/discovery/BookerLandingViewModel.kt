@@ -247,7 +247,7 @@ class BookerLandingViewModel
                     val eventType = result.data.eventType
                     if (eventType == null) {
                         _state.value = BookerLandingUiState.Terminal(SchedulingTerminalState.Expired)
-                    } else if (!eventType.canBeBooked()) {
+                    } else if (!eventType.canBeBooked(flags)) {
                         _state.value = BookerLandingUiState.Terminal(SchedulingTerminalState.Unavailable)
                     } else {
                         oneOffEventType = eventType
@@ -260,14 +260,12 @@ class BookerLandingViewModel
             }
         }
 
-        private fun PublicEventTypeView.canBeBooked(): Boolean = flags.paidSchedulingEnabled || chargedNowCents == 0
-
         private fun PublicBookingPageResponse.toLanding(pageSlug: String): BookerLandingUiState {
             val raw = linkedMinutes
             val person = openingHost
             opening =
                 if (person != null) {
-                    val event = eventTypes.singleOrNull { it.slug == service && it.canBeBooked() }
+                    val event = eventTypes.singleOrNull { it.slug == service && it.canBeBooked(flags) }
                     val choice = namedNotice(pageSlug, event, person, savedStateHandle)
                     if (choice == null) savedStateHandle[OPENING_GONE] = true
                     choice
@@ -289,7 +287,7 @@ class BookerLandingViewModel
                     choice
                 } else {
                     raw?.let {
-                        val event = eventTypes.singleOrNull { it.slug == service && it.canBeBooked() }
+                        val event = eventTypes.singleOrNull { it.slug == service && it.canBeBooked(flags) }
                         LinkedOpening.from(event, wantedStart, it)
                             ?: return BookerLandingUiState.Error(LinkedOpening.OPENING_CHANGED)
                     }
@@ -304,7 +302,7 @@ class BookerLandingViewModel
                 headline = page?.tagline?.takeIf { it.isNotBlank() },
                 blurb = page?.intro?.takeIf { it.isNotBlank() },
                 isPaused = status == STATUS_PAUSED,
-                eventTypes = eventTypes.filter { it.canBeBooked() && (!namedChoice || it.slug == service) }.map { it.toRowUi() },
+                eventTypes = eventTypes.filter { it.canBeBooked(flags) && (!namedChoice || it.slug == service) }.map { it.toRowUi() },
                 packages = if (flags.paidSchedulingEnabled && !namedChoice) packages.map { it.toRowUi() } else emptyList(),
                 shareUrl = "https://pantopus.com/book/$pageSlug",
                 pageTimezone = page?.timezone,
@@ -336,7 +334,7 @@ class BookerLandingViewModel
                 slug = slug,
                 oneOffToken = null,
                 eventTypeSlug = row.slug,
-                waitlistService = publicPage?.eventTypes?.singleOrNull { !landing.isPaused && it.slug == row.slug && it.canBeBooked() },
+                waitlistService = publicPage?.eventTypes?.singleOrNull { !landing.isPaused && it.slug == row.slug && it.canBeBooked(flags) },
                 eventTypeName = row.name,
                 hostName = landing.hostName,
                 durationMin = opening?.takeIf { row.slug == service }?.minutes ?: row.durationMin,
@@ -434,6 +432,8 @@ private fun PublicBookingPageResponse.namedNotice(
 private val DAY = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
 private const val MAX_SERVICE_DAYS = 730L
 
+private fun PublicEventTypeView.canBeBooked(flags: SchedulingFeatureFlags): Boolean = flags.paidSchedulingEnabled || chargedNowCents == 0
+
 /** The page is off, paused or without the service the link names: its business may offer something else for it. */
 private fun cantBeBooked(
     wanted: String,
@@ -524,19 +524,6 @@ sealed interface BookerLandingUiState {
         val message: String,
     ) : BookerLandingUiState
 }
-
-/** "3 sessions · $150 · Haircut". */
-private fun PackageDto.toRowUi(): PackageRowUi =
-    PackageRowUi(
-        id = id,
-        name = name,
-        detail =
-            listOfNotNull(
-                "$sessionsCount session${if (sessionsCount == 1) "" else "s"}",
-                MoneyAndFlag.formatPrice(priceCents, currency),
-                service?.name,
-            ).joinToString(" · "),
-    )
 
 private fun SlotSelection.serviceFor(
     page: PublicBookingPageResponse?,
