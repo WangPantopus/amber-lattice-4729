@@ -9,7 +9,7 @@
 -- what the poster said yes to, exactly this card and this sum, with the version of the request that it is for. Nothing is asked of
 -- the bank without it. A price that the helper changed has none until the poster says yes to it.
 -- The functions that hold the money take such a draft as they take an open task (the block after answer_gig_request); nothing else in
--- them changes. No stored row is changed.
+-- them changes, but that one yes has one attempt: what was turned down isn't asked again. No stored row is changed.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -298,6 +298,10 @@ DECLARE
 BEGIN
  FOR change IN SELECT * FROM (VALUES
   ('begin_paid_gig_acceptance', 2, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND (g.status IS DISTINCT FROM 'draft' OR g.direct_invite_status IS DISTINCT FROM 'holding'))$b$),
+  -- And one attempt for each yes: every last yes has its own offer (answer_gig_request). Once it was turned down, or its checkout was closed, nothing is asked for it again.
+  ('begin_paid_gig_acceptance', 1, $a$SELECT * INTO a FROM public."GigPaymentAcceptance" WHERE gig_id=g.id AND state IN$a$, $b$IF g.status = 'draft' AND ((g.direct_invite_details->'refused'->>'version')::integer IS NOT DISTINCT FROM g.direct_invite_version
+  OR EXISTS (SELECT FROM public."GigPaymentAcceptance" WHERE bid_id = b.id AND state = 'canceled')) THEN RETURN jsonb_build_object('error', 'REFUSED'); END IF;
+ SELECT * INTO a FROM public."GigPaymentAcceptance" WHERE gig_id=g.id AND state IN$b$),
   ('bind_paid_gig_acceptance', 1, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND (g.status IS DISTINCT FROM 'draft' OR g.direct_invite_status IS DISTINCT FROM 'holding'))$b$),
   ('finalize_paid_gig_acceptance', 1, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND (g.status IS DISTINCT FROM 'draft' OR g.direct_invite_status IS DISTINCT FROM 'holding'))$b$),
   ('cancel_paid_gig_acceptance', 1, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND (g.status IS DISTINCT FROM 'draft' OR g.direct_invite_status IS DISTINCT FROM 'holding'))$b$),
@@ -310,6 +314,23 @@ BEGIN
  END LOOP;
 END
 $migration$;
+
+-- The bank said no to this yes, or these two can't be booked any more: written down before its checkout is let go of, under the lock that an attempt begins with. From
+-- here on nothing is asked for this yes. The first word stands. `p_nothing_made`: Stripe turned the request itself down, so there is nothing to look for.
+CREATE FUNCTION public.refuse_gig_request_hold(p_id uuid, p_version integer, p_why text, p_nothing_made boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE r public."Gig"%ROWTYPE; said jsonb;
+BEGIN
+ SELECT * INTO r FROM public."Gig" WHERE id = p_id AND direct_invite_status = 'holding' AND direct_invite_version = p_version FOR UPDATE;
+ IF NOT FOUND THEN RETURN '{"error": "CHANGED"}'; END IF;
+ said := r.direct_invite_details->'refused';
+ IF (said->>'version')::integer IS DISTINCT FROM p_version THEN
+  said := jsonb_build_object('version', p_version, 'why', p_why, 'nothing_made', p_nothing_made,
+   'attempt', (SELECT id FROM public."GigPaymentAcceptance" WHERE gig_id = p_id AND state IN ('initializing', 'pending', 'canceling')));
+  UPDATE public."Gig" SET direct_invite_details = coalesce(direct_invite_details, '{}'::jsonb) || jsonb_build_object('refused', said) WHERE id = p_id;
+ END IF;
+ RETURN jsonb_build_object('refused', said);
+END $$;
 
 -- Nothing is held after all, and the bank holds nothing any more (the checkout is closed first): back to waiting for the poster.
 CREATE FUNCTION public.gig_request_not_held(p_id uuid, p_why text)
@@ -394,8 +415,8 @@ EXCEPTION WHEN OTHERS THEN
  RETURN NULL;
 END $$;
 
-REVOKE ALL ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text), public.gig_visit_home_stands(uuid,uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text), public.gig_visit_home_stands(uuid,uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.refuse_gig_request_hold(uuid,integer,text,boolean), public.gig_request_not_held(uuid,text), public.gig_visit_home_stands(uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.refuse_gig_request_hold(uuid,integer,text,boolean), public.gig_request_not_held(uuid,text), public.gig_visit_home_stands(uuid,uuid) TO service_role;
 -- What both read when a task is stopped (materialize_gig_stop_notices), for every task: a hold is said to be released only when one stood at that moment. A payment
 -- alone doesn't mean that: its hold may be still to come, refused, or ended. The stop's own copy of the payment doesn't say, so it is noted when a stop begins.
 -- True: authorized, and its end not passed. False: known that none stood. Null: not known, as for a payment that its poster can still finish on the page (also after the
