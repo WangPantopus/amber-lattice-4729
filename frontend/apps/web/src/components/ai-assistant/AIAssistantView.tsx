@@ -150,8 +150,8 @@ export function AIAssistantView({ initialMessage, onBack, context = null, busine
   const handleDeleteConversation = useCallback(async () => {
     const yes = await confirm({
       title: 'Delete this conversation?',
-      description: business
-        ? `Pantopus Assistant won't remember it. Your earlier chats inside ${business.name} are deleted too. Your own chats stay.`
+      description: businessId
+        ? `Pantopus Assistant won't remember it. All your chats inside ${business?.name ?? 'this business'} are deleted, closed ones too. Your own chats stay.`
         : "Pantopus Assistant won't remember it. Any earlier chats with the assistant are deleted too.",
       confirmLabel: 'Delete',
       variant: 'destructive',
@@ -163,7 +163,7 @@ export function AIAssistantView({ initialMessage, onBack, context = null, busine
     } finally {
       setDeleting(false);
     }
-  }, [business, confirm, deleteConversations]);
+  }, [business, businessId, confirm, deleteConversations]);
 
   return (
     <div className="flex flex-col h-full bg-app-surface">
@@ -201,7 +201,7 @@ export function AIAssistantView({ initialMessage, onBack, context = null, busine
         </button>
         <button
           onClick={handleDeleteConversation}
-          disabled={deleting || waits}
+          disabled={deleting || (waits && place.state !== 'closed')}
           aria-label="Delete conversation"
           className="p-2 rounded-lg hover:bg-app-surface/60 transition-colors text-app-text-muted hover:text-app-text-strong disabled:opacity-50"
           title="Delete conversation"

@@ -1236,9 +1236,7 @@ fun ChatConversationScreen(
                     title = { Text(text = "Delete this conversation?") },
                     text = {
                         Text(
-                            text =
-                                "Pantopus AI won't remember it. Any earlier chats with Pantopus AI are deleted too. " +
-                                    "What Pantopus remembers stays until you delete it in Settings.",
+                            text = aiDeleteWords(insideBusiness = aiContext?.businessId != null),
                         )
                     },
                     confirmButton = {
@@ -1398,6 +1396,15 @@ private fun composerPlaceholder(
                 is ChatCounterparty.Person -> "Message ${c.called}…"
             }
         }
+    }
+
+/** What "Delete conversation" takes: inside a business, only what was asked there. */
+private fun aiDeleteWords(insideBusiness: Boolean): String =
+    if (insideBusiness) {
+        "Pantopus AI won't remember it. All your chats inside this business are deleted, closed ones too. Your own chats stay."
+    } else {
+        "Pantopus AI won't remember it. Any earlier chats with Pantopus AI are deleted too. " +
+            "What Pantopus remembers stays until you delete it in Settings."
     }
 
 internal fun String.firstWord(): String = split(" ").firstOrNull() ?: this

@@ -2086,7 +2086,8 @@ class ChatConversationViewModel
             _isDeletingAi.value = true
             cancelAiStream()
             viewModelScope.launch {
-                val failure = deleteEveryAiConversation()
+                val inside = aiBusinessId
+                val failure = if (inside == null) deleteEveryAiConversation() else deleteAiConversationsInside(inside)
                 _isDeletingAi.value = false
                 if (failure == null) {
                     startNewAiConversation()
@@ -2096,12 +2097,25 @@ class ChatConversationViewModel
             }
         }
 
+        /** The same inside a business, in one request: closed conversations there are never listed, and they go too. */
+        private suspend fun deleteAiConversationsInside(businessId: String): String? =
+            when (val result = aiRepo.deleteConversations(businessId)) {
+                is NetworkResult.Success -> {
+                    aiCards.forget(aiDraftsByMessageId.values.flatten().mapNotNull { it.action?.id }.toSet())
+                    null
+                }
+                is NetworkResult.Failure -> {
+                    Timber.w("AI conversations inside a business weren't deleted: ${result.error.message}")
+                    AI_DELETE_FAILED
+                }
+            }
+
         /** Null once none is left, else what to tell the person. */
         private suspend fun deleteEveryAiConversation(): String? {
             val deleted = mutableSetOf<String>()
             val activeId = aiConversationId
             return try {
-                var listed = aiRepo.conversations(oldestFirst = true, businessId = aiBusinessId).orThrow().conversations.map { it.id }
+                var listed = aiRepo.conversations(oldestFirst = true).orThrow().conversations.map { it.id }
                 var rounds = 1
                 // Oldest first across every page. Keep the displayed thread until it is the only one left.
                 while (listed.any { it !in deleted } && rounds < AI_DELETE_ROUNDS) {
@@ -2112,7 +2126,7 @@ class ChatConversationViewModel
                         deleteAiConversation(id, activeId)
                         deleted += id
                     }
-                    listed = aiRepo.conversations(oldestFirst = true, businessId = aiBusinessId).orThrow().conversations.map { it.id }
+                    listed = aiRepo.conversations(oldestFirst = true).orThrow().conversations.map { it.id }
                     rounds++
                 }
                 if (listed.isEmpty()) null else AI_DELETE_FAILED
@@ -2140,7 +2154,7 @@ class ChatConversationViewModel
 
         /** The action cards in one conversation, by card id; none when it is already gone. */
         private suspend fun aiActionCardIds(conversationId: String): Set<String> =
-            when (val history = aiRepo.conversationMessages(conversationId, aiBusinessId)) {
+            when (val history = aiRepo.conversationMessages(conversationId)) {
                 is NetworkResult.Success ->
                     history.data.messages
                         .mapNotNull { item -> item.draft?.takeIf { it.type == "action" } }

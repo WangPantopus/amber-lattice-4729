@@ -47,9 +47,10 @@ const {
 } = require('./appGuide');
 const { homesOf, isUuid } = require('./assistantKit');
 const { screenContextText, screenName } = require('./screenContext');
-const { checkChatBudget } = require('./assistantBudget');
+const { checkChatBudget, reserveBusinessTurn } = require('./assistantBudget');
 const crewDay = require('./readToolsCrewDay');
 const businessAsk = require('./businessAsk');
+const reviewReply = require('./reviewReply');
 const { noteChatPrompt } = require('./warmup');
 const memory = require('./memory');
 const followUps = require('./followUps');
@@ -358,7 +359,7 @@ const SUGGESTION_TIMEOUT_MS = 25000;
 async function logRequest({
   userId, conversationId, endpoint, model, promptVersion,
   status, latencyMs, inputTokens, outputTokens,
-  toolCallsCount, schemaValid, cacheHit, errorMessage, agentRequestId,
+  toolCallsCount, schemaValid, cacheHit, errorMessage, agentRequestId, reservedId = null,
 }) {
   const row = {
     user_id: userId || null,
@@ -377,12 +378,14 @@ async function logRequest({
     // A chat turn's request (agentRecord.js), so its cost is the sum of its rows.
     ...(agentRequestId ? { agent_request_id: agentRequestId } : {}),
   };
+  // A turn that was reserved before it began (assistantBudget.js) has its row already: its end is written over it.
+  const write = () => (reservedId ? supabaseAdmin.from('AIRequestLog').update(row).eq('id', reservedId) : supabaseAdmin.from('AIRequestLog').insert(row));
   try {
-    let { error } = await supabaseAdmin.from('AIRequestLog').insert(row);
+    let { error } = await write();
     if (error && row.agent_request_id) {
       // A database without the column (migration assistant_agent_tables) still gets the row.
       delete row.agent_request_id;
-      ({ error } = await supabaseAdmin.from('AIRequestLog').insert(row));
+      ({ error } = await write());
     }
     if (error) throw new Error(error.message);
   } catch (err) {
@@ -404,10 +407,14 @@ async function findConversation(userId, conversationId) {
   return data || null;
 }
 
-/** The person's own conversations: one begun inside a business is never among them (businessAsk.js). */
-const ownOnly = (query) => query.is('business_user_id', null);
-/** An answer from a database without that column yet: everything there is the person's own. */
-const withoutBusiness = (error) => Boolean(error) && businessAsk.MISSING_COLUMN.has(error.code);
+/**
+ * Whether this is one the person had inside a business. Those have no user_id, so nothing that looks for a person's own
+ * conversations finds them (businessAsk.js); this is for saying so. A database without the column yet has none.
+ */
+async function wasInBusiness(userId, conversationId) {
+  const { data } = await supabaseAdmin.from('AIConversation').select('id').eq('id', conversationId).eq('asked_by', userId).maybeSingle();
+  return Boolean(data);
+}
 
 /** `found` (findConversation's answer) when there is one, else a new conversation. */
 async function getOrCreateConversation(userId, found) {
@@ -630,7 +637,7 @@ async function streamChat({
   try {
     const found = await conversationRead;
     // Begun inside a business, by an app that names none (an older one, an old link): it never goes on as their own.
-    if (found?.business_user_id) {
+    if (conversationId && !found && await wasInBusiness(userId, conversationId)) {
       sseWriter.write('error', { error: 'OTHER_WORKSPACE', message: businessAsk.ELSEWHERE().message });
       sseWriter.end();
       return;
@@ -1087,14 +1094,14 @@ async function saveBusinessTurn(conversation, turn, { before, finished, title })
       ...(messages ? { messages } : {}), message_count: (latest.message_count || 0) + 2, last_message_at: at, updated_at: at,
       business_seat: { ...seat, permissions: [...new Set([...seat.permissions, ...earlier])].sort() },
       ...(title && !latest.message_count ? { title } : {}),
-    }).eq('id', conversation.id).eq('user_id', turn.userId).eq('business_user_id', turn.seat.business.id).eq('updated_at', latest.updated_at).select('id');
+    }).eq('id', conversation.id).eq('asked_by', turn.userId).eq('business_user_id', turn.seat.business.id).eq('updated_at', latest.updated_at).select('id');
     if (error) {
       logger.warn('Failed to update a business conversation', { conversationId: conversation.id, error: error.message });
       return;
     }
     if (data?.length) return;
     // Another turn finished meanwhile, or the conversation was deleted.
-    ({ data: latest } = await supabaseAdmin.from('AIConversation').select('*').eq('id', conversation.id).eq('user_id', turn.userId).maybeSingle());
+    ({ data: latest } = await supabaseAdmin.from('AIConversation').select('*').eq('id', conversation.id).eq('asked_by', turn.userId).maybeSingle());
   }
 }
 
@@ -1108,17 +1115,19 @@ async function streamBusinessChat({ client, userId, user, businessId, conversati
   const endpoint = `business:${String(businessId).toLowerCase()}`;
   let turn;
   let conversation;
+  let reservedId = null;
   try {
-    turn = await businessAsk.openTurn({ userId, user, businessId, shown });
+    turn = await businessAsk.openTurn({ userId, user, businessId, message, shown });
     if (images?.length) throw new businessAsk.BusinessAskError(400, 'NO_PHOTOS', 'Photos and documents can’t be added here yet. Ask in words.');
     if (conversationId) {
-      const { data, error } = await supabaseAdmin.from('AIConversation').select('*').eq('id', conversationId).eq('user_id', userId).maybeSingle();
+      const { data, error } = await supabaseAdmin.from('AIConversation').select('*').eq('id', conversationId).or(`asked_by.eq.${userId},user_id.eq.${userId}`).maybeSingle();
       if (error) throw businessAsk.UNREAD();
-      // Before the column exists there is nothing of a business: what is found is the person's own.
       businessAsk.assertGoesOn(data, turn.seat);
       conversation = data;
     }
-    const blocked = await checkChatBudget(userId, turn.seat.business);
+    // Taken before anything is asked, given back when no answer comes (`over`, below).
+    const { blocked, id } = await reserveBusinessTurn({ userId, business: turn.seat.business, model: CHAT_MODEL, promptVersion: prompts.VERSIONS.businessChat });
+    reservedId = id || null;
     if (blocked) {
       fail({ code: blocked.error, message: blocked.message });
       await logRequest({
@@ -1129,7 +1138,7 @@ async function streamBusinessChat({ client, userId, user, businessId, conversati
     }
     if (!conversation) {
       const { data, error } = await supabaseAdmin.from('AIConversation')
-        .insert({ user_id: userId, title: 'New conversation', business_user_id: turn.seat.business.id, business_seat: businessAsk.keptSeat(turn.seat) })
+        .insert({ asked_by: userId, title: 'New conversation', business_user_id: turn.seat.business.id, business_seat: businessAsk.keptSeat(turn.seat) })
         .select().single();
       if (error) {
         logger.error('Failed to create a business conversation', { userId, businessId, errorCode: error.code, error: error.message });
@@ -1140,6 +1149,7 @@ async function streamBusinessChat({ client, userId, user, businessId, conversati
   } catch (err) {
     if (!(err instanceof businessAsk.BusinessAskError)) logger.error('Business chat could not open', { userId, businessId, error: err.message });
     fail(err instanceof businessAsk.BusinessAskError ? err : businessAsk.UNREAD());
+    if (reservedId) await logRequest({ userId, endpoint, model: CHAT_MODEL, promptVersion: prompts.VERSIONS.businessChat, status: 'error', latencyMs: Date.now() - startTime, errorMessage: err.code || 'error', reservedId });
     return;
   }
 
@@ -1147,12 +1157,12 @@ async function streamBusinessChat({ client, userId, user, businessId, conversati
   const usage = emptyUsage();
   const log = async (fields) => logRequest({
     userId, conversationId: conversation.id, endpoint, model: CHAT_MODEL, promptVersion: prompts.VERSIONS.businessChat,
-    latencyMs: Date.now() - startTime, agentRequestId: await record.ready(),
+    latencyMs: Date.now() - startTime, agentRequestId: await record.ready(), reservedId,
     inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cacheHit: usage.cacheReadTokens > 0, ...fields,
   });
   const over = (status, error) => Promise.all([log({ status, errorMessage: error }), record.close({ status: 'couldnt', error })]);
 
-  const tools = await businessAsk.toolsFor(turn);
+  const [tools, replies] = await Promise.all([businessAsk.toolsFor(turn), businessAsk.repliesFor(turn)]);
   const names = tools.map((tool) => tool.name);
   const systemMessages = supportsSystemMessages(CHAT_MODEL);
   const history = sanitizeHistory(conversation.messages).filter((m) => systemMessages || m.role !== 'system');
@@ -1174,20 +1184,19 @@ async function streamBusinessChat({ client, userId, user, businessId, conversati
     sseWriter.write('conversation', { conversationId: conversation.id, isNew: !conversationId, business: businessAsk.shownBusiness(turn.seat) });
     result = await runAgentTurn({
       client, model: CHAT_MODEL, effort: CHAT_EFFORT, maxTokens: CHAT_MAX_TOKENS, maxRounds: MAX_TOOL_ROUNDS,
-      system: systemBlocks(prompts.businessChatSystem({ cards: names.includes('draft_review_reply'), pantopusOnly: scope.pantopusOnly() }), { ttl: '1h' }),
+      system: systemBlocks(prompts.businessChatSystem({ replies, pantopusOnly: scope.pantopusOnly() }), { ttl: '1h' }),
       tools, messages, usage, signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
       onText: (delta) => shownText.push(delta),
       onToolStart: (name) => sseWriter.write('status', { tool: names.includes(name) ? name : null, message: businessAsk.statusOf(name) || 'Working on it…' }),
       runTool: async (use) => {
         const started = Date.now();
         const known = names.includes(use.name);
-        const found = known ? await businessAsk.run(use.name, use.input, turn) : { error: `Unknown tool: ${use.name}. The tools are: ${names.join(', ')}.` };
+        const { keep, ...made } = known ? await businessAsk.run(use.name, use.input, turn) : { error: `Unknown tool: ${use.name}. The tools are: ${names.join(', ')}.` };
+        // A card is shown only once the server has it: its yes works from what was kept, never from what an app sends.
+        const found = !made.draftType || await record.card(made.draft, keep) ? made : { error: 'The card couldn’t be kept just now, so it wasn’t shown.' };
         ran.set(use.id, { name: use.name, result: found });
         record.tool(use.name, { label: businessAsk.statusOf(use.name) || 'Working on it…', result: found, latencyMs: Date.now() - started, known });
-        if (found.draftType) {
-          record.card(found.draft);
-          sseWriter.write('draft', { type: found.draftType, draft: found.draft, valid: found.valid });
-        }
+        if (found.draftType) sseWriter.write('draft', { type: found.draftType, draft: found.draft, valid: found.valid });
         return { type: 'tool_result', tool_use_id: use.id, content: JSON.stringify(found), ...(found.error ? { is_error: true } : {}) };
       },
       finishAfterTools: (uses, { said }) => {
@@ -2042,15 +2051,13 @@ ${alertsResult.alerts.map(a => `- ${a.event} (${a.severity}): ${a.headline}. ${a
 // ─── Conversation Management ────────────────────────────────────────────────
 
 async function listConversations(userId, { oldestFirst = false } = {}) {
-  const read = () => supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from('AIConversation')
     .select('id, title, message_count, last_message_at, created_at, updated_at')
     .eq('user_id', userId)
     .order('updated_at', { ascending: oldestFirst })
     .order('id', { ascending: oldestFirst })
     .limit(50);
-  let { data, error } = await ownOnly(read());
-  if (withoutBusiness(error)) ({ data, error } = await read());
 
   if (error) {
     logger.error('listConversations error', { userId, error: error.message });
@@ -2066,16 +2073,17 @@ async function listConversations(userId, { oldestFirst = false } = {}) {
 async function listBusinessConversations(userId, businessId, { oldestFirst = false } = {}) {
   const seat = await businessAsk.seatIn(userId, businessId);
   const { data, error } = await supabaseAdmin.from('AIConversation')
-    .select('id, title, message_count, last_message_at, created_at, updated_at, business_seat')
-    .eq('user_id', userId).eq('business_user_id', seat.business.id)
+    .select('id, title, message_count, last_message_at, created_at, updated_at')
+    .eq('asked_by', userId).eq('business_user_id', seat.business.id)
+    // businessAsk.stillHolds, in the query, so that closed ones take no place among the 50.
+    .eq('business_seat->>seat_id', seat.seatId).filter('business_seat->permissions', 'cd', JSON.stringify(seat.permissions))
     .order('updated_at', { ascending: oldestFirst }).order('id', { ascending: oldestFirst }).limit(50);
   if (error) {
     logger.error('listBusinessConversations error', { userId, businessId, error: error.message });
     throw businessAsk.UNREAD();
   }
   return {
-    conversations: data.filter((row) => businessAsk.stillHolds(row.business_seat, seat)).map(({ business_seat: _seat, ...row }) => row),
-    business: businessAsk.shownBusiness(seat),
+    conversations: data, business: businessAsk.shownBusiness(seat),
   };
 }
 
@@ -2295,23 +2303,20 @@ async function displayMessages(stored, { cards = [], startedAt, userId, business
  * @param {string|null} [options.businessId] — The business it was begun in. Without it, or with another, it isn't
  *   shown, and neither is one whose person lost their place or a right there: both throw (businessAsk.js).
  */
-async function getConversationMessages(userId, conversationId, { cards = [], businessId = null } = {}) {
+async function getConversationMessages(userId, conversationId, { cards = [], businessId = null, user = null } = {}) {
   const seat = businessId ? await businessAsk.seatIn(userId, businessId, { begun: true }) : null;
-  const read = (fields) => supabaseAdmin
-    .from('AIConversation')
-    .select(fields)
-    .eq('id', conversationId)
-    .eq('user_id', userId)
-    .maybeSingle();
-  let { data, error } = await read('id, title, messages, created_at, business_user_id, business_seat');
+  const one = (fields) => supabaseAdmin.from('AIConversation').select(fields).eq('id', conversationId);
+  const { data, error } = seat
+    ? await one('id, title, messages, created_at, business_user_id, business_seat').or(`asked_by.eq.${userId},user_id.eq.${userId}`).maybeSingle()
+    : await one('id, title, messages, created_at').eq('user_id', userId).maybeSingle();
   if (seat && error) throw businessAsk.UNREAD();
-  if (withoutBusiness(error)) ({ data, error } = await read('id, title, messages, created_at'));
-  if (data) businessAsk.assertGoesOn(data, seat);
+  if (seat) businessAsk.assertGoesOn(data, seat);
+  else if (!error && !data && await wasInBusiness(userId, conversationId)) throw businessAsk.ELSEWHERE();
   if (error) {
     // Most likely the messages column (migration ai_conversation_messages) isn't applied yet.
     logger.warn('getConversationMessages error', { userId, conversationId, errorCode: error.code, error: error.message });
-    const { data: row } = await ownOnly(supabaseAdmin.from('AIConversation').select('id, title')
-      .eq('id', conversationId).eq('user_id', userId)).maybeSingle();
+    const { data: row } = await supabaseAdmin.from('AIConversation').select('id, title')
+      .eq('id', conversationId).eq('user_id', userId).maybeSingle();
     return row ? { conversationId: row.id, title: row.title, messages: [] } : null;
   }
   if (!data) return null;
@@ -2319,15 +2324,26 @@ async function getConversationMessages(userId, conversationId, { cards = [], bus
   const messages = await displayMessages(data.messages, { cards, startedAt, userId, businessId: seat?.business.id || null });
   // Each action card's done state, for apps that list "state" (phase 3 contract §4.3).
   if (cards.includes('state')) await cardState.attachStates(userId, messages);
+  if (seat) await reviewReply.closeWhileOff(user || { id: userId }, messages);
   return { conversationId: data.id, title: data.title, messages, ...(seat ? { business: businessAsk.shownBusiness(seat) } : {}) };
 }
 
+/**
+ * "Delete conversation" in the apps: everything the assistant keeps of this person's talks, however many there are. With a
+ * business, the ones they had inside it, closed ones too; they needn't be on its team any more. The other side stays.
+ */
+async function deleteConversations(userId, businessId = null) {
+  const gone = supabaseAdmin.from('AIConversation').delete();
+  const { error } = await (businessId ? gone.eq('asked_by', userId).eq('business_user_id', businessId) : gone.eq('user_id', userId));
+  if (error) logger.error('deleteConversations error', { userId, businessId, error: error.message });
+  return !error;
+}
+
 async function deleteConversation(userId, conversationId) {
-  const { error } = await supabaseAdmin
-    .from('AIConversation')
-    .delete()
-    .eq('id', conversationId)
-    .eq('user_id', userId);
+  const remove = (whose) => supabaseAdmin.from('AIConversation').delete().eq('id', conversationId).eq(whose, userId).select('id');
+  const { data, error } = await remove('user_id');
+  // Not their own: one they had inside a business, if it is theirs at all.
+  if (!error && !data?.length) await remove('asked_by');
 
   if (error) {
     logger.error('deleteConversation error', { userId, conversationId, error: error.message });
@@ -2469,6 +2485,7 @@ module.exports = {
   listBusinessConversations,
   getConversationMessages,
   deleteConversation,
+  deleteConversations,
   // For background model calls (background.js), which log to the same table.
   logRequest,
 };

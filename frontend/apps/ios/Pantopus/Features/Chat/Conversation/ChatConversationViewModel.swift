@@ -203,11 +203,17 @@ final class AIChatStreamClient: AIChatStreaming, @unchecked Sendable {
                     // event's data line arrives — the backend writes exactly
                     // one `data:` line per event (backend/routes/ai.js:136).
                     var eventName: String?
-                    for try await line in bytes.lines {
+                    lines: for try await line in bytes.lines {
                         if line.hasPrefix("event: ") {
                             eventName = String(line.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
                         } else if line.hasPrefix("data: "), let name = eventName {
-                            Self.dispatch(eventName: name, data: String(line.dropFirst(6)), continuation: continuation)
+                            let data = String(line.dropFirst(6))
+                            // An answer for anybody but this business (an older server) ends here: nothing of it is shown or kept.
+                            if name == "conversation", !Self.isFor(request.businessId, data: data) {
+                                continuation.yield(.error(Self.notHere))
+                                break lines
+                            }
+                            Self.dispatch(eventName: name, data: data, continuation: continuation)
                             eventName = nil
                         }
                     }
@@ -222,6 +228,16 @@ final class AIChatStreamClient: AIChatStreaming, @unchecked Sendable {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    static let notHere = "This business can\u{2019}t be asked about right now. Please try again later."
+
+    /// Whether a stream's `conversation` event is for the business that was asked about; always true for the person's own.
+    static func isFor(_ businessId: String?, data: String) -> Bool {
+        guard let businessId else { return true }
+        let object = try? JSONSerialization.jsonObject(with: Data(data.utf8)) as? [String: Any]
+        let answered = (object?["business"] as? [String: Any])?["id"] as? String
+        return answered?.lowercased() == businessId.lowercased()
     }
 
     /// Open the SSE request, renewing an expiring token beforehand and replaying
@@ -1437,7 +1453,7 @@ public final class ChatConversationViewModel {
         do {
             let response: AIConversationsResponse = try await api.request(AIEndpoints.conversations(businessId: aiBusinessId))
             // A message sent meanwhile already has its conversation.
-            guard let latest = response.conversations.first, aiConversationId == nil else { return }
+            guard isForThisThread(response.business), let latest = response.conversations.first, aiConversationId == nil else { return }
             aiConversationId = latest.id
             aiConversationStore.setConversationId(latest.id, forUserId: aiThreadOwner)
             await loadAIHistory(conversationId: latest.id)
@@ -1492,7 +1508,12 @@ public final class ChatConversationViewModel {
     /// lists them newest-updated first), nil when there is none.
     private func newestAIConversationId() async throws -> String? {
         let response: AIConversationsResponse = try await api.request(AIEndpoints.conversations(businessId: aiBusinessId))
-        return response.conversations.first?.id
+        return isForThisThread(response.business) ? response.conversations.first?.id : nil
+    }
+
+    /// Whether an answer is for the business this thread is asked inside; always true in the person's own.
+    private func isForThisThread(_ business: AIAskedBusinessDTO?) -> Bool {
+        aiBusinessId.map { business?.id.lowercased() == $0.lowercased() } ?? true
     }
 
     /// Carries on in `conversationId`, showing its turns.
@@ -1509,6 +1530,19 @@ public final class ChatConversationViewModel {
         }
     }
 
+    /// One conversation's turns as the server has them. One that isn't for the business asked about is let go of.
+    private func aiHistory(_ conversationId: String, cards: [String]) async throws -> AIConversationMessagesResponse {
+        let history: AIConversationMessagesResponse = try await api.request(
+            AIEndpoints.conversationMessages(id: conversationId, cards: cards, businessId: aiBusinessId)
+        )
+        guard isForThisThread(history.business) else {
+            aiConversationId = nil
+            aiConversationStore.startFresh(forUserId: aiThreadOwner)
+            throw URLError(.badServerResponse)
+        }
+        return history
+    }
+
     /// Seed the thread with a restored conversation's turns
     /// (`GET /api/ai/conversations/:id/messages`). A draft and the note
     /// after it share one reply, as they did when it streamed. A server
@@ -1518,9 +1552,7 @@ public final class ChatConversationViewModel {
         guard messages.isEmpty else { return .read }
         do {
             let cards = AIChatStreamRequest.cards(identityChecked: AppLockManager.shared.passesSensitiveCheckNow, businessId: aiBusinessId)
-            let history: AIConversationMessagesResponse = try await api.request(
-                AIEndpoints.conversationMessages(id: conversationId, cards: cards, businessId: aiBusinessId)
-            )
+            let history = try await aiHistory(conversationId, cards: cards)
             // A message sent (or "New chat") while this loaded wins.
             guard messages.isEmpty, aiConversationId == conversationId else { return .read }
             // A slow read can outlast the device check. Keep ordinary links and text.
@@ -2618,6 +2650,10 @@ public final class ChatConversationViewModel {
         isDeletingAIConversation = true
         defer { isDeletingAIConversation = false }
         aiStreamTask?.cancel()
+        if let aiBusinessId {
+            await deleteAIConversations(inside: aiBusinessId)
+            return
+        }
         var deleted: Set<String> = []
         let activeId = aiConversationId
         var cleared = false
@@ -2625,7 +2661,7 @@ public final class ChatConversationViewModel {
             // Read oldest first across every page; the displayed thread is deleted only when it is alone.
             for _ in 0..<20 {
                 let listed: AIConversationsResponse = try await api.request(
-                    AIEndpoints.conversations(oldestFirst: true, businessId: aiBusinessId)
+                    AIEndpoints.conversations(oldestFirst: true)
                 )
                 let onlyActive = listed.conversations.count == 1 && listed.conversations.first?.id == activeId
                 let ids = listed.conversations.map(\.id).filter { !deleted.contains($0) && ($0 != activeId || onlyActive) }
@@ -2658,17 +2694,26 @@ public final class ChatConversationViewModel {
         startNewAIConversation()
     }
 
+    /// The same inside a business, in one request: closed conversations there are never listed, and they go too.
+    private func deleteAIConversations(inside businessId: String) async {
+        do {
+            _ = try await api.request(AIEndpoints.deleteConversations(businessId: businessId), as: EmptyResponse.self)
+        } catch {
+            logger.warning("AI conversations inside a business weren't deleted: \(error)")
+            actionFailure = "Couldn\u{2019}t delete the conversation. Try again."
+            return
+        }
+        actionDoneStore.forget(cardIds: Set(aiDraftsByMessageId.values.joined().compactMap { $0.action?.envelope.id }))
+        startNewAIConversation()
+    }
+
     /// The action cards in one conversation, by card id; none when it is already gone. The history
     /// read sends the chat's card list, or the server leaves the action cards out.
     private func aiActionCardIds(conversationId: String) async throws -> Set<String> {
         let history: AIConversationMessagesResponse
         do {
             history = try await api.request(
-                AIEndpoints.conversationMessages(
-                    id: conversationId,
-                    cards: AIChatStreamRequest.cards(businessId: aiBusinessId),
-                    businessId: aiBusinessId
-                )
+                AIEndpoints.conversationMessages(id: conversationId, cards: AIChatStreamRequest.supportedCards)
             )
         } catch APIError.notFound {
             return []

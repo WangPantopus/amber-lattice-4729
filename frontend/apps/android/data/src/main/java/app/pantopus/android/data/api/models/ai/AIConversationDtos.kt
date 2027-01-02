@@ -31,6 +31,14 @@ data class AIHealthResponse(
 @JsonClass(generateAdapter = true)
 data class AIConversationsResponse(
     val conversations: List<AIConversationDto>,
+    /** The business these were asked inside; null for the person's own. */
+    val business: AIAskedBusinessDto? = null,
+)
+
+/** The business an answer of the assistant is for, as the server says it. */
+@JsonClass(generateAdapter = true)
+data class AIAskedBusinessDto(
+    val id: String,
 )
 
 /**
@@ -43,6 +51,8 @@ data class AIConversationMessagesResponse(
     val conversationId: String,
     val title: String? = null,
     val messages: List<AIConversationMessageDto> = emptyList(),
+    /** The business it was begun in; null for the person's own. */
+    val business: AIAskedBusinessDto? = null,
 )
 
 @JsonClass(generateAdapter = true)

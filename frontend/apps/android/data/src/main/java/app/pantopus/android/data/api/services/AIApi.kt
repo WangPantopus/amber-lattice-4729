@@ -130,6 +130,15 @@ interface AIApi {
     ): AIDraftPickupScheduleResponse
 
     /**
+     * Delete all the person had inside one business, closed ones too (those are never listed). They needn't be on its
+     * team any more, and their own conversations stay.
+     */
+    @DELETE("api/ai/conversations")
+    suspend fun deleteConversations(
+        @Query("business_id") businessId: String,
+    ): Unit
+
+    /**
      * Delete one of the user's AI conversations (the assistant thread's "Delete conversation").
      * Route `backend/routes/ai.js:451`.
      */

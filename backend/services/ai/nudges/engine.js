@@ -298,17 +298,14 @@ function nudgesSentDuring(before, latest) {
   return added;
 }
 
-/** The person's most recent conversation of their own (none begun inside a business), or a new one titled for the nudge. */
+/** The person's most recent conversation, or a new one titled for the nudge. */
 async function latestConversation(userId, title) {
-  const read = (own) => own(supabaseAdmin.from('AIConversation')
+  const { data, error } = await supabaseAdmin.from('AIConversation')
     .select('id, messages, message_count, updated_at')
-    .eq('user_id', userId))
+    .eq('user_id', userId)
     .order('updated_at', { ascending: false })
     .limit(1)
     .maybeSingle();
-  let { data, error } = await read((query) => query.is('business_user_id', null));
-  // A database without that column yet has only their own.
-  if (error && ['42703', 'PGRST204'].includes(error.code)) ({ data, error } = await read((query) => query));
   if (error) throw new Error(`Conversation read failed: ${error.message}`);
   if (data) return { conversation: data, created: false };
   const { data: created, error: createError } = await supabaseAdmin.from('AIConversation')
@@ -447,6 +444,8 @@ async function pausedSince(row) {
 
 /** A held push goes only if the nudge is still current and wanted when quiet hours end. */
 async function heldPushDropped(row) {
+  // About money the bank was asked for: it goes as soon as it may while it is true, whatever became of the deal behind it.
+  if (row.metadata?.task_hold_id) return require('../../deals/spend/taskHold').unknownPushDropped(row);
   if (!(Date.parse(row.metadata?.expires_at) > Date.now())) return true;
   if (await pausedSince(row)) return true;
   // About the person's own data, a rule they turned on, or asked for by them (a follow-up): neither Suggestions
@@ -460,7 +459,8 @@ async function heldPushDropped(row) {
 /**
  * Resuming after a pause (pauses.js): what still waited for quiet hours to end, of the things the pause stopped, is dropped.
  * It came before the pause and would arrive after the person was told that nothing comes late. The rows stay in the
- * inbox. A pickup reminder is found by its rule's owner: it waits on the phone of the member it is for.
+ * inbox. A pickup reminder is found by its rule's owner: it waits on the phone of the member it is for. That the bank hasn't
+ * answered about their card stays: it goes now, if that is still so (heldPushDropped).
  */
 async function dropHeldAfterPause(userId) {
   const { data: rules, error: rulesError } = await supabaseAdmin.from('AgentRule').select('id, config').eq('user_id', userId).neq('kind', 'deal_home').limit(50);
@@ -475,7 +475,7 @@ async function dropHeldAfterPause(userId) {
   ]);
   const failed = reads.find((read) => read.error);
   if (failed) throw new Error(`Held notices read failed: ${failed.error.message}`);
-  for (const row of reads.flatMap((read) => read.data || [])) {
+  for (const row of reads.flatMap((read) => read.data || []).filter((one) => !one.metadata?.task_hold_id)) {
     if (await heldPushes.claim(row, { push_sent_at: new Date().toISOString(), push_skipped: true })) await recordReleased(row, { dropped: true });
   }
 }

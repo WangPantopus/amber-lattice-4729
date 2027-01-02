@@ -145,7 +145,7 @@ export function useAIChat({ context = null, businessId = null }: { context?: AIC
         const latest = conversations?.[0];
         if (!latest || cancelled || touchedRef.current) return;
         const history = await api.ai.getConversationMessages(latest.id, businessId ? BUSINESS_CARDS : aiCards(), businessId);
-        if (cancelled || touchedRef.current) return;
+        if (cancelled || touchedRef.current || (businessId && history.business?.id !== businessId)) return;
         setConversationId(latest.id);
         setMessages(messagesFromHistory(history.messages || []));
       } catch (err) {
@@ -219,6 +219,8 @@ export function useAIChat({ context = null, businessId = null }: { context?: AIC
 
       setMessages((prev) => [...prev, userMsg, assistantMsg]);
 
+      // Set once the server answered for anybody but this business: nothing of that answer is shown or kept.
+      let notHere = false;
       const handle = api.ai.streamChat(
         {
           message: text,
@@ -232,9 +234,12 @@ export function useAIChat({ context = null, businessId = null }: { context?: AIC
             if (businessId) {
               // An answer for anybody else is never shown here.
               if (data.business?.id !== businessId) {
+                notHere = true;
                 handle.abort();
+                abortRef.current = null;
                 setIsStreaming(false);
-                setError('Something went wrong. Please try again later.');
+                setMessages((prev) => prev.filter((m) => m.id !== assistantId));
+                setError('This business can’t be asked about right now. Please try again later.');
                 return;
               }
               setPlace({ state: 'open', business: data.business });
@@ -243,10 +248,12 @@ export function useAIChat({ context = null, businessId = null }: { context?: AIC
           },
 
           onStatus: (data) => {
+            if (notHere) return;
             setStatusText(data.message || null);
           },
 
           onTextDelta: (delta) => {
+            if (notHere) return;
             setStatusText(null);
             streamTextRef.current += delta;
             const currentText = streamTextRef.current;
@@ -258,6 +265,7 @@ export function useAIChat({ context = null, businessId = null }: { context?: AIC
           },
 
           onDraft: (data) => {
+            if (notHere) return;
             setStatusText(null);
             const draft: AIChatDraft = {
               type: data.type as AIChatDraft['type'],
@@ -275,7 +283,7 @@ export function useAIChat({ context = null, businessId = null }: { context?: AIC
 
           // A button under this reply. It arrives after the words it belongs to.
           onLink: (data) => {
-            if (!data || typeof data.label !== 'string' || typeof data.url !== 'string') return;
+            if (notHere || !data || typeof data.label !== 'string' || typeof data.url !== 'string') return;
             const link = { label: data.label, url: data.url };
             setMessages((prev) =>
               prev.map((m) =>
@@ -285,6 +293,7 @@ export function useAIChat({ context = null, businessId = null }: { context?: AIC
           },
 
           onError: (data) => {
+            if (notHere) return;
             setStatusText(null);
             setIsStreaming(false);
             if (businessId && (data.error === 'BUSINESS_CLOSED' || data.error === 'OTHER_WORKSPACE')) {
@@ -331,7 +340,7 @@ export function useAIChat({ context = null, businessId = null }: { context?: AIC
   }, []);
 
   /**
-   * "Delete conversation": every conversation the assistant keeps for this
+   * "Delete conversation": every conversation of their own the assistant keeps for this
    * person goes (DELETE /api/ai/conversations/:id), this one and any earlier
    * one (other visits, the apps), which the apps would otherwise show again.
    * Then the thread starts over. If something is left, the thread stays and
@@ -350,9 +359,16 @@ export function useAIChat({ context = null, businessId = null }: { context?: AIC
     const deleted = new Set<string>();
     const activeId = conversationId;
     try {
+      // Inside a business in one request: closed conversations there are never listed, and they go too.
+      if (businessId) {
+        await api.ai.deleteBusinessConversations(businessId);
+        startNewConversation();
+        setPlace((now) => (now.state === 'closed' ? { ...now, message: 'Your chats inside this business are deleted.' } : now));
+        return true;
+      }
       // Read oldest first across every page, keeping the displayed thread until it is the only one left.
       for (let round = 0; round < 20; round += 1) {
-        const { conversations } = await api.ai.getConversations({ order: 'oldest', ...(businessId ? { business_id: businessId } : {}) });
+        const { conversations } = await api.ai.getConversations({ order: 'oldest' });
         const onlyActive = conversations.length === 1 && conversations[0].id === activeId;
         const ids = conversations.map((c) => c.id).filter((id) => !deleted.has(id) && (id !== activeId || onlyActive));
         if (conversations.length === 0) {

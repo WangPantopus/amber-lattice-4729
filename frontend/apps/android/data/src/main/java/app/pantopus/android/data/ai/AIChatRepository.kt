@@ -22,11 +22,13 @@ import app.pantopus.android.ui.screens.inbox.conversation.ChatAILink
 import app.pantopus.android.ui.screens.inbox.conversation.ChatAIPickupSchedule
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.job
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -113,6 +115,9 @@ private const val STREAM_READ_TIMEOUT_SECONDS = 60L
 
 /** Inside a business: its one-tap cards and what became of them. Nothing of the person's own is offered there. */
 private val BUSINESS_CARDS = listOf("action", "state")
+
+/** What stands in for an answer that isn't for the business that was asked about. */
+private const val NOT_HERE = "This business can\u2019t be asked about right now. Please try again later."
 
 /** Errors after which a conversation doesn't go on: the person's place in the business changed, or it is another place's. */
 private val CLOSED_CODES = setOf("BUSINESS_CLOSED", "OTHER_WORKSPACE")
@@ -235,7 +240,11 @@ private fun composerCard(
 private fun JSONObject.text(name: String): String? = if (isNull(name)) null else optString(name).trim().ifEmpty { null }
 
 sealed interface AIChatStreamEvent {
-    data class Conversation(val id: String) : AIChatStreamEvent
+    /** [businessId]: the business the server answers for; null for the person's own. */
+    data class Conversation(
+        val id: String,
+        val businessId: String? = null,
+    ) : AIChatStreamEvent
 
     /** What the assistant is doing while a tool runs ("Drafting your post…"). */
     data class Status(val message: String) : AIChatStreamEvent
@@ -300,7 +309,24 @@ class AIChatRepository
         suspend fun conversations(
             oldestFirst: Boolean = false,
             businessId: String? = null,
-        ): NetworkResult<AIConversationsResponse> = safeApiCall { api.conversations(if (oldestFirst) "oldest" else null, businessId) }
+        ): NetworkResult<AIConversationsResponse> =
+            safeApiCall { api.conversations(if (oldestFirst) "oldest" else null, businessId) }.onlyFor(businessId) { it.business?.id }
+
+        /** Whether an answer is for the business that was asked about; always true for the person's own. */
+        private fun isFor(
+            businessId: String?,
+            answered: String?,
+        ): Boolean = businessId == null || businessId.equals(answered, ignoreCase = true)
+
+        private fun <T> NetworkResult<T>.onlyFor(
+            businessId: String?,
+            answered: (T) -> String?,
+        ): NetworkResult<T> =
+            if (this is NetworkResult.Success && !isFor(businessId, answered(data))) {
+                NetworkResult.Failure(NetworkError.Decoding(IllegalStateException("Not for this business")))
+            } else {
+                this
+            }
 
         /** Whether this server keeps what is asked inside a business apart; an older one would answer it as a personal question. */
         suspend fun asksInBusiness(): Boolean = ((safeApiCall { api.health() } as? NetworkResult.Success)?.data?.businessAsk ?: 0) >= 1
@@ -316,7 +342,9 @@ class AIChatRepository
         ): NetworkResult<AIConversationMessagesResponse> {
             val session = tokenStorage.sessionMarker() ?: return NetworkResult.Failure(NetworkError.Unauthorized)
             val cards = if (businessId == null) cardsForRequest() else BUSINESS_CARDS
-            val result = safeApiCall { api.conversationMessages(id, cards.joinToString(","), businessId) }
+            val result =
+                safeApiCall { api.conversationMessages(id, cards.joinToString(","), businessId) }
+                    .onlyFor(businessId) { it.business?.id }
             if (session != tokenStorage.sessionMarker()) return NetworkResult.Failure(NetworkError.Unauthorized)
             if (result !is NetworkResult.Success || (IDENTITY_CARD in cards && appLock.passesSensitiveCheckNow())) return result
 
@@ -342,6 +370,9 @@ class AIChatRepository
             val text = label?.trim()?.ifEmpty { null } ?: return null
             return url?.trim()?.ifEmpty { null }?.let { ChatAILink(label = text, url = it) }
         }
+
+        /** Delete all the person had inside one business, closed ones too. */
+        suspend fun deleteConversations(businessId: String): NetworkResult<Unit> = safeApiCall { api.deleteConversations(businessId) }
 
         /** Delete one conversation for good. Route `backend/routes/ai.js:451`. */
         suspend fun deleteConversation(id: String): NetworkResult<Unit> = safeApiCall { api.deleteConversation(id) }
@@ -428,6 +459,16 @@ class AIChatRepository
                     throw error
                 }
             }.flowOn(Dispatchers.IO)
+                .endingElsewhere(context?.businessId)
+
+        /** An answer for anybody but this business (an older server) ends at once: nothing of it is shown or kept. */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private fun Flow<AIChatStreamEvent>.endingElsewhere(businessId: String?): Flow<AIChatStreamEvent> =
+            transformWhile { event ->
+                val elsewhere = event is AIChatStreamEvent.Conversation && !isFor(businessId, event.businessId)
+                emit(if (elsewhere) AIChatStreamEvent.Error(NOT_HERE) else event)
+                !elsewhere
+            }
 
         private fun parseEvent(
             eventName: String,
@@ -435,7 +476,8 @@ class AIChatRepository
         ): AIChatStreamEvent? {
             val json = runCatching { JSONObject(data) }.getOrNull() ?: return null
             return when (eventName) {
-                "conversation" -> json.optString("conversationId").takeIf { it.isNotBlank() }?.let(AIChatStreamEvent::Conversation)
+                "conversation" ->
+                    json.text("conversationId")?.let { AIChatStreamEvent.Conversation(it, json.optJSONObject("business")?.text("id")) }
                 "status" -> json.optString("message").takeIf { it.isNotBlank() }?.let(AIChatStreamEvent::Status)
                 "text_delta" -> AIChatStreamEvent.TextDelta(json.optString("delta"))
                 "draft" -> parseDraft(json)?.let(AIChatStreamEvent::Draft)

@@ -62,6 +62,12 @@ public enum AIEndpoints {
         return Endpoint(method: .get, path: "/api/ai/conversations/\(id)/messages", query: query)
     }
 
+    /// `DELETE /api/ai/conversations?business_id=` — all the person had inside one business, closed ones too (those are
+    /// never listed). They needn't be on its team any more, and their own conversations stay.
+    static func deleteConversations(businessId: String) -> Endpoint {
+        Endpoint(method: .delete, path: "/api/ai/conversations", query: ["business_id": businessId])
+    }
+
     /// `DELETE /api/ai/conversations/:id` — delete one AI conversation.
     /// Route `backend/routes/ai.js:363`.
     public static func deleteConversation(id: String) -> Endpoint {

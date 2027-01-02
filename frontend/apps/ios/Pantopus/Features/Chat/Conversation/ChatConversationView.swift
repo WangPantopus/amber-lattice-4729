@@ -515,10 +515,7 @@ public struct ChatConversationView: View {
                 Task { await viewModel.deleteAIConversations() }
             }
         } message: {
-            Text(
-                "Pantopus AI won\u{2019}t remember it. Any earlier chats with Pantopus AI are deleted too.\n\n"
-                    + "What Pantopus remembers stays until you delete it in Settings."
-            )
+            Text(aiDeleteWords)
         }
         .fullScreenCover(item: $viewerPhotos) { photos in
             MediaViewerView(items: photos.items, startIndex: photos.startIndex, sharesItems: true)

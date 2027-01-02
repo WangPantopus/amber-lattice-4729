@@ -329,6 +329,13 @@ export async function reportCardState(
 }
 
 /**
+ * Delete all the person had inside one business, closed ones too. They needn't be on its team any more; their own stay.
+ */
+export async function deleteBusinessConversations(businessId: string): Promise<{ message: string }> {
+  return del<{ message: string }>(`/api/ai/conversations?business_id=${encodeURIComponent(businessId)}`);
+}
+
+/**
  * Delete an AI conversation.
  */
 export async function deleteConversation(id: string): Promise<{ message: string }> {

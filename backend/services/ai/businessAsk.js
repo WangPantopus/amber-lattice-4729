@@ -4,8 +4,8 @@
  * Ask Pantopus inside a business (Business Mode): a conversation of one person, for one business.
  *
  * It belongs to the business it was begun in for good ("AIConversation".business_user_id). It is listed and opened only
- * with that business named, and only to the person who had it; nobody else on the team sees it. A conversation without a
- * business is the person's own, as all of them were before, and is what an app that names none gets.
+ * with that business named, and only to the person who had it (asked_by); nobody else on the team sees it. It has no
+ * user_id: whatever looks for a person's own conversations, in this server or an older one, never finds it.
  *
  * Who asks is read again for every request and around every lookup: still on the team, in the same place, with every right
  * they had when they last asked here (business_seat). Whoever lost one gets CLOSED words instead of an answer, and the
@@ -24,14 +24,11 @@ const { businessClock, money } = require('../businessMoney/shared');
 const { inZone } = require('./plainTimes');
 const { OTHERS_WORDS, isUuid, clip, whenLabel } = require('./assistantKit');
 const { outOfScopeDefinition, runOutOfScope, pantopusOnly, OUT_OF_SCOPE } = require('./scope');
-// The switch of what Pantopus gets ready for a team member's yes inside a business; its first is another time for a visit.
-const { SWITCH: ACTIONS_SWITCH } = require('./visitProposals');
+const reviewReply = require('./reviewReply');
 
 const LOOKUP_MS = 8000;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const MOST = 40;
 const ROLE_WORDS = { owner: 'Owner', admin: 'Admin', editor: 'Editor', staff: 'Staff', viewer: 'Viewer' };
-const MISSING_COLUMN = new Set(['42703', 'PGRST204']);
 
 class BusinessAskError extends Error {
   constructor(status, code, message) {
@@ -114,7 +111,7 @@ const at = (value, zone) => (value ? whenLabel(value, null, zone) : null);
 async function needsYou(_args, { seat, user }) {
   const found = await require('../businessNeedsYou').needsYou({ businessId: seat.business.id, user, access: seat.access });
   return {
-    items: found.items.slice(0, MOST).map(({ type, title, line, turn_text: turn, deadline, late }) => ({ type, title, line, turn, deadline: at(deadline, found.time_zone), ...(late ? { late } : {}) })),
+    items: found.items.slice(0, MOST).map(({ type, title, line, turn_text: turn, deadline, late }) => ({ type, title_text: title, line_text: line, turn, deadline: at(deadline, found.time_zone), ...(late ? { late } : {}) })),
     total: found.items.length,
     ...(found.unread.length ? { not_checked: found.unread.map((one) => one.line) } : {}),
   };
@@ -129,8 +126,8 @@ async function orders(args, { seat, zone }) {
     which: list,
     counts: { new: found.counts.placed, being_prepared: found.counts.in_progress, ready: found.counts.ready },
     orders: found.orders.map((order) => ({
-      number: order.order_number, status: order.status_text, customer: order.customer?.first_name || null,
-      items: (order.items || []).slice(0, 12).map((one) => `${one.quantity ?? 1} × ${clip(one.name || one.name_snapshot, 80) || 'item'}`),
+      number: order.order_number, status: order.status_text, customer_text: clip(order.customer?.first_name, 60),
+      items_text: (order.items || []).slice(0, 12).map((one) => `${one.quantity ?? 1} × ${clip(one.name || one.name_snapshot, 80) || 'item'}`),
       total: order.total_text, payment: order.payment_state_text || null, placed: at(order.placed_at, zone), answer_by: at(order.accept_deadline_at, zone), ready_by: at(order.ready_by_at, zone),
       scheduled_for: at(order.scheduled_for_at, zone), customer_note_text: clip(order.customer_note, 200),
     })),
@@ -151,19 +148,20 @@ async function visits(args, { seat, zone }) {
   if (error) throw new Error(error.message);
   const rows = data.slice(0, MOST);
   const runs = can(seat, 'bookings.manage');
-  const [words, waiting] = await Promise.all([
-    runs ? require('../scheduling/bookingPlace').describeBookings(rows, { viewer: 'business' }) : new Map(),
+  // What the page cuts for them (teamCalendar, routes/scheduling.js) isn't read: who, for what, and whether it is paid.
+  const [words, waiting] = runs ? await Promise.all([
+    require('../scheduling/bookingPlace').describeBookings(rows, { viewer: 'business' }),
     require('../scheduling/bookingMoney').waitingToBePaid(rows),
-  ]);
+  ]) : [new Map(), new Set()];
   const STATUS = { pending: 'Waits for the business’s yes', confirmed: 'Confirmed', completed: 'Done', no_show: 'The customer didn’t come' };
   return {
     from: from.toISODate(), to: to.toISODate(),
     visits: rows.map((row) => ({
-      when: whenLabel(row.start_at, row.end_at, zone), status: waiting.has(row.id) ? 'Waits for the customer’s payment' : STATUS[row.status],
-      ...(runs ? { service: words.get(row.id)?.service_name || null, customer_text: clip(row.invitee_name, 60) } : {}),
+      when: whenLabel(row.start_at, row.end_at, zone), status: waiting.has(row.id) ? 'Waits for the customer’s payment' : !runs && row.status === 'pending' ? 'Not confirmed yet' : STATUS[row.status],
+      ...(runs ? { service_text: clip(words.get(row.id)?.service_name, 100), customer_text: clip(row.invitee_name, 60) } : {}),
     })),
     ...(data.length > MOST ? { more: 'There are more in Bookings.' } : {}),
-    ...(runs ? {} : { hidden: 'Their role shows only the times. Who comes, and for what, is for people who run the bookings.' }),
+    ...(runs ? {} : { hidden: 'Their role shows only the times. Who comes, for what, and whether it is paid is for people who run the bookings.' }),
   };
 }
 
@@ -173,7 +171,7 @@ async function items(args, { seat }) {
   const found = all.filter((one) => words.every((word) => `${one.name} ${one.category?.name || ''} ${one.description || ''}`.toLowerCase().includes(word)));
   return {
     items: found.slice(0, MOST).map((one) => ({
-      name: clip(one.name, 100), kind: one.kind, category: one.category?.name || null, status: one.status === 'active' ? 'On the page' : 'Draft, not on the page',
+      name_text: clip(one.name, 100), kind: one.kind, category_text: clip(one.category?.name, 60), status: one.status === 'active' ? 'On the page' : 'Draft, not on the page',
       price: one.price_cents == null ? null : `${money(one.price_cents)}${one.price_max_cents ? ` to ${money(one.price_max_cents)}` : ''}`,
       ...(one.in_stock === false ? { in_stock: false } : {}), ...(one.track_inventory ? { left: one.stock_quantity } : {}),
       ...(one.duration_minutes ? { minutes: one.duration_minutes } : {}),
@@ -198,9 +196,9 @@ async function hours(_args, { seat, zone }) {
   if (week.error || special.error) throw new Error((week.error || special.error).message);
   return {
     locations: places.map((place) => ({
-      name: clip(place.label, 60) || 'Location', city: place.city, main: place.is_primary === true,
+      name_text: clip(place.label, 60) || 'Location', city_text: clip(place.city, 60), main: place.is_primary === true,
       hours: week.data.filter((row) => row.location_id === place.id).map((row) => `${DAYS[row.day_of_week] || row.day_of_week}: ${hoursText(row)}`),
-      special_days: special.data.filter((row) => row.location_id === place.id).slice(0, 15).map((row) => `${row.date}${row.label ? ` (${clip(row.label, 40)})` : ''}: ${hoursText(row)}`),
+      special_days_text: special.data.filter((row) => row.location_id === place.id).slice(0, 15).map((row) => `${row.date}${row.label ? ` (${clip(row.label, 40)})` : ''}: ${hoursText(row)}`),
     })),
   };
 }
@@ -228,27 +226,6 @@ async function statement(args, { seat }) {
     held_in_disputes: money(t.disputed_held_cents), tips: money(t.tips_cents), tax: money(t.tax_cents),
     note: 'Only what was paid through Pantopus. This is no tax or accounting advice.',
   };
-}
-
-/** A reply to a review, for the person to look over and post: the request their own Reviews page sends, and only the first reply. */
-async function reviewReply(args, { seat, userId }) {
-  const { card, action, line } = require('./actionCards');
-  const text = typeof args.reply === 'string' ? args.reply.trim() : '';
-  if (!isUuid(args.review_id)) return { error: 'review_id must come from business_reviews.' };
-  if (!text || text.length > 2000) return { error: 'The reply needs 1 to 2000 characters.' };
-  const { data, error } = await supabaseAdmin.from('Review').select('id, rating, comment, owner_response').eq('id', args.review_id).eq('reviewee_id', seat.business.id).maybeSingle();
-  if (error) throw new Error(error.message);
-  if (!data) return { error: 'That review isn’t one of this business’s.' };
-  if (data.owner_response) return { error: 'This review already has a reply. It is changed on the Reviews page.' };
-  const draft = card('review_reply', {
-    title: `Reply as ${seat.business.name}`,
-    lines: [line('Review', `${data.rating} of 5${data.comment ? `: ${clip(data.comment, 160)}` : ''}`), { label: 'Reply', value: text }],
-    warnings: ['Everyone who opens the business’s page can read it.'],
-    actions: [action('confirm', 'Post reply', { method: 'POST', path: `/api/businesses/${seat.business.id}/reviews/${data.id}/respond`, body: { response: text, only_first: true } }, { label: 'Reply posted', link: null })],
-    expiresAt: new Date(Date.now() + DAY_MS).toISOString(),
-  });
-  logger.info('business_ask.reply_drafted', { userId, businessId: seat.business.id });
-  return { draftType: 'action', draft, valid: true, note: null, closing: 'Look it over. It is posted only when you tap Post reply.' };
 }
 
 const nullable = (type, description) => ({ type: [type, 'null'], description });
@@ -283,8 +260,8 @@ const TOOLS = {
     status: 'Adding up the month…', needs: ['finance.view'], on: (seat) => isFeatureEnabled('business_statement', seat.business.id), page: ['money', 'Open Money'], run: statement,
   },
   draft_review_reply: {
-    definition: tool('draft_review_reply', 'Get a reply to one review ready as a card. Nothing is posted until the person taps. Use the review_id from business_reviews.', { review_id: { type: 'string', description: 'From business_reviews.' }, reply: { type: 'string', description: 'The whole reply, in the business’s voice: short, kind, no promise of money or a discount the person didn’t name.' } }),
-    status: 'Writing the reply…', needs: ['reviews.view', 'reviews.respond'], card: true, on: (_seat, user) => isFeatureEnabled(ACTIONS_SWITCH, user), run: reviewReply,
+    definition: tool('draft_review_reply', 'Get the reply they asked for ready as a card, for the review they mean. Nothing is posted until the person taps. Use the review_id from business_reviews.', { review_id: { type: 'string', description: 'From business_reviews.' }, reply: { type: 'string', description: 'The whole reply, in the business’s voice: short, kind, no promise of money or a discount the person didn’t name.' } }),
+    status: 'Writing the reply…', needs: ['reviews.view', 'reviews.respond'], card: true, on: (_seat, user) => isFeatureEnabled(reviewReply.SWITCH, user), run: reviewReply.draft,
   },
 };
 
@@ -300,13 +277,18 @@ scopeTool.input_schema = {
   },
 };
 
-const mayUse = async (entry, turn) => entry.needs.every((permission) => can(turn.seat, permission)) && (!entry.card || turn.cards)
+const mayUse = async (entry, turn) => entry.needs.every((permission) => can(turn.seat, permission)) && (!entry.card || (turn.cards && turn.asksReply))
   && (!entry.on || Boolean(await entry.on(turn.seat, turn.user)));
 
 /** The lookups this person's place allows now. */
 async function toolsFor(turn) {
   const allowed = await Promise.all(Object.values(TOOLS).map(async (entry) => ((await mayUse(entry, turn).catch(() => false)) ? entry.definition : null)));
   return [...allowed.filter(Boolean), ...(pantopusOnly() ? [scopeTool] : [])];
+}
+
+/** What the assistant says of replies to reviews: 'ready' it can get one ready now, 'ask' it can once they ask for it, or null. */
+async function repliesFor(turn) {
+  return (await mayUse(TOOLS.draft_review_reply, { ...turn, asksReply: true }).catch(() => false)) ? (turn.asksReply ? 'ready' : 'ask') : null;
 }
 
 function inTime(promise) {
@@ -340,7 +322,7 @@ async function run(name, args, turn) {
   await again(turn);
   if (result.error || result.draftType) return result;
   if (turn.pages && entry.page) turn.links.set(entry.page[0], pageLink(seat.business.id, entry.page));
-  return { business: seat.business.name, times: `Local time at the business (${turn.zone}).`, note: OTHERS_WORDS, ...result };
+  return { business_text: seat.business.name, times: `Local time at the business (${turn.zone}).`, note: OTHERS_WORDS, ...result };
 }
 
 /** The page buttons of a stored turn, for an app that opens them: the same ones, in order. */
@@ -352,21 +334,26 @@ function linkOf(name, result, businessId) {
 function contextText(turn, now = new Date()) {
   const { seat } = turn;
   return `(written by Pantopus, not by them):
-- They are asking inside one business: ${JSON.stringify(seat.business.name)}. Everything they ask here is about this business.
+- They are asking inside one business. Its name, as its owner typed it: ${JSON.stringify(seat.business.name)}. Everything they ask here is about this business.
 - Their role there: ${ROLE_WORDS[seat.role] || seat.role}.
 - Today at the business: ${inZone(now, turn.zone).toFormat('cccc, LLLL d, yyyy')} (${turn.zone}).`;
 }
 
 /** Everything one turn needs. Throws BusinessAskError when the person may not ask here. */
-async function openTurn({ userId, user, businessId, shown }) {
+async function openTurn({ userId, user, businessId, message, shown }) {
   const seat = await seatIn(userId, businessId);
   const zone = await businessClock(seat.business.id).catch(() => { throw UNREAD(); });
-  return { userId, user, seat, zone, cards: shown.has('action'), pages: shown.has('link') && shown.has('business_page'), links: new Map() };
+  return {
+    userId, user, seat, zone,
+    // A reply only for who asks for one themself: what a customer wrote in a review never brings up a card.
+    cards: shown.has('action'), asksReply: reviewReply.asksFor(message),
+    pages: shown.has('link') && shown.has('business_page'), links: new Map(),
+  };
 }
 
 const shownBusiness = (seat) => ({ id: seat.business.id, name: seat.business.name, role: seat.role, role_text: ROLE_WORDS[seat.role] || seat.role });
 
 module.exports = {
-  BusinessAskError, UNREAD, ELSEWHERE, seatIn, keptSeat, stillHolds, assertGoesOn, again, openTurn, toolsFor, run, linkOf, contextText, shownBusiness, MISSING_COLUMN,
+  BusinessAskError, UNREAD, ELSEWHERE, seatIn, keptSeat, stillHolds, assertGoesOn, again, openTurn, toolsFor, repliesFor, run, linkOf, contextText, shownBusiness,
   statusOf: (name) => TOOLS[name]?.status,
 };

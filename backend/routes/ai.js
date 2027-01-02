@@ -16,6 +16,7 @@
  *   GET  /pulse                  — Neighborhood Pulse (cold-start)
  *   GET  /conversations          — List user's AI conversations (?business_id=: the ones they had inside that business)
  *   GET  /conversations/:id/messages?cards= — One conversation's turns, with the cards the app can show
+ *   DELETE /conversations        — Delete all of theirs (?business_id=: all they had inside that business, closed ones too)
  *   DELETE /conversations/:id    — Delete a conversation
  *   POST /nudges/:id/fewer       — "Fewer like this" on a nudge or the morning brief
  *   POST /cards/:cardId/state    — What ran on one of the person's cards (done or dismissed)
@@ -688,9 +689,16 @@ router.get('/conversations/:id/messages', verifyToken, askRoute(async (req, res)
   if (businessId === undefined) return;
   if (businessId) res.set('Cache-Control', 'private, no-store');
   else agentService.readChatContextAhead(req.user.id);
-  const conversation = await agentService.getConversationMessages(req.user.id, req.params.id, { cards, businessId });
+  const conversation = await agentService.getConversationMessages(req.user.id, req.params.id, { cards, businessId, user: { id: req.user.id, role: req.user.role || null } });
   if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
   res.json(conversation);
+}));
+
+router.delete('/conversations', verifyToken, asyncHandler(async (req, res) => {
+  const business = askedBusiness(req, res);
+  if (business === undefined) return;
+  if (!(await agentService.deleteConversations(req.user.id, business))) return res.status(500).json({ error: 'Could not delete the conversations' });
+  res.json({ message: 'Conversations deleted' });
 }));
 
 router.delete('/conversations/:id', verifyToken, asyncHandler(async (req, res) => {

@@ -32,6 +32,13 @@ public struct AIConversationSummaryDTO: Decodable, Sendable, Hashable, Identifia
 /// `GET /api/ai/conversations` envelope — ordered newest-updated first.
 public struct AIConversationsResponse: Decodable, Sendable, Hashable {
     public let conversations: [AIConversationSummaryDTO]
+    /// The business these were asked inside; nil for the person's own.
+    public let business: AIAskedBusinessDTO?
+}
+
+/// The business an answer of the assistant is for, as the server says it.
+public struct AIAskedBusinessDTO: Decodable, Sendable, Hashable {
+    public let id: String
 }
 
 /// `GET /api/ai/health`: what this server can do for the assistant.
@@ -50,6 +57,8 @@ public struct AIConversationMessagesResponse: Decodable, Sendable, Hashable {
     public let conversationId: String
     public let title: String?
     public let messages: [AIConversationMessageDTO]
+    /// The business it was begun in; nil for the person's own.
+    public let business: AIAskedBusinessDTO?
 }
 
 public struct AIConversationMessageDTO: Decodable, Sendable, Hashable {

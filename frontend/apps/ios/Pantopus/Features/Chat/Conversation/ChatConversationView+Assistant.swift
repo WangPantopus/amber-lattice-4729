@@ -208,6 +208,15 @@ extension ChatConversationView {
         }
     }
 
+    /// What "Delete conversation" takes: inside a business, only what was asked there.
+    var aiDeleteWords: String {
+        viewModel.aiBusinessId != nil
+            ? "Pantopus AI won\u{2019}t remember it. All your chats inside this business are deleted, closed ones too. "
+            + "Your own chats stay."
+            : "Pantopus AI won\u{2019}t remember it. Any earlier chats with Pantopus AI are deleted too.\n\n"
+            + "What Pantopus remembers stays until you delete it in Settings."
+    }
+
     /// A15.3 `.ai-welcome` — capability card pinned at the top of a
     /// populated AI thread. The design's info-bg→white gradient is
     /// approximated with a flat `primary50` fill + `primary200` border.
