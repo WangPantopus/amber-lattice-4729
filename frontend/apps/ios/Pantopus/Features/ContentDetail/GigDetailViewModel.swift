@@ -632,7 +632,7 @@ public final class GigDetailViewModel {
             canInstantAccept: canInstantAccept,
             suppressBidsModule: Self.ownerPanelHandlesBids(gig: gig, viewerIsOwner: viewerIsOwner),
             viewerCanUpdateBid: viewerCanEditBid,
-            ownerBidsUnavailable: viewerIsOwner && ownerBidsReadError != nil && bids.isEmpty,
+            ownerBidsUnavailable: viewerIsOwner && ownerBidsReadError != nil,
             // `pending_payment`: the poster picked it and is on the payment step.
             viewerOffer: viewerHasActiveBid || viewerBid?.status == "pending_payment" ? viewerBid : nil,
             viewerHasSuggested: viewerHasSuggested
@@ -662,25 +662,31 @@ public final class GigDetailViewModel {
            let scored: GigScoredOffersResponse = try? await api.request(
                GigsV2Endpoints.scoredOffers(gigId: gigId)
            ) {
+            // A ranking compares the whole list. Older servers can recommend someone even with missing counts.
+            let bids = scored.offers.map(\.asBid)
+            let countsKnown = bids.allSatisfy { $0.helperHistory.gigsCompleted != nil }
             offerRankings = Dictionary(
                 uniqueKeysWithValues: scored.offers.map { offer in
                     (
                         offer.id,
                         GigOfferRanking(
-                            matchScore: offer.matchScore,
-                            matchRank: offer.matchRank,
-                            isRecommended: offer.isRecommended ?? false,
+                            matchScore: countsKnown ? offer.matchScore : nil,
+                            matchRank: countsKnown ? offer.matchRank : nil,
+                            isRecommended: countsKnown && offer.isRecommended == true,
                             averageRating: offer.trustCapsule?.averageRating,
                             reviewCount: offer.trustCapsule?.reviewCount,
-                            gigsCompleted: offer.trustCapsule?.gigsCompleted
+                            gigsCompleted: offer.bidder?.gigsCompleted,
+                            paidTaskCount: offer.bidder?.paidTaskCount,
+                            bidderIsNew: offer.bidderIsNew
                         )
                     )
                 }
             )
             ownerBidsReadError = nil
-            return scored.offers.map(\.asBid)
+            return bids
         }
         guard let bidsResponse: GigBidsResponse = try? await api.request(GigsEndpoints.bids(gigId: gigId)) else {
+            offerRankings = [:]
             ownerBidsReadError = gig.priceStyle == .setPrice
                 ? "Couldn't load offers. Please try again."
                 : "Couldn't load bids. Please try again."
@@ -2677,6 +2683,7 @@ extension GigDetailViewModel {
             ? projectTaskV2(
                 gig: gig,
                 bids: bids,
+                includeBidHistory: !ownerBidsUnavailable,
                 canMarkDelivered: canMarkDelivered,
                 canTip: canTip,
                 viewerUserId: viewerUserId,
@@ -2687,6 +2694,7 @@ extension GigDetailViewModel {
             : projectGigV1(
                 gig: gig,
                 bids: bids,
+                includeBidHistory: !ownerBidsUnavailable,
                 canTip: canTip,
                 viewerUserId: viewerUserId,
                 suppressBidsModule: suppressBidsModule,
@@ -2697,7 +2705,7 @@ extension GigDetailViewModel {
             cover: content.cover,
             statusPill: currentStatus(
                 gig,
-                fallback: ownerBidsUnavailable
+                fallback: ownerBidsUnavailable && bids.isEmpty
                     ? ContentDetailPill(
                         label: gig.priceStyle == .setPrice ? "Open · Offers unavailable" : "Open · Bids unavailable",
                         icon: .circle,
@@ -2932,6 +2940,7 @@ extension GigDetailViewModel {
     private static func projectTaskV2(
         gig: GigDTO,
         bids: [GigBidDTO],
+        includeBidHistory: Bool,
         canMarkDelivered: Bool,
         canTip: Bool = false,
         viewerUserId: String? = nil,
@@ -2989,7 +2998,7 @@ extension GigDetailViewModel {
             modules.append(.bids(ContentDetailBidsModule(
                 title: offerCount(bidCount, gig),
                 sub: bidRangeSub(bids),
-                bids: bids.map { projectBid($0, acceptedBy: (gig.acceptedBy ?? "").isEmpty ? nil : gig.acceptedBy) }
+                bids: bids.map { projectBid($0, acceptedBy: gig.acceptedBy, includeHistory: includeBidHistory) }
             )))
         } else if bidCount == 0, gig.status?.lowercased() == "open", viewerUserId == nil || viewerUserId != gig.userId,
                   gig.priceStyle?.hasPostersPrice != true {
@@ -3154,6 +3163,7 @@ extension GigDetailViewModel {
     private static func projectGigV1(
         gig: GigDTO,
         bids: [GigBidDTO],
+        includeBidHistory: Bool,
         canTip: Bool = false,
         viewerUserId: String? = nil,
         suppressBidsModule: Bool = false,
@@ -3191,7 +3201,7 @@ extension GigDetailViewModel {
             modules.append(.bids(ContentDetailBidsModule(
                 title: offerCount(bidCount, gig),
                 sub: awarded ? "closed" : nil,
-                bids: bids.map { projectBid($0, acceptedBy: awarded ? gig.acceptedBy : nil) }
+                bids: bids.map { projectBid($0, acceptedBy: awarded ? gig.acceptedBy : nil, includeHistory: includeBidHistory) }
             )))
         }
         return ContentDetailContent(
@@ -3300,35 +3310,30 @@ extension GigDetailViewModel {
         return Array(out.prefix(3))
     }
 
-    private static func projectBid(_ bid: GigBidDTO, acceptedBy: String? = nil) -> ContentDetailBidRow {
+    private static func projectBid(_ bid: GigBidDTO, acceptedBy: String?, includeHistory: Bool) -> ContentDetailBidRow {
+        let history = includeHistory ? bid.helperHistory : nil
+        let reviews = history?.reviews
         let name = bid.bidder?.resolvedDisplayName ?? "Bidder"
         let initials = name.split(separator: " ").prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
         let amount = bid.bidAmount ?? bid.amount ?? 0
         let amountLabel = bidAmountLabel(amount)
-        let won = acceptedBy != nil && bid.userId == acceptedBy
-        let dimmed = acceptedBy != nil && !won
+        let awarded = acceptedBy?.isEmpty == false
+        let won = awarded && bid.userId == acceptedBy
+        let dimmed = awarded && !won
         return ContentDetailBidRow(
             id: bid.id,
             initials: initials.isEmpty ? "?" : initials,
             displayName: name,
             avatarColor: "primary",
-            ratingLine: bidderTrustLine(bid),
+            ratingLine: reviews?.average,
             amount: amountLabel,
             verified: bid.hasVerifiedHome,
             won: won,
             dimmed: dimmed,
-            userId: bid.userId
+            userId: bid.userId,
+            paidTaskCount: history?.gigsCompleted,
+            reviewCount: reviews?.count
         )
-    }
-
-    /// A bid row's trust line, from the bid payload only: "Verified home" when the bidder has one,
-    /// else their rating ("4.8 · 12 jobs"), else no line.
-    static func bidderTrustLine(_ bid: GigBidDTO) -> String? {
-        if bid.hasVerifiedHome { return "Verified home" }
-        guard let bidder = bid.bidder, let rating = bidder.averageRating, rating > 0 else { return nil }
-        let base = String(format: "%.1f", rating)
-        guard let jobs = bidder.gigsCompleted, jobs > 0 else { return base }
-        return "\(base) · \(jobs) \(jobs == 1 ? "job" : "jobs")"
     }
 
     private static func gigPriceLabel(_ price: Double, payType: String?) -> String {

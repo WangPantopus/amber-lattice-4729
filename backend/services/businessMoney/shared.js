@@ -19,6 +19,8 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { validTimezone } = require('../../utils/timezone');
+const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 
 /**
  * The card's delivery or shipping charge includes its share of large-item fees.
@@ -69,6 +71,15 @@ async function businessTimeZone(businessUserId) {
   } catch (_) {
     return 'UTC';
   }
+}
+
+/**
+ * The clock a business's visits are written in: its own, or Pacific time for one that hasn't said where it is (a cleaner
+ * who only goes to customers). A quote's card, its visit and the notices of both read the same.
+ */
+async function businessClock(businessUserId) {
+  const zone = await businessTimeZone(businessUserId);
+  return (zone !== 'UTC' && validTimezone(zone)) || FALLBACK_TIME_ZONE;
 }
 
 /**
@@ -327,6 +338,6 @@ function orderTaxTerms(order, decision) {
 
 module.exports = {
   orderTaxTerms,
-  money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
+  money, dayText, businessTimeZone, businessClock, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
   personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
 };

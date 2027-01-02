@@ -57,6 +57,8 @@ data class GigCreator(
     @Json(name = "gigs_completed") val gigsCompleted: Int? = null,
     /** The identity serializer's kind: `business` when a business posted the task. */
     val type: String? = null,
+    /** Offer history verified against payments. Absent on servers that only report raw completion totals. */
+    @Json(name = "paid_task_count") val paidTaskCount: Int? = null,
 ) {
     fun resolvedDisplayName(): String =
         displayName?.takeIf { it.isNotEmpty() }
@@ -181,6 +183,9 @@ data class GigDto(
     @Json(name = "scope_version") val scopeVersion: Int? = null,
     /** Last write to the task. An editor returns to the latest version if this has changed. */
     @Json(name = "updated_at") val updatedAt: String? = null,
+    /** The private detail response names the helper separately from the accepted_by account ID. */
+    @Json(name = "acceptedBy") val acceptedHelper: GigCreator? = null,
+    @Json(name = "worker_completed_at") val workerCompletedAt: String? = null,
     /** The poster's window. */
     @Json(name = "time_window_start") val timeWindowStart: String? = null,
     @Json(name = "time_window_end") val timeWindowEnd: String? = null,

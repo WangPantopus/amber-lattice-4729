@@ -151,18 +151,23 @@ async function of(day, rows) {
   return { ...statementOf(day, homes), payout_note: await require('./payouts').noteFor(day, [...payments.values()].flat()) };
 }
 
+/** What waits, for somebody who sees the day's money and can't open its homes: how much, never what for. Their results (./results.js) say the same. */
+const waitsOnly = (delayed) => `${m(delayed.amount_cents)} waits.`;
+
 /**
  * Pure: the statement for somebody who sees the day's money and can't open its homes (days.opensHomes). What may be in it is named here, so a
  * field that is added above stays out until it is named too. Of how a visit goes it says only whether it is paid, and of money that waits or went
  * back only that: whether for a case, a bank or Pantopus is the home's affair. Of the keys the apps know, "paused" promises nothing. The apps' lists
  * need an `id` of its own for each home: this one is its letter's, and `homes_open: false` says that it opens nothing. Nobody else's answer has that field.
+ * When money goes out follows the minute of the charge: here `at` is the date alone.
  */
 const SUMS = ['label', 'basis_text', 'paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents', 'tax_cents', 'final', 'counted'];
 const SAID = ['Paid', 'Refunded', NO_PRICE];
 const only = (keys, from) => from && Object.fromEntries(keys.map((key) => [key, from[key]]));
-function sumsOnly(statement) {
+function sumsOnly(statement, timezone) {
+  const dayOf = (at) => at && DateTime.fromISO(at, { zone: timezone }).toISODate();
   const { state, delayed } = statement;
-  const waits = delayed && `${m(delayed.amount_cents)} waits.`;
+  const waits = delayed && waitsOnly(delayed);
   // Where nothing else is sent or due, the day's own sentence (untilSettled) says what it waits for.
   const alone = delayed && !statement.homes.some((one) => one.counted && one.net_cents > 0 && ['sent', 'waiting'].includes(one.payout.key));
   return {
@@ -174,7 +179,7 @@ function sumsOnly(statement) {
     open: only(['homes', 'amount_cents', 'text'], statement.open),
     homes_open: false,
     homes: statement.homes.map((one) => ({ id: one.label.toLowerCase().replace(' ', '-'), ...only(SUMS, one),
-      payout: DELAYED.includes(one.payout.key) ? { key: 'paused', text: 'Waits', at: null } : { ...only(['key', 'text', 'at'], one.payout), ...(one.payout.text === BANK_GAVE ? { text: ALL_BACK } : {}) },
+      payout: DELAYED.includes(one.payout.key) ? { key: 'paused', text: 'Waits', at: null } : { ...only(['key', 'text'], one.payout), at: dayOf(one.payout.at), ...(one.payout.text === BANK_GAVE ? { text: ALL_BACK } : {}) },
       state: SAID.includes(one.state) ? one.state : 'Not paid yet', moved_text: one.moved_text && 'Moved to another day' })),
   };
 }
@@ -184,7 +189,7 @@ async function read(dayId, userId) {
   const opens = await require('./days').opensHomes(day, userId);
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
   const whole = await of(day, rows);
-  return { day, opens, whole, statement: opens ? whole : sumsOnly(whole) };
+  return { day, opens, whole, statement: opens ? whole : sumsOnly(whole, day.timezone) };
 }
 
 const dollars = (cents) => (cents === null ? '' : `${cents < 0 ? '-' : ''}${Math.floor(Math.abs(cents) / 100)}.${String(Math.abs(cents) % 100).padStart(2, '0')}`);
@@ -202,4 +207,4 @@ function csvOf({ day, statement, whole, opens }) {
   return { name: `crew-day-${day.service_date}.csv`, text: `${rows.map((row) => (opens ? row : row.toSpliced(1, 1)).map(cell).join(',')).join('\r\n')}\r\n` };
 }
 
-module.exports = { read, of, mustSeeMoney, statementOf, sumsOnly, csvOf, inSums };
+module.exports = { read, of, mustSeeMoney, statementOf, sumsOnly, waitsOnly, csvOf, inSums };

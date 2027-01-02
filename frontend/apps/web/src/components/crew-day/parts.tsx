@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { BadgeCheck, CalendarDays, Check, CircleAlert, CircleCheck, Clock, Info, Loader2, Lock, ShieldCheck, Star, X, type LucideIcon } from 'lucide-react';
 import type { crewDays } from '@pantopus/api';
 import { absoluteMediaUrl } from '@/lib/publicShare';
@@ -93,6 +93,41 @@ export function CrewLine({ crew, href }: { crew: crewDays.CrewDayCrew; href?: st
  */
 export const aboveFoot = '[&_:is(input,textarea,button,a,select)]:scroll-mb-40';
 export const footBar = 'sticky bottom-[min(54px,var(--fab-lift,0px))] z-10 -mx-4 border-t border-app-border bg-app-surface px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 [@media(max-height:30rem)]:static';
+/** The same bar in its own place on the page, over nothing else. It takes the same room, so the page doesn't move. */
+export const footBarAtRest = footBar.replace('sticky', 'static');
+
+const typesIn = (el: Element | null) => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'file', 'button', 'submit', 'range'].includes(el.type));
+
+/**
+ * Somebody types on a touch screen. A bar that pays must not stay in view then: it lands right above the keyboard, over the
+ * field's own button. It is over a moment after the field was left, so the bar doesn't come back under the same tap. Looked
+ * at again and again, because a field that is switched off while it sends loses the keyboard without a word. `unsent`: what
+ * was typed still waits for its own button, also after the field was left.
+ */
+export function useTyping(unsent: boolean): boolean {
+  const [typing, setTyping] = useState(false);
+  const waits = useRef(unsent);
+  useEffect(() => {
+    waits.current = unsent;
+    if (unsent && window.matchMedia('(pointer: coarse)').matches) setTyping(true);
+  }, [unsent]);
+  useEffect(() => {
+    const begin = () => { if (typesIn(document.activeElement) && window.matchMedia('(pointer: coarse)').matches) setTyping(true); };
+    begin();
+    document.addEventListener('focusin', begin);
+    return () => document.removeEventListener('focusin', begin);
+  }, []);
+  useEffect(() => {
+    if (!typing) return;
+    let last = Date.now();
+    const timer = setInterval(() => {
+      if (waits.current || typesIn(document.activeElement)) last = Date.now();
+      else if (Date.now() - last >= 1000) setTyping(false);
+    }, 200);
+    return () => clearInterval(timer);
+  }, [typing]);
+  return typing;
+}
 
 /** In the app the round plus stands over the bar's right end: its buttons stop short of it. */
 export const besidePlus = 'pr-24 lg:pr-0';

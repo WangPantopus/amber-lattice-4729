@@ -4164,7 +4164,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
 
   // Compute live gig counts + fetch skills in parallel
   const [postedRes, skillsRes] = await Promise.allSettled([
-    supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true }).eq('user_id', userData.id),
+    require('../services/gigSides').openToAll(supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true })).eq('user_id', userData.id),
     supabaseAdmin.from('UserSkill').select('skill_name').eq('user_id', userData.id).order('display_order', { ascending: true }),
   ]);
 
@@ -6259,6 +6259,7 @@ const ACCOUNT_DELETE_NULLIFY = [
   { table: 'GigIncident', column: 'reported_by' },
   { table: 'GigIncident', column: 'reported_against' },
   { table: 'GigIncident', column: 'resolved_by' },
+  { table: 'GigIncident', column: 'owner_user_id' },
   { table: 'GigQuestion', column: 'asked_by' },
   { table: 'GigQuestion', column: 'answered_by' },
   // Home audit columns
@@ -6448,7 +6449,7 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     if (openOrdersError) throw openOrdersError;
     if (openOrders > 0) {
       return res.status(409).json({
-        error: 'Cannot delete account while you have an order in progress. Please pick it up or cancel it first.',
+        error: 'Cannot delete account while you have an order in progress. Please wait for the order to finish or cancel it first.',
         code: 'ORDER_IN_PROGRESS',
         openOrderCount: openOrders,
       });

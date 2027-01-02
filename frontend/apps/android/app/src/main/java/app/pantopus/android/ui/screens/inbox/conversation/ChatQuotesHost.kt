@@ -92,8 +92,7 @@ internal class ChatQuotesState(
     ) = ChatQuoteCardActions(
         busy = busy,
         onOpen = viewModel::openDetail,
-        // A deposit's card sheet is its own question; a plain yes asks first.
-        onAccept = { card -> if (card.actions?.payDeposit == true) viewModel.accept(card) else confirm = QuoteConfirm.Accept(card) },
+        onAccept = viewModel::startAccepting,
         onDecline = { confirm = QuoteConfirm.Decline(it) },
         onRevise = { compose(change = it) },
         onWithdraw = { confirm = QuoteConfirm.Withdraw(it) },
@@ -152,6 +151,7 @@ internal fun ChatQuotesOverlay(
                 // Never hold up the next event for a line that is still on screen.
                 is ChatQuoteEvent.Notice ->
                     if (event.supportUrl != null) supportNotice = event else scope.launch { snackbar.showNotice(event) }
+                is ChatQuoteEvent.AskToAccept -> state.confirm = QuoteConfirm.Accept(event.card)
                 is ChatQuoteEvent.PresentCheckout ->
                     paymentSheet.presentWithPaymentIntent(
                         paymentIntentClientSecret = event.payment.clientSecret.orEmpty(),
