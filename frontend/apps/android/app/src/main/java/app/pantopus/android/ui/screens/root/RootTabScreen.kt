@@ -243,8 +243,8 @@ import app.pantopus.android.ui.screens.compose.pulse.PulseComposeViewModel
 import app.pantopus.android.ui.screens.connections.ConnectionsChatTarget
 import app.pantopus.android.ui.screens.connections.ConnectionsScreen
 import app.pantopus.android.ui.screens.contentdetail.GigDetailScreen
-import app.pantopus.android.ui.screens.contentdetail.GigPersonRoutes
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
+import app.pantopus.android.ui.screens.contentdetail.GigPersonRoutes
 import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailScreen
 import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailViewModel
 import app.pantopus.android.ui.screens.contentdetail.ListingDetailScreen
