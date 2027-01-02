@@ -252,7 +252,7 @@ async function pausePreview(user, { others = 0, now }) {
   const cards = said.length ? [{
     tone: 'plain', title: `${words.listed([said[0], ...said.slice(1).map(words.lower)])} will pause`,
     line: `No new ${words.listed(kinds, 'or')} from ${all.length === 1 ? 'it' : 'them'}.${negotiating ? (takes ? ' What was suggested in a discussion stays until it runs out.' : ' Offers already sent stay until they run out.') : ''}${others ? ' Other standing tasks will pause too.' : ''}`, link: null,
-  }] : [{ tone: 'plain', title: 'Everything Pantopus does by itself will pause', line: 'Weekly and repeating plans, pickup reminders, check-backs, plan alerts and shop watches stop.', link: null }];
+  }] : [{ tone: 'plain', title: 'Everything Pantopus does by itself will pause', line: 'Weekly and repeating plans, pickup reminders, reminders to order again, check-backs, plan alerts and shop watches stop.', link: null }];
   cards.push(...stay.map(({ takes: _takes, ...one }) => one));
   // Whom Pantopus booked by itself stays booked.
   for (const one of await require('./spend/taskBooking').bookedOf(user.id).catch((err) => { logger.warn('deals.bookings_not_read', { userId: user.id, error: err.message }); return []; })) cards.push({ tone: 'plain', title: `${one.name} stays booked for ${one.day}`, line: 'Pausing doesn’t cancel it. Open it to cancel it.', link: `pantopus://gigs/${one.gig_id}` });

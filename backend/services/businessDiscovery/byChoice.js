@@ -7,6 +7,7 @@
  */
 
 const storefrontItems = require('../storefrontItems');
+const { optionsNow } = require('../businessCommerce/stockSplit');
 const { askedWords, mentionsAll, choicesSaid } = require('../ideas/asked');
 const { askedOf, saysSo } = require('./saysSo');
 
@@ -30,14 +31,24 @@ async function found(look, thing, text) {
   return (await look(words, { withChoices: true })).filter((item) => answers(item, thing) && (!said.length || saysSo(item, said)));
 }
 
+/** Whether something that was asked for is only in choices that are sold out. Of "small or large" one that is left is enough. */
+function goneBesides(item, thing) {
+  const left = (option) => option.sold_out !== true;
+  const has = (option, word) => mentionsAll([option.name], word);
+  const missing = askedWords(thing).filter((word) => !mentions(item, word, choicesOf(item, left)));
+  const other = askedWords(thing).filter((word) => !mentions(item, word, []));
+  const instead = (word) => (Array.isArray(item.modifiers) ? item.modifiers : []).some(({ options }) => (options || [])
+    .some((sold) => !left(sold) && has(sold, word) && options.some((option) => left(option) && other.some((said) => has(option, said) && !has(sold, said)))));
+  return missing.some((word) => !instead(word));
+}
+
 /**
  * The thing in the choice that was asked for: with its name (`choice`), at its price, and sold out where just that is. As it was where no choice was said.
  */
 function inChoice(item, thing) {
   const chosen = [...choicesSaid(item, thing).values()];
   // "Size 10", and the one that is called "US 10" is sold out.
-  const gone = chosen.some((option) => option.sold_out === true)
-    || (answers(item, thing) && !mentions(item, thing, choicesOf(item, (option) => option.sold_out !== true)));
+  const gone = chosen.some((option) => option.sold_out === true) || (answers(item, thing) && goneBesides(item, thing));
   if (!chosen.length && !gone) return item;
   const more = chosen.reduce((sum, option) => sum + (Number.isSafeInteger(option.price_delta_cents) ? option.price_delta_cents : 0), 0);
   return {
@@ -50,12 +61,14 @@ function inChoice(item, thing) {
 }
 
 /** These matches and the ones found by a choice, each in the choice that was said, and within the price that was. */
-async function withChoices(matches, { look, text }) {
+async function withChoices(matches, { look: read, text }) {
+  // A size of which none is left is sold out, as one that the shop marked.
+  const look = async (...asked) => (await read(...asked)).map((item) => ({ ...item, modifiers: optionsNow(item) }));
   const thing = storefrontItems.soughtIn(text);
   const { mostCents } = storefrontItems.priceLimit(text);
   const have = new Set(matches.map((item) => item.id));
   const more = (await found(look, thing, text)).filter((item) => !have.has(item.id));
-  return [...matches, ...more].map((item) => inChoice(item, thing)).filter((item) => mostCents == null || (item.price_cents != null && item.price_cents <= mostCents));
+  return [...matches.map((item) => ({ ...item, modifiers: optionsNow(item) })), ...more].map((item) => inChoice(item, thing)).filter((item) => mostCents == null || (item.price_cents != null && item.price_cents <= mostCents));
 }
 
 module.exports = { wordsFor, answers, withChoices };

@@ -730,6 +730,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   await supabaseAdmin.from('BookingToken').insert(manageTokenRow(booking.id, hash, startMs));
 
   let clientSecret = null;
+  let couponVersion;
   if (priced) {
     let pay;
     try {
@@ -746,6 +747,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
       throw new BookingError(pay.message || 'Payment could not be started.', pay.status || 400, pay.error || 'PAYMENT_FAILED');
     }
     clientSecret = pay.clientSecret;
+    couponVersion = pay.coupon_reservation_version;
     booking.payment_id = pay.paymentId;
   }
 
@@ -763,7 +765,11 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     });
   }
 
-  return { booking, manageToken: token, clientSecret, ...(credit ? { credit: { id: creditId, remaining: credit.remaining } } : {}) };
+  return {
+    booking, manageToken: token, clientSecret,
+    ...(couponVersion ? { coupon_reservation_version: couponVersion } : {}),
+    ...(credit ? { credit: { id: creditId, remaining: credit.remaining } } : {}),
+  };
 }
 
 // Only a preflight rejection, before an intent could exist, can undo the insert.
@@ -1065,7 +1071,7 @@ async function freeBookingId(eventType, startMs, user) {
  */
 async function sweepUnstarted({ limit = 100 } = {}) {
   const { data, error } = await supabaseAdmin.from('Booking').select('*')
-    .eq('owner_type', 'business').eq('status', 'pending').is('payment_id', null).is('package_credit_id', null).is('cohost_of_booking_id', null)
+    .eq('status', 'pending').is('payment_id', null).is('package_credit_id', null).is('cohost_of_booking_id', null)
     .gt('policy_snapshot->price_cents', 0).lte('created_at', new Date(Date.now() - 10 * MIN_MS).toISOString())
     .gte('start_at', new Date(Date.now() - DAY_MS).toISOString()).order('created_at').limit(limit);
   if (error) {
@@ -1112,8 +1118,46 @@ async function giveBackTime(booking, reason) {
   await syncCohostSiblings(booking.id, { status: 'cancelled' });
 }
 
+/** True for a booking that has to be paid for and has no payment: it was never begun, or never joined to the booking. */
+const hasNoPayment = (b) => !b.payment_id && !b.package_credit_id && b.policy_snapshot?.price_cents > 0;
+
+const paymentUnchecked = (ending) => new BookingError(`We couldn't check the payment, so this booking isn't ${ending} yet. Please try again.`,
+  503, 'CANCEL_PAYMENT_UNAVAILABLE');
+
+/** The payment a booking has by now: its checkout may have joined one since the booking was read. Throws when it can't be read. */
+async function readPaymentId(bookingId, ending) {
+  const { data, error } = await supabaseAdmin.from('Booking').select('payment_id').eq('id', bookingId).maybeSingle();
+  if (error || !data) throw paymentUnchecked(ending);
+  return data.payment_id;
+}
+
+/**
+ * A request about to end whose payment names it, and was never written on it: an older server could lose that, and tell
+ * the host all the same. It is joined now, so that ending it lets the card go and tells its customer so. One without the
+ * booking's name was never offered to anybody, and is the sweep's (releaseUnstarted). Throws, before anything ends, when
+ * the payment can't be checked or isn't the only one: ended without it, the card would stay held.
+ * @param {'declined'|'cancelled'} ending
+ */
+async function joinLostPayment(booking, ending) {
+  if (!isUnstarted(booking) || booking.cohost_of_booking_id) return;
+  const { data: found, error } = await supabaseAdmin.from('Payment').select('id')
+    .eq('payment_type', 'booking_payment').eq('booking_id', booking.id).limit(2);
+  if (error || !Array.isArray(found)) throw paymentUnchecked(ending);
+  if (!found.length) return;
+  if (found.length > 1) {
+    logger.error('[bookingService] more than one payment names a booking without one', { bookingId: booking.id });
+    throw paymentUnchecked(ending);
+  }
+  const { data: joined, error: joinError } = await supabaseAdmin.from('Booking').update({ payment_id: found[0].id })
+    .eq('id', booking.id).is('payment_id', null).select('payment_id').maybeSingle();
+  if (joinError) throw paymentUnchecked(ending);
+  // No row: its checkout joined it just now.
+  booking.payment_id = joined ? joined.payment_id : await readPaymentId(booking.id, ending);
+  if (!booking.payment_id) throw paymentUnchecked(ending);
+}
+
 /** True for a booking that takes a payment which was never begun. */
-const isUnstarted = (b) => b.status === 'pending' && !b.payment_id && !b.package_credit_id && b.policy_snapshot?.price_cents > 0;
+const isUnstarted = (b) => b.status === 'pending' && hasNoPayment(b);
 
 /**
  * Where a business's booking that waits to be paid for stands. Stripe says first whether it was paid.
@@ -1341,14 +1385,17 @@ function assertTransition(booking, allowedFrom, action) {
  * (refunds, credit restores, captures): assertTransition alone is a read-then-act race —
  * two concurrent cancels both read 'confirmed', both pass, and both issue a refund. Only
  * the caller that gets a row back here may run side effects.
+ *
+ * `unpaid`: and only while no payment is joined to it. Joining one doesn't change the row's version.
  */
-async function transitionBooking(bookingId, allowedFrom, patch, expectedVersion) {
+async function transitionBooking(bookingId, allowedFrom, patch, expectedVersion, { unpaid = false } = {}) {
   let query = supabaseAdmin
     .from('Booking')
     .update({ ...patch, updated_at: new Date().toISOString() })
     .eq('id', bookingId)
     .in('status', allowedFrom);
   if (expectedVersion) query = query.eq('updated_at', expectedVersion);
+  if (unpaid) query = query.is('payment_id', null);
   const { data, error } = await query.select('*').maybeSingle();
   // Only a successful update with no matching row means another action won.
   // An unconfirmed write must not start cancellation or refund handling.
@@ -1503,7 +1550,10 @@ async function approveBooking(bookingId, actorUserId, { reviewed = null } = {}) 
   if (Date.parse(ctx.booking.end_at) <= Date.now()) {
     throw new BookingError("This booking's time has passed, so it can't be approved. Decline it, and any payment goes back.", 409, 'BOOKING_TIME_PASSED');
   }
-  if (schedulingOn() && !ctx.booking.payment_id && (await bookingMoney.waitingToBePaid([ctx.booking])).size) {
+  const unpaid = ctx.booking.owner_type === 'business'
+    ? schedulingOn() && !ctx.booking.payment_id && (await bookingMoney.waitingToBePaid([ctx.booking])).size > 0
+    : hasNoPayment(ctx.booking) && !ctx.booking.cohost_of_booking_id;
+  if (unpaid) {
     throw new BookingError("The guest's payment hasn't gone through yet.", 402, 'CAPTURE_FAILED');
   }
   // Capture the held payment FIRST; if capture fails, leave the booking pending rather than
@@ -1524,11 +1574,11 @@ async function approveBooking(bookingId, actorUserId, { reviewed = null } = {}) 
   const updated = await transitionBooking(bookingId, ['pending'], { status: 'confirmed' }, ctx.booking.payment_id ? undefined : expectedVersion);
   if (!updated && reviewed && !ctx.booking.payment_id) throw changedSince();
   if (!updated) {
-    // Someone declined/cancelled between our capture and the flip — release the funds we
-    // just took so the terminal state (declined/cancelled) keeps its refund invariant.
-    if (ctx.booking.payment_id) {
-      await payments.refundForBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason: 'booking_declined' });
-    }
+    // Turned down while its money was being taken: the guest gets all of it back. One that was cancelled, or accepted
+    // twice at once, is never refunded here: the cancel decided what goes back, and an accepted one is paid for.
+    const now = ctx.booking.payment_id ? (await getBookingContext(bookingId))?.booking : null;
+    if (ctx.booking.payment_id && !now) logger.error('[bookingService] charged, and the booking is unread: a refund may be owed', { bookingId, paymentId: ctx.booking.payment_id });
+    if (now?.status === 'declined') await refundDeclined(now, actorUserId);
     throw new BookingError('Cannot approve: the booking is no longer pending.', 409, 'BAD_STATE');
   }
   await syncCohostSiblings(bookingId, { status: 'confirmed' });
@@ -1588,7 +1638,7 @@ async function chargeAndConfirm(ctx, actorUserId = null) {
 /**
  * The guest's payment sheet closed, or Stripe says their card was approved: a business's booking is charged and
  * confirmed at once. One the business approves itself keeps the card held, and the business hears of it now. A
- * person's and a home's booking wait for their host as before; this only says whether they are paid.
+ * person's and a home's booking wait for their host as before; this only asks whether they are paid.
  * @returns {Promise<{ paid: boolean, booking: Object }|null>} null when the booking has no payment, or is gone: not paid
  */
 async function settlePaidBooking(bookingId) {
@@ -1596,10 +1646,11 @@ async function settlePaidBooking(bookingId) {
   if (!ctx || !ctx.booking.payment_id) return null;
   const { booking } = ctx;
   // Already confirmed, or closed: nothing is taken or given back by asking.
-  const open = booking.owner_type === 'business' && booking.status === 'pending';
+  const pending = booking.status === 'pending';
+  const open = pending && booking.owner_type === 'business';
   const needsApproval = booking.policy_snapshot?.requires_approval ?? ctx.eventType?.requires_approval;
   if (open && !needsApproval) return chargeAndConfirm(ctx);
-  const held = await payments.isHeldOrPaid(booking.payment_id, { ask: open });
+  const held = await payments.isHeldOrPaid(booking.payment_id, { ask: pending });
   if (open && held && await claimNotice(booking.id, 'request_notice')) {
     await notify.notifyBookingEvent({ booking, eventType: ctx.eventType, page: ctx.page, kind: 'request', manageToken: await emailManageToken(booking) });
   }
@@ -1729,6 +1780,7 @@ async function declineBooking(bookingId, actorUserId, reason, { reviewed = null 
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending'], 'decline');
   const expectedVersion = versionReviewed(ctx.booking, reviewed);
+  await joinLostPayment(ctx.booking, 'declined');
   const updated = await transitionBooking(bookingId, ['pending'], {
     status: 'declined', cancel_reason: reason || null, cancelled_by: actorUserId || null,
     ics_sequence: (ctx.booking.ics_sequence || 0) + 1, // iTIP CANCEL must outrank prior REQUESTs
@@ -1738,10 +1790,11 @@ async function declineBooking(bookingId, actorUserId, reason, { reviewed = null 
   // Side effects only for the transition winner; refundForBooking never throws (logs and
   // returns {refunded:false} on gateway failure), so ordering after the flip loses nothing.
   // One that was never charged gives its coupon back at once, as a cancelled one does: it can't be charged any more.
-  await payments.releaseCouponOfBooking(ctx.booking);
+  // The row as it is now: its checkout may have joined its payment since it was read.
+  await payments.releaseCouponOfBooking(updated);
   await syncCohostSiblings(bookingId, { status: 'declined' });
   // A request turned down gives back all of its payment, whatever the policy: they paid for something nobody agreed to.
-  if (ctx.booking.payment_id) await refundDeclined(ctx.booking, actorUserId);
+  if (updated.payment_id) await refundDeclined(updated, actorUserId);
   if (ctx.booking.package_credit_id) await packages.restoreForBooking(ctx.booking);
   const { back } = await bookingMoney.cancelOutcome(updated);
   await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'declined', by: 'business', back });
@@ -1769,12 +1822,16 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
   }
   if (actorRole === 'invitee') assertNotStarted(ctx.booking, 'cancel');
   const expectedVersion = versionReviewed(ctx.booking, reviewed);
-  const result = ctx.booking.payment_id
-    ? await payments.cancelPaidBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason, byOwner: actorRole !== 'invitee' })
-    : { booking: await transitionBooking(bookingId, ['pending', 'confirmed'], {
+  await joinLostPayment(ctx.booking, 'cancelled');
+  const ended = ctx.booking.payment_id ? null : await transitionBooking(bookingId, ['pending', 'confirmed'], {
     status: 'cancelled', cancel_reason: reason || null, cancelled_by: actorUserId || null,
     ics_sequence: (ctx.booking.ics_sequence || 0) + 1, // iTIP CANCEL must outrank prior REQUESTs
-    }, expectedVersion), transitioned: true };
+  }, expectedVersion, { unpaid: true });
+  // Not ended, and its checkout joined its payment since it was read: it ends as a paid one does.
+  if (!ctx.booking.payment_id && !ended) ctx.booking.payment_id = await readPaymentId(bookingId, 'cancelled');
+  const result = ctx.booking.payment_id
+    ? await payments.cancelPaidBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason, byOwner: actorRole !== 'invitee' })
+    : { booking: ended, transitioned: true };
   const updated = result.booking;
   if (!updated && reviewed) throw changedSince();
   if (!updated) throw new BookingError("This booking can't be cancelled any more.", 409, 'BAD_STATE');
@@ -1931,6 +1988,12 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   let nextHost = booking.host_user_id;
   if (switchesHost) nextHost = avail.eligibleHosts.includes(requestedHostId) ? requestedHostId : avail.eligibleHosts[0];
   if (mode === 'round_robin' && !selectedHostOnly(booking)) {
+    // Someone else the business named does this visit, or it stays as it is: it never goes to a third person instead.
+    // The person it is with now isn't a choice: the phones send them when nobody was picked, which means anyone free.
+    if (actorRole === 'host' && requestedHostId && requestedHostId !== booking.host_user_id
+      && !avail.eligibleHosts.includes(requestedHostId)) {
+      throw new BookingError('That person isn’t free at this time. Pick someone else or another time.', 409, 'HOST_BUSY');
+    }
     const eligible = requestedHostId && avail.eligibleHosts.includes(requestedHostId) ? [requestedHostId] : avail.eligibleHosts;
     nextHost = (await pickRoundRobinHost(eventType.id, eligible)) || booking.host_user_id;
   }
@@ -2235,6 +2298,7 @@ module.exports = {
   createResourceBooking,
   approveBooking,
   settlePaidBooking,
+  hasNoPayment,
   NOT_ANSWERED,
   sweepUnpaidBookings,
   declineBooking,

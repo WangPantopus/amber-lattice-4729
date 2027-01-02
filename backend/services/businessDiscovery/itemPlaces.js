@@ -15,20 +15,27 @@ const { publicHours } = require('../scheduling/businessHours');
 
 /**
  * @param {object[]} items  catalog rows with `business_user_id` and `available_at_location_ids`
- * @param {{ lat: number, lon: number }} from
+ * @param {{ lat: number, lon: number, locations?: Map<string, Set<string>>|null, directory?: Map<string, object> }} from
  * @returns {Promise<(item: object) => object|null>}  { id, name, town, main, meters, timezone }, or { nowhere: true } when none of the
- *   shop's places sells it any more; null for a shop with one place to go to. Its `toPickUp(item)`: every place that sells it,
+ *   shop's places sells it any more, { outside: true } when none in range sells it, or null to use its directory entry. Its `toPickUp(item)`: every place that sells it,
  *   the nearest first, also of a shop with one place or that shows no address. Throws when the places can't be read.
  */
-async function placesOf(items, { lat, lon }) {
-  const rows = await readByIds(items.map((item) => item.business_user_id), (ids) => supabaseAdmin.from('BusinessLocation')
-    .select(`business_user_id, ${PUBLIC_LOCATION_COLUMNS}`).in('business_user_id', ids).eq('is_active', true).limit(1000), 50);
+async function placesOf(items, { lat, lon, locations = null, directory }) {
+  // With a radius, read only the matching locations. A business with hundreds of
+  // other branches must not crowd the seller out of a capped database response.
+  const ids = [...new Set(items.map((item) => item.business_user_id))];
+  const keys = locations ? ids.flatMap((id) => [...(locations.get(id) || [])]) : ids;
+  const rows = await readByIds(keys, (some) => supabaseAdmin.from('BusinessLocation')
+    .select(`business_user_id, is_customer_facing, ${PUBLIC_LOCATION_COLUMNS}`)
+    .in(locations ? 'id' : 'business_user_id', some).eq('is_active', true).limit(1000), 50);
   const shops = new Map();
   for (const row of rows) {
     const shop = shops.get(String(row.business_user_id)) || { open: new Set(), places: [], main: null };
     shops.set(String(row.business_user_id), shop);
+    if (locations && !locations.get(row.business_user_id)?.has(row.id)) continue;
+    if (locations && !row.is_primary && (!row.is_customer_facing || row.location_type !== 'storefront')) continue;
     shop.open.add(row.id);
-    if (row.is_primary === true || !shop.main) shop.main = { id: row.id, main: true, timezone: row.timezone };
+    if (row.is_primary === true || (!locations && !shop.main)) shop.main = { id: row.id, main: true, timezone: row.timezone };
     const shown = toPublicBusinessLocation(row);
     // Where somebody can go: an address that is shown, and its point.
     if (shown.address && shown.location) {
@@ -39,8 +46,16 @@ async function placesOf(items, { lat, lon }) {
   for (const { places } of shops.values()) places.sort((a, b) => a.meters - b.meters);
   const nearest = (item) => {
     const shop = shops.get(String(item.business_user_id));
-    if (!shop) return null;
+    if (!shop) return locations ? { outside: true } : null;
     const at = soldAt(item, shop.open);
+    if (locations) {
+      // Never fall back to the main address for a branch-only item. A shop's primary
+      // location can still use its existing public distance when it has no street to show.
+      const place = shop.places.find((one) => !at || at.includes(one.id));
+      if (place) return place.main && shop.open.size === 1 && directory?.has(item.business_user_id) ? null : place;
+      if (!shop.places.length && shop.main && directory?.has(item.business_user_id) && (!at || at.includes(shop.main.id))) return null;
+      return { outside: true };
+    }
     if (at && !at.length) return { nowhere: true };
     return shop.places.length < 2 ? null : shop.places.find((place) => !at || at.includes(place.id)) || null;
   };

@@ -7,7 +7,7 @@
  *  - isBusinessInsider: nobody pays their own business (money invariant 6). The business itself, and anyone on its
  *    active team or holding one of its active seats, is refused as a payer. A failed check refuses too.
  *  - feeBasisFor: who brought the customer, which sets the rate (spec section 3A; founder decision W1). Pantopus
- *    brought them when the sale comes from a Pantopus lead (a task or Crew Day), or when the customer's record says
+ *    brought them for a verified first Task assignment or when the customer's record says
  *    Pantopus brought them and this is their first paid purchase (how a Crew Day arranged by hand counts: its households
  *    are marked on that record, crewDayHouseholds); a customer Pantopus surfaced with no record yet (`discovered`) counts
  *    too. Everything else is the business's own. A failed read answers 'own', so nobody is charged a newcomer's rate on a
@@ -19,6 +19,31 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { validTimezone } = require('../../utils/timezone');
+const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
+
+/**
+ * The card's delivery or shipping charge includes its share of large-item fees.
+ * Only a catalog order can exclude these amounts from the sale. Reject a
+ * broken split before it can change the price, a refund or a statement.
+ * Nothing charged is right for every order, a pickup too.
+ */
+function orderFulfillment(payment) {
+  const meta = payment.metadata || {};
+  if (payment.sold_type !== 'catalog_order'
+    || (meta.fulfillment_cents === undefined && meta.item_charges_cents === undefined)) {
+    return { total: 0, itemCharges: 0 };
+  }
+  const { fulfillment_cents: total, item_charges_cents: itemCharges = 0 } = meta;
+  const { amount_total: paid, tip_cents: tip = 0 } = payment;
+  const tax = meta.tax_cents ?? 0;
+  if (meta.type !== 'catalog_order' || (total !== 0 && !['local_delivery', 'shipping'].includes(meta.fulfillment_mode))
+    || ![paid, total, itemCharges, tax, tip ?? 0].every(n => Number.isSafeInteger(n) && n >= 0)
+    || itemCharges > total || total > paid - (tip ?? 0) - tax) {
+    throw new Error('Inconsistent order fulfillment amounts');
+  }
+  return { total, itemCharges };
+}
 
 function money(cents) {
   const n = Number(cents || 0);
@@ -49,6 +74,15 @@ async function businessTimeZone(businessUserId) {
 }
 
 /**
+ * The clock a business's visits are written in: its own, or Pacific time for one that hasn't said where it is (a cleaner
+ * who only goes to customers). A quote's card, its visit and the notices of both read the same.
+ */
+async function businessClock(businessUserId) {
+  const zone = await businessTimeZone(businessUserId);
+  return (zone !== 'UTC' && validTimezone(zone)) || FALLBACK_TIME_ZONE;
+}
+
+/**
  * Stripe's own errors carry a statusCode as ours do, but their words are for us (and a 401 would sign the person out).
  * Only a card's refusal is written for the person paying.
  */
@@ -75,10 +109,9 @@ const OWN_BUSINESS = { status: 400, code: 'OWN_BUSINESS', error: "You can't pay 
 
 /**
  * 'pantopus' or 'own' for a sale to `customerUserId` (see the file's notes).
- * @param {{ businessUserId: string, customerUserId: string|null, lead?: boolean, discovered?: boolean }} opts
+ * @param {{ businessUserId: string, customerUserId: string|null, gigId?: string|null, discovered?: boolean }} opts
  */
-async function feeBasisFor({ businessUserId, customerUserId, lead = false, discovered = false }) {
-  if (lead) return 'pantopus';
+async function feeBasisFor({ businessUserId, customerUserId, gigId = null, discovered = false }) {
   if (!businessUserId || !customerUserId) return discovered ? 'pantopus' : 'own';
   const { data, error } = await supabaseAdmin.from('BusinessCustomer').select('first_basis, paid_count')
     .eq('business_user_id', businessUserId).eq('user_id', customerUserId).maybeSingle();
@@ -86,8 +119,59 @@ async function feeBasisFor({ businessUserId, customerUserId, lead = false, disco
     logger.warn('businessMoney.fee_basis_read_failed', { businessUserId, error: error.message });
     return 'own';
   }
-  if (data) return data.first_basis === 'pantopus' && Number(data.paid_count || 0) === 0 ? 'pantopus' : 'own';
-  return discovered ? 'pantopus' : 'own';
+  // The existing relationship wins over a Task reference, including when previewing a bill.
+  // Deposits and balances already carry their original sale basis in the callers.
+  if (data) return data.first_basis === 'pantopus' && data.paid_count === 0 ? 'pantopus' : 'own';
+  if (!gigId) return discovered ? 'pantopus' : 'own';
+
+  // A reference in an invoice draft is not evidence of an introduction. The customer
+  // must have actually hired this business for the referenced Task.
+  const { data: task, error: taskError } = await supabaseAdmin.from('Gig').select('id')
+    .eq('id', gigId).eq('user_id', customerUserId).eq('accepted_by', businessUserId)
+    .not('accepted_at', 'is', null).in('status', ['assigned', 'in_progress', 'completed']).maybeSingle();
+  if (taskError) {
+    logger.warn('businessMoney.fee_basis_task_read_failed', { businessUserId, gigId, error: taskError.message });
+    return 'own';
+  }
+  return task ? 'pantopus' : 'own';
+}
+
+// A deposit and its balance are one sale. Only scheduling can identify that
+// deposit. A missing piece of its price must never turn into a fresh sale.
+function paymentCheckFailed() {
+  return Object.assign(new Error("We couldn't check this payment. Please try again in a moment."), {
+    statusCode: 503, code: 'PAYMENT_CHECK_FAILED',
+  });
+}
+
+function bookingBasis(soldType, basis) {
+  if (soldType == null && basis == null) return null;
+  if (soldType !== 'booking' || !['own', 'pantopus'].includes(basis)) throw paymentCheckFailed();
+  return basis;
+}
+
+// Scheduling checks the first line against the remaining price. A caller on
+// the old contract cannot confirm that price or the source of the deposit.
+function bookingBillBasis(bill) {
+  if (!Number.isSafeInteger(bill?.balanceCents) || bill.balanceCents <= 0) throw paymentCheckFailed();
+  return bookingBasis(bill.soldType, bill.basis);
+}
+
+// The attachment may have committed even when its reply never arrived.
+// Let the same booking lock decide. A missing booking id (old caller), a
+// failed read or a lost cleanup reply must not broaden the void or resend.
+async function voidUnlinkedBookingBill(bookingId, businessId, invoiceId) {
+  if (!bookingId || !businessId || !invoiceId) return false;
+  try {
+    const { data, error } = await supabaseAdmin.rpc('void_unlinked_booking_bill', {
+      p_booking_id: bookingId, p_business_id: businessId, p_invoice_id: invoiceId,
+    });
+    if (!error) return data === true;
+  } catch {
+    // Keep the original attachment failure for the caller.
+  }
+  logger.warn('booking_bill.cleanup_unknown', { invoiceId });
+  return false;
 }
 
 /** The business's Stripe payout account when Stripe has enabled its charges and payouts; null otherwise. */
@@ -197,7 +281,63 @@ async function readByIds(ids, read, size = 100) {
   return answers.flatMap((a) => a.data || []);
 }
 
+/**
+ * Validate a shop order against an independent server determination, without
+ * choosing a collector, inferring a rate or changing today's checkout.
+ *
+ * The caller supplies the priced order and an opaque server quote_id covering
+ * the exact items, discounts, tender, destination and terms. Change any of them
+ * and the caller must request a new decision. Never accept either input from
+ * the client. A null result stops a new checkout that requires a determination.
+ * Existing receipts and retries use their original snapshot, never today's rules.
+ */
+function orderTaxTerms(order, decision) {
+  const { isUuid, isIsoTime } = require('../../utils/pagingValues');
+  const { DateTime } = require('luxon');
+  const day = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && DateTime.fromISO(value, { zone: 'utc' }).isValid;
+  const cents = value => Number.isSafeInteger(value) && value >= 0 && value <= 2147483647;
+  const code = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(value);
+  if (!order || !decision || decision.exact !== true || !isUuid(order.quote_id)
+    || !isUuid(order.business_user_id) || !isUuid(order.location_id) || !day(order.order_day)
+    || !['pickup', 'curbside', 'local_delivery', 'shipping'].includes(order.fulfillment_mode)
+    || !['prepaid', 'pay_at_pickup'].includes(order.payment_mode)) return null;
+
+  const { subtotal_cents: subtotal, discount_cents: discount, fulfillment_fee_cents: fee,
+    item_charges_cents: charges, tip_cents: tip, tax_cents: tax, total_cents: total } = order;
+  if (![subtotal, discount, fee, charges, tip, tax, total].every(cents)
+    || subtotal === 0 || discount > subtotal || total !== subtotal - discount + fee + charges + tip + tax) return null;
+  const pickup = ['pickup', 'curbside'].includes(order.fulfillment_mode);
+  if (pickup && (fee !== 0 || charges !== 0)) return null;
+  if (order.payment_mode === 'pay_at_pickup' && (!pickup || tip !== 0)) return null;
+
+  const fields = ['quote_id', 'business_user_id', 'location_id', 'order_day', 'payment_mode', 'fulfillment_mode',
+    'subtotal_cents', 'discount_cents', 'fulfillment_fee_cents', 'item_charges_cents', 'tip_cents', 'tax_cents', 'total_cents'];
+  if (!fields.every(field => decision[field] === order[field])) return null;
+  const { version, jurisdiction_code, tax_collected_by, checked_at, effective_from, effective_through } = decision;
+  if (!['pantopus', 'shop'].includes(tax_collected_by) || !code(version) || !code(jurisdiction_code)
+    || !day(effective_from) || !day(effective_through) || effective_from > order.order_day || effective_through < order.order_day
+    || !isIsoTime(checked_at) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(checked_at)
+    || !DateTime.fromISO(checked_at, { setZone: true }).isValid || Date.parse(checked_at) > Date.now()) return null;
+
+  // A zero rate in a shop's settings is not a determination. Neither a tip
+  // nor an unallocated cent can silently become tax on a delivery charge.
+  const { goods_tax_cents, fulfillment_fee_tax_cents, item_charges_tax_cents } = decision;
+  if (![goods_tax_cents, fulfillment_fee_tax_cents, item_charges_tax_cents].every(cents)
+    || goods_tax_cents + fulfillment_fee_tax_cents + item_charges_tax_cents !== tax
+    || (fee === 0 && fulfillment_fee_tax_cents !== 0) || (charges === 0 && item_charges_tax_cents !== 0)
+    || (tax === 0 ? decision.zero_tax_confirmed !== true : ![undefined, false].includes(decision.zero_tax_confirmed))) return null;
+
+  // Order identity, amounts and tender already live on the order. Do not copy
+  // a destination, buyer, item description or raw provider result into this record.
+  return Object.freeze({
+    quote_id: order.quote_id.toLowerCase(), version, jurisdiction_code, tax_collected_by, checked_at, effective_from, effective_through,
+    goods_tax_cents, fulfillment_fee_tax_cents, item_charges_tax_cents, zero_tax_confirmed: tax === 0,
+  });
+}
+
 module.exports = {
-  money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, withHouse, readAllRows, readByIds, isStripeFault,
+  orderTaxTerms,
+  money, dayText, businessTimeZone, businessClock, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
+  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
 };

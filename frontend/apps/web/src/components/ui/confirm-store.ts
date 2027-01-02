@@ -15,6 +15,8 @@ export interface ConfirmOptions {
   givesUp?: boolean;
   /** The no was pressed itself; not called when the question is only closed. */
   onNo?: () => void;
+  /** A third answer beside the two. Pressing it closes the question as a no, and then `run` is called. */
+  other?: { label: string; run: () => void };
 }
 
 export interface ConfirmState {

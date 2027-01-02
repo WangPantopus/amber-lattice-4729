@@ -101,6 +101,10 @@ struct StorefrontBag: Codable, Hashable {
     var pickup: Pickup?
     /// A time was chosen, or came with a link, and can't be had: until they choose another or say "as soon as possible", it is neither.
     var owesTime: Bool?
+    /// Brought out to the car, where the shop does that; nil is no.
+    var toCar: Bool?
+    /// Brought by the shop; nil is no. Only that: where to isn't kept on the phone.
+    var delivers: Bool?
     /// What Pantopus said this bag costs when it suggested it, until something in the bag changes.
     var seenCents: Int?
     /// What costs more or less than when it was ordered before ("Order again"), until something in the bag changes.
@@ -139,7 +143,7 @@ struct StorefrontBag: Codable, Hashable {
         (coupon, self.setAside) = (setAside, nil)
     }
 
-    /// What would be ordered with it: the things in it and how many of each, however they are ordered, where and when it is picked
+    /// What would be ordered with it: the things in it and how many of each, however they are ordered, where, how and when it is picked
     /// up, its coupon, reward, gift card and note.
     var contents: String {
         let things = lines.map { "\($0.quantity)x\($0.id)" }.sorted()
@@ -147,7 +151,8 @@ struct StorefrontBag: Codable, Hashable {
             locationId, pickup?.startAt, coupon?.deliveryId ?? coupon?.code, usesReward == true ? "reward" : nil, giftCardId,
             note.trimmingCharacters(in: .whitespacesAndNewlines)
         ]
-        return (things + rest.map { $0 ?? "" }).joined(separator: "|")
+        // Only named when it is chosen, so that an order sent by an app from before this is still known by its bag.
+        return (things + rest.map { $0 ?? "" } + (delivers == true ? ["delivery"] : toCar == true ? ["car"] : [])).joined(separator: "|")
     }
 
     /// Before a coupon, tax or tip, at the page's prices.
@@ -203,6 +208,8 @@ final class StorefrontBags {
         // Somebody else, without a sign-out in between: what was shown to the last one goes too.
         if account != nil { ShownMarks.forget() }
         account = new
+        // The app opened, or somebody signed in: a photo of a delivery that waited on this phone goes now.
+        if new != nil { DeliveryPhotos.shared.sendWaiting() }
         bags = [:]
         guard let key, let data = defaults.data(forKey: key),
               let kept = try? JSONDecoder().decode([String: StorefrontBag].self, from: data) else { return }
@@ -218,6 +225,8 @@ final class StorefrontBags {
         account = nil
         bags = [:]
         ShownMarks.forget()
+        // And a photo at a customer's door that was still waiting to be sent.
+        DeliveryPhotos.signedOut()
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.keyPrefix) {
             defaults.removeObject(forKey: key)
         }
@@ -394,6 +403,19 @@ final class StorefrontBags {
             if bag.pickup != nil { bag.takeCouponBack() }
             bag.pickup = nil
             bag.owesTime = true
+        }
+    }
+
+    func setToCar(_ toCar: Bool, businessId: String) {
+        edit(businessId) { $0.toCar = toCar ? true : nil }
+    }
+
+    /// Brought, or picked up after all. Where that is `another` way than before, a coupon that couldn't be kept for the last one is
+    /// tried again: the bag is priced anew then.
+    func setDelivers(_ delivers: Bool, another: Bool = false, businessId: String) {
+        edit(businessId) { bag in
+            bag.delivers = delivers ? true : nil
+            if another { bag.takeCouponBack() }
         }
     }
 

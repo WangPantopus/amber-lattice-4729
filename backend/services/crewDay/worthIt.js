@@ -110,6 +110,7 @@ function knownFor(day, option, history) {
       at === null ? 'How long a home takes. You can set it for this day.' : measured ? null : `The way between homes. We take it as part of the ${saidMinutes} minutes you set for ${option.minutes ? 'such a home' : 'a home'}.`,
       whole ? null : 'How long you drive and set up for one trip.',
       history ? null : `How often a home can't be worked at, money goes back or rain ends a day. We know that after ${LEAST_DAYS} finished Crew Days of this work.`,
+      history && history.failed === null ? 'How often a home can\'t be worked at.' : null,
       history && history.back === null ? 'Money you give back: none of those days is paid yet.' : null,
       history?.work_cents == null ? 'What the work costs you.' : null, history?.trip_cents == null ? 'What a trip costs you.' : null,
     ].filter(Boolean),
@@ -172,11 +173,12 @@ async function forPrice(day, option, total, history, homes) {
 /** How many homes a day is worked out for: who reserved, and while it isn't sure yet never fewer than it needs to go. */
 const homesFor = (day, reserved = 0) => Math.max(reserved, day.commitment === 'conditional' && !day.confirmed_at ? day.min_homes || 2 : 1);
 
-/** Every price of a day or a form that has a catalog price: { prices, homes, homes_text, counted, missing, text }. `totals`: option → { cents, with_tax } or null. */
-async function of(day, totalOf, reserved = 0) {
+/** Every price of a day or a form that has a catalog price: { prices, homes, homes_text, counted, missing, text }. `totals`: option → { cents, with_tax } or null. `canEdit`: whether the reader may edit the days; without it, nothing rests on how the visits went (grow.withoutVisits). */
+async function of(day, totalOf, reserved = 0, canEdit = false) {
   const options = (day.price_options || []).map((option) => ({ option, total: totalOf(option) })).filter((one) => one.total);
   const homes = homesFor(day, reserved);
-  const history = options.length ? await historyOf(day.business_user_id, day.service) : null;
+  const all = options.length ? await historyOf(day.business_user_id, day.service) : null;
+  const history = canEdit ? all : grow.withoutVisits(all);
   const prices = await Promise.all(options.map(({ option, total }) => forPrice(day, option, total, history, homes)));
   const both = (key) => [...new Set(prices.flatMap((one) => one[key]))];
   return { prices: prices.map(({ counted: _c, missing: _m, ...one }) => one), homes, homes_text: `Worked out for ${homesText(homes)}.`, counted: both('counted'), missing: [...(day.tax_unsaid ? ['How much sales tax is in your prices. You say it further down.'] : []), ...(options.some((one) => one.total.unsaid) ? ['Whether sales tax is in your catalog price. We take it as in it.'] : []),
@@ -245,20 +247,22 @@ function draftOf(businessId, body) {
 }
 const reservedOn = async (day) => ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => rules.sure(b) && !require('./moved').away(b, day)).length;
 
+const mayEdit = async (businessId, userId) => (await require('./days').crewAccess(businessId, userId, 'profile.edit')).hasAccess;
+
 /** POST /business/:id/worth { …the form, crew_day_id? }: works it out and keeps nothing. */
 async function ofForm(businessId, userId, body = {}) {
   await require('./statement').mustSeeMoney(businessId, userId);
   const draft = draftOf(businessId, body);
   const day = body.crew_day_id ? await store.getDay(String(body.crew_day_id), { kind: 'offer' }) : null;
   if (body.crew_day_id && String(day?.business_user_id) !== String(businessId)) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that Crew Day.");
-  return of({ ...draft, confirmed_at: day?.confirmed_at || null }, await require('./compare').totalsFor(draft), day ? await reservedOn(day) : 0);
+  return of({ ...draft, confirmed_at: day?.confirmed_at || null }, await require('./compare').totalsFor(draft), day ? await reservedOn(day) : 0, await mayEdit(businessId, userId));
 }
 /** GET /:id/worth */
 async function ofDay(dayId, userId) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await require('./days').requireCrew(day, userId);
   await require('./statement').mustSeeMoney(day.business_user_id, userId);
-  return of({ ...day, tax_unsaid: !require('./days').taxSaid(day) }, await require('./compare').totalsFor(day), await reservedOn(day));
+  return of({ ...day, tax_unsaid: !require('./days').taxSaid(day) }, await require('./compare').totalsFor(day), await reservedOn(day), await mayEdit(day.business_user_id, userId));
 }
 
 /**

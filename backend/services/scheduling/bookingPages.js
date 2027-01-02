@@ -3,6 +3,7 @@
 // ============================================================
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { businessClock } = require('../businessMoney/shared');
 
 // Find an owner's booking page. (owner_type, owner_id) is indexed but NOT
 // unique (see migration 159 — only lower(slug) is unique), so an owner can
@@ -32,7 +33,7 @@ async function findPage(ownerType, ownerId) {
 async function ensurePage({ ownerType, ownerId, oc }, userId, { zone = null } = {}) {
   const existing = await findPage(ownerType, ownerId);
   if (existing) return existing;
-  const timezone = zone ? await zone() : null;
+  const timezone = zone ? await zone() : ownerType === 'business' ? await businessClock(ownerId) : null;
 
   const baseSlug = `${ownerType}-${String(ownerId).slice(0, 8)}`;
   const insertPage = (slug) => supabaseAdmin

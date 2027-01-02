@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.scheduling.SchedulingError
+import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillStatus
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
@@ -172,6 +174,13 @@ internal fun answerErrorMessage(
     (error as? NetworkError.ClientError)?.takeIf { it.code == 409 || it.code == 402 }?.let {
         NetworkError.ClientError.friendlyClientMessage(it.body)
     } ?: if (approve) "Couldn't approve. Try again." else "Couldn't decline. Try again."
+
+/**
+ * Someone else moved it or handed it over after it was opened: the server's sentence, to say while the booking is read
+ * again. Null for every other refusal.
+ */
+internal fun SchedulingErrorDecoder.bookingChanged(error: NetworkError): String? =
+    (decode(error) as? SchedulingError.Generic)?.takeIf { it.code == "BOOKING_CHANGED" }?.message
 
 /** Detail header range: "Thu, Jun 18 · 2:00–2:30 PM · PST". */
 fun rangeLabel(

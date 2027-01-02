@@ -17,6 +17,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.deals.ThingRefDto
+import app.pantopus.android.data.api.models.trades.TradeDto
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealSwitches.Need
 import app.pantopus.android.ui.screens.contentdetail.ListingItemRoutes
@@ -54,6 +55,11 @@ import app.pantopus.android.ui.screens.deals.items.SellingRoutes
 import app.pantopus.android.ui.screens.deals.items.SellingScreen
 import app.pantopus.android.ui.screens.dispatch.goods.ItemOfferPrefill
 import app.pantopus.android.ui.screens.dispatch.goods.ItemViewModel
+import app.pantopus.android.ui.screens.listing_offers.ListingOffersViewModel
+import app.pantopus.android.ui.screens.trades.TradeListRoutes
+import app.pantopus.android.ui.screens.trades.TradeOfferRoutes
+import app.pantopus.android.ui.screens.trades.TradeOfferScreen
+import app.pantopus.android.ui.screens.trades.TradeRoutes
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** The pages about an item for sale (docs/product/deal-agent/07-items-contract.md), each with an address of its own. */
@@ -196,11 +202,70 @@ internal fun OfferInboxOr(
     listingId: String,
     title: String,
     gate: DealGateViewModel = hiltViewModel(),
-    otherwise: @Composable () -> Unit,
+    otherwise: @Composable (TradeListRoutes) -> Unit,
 ) {
     val on by gate.itemsOn.collectAsStateWithLifecycle()
-    if (on) OfferInboxScreen(rememberInboxRoutes(nav, listingId, title), sell = rememberSellRoutes(nav, listingId)) else otherwise()
+    val trades =
+        remember(nav, listingId) {
+            TradeListRoutes(
+                onLook = { tradeId -> nav.openOnce(tradeOfferRoute(listingId, tradeId)) },
+                onSeeItem = { nav.toListing(listingId) },
+            )
+        }
+    if (on) {
+        OfferInboxScreen(rememberInboxRoutes(nav, listingId, title), sell = rememberSellRoutes(nav, listingId), tradeRoutes = trades)
+    } else {
+        otherwise(trades)
+    }
 }
+
+/** A chat with the other person of a trade, about the item the trade is for. */
+private fun NavHostController.openTradeChat(trade: TradeDto) {
+    val person = trade.otherPerson ?: return
+    val item = trade.targetListing ?: return
+    openOnce(listingChatRoute(person.id, ListingOffersViewModel.displayName(person), item.id, item.title ?: "Listing"))
+}
+
+/** Where a trade leads from an item's page. */
+@Composable
+internal fun rememberTradeRoutes(nav: NavHostController): TradeRoutes =
+    remember(nav) {
+        TradeRoutes(
+            onLook = { listingId, tradeId -> nav.openOnce(tradeOfferRoute(listingId, tradeId)) },
+            onMessage = { nav.openTradeChat(it) },
+            onListSomething = { nav.openOnce(composeListingRoute()) },
+            onOpenItem = { nav.openOnce(listingDetailRoute(it)) },
+        )
+    }
+
+/** "Trade offer": one trade offered for my item, on a screen of its own. */
+internal const val TRADE_OFFER_PATTERN = "listings/{listingId}/trade/{tradeId}"
+
+@Composable
+internal fun TradeOfferPage(
+    nav: NavHostController,
+    entry: NavBackStackEntry,
+) {
+    val routes =
+        remember(nav) {
+            TradeOfferRoutes(
+                onBack = { nav.popBackStack() },
+                onProfile = { nav.openOnce(publicProfileRoute(it.id)) },
+                onMessage = { nav.openTradeChat(it) },
+                onOpenItem = { nav.openOnce(listingDetailRoute(it)) },
+            )
+        }
+    TradeOfferScreen(
+        listingId = entry.arguments?.getString("listingId").orEmpty(),
+        tradeId = entry.arguments?.getString("tradeId").orEmpty(),
+        routes = routes,
+    )
+}
+
+private fun tradeOfferRoute(
+    listingId: String,
+    tradeId: String,
+): String = "listings/$listingId/trade/$tradeId"
 
 @Composable
 private fun rememberSellRoutes(

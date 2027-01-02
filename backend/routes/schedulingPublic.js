@@ -39,7 +39,7 @@ const { businessNameOf } = require('../services/scheduling/bookingNotifyService'
 const { isBlocked } = require('../services/blockService');
 const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, serviceNameOf, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
 const { money: moneyText } = require('../services/businessMoney/shared');
-const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
+const { customerZone, hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 
 // ---------- page lookup helpers ----------
@@ -407,10 +407,13 @@ function inviteeUserIdFor(eventType, req) {
 }
 
 /** What the answer says besides the booking: who was chosen (while they still do it), and what is left of the package used. */
-const extrasOf = (result, host, guest = null) => ({
+const extrasOf = (result, host, guest, inviteeUserId) => ({
   ...(guest ? { guest_receipt_token: guest.receipt.token } : {}),
   ...(host && result.booking.policy_snapshot?.selected_host_only && result.booking.host_user_id === host.userId ? { host_name: host.name } : {}),
   ...(result.credit ? { credit: result.credit } : {}),
+  ...(!guest && inviteeUserId && result.booking.invitee_user_id === inviteeUserId
+    && !result.again && result.clientSecret && result.coupon_reservation_version
+    ? { coupon_reservation_version: result.coupon_reservation_version } : {}),
 });
 
 /** A guest's checkout counts towards their network's limit on guest payments; any other booking doesn't. */
@@ -637,7 +640,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     eventType: await publicEventType(eventType),
     manageToken: result.manageToken,
     clientSecret: result.clientSecret || null,
-    ...extrasOf(result, host, guest),
+    ...extrasOf(result, host, guest, inviteeUserId),
   });
   const refuse = (err) => res.status(err.statusCode).json({ error: err.code || 'ERROR', message: takenWords(err, eventType, inviteeUserId) });
   try {
@@ -780,7 +783,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       page: { confirmation_message: page.confirmation_message || null, timezone: page.timezone },
       manageToken: result.manageToken,
       clientSecret: result.clientSecret || null,
-      ...extrasOf(result, host, guest),
+      ...extrasOf(result, host, guest, inviteeUserId),
     });
   } catch (err) {
     // On a slot conflict, hand back a few nearest open times for the "Slot Taken" screen.
@@ -905,7 +908,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       start_at: booking.start_at,
       end_at: booking.end_at,
       invitee_name: booking.invitee_name,
-      invitee_timezone: booking.invitee_timezone,
+      invitee_timezone: await customerZone(booking),
       location_mode: booking.location_mode,
       location_detail: booking.location_detail,
       previous_start_at: booking.previous_start_at,
@@ -945,7 +948,7 @@ router.get('/booking/:token/available-slots', previewLimiter, asyncHandler(async
     eventType: bookingService.eventTypeFor(booking, eventType),
     from: req.query.from,
     to: req.query.to,
-    viewerTimezone: req.query.tz || booking.invitee_timezone,
+    viewerTimezone: req.query.tz || await customerZone(booking),
     excludeBookingId: booking.id,
     hostUserId: booking.host_user_id,
   });
@@ -986,7 +989,7 @@ router.post('/booking/:token/confirm-payment', previewLimiter, asyncHandler(asyn
     return res.status(503).json({ error: 'PAYMENT_CHECK_FAILED', message: "We couldn't confirm this payment yet. Please try again in a moment." });
   }
   const booking = { id: ctx.booking.id, status: (settled ? settled.booking : ctx.booking).status };
-  if (settled ? !settled.paid : ctx.booking.owner_type === 'business') {
+  if (settled ? !settled.paid : ctx.booking.owner_type === 'business' || bookingService.hasNoPayment(ctx.booking)) {
     const open = ['pending', 'confirmed'].includes(booking.status);
     return res.status(409).json({ error: open ? 'PAYMENT_NOT_COMPLETE' : 'BOOKING_CLOSED', booking,
       message: open ? "This payment hasn't gone through yet." : 'This booking was cancelled.' });

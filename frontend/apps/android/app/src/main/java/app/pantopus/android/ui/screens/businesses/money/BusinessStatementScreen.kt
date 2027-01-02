@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.network.HomeDocumentTemporaryFiles
 import app.pantopus.android.data.api.models.businesses.BusinessStatementDto
 import app.pantopus.android.data.api.models.businesses.StatementCampaignDto
 import app.pantopus.android.data.api.models.businesses.StatementChannelDto
@@ -87,7 +88,8 @@ fun BusinessStatementScreen(
             val uri =
                 withContext(Dispatchers.IO) {
                     runCatching {
-                        val folder = File(context.cacheDir, "share").apply { mkdirs() }
+                        // The month's money belongs to this account: this folder goes at sign-out and at the next launch.
+                        val folder = HomeDocumentTemporaryFiles.makeExportDirectory(context.cacheDir)
                         val file = File(folder, "pantopus-statement-${csv.month}.csv").apply { writeText(csv.text) }
                         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                     }.getOrNull()

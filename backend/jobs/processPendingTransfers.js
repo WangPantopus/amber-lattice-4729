@@ -591,7 +591,8 @@ async function processPendingTransfers() {
           }
           // Where the business pays the card fee (all of it, or a tip's share of it), its share is fixed only once the
           // card company has reported that fee (contract K9); until then the payment waits for the next run.
-          if (businessRefunds.cardFeeOwedByBusiness(payment) && !payment.metadata?.card_fee_reported_at) {
+          if ((businessRefunds.cardFeeOwedByBusiness(payment) || businessRefunds.hasVisitTerms(payment.metadata))
+              && !payment.metadata?.card_fee_reported_at) {
             const settled = await stripeService.settleCardFeeShare(payment.id).catch((err) => {
               logger.warn('processPendingTransfers: card fee not reported yet', { paymentId: payment.id, error: err.message });
               return null;

@@ -48,8 +48,10 @@ export const pausedText = (resumeAt: string | null | undefined) => {
 
 export const pausedNow = (commerce: StorefrontCommerce) => Boolean(commerce.paused_until) && Date.parse(commerce.paused_until!) > Date.now();
 
-/** What the page says about ordering, for one location: the server's `open_for_orders_now` is the main one's hours. */
-export function commerceAt(commerce: StorefrontCommerce, place: BusinessLocation | null): StorefrontCommerce {
+/** What the page says about ordering, for one location: the server's `open_for_orders_now` is the main one's hours, and where to come its words. */
+export function commerceAt(shop: StorefrontCommerce, place: BusinessLocation | null): StorefrontCommerce {
+  const words = shop.location_words?.find(({ location_id: id }) => id === place?.id);
+  const commerce = words ? { ...shop, pickup_instructions: words.pickup_instructions, car_side_instructions: words.car_side_instructions } : shop;
   if (!place || place.is_primary || place.is_open_now === undefined) return commerce;
   const taking = commerce.ordering_enabled && !pausedNow(commerce) && (commerce.prepaid_available || commerce.pay_at_pickup_available);
   return { ...commerce, open_for_orders_now: taking && place.is_open_now !== false };

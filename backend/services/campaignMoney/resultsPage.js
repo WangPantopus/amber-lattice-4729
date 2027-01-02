@@ -76,6 +76,26 @@ function pointsAt(ranges) {
 }
 
 /**
+ * Whether each withheld one of the three days could still be at least seven of its nine numbers, beside what is shown. Where nearly
+ * every home opened it, "10+" of 12 pieces on one day leaves exactly one home for each of the other two. There the days are left
+ * out whatever they say, by the ranges alone: that they are missing says nothing. Only from below (paid reads well above Opened's
+ * ten) do the days themselves decide. Missing can then tell that days were small, as three withheld ones would, never a number.
+ */
+function daysKeepPrivate(rounded, ranges) {
+  const fewest = Math.max(...Object.entries(ranges).filter(([key]) => key === 'opened' || INSIDE[key]?.includes('opened')).map(([, [least]]) => least));
+  const fullest = Math.min(...['opened', ...INSIDE.opened].filter((key) => ranges[key]).map((key) => ranges[key][1]));
+  if (fullest < ranges.opened[0] + K - 2) return false;
+  const each = rounded.map((n) => (n === undefined ? [1, K - 1] : [n, most(n)]));
+  return rounded.every((n, i) => {
+    if (n !== undefined) return true;
+    const others = each.filter((_, j) => j !== i);
+    const least = Math.max(1, fewest - others.reduce((sum, [, up]) => sum + up, 0));
+    const up = Math.min(K - 1, fullest - others.reduce((sum, [low]) => sum + low, 0));
+    return up - least >= 6;
+  });
+}
+
+/**
  * The counts a business may see: { key: number }; one left out is withheld. `own` names its own numbers ('paid', 'uses', ...): exact.
  * What is left out is decided by what can be seen alone, so that a line never comes or goes with one home.
  */
@@ -91,9 +111,11 @@ function sift(counts, own = []) {
     if (n !== undefined && !pointsAt({ ...ranges, [key]: [n, most(n)] })) add(key, n, most(n));
   }
   // When they opened it. The three add up to Opened and so narrow it, to seven of its ten homes at the most: they are shown where
-  // even that points at nobody. Not by what the three say, or that they are missing would say it.
+  // even that points at nobody, and where no private day is narrowed too far (daysKeepPrivate). Not by what the three say, or that
+  // they are missing would say it; but for the one case told there.
   const days = [counts.first_day, counts.days_2_3, counts.day_4_on];
-  if (out.opened && days.every((n) => n !== undefined) && !pointsAt({ ...ranges, opened: [out.opened + 2, out.opened + 7] })) out.days = days.map(tens);
+  if (out.opened && days.every((n) => n !== undefined) && !pointsAt({ ...ranges, opened: [out.opened + 2, out.opened + 7] })
+    && daysKeepPrivate(days.map(tens), ranges)) out.days = days.map(tens);
   return out;
 }
 
@@ -153,6 +175,16 @@ const longDay = (campaign, when) => at(campaign, when).toFormat('LLLL d');
 
 const KIND = { coupon: 'Coupon', postcard: 'Postcard', customer_note: 'Customer note' };
 
+const NONE = { count: 0, cents: 0 };
+/**
+ * What its coupons sold: { net, waiting, unsaid, unsettled }. A coupon is used up when the shop accepts and the card is charged. That is a sale
+ * once the order was picked up: what is still to be, what only the clock closed and what isn't settled stand apart (metrics.notSoldYet).
+ */
+function soldOf(campaign) {
+  const { waiting = NONE, unsaid = NONE, unsettled = NONE } = campaign.results_counts?.unsold || {};
+  return { net: Math.max(0, (Number(campaign.attributed_sales_cents) || 0) - waiting.cents - unsaid.cents - unsettled.cents), waiting, unsaid, unsettled };
+}
+
 /** Everything the parts below ask about a campaign, worked out once. */
 function read(campaign, budget, now = new Date()) {
   const note = campaign.audience_mode === 'own_customers';
@@ -165,7 +197,8 @@ function read(campaign, budget, now = new Date()) {
   const age = starts ? (now.getTime() - starts.getTime()) / HOUR : 0;
   const arrived = Boolean(starts) && age >= 0 && Boolean(campaign.dispatch_completed_at || counts.delivered);
   const missing = Number(campaign.missing_amount_count) || 0;
-  const sales = coupon ? Number(campaign.attributed_sales_cents) || 0 : 0;
+  const { net, waiting, unsaid, unsettled } = coupon ? soldOf(campaign) : { net: 0, waiting: NONE, unsaid: NONE, unsettled: NONE };
+  const apartCents = waiting.cents + unsaid.cents + unsettled.cents;
   return {
     campaign, budget, now, note, coupon, counts, counted, status, running, age, arrived,
     shown: sift(counts, own),
@@ -179,9 +212,9 @@ function read(campaign, budget, now = new Date()) {
     early: arrived && running && age < 48,
     ended: ['settling', 'completed', 'cancelled'].includes(status) || takenBack({ campaign, status }),
     sales: {
-      net: sales, missing,
+      net, missing, waiting, unsaid, unsettled, apart: apartCents,
       refunded: Number(campaign.refunded_sales_cents) || 0,
-      collected: Number(extra.collected_cents ?? sales) || 0,
+      collected: extra.collected_cents === undefined ? net : Math.max(0, (Number(extra.collected_cents) || 0) - apartCents),
       open: Number(campaign.booked_open_cents) || 0,
       booked: Math.max(0, (Number(extra.booked_cents) || 0) - (Number(extra.booked_back_cents) || 0)),
       bookings: Number(extra.bookings) || 0,
@@ -318,6 +351,22 @@ function headOf(c) {
 
 // ─── What happened, and was it worth it ────────────────────────
 
+/** What was paid with its coupons and isn't a sale yet, in a sentence each; null where there is nothing. */
+function apartText({ net, waiting, unsaid, unsettled }, say = short) {
+  const more = ({ cents }) => `${say(cents)}${net > 0 ? ' more' : ''}`;
+  return [
+    waiting.cents > 0 ? `${more(waiting)} is paid and still to be picked up.` : null,
+    unsaid.cents > 0 ? `${more(unsaid)} was paid for ${unsaid.count === 1 ? 'an order' : 'orders'} nobody marked as picked up.` : null,
+    unsettled.cents > 0 ? `${more(unsettled)} is in dispute or on its way back.` : null,
+  ].filter(Boolean).join(' ') || null;
+}
+/** The same, a line each. */
+const apartRows = ({ waiting, unsaid, unsettled }) => [
+  ...(waiting.cents > 0 ? [line('Still to be picked up', cash(waiting.cents), { sub: `${plural(waiting.count, 'order')}, already paid` })] : []),
+  ...(unsaid.cents > 0 ? [line('Nobody marked as picked up', cash(unsaid.cents), { sub: `${plural(unsaid.count, 'paid order')} that closed after a day` })] : []),
+  ...(unsettled.cents > 0 ? [line('Not settled', cash(unsettled.cents), { sub: 'In dispute, or a refund on its way' })] : []),
+];
+
 function happenedOf(c) {
   const { shown, uses, reads, sales } = c;
   if (!c.arrived) return null;
@@ -339,8 +388,9 @@ function happenedOf(c) {
     return { text: `${plural(reads, 'home')} read your postcard${tapped}.`, note: null, tiles: [] };
   }
   const spent = c.spent ? `, for ${short(c.spent)} spent` : '';
-  const missing = sales.missing
+  const typed = sales.missing
     ? `${plural(sales.missing, 'in-store use')} had no amount typed in, so real sales are higher.` : null;
+  const missing = [apartText(sales), typed].filter(Boolean).join(' ') || null;
   if (!uses && c.back) {
     return { text: `${reads ? `${plural(reads, 'home')} read it. ` : ''}${plural(c.back, 'coupon was', 'coupons were')} used, and ${c.back === 1 ? 'that sale' : 'those sales'} went back in full.`, note: null, tiles: [] };
   }
@@ -353,7 +403,7 @@ function happenedOf(c) {
     return { text: `${used}, for ${short(sales.booked)} in booked work. ${short(sales.net)} has come in so far.`, note: missing, tiles: [] };
   }
   if (sales.net > 0) return { text: `${used} and ${sales.least ? 'at least ' : ''}${short(sales.net)} in sales${spent}.`, note: missing, tiles: [] };
-  return { text: `${used}${spent}.`, note: missing ? `${plural(sales.missing, 'use')} had no amount typed in, so we can’t say what they brought in.` : null, tiles: [] };
+  return { text: `${used}${spent}.`, note: [apartText(sales), sales.missing ? `${plural(sales.missing, 'use')} had no amount typed in, so we can’t say what they brought in.` : null].filter(Boolean).join(' ') || null, tiles: [] };
 }
 
 const perDollar = (cents, spent) => (cents / spent >= 10 ? `$${num(Math.floor(cents / spent))}` : `$${(cents / spent).toFixed(2)}`);
@@ -561,7 +611,7 @@ function salesSection(c) {
       rows: [
         used, line('Booked', cash(sales.booked), { sub: 'After the discount' }), line('Discounts you gave', gave), RULE,
         line('Collected', cash(sales.collected), { sub: 'Deposits, and visits already paid' }),
-        ...(sales.refunded > 0 ? [line('Refunded', `− ${cash(sales.refunded)}`, { sub: wentBack }), line('Collected, after refunds', cash(sales.net), { strong: true })] : []),
+        ...(sales.refunded > 0 ? [line('Refunded', `− ${cash(sales.refunded)}`, { sub: wentBack }), line('Collected, after refunds', cash(sales.net), { strong: true })] : []), ...apartRows(sales),
         RULE, line('Still to collect', cash(sales.open), { sub: 'Booked, less what was collected' }), ...cost,
       ],
       note: { icon: 'info', text: 'Booked work counts as sales once it’s paid for.' },
@@ -570,10 +620,11 @@ function salesSection(c) {
   const withAmount = uses - sales.missing;
   return {
     key: 'sales', icon: 'dollar', title: 'Sales and cost', intro: null, callout: null,
-    summary: withAmount > 0 ? `${least(short(sales.net))} recorded${!sales.missing && uses > 1 ? ` · all ${num(uses)} uses have an amount` : ''}` : 'No amounts yet',
+    summary: !sales.net && sales.waiting.cents > 0 && !sales.unsaid.count && !sales.unsettled.count && !sales.missing && !sales.refunded ? 'Nothing picked up yet' : !sales.net && sales.apart > 0 ? '$0 recorded' : withAmount > 0 ? `${least(short(sales.net))} recorded${!sales.missing && uses > 1 && !sales.apart ? ` · all ${num(uses)} uses have an amount` : ''}` : 'No amounts yet',
     rows: [
       used,
-      line('Recorded sales', withAmount > 0 ? least(cash(sales.net)) : 'No amount yet', { strong: true, sub: sales.missing ? `After the discount, from ${num(withAmount)} of ${plural(uses, 'use')}` : 'After the discount' }),
+      line('Recorded sales', withAmount > 0 ? (sales.net ? least(cash(sales.net)) : cash(0)) : 'No amount yet', { strong: true, sub: sales.apart ? 'After the discount, once picked up' : sales.missing ? `After the discount, from ${num(withAmount)} of ${plural(uses, 'use')}` : 'After the discount' }),
+      ...apartRows(sales),
       ...(sales.missing ? [line('Uses with no amount', num(sales.missing))] : []),
       line('Discounts you gave', gave, { sub: c.back ? 'Also on the sales that went back' : null }), line('Refunds', cash(sales.refunded), { sub: wentBack }), ...cost,
     ],
@@ -612,8 +663,9 @@ function profitOf(c) {
   const { sales, spent, margin } = c;
   // A booking is discounted as a whole and paid for in parts: until it is all in, there is nothing to say.
   if (!c.coupon || !(sales.net > 0) || sales.open > 0 || sales.discountsUnknown > sales.missing) return null;
-  // The discount of the sales that weren't given back.
-  const discount = sales.refunded > 0 ? Math.round((sales.discount * sales.net) / (sales.net + sales.refunded)) : sales.discount;
+  // The discount of the sales alone: not of what went back, nor of what isn't picked up.
+  const rest = sales.refunded + sales.apart;
+  const discount = rest > 0 ? Math.round((sales.discount * sales.net) / (sales.net + rest)) : sales.discount;
   const full = sales.net + discount;
   if (!margin) return { full, discount, left: null };
   const goods = Math.round((full * (100 - margin)) / 100);
@@ -633,11 +685,11 @@ function profitSection(c) {
     sub: margin ? null : 'Optional. It tells you what a mailing leaves you, and how many sales cover the next one.' };
   const base = { key: 'profit', icon: 'chart', title: 'Profit estimate', intro: null, callout: null, ask };
   if (!margin) return { ...base, summary: 'Say what you keep of a sale', rows: [], note: null };
-  const withAmount = uses - sales.missing;
+  const withAmount = uses - sales.missing - sales.waiting.count - sales.unsaid.count - sales.unsettled.count;
   return {
     ...base, summary: leftText(profit),
     rows: [
-      line('These sales at full price', cash(profit.full)), line(sales.refunded > 0 ? 'Discounts on the sales you kept' : 'Discounts you gave', `− ${cash(profit.discount)}`),
+      line('These sales at full price', cash(profit.full)), line(sales.refunded > 0 || sales.apart > 0 ? 'Discounts on the sales you kept' : 'Discounts you gave', `− ${cash(profit.discount)}`),
       line(`Goods and labor (${100 - margin}% of full price)`, `− ${cash(profit.goods)}`), line('Advertising', `− ${cash(spent)}`), RULE,
       line('Left after these costs', leftText(profit), { strong: true, sub: 'Before payment fees and overhead', tone: profit.left < 0 ? 'error' : 'success' }),
     ],
@@ -757,4 +809,4 @@ function pageFor(campaign, budget, { compare = null, notes = null, around = null
   };
 }
 
-module.exports = { smallerDiscount, pageFor, sift, countsOf, TENS_LINE, PRIVATE, K, words: { num, cash, short, plural, perDollar, plus }, safe, apart, read, line, RULE, statusOf };
+module.exports = { smallerDiscount, pageFor, sift, countsOf, TENS_LINE, PRIVATE, K, words: { num, cash, short, plural, perDollar, plus }, safe, apart, read, soldOf, apartText, line, RULE, statusOf };

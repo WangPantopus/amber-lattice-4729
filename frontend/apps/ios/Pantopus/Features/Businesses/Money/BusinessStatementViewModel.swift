@@ -97,10 +97,8 @@ public final class BusinessStatementViewModel {
         let asked = month
         do {
             let data = try await api.requestData(BusinessMoneyEndpoints.statementCSV(businessId: businessId, month: asked))
-            let folder = FileManager.default.temporaryDirectory
-                .appendingPathComponent("statements-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let file = folder.appendingPathComponent("pantopus-statement-\(asked).csv")
+            // The month's money belongs to this account: this folder also goes at sign-out and at the next launch.
+            let file = try HomeDocumentTemporaryFiles.makeDirectory().appendingPathComponent("pantopus-statement-\(asked).csv")
             try data.write(to: file, options: [.atomic, .completeFileProtection])
             return file
         } catch {

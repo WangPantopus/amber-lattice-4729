@@ -389,6 +389,9 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
           <TaskQuotesButton actorId={preview.actorId} gigId={preview.gigId} asked={asked} onOpen={() => onCompare(asked)} />
         </>
       )}
+      <Link className={outline + ' flex items-center justify-center'} href={`/app/gigs/new?editGigId=${encodeURIComponent(preview.gigId)}&quiet=1`}>
+        Change the day or time
+      </Link>
       {warning}
     </section>
   );

@@ -13,6 +13,10 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { formatTimeAgo } from '@pantopus/ui-utils';
 import { offersPath } from '@/components/deals/items/paths';
 import { useDealItems } from '@/lib/takenCareOf';
+import DecisionSheet from '@/components/decision/DecisionSheet';
+import { rowsOf, TradeRows, TradeWhole } from '@/components/trades/TradeWhole';
+import { useListingTrades } from '@/components/trades/useTrades';
+import { firstOf } from '@/components/trades/words';
 
 const STATUS_META: Record<string, { icon: typeof Clock; color: string; label: string }> = {
   pending:   { icon: Clock,         color: '#f59e0b', label: 'Pending' },
@@ -41,6 +45,14 @@ function ListingOffersContent() {
   const [counterAmount, setCounterAmount] = useState('');
 
   useEffect(() => { if (!getAuthToken()) router.push('/login'); }, [router]);
+
+  // Trades offered for this item stand below the offers of money.
+  const tradeRead = useListingTrades(listingId, !!getAuthToken());
+  const trades = rowsOf(tradeRead.data, listingId);
+  // Kept in an agreed trade, as the item asked for or as one that I gave: until that ends, an offer of money can only be declined.
+  const keptBy = tradeRead.data?.find((trade) => trade.status === 'accepted') ?? null;
+  const [lookedAt, setLookedAt] = useState<string | null>(null);
+  const looked = trades.find((trade) => trade.id === lookedAt) ?? null;
 
   const fetchOffers = useCallback(async () => {
     if (!listingId) return;
@@ -173,14 +185,16 @@ function ListingOffersContent() {
 
               {isPending && !isActioning && counteringId !== offer.id && (
                 <div className="flex items-center gap-2">
-                  <button onClick={() => handleAccept(offer)} className="flex-1 py-2 bg-green-700 text-white rounded-lg text-sm font-semibold hover:bg-green-800 transition">Accept</button>
+                  {!keptBy && <><button onClick={() => handleAccept(offer)} className="flex-1 py-2 bg-green-700 text-white rounded-lg text-sm font-semibold hover:bg-green-800 transition">Accept</button>
                   <button onClick={() => { setCounteringId(offer.id); setCounterAmount(offer.amount != null ? String(offer.amount) : ''); }}
-                    className="flex-1 py-2 border border-indigo-500 text-indigo-600 rounded-lg text-sm font-semibold hover:bg-indigo-50 transition">Counter</button>
+                    className="flex-1 py-2 border border-indigo-500 text-indigo-600 rounded-lg text-sm font-semibold hover:bg-indigo-50 transition">Counter</button></>}
                   <button onClick={() => handleDecline(offer)} className="flex-1 py-2 border border-red-200 text-red-600 rounded-lg text-sm font-semibold hover:bg-red-50 transition">Decline</button>
                 </div>
               )}
 
-              {counteringId === offer.id && (
+              {(isPending || offer.status === 'countered') && keptBy && <p className="mt-2 text-sm text-app-text-secondary" data-testid="offer.keptFor">Kept for {firstOf(keptBy)}.{isPending ? ' You can accept this if it goes back on sale.' : ''}</p>}
+
+              {counteringId === offer.id && !keptBy && (
                 <div className="flex items-center gap-2">
                   <div className="flex items-center flex-1 border border-app-border rounded-lg px-3 bg-app-surface">
                     <span className="text-sm font-bold text-app-text">$</span>
@@ -213,8 +227,10 @@ function ListingOffersContent() {
           <div role="alert">
             <ErrorState message="We couldn't load the offers. Please try again." onRetry={loadOffers} />
           </div>
-        ) : undefined}
+        ) : trades.length ? () => null : undefined}
+        renderFooter={trades.length ? () => <div className="mt-3"><TradeRows trades={trades} onOpen={(trade) => setLookedAt(trade.id)} /></div> : undefined}
       />
+      <DecisionSheet onClose={() => setLookedAt(null)} opened={!looked ? null : { kind: 'other', name: `trade:${looked.id}`, body: (id) => <TradeWhole trade={looked} headingId={id} /> }} />
     </div>
   );
 }

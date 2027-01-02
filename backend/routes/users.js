@@ -6651,6 +6651,14 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     };
 
+    // Do this before removing the buyer link. Unresolved holds stay on the
+    // order for the retention worker. A failed cleanup must be retryable.
+    try {
+      await require('../services/businessCommerce/orderAddress').forget(userId);
+    } catch (error) {
+      return stopDeletion('orderAddresses', 'BusinessOrder', error);
+    }
+
     // The notes they wrote on past storefront orders are their own words: blanked before the account goes. The order
     // rows stay for the businesses, naming nobody (their customer column empties itself when the account is deleted).
     const { error: orderNotesError } = await supabaseAdmin.from('BusinessOrder').update({ customer_note: null })

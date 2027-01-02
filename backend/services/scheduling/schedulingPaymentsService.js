@@ -398,12 +398,12 @@ async function wayToPay(paymentId) {
 const NOTHING_TAKEN = new Set(['authorization_failed', 'canceled']);
 
 /**
- * A business's booking that nothing was taken for is closing: Stripe lets its payment go, so that no other card works on
- * it. Throws when Stripe can't say it has.
+ * A booking that nothing was taken for is closing: Stripe lets its payment go, so that no other card works on it. Throws
+ * when Stripe can't say it has.
  * @returns {Promise<boolean>} false: there may be something to give back
  */
-async function letGoUntaken(booking, payment) {
-  if (booking.owner_type !== 'business' || !NOTHING_TAKEN.has(payment.payment_status)) return false;
+async function letGoUntaken(payment) {
+  if (!NOTHING_TAKEN.has(payment.payment_status)) return false;
   await stripeService.cancelAuthorization(payment.id, { askStripe: true });
   return true;
 }
@@ -502,7 +502,7 @@ async function refundForBooking({ booking, initiatedBy, reason = 'booking_cancel
     .maybeSingle();
   if (!payment) return { refunded: false };
   try {
-    if (await letGoUntaken(booking, payment)) return { refunded: false, amount: 0 };
+    if (await letGoUntaken(payment)) return { refunded: false, amount: 0 };
   } catch (err) {
     logger.error('[schedulingPaymentsService] unpaid payment not let go', { paymentId: payment.id, error: err.message });
     return { refunded: false, error: err.message };
@@ -537,10 +537,11 @@ async function refundForBooking({ booking, initiatedBy, reason = 'booking_cancel
 
 /**
  * The refund a cancel now gives: the policy's, which is for guests who change their mind. A business that cancels gives
- * back all of it (`byOwner`), as does cancelling a booking it hasn't accepted yet: it took nothing it can keep.
+ * back all of it (`byOwner`), as does cancelling a booking nobody has accepted yet, a person's and a home's too: nothing
+ * was taken that could be kept.
  */
 function cancelRefundCents(booking, amountTotal, nowMs = Date.now(), { byOwner = false } = {}) {
-  if (booking.owner_type === 'business' && (byOwner || booking.status === 'pending')) return amountTotal;
+  if (booking.status === 'pending' || (booking.owner_type === 'business' && byOwner)) return amountTotal;
   return computeRefundCents({ policy: booking.policy_snapshot || {}, amountTotal, startAtMs: Date.parse(booking.start_at), nowMs });
 }
 
@@ -595,13 +596,13 @@ async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false
   };
   let payment = await read();
   try {
-    if (await letGoUntaken(booking, payment)) payment = await read();
+    if (await letGoUntaken(payment)) payment = await read();
   } catch (err) {
     logger.warn('[schedulingPaymentsService] unpaid payment not let go', { bookingId: booking.id, error: err.message });
     throw unchecked();
   }
   const decidedAt = new Date();
-  const taken = booking.owner_type !== 'business' || payment.payment_status !== 'canceled';
+  const taken = payment.payment_status !== 'canceled';
   const policyAmount = taken ? cancelRefundCents(booking, payment.amount_total, decidedAt.getTime(), { byOwner }) : 0;
   const amount = Math.max(0, policyAmount - (payment.refunded_amount || 0));
   const { data, error: saveError } = await supabaseAdmin.rpc('cancel_booking_with_refund', {
@@ -621,8 +622,8 @@ const REFUND_SENT = 'We sent your refund. Your bank can take a few days to show 
 // Why a request turned down is refunded (refundForBooking): kept on its refund request, which says whose it is.
 const DECLINED = 'booking_declined';
 // What was taken for a declined booking and can still be given back here: a card held, or money not paid out yet (and
-// never disputed, which only support refunds).
-const CAN_GIVE_BACK = new Set(['authorize_pending', 'authorized', 'captured_hold']);
+// never disputed, which only support refunds). After a refused card nothing is, but its payment still has to be let go.
+const CAN_GIVE_BACK = new Set(['authorize_pending', 'authorization_failed', 'authorized', 'captured_hold']);
 
 /**
  * What a cancelled or declined booking gives back, as its customer reads it: "$60.00 comes back to your card." Null when
@@ -731,8 +732,10 @@ async function cancellationPayment(booking, retry = false) {
         return cancellationPayment(booking);
       }
       const held = payment.payment_status !== 'captured_hold';
+      const left = payment.payment_status === 'authorization_failed' ? "Your card wasn't charged, but its payment isn't closed yet"
+        : held ? "The hold on your card didn't come off" : "Your refund didn't go through";
       return { status: 'needs_review', operation: held ? 'release' : 'refund', amount_cents: payment.amount_total, can_retry: true,
-        message: `${ended}. ${held ? "The hold on your card didn't come off" : "Your refund didn't go through"}. Try again here, or ${contact[0].toLowerCase()}${contact.slice(1)}.` };
+        message: `${ended}. ${left}. Try again here, or ${contact[0].toLowerCase()}${contact.slice(1)}.` };
     }
     if (!request) return { status: 'needs_review', can_retry: false,
       message: `${ended}, but there's a problem with its payment. ${contact} before you book another time.` };
