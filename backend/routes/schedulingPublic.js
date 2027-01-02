@@ -652,7 +652,8 @@ function checkBookingSession(req, eventType) {
 async function assertBookingReview(req, eventType) {
   checkBookingSession(req, eventType);
   await bookingService.assertMayBook(eventType, req.user);
-  const reviewed = req.body.terms_revision;
+  // With an add-on that isn't offered any more there are no terms of today to compare with: that is refused later.
+  const reviewed = eventType.added?.gone ? null : req.body.terms_revision;
   if (reviewed && reviewed !== (await publicEventType(eventType, true)).terms_revision) {
     throw new bookingService.BookingError(
       'The service changed. Review the current price, terms and available times before booking.',
@@ -803,7 +804,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
   let host = null;
   try {
     // With add-ons, terms that changed are refused only after looking for the booking they may already have (bookingService.assertSumsShown).
-    const changed = eventType.added?.gone ? null : await assertBookingReview(req, eventType).catch((err) => {
+    const changed = await assertBookingReview(req, eventType).catch((err) => {
       if (!eventType.added || err.code !== 'BOOKING_TERMS_CHANGED') throw err;
       return err;
     });
