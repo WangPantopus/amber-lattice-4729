@@ -42,7 +42,7 @@ type CancelOutcome = NonNullable<BookingManageView["cancellation_payment"]>;
 export const isUnsettled = (outcome: CancelOutcome) => !["succeeded", "not_required"].includes(outcome.status);
 
 // A business's booking has the server's own sentence for whoever cancelled it (`business_message`). A person's or a home's
-// doesn't: the server's `message` is for the customer ("your refund"), so these are for whoever cancelled on them.
+// doesn't, unless Pantopus is looking at the refund: the server's `message` is for the customer ("your refund"), so these are for whoever cancelled on them.
 function unsettledText(outcome: CancelOutcome): string {
   if (outcome.status === "pending") {
     if (outcome.operation === "release") return "The hold on their card hasn't come off yet. We'll keep trying, and you can try again here.";
