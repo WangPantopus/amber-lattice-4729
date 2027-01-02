@@ -1,5 +1,3 @@
-@file:Suppress("PackageNaming")
-
 package app.pantopus.android.ui.screens.gigs.inquiry
 
 import androidx.compose.runtime.Composable

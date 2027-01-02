@@ -1,5 +1,3 @@
-@file:Suppress("PackageNaming")
-
 package app.pantopus.android.ui.screens.gigs.inquiry
 
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteVisitTerms

@@ -89,12 +89,10 @@ import com.stripe.android.paymentsheet.rememberPaymentSheet
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-@Suppress("CyclomaticComplexMethod", "LongParameterList")
+@Suppress("CyclomaticComplexMethod")
 @Composable
 fun GigDetailScreen(
     onBack: () -> Unit = {},
-    /** The conversation a quote came in, at its message. */
-    onOpenQuote: (roomId: String, messageId: String?, businessName: String) -> Unit = { _, _, _ -> },
     onOpenChat: (
         roomId: String,
         displayName: String,
@@ -103,8 +101,7 @@ fun GigDetailScreen(
         asBusinessUserId: String?,
     ) -> Unit = { _, _, _, _, _ -> },
     onOpenPayouts: () -> Unit = {},
-    /** The poster's profile, from the Posted by card. */
-    onOpenProfile: ((String) -> Unit)? = null,
+    people: GigPersonRoutes = GigPersonRoutes(),
     /** Wave 4 (Step 6b): opens Create Business from the post-Gig 60-second worker prompt. */
     onCreateBusiness: () -> Unit = {},
     /** What a job includes, Compare bids and the one sheet (`gig_scope`); null while it is off. */
@@ -451,7 +448,7 @@ fun GigDetailScreen(
             },
             onRetry = { viewModel.load() },
             onMessageCounterparty = openChat,
-            onOpenCounterparty = onOpenProfile,
+            onOpenCounterparty = people.onProfile,
             overflowItems = overflowItems,
             // P1.C — bookmark toggle in the top bar; optimistic flip with
             // revert + toast on failure.
@@ -478,7 +475,7 @@ fun GigDetailScreen(
             scrollFooter = {
                 if (state is ContentDetailUiState.Loaded) {
                     GigLifecycleSections(viewModel, deals, onSuggestNewTime = { showRescheduleSheet = true })
-                    TaskInquiryPanel(inquiry, onOpenQuote)
+                    TaskInquiryPanel(inquiry, people.onQuote)
                     if (viewModel.isCompletedWorker()) {
                         app.pantopus.android.ui.components.GigWorkerBusinessPromptCard(
                             onCreateBusiness = onCreateBusiness,

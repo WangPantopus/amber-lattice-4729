@@ -1,5 +1,3 @@
-@file:Suppress("PackageNaming", "TooManyFunctions")
-
 package app.pantopus.android.ui.screens.gigs.inquiry
 
 import androidx.compose.runtime.Immutable
@@ -48,6 +46,12 @@ data class TaskInquirySource(
             answer.businesses.distinctBy { it.businessId }.size == answer.businesses.size &&
             answer.businesses.all { isUuid(it.businessId) && it.name.isNotEmpty() }
 
+    /** Where the question to one business about this version of the task is kept. */
+    fun slot(
+        version: Int,
+        businessId: String,
+    ) = TaskInquirySlot(actorId, gigId, version, businessId)
+
     companion object {
         private val SESSION_SCOPE = Regex("[a-f0-9]{64}")
 
@@ -67,6 +71,16 @@ data class TaskInquirySource(
 }
 
 private fun isUuid(value: String): Boolean = runCatching { UUID.fromString(value) }.isSuccess
+
+private fun <T> NetworkResult<T>.orThrow(): T =
+    when (this) {
+        is NetworkResult.Success -> data
+        is NetworkResult.Failure -> throw IOException(error)
+    }
+
+private fun need(holds: Boolean) {
+    if (!holds) throw IOException("The answer is about something else")
+}
 
 @Immutable
 data class TaskInquiryUi(
@@ -168,15 +182,9 @@ class TaskInquiryViewModel
         ): Map<String, TaskInquiryDraft> =
             buildMap {
                 choices.businesses.forEach { business ->
-                    store.read(slot(asked, choices.scopeVersion, business.businessId))?.let { put(business.businessId, it) }
+                    store.read(asked.slot(choices.scopeVersion, business.businessId))?.let { put(business.businessId, it) }
                 }
             }
-
-        private fun slot(
-            asked: TaskInquirySource,
-            version: Int,
-            businessId: String,
-        ) = TaskInquirySlot(asked.actorId, asked.gigId, version, businessId)
 
         fun edit(business: TaskBusinessDto) {
             val asked = source ?: return
@@ -207,7 +215,7 @@ class TaskInquiryViewModel
             if (ui.isHeld || (!discard && !ui.canSend)) return
             work {
                 val draft = if (discard) null else TaskInquiryDraft(asked.updatedAt, ui.message)
-                val kept = runCatching { keep(slot(asked, choices.scopeVersion, business.businessId), draft) }.isSuccess
+                val kept = runCatching { keep(asked.slot(choices.scopeVersion, business.businessId), draft) }.isSuccess
                 if (!isCurrent(asked)) return@work
                 if (kept) {
                     _ui.update { it.copy(selectedId = null, text = "", notice = if (discard) "" else "Draft saved on this device.") }
@@ -251,7 +259,7 @@ class TaskInquiryViewModel
             val ui = _ui.value
             val business = ui.selected ?: return
             val version = ui.choices?.scopeVersion ?: return
-            val slot = slot(asked, version, business.businessId)
+            val slot = asked.slot(version, business.businessId)
             reading?.cancel()
             work {
                 val sent =
@@ -340,16 +348,6 @@ class TaskInquiryViewModel
                 } else {
                     throw IOException(answer.error)
                 }
-        }
-
-        private fun <T> NetworkResult<T>.orThrow(): T =
-            when (this) {
-                is NetworkResult.Success -> data
-                is NetworkResult.Failure -> throw IOException(error)
-            }
-
-        private fun need(holds: Boolean) {
-            if (!holds) throw IOException("The answer is about something else")
         }
 
         private class QuestionRefused : Exception() {

@@ -243,6 +243,7 @@ import app.pantopus.android.ui.screens.compose.pulse.PulseComposeViewModel
 import app.pantopus.android.ui.screens.connections.ConnectionsChatTarget
 import app.pantopus.android.ui.screens.connections.ConnectionsScreen
 import app.pantopus.android.ui.screens.contentdetail.GigDetailScreen
+import app.pantopus.android.ui.screens.contentdetail.GigPersonRoutes
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailScreen
 import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailViewModel
@@ -9036,14 +9037,24 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     GigDetailScreen(
                         deals = rememberGigDealRoutes(navController, entry.arguments?.getString(ChildRoutes.GIG_DETAIL_ID_KEY).orEmpty()),
                         onBack = { navController.popBackStack() },
-                        onOpenQuote = { roomId, messageId, name ->
-                            val initial = name.take(1).uppercase()
-                            navController.navigate(
-                                ChildRoutes.chatConversationRoom(roomId, name, initial, verified = false, scrollToMessageId = messageId),
-                            )
-                        },
+                        people =
+                            remember(navController) {
+                                GigPersonRoutes(
+                                    onProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
+                                    onQuote = { roomId, messageId, name ->
+                                        navController.navigate(
+                                            ChildRoutes.chatConversationRoom(
+                                                roomId = roomId,
+                                                displayName = name,
+                                                initials = name.take(1).uppercase(),
+                                                verified = false,
+                                                scrollToMessageId = messageId,
+                                            ),
+                                        )
+                                    },
+                                )
+                            },
                         onOpenPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
-                        onOpenProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
                         onCreateBusiness = { navController.navigate(ChildRoutes.CREATE_BUSINESS) },
                         onOpenChat = { roomId, displayName, initials, verified, asBusinessUserId ->
                             navController.navigate(
