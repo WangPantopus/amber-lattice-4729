@@ -741,6 +741,14 @@ async function unfreeze(dispatchId) {
   }
 }
 
+/** What the payee gets of a payment refunded in part: all that is left of a deposit, of a price the share it had. Pure. */
+function partRefundShare(payment) {
+  const left = payment.amount_total - (Number(payment.refunded_amount) || 0);
+  if ((payment.metadata?.role || 'price') === 'deposit') return left;
+  const before = payment.metadata?.original_to_payee_cents ?? payment.amount_to_payee;
+  return Math.min(left, Math.max(0, Math.round((before * left) / payment.amount_total)));
+}
+
 /**
  * A dispatch payment refunded in part (a deposit kept in part; a part refund by the Pantopus team) is paid out for
  * what is left. The payee's share is priced again for exactly what was refunded: a deposit carries no fee, so what is
@@ -760,8 +768,7 @@ async function releaseAfterPartRefund(paymentId) {
       to_payee: payment.metadata?.original_to_payee_cents ?? payment.amount_to_payee,
       fee: payment.metadata?.original_platform_fee_cents ?? (payment.amount_platform_fee || 0),
     };
-    const deposit = (payment.metadata?.role || 'price') === 'deposit';
-    const toPayee = deposit ? left : Math.min(left, Math.max(0, Math.round((before.to_payee * left) / payment.amount_total)));
+    const toPayee = partRefundShare(payment);
     const { data, error } = await supabaseAdmin.from('Payment').update({
       amount_to_payee: toPayee, amount_platform_fee: left - toPayee,
       metadata: { ...payment.metadata, repriced_refunded_amount: refunded, original_to_payee_cents: before.to_payee, original_platform_fee_cents: before.fee },
@@ -899,5 +906,5 @@ module.exports = {
   META_TYPE, MIN_CENTS, MAX_CENTS, HOLD_STATES, CAPTURED_STATES, TAKEABLE,
   isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund,
   freeze, unfreeze, releasable, paymentsOf, titlesFor, viewFor, onPaymentEvent, sheetOf,
-  stalled, mayTryAgain, endingSoon, learnStalled, matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, releaseAfterPartRefund, releaseOrphans,
+  stalled, mayTryAgain, endingSoon, learnStalled, matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, partRefundShare, releaseAfterPartRefund, releaseOrphans,
 };
