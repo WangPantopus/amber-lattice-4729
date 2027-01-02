@@ -653,6 +653,22 @@ async function notifyRefundNotThrough({ request, payment, tries, refused, why = 
     label: 'refund-not-through', meta: { paymentId: payment.id, requestId: request.id } });
 }
 
+/** A shop has a returned order back, and its refund hasn't gone out three days later (businessCommerce/orderReturns.js). Told once; it names nobody. `why`: one sentence. */
+async function notifyReturnWaits({ id, cents, why, stopped, orderNumber }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const amount = `$${(cents / 100).toFixed(2)}`;
+  const page = `${appBaseUrl()}/app/admin/handovers?money=${encodeURIComponent(`return:${id}`)}`;
+  const words = [
+    `A shop has something back from a customer since three days, and the refund of ${amount} hasn’t gone out. ${why}`,
+    stopped ? 'Look at the payment at Stripe. If you gave it back there, or settled it another way, say so here, and nothing more is sent for it:'
+      : 'It still goes by itself once it can. If you settle it with them another way, say so here, and nothing more is sent for it:', page,
+  ];
+  return deliver({ to, subject: `[Pantopus] A return’s refund of ${amount} hasn’t gone out`, text: [...words, `Order: ${orderNumber}`].join('\n\n'),
+    html: `${words.map((one) => (one === page ? `<p><a href="${escapeHtml(page)}">This return in Pantopus</a></p>` : `<p>${escapeHtml(one)}</p>`)).join('\n')}\n<p>Order: ${escapeHtml(orderNumber)}</p>`,
+    label: 'return-waits', meta: { returnId: id } });
+}
+
 /** Staff had given a refund back at Stripe and closed ours, and then Stripe made ours after all: the customer may have the money twice. Told once. */
 async function notifyClosedRefundCame({ request, payment, refundId, givenCents }) {
   const to = await recipients();
@@ -1142,6 +1158,7 @@ module.exports = {
   notifyRefundSentBack,
   notifyRefundNotThrough,
   notifyClosedRefundCame,
+  notifyReturnWaits,
   notifyOwnRefundSentBack,
   notifyHandoverProblem, notifyHoldsStopped, notifyBookingNotUndone,
   notifyTaskFee,

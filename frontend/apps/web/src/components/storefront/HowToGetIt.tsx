@@ -1,6 +1,6 @@
 'use client';
 
-import { Clock, Package, Store, Truck } from 'lucide-react';
+import { Clock, Package, Store, Truck, Undo2 } from 'lucide-react';
 import type { PublicCatalogItem } from '@pantopus/api';
 import type { ShopItem } from '@pantopus/api/endpoints/storefrontOrders';
 import { streetLine } from '@/components/business/shared/streetLine';
@@ -23,6 +23,7 @@ export default function HowToGetIt({ item, store, pickupFromSearch }: { item: Pu
   // Only there while the shop really brings it: nothing of it while it takes no orders, or while this can't be had.
   const delivery = paused || whyNot(item) ? undefined : (item as ShopItem).delivery;
   const shipping = paused || whyNot(item) ? undefined : (item as ShopItem).shipping;
+  const returns = paused || whyNot(item) ? undefined : (item as ShopItem).returns;
   // A first time goes the moment it can't be ordered for any more, also while this is open.
   const inTime = useStillAhead(delivery?.next.order_by);
   // A batch is picked up in its own window, which stands above this.
@@ -72,6 +73,7 @@ export default function HowToGetIt({ item, store, pickupFromSearch }: { item: Pu
         {row(Store, 'Pickup, free', [when, street])}
         {delivery && row(Truck, `Delivery, ${delivery.is_free ? 'free' : delivery.fee_text}`, [brought || ''])}
         {shipping && row(Package, `Shipping, ${shipping.is_free ? 'free' : shipping.fee_text}`, [shipping.text])}
+        {returns && row(Undo2, returns.title, [returns.line])}
         {row(Clock, ahead ?? 'Changed your mind?', [cancel])}
       </ul>
     </section>

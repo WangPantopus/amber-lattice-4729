@@ -14,6 +14,7 @@ extension BusinessOrdersViewModel {
             switch $0 {
             case .scheduled: takesSchedule
             case .refundAsks: refundAsksCount > 0 || tab == .refundAsks
+            case .returnAsks: returnAsksCount > 0 || tab == .returnAsks
             case .onTheWay: tab == .onTheWay || !orders(.onTheWay).isEmpty
             default: true
             }
@@ -30,6 +31,7 @@ extension BusinessOrdersViewModel {
         case .onTheWay: Self.decisionsFirst(open.filter(\.hasLeft))
         case .completed: finished
         case .refundAsks: refundAsks ?? []
+        case .returnAsks: returnAsks ?? []
         }
     }
 
@@ -56,6 +58,7 @@ extension BusinessOrdersViewModel {
         case .scheduled: counts?.scheduled ?? orders(tab).count
         case .completed: nil
         case .refundAsks: refundAsksCount
+        case .returnAsks: returnAsksCount
         }
     }
 }

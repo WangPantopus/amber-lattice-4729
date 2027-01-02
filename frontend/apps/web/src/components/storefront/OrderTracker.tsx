@@ -20,6 +20,7 @@ import { useSocketConnected } from '@/hooks/useSocket';
 import { activityHref } from '@/lib/activityHub';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
+import OrderReturn, { isQuietReturn } from '@/components/orderHelp/OrderReturn';
 import OrderHelp, { reportsItems } from '@/components/orderHelp/OrderHelp';
 import ReorderReminder from './ReorderReminder';
 import { asMyself } from './asMyself';
@@ -60,6 +61,7 @@ export default function OrderTracker({ id }: { id: string }) {
   const [held, setHeld] = useState<boolean | null>(null);
   const [reporting, setReporting] = useState(0);
   const [asking, setAsking] = useState(0);
+  const [writing, setWriting] = useState<{ about?: string } | null>(null);
   useEffect(() => {
     if (isToken(id)) setGuest({ token: id, email: '' });
     else {
@@ -88,7 +90,9 @@ export default function OrderTracker({ id }: { id: string }) {
       // check can be ended early.
       const answer = query.state.data;
       const settling = answer && !answer.needs_proof && ['releasing', 'paid'].includes(answer.order.payment_state ?? '') && status !== 'completed' && status !== 'no_show';
-      if (CLOSED.has(status)) return settling ? 20_000 : guest?.proof ? 60_000 : false;
+      // Something on its way back: the shop answers, or says it has it.
+      const returning = answer && !answer.needs_proof && ['asked', 'accepted', 'sent', 'refunding'].includes(answer.order.returns?.state ?? '');
+      if (CLOSED.has(status)) return settling || returning ? 20_000 : guest?.proof ? 60_000 : false;
       // A guest's read is a POST from a network others share: asked half as often.
       return guest ? 20_000 : !connected ? 10_000 : 60_000;
     },
@@ -271,6 +275,11 @@ export default function OrderTracker({ id }: { id: string }) {
     if (shopPage) router.push(`${shopPage}?bag=1`);
   };
   const action = 'inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
+  const returned = (mine: NonNullable<BuyerOrder['returns']>) => (
+    <OrderReturn key={`return-${order.id}`} order={order} mine={mine} onWrite={order.help ? (about) => setWriting({ about }) : undefined}
+      onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
+      onAgain={async () => { const { data, isError } = await read.refetch(); return isError || !data || data.needs_proof ? undefined : data.order; }} />
+  );
 
   return (
     <div className="space-y-4" data-testid="order-tracker" data-status={order.status}>
@@ -397,10 +406,13 @@ export default function OrderTracker({ id }: { id: string }) {
 
       {order.status === 'completed' && !guest && getAuthToken() !== null && <ReorderReminder key={order.id} orderId={order.id} pickedUpAt={order.completed_at} zone={order.pickup_timezone} />}
 
+      {order.returns && !guest && !isQuietReturn(order.returns) && returned(order.returns)}
       {order.help && !guest && (
-        <OrderHelp key={order.id} order={order} reporting={reporting} asking={asking} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
+        <OrderHelp key={`help-${order.id}`} order={order} reporting={reporting} asking={asking} writing={writing} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
           onAgain={async () => { const { data, isError } = await read.refetch(); return isError || !data || data.needs_proof ? undefined : data.order; }} />
       )}
+
+      {order.returns && !guest && isQuietReturn(order.returns) && returned(order.returns)}
 
       {comes && low && <DeliveryCard order={order} guest={guest} onChanging={(open) => setHeld(open ? true : null)} onMissing={onMissing} />}
 

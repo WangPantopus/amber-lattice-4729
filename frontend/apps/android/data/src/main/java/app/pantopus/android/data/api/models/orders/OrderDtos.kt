@@ -153,6 +153,8 @@ data class BuyerOrderDto(
     val fulfillment: OrderFulfillmentDto? = null,
     /** The shop ships it, and where it is; never beside [delivery]. */
     val shipping: OrderShippingDto? = null,
+    /** Sending it back: the rule it was sold under, and the return there is. */
+    val returns: BuyerReturnDto? = null,
 ) {
     val isUnconfirmed: Boolean get() = pickupProof == PICKUP_UNCONFIRMED
 
@@ -285,6 +287,8 @@ data class BusinessOrderDto(
     val fulfillment: OrderFulfillmentDto? = null,
     /** The shop ships it, and where it is; never beside [delivery]. */
     val shipping: OrderShippingDto? = null,
+    /** Its customer wants to send something back; only for someone who may refund. A live message leaves it out. */
+    @Json(name = "order_return") val orderReturn: ShopReturnDto? = null,
 ) {
     val isUnconfirmed: Boolean get() = pickupProof == PICKUP_UNCONFIRMED
 
@@ -318,6 +322,8 @@ data class BusinessOrderCountsDto(
     val scheduled: Int? = null,
     /** Orders whose customer asks for the money back; null for someone who may not refund, and from an older server. */
     @Json(name = "refund_asks") val refundAsks: Int? = null,
+    /** Returns that wait for the shop; null for someone who may not refund, and from an older server. */
+    @Json(name = "return_asks") val returnAsks: Int? = null,
 )
 
 /** One page of the business's queue, with the whole queue's counts and the store's settings. */
@@ -495,6 +501,8 @@ data class CommerceSettingsDto(
     @Json(name = "car_side_instructions") val carSideInstructions: String? = null,
     /** Each location's own words, for a shop with several; null for every other, and from an older server. */
     @Json(name = "location_words") val locationWords: List<LocationWordsDto>? = null,
+    /** Returns; null from an older server, and from the answer to a change. */
+    val returns: ReturnSettingsDto? = null,
 ) {
     override fun toString(): String = "CommerceSettingsDto(orderingEnabled=$orderingEnabled)"
 }

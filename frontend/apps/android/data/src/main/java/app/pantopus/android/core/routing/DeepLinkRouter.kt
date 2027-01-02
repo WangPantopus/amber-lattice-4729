@@ -1541,8 +1541,11 @@ object DeepLinkRouter {
         query: String,
     ): Destination? {
         val businessId = segments.getOrNull(1)?.takeIf(MAIL_UUID::matches)
-        // `…/orders?status=refund_asks`: the orders whose refund was asked for, in an order's place.
-        val asks = Paths.queryParam(query, "status")?.takeIf { it == "refund_asks" && segments.size == BUSINESS_ORDER_ID_AT }
+        // `…/orders?status=refund_asks`: the orders whose refund was asked for, or (`return_asks`) that wait to be sent back,
+        // in an order's place.
+        val asks =
+            Paths.queryParam(query, "status")
+                ?.takeIf { (it == "refund_asks" || it == "return_asks") && segments.size == BUSINESS_ORDER_ID_AT }
         if (asks != null && businessId != null && segments[2] == "orders") return Destination.BusinessOrder(businessId.lowercase(), asks)
         val orderId = segments.getOrNull(BUSINESS_ORDER_ID_AT)?.takeIf(MAIL_UUID::matches)
         val isOrder = segments.size == BUSINESS_ORDER_ID_AT + 1 && segments[2] == "orders"

@@ -325,6 +325,7 @@ struct NeedsYouLook: Equatable {
         "order_help": amber(.receiptText),
         "refund_asked": business(.receiptText),
         "refund_ask": sky(.creditCard),
+        "order_return": sky(.package),
         "order_ready": NeedsYouLook(.shoppingBag, Theme.Color.success, Theme.Color.successBg),
         "bill": amber(.receiptText),
         "money_request": amber(.receiptText),

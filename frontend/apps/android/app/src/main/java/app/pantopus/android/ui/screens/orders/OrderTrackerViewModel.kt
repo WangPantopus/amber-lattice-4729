@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.models.orders.ReturnState
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.orders.CommerceCode
@@ -85,7 +86,8 @@ class OrderTrackerViewModel
                         val order = _ui.value.order
                         // Also after pickup, while they wait for the shop's answer or for the money, and once it ended, while its
                         // card is being settled.
-                        if (order?.isOpen != false || order.help?.state in WAITS_FOR || order.isSettling) read()
+                        val waits = order?.help?.state in WAITS_FOR || order?.returns?.state in ReturnState.OPEN
+                        if (order?.isOpen != false || waits || order.isSettling) read()
                     }
                 }
         }

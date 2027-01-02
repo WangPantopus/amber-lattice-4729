@@ -356,7 +356,7 @@ router.post('/', async (req, res) => {
         break;
 
       case 'customer.subscription.created':
-        await handlePersonaSubscriptionCreated(event.data.object, event.account);
+        await heardPersonaSubscriptionCreated(event.data.object, event.account);
         break;
 
       case 'customer.subscription.updated':
@@ -368,7 +368,7 @@ router.post('/', async (req, res) => {
         break;
 
       case 'invoice.paid':
-        await handlePersonaInvoicePaid(event.data.object, event.account);
+        await heardPersonaInvoicePaid(event.data.object, event.account);
         break;
 
       case 'invoice.payment_failed':
@@ -3105,10 +3105,51 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
   }
 }
 
+const idOf = (it) => (typeof it === 'object' ? it?.id : it) || null;
+
+// Whether `what` happened went onto the staff's case of an account that Stripe
+// doesn't let us into any more. False for every other error, and for an account
+// that is none of ours: then the event has to come again. A key of ours that is
+// refused for everything throws: it says nothing about that account.
+async function ontoAccountCase(err, stripeAccountId, what) {
+  if (!stripeService.refusedAccount(err) || await stripeService.reachesAccount(stripeAccountId)) return false;
+  await stripeService.checkOwnAccount();
+  return require('../services/moneyCases').noteUnreadable(stripeAccountId, what);
+}
+
+// A subscription can renew after the creator's account was closed to us, and a
+// payment page that was open then can still be paid. Should Stripe tell us, it
+// changes no membership here, because nothing says how the subscription stands:
+// staff read of the payment. (Who came back from paying may have theirs already.)
+// One message comes for the subscription and one for its invoice, and both name
+// that invoice, so it is there once.
+async function heardPersonaSubscriptionCreated(subscription, stripeAccountId = null) {
+  try {
+    await handlePersonaSubscriptionCreated(subscription, stripeAccountId);
+  } catch (err) {
+    const price = subscription.items?.data?.[0]?.price;
+    if (subscription.status !== 'active' || !await ontoAccountCase(err, stripeAccountId, { id: idOf(subscription.latest_invoice) || subscription.id, what: 'payment',
+      subscription: subscription.id, cents: price?.unit_amount, currency: price?.currency, customer: idOf(subscription.customer) })) throw err;
+  }
+}
+async function heardPersonaInvoicePaid(invoice, stripeAccountId = null) {
+  try {
+    await handlePersonaInvoicePaid(invoice, stripeAccountId);
+  } catch (err) {
+    // (What the creator sells by themselves says so on the invoice.)
+    const meta = (invoice.parent?.subscription_details || invoice.subscription_details)?.metadata;
+    if ((meta && !meta.persona_id && !meta.fan_user_id) || !await ontoAccountCase(err, stripeAccountId, { id: invoice.id, what: 'payment',
+      subscription: shapes.subscriptionOf(invoice), cents: invoice.amount_paid, currency: invoice.currency, customer: idOf(invoice.customer) })) throw err;
+  }
+}
+
 // The membership's subscription behind a charge an event names, or null. No
 // answer from Stripe throws, so that the event comes again; what Stripe doesn't
 // know is logged and passed over. The platform's own charges aren't looked up.
-async function subscriptionOfEventCharge(charge, stripeAccountId, operation, metadata) {
+// An account that Stripe doesn't let us into any more never answers, however
+// often the event comes: `what` happened goes on the staff's list for that
+// account, and no membership changes. Not written down, the event comes again.
+async function subscriptionOfEventCharge(charge, stripeAccountId, operation, metadata, what) {
   if (!stripeAccountId) return null;
   const opts = stripeAccountOpts(stripeAccountId);
   try {
@@ -3117,6 +3158,7 @@ async function subscriptionOfEventCharge(charge, stripeAccountId, operation, met
   } catch (err) {
     logger.warn(operation, { ...metadata, error: err.message });
     if (err?.code === 'resource_missing') return null;
+    if (await ontoAccountCase(err, stripeAccountId, what)) return null;
     throw err;
   }
 }
@@ -3130,7 +3172,8 @@ async function subscriptionOfEventCharge(charge, stripeAccountId, operation, met
 async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
   if (!(charge?.refunded ?? charge?.amount_refunded >= charge?.amount)) return;
   const subscription = await subscriptionOfEventCharge(charge, stripeAccountId,
-    'persona.charge_refunded.subscription_lookup_failed', { chargeId: charge.id });
+    'persona.charge_refunded.subscription_lookup_failed', { chargeId: charge.id },
+    { id: charge.id, what: 'refund', charge: charge.id, cents: charge.amount_refunded ?? charge.amount, currency: charge.currency, customer: idOf(charge.customer) });
   if (!subscription?.metadata?.persona_id) return;
   // An earlier month given back whole leaves this one, which is paid for. (The
   // first payment may be a little older than the period it begins.)
@@ -3182,19 +3225,13 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
 // refund.failed — the member's bank sent back the refund of a membership.
 // The charge and its refund are the creator's own at Stripe, so the money
 // is with them; nothing here can repay it. The admins hear of it. Same
-// chase as above.
+// chase as above, and the same when Stripe doesn't answer.
 async function handlePersonaRefundFailed(refund, stripeAccountId = null) {
   const chargeId = typeof refund?.charge === 'object' ? refund.charge?.id : refund?.charge;
-  if (!stripeAccountId || !chargeId) return;
-  const opts = stripeAccountOpts(stripeAccountId);
-  let subscription = null;
-  try {
-    const charge = await stripe.charges.retrieve(chargeId, opts);
-    subscription = await shapes.subscriptionOfCharge(stripe, charge, opts);
-  } catch (err) {
-    logger.error('persona.refund_failed.lookup_failed', { refundId: refund.id, chargeId, error: err.message });
-    return;
-  }
+  if (!stripeAccountId || !chargeId || (refund.status && refund.status !== 'failed')) return;
+  const subscription = await subscriptionOfEventCharge(chargeId, stripeAccountId,
+    'persona.refund_failed.lookup_failed', { refundId: refund.id, chargeId },
+    { id: refund.id, what: 'refund_failed', charge: chargeId, cents: refund.amount, currency: refund.currency });
   if (!subscription?.metadata?.persona_id) return;
 
   const told = await require('../services/adminAlerts').notifyOwnRefundSentBack({
@@ -3216,7 +3253,8 @@ async function handlePersonaRefundFailed(refund, stripeAccountId = null) {
 async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null) {
   if (!dispute?.charge) return;
   const subscription = await subscriptionOfEventCharge(dispute.charge, stripeAccountId,
-    'persona.dispute.subscription_lookup_failed', { disputeId: dispute.id });
+    'persona.dispute.subscription_lookup_failed', { disputeId: dispute.id },
+    { id: dispute.id, what: 'dispute', charge: idOf(dispute.charge), cents: dispute.amount, currency: dispute.currency });
   let personaId = subscription?.metadata?.persona_id;
   let fanUserId = subscription?.metadata?.fan_user_id;
   if (!personaId || !fanUserId) return;
@@ -3352,6 +3390,8 @@ module.exports.personaWebhookHandlers = {
   handlePersonaInvoicePaymentFailed,
   handlePersonaChargeRefunded,
   handlePersonaRefundFailed,
+  heardPersonaSubscriptionCreated,
+  heardPersonaInvoicePaid,
   handlePersonaChargeDisputeCreated,
   mapSubscriptionStatus,
 };

@@ -304,18 +304,24 @@ async function carriersOf(orders) {
 
 // ── Something isn't in it ────────────────────────────────────
 
-/**
- * What goes back for lines that aren't in it: { items: [{ line, quantity, cents }], nothingLeft }. A line's part of the goods after the discount and
- * of their tax, shared out once over the whole order, so that all lines together are the goods to the cent and two halves of a line are the
- * line. The fee stays: the rest is still brought.
- */
-function priceOf(order, items, asked) {
+/** What of the goods after the discount, and of their tax, is each line's: { lines, goods, tax }, line by line. */
+function sharesOf(order, items) {
   const lines = [...items].sort((a, b) => (a.id < b.id ? -1 : 1));
   const goodsTax = order.tax_terms?.goods_tax_cents;
   const goods = tender.shareOut(order.subtotal_cents - (order.discount_cents || 0), lines.map((line) => line.line_total_cents));
-  const tax = tender.shareOut(Number.isSafeInteger(goodsTax) ? goodsTax : order.tax_cents || 0, goods);
+  return { lines, goods, tax: tender.shareOut(Number.isSafeInteger(goodsTax) ? goodsTax : order.tax_cents || 0, goods) };
+}
+
+/**
+ * What goes back for lines that aren't in it: { items: [{ line, quantity, cents }], nothingLeft }. A line's part of the goods after the discount and
+ * of their tax, shared out once over the whole order, so that all lines together are the goods to the cent and two halves of a line are the
+ * line. The fee stays: the rest is still brought. What was returned since counts as gone too (orderReturns.js). `parts`: with each one's goods and tax.
+ */
+function priceOf(order, items, asked, { parts = false } = {}) {
+  const { lines, goods, tax } = sharesOf(order, items);
   const gone = new Map();
   for (const one of (order.delivery?.left_out || []).flatMap((entry) => entry.items)) gone.set(one.line, (gone.get(one.line) || 0) + one.quantity);
+  for (const [line, quantity] of require('./orderReturns').returnedOf(order)) gone.set(line, (gone.get(line) || 0) + quantity);
   const out = asked.map(({ id, quantity }) => {
     const i = lines.findIndex((line) => line.id === id);
     if (i < 0) throw invalid('items', "That isn't on this order.");
@@ -323,8 +329,9 @@ function priceOf(order, items, asked) {
     const all = lines[i].quantity;
     if (!Number.isSafeInteger(quantity) || quantity < 1 || before + quantity > all) throw invalid('items', `There ${all - before === 1 ? 'is' : 'are'} only ${all - before} left of ${lines[i].name_snapshot}.`);
     gone.set(id, before + quantity);
-    const upTo = (n) => Math.round((goods[i] * n) / all) + Math.round((tax[i] * n) / all);
-    return { line: id, quantity, cents: upTo(before + quantity) - upTo(before) };
+    const partOf = (whole) => Math.round((whole * (before + quantity)) / all) - Math.round((whole * before) / all);
+    const [ofGoods, ofTax] = [partOf(goods[i]), partOf(tax[i])];
+    return { line: id, quantity, cents: ofGoods + ofTax, ...(parts ? { goods: ofGoods, tax: ofTax } : {}) };
   });
   return { items: out, nothingLeft: lines.every((line) => (gone.get(line.id) || 0) >= line.quantity) };
 }
@@ -481,4 +488,4 @@ async function sweep({ now = Date.now() } = {}) {
   return told;
 }
 
-module.exports = { OPEN, WAYS, WHY, HOW, isSent, isBrought, isOut, isLate, isCalledOff, dueMs, stateOf, statusText, buyerKeys, shopKeys, actions, move, people, carriersOf, leftOut, tell, priceOf, leaveOut, endsIt, whileCalledOff, changeAddress, sweep };
+module.exports = { OPEN, WAYS, WHY, HOW, isSent, isBrought, isOut, isLate, isCalledOff, dueMs, stateOf, statusText, buyerKeys, shopKeys, actions, move, people, carriersOf, leftOut, tell, sharesOf, priceOf, moneyLeft, isKnownRefund, leaveOut, endsIt, whileCalledOff, changeAddress, sweep };

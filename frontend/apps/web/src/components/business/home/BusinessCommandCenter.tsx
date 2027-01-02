@@ -25,7 +25,7 @@ const QuoteForms = dynamic(() => import('@/components/quotes/QuoteForms'), { ssr
 /** What waits for an answer, counted. Bookings and quotes come after the page has drawn: [reading] until they are in, [failed] when one couldn't be read. */
 export interface BusinessWaiting {
   pickups?: { count: number; line: string } | null;
-  /** Streets that want a Crew Day, in the server's words. */ crewDays?: { count: number; line: string } | null; /** Tables asked for (contract 15), with the server's own line. */ tables?: { count: number; line: string; request_id: string | null } | null; /** Money asked back, in the server's words (contract 14). */ refunds?: { count: number; line: string; order_id: string | null } | null; orders: number; bookings: number; quotes: number; reading: boolean; failed: boolean }
+  /** Streets that want a Crew Day, in the server's words. */ crewDays?: { count: number; line: string } | null; /** Returns that wait for the shop. */ returns?: { count: number; line: string; order_id: string | null } | null; /** Tables asked for (contract 15), with the server's own line. */ tables?: { count: number; line: string; request_id: string | null } | null; /** Money asked back, in the server's words (contract 14). */ refunds?: { count: number; line: string; order_id: string | null } | null; orders: number; bookings: number; quotes: number; reading: boolean; failed: boolean }
 
 /** What a tile opens over Home. */
 type Sheet = 'counter' | 'which' | 'quote' | 'moment' | null;
@@ -84,6 +84,7 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
     waiting.crewDays && waiting.crewDays.count > 0 && opens('crew-days') && { key: 'crew-days', urgent: false, text: waiting.crewDays.line, open: () => go('crew-days') },
     waiting.bookings > 0 && opens('bookings') && { key: 'bookings', urgent: false, text: counted(waiting.bookings, 'booking request', 'booking requests'), open: () => go('bookings', '&view=pending') },
     waiting.refunds && waiting.refunds.count > 0 && opens('orders') && { key: 'refunds', urgent: false, text: waiting.refunds.line, open: () => go('orders', waiting.refunds?.order_id ? `&order=${waiting.refunds.order_id}` : '&view=refunds') },
+    waiting.returns && waiting.returns.count > 0 && opens('orders') && { key: 'returns', urgent: false, text: waiting.returns.line, open: () => go('orders', waiting.returns?.order_id ? `&order=${waiting.returns.order_id}` : '&view=returns') },
     waiting.quotes > 0 && opens('quotes') && { key: 'quotes', urgent: false, text: counted(waiting.quotes, 'quote asked', 'quotes asked'), open: () => go('quotes') },
   ].filter(Boolean) as { key: string; urgent: boolean; text: string; open: () => void }[];
 

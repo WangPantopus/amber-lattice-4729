@@ -340,10 +340,11 @@ async function readWallet(_args, ctx) {
   const userId = ownId(ctx);
   if (!userId) return noAccount();
   const zone = zoneOr(ctx.timeZone);
-  const [wallet, hold, rewards, owedCents, pending, activity, unsettled, payouts, account] = await Promise.all([
+  const [wallet, hold, rewards, returns, owedCents, pending, activity, unsettled, payouts, account] = await Promise.all([
     walletService.getWallet(userId),
     walletService.getDisputeHold(userId),
     require('../campaignMoney/earn').rewardHold(userId),
+    require('../businessMoney/afterPayout').heldForReturns(userId),
     walletService.getOpenDebt(userId),
     pendingRelease(userId),
     recentActivity(userId),
@@ -352,9 +353,9 @@ async function readWallet(_args, ctx) {
     quietly(payoutAccount(userId), 'payout-account', userId),
   ]);
 
-  // GET /api/wallet's `balance`: held and owed money is not withdrawable, nor mail rewards that wait for a tax ID.
+  // GET /api/wallet's `balance`: held and owed money is not withdrawable, nor mail rewards that wait for a tax ID, nor what a return is refunded from.
   const balanceCents = Number(wallet?.balance || 0);
-  const availableCents = Math.max(0, balanceCents - hold.cents - rewards.cents - owedCents);
+  const availableCents = Math.max(0, balanceCents - hold.cents - rewards.cents - returns.cents - owedCents);
   const frozen = Boolean(wallet?.frozen);
   const payoutsView = payoutsForModel(account, zone);
 
@@ -362,6 +363,7 @@ async function readWallet(_args, ctx) {
     owedCents > 0 ? `${money(owedCents)} is still owed for a payment that was refunded or disputed after it reached your wallet. Your next earnings pay it first.` : null,
     hold.cents > 0 ? `${money(hold.cents)} of your balance is on hold while a payment dispute is open.` : null,
     rewards.cents > 0 ? `${money(rewards.cents)} of your balance is from mail rewards and waits until there is a tax ID on your payout account.` : null,
+    returns.cents > 0 ? `${money(returns.cents)} of your balance is kept for a return until it is refunded.` : null,
     frozen ? 'Wallet frozen. Please contact support.' : null,
   ].filter(Boolean);
 
@@ -404,6 +406,7 @@ async function readWallet(_args, ctx) {
       ...cash('can_withdraw', availableCents),
       ...cash('held_for_dispute', hold.cents),
       ...(rewards.cents > 0 ? cash('waiting_for_tax_id', rewards.cents) : {}),
+      ...(returns.cents > 0 ? cash('kept_for_returns', returns.cents) : {}),
       ...cash('owed', owedCents),
       currency: String(wallet?.currency || 'usd').toUpperCase(),
       frozen,

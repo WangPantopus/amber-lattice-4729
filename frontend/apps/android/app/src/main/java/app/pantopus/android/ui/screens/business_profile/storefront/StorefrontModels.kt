@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.orders.CatalogModifierOptionDto
 import app.pantopus.android.data.api.models.orders.ItemBatchDto
 import app.pantopus.android.data.api.models.orders.ItemDeliveryDto
 import app.pantopus.android.data.api.models.orders.ItemShippingDto
+import app.pantopus.android.data.api.models.orders.ReturnRuleDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.clockWords
@@ -46,6 +47,8 @@ data class StorefrontItem(
     val delivery: ItemDeliveryDto? = null,
     /** What it costs shipped; null unless the shop ships it. */
     val shipping: ItemShippingDto? = null,
+    /** Whether it can be sent back; null until the shop has chosen. */
+    val returns: ReturnRuleDto? = null,
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
@@ -183,6 +186,7 @@ data class StorefrontItem(
             batch = dto.batch,
             delivery = dto.delivery,
             shipping = dto.shipping,
+            returns = dto.returns,
         )
     }
 }

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.OrderPaymentMode
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
+import app.pantopus.android.data.api.models.orders.ReturnRuleDto
 import app.pantopus.android.data.api.models.orders.SavedCouponDto
 import app.pantopus.android.data.api.models.rewards.OrderGiftCardDto
 import app.pantopus.android.data.orders.BagLine
@@ -72,6 +73,7 @@ import app.pantopus.android.ui.screens.orders.CommerceCard
 import app.pantopus.android.ui.screens.orders.CommerceChip
 import app.pantopus.android.ui.screens.orders.CommerceLabel
 import app.pantopus.android.ui.screens.orders.CommerceTone
+import app.pantopus.android.ui.screens.orders.ReturnRuleWords
 import app.pantopus.android.ui.screens.orders.commercePalette
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -148,12 +150,17 @@ internal fun StorefrontCheckoutSheet(
                 fieldTestTag = "checkout.note",
             )
             GiftCardRow(ui, viewModel)
+            ui.preview?.returns?.let { BagReturns(it) }
             Totals(ui)
             BagNotices(ui, viewModel)
             PlaceButton(ui, viewModel)
         }
     }
 }
+
+/** Whether this bag can be sent back, quietly above the total. */
+@Composable
+private fun BagReturns(rule: ReturnRuleDto) = ReturnRuleWords(rule, modifier = Modifier.testTag("checkout.returns"), heading = false)
 
 /** A pickup: its time, and whether it comes out to the car. A delivery: which home, and its time. Shipping: which home. */
 @Composable

@@ -1297,6 +1297,14 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Things sent back to a shop ───
+  // Every 5 minutes: what the time asks for, and the refund of something that came back and hasn't gone out yet
+  // (services/businessCommerce/orderReturns.js).
+  scheduleCron('2-59/5 * * * *', wrapJob('orderReturns', () => require('../services/businessCommerce/orderReturns').runReturns()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Tables asked for at a café ───
   // Every 5 minutes: ends requests and holds whose time has come, and reminds the person an hour before a hold ends
   // (services/tables). Whatever the switch table_requests says: both sides were told when it ends.

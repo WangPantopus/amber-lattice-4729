@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
 import app.pantopus.android.data.api.models.orders.ItemBatchDto
 import app.pantopus.android.data.api.models.orders.ItemDeliveryDto
 import app.pantopus.android.data.api.models.orders.ItemShippingDto
+import app.pantopus.android.data.api.models.orders.ReturnRuleDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.api.models.rewards.GiftCardOfferDto
 import app.pantopus.android.data.api.models.rewards.LoyaltySummaryDto
@@ -411,6 +412,8 @@ data class BusinessCatalogItemDto(
     val shipping: ItemShippingDto? = null,
     /** "Ships too": only where the shop has more ways than pickup. */
     @Json(name = "ways_text") val waysText: String? = null,
+    /** Whether it can be sent back, once the shop has chosen. */
+    val returns: ReturnRuleDto? = null,
 )
 
 /** Where a service's times are, and what booking one costs then. */
@@ -524,6 +527,8 @@ data class BusinessDashboardResponse(
     @Json(name = "pickup_waiting") val pickupWaiting: BusinessPickupWaitingDto? = null,
     /** Customers who asked for their money back and wait; only for a person who may refund. */
     @Json(name = "refund_asks") val refundAsks: BusinessRefundAsksDto? = null,
+    /** Returns that wait; only for a person who may refund. The same keys as [refundAsks]. */
+    @Json(name = "return_asks") val returnAsks: BusinessRefundAsksDto? = null,
     /** People who asked for a table and wait; only for a person who may answer. */
     @Json(name = "table_requests") val tableRequests: BusinessTableRequestsDto? = null,
     /** Streets that want a Crew Day this business could run; only for a person who may set one up. */

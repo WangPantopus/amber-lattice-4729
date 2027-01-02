@@ -199,6 +199,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
     public let pendingOrders: Int?
     /// Refunds asked for, waiting for an answer here.
     public let refundAsks: BusinessDashboardResponse.RefundAsks?
+    /// Returns that wait for the shop.
+    public let returnAsks: BusinessDashboardResponse.RefundAsks?
     /// Tables asked for, waiting for an answer here.
     public let tableRequests: BusinessDashboardResponse.TableRequests?
     /// Streets that want a Crew Day this business could run.
@@ -228,11 +230,13 @@ public struct BusinessOwnerContent: Sendable, Hashable {
         insightsV2: Bool? = nil,
         pendingOrders: Int? = nil,
         refundAsks: BusinessDashboardResponse.RefundAsks? = nil,
+        returnAsks: BusinessDashboardResponse.RefundAsks? = nil,
         tableRequests: BusinessDashboardResponse.TableRequests? = nil,
         crewDayRequests: BusinessDashboardResponse.CrewDayRequests? = nil,
         pickupLine: String? = nil
     ) {
         self.refundAsks = refundAsks
+        self.returnAsks = returnAsks
         self.tableRequests = tableRequests
         self.crewDayRequests = crewDayRequests
         self.pickupLine = pickupLine
@@ -304,6 +308,7 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             insightsV2: insightsV2,
             pendingOrders: pendingOrders,
             refundAsks: refundAsks,
+            returnAsks: returnAsks,
             tableRequests: tableRequests,
             crewDayRequests: crewDayRequests,
             pickupLine: pickupLine
@@ -330,6 +335,7 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             insightsV2: insightsV2,
             pendingOrders: pendingOrders,
             refundAsks: refundAsks,
+            returnAsks: returnAsks,
             tableRequests: tableRequests,
             crewDayRequests: crewDayRequests,
             pickupLine: pickupLine
@@ -361,6 +367,7 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             insightsV2: insightsV2,
             pendingOrders: pendingOrders,
             refundAsks: refundAsks,
+            returnAsks: returnAsks,
             tableRequests: tableRequests,
             crewDayRequests: crewDayRequests,
             pickupLine: pickupLine

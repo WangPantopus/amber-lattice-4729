@@ -35,6 +35,7 @@ struct StorefrontItem: Hashable, Identifiable {
     /// What it costs brought, and when it can come first; nil unless the shop brings it.
     var delivery: ItemDeliveryDTO?
     var shipping: ItemShippingDTO?
+    var returns: ReturnRuleDTO?
 
     var id: String {
         service.id
@@ -130,7 +131,8 @@ extension StorefrontItem {
             waysText: fields?.waysText,
             batch: fields?.batch,
             delivery: fields?.delivery,
-            shipping: fields?.shipping
+            shipping: fields?.shipping,
+            returns: fields?.returns
         )
     }
 }

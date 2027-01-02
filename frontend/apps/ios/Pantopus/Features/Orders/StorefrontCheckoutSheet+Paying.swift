@@ -334,6 +334,7 @@ extension StorefrontCheckoutSheet {
                 }
                 if preview.tipCents > 0, let text = preview.tipText { amount("Tip", text) }
                 amount("Pantopus fee", "$0.00", ink: Theme.Color.success)
+                if let rule = preview.returns { ReturnRuleRow(rule: rule, identifier: "checkout.returns") }
                 Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
                 HStack {
                     Text(isTaxOpen ? "Total before tax" : "Total").scaledFont(17, weight: .bold)

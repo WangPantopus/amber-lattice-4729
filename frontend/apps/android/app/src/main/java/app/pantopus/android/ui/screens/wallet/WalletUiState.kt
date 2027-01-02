@@ -175,6 +175,8 @@ data class WalletPendingBreakdown(
     val inDisputeCount: Int = 0,
     /** `waiting_for_tax_id_cents` — mail rewards that wait for a tax ID on the payout account. `null` when none do. */
     val waitingForTaxId: String? = null,
+    /** `kept_for_returns_cents` — earnings kept until a return is refunded. `null` when none are. */
+    val keptForReturns: String? = null,
 )
 
 /**
