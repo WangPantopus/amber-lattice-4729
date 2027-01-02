@@ -30,6 +30,9 @@ export interface GigRequestSource { id: string; title: string; price: number; do
 /** In dollars, as the server works them out: what the poster pays, what Pantopus keeps of it and what the helper gets. */
 export interface GigRequestSums { total: number; fee: number; helper_gets: number; /** The lower fee of two who worked together before. */ repeat: boolean }
 
+/** One thing on the list of the earlier task, as its poster wrote it. `budgetCap`: in dollars, a number or as it was typed. */
+export interface GigRequestItem { name?: string | null; notes?: string | null; budgetCap?: number | string | null; preferredStore?: string | null }
+
 /** One of the poster's own cards, for the poster alone. */
 export interface GigRequestCard {
   id: string;
@@ -53,7 +56,11 @@ export interface BookAgain {
   refusal: { code: string; line: string } | null;
   helper: GigRequestPerson;
   source: GigRequestSource;
-  start_from: { title: string; description: string; category: string; includes: RequirementRow[] | null; minutes: number | null; price: number };
+  start_from: {
+    title: string; description: string; category: string; includes: RequirementRow[] | null; minutes: number | null; price: number;
+    /** Goes along as it is. Missing: this server doesn't say what stands on the list. */
+    items?: GigRequestItem[] | null;
+  };
   left_out: { key: string; label: string }[];
   same_place: boolean;
   time_zone: string | null;
@@ -77,6 +84,8 @@ export interface GigRequest {
   description: string;
   category: string;
   includes: RequirementRow[] | null;
+  /** The list of the earlier task, which both of them know from there. */
+  items?: GigRequestItem[] | null;
   asked: GigRequestTerms;
   time_zone: string | null;
   answer_by: string | null;

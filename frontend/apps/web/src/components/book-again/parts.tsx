@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import Image from 'next/image';
 import { Check, type LucideIcon } from 'lucide-react';
 import type { gigRequests } from '@pantopus/api';
-import { lengthOf } from './words';
+import { itemLine, lengthOf } from './words';
 
 export const CARD = 'rounded-2xl border border-app-border bg-app-surface p-4 sm:p-5';
 export const FIELD = 'mt-1.5 block min-h-[44px] w-full min-w-0 rounded-xl border border-app-border-strong bg-app-surface px-3 py-2 text-base text-app-text placeholder:text-app-text-muted focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500';
@@ -49,6 +49,21 @@ export function Includes({ rows, mine }: { rows: gigRequests.GigRequest['include
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The list of things that goes with the work: both read it before anybody says yes. Nothing where there is none. */
+export function Items({ items, children }: { items: gigRequests.GigRequest['items']; children?: ReactNode }) {
+  const lines = (Array.isArray(items) ? items : []).map(itemLine).filter((line): line is string => line !== null);
+  if (!lines.length) return null;
+  return (
+    <div className="mt-3" data-testid="request-items">
+      <h3 className="text-[14px] font-semibold text-app-text">Items</h3>
+      <ul className="mt-1 list-disc space-y-1 pl-5 text-[14px] leading-5 text-app-text-strong">
+        {lines.map((line, at) => <li key={at} className="break-words">{line}</li>)}
+      </ul>
+      {children ? <p className="mt-1.5 text-[13px] leading-5 text-app-text-secondary">{children}</p> : null}
+    </div>
   );
 }
 

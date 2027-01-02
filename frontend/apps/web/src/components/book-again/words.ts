@@ -46,6 +46,20 @@ export function lengthOf(minutes: number): string {
 export const moneyOf = (dollars: number): string => `$${dollars.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(dollars) ? 0 : 2, maximumFractionDigits: 2 })}`;
 export const priceOf = (dollars: number): string => (dollars > 0 ? moneyOf(dollars) : 'Free');
 
+/**
+ * "Milk (2 cartons, up to $8, from Safeway)", as the task's own page says it (backend/services/gigAnswers.js). One without a name says the
+ * rest: "Up to $8, from Safeway". A budget that is no sum is said as it was typed. Null: there is nothing in it.
+ */
+export function itemLine(item: gigRequests.GigRequestItem | null | undefined): string | null {
+  const text = (value: unknown) => (typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '');
+  const [name, notes, budget, store] = [item?.name, item?.notes, item?.budgetCap, item?.preferredStore].map(text);
+  const sum = budget.replace(/^\$\s*/, '').replace(/,(?=\d{3}(\D|$))/g, '');
+  const most = budget && (/^\d+(\.\d+)?$/.test(sum) ? `up to ${moneyOf(Number(sum))}` : `budget: ${budget}`);
+  const more = [notes, most, store && `from ${store}`].filter(Boolean).join(', ');
+  if (name) return more ? `${name} (${more})` : name;
+  return more ? more[0].toUpperCase() + more.slice(1) : null;
+}
+
 export const sameTime = (a: Terms, b: Terms): boolean => Date.parse(a.start) === Date.parse(b.start) && a.minutes === b.minutes;
 
 interface Refused { data?: { error?: string; code?: string; request_id?: string; request?: gigRequests.GigRequest }; message?: string; code?: string; statusCode?: number }

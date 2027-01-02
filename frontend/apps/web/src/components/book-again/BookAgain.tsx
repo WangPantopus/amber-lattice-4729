@@ -17,7 +17,7 @@ import { launchFeatures } from '@/lib/featureFlags';
 import { useAskBeforeLeaving } from '@/lib/unsaved';
 import { CardFact, CardSheet, SumFacts } from './Money';
 import { CHOOSE_CARD, ENDS_FIRST, ENTER_PRICE, heldWords, isAboutCard, lasts, priceText, typedPrice } from './money';
-import { CARD, FIELD, Includes, LABEL, Person, Problem, Said, WhenFields } from './parts';
+import { CARD, FIELD, Includes, Items, LABEL, Person, Problem, Said, WhenFields } from './parts';
 import { publicTaskFrom } from './publicTask';
 import { LEAVE, OFFLINE, dayOf, firstName, priceOf, refusalOf, whenOf } from './words';
 
@@ -237,6 +237,7 @@ function Form({ page, gigId, name, sessionKey, isCurrent, onRefused }: { page: g
               <button type="button" onClick={() => setEditing(true)} className={`-mr-2 -mt-2 shrink-0 ${TEXT_BUTTON}`} aria-label="Change the title and what to do">Change</button>
             </div>
           )}
+          <Items items={first.items}>This list goes along as it was last time.</Items>
           <Includes rows={first.includes} mine={false} />
         </section>
 

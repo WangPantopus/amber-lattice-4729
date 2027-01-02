@@ -18,7 +18,7 @@ import { launchFeatures } from '@/lib/featureFlags';
 import { useAskBeforeLeaving } from '@/lib/unsaved';
 import { CardFact, CardSheet, SumFacts } from './Money';
 import { ENDS_FIRST, ENTER_PRICE, SECONDS, SET_OFF_LATER, bookWords, fits as cardFits, heldWords, isAboutCard, lasts, needsAnother, priceText, tableOf, typedPrice } from './money';
-import { CARD, FIELD, Fact, Includes, LABEL, Person, Problem, Said, WhenFields } from './parts';
+import { CARD, FIELD, Fact, Includes, Items, LABEL, Person, Problem, Said, WhenFields } from './parts';
 import { publicTaskFrom } from './publicTask';
 import { LEAVE, LISTS_KEY, OFFLINE, OVER, UNHELD, dayOf, firstName, lengthOf, momentOf, priceOf, refusalOf, sameTime, whenOf } from './words';
 
@@ -175,6 +175,7 @@ function Asked({ request, name, off, sending, problem, send, onForm }: { request
         <section className={CARD}>
           <h2 className="break-words text-[18px] font-bold text-app-text">{request.title}</h2>
           <p className="mt-1 whitespace-pre-line break-words text-[15px] leading-6 text-app-text-secondary">{request.description}</p>
+          <Items items={request.items} />
           <Includes rows={request.includes} mine />
           <dl className="mt-3 divide-y divide-app-border-subtle border-t border-app-border-subtle">
             <Fact label="When">{when}</Fact>
@@ -363,6 +364,7 @@ function Standing({ request, name, off, sending, problem, send, paying }: { requ
         {choosing && <div className="mb-3"><Person person={other} line={other?.rating != null ? `${other.rating.toFixed(1)} from ${other.reviews} ${other.reviews === 1 ? 'review' : 'reviews'}` : 'You worked together before'} /></div>}
         <h2 className="break-words text-[17px] font-bold text-app-text">{request.title}</h2>
         {!over && !choosing && <p className="mt-1 whitespace-pre-line break-words text-[14px] leading-5 text-app-text-secondary">{request.description}</p>}
+        {!over && <Items items={request.items} />}
         <dl className="mt-2 divide-y divide-app-border-subtle">
           {settled ? <Fact label="When">{whenOf(settled, zone)}</Fact>
             : <Fact label={helper ? `${name} asked for` : over || change ? 'You asked for' : 'When'}>{whenOf(asked, zone)}</Fact>}
