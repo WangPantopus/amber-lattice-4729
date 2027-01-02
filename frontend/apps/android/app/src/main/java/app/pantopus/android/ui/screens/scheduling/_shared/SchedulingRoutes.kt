@@ -334,6 +334,11 @@ object SchedulingRoutes {
     const val COLLECTIVE_EVENT_SETUP = "scheduling/business/collective/{$ARG_EVENT_TYPE_ID}?$OWNER_ARGS"
     const val MEMBER_WORKING_HOURS = "scheduling/business/members/{$ARG_MEMBER_ID}/hours?$OWNER_ARGS"
 
+    /** A business's rooms, chairs and equipment, from its booking settings and from what a service needs. */
+    const val BUSINESS_RESOURCES = "scheduling/business/resources?$OWNER_ARGS"
+
+    fun businessResources(businessId: String) = "scheduling/business/resources" + ownerQuery(OWNER_KIND_BUSINESS, businessId)
+
     fun businessSettings(businessId: String) = "scheduling/business" + ownerQuery(OWNER_KIND_BUSINESS, businessId)
 
     fun teamAvailability(businessId: String?) =

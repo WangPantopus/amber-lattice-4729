@@ -49,6 +49,8 @@ data class ServiceBookingDto(
     /** Null when neither of the choices is how it's done (a phone or video call set in Scheduling). */
     val where: String? = null,
     @Json(name = "where_choices") val whereChoices: List<ServiceChoiceDto> = emptyList(),
+    /** What it needs of the business's rooms and equipment; absent from an older server. */
+    val needs: ServiceNeedsDto? = null,
     /** After a change: a sentence to show once. */
     val note: String? = null,
 )
@@ -70,4 +72,6 @@ data class ServiceBookingRequest(
     @Json(name = "staff_user_ids") val staffUserIds: List<String>? = null,
     val where: String? = null,
     val cancel: String? = null,
+    /** Only when the person changed it: left out, what somebody else chose meanwhile stays. */
+    val needs: List<ServiceNeedDto>? = null,
 )

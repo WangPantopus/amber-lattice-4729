@@ -26,6 +26,7 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.scheduling.ServiceBookingBlockDto
 import app.pantopus.android.data.api.models.scheduling.ServiceBookingDto
 import app.pantopus.android.data.api.models.scheduling.ServiceChoiceDto
+import app.pantopus.android.data.businesses.ResourceRefusal
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.PrimaryButton
@@ -53,6 +55,10 @@ import app.pantopus.android.ui.screens.businesses.money.MoneySwitchRow
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteChoiceChip
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteSheetError
 import app.pantopus.android.ui.screens.businesses.quotes.durationWords
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling.business.RefusalNote
+import app.pantopus.android.ui.screens.scheduling.business.ServiceNeedsPicker
+import app.pantopus.android.ui.screens.scheduling.business.businessBooking
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -69,10 +75,13 @@ internal fun ServiceBookingSheet(
     onCopied: () -> Unit,
     /** Opens the screen that mends what stands in the way (`hours`, `payouts`…). */
     onFix: (fix: String) -> Unit,
+    /** Opens a booking, or the business's rooms and equipment, over the page this is on. */
+    onNavigate: (route: String) -> Unit,
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val saved = ui.saved
     val loadError = ui.loadError
+    LaunchedEffect(Unit) { viewModel.comeBack() }
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
         onDismissRequest = onDismiss,
@@ -102,7 +111,7 @@ internal fun ServiceBookingSheet(
                 Text(text = ui.serviceName, color = PantopusColors.appTextSecondary, fontSize = 13.sp)
             }
             when {
-                saved != null -> ServiceBookingForm(viewModel, ui, saved, onSaved, onOpened, onCopied, onFix)
+                saved != null -> ServiceBookingForm(viewModel, ui, saved, onSaved, onOpened, onCopied, onFix, onNavigate)
                 loadError != null -> {
                     Text(text = loadError, color = PantopusColors.appTextSecondary, fontSize = 14.sp)
                     GhostButton(title = "Try again", onClick = viewModel::load)
@@ -122,6 +131,7 @@ private fun ServiceBookingForm(
     onOpened: () -> Unit,
     onCopied: () -> Unit,
     onFix: (String) -> Unit,
+    onNavigate: (String) -> Unit,
 ) {
     val editable = saved.canChange && !ui.saving
     val cantSwitchOn = ui.cantSwitchOn
@@ -165,14 +175,12 @@ private fun ServiceBookingForm(
                 enabled = editable,
             )
             if (ui.team.size > 1) WhoDoesIt(viewModel, ui, editable)
+            WhatItNeeds(viewModel, ui, editable, onNavigate)
         }
         saved.bookUrl?.takeIf { saved.on && it.isNotBlank() }?.let {
             LinkActions(url = it, onCopied = onCopied, testTagPrefix = "serviceBooking.link")
         }
-        ui.error?.let { error ->
-            QuoteSheetError(error, "serviceBooking.error")
-            fixWords(ui.errorFix)?.let { FixButton(it) { onFix(ui.errorFix.orEmpty()) } }
-        }
+        NotSaved(viewModel, ui, onFix, onNavigate)
         if (saved.canChange) {
             PrimaryButton(
                 title = "Save",
@@ -193,6 +201,42 @@ private fun GroupLabel(text: String) {
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.semantics { heading() },
     )
+}
+
+@Composable
+private fun WhatItNeeds(
+    viewModel: ServiceBookingViewModel,
+    ui: ServiceBookingUi,
+    editable: Boolean,
+    onNavigate: (String) -> Unit,
+) {
+    val needs = ui.needs ?: return
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+        GroupLabel("What it needs")
+        ServiceNeedsPicker(
+            choice = needs,
+            enabled = editable,
+            onChange = viewModel::setNeeds,
+            onOpenResources = { onNavigate(SchedulingRoutes.businessResources(viewModel.businessId)) },
+        )
+    }
+}
+
+/** Why it wasn't saved, with the visits in its way or the one thing that mends it. */
+@Composable
+private fun NotSaved(
+    viewModel: ServiceBookingViewModel,
+    ui: ServiceBookingUi,
+    onFix: (String) -> Unit,
+    onNavigate: (String) -> Unit,
+) {
+    val error = ui.error ?: return
+    if (ui.errorVisits.isEmpty()) {
+        QuoteSheetError(error, "serviceBooking.error")
+    } else {
+        RefusalNote(ResourceRefusal(error, ui.errorVisits)) { onNavigate(businessBooking(it, viewModel.businessId)) }
+    }
+    fixWords(ui.errorFix)?.let { FixButton(it) { onFix(ui.errorFix.orEmpty()) } }
 }
 
 /** Why customers can't book this now, with the one thing that mends it. */
