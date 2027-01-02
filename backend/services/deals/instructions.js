@@ -36,6 +36,8 @@ const learn = () => ({ use: require('./learn/use'), ...require('./learn') });
 const repeats = () => require('./learn/repeats');
 // A search shared with the people one lives with (11-household-search-contract.md).
 const household = () => require('./household');
+// Whether a card in the chat was changed before its yes: only that, for the scorecard.
+const cardEdits = require('./cardEdits');
 const ITEM_ROLES = ['buyer', 'seller'];
 const isItem = (role) => ITEM_ROLES.includes(role);
 const SCHEMAS = { poster: terms.posterSchema, helper: terms.helperSchema, buyer: goals.buyerSchema, seller: goals.sellerSchema };
@@ -180,9 +182,10 @@ async function preview(user, { role, subject = null, terms: sent = {}, repeat = 
   const ends = role === 'poster' && row?.config.auto && read.never && await autoHireOn(user) ? await require('./spend/taskPermission').standing(row) : null;
   const next = row ? row.revision + 1 : 1;
   const expiresAt = new Date(now.getTime() + CARD_MS).toISOString();
+  const from = cardEdits.cardIn(said);
   const cardId = read.problems.length ? null : await storeCard(user.id, {
     title: read.title, expiresAt,
-    deal: { ...(atHome && (shared !== undefined || atHome.over) ? { share_home: atHome.choice === 'home' } : {}), rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: read.terms, home_id: read.home?.id || null, summary: clip(read.sentence, 200), ends_at: read.ends.toUTC().toISO(), ...(said.length ? { said: said.filter((field) => field in read.terms) } : {}) },
+    deal: { ...(from ? { from_card: from } : {}), ...(atHome && (shared !== undefined || atHome.over) ? { share_home: atHome.choice === 'home' } : {}), rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: read.terms, home_id: read.home?.id || null, summary: clip(read.sentence, 200), ends_at: read.ends.toUTC().toISO(), ...(said.length ? { said: said.filter((field) => field in read.terms) } : {}) },
   });
   return {
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
@@ -260,8 +263,9 @@ async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live, 
   const expiresAt = new Date(now.getTime() + CARD_MS).toISOString();
   // It is just theirs; but one that somebody at home shared is said here too.
   const atHome = async () => { const shown = role === 'buyer' && !row ? await homeSheet(user, { home: read.home, terms: read.terms, repeats: true }) : null; return shown ? { household: { choice: shown.choice, options: shown.options, existing: shown.existing } } : {}; };
+  const from = cardEdits.cardIn(said);
   const cardId = sheet.problems.length ? null : await storeCard(user.id, {
-    title: sheet.title, expiresAt, deal: { repeat: true, rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: sheet.terms, summary: clip(sheet.sentence, 200), ends_at: sheet.ends.toUTC().toISO() },
+    title: sheet.title, expiresAt, deal: { repeat: true, ...(from ? { from_card: from } : {}), rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: sheet.terms, summary: clip(sheet.sentence, 200), ends_at: sheet.ends.toUTC().toISO() },
   });
   return {
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, repeats: true, title: sheet.title, terms: sheet.terms, summary: sheet.summary, allowed: sheet.allowed, never: sheet.never, others_see: sheet.others_see, ends_line: sheet.ends_line, problems: sheet.problems,
@@ -289,9 +293,12 @@ async function confirmRepeat(user, card, now) {
   const { saved, first } = await repeats().save(user, { card, deal, row, now });
   const settled = await require('./learn/prefs').settle(user.id, saved).catch((err) => { logger.warn('repeats.not_settled', { ruleId: saved.id, error: err.message }); return null; });
   await markUsed(card, saved.id, now);
+  void noteYes(user.id, card);
   logger.info('deals.repeating', { ruleId: saved.id, role: saved.config.role, revision: saved.revision });
   return { status: first ? 201 : 200, rule: ruleView(settled || saved) };
 }
+/** With the card in the chat it came from: whether it was changed first. `card` is as it was read, before markUsed emptied it. */
+const noteYes = (userId, card) => cardEdits.noteYes(userId, card, { fields: Object.keys(schemaFor(card.payload.deal.terms.role, true).describe().keys), read: cardOf });
 /** The card is used: what was private is kept once, in the deal itself. */
 async function markUsed(card, savedId, now) {
   const { error } = await supabaseAdmin.from('AgentStep').update({
@@ -330,7 +337,7 @@ async function storeCard(userId, { title, expiresAt, deal }) {
 
 /**
  * GET /api/ai/deals/cards/:id: the terms behind a card that wasn't tapped yet, for "Adjust preferences" (19-short-sheet-contract.md, section 3). `said`:
- * which of them a request in words filled in. A card that is used, over or somebody else's isn't there.
+ * which of them a request in words filled in, and the card itself (cardEdits.js). A card that is used, over or somebody else's isn't there.
  */
 async function behindCard(user, cardId, now = new Date()) {
   const card = await cardOf(user.id, cardId);
@@ -339,7 +346,7 @@ async function behindCard(user, cardId, now = new Date()) {
   const { role } = deal.terms;
   if (!(await roleOn(user, role))) throw OFF.deals();
   const id = subjectOf(deal.terms);
-  return { card_id: cardId, role, subject: id ? { type: typeOf(deal.terms), id } : null, terms: deal.terms, said: deal.said || [], expires_at: card.payload.expires_at };
+  return { card_id: cardId, role, subject: id ? { type: typeOf(deal.terms), id } : null, terms: deal.terms, said: [...(deal.said || []), cardEdits.markOf(cardId)], expires_at: card.payload.expires_at };
 }
 
 /** Whether this card is a deal's, so that the route for standing rules can hand it over. */
@@ -435,6 +442,7 @@ async function confirm(user, card, now = new Date()) {
   // Before the card counts as used, so that the same tap finishes it after a stop.
   const shared = await atHomeAs(user, saved, deal);
   await markUsed(card, saved.id, now);
+  void noteYes(user.id, card);
   if (live) saved = await require('./learn/prefs').settle(user.id, saved);
   logger.info('deals.turned_on', { ruleId: saved.id, role: saved.config.role, revision: saved.revision });
   return { status: deal.rule_id ? 200 : 201, rule: { ...ruleView(saved), ...shared } };

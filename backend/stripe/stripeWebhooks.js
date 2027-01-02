@@ -2838,6 +2838,8 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
     }
     return;
   }
+  // Late, the same way: what an older message says must not open it again.
+  if (await require('../services/personaSubscriptionLifecycleService').endedByStripe(subscription.id)) return;
 
   const status = mapSubscriptionStatus(subscription.status);
   const updates = {
