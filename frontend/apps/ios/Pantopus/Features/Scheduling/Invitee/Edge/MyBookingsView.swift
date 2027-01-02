@@ -85,6 +85,9 @@ struct MyBookingsView: View {
             }
         }
         .background(Theme.Color.appBg)
+        .onChange(of: CustomerWaitlist.current) { _, viewer in
+            if viewer == nil, viewModel.segment == .waiting { viewModel.segment = .upcoming }
+        }
         .task { await viewModel.load() }
         .task { if onOpenPackages != nil { await viewModel.loadPackages() } }
         .onBookingsChanged { await follow() }
@@ -100,15 +103,28 @@ struct MyBookingsView: View {
         if onOpenPackages != nil { await viewModel.loadPackages() }
     }
 
-    /// Before the first booking, or when they couldn't be read, there is no row to pick and no segment to keep in
+    /// Before the first booking, or when they couldn't be read, there is no booking to pick. Keep Waiting in
     /// place: on a big screen the words stand in the middle of it, off the Duo's fold, not in the list's column.
     private var wordsTakeTheScreen: Bool {
-        isBeside && viewModel.hasOnlyWords && viewModel.opened == nil
+        viewModel.segment != .waiting && isBeside && viewModel.hasOnlyWords && viewModel.opened == nil
     }
 
     @ViewBuilder
     private var content: some View {
         switch viewModel.state {
+        case _ where viewModel.segment == .waiting:
+            ScrollView {
+                VStack(spacing: Spacing.s3) {
+                    segmented
+                    if let account = CustomerWaitlist.current {
+                        CustomerWaitlistRows(model: viewModel.waitlist, account: account).id(account)
+                    }
+                }
+                .padding(Spacing.s4)
+            }
+            .refreshable {
+                if let account = CustomerWaitlist.current { await viewModel.waitlist.load(for: account) }
+            }
         case .loading:
             loading
         case .empty, .error:
@@ -118,8 +134,16 @@ struct MyBookingsView: View {
         }
     }
 
-    @ViewBuilder
     private var words: some View {
+        VStack(spacing: Spacing.s0) {
+            if CustomerWaitlist.current != nil {
+                segmented.padding(Spacing.s4).frame(maxWidth: 560).besideFold()
+            }
+            bookingStatus
+        }
+    }
+
+    @ViewBuilder private var bookingStatus: some View {
         if case let .error(message) = viewModel.state {
             EmptyState(
                 icon: .calendar,
@@ -134,6 +158,9 @@ struct MyBookingsView: View {
 
     /// Beside the list while nothing is open: what waits to be paid, else what comes next, with a button that opens it.
     private var besideNote: BesideListNote {
+        if viewModel.segment == .waiting {
+            return BesideListNote(icon: .bell, title: "Waitlists", line: "If a time opens, you decide whether to book.")
+        }
         if let toPay = viewModel.toPay.first {
             return note("To pay", icon: .creditCard, of: toPay, last: toPay.money?.text)
         }
@@ -239,32 +266,7 @@ struct MyBookingsView: View {
     }
 
     private var segmented: some View {
-        HStack(spacing: 3) {
-            segmentButton(title: "Upcoming", value: .upcoming)
-            segmentButton(title: "Past", value: .past)
-        }
-        .padding(3)
-        .background(Theme.Color.appSurfaceSunken)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-    }
-
-    private func segmentButton(title: String, value: MyBookingsViewModel.Segment) -> some View {
-        let isSelected = viewModel.segment == value
-        return Button { viewModel.segment = value } label: {
-            Text(title)
-                .font(.system(size: 12.5, weight: isSelected ? .bold : .semibold))
-                .foregroundStyle(isSelected ? Theme.Color.primary700 : Theme.Color.appTextSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Spacing.s2)
-                .background(isSelected ? Theme.Color.appSurface : Color.clear)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
-                .edgeShadow(isSelected ? .sm : nil)
-                .clickTakesAll()
-                .pointerCardHover(cornerRadius: Radii.sm)
-                .hitAreaOnBigScreens(vertical: 7)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("scheduling.myBookings.segment.\(title)")
+        MyBookingSegments(viewModel: viewModel)
     }
 }
 

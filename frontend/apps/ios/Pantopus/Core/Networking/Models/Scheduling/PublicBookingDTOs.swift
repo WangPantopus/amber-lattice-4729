@@ -80,11 +80,11 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
     public var addressNeeded: Bool?
     /// The service terms shown with the offered times, when supplied by the server.
     public var termsRevision: String?
+    /// The server takes a waitlist request for one person; missing where it takes one only for anyone.
+    public var waitlistWithProvider: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id
-        case name
-        case slug
+        case id, name, slug
         case description
         case color
         case durations
@@ -109,6 +109,7 @@ public struct PublicEventTypeView: Decodable, Sendable, Hashable, Identifiable {
         case whereText = "where_text"
         case addressNeeded = "address_needed"
         case termsRevision = "terms_revision"
+        case waitlistWithProvider = "waitlist_with_provider"
     }
 }
 
@@ -408,6 +409,11 @@ public struct PublicCancelRequest: Encodable, Sendable {
 
 /// Body for `POST /api/public/book/:slug/:eventTypeSlug/waitlist`.
 public struct WaitlistJoinRequest: Encodable, Sendable {
+    /// Omitted for guests. A signed-in customer never authorizes an email-only fallback.
+    var accountOnly: Bool?
+    public var clientRequestID: String?
+    public var expectedEventTypeID: String?
+    public var termsRevision: String?
     public var name: String?
     public let email: String
     public var desiredFrom: String?
@@ -418,6 +424,10 @@ public struct WaitlistJoinRequest: Encodable, Sendable {
         case email
         case desiredFrom = "desired_from"
         case desiredTo = "desired_to"
+        case accountOnly = "account_only"
+        case clientRequestID = "client_request_id"
+        case expectedEventTypeID = "expected_event_type_id"
+        case termsRevision = "terms_revision"
     }
 
     public init(
@@ -433,7 +443,7 @@ public struct WaitlistJoinRequest: Encodable, Sendable {
     }
 }
 
-/// `POST /api/public/book/:slug/:eventTypeSlug/waitlist` → 201 `{ waitlist }`.
+/// A new request (201) and its exact replay (200) both return `{ waitlist }`.
 public struct WaitlistJoinResponse: Decodable, Sendable, Hashable {
     public let waitlist: WaitlistJoinEntry
 
