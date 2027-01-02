@@ -14,6 +14,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const store = require('./store');
 const rules = require('./rules');
 const photos = require('./photos');
@@ -102,7 +103,10 @@ async function clearPictures(booking, lines) {
       for (const file of await photos.inFolder(folder)) if (theirs(`/${file.name}`)) paths.add(`${folder}/${file.name}`); // eslint-disable-line no-await-in-loop -- one or two days
     }
   }
-  for (const path of paths) await photos.remove(path).catch((err) => { throw store.unavailable('forget_picture', err); }); // eslint-disable-line no-await-in-loop -- a few
+  // One that the storage doesn't have any more is as good as deleted. The visit names the others until all are gone, and the person presses again.
+  let left = 0;
+  for (const path of paths) await photos.remove(path).catch((err) => { if (![404, '404'].includes(err.statusCode) && !/not.?found/i.test(err.message)) left += 1; }); // eslint-disable-line no-await-in-loop -- a few
+  if (left) { logger.error('crewDay.forget_pictures_left', { bookingId: booking.id, count: left }); throw store.unavailable('forget_picture', new Error(`${left} left`)); }
 }
 
 const NOWHERE = { home_id: null, address_line: null, address_city: null, address_state: null, address_zip: null, address_key: null, latitude: null, longitude: null };
@@ -136,14 +140,26 @@ async function clearVisit(id) {
 const OPEN_REQUEST = ['requested', 'offer_ready'];
 // About half a mile: which part of town it was, and no home.
 const coarse = (degrees) => Math.round(degrees * 100) / 100;
-/** One that waits is taken back, or goes on for the next home that joined it. One that is over keeps its street and its months. */
+/** What crews and neighbors were told about a request names its street. */
+async function clearNotices(requestId) {
+  const { error } = await supabaseAdmin.from('Notification').delete().eq('metadata->>crew_day_id', String(requestId));
+  if (error) throw store.unavailable('forget_notices', error);
+}
+/** One that waits is taken back, or goes on for the next home that joined it. One that is over keeps its service, its months and its city: neither its street nor its home. */
 async function clearRequests(userId) {
   const requests = await everyRow(() => supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').eq('created_by', userId), 'forget_requests');
   for (const one of requests) {
     /* eslint-disable no-await-in-loop -- a person's few */
-    if (OPEN_REQUEST.includes(one.status)) { await require('./requests').withdraw(one.id, userId); continue; } // eslint-disable-line no-continue
+    if (OPEN_REQUEST.includes(one.status)) {
+      await require('./requests').withdraw(one.id, userId);
+      // On the same street its words stay true for whoever goes on with it.
+      if ((await store.getDay(one.id, { kind: 'request' }))?.street_label !== one.street_label) await clearNotices(one.id);
+      continue; // eslint-disable-line no-continue
+    }
+    await clearNotices(one.id);
     const { fit: _fit, ...pilot } = one.pilot || {};
-    const { error } = await supabaseAdmin.from('CrewDay').update({ request_note: null, request_home_id: null, center_latitude: coarse(one.center_latitude), center_longitude: coarse(one.center_longitude), pilot, updated_at: nowIso() }).eq('id', one.id).eq('kind', 'request');
+    const { error } = await supabaseAdmin.from('CrewDay').update({ request_note: null, request_home_id: null, center_latitude: coarse(one.center_latitude), center_longitude: coarse(one.center_longitude), pilot,
+      street_label: one.city.slice(0, 80), title: `${rules.SERVICES[one.service].label} in ${one.city}`.slice(0, 80), updated_at: nowIso() }).eq('id', one.id).eq('kind', 'request');
     if (error) throw store.unavailable('forget_request', error);
     /* eslint-enable no-await-in-loop */
   }
@@ -156,12 +172,21 @@ async function clearTries(userId, emails) {
   for (const { id, data: { who: _who, ...rest } } of found) await writeLine(id, rest); // eslint-disable-line no-await-in-loop -- few
 }
 
-/** Everything of this person goes. Throws, with the account as it is, where something has to stay or can't be cleared now. */
+/** Everything of this person goes. Throws, with the account as it is, where something has to stay or can't be cleared now; `ended` on the error: how many coming visits were canceled before that. */
 async function person(userId) {
   const before = await settledVisits(userId);
   // First, so that no place that gets free here goes to a reservation of the same person.
   await require('./reservations').forgetPerson(userId);
-  for (const visit of before.filter(leavable)) await require('./bookings').leaveFor(userId, visit); // eslint-disable-line no-await-in-loop -- a person's few visits
+  let ended = 0;
+  try {
+    for (const visit of before.filter(leavable)) { await require('./bookings').leaveFor(userId, visit); ended += 1; } // eslint-disable-line no-await-in-loop -- a person's few visits
+    await clearAll(userId, before);
+  } catch (err) {
+    // The account stays, and a visit that was still to come is canceled all the same: its person reads both.
+    throw Object.assign(err, { ended });
+  }
+}
+async function clearAll(userId, before) {
   // Read again: where a bank hasn't said that a hold is gone, its visit keeps the account until it has.
   const visits = await settledVisits(userId);
   await clearRequests(userId);

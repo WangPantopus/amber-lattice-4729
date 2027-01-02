@@ -6588,8 +6588,9 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       await require('../services/crewDay/bookings').forgetHousehold(userId);
     } catch (err) {
       logger.warn('Account deletion refused: street visits could not be cleared', { userId, errorCode: err.code, status: err.status });
-      if (err.status === 409) return res.status(409).json({ error: err.message, code: err.code });
-      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+      const still = err.ended ? ' Your account is still here, but your upcoming street visits were canceled.' : '';
+      if (err.status === 409) return res.status(409).json({ error: `${err.message}${still}`, code: err.code });
+      return res.status(503).json({ ...ACCOUNT_DELETE_UNAVAILABLE_REPLY, error: `${ACCOUNT_DELETE_UNAVAILABLE_REPLY.error}${still}` });
     }
 
     // ── 1c. Homes the person created or lives in ────────────────
