@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.businesses.orders
 
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemDto
 import app.pantopus.android.data.api.models.orders.BroughtCountDto
 import app.pantopus.android.data.api.models.orders.DeliveryExampleDto
 import app.pantopus.android.data.api.models.orders.DeliveryHoursDto
@@ -113,7 +114,7 @@ data class DeliveryForm(
         fun money(cents: Int?): String = cents?.let(MoneyText::money).orEmpty()
 
         /** Nothing can be "free from $0.00": that is another answer. */
-        private fun limit(typed: String): TypedLimit =
+        fun limit(typed: String): TypedLimit =
             MoneyText.centsFromDollars(typed)?.takeIf { it > 0 }?.let { TypedLimit.Is(it) } ?: TypedLimit.NoAmount
     }
 }
@@ -144,9 +145,11 @@ data class BroughtItem(
     val name: String,
     val priceCents: Int?,
     val brought: Boolean,
+    /** What one costs more to ship; null for nothing of its own. */
+    val bigItemCents: Int? = null,
 )
 
-/** "Items you bring", while it is open. */
+/** "Items you bring" or "Items you ship", while it is open. */
 data class BroughtUi(
     /** Null until they are read. */
     val items: List<BroughtItem>? = null,
@@ -154,13 +157,51 @@ data class BroughtUi(
     val tapped: Map<String, Boolean> = emptyMap(),
     val saving: Boolean = false,
     val error: String? = null,
+    /** What a big item costs more to ship, as typed here. */
+    val more: Map<String, String> = emptyMap(),
 ) {
     fun ticked(item: BroughtItem): Boolean = tapped[item.id] ?: item.brought
 
     val everyTicked: Boolean get() = !items.isNullOrEmpty() && items.all(::ticked)
 
     val changed: List<BroughtItem> get() = items.orEmpty().filter { ticked(it) != it.brought }
+
+    fun moreOf(item: BroughtItem): String = more[item.id] ?: DeliveryForm.money(item.bigItemCents)
+
+    /** What the typed amount says: an empty box and zero are nothing more. */
+    fun moreLimit(item: BroughtItem): TypedLimit {
+        val typed = moreOf(item)
+        if (typed.isBlank()) return TypedLimit.Is(null)
+        val cents = MoneyText.centsFromDollars(typed)
+        return if (cents == null || cents > MOST_LINE_CENTS) TypedLimit.NoAmount else TypedLimit.Is(cents.takeIf { it > 0 })
+    }
+
+    /** The big-item amounts to save: of ticked items, and only what changed. */
+    val priced: List<BroughtItem> get() =
+        items.orEmpty().filter { it.id in more && ticked(it) && moreLimit(it) != TypedLimit.Is(it.bigItemCents) }
+
+    val dirty: Boolean get() = changed.isNotEmpty() || priced.isNotEmpty()
+
+    fun ticking(item: BroughtItem): BroughtUi = copy(tapped = tapped + (item.id to !ticked(item)))
+
+    fun tickingEvery(): BroughtUi {
+        val on = !everyTicked
+        return copy(tapped = items.orEmpty().associate { it.id to on })
+    }
 }
+
+/** Of [items], those people can order, each ticked where it can be had by [mode]. */
+internal fun choosable(
+    items: List<BusinessCatalogManagedItemDto>,
+    mode: String,
+): List<BroughtItem> =
+    items
+        .filter { it.status == "active" && it.isOrderable == true }
+        .map { BroughtItem(it.id, it.name, it.priceCents, it.fulfillmentModes?.contains(mode) == true, it.bigItemCents) }
+
+/** The most a fee, and a line or smallest order, may be: the server's limits. */
+internal const val MOST_FEE_CENTS = 10_000
+internal const val MOST_LINE_CENTS = 1_000_000
 
 data class DeliverySettingsUi(
     /** As the server has it, and what this person may do; null until it was read. */
@@ -212,7 +253,7 @@ data class DeliverySettingsUi(
 
     /** The amounts for the example; null while one of them is no amount. */
     val exampleAsk: ExampleAsk? get() {
-        val fee = form.feeCents?.takeIf { it <= MOST_FEE } ?: return null
+        val fee = form.feeCents?.takeIf { it <= MOST_FEE_CENTS } ?: return null
         val line = form.lineLimit as? TypedLimit.Is ?: return null
         return (leastLimit as? TypedLimit.Is)?.let { ExampleAsk(fee, line.cents, it.cents, example.withOffer) }
     }
@@ -234,7 +275,7 @@ data class DeliverySettingsUi(
     /** What can't be saved as it is typed, in the order of the page. */
     fun check(): List<DeliveryProblem> =
         buildList {
-            if (canEditMoney && form.feeCents.let { it == null || it > MOST_FEE }) {
+            if (canEditMoney && form.feeCents.let { it == null || it > MOST_FEE_CENTS }) {
                 add(DeliveryProblem(DeliveryField.Fee, "Enter $0 to $100, like 5.00."))
             }
             if (form.milesCount == null) add(DeliveryProblem(DeliveryField.Miles, "Enter 1 to 50 whole miles."))
@@ -287,12 +328,7 @@ data class DeliverySettingsUi(
         return copy(owner = owner?.copy(delivery = next))
     }
 
-    private fun tooMuch(limit: TypedLimit): Boolean = limit !is TypedLimit.Is || (limit.cents ?: 0) > MOST_LINE
-
-    private companion object {
-        const val MOST_FEE = 10_000
-        const val MOST_LINE = 1_000_000
-    }
+    private fun tooMuch(limit: TypedLimit): Boolean = limit !is TypedLimit.Is || (limit.cents ?: 0) > MOST_LINE_CENTS
 }
 
 /** Monday first, as the shop plans its week. 0 is Sunday. */

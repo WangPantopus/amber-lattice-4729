@@ -1,6 +1,7 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
+import app.pantopus.android.data.api.models.orders.BuyerOrderResponse
 import app.pantopus.android.data.api.models.orders.DeliveryPeopleResponse
 import app.pantopus.android.data.api.models.orders.DeliveryPhotoDto
 import app.pantopus.android.data.api.models.orders.DeliveryStepRequest
@@ -10,6 +11,7 @@ import app.pantopus.android.data.api.models.orders.LeaveOutResponse
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderAddressResponse
 import app.pantopus.android.data.api.models.orders.SealPhotoDto
+import app.pantopus.android.data.api.models.orders.ShippingStepRequest
 import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -24,7 +26,7 @@ import retrofit2.http.Path
 import retrofit2.http.Tag
 
 /**
- * An order the shop brings, after it was placed (`backend/routes/businessOrders.js`). The address goes in a body or an answer, never in a
+ * An order the shop brings or ships, after it was placed (`backend/routes/businessOrders.js`). The address goes in a body or an answer, never in a
  * path or a query.
  */
 @Suppress("TooManyFunctions") // one function per route
@@ -118,6 +120,21 @@ interface OrderDeliveryApi {
         @Path("businessId") businessId: String,
         @Path("orderId") orderId: String,
     ): OrderAddressResponse
+
+    /** `orders.manage`: the next step of one the shop ships. */
+    @POST("api/businesses/{businessId}/orders/{orderId}/shipping")
+    suspend fun ship(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @Body body: ShippingStepRequest,
+    ): BusinessOrderResponse
+
+    /** The buyer's word that a shipped order arrived. */
+    @POST("api/orders/{orderId}/arrived")
+    suspend fun arrived(
+        @Path("orderId") orderId: String,
+        @Body body: RequestBody,
+    ): BuyerOrderResponse
 
     /** `orders.manage` and `finance.manage`. */
     @POST("api/businesses/{businessId}/orders/{orderId}/left-out")

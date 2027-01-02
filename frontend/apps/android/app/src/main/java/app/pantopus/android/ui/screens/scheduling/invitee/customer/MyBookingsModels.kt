@@ -3,8 +3,12 @@
 package app.pantopus.android.ui.screens.scheduling.invitee.customer
 
 import app.pantopus.android.data.api.models.reviews.ReviewableDto
+import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.MyWaitlistEntryDto
+import app.pantopus.android.data.api.models.scheduling.SameProviderOption
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
+import app.pantopus.android.ui.screens.scheduling.invitee.edge.parseInstant
+import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -60,7 +64,10 @@ enum class BookingPillKind {
  */
 sealed interface BookingRowFooter {
     /** Past-row "Book again" link to the booking page [slug] (rotate-ccw + accent label). */
-    data class BookAgain(val slug: String) : BookingRowFooter
+    data class BookAgain(
+        val slug: String,
+        val visit: SameProviderVisit? = null,
+    ) : BookingRowFooter
 
     /** The bill of what's left, or a booking left unpaid (Wave C): what it is in the server's words, and "Pay {amount}". */
     data class Pay(
@@ -69,6 +76,48 @@ sealed interface BookingRowFooter {
         /** Null: what's paid is the booking itself. */
         val bill: String?,
     ) : BookingRowFooter
+}
+
+/** Only the facts needed to match the signed-in server answer to this version of the visible row. */
+data class SameProviderVisit(
+    val bookingId: String,
+    val updatedAt: String,
+    val eventId: String,
+    val pageSlug: String,
+    val minutes: Int,
+) {
+    internal fun matches(option: SameProviderOption): Boolean =
+        option.bookingId == bookingId && option.updatedAt == updatedAt && option.pageSlug == pageSlug &&
+            option.eventTypeId == eventId && option.hostId.isNotBlank() && option.hostName.isNotBlank() &&
+            publicSlug.matches(option.serviceSlug)
+}
+
+private val publicSlug = Regex("[a-zA-Z0-9][a-zA-Z0-9-]{0,63}")
+private val visitLengths = 5L..1440L
+
+private fun BookingDto.visitMinutes(): Int? {
+    val from = parseInstant(startAt) ?: return null
+    val to = parseInstant(endAt) ?: return null
+    val duration = Duration.between(from, to)
+    return duration.toMinutes().takeIf { it in visitLengths && Duration.ofMinutes(it) == duration }?.toInt()
+}
+
+private fun BookingDto.choseHost(customer: String?): Boolean {
+    if (customer == null || inviteeUserId != customer) return false
+    if (ownerType != "business" || status != "cancelled" || createdVia != "public_link") return false
+    if (paymentId != null || packageCreditId != null) return false
+    val policy = policySnapshot.orEmpty()
+    return policy["selected_host_only"] == true && (policy["price_cents"] as? Number)?.toDouble() == 0.0
+}
+
+/** A candidate for a read, never authority to book. The server checks ownership, policy, roster and active visits. */
+internal fun BookingDto.providerVisit(customer: String?): SameProviderVisit? {
+    if (!choseHost(customer)) return null
+    val event = eventTypeId
+    val version = updatedAt
+    val page = pageSlug.orEmpty()
+    if (event.isNullOrBlank() || version.isNullOrBlank() || !publicSlug.matches(page)) return null
+    return visitMinutes()?.let { SameProviderVisit(id, version, event, page, it) }
 }
 
 /** One booking the signed-in user made, projected for the list row. */

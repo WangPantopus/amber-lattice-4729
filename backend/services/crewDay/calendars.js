@@ -186,22 +186,29 @@ async function over(row) {
 /** Switched off: nobody asks over there, so nobody would hear that somebody took their yes back. Its times go, its keys stay, and it is read anew once it is switched on. */
 async function rest(row) {
   if (!row.read_at && !row.busy.length) return;
-  await holdDays(row);
+  const tries = (waiting.get(row.calendar_id) || 0) + 1;
+  // A day that couldn't be written now takes more homes once these times are gone: the next round tries again, and after a few they go all the same.
+  if (!await holdDays(row) && tries < REST_TRIES) return void waiting.set(row.calendar_id, tries);
+  waiting.delete(row.calendar_id);
   await mine(row.calendar_id, { busy: [], read_at: null }, same(row));
 }
-/** Before the times of this calendar go: the open days ahead that it takes places from go on with the number they have. It never keeps a calendar from going. */
+const REST_TRIES = 3;
+const waiting = new Map();
+/** Before the times of this calendar go: the open days ahead that it takes places from go on with the number they have. Answers whether all of them were written. It never keeps a calendar from going. */
 async function holdDays(row) {
-  if (!row.busy.length) return;
-  const ahead = await teams().comingDays(row.business_user_id).catch((err) => { logger.warn('crewDay.calendar_days_not_held', { calendarId: row.calendar_id, error: err.message }); return []; });
-  for (const day of ahead) {
+  if (!row.busy.length) return true;
+  const ahead = await teams().comingDays(row.business_user_id).catch((err) => { logger.warn('crewDay.calendar_days_not_held', { calendarId: row.calendar_id, error: err.message }); return null; });
+  let all = Boolean(ahead);
+  for (const day of ahead || []) {
     /* eslint-disable no-await-in-loop -- a few days */
     for (let left = 3; left > 0; left -= 1) {
       try { await require('./places').holdWithout(left === 3 ? day : await store.getDay(day.id), row.calendar_id); break; } catch (err) {
-        if (err.code !== 'CHANGED' || left === 1) { logger.warn('crewDay.calendar_day_not_held', { crewDayId: day.id, error: err.message }); break; }
+        if (err.code !== 'CHANGED' || left === 1) { logger.warn('crewDay.calendar_day_not_held', { crewDayId: day.id, error: err.message }); all = false; break; }
       }
     }
     /* eslint-enable no-await-in-loop */
   }
+  return all;
 }
 /** Days from before kept hours, a name and an id of a calendar: they go with it. When that fails, the clock goes through every day again. */
 const cleaned = (businessUserId = null) => require('./places').forget(businessUserId).catch((err) => {
@@ -640,28 +647,30 @@ const untold = (provider, message) => logger.warn('crewDay.calendar_not_given_ba
 /**
  * Tells the other side that the permission is over, where it has a way. There it is one permission for all that the person connected with that account, and which account it was isn't
  * known here: so only once nothing else of theirs is connected there, or just being connected. `except`: the one it is about. `all`: their account here ends. It never throws: our own keys are gone all the same.
+ * Answers false where the other side wasn't reached, so that its list still has Pantopus.
  */
 async function giveBack(provider, key, userId, { all = false, except = null } = {}) {
   try {
-    if (!providers.endsThere(provider)) return;
+    if (!providers.endsThere(provider)) return true;
     if (!all) {
       const others = supabaseAdmin.from(LINKS).select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('provider', provider).or(`status.eq.active,updated_at.gte.${new Date(Date.now() - CONNECTING_MS).toISOString()}`);
       const { count, error } = await (except ? others.neq('id', except) : others);
-      if (error) return void untold(provider, error.message);
-      if (count) return;
+      if (error) { untold(provider, error.message); return false; }
+      if (count) return true;
     }
     await providers.revoke(provider, key);
-  } catch (err) { untold(provider, err.message); }
+    return true;
+  } catch (err) { untold(provider, err.message); return false; }
 }
-/** Everything of it goes at once, and the other side is told. `wait`: until that has answered. */
+/** Everything of it goes at once, and the other side is told. `wait`: until that has answered, and then whether it was reached. */
 async function drop(row, { wait = true } = {}) {
   const key = lasting(row);
   await holdDays(row);
   const { error } = await supabaseAdmin.from(LINKS).delete().eq('id', row.calendar_id);
   if (error) throw store.unavailable('calendar_disconnect', error);
   await cleaned(row.business_user_id);
-  const told = key ? giveBack(row.link.provider, key, row.link.user_id) : null;
-  if (wait) await told;
+  const told = key ? giveBack(row.link.provider, key, row.link.user_id) : row.link.status === 'revoked' || !providers.endsThere(row.link.provider); // Taken back over there: nothing is left to give back.
+  return wait ? told : null;
 }
 /** Somebody left the business (../businessMembershipService.js), or a team of it ended (./teams.js): what they connected for it goes, whatever the switch says. The clock does what fails. */
 async function left(businessUserId, { userId = null, teamId = null }) {
@@ -675,8 +684,12 @@ async function left(businessUserId, { userId = null, teamId = null }) {
 async function disconnect(businessUserId, userId, id) {
   const [row] = await theirs(businessUserId, userId, id);
   if (!row) mustBeOn();
-  if (row) { await drop(row); if (on()) await settled(businessUserId); }
-  return page(businessUserId, userId);
+  const told = !row || await drop(row);
+  if (row && on()) await settled(businessUserId);
+  const now = await page(businessUserId, userId);
+  if (told) return now;
+  const text = `${providers.label(row.link.provider)} didn't answer, so Pantopus may still be on that account's list. Take it off there. Here everything of it is deleted.`;
+  return { ...now, still_there_text: text, ...(now.privacy_text ? { privacy_text: `${text} ${now.privacy_text}` } : {}) };
 }
 /**
  * For an account that is being deleted. Its calendars, their keys and busy times go with it in the database. This has to be asked before, while the keys are still there, and answers

@@ -17,7 +17,7 @@ const standing = require('../ai/rules');
 const notificationService = require('../notificationService');
 const { isFeatureEnabled, isFeatureEnabledOrThrow } = require('../featureFlagService');
 const { loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
-const { DealError, dealsOn, dealsOnOrThrow } = require('./switches');
+const { DealError, dealsOn, dealsOnOrThrow, onNow } = require('./switches');
 const taskFee = require('../taskFee');
 const dealStore = require('./store');
 const compare = require('./compare');
@@ -151,9 +151,10 @@ async function send(row, gig, updatedAt, bid, thread = null) {
   return data.reused ? { error: 'REUSED' } : data;
 }
 
-async function stillOn(row) {
+/** Its owner still wants it, and the switches are on, right before it is sent. `names`: what this way of saying yes needs beside the permission. */
+async function stillOn(row, owner, names = []) {
   const now = await dealStore.find(row.user_id, row.id);
-  return Boolean(now && now.enabled && now.revision === row.revision && now.config.auto && !dealStore.isOver(now) && !(await pauses.isPaused(row.user_id)));
+  return Boolean(now && now.enabled && now.revision === row.revision && now.config.auto && !dealStore.isOver(now) && !(await pauses.isPaused(row.user_id)) && (await onNow(owner, [AUTO, ...names])));
 }
 
 async function moreOf(gigId) {
@@ -186,7 +187,7 @@ async function sendSettled(row, owner, now, left) {
     const { data: own, error: ownError } = await supabaseAdmin.from('GigBid').select('id').eq('gig_id', gig.id).eq('user_id', row.user_id).in('status', LIVE).limit(1);
     if (ownError) throw new Error(`Bids read failed: ${ownError.message}`);
     // A bid of their own waits there: changing it is theirs.
-    if (own.length || !inside(gig, offer.terms, await helperFacts(row, gig, now, offer.terms), row.config) || !(await stillOn(row))) continue;
+    if (own.length || !inside(gig, offer.terms, await helperFacts(row, gig, now, offer.terms), row.config) || !(await stillOn(row, owner, [talks.NEGOTIATION]))) continue;
     const answer = await send(row, gig, more.updated_at, await bidOf(gig, offer.terms, offer.facts_version), ctx.thread);
     if (STOPS.includes(answer.error)) break;
     if (!answer.bid) continue;
@@ -218,7 +219,7 @@ async function candidates(row, now) {
 }
 
 /** Yes to jobs at the poster's own price. */
-async function sayYes(row, sent, now, left) {
+async function sayYes(row, owner, sent, now, left) {
   const { fits, passed, changed } = await candidates(row, now);
   if (changed) {
     // Remembered before anything is said, or nothing is.
@@ -240,7 +241,7 @@ async function sayYes(row, sent, now, left) {
     if (error) throw new Error(`Bids read failed: ${error.message}`);
     if (own.length || (await talks.helperRefusal(gig, row.user_id)) || !(await posterStands(posterId))) continue;
     const terms = yesTo(gig, await helperFacts(row, gig, now), row.config);
-    if (!terms || !(await stillOn(row))) continue;
+    if (!terms || !(await stillOn(row, owner))) continue;
     const answer = await send(row, gig, more.updated_at, await bidOf(gig, terms, gig.scope_version ?? 1));
     if (STOPS.includes(answer.error)) break;
     if (!answer.bid) continue;
@@ -267,7 +268,7 @@ async function consider(row, now = Date.now()) {
   const left = config.auto.most_jobs - sent.filter(isLive).length;
   if (left <= 0) return 0;
   const settled = await sendSettled(row, owner, now, left);
-  return settled + (left > settled ? await sayYes(row, sent, now, left - settled) : 0);
+  return settled + (left > settled ? await sayYes(row, owner, sent, now, left - settled) : 0);
 }
 
 // ─── What is said about it ─────────────────────────────────────────────────

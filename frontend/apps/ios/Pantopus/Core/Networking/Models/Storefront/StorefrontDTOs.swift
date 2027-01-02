@@ -35,8 +35,11 @@ public struct StorefrontCommerceDTO: Decodable, Sendable, Hashable {
     public let carParkAt: String?
     /// What counts at each location, only where one has words of its own; the two above are the main one's.
     public let locationWords: [LocationWordsDTO]
+    /// A line for each way beside pickup, in the server's words, while something on the page goes that way.
+    public let ways: [ShopWayDTO]
 
     private enum CodingKeys: String, CodingKey {
+        case ways
         case locationWords = "location_words"
         case carParkAt = "car_side_instructions"
         case scheduledPickup = "scheduled_pickup_enabled"
@@ -71,6 +74,7 @@ public struct StorefrontCommerceDTO: Decodable, Sendable, Hashable {
         catalogUnread = c.lenient(Bool.self, forKey: .catalogUnread) ?? false
         carParkAt = c.lenient(String.self, forKey: .carParkAt)
         locationWords = c.lossyList(LocationWordsDTO.self, forKey: .locationWords)
+        ways = c.lossyList(ShopWayDTO.self, forKey: .ways)
     }
 
     init(
@@ -90,7 +94,7 @@ public struct StorefrontCommerceDTO: Decodable, Sendable, Hashable {
         carParkAt: String? = nil
     ) {
         self.carParkAt = carParkAt
-        locationWords = []
+        (locationWords, ways) = ([], [])
         self.scheduledPickup = scheduledPickup
         self.maxScheduleDays = maxScheduleDays
         self.leadMinutes = leadMinutes
@@ -197,9 +201,14 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
     public let batch: ItemBatchDTO?
     /// Only while the shop really brings it.
     public let delivery: ItemDeliveryDTO?
+    /// Only while the shop really ships it.
+    public let shipping: ItemShippingDTO?
+    /// "Ships too": only where the shop has more ways than pickup.
+    public let waysText: String?
 
     private enum CodingKeys: String, CodingKey {
-        case modifiers, batch, delivery
+        case modifiers, batch, delivery, shipping
+        case waysText = "ways_text"
         case soldAt = "sold_at_location_ids"
         case categoryId = "category_id"
         case categoryName = "category_name"
@@ -225,6 +234,8 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         soldAt = c.lenient([String].self, forKey: .soldAt)
         batch = c.lenient(ItemBatchDTO.self, forKey: .batch)
         delivery = c.lenient(ItemDeliveryDTO.self, forKey: .delivery)
+        shipping = c.lenient(ItemShippingDTO.self, forKey: .shipping)
+        waysText = c.lenient(String.self, forKey: .waysText)
     }
 
     init(
@@ -241,7 +252,8 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         batch: ItemBatchDTO? = nil
     ) {
         self.soldAt = soldAt
-        (self.batch, delivery) = (batch, nil)
+        (self.batch, delivery, shipping) = (batch, nil, nil)
+        waysText = nil
         self.categoryId = categoryId
         self.categoryName = categoryName
         self.isOrderable = isOrderable

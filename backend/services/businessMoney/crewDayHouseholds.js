@@ -26,6 +26,7 @@ const { audit } = require('../businessActing');
 const crewDayLinks = require('./crewDayLinks');
 const { senderQuote } = require('./senderQuote');
 const shared = require('./shared');
+const { PAYMENT_COLUMNS, lineOf } = require('../businessStatement');
 
 const WAY_IN = 'crew_day';
 const MAX_PEOPLE = 50; // typed in one go
@@ -164,7 +165,7 @@ function standingText(invoices, paid) {
   const sum = (of) => shared.money(payments.reduce((total, p) => total + (of(p) || 0), 0));
   const back = payments.some((p) => p.refunded_amount > 0) ? `, ${sum((p) => p.refunded_amount)} refunded` : '';
   return `Paid ${sum((p) => p.amount_total)}${brought.length ? '' : " at the crew's own-customer rate"}${back}. `
-    + `Pantopus kept ${sum((p) => (p.payment_status === 'refunded_full' ? 0 : p.amount_platform_fee))}.`;
+    + `Pantopus kept ${sum((p) => lineOf(p).fee)}.`;
 }
 
 /** The crew, what a marked household's invoice costs it, its payment links, and everyone Pantopus brought it, newest first. */
@@ -177,7 +178,7 @@ async function crewDay(crew) {
     'Customer records read failed'),
   ]);
   const invoices = await shared.readByIds((records || []).map((r) => r.user_id), (ids) => supabaseAdmin.from('BusinessInvoice')
-    .select('recipient_user_id, status, total_cents, fee_cents, fee_basis, paid_at, payment:payment_id(amount_total, refunded_amount, amount_platform_fee, payment_status)')
+    .select(`recipient_user_id, status, total_cents, fee_cents, fee_basis, paid_at, payment:payment_id(${PAYMENT_COLUMNS})`)
     .eq('business_user_id', crew.id).in('recipient_user_id', ids).is('plan_post_id', null)
     // Its invoices, and what they paid on a Crew Day's link.
     .or('way_in.is.null,way_in.eq.invoice,and(crew_day_link_id.not.is.null,paid_at.not.is.null)')

@@ -742,10 +742,17 @@ async function buyerAnswer(req, order) {
   return { order: await orders.outlineForGuest(order), needs_proof: true };
 }
 
-/** The buyer's own order, or the one their guest token opens; anything else is "not found". */
+/**
+ * The buyer's own order, or the one their guest token opens; anything else is "not found". A sign-in that has run out is no answer about the order:
+ * 401, so that the app renews it and asks again, where "not found" would take the buyer's own order off the screen.
+ */
 async function buyerOrder(req, res) {
   const order = await orders.orderOfBuyer(req.params.orderId, { userId: req.user?.id || null, guestToken: guestTokenOf(req) });
-  if (!order) res.status(404).json(NOT_FOUND);
+  if (!order) {
+    const ranOut = !req.user && (req.authRejected || (req.cookies?.pantopus_session === '1' && !req.cookies?.pantopus_access && !req.headers.authorization));
+    if (ranOut) res.status(401).json({ error: 'Invalid or expired token', code: 'SESSION_REFRESH_REQUIRED' });
+    else res.status(404).json(NOT_FOUND);
+  }
   return order;
 }
 

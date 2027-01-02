@@ -21,9 +21,10 @@ const momentText = (iso, zone) => {
 
 /**
  * `slot`: the later pickup time asked for, as pickupSlots.check answers it. Null when that time can't be had: then there is nothing to promise.
+ * `taxKnown`: false until the address of an order that is brought or shipped is known: what their own card pays may still grow.
  * `asksFirst`: something in the bag was counted too long ago for this order to be accepted by itself (stockCheck.js).
  */
-function payWords({ name, mode, settings, dueCents, giftCard, wantsSlot, slot, asksFirst = false, ships = false }) {
+function payWords({ name, mode, settings, dueCents, giftCard, wantsSlot, slot, asksFirst = false, ships = false, taxKnown = true }) {
   if (wantsSlot && !slot) return null;
   // One that is shipped: two days from when it is sent.
   const minutes = ships ? require('./orderShipping').ACCEPT_MS / 60000 : slot ? slot.accept_within_minutes : settings.accept_timeout_minutes;
@@ -32,7 +33,7 @@ function payWords({ name, mode, settings, dueCents, giftCard, wantsSlot, slot, a
   const due = shared.money(dueCents);
   const gift = giftCard?.applied ? shared.money(giftCard.applied_cents) : null;
   // A gift card can't pay the tax Pantopus sends in: said first, with what their own card pays.
-  const tax = giftCard?.tax_text ? `${giftCard.tax_text} ` : '';
+  const tax = giftCard?.tax_text ? `${giftCard.tax_text} ` : gift && !taxKnown ? 'Sales tax is added once we know the address, and may go on your own card. ' : '';
   const same = (text) => ({ bag: `${tax}${text}`, card: `${tax}${text}` });
   if (mode === 'pay_at_pickup') return same(`Nothing to pay now. ${name} ${has} to accept. Cancel free until they do.`);
   if (settings.auto_accept_prepaid && !asksFirst) {
@@ -54,7 +55,7 @@ function payWords({ name, mode, settings, dueCents, giftCard, wantsSlot, slot, a
     return { bag: `${tax}We hold ${gift ? due : 'it'}, then charge only if ${name} accepts ${until}.${aside} Cancel free until they accept.`,
       card: `${tax}We hold ${due} on your card, then charge it only if ${name} accepts ${until}.${aside} Cancel free until they accept.` };
   }
-  return same(gift ? `${gift} is set aside on your gift card, and used only if ${name} accepts ${until}. If they don’t, it goes back on the card. No other card needed. Cancel free until they accept.`
+  return same(gift ? `${gift} is set aside on your gift card, and used only if ${name} accepts ${until}. If they don’t, it goes back on the card.${taxKnown ? ' No other card needed.' : ''} Cancel free until they accept.`
     : `There’s nothing to pay. ${name} ${has} to accept. Cancel free until they do.`);
 }
 
