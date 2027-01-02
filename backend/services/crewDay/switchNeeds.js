@@ -6,13 +6,23 @@
  *  - Each answer asks what the part itself goes by, at that moment: the payment code's own yes, the calendar's own door, the database. Nothing is written down here
  *    a second time, so nothing here has to be changed when something gets ready.
  *  - `missing`: without it the part does nothing, however its switch is set. `partly`: the part works, and this of it doesn't yet.
- *  - It says names of settings, never a value. What can't be read counts as missing.
+ *  - Each part is asked as if its own switch were on, so that what is missing can be read before it is set.
+ *  - It says names of settings, never a value. What can't be read counts as missing, and is said to be unread.
  *  - A part that isn't here lacks nothing but its switch.
  */
 
+const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 
 const when = (is, text) => (is ? [text] : []);
+const NO_TABLE = ['42P01', 'PGRST205'];
+/** Whether the database has these tables. Throws when it doesn't answer. */
+async function hasTables(...names) {
+  const answers = await Promise.all(names.map((name) => supabaseAdmin.from(name).select('id').limit(1)));
+  const unread = answers.find(({ error }) => error && !NO_TABLE.includes(error.code));
+  if (unread) throw new Error(unread.error.message);
+  return answers.every(({ error }) => !error);
+}
 const NO_CREDITS = 'Payments can\'t pay a credit yet.';
 const tax = async () => {
   const { source } = require('./workTax');
@@ -20,17 +30,21 @@ const tax = async () => {
 };
 
 const LACKS = {
-  // Its own reasons, gate by gate, and whatever else it says it lacks.
+  // Its own reasons, gate by gate, and whatever else it says it lacks. While its switch is off it works out no gate, so that is done here from the same answers.
   paid_routes: async () => {
-    const paid = require('./paidRoutes');
-    const { gates } = await paid.standing();
-    return { missing: [...await paid.lacks?.() || [], ...gates.flatMap((gate) => [...gate.reasons, ...when(gate.no_new_day, gate.no_new_day)])] };
+    const [paid, gates, lost, pilot] = [require('./paidRoutes'), require('./gates'), require('./lostHolds'), require('./pilot')];
+    const now = await paid.standing();
+    const three = now.config.on ? now.gates : gates.all({ config: now.config, stopped: now.stopped, alarm: await require('./alarms').readiness(), product: await gates.product(),
+      full: !now.config.missing.length && now.outstanding_cents >= now.ceiling_cents ? 'There is no room for more at risk.' : null, untold: lost.reason(await lost.unsettled()) });
+    const limits = require('./switches').RULES.in_pilot ? [...pilot.configured().missing, ...when(!require('./trials').allowed(), 'No trial is allowed yet (CREW_DAY_PILOT_STAGE).')] : [];
+    return { missing: [...await paid.lacks?.() || [], ...three.flatMap((gate) => [...gate.reasons, ...when(gate.no_new_day, gate.no_new_day)]), ...limits] };
   },
   alarms: async () => { const why = require('./alarms').lacks(); return { missing: when(why, why) }; },
   pool: async () => {
     const { setting } = require('./pool');
-    return { missing: when(!setting.areas().size, 'No area is named (CREW_DAY_POOL_AREAS).'), partly: when(!setting.crews().size, 'No crew is named (CREW_DAY_POOL_CREWS), so homes can say what works for them and no crew can open such a day.') };
+    return { missing: [...when(!await hasTables('CrewDayAcceptance'), 'The database doesn\'t keep what works for a home yet.'), ...when(!setting.areas().size, 'No area is named (CREW_DAY_POOL_AREAS).')], partly: when(!setting.crews().size, 'No crew is named (CREW_DAY_POOL_CREWS), so homes can say what works for them and no crew can open such a day.') };
   },
+  reserve_first: async () => ({ missing: when(!await hasTables('CrewDayReservation', 'CrewDayReservationOption'), 'The database doesn\'t keep such reservations yet.') }),
   match_watch: async () => {
     try { require('./watching').mustBeAllowed({ ...process.env, CREW_DAY_MATCH_WATCH: 'on' }); } catch (err) { return { missing: [err.message] }; }
     return {};
@@ -58,7 +72,7 @@ async function of(key) {
     return { missing, partly };
   } catch (err) {
     logger.warn('crewDay.switch_not_checked', { part: key, error: err.message });
-    return { missing: ['This couldn\'t be checked just now. Load the page again in a moment.'], partly: [] };
+    return { missing: ['This can\'t be read right now. Load the page again in a minute.'], partly: [] };
   }
 }
 
