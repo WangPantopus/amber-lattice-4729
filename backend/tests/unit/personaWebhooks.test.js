@@ -98,6 +98,7 @@ function seedAccount({ ready = true } = {}) {
 }
 
 function seedPersonaTier({ rank = 2, priceCents = 500, stripePriceId = 'price_member_v1' } = {}) {
+  seedTable('User', [{ id: OWNER_ID }, { id: FAN_ID }]);
   seedTable('PublicPersona', [{
     id: PERSONA_ID, user_id: OWNER_ID,
     handle: 'mayabuilds', handle_normalized: 'mayabuilds',
