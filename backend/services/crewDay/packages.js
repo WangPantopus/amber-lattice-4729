@@ -24,6 +24,7 @@ const store = require('./store');
 const { CrewDayError } = rules;
 const invalid = (message, field, more = {}) => new CrewDayError(422, 'VALIDATION', message, { field, ...more });
 const OTHER = 'other';
+const SURE = 'Check that your insurance covers this work, and confirm it here.';
 const WORK_MINUTES = { min: 10, max: 600 };
 const BETWEEN = { min: 0, max: 120 };
 
@@ -100,7 +101,7 @@ function parse(list, existing, service, { priceOf, newId, kept }) {
   const between = whole(said(rows[last], 'between'), BETWEEN, at(last, 'between'), `Say how many minutes it takes to the next stop, from ${BETWEEN.min} to ${BETWEEN.max}.`);
   const sent = said(rows[last], 'can') || {};
   const can = Object.fromEntries(Object.keys(kind.can).map((key) => [key, sent[key] === true]));
-  if (kind.covered && said(rows[last], 'covered') !== true) throw invalid('Check that your insurance covers this work, and confirm it here.', at(last, 'covered'));
+  if (kind.covered && said(rows[last], 'covered') !== true) throw invalid(SURE, at(last, 'covered'));
   const idOf = (row) => row.before?.id || newId();
   const offered = rows.flatMap((row, i) => (row.name === OTHER ? [] : [{
     id: idOf(row), label: labelOf(service, row.name), price_cents: priceOf(said(row, 'price_cents'), at(i, 'price_cents'), labelOf(service, row.name)), needs_look: false, package: row.name,
@@ -151,6 +152,8 @@ async function mayBeSeen(day) {
   }
   if (looksUpTax(day, free)) await require('./workTax').mustKnowDay(day);
   if (free && !confirmed(day)) {
+    // Packages from before the question: it is asked where it stands in the form.
+    if (has(day.price_options)) throw invalid(SURE, `price_options.${day.price_options.findIndex((option) => option.package === OTHER)}.covered`);
     throw new CrewDayError(409, 'PACKAGES_NEEDED', `${label} opens only with the two packages for now. There you confirm that your insurance covers it. You can keep this day as a draft.`);
   }
 }
