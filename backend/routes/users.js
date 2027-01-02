@@ -6685,6 +6685,13 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 
+    // A payment link a business emailed them stays the business's, and sends them no reminder any more.
+    try {
+      await require('../services/businessMoney/overdueInvoices').forget(userId);
+    } catch (error) {
+      return stopDeletion('invoiceReminders', 'BusinessInvoice', error);
+    }
+
     // And their email address on the household invitations they used, or that are over: the row stays in the home's
     // record without it. One still waiting stays as the person who sent it wrote it.
     for (const theirs of ['accepted_by_user_id', 'invitee_user_id']) {

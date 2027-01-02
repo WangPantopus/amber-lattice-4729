@@ -158,4 +158,20 @@ async function sweep({ now = new Date() } = {}) {
   }
 }
 
-module.exports = { sweep, pastDueBefore, REMIND_WITHIN_DAYS };
+/**
+ * Somebody deletes their account: the payment links emailed to their address, or that they began to pay, send them no reminder any more. The
+ * address was typed by the business and stays on its link. Throws when that can't be written.
+ */
+async function forget(userId) {
+  const { data: account, error } = await supabaseAdmin.from('User').select('email').eq('id', userId).maybeSingle();
+  if (error) throw error;
+  const theirs = [['checkout_payer_id', userId]];
+  if (account?.email) theirs.push(['recipient_email', String(account.email).trim().toLowerCase()]);
+  for (const [column, value] of theirs) {
+    const { error: failed } = await supabaseAdmin.from('BusinessInvoice').update({ overdue_notified_at: new Date().toISOString() })
+      .eq(column, value).not('pay_link_token', 'is', null).in('status', ['sent', 'viewed', 'overdue']).is('overdue_notified_at', null);
+    if (failed) throw failed;
+  }
+}
+
+module.exports = { sweep, forget, pastDueBefore, REMIND_WITHIN_DAYS };
