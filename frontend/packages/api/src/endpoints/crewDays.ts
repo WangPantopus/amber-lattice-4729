@@ -138,6 +138,7 @@ export interface CrewDayCase {
   history?: { at: string; at_text: string; who: 'you' | 'crew' | 'household' | 'pantopus'; text: string }[];
   can?: { answer: boolean; help: boolean; appeal: boolean; propose: boolean; lower_price: boolean; finish_done: boolean; /** Whether a day to finish may be offered; left out by an older server. */ finish?: boolean; /** The report was a mistake, and nobody has added or decided anything yet. */ withdraw?: boolean; /** For staff: nobody has it yet, or it can go to somebody else. */ take?: boolean; hand_over?: boolean; /** For staff: say whether somebody is on duty for a return visit. */ cover?: boolean };
   /** For the crew: when it may offer to come back, and the hours it begins with, null without any. Left out by an older server. */ return_days?: { first: string; /** The last day itself. */ until: string; window_start: string | null; window_end: string | null; text: string | null; /** What each day begins with, and whether the household is asked at once. */ dates?: { date: string; window_start: string; window_end: string; hours_text: string; at_once: boolean }[] | null };
+  /** True, and there only then: the reader's own side has appealed. Left out by an older server. */ my_appeal?: boolean;
   with_support?: boolean; money_text?: string | null; original_total_cents?: number | null;
 }
 export interface CrewDayThreadItem {
@@ -480,6 +481,7 @@ export interface CrewDayRouteTime {
 }
 export interface CrewDayHome {
   /** "Moved to Tue, Jan 12": this home left the day. Null or left out otherwise. */ moved_text?: string | null;
+  /** Until when it agreed to be reached, as 16:00. Left out by an older server. */ agreed_until?: string | null;
   /** On a route, where the crew said how long a home takes. */ minutes?: number | null; about_text?: string | null;
   id: string; label: string; status: string; state: { group: string; label: string; tone: Tone; line: string | null; deadline_at: string | null }; actions: CrewDayAction[];
   details: string | null; note: string | null; price_cents: number | null; scope: string | null; service_date: string; visit_text: string; needs_reply: boolean; unread: boolean;
@@ -561,7 +563,7 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
   /** Another open day of this crew that has room for homes that need one. Nobody is moved by it. Left out by an older server. */ could_go?: { homes: number; date: string; text: string } | null;
   /** Whom a worker on the route calls. Null for anybody else, and without a number on the business's page. */ manager_phone?: CrewDayPhone | null;
-  /** What the form for editing started from; it goes back with the save. Only for whoever may edit. Left out by an older server. */ form_version?: string; /** As in the crew's list. */ tax_note?: string | null;
+  /** What the form for editing started from; it goes back with the save. Only for whoever may edit. Left out by an older server. */ form_version?: string; /** This server does `client_request_id` once, so the same press may be sent again. Left out by an older server. */ once_numbers?: boolean; /** As in the crew's list. */ tax_note?: string | null;
   can: { confirm_early: boolean; open: boolean; move: boolean; message_all: boolean; cancel: boolean; repeat: boolean; share: boolean }; cancel_text: string | null; past_customers: number; invitations_opened: number;
   paid_routes?: CrewDayPaidRoutes;
   /** Whether the crew is free on the rain date, read now. It is never held. */
@@ -722,6 +724,8 @@ export const crewJobs = (businessId: string, date: string, about: CrewJobQuery =
   const { day, rainFor, start, end, assigned_user_ids: people, equipment_ids: equipment, ...place } = about;
   return get<{
     date: string; timezone: string; jobs: CrewJob[];
+    /** Only while outside calendars are on. To show, never to save in `busy`: the server counts them live. */
+    calendar_times?: Omit<CrewJob, 'id' | 'calendar'>[];
     pilot_day?: CrewDayPilotDate | null;
     daylight?: { fits: boolean | null; text: string } | null;
     team?: { free: boolean; text: string; code?: string; user_ids?: string[] } | null;

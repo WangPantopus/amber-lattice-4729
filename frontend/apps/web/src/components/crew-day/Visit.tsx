@@ -21,7 +21,7 @@ import { PackageSummary, ProofLabels, answersOf } from './PackageAnswers';
 import HomeDetails, { detailsOf, emptyDraft, type HomeDraft } from './HomeDetails';
 import GuestRating from './GuestRating';
 import HomeSave from './HomeSave';
-import { BankAsks, BankRefused, ON_ITS_WAY, PayAgain, PayUnsure, chargeOk, noAnswer } from './PayAgain';
+import { BankAsks, BankRefused, ON_ITS_WAY, PayAgain, PayUnsure, chargeOk, noAnswer, turnedAway } from './PayAgain';
 import PhotoPicker, { type PickedPhoto } from './PhotoPicker';
 import Review from './Review';
 import ShareSheet from './ShareSheet';
@@ -653,6 +653,8 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     let answer: T;
     try { answer = await sending(tap, () => lostTap(id, who)?.id === tap.id, (out) => send(tap.numbered ? tap.id : undefined, out, tap), way === 'card-check', left.current.signal); } catch (error) {
       if (error instanceof NotStarted) { dropTap(id, tap); throw error; }
+      // Our own limit turned it away unread: nothing is under way, and its button comes back. A card, or the bank's word about one, is looked up all the same.
+      if (turnedAway(error) && !['card', 'card-check'].includes(way) && mine()) { dropTap(id, tap); throw error; }
       if (personOf(who) !== tap.session) throw notMine();
       if (error instanceof Elsewhere) { setVisit(error.visit); dropTap(id, tap); return { booking: error.visit } as T; }
       if (who && ['off', 'ended', 'account'].includes(String(goneLink(error)?.why))) throw error;
@@ -1134,6 +1136,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   const openOffer = offered?.status === 'open' && !cameBack ? offered : null;
   const mayAgree = !uncertain && openOffer?.can_accept !== false;
   const mayDecline = openOffer?.can_decline !== false && !(uncertain && unsure?.tap.way === 'problem-answer');
+  // Pantopus is asked also beside an unanswered yes to this very offer, on purpose: where the bank never answers, this is the home's only way on. Don't take it away with the no.
   const answers: [string, string, 'accept' | 'decline' | 'help', string][] = [...(yes && mayAgree && !(bankWaits && !paidAlready && (cameBack || lower !== null)) ? [['accept', yes, 'accept', primaryButton] as [string, string, 'accept', string]] : []), ...(mayDecline ? [['decline', cameBack ? 'Still not right' : "I don't agree", 'decline', secondaryButton] as [string, string, 'decline', string]] : []),
     ...(can?.help ? [['help', 'Ask Pantopus to step in', 'help', `${quietButton} w-full`] as [string, string, 'help', string]] : [])];
   const extraUnsure = unsure?.tap.about === 'extra' && extraOpen ? unsure : null;
@@ -1307,7 +1310,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
             atBank={(approve, before, again) => atBank(approve, 'extra', before, again)} onBusy={onCardBusy} onDone={(booking) => { setVisit(booking); setSheet(null); }} /></div>}
       </BottomSheet>
       <BottomSheet open={sheet === 'appeal'} onClose={() => setSheet(null)} title="Ask for a second look" subhead="Somebody at Pantopus reads both sides again. You can ask once.">
-        <form className="space-y-4 pb-4" noValidate onSubmit={(e) => { e.preventDefault(); if (!note.trim()) { setPressed(true); toFirstMissing(e.currentTarget); return; } void run('appeal', () => ours(() => crewDays.appealProblem(id, note.trim(), who)), 'We have it. A person looks again.', undefined, (now) => Boolean(can?.appeal) && now.problem?.can?.appeal === false); }}>
+        <form className="space-y-4 pb-4" noValidate onSubmit={(e) => { e.preventDefault(); if (!note.trim()) { setPressed(true); toFirstMissing(e.currentTarget); return; } void run('appeal', () => ours(() => crewDays.appealProblem(id, note.trim(), who)), 'We have it. A person looks again.', undefined, (now) => now.problem?.my_appeal === true || Boolean(now.problem?.history?.some((line) => line.who === 'you' && line.text.endsWith(note.trim())))); }}>
           <Field label="What did we miss?" error={pressed && !note.trim() ? 'Say what should be looked at again.' : null}>{(p) => <TextArea {...p} rows={4} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           <Problem>{problem}</Problem>
           <button type="submit" className={primaryButton} disabled={Boolean(busy)}><Busy on={busy === 'appeal'}>Send</Busy></button>

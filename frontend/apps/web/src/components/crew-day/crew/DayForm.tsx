@@ -102,7 +102,7 @@ function RainDate({ businessId, dayId, form, onChange, said, wrong, query }: { q
   useEffect(() => {
     if (!businessId || !/^\d{4}-\d{2}-\d{2}$/.test(rainOn)) return undefined;
     let live = true;
-    crewDays.crewJobs(businessId, rainOn, { ...query, day: dayId, rainFor: form.service_date }).then((r) => { if (live) setJobs({ date: rainOn, what: r.jobs.filter((job) => !job.other_team && job.id !== dayId && job.start < to && job.end > from).map((job) => `${job.what}, ${job.time_text}`) }); }).catch(() => {});
+    crewDays.crewJobs(businessId, rainOn, { ...query, day: dayId, rainFor: form.service_date }).then((r) => { if (live) setJobs({ date: rainOn, what: [...r.jobs.filter((job) => job.id !== dayId), ...(r.calendar_times ?? [])].filter((job) => !job.other_team && job.start < to && job.end > from).map((job) => `${job.what}, ${job.time_text}`) }); }).catch(() => {});
     return () => { live = false; };
   }, [businessId, dayId, rainOn, from, to, query, form.service_date]);
   const known = jobs?.date === rainOn ? jobs.what : null;
@@ -222,6 +222,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const outsideTeam = crew.team && !reaches.some(([m]) => m === form.radius_m) ? 'Pick a distance this team covers.' : null;
   const [jobs, setJobs] = useState<crewDays.CrewJob[] | null>(null);
   const [otherTeams, setOtherTeams] = useState<crewDays.CrewJob[]>([]);
+  /** When somebody is busy in a calendar outside Pantopus: shown and counted, and never saved in `busy`, where it would outlast that calendar. */
+  const [outside, setOutside] = useState<Omit<crewDays.CrewJob, 'id' | 'calendar'>[]>([]);
   const automatic = useRef<Form['busy'] | null>(null);
   // While the pilot runs, its crews say how long one home takes, for a day and for an offer: always asked, not only beside other work.
   const asksMinutes = Boolean(pilot || crew.teams.length);
@@ -266,6 +268,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   useEffect(() => {
     setJobs(null);
     setOtherTeams([]);
+    setOutside([]);
     if (!(useTime || asksMinutes) || !date || pantopus || crew.loading || crew.why) return undefined;
     let live = true;
     crewDays.crewJobs(businessId, date, { ...query, day: dayId }).then((r) => {
@@ -274,6 +277,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
       const others = r.jobs.filter((job) => job.id !== dayId && !job.other_team);
       setOtherTeams(r.jobs.filter((job) => job.id !== dayId && job.other_team));
       setJobs(others);
+      setOutside((r.calendar_times ?? []).filter((time) => !time.other_team));
       if (useTime) {
         const before = automatic.current;
         const proposed = others.map(({ start, end }) => ({ start, end }));
@@ -286,7 +290,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   }, [businessId, dayId, date, useTime, asksMinutes, pantopus, usualMinutes, query, crew.loading, crew.why]);
 
   // What else takes that day's time. A pilot crew is one team, so its calendar counts also where it lists nothing here.
-  const taken = useMemo(() => [...(useTime ? form.busy : []), ...(asksMinutes ? jobs ?? [] : [])], [useTime, asksMinutes, form.busy, jobs]);
+  const taken = useMemo(() => [...(useTime ? form.busy : []), ...(asksMinutes ? jobs ?? [] : []), ...outside], [useTime, asksMinutes, form.busy, jobs, outside]);
+  const listed = jobs && [...new Set([...jobs, ...outside].map((job) => `${job.what}, ${job.time_text}`))];
   // The server's own number for an open day can be longer than its longest kind: a home reserved one that is gone since, and counts with it until it leaves.
   const stays = !can('minutes_per_home') && hasOwn(start.price_options) && (start.minutes_per_home ?? 0) > (longest(start.price_options) ?? 0) ? start.minutes_per_home ?? 0 : 0;
   const counts = Math.max(form.minutes_per_home ?? 0, stays);
@@ -491,7 +496,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
             set({ service: e.target.value, not_taxed: false, ...itsMinutes, price_options: form.price_options.map(({ takes: _takes, usual_item_id: _usual, minutes: _minutes, ...one }) => askAgain(one)), ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
     </>
   );
-  const calendar = asksMinutes && !useTime && jobs?.length ? ` On your calendar: ${[...new Set(jobs.map((job) => `${job.what}, ${job.time_text}`))].join('; ')}.` : '';
+  const calendar = asksMinutes && !useTime && listed?.length ? ` On your calendar: ${listed.join('; ')}.` : '';
   const fitsText = fits === null ? '' : fits > 0 ? `${fits} ${fits === 1 ? 'home fits' : 'homes fit'} ${inTime}.` : `No home fits ${inTime}.`;
   const refusedKind = Number(/^price_options\.(\d+)\.minutes$/.exec(refused?.field ?? '')?.[1] ?? -1);
   const mixed = `${fitsText || (counts ? '' : 'Fill in each kind to see how many homes fit.')}${counts ? ` Until a day can mix short and long homes, each one counts as ${counts} minutes.` : ''}${calendar}`.trim();
@@ -532,7 +537,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
           {useTime && !pantopus && (
             <div className="space-y-3 rounded-xl bg-app-surface-sunken p-3">
               {!date && <p className="text-sm text-app-text-secondary">Pick the date to see your other jobs.</p>}
-              {date && jobs && <p className="text-sm leading-5 text-app-text-secondary">{jobs.length ? `On your calendar: ${[...new Set(jobs.map((job) => `${job.what}, ${job.time_text}`))].join('; ')}.` : 'Nothing is on your Pantopus calendar that day. Add the hours you\'re busy.'}</p>}
+              {date && listed && <p className="text-sm leading-5 text-app-text-secondary">{listed.length ? `On your calendar: ${listed.join('; ')}.` : 'Nothing is on your Pantopus calendar that day. Add the hours you\'re busy.'}</p>}
               {form.busy.map((job, i) => (
                 <div key={i} className="flex items-center gap-2 [&>input]:min-w-0 [&>input]:flex-1 [&>input]:px-2"><TextInput type="time" aria-label={`Other job ${i + 1} starts`} value={job.start} onChange={(e) => set({ busy: form.busy.map((b, j) => (j === i ? { ...b, start: e.target.value } : b)) })} /><span className="text-sm text-app-text-secondary">to</span>
                   <TextInput type="time" aria-label={`Other job ${i + 1} ends`} value={job.end} onChange={(e) => set({ busy: form.busy.map((b, j) => (j === i ? { ...b, end: e.target.value } : b)) })} />

@@ -97,13 +97,26 @@ export function AddressOpens({ home }: { home: crewDays.CrewDayHome }) {
   return words ? <p className="flex items-center gap-2 text-sm leading-5 text-app-text-secondary"><MapPin className="h-4 w-4 flex-none" aria-hidden />{words}</p> : null;
 }
 
-const otherOffer = (before: Home, now: Home) => Boolean(now.problem?.offer) && now.problem?.offer?.id !== before.problem?.offer?.id;
-/** What shows, after a press without an answer, that this very press arrived: nothing that somebody else's step could have changed as well. */
-const ARRIVED: Partial<Record<string, (before: Home, now: Home) => boolean>> = {
-  finish: otherOffer, lower_price: otherOffer, explain: otherOffer,
-  appeal: (before, now) => before.problem?.can?.appeal === true && now.problem?.can?.appeal === false,
-  returned: (before, now) => before.problem?.can?.finish_done === true && now.problem?.status === 'open' && now.problem.can?.finish_done === false,
-  ask_photo: (before, now) => Boolean(now.asks?.some((one) => one.kind === 'photo' && one.by === 'crew' && !before.asks?.some((was) => was.id === one.id))),
+/** What went out with a press, as its form had it. */
+interface Sent { text: string; cents: number | null; date: string }
+const plain = (words: string | null | undefined) => (words ?? '').replace(/\s+/g, ' ').trim();
+/** An offer that wasn't there before, with the very words that were sent from here. */
+const ownOffer = (before: Home, now: Home, sent: Sent, kind: 'finish' | 'lower_price') => { const offer = now.problem?.offer; return offer && offer.id !== before.problem?.offer?.id && offer.kind === kind && plain(offer.note) === plain(sent.text) ? offer : null; };
+/** A new line of the business in "What happened" that ends with the very words that were sent from here. */
+const ownLine = (before: Home, now: Home, sent: Sent) => {
+  const count = (home: Home) => (home.problem?.history ?? []).filter((line) => ['you', 'crew'].includes(line.who) && plain(line.text).endsWith(plain(sent.text))).length;
+  return Boolean(plain(sent.text)) && count(now) > count(before);
+};
+const shortDate = (iso: string) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
+/**
+ * What shows, after a press without an answer, that this very press arrived. It is compared with what was sent from here: another member of the crew can offer, write or ask at the same time, and
+ * then this draft stays.
+ */
+const ARRIVED: Partial<Record<string, (before: Home, now: Home, sent: Sent) => boolean>> = {
+  finish: (before, now, sent) => Boolean(ownOffer(before, now, sent, 'finish')?.visit_text?.includes(`${shortDate(sent.date)},`)),
+  lower_price: (before, now, sent) => ownOffer(before, now, sent, 'lower_price')?.total_cents === sent.cents,
+  explain: ownLine, appeal: ownLine, returned: ownLine,
+  ask_photo: (before, now, sent) => Boolean(now.asks?.some((one) => one.kind === 'photo' && one.by === 'crew' && plain(one.note) === plain(sent.text) && !before.asks?.some((was) => was.id === one.id))),
 };
 const OUTSIDE = "We're outside and can't get in. Can you open the gate or tell us how?";
 export const DayPrices = createContext<crewDays.CrewDayPriceInput[]>([]);
@@ -176,6 +189,7 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
   useEffect(() => { if (acted && (!document.activeElement || document.activeElement === document.body)) heading.current?.focus({ preventScroll: true }); }, [acted]);
   const run = async (key: string, call: () => Promise<{ home: Home }>, done?: string, then?: () => void) => {
     const before = home;
+    const sent: Sent = { text, cents, date: when.date };
     if (busy) return;
     setBusy(key);
     setProblem('');
@@ -204,7 +218,7 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
         const now = await read().catch(() => null);
         if (!current()) return;
         if (now) {
-          if (arrived(before, now)) {
+          if (arrived(before, now, sent)) {
             if (step) drafts.current.delete(step);
             setStep(null);
             setActed((count) => count + 1);
