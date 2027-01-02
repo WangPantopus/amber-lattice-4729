@@ -68,7 +68,7 @@ async function leaveToStaff(membership, accountId, err = null) {
   const at = `subscription ${membership.stripe_subscription_id}${accountId ? `, account ${accountId}` : ''}`;
   let why = `Stripe refused to end it${err?.code ? ` (${err.code})` : ''}. End it at Stripe: ${at}.`;
   if (!err) why = `the creator's Stripe account isn't known here. End it at Stripe: ${at}.`;
-  if (closed) why = `we have no access to the creator's account at Stripe any more. Through Pantopus it can neither be ended nor paid back: only the creator or Stripe's support can, ${at}.`;
+  if (closed) why = `we have no access to the creator's account at Stripe any more. Through Pantopus it can neither be ended nor paid back: only Stripe's support can, ${at}.`;
   await lifecycle.tellStaff(`membership-not-ended:${membership.stripe_subscription_id}`, {
     type: NOT_ENDED,
     title: "A membership couldn't be ended",
