@@ -21,6 +21,8 @@ import { useMomentsAccess } from '@/components/moments/useMomentsAccess';
 import WhatDoYouNeed from '@/components/dispatch/WhatDoYouNeed';
 import { useDispatchOn } from '@/lib/dispatch';
 import { takeAskLead, takeForAsk } from '@/lib/findingThings';
+import { keepQuestion, readQuestion } from '@/components/deals/drafts';
+import { useMe } from '@/lib/me';
 import { useFindingThings } from '@/lib/takenCareOf';
 
 /** "posts, Moments and letters": the things the assistant writes for this person, as their app has them. */
@@ -88,6 +90,19 @@ export function AIAssistantView({ initialMessage, onBack, context = null, busine
       sendMessage(initialMessage);
     }
   }, [initialMessage, sendMessage]);
+
+  // What was being written here before the page was left comes back. Before the next effect: words handed over go first.
+  const asker = useMe().data?.id ?? null;
+  const readBack = useRef(false);
+  useEffect(() => {
+    if (!asker) return;
+    if (!readBack.current) {
+      readBack.current = true;
+      const before = input ? '' : readQuestion(asker, businessId);
+      if (before) { setInput(before); return; }
+    }
+    keepQuestion(asker, businessId, input);
+  }, [asker, businessId, input]);
 
   // Words handed over by an idea's "Ask Pantopus": in the box, not sent.
   useEffect(() => {

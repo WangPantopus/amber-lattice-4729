@@ -532,6 +532,10 @@ async function deliver(nudge, { window }) {
     return { sent: false, reason };
   };
 
+  // "Pause all" is asked for again right before it is stored, and once more right after: once the person heard that
+  // everything is paused, none is written or pushed. Not known: it doesn't go.
+  const pausedNow = async () => PAUSED_KINDS.has(kind) && pauses.isPaused(userId).catch(() => true);
+  if (await pausedNow()) return undo('paused');
   const row = await notificationService.createNotification({
     id: notificationId,
     userId,
@@ -565,6 +569,8 @@ async function deliver(nudge, { window }) {
     logger.warn('nudge.create_failed', { userId, kind });
     return undo('error');
   }
+
+  if (await pausedNow()) return undo('paused', { row: true });
 
   // Two triggers at once could both pass the day's count: the later rows step back.
   const today = await sentToday(userId, type, window.timeZone);
@@ -614,7 +620,7 @@ async function deliver(nudge, { window }) {
  * @param {{homeId: string, date: string}} [p.pickup]  The pickup day the text names, if any; refused unless the household set it.
  * @param {string} [p.message]        Longer text for the conversation than the body (the brief's lines).
  * @returns {Promise<{sent: true, notificationId: string}|{sent: false, reason: string}>}
- *   reason: 'off' | 'muted' | 'cap' | 'duplicate' | 'expired' | 'unconfirmed_pickup' | 'unreadable' | 'error'
+ *   reason: 'off' | 'muted' | 'cap' | 'duplicate' | 'expired' | 'unconfirmed_pickup' | 'unreadable' | 'paused' | 'error'
  *   ('budget' comes from background.js, for a trigger that needed the model).
  */
 async function sendNudge(params) {

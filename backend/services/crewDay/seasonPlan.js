@@ -273,21 +273,31 @@ const NEVER_SOLD = 'Homes, requests and your place in a list can\'t be bought, w
 
 function planView(one) {
   const bill = one.next_bill_at ? `${m(one.price_cents)} on ${long(one.next_bill_at)}` : null;
-  const text = { active: bill ? `Your next bill is ${bill}.` : 'Your plan is running.', paused: 'Paused. Nothing is billed, and it doesn\'t start again by itself.', ending: `Paid until ${one.paid_through ? long(one.paid_through) : 'the end of this month'}. Nothing is billed after that.`, ended: 'Ended. Nothing is billed.' }[one.status];
+  const next = TIERS[one.next_tier];
+  const active = next && one.next_bill_at ? `From ${long(one.next_bill_at)} your plan is ${next}. Until then it stays ${TIERS[one.tier]}. Your next bill comes that day, at the price of ${next}.`
+    : bill ? `Your next bill is ${bill}.` : 'Your plan is running.';
+  const text = { active, paused: 'Paused. Nothing is billed, and it doesn\'t start again by itself.', ending: `Paid until ${one.paid_through ? long(one.paid_through) : 'the end of this month'}. Nothing is billed after that.`, ended: 'Ended. Nothing is billed.' }[one.status];
   return { location_id: one.location_id, label: one.label || null, status: one.status, tier: one.tier, tier_text: TIERS[one.tier] || null, price_cents: one.price_cents, next_bill_at: one.next_bill_at || null, paid_through: one.paid_through || null, text,
     pause_text: one.status === 'active' ? `Nothing more is billed${one.paid_through ? `. What you paid for lasts until ${long(one.paid_through)}` : ''}. Credits homes were promised stay.` : null,
     resume_text: ['paused', 'ending', 'ended'].includes(one.status) && one.price_cents ? `${m(one.price_cents)} a month, billed when you start it again.` : null };
+}
+/** A renewal whose payment failed: said on the page, with what to do. It is no plan to pause or start here. */
+function failedText(one, named, now) {
+  const paid = `What you paid for ${Date.parse(one.paid_through) > now ? 'lasts until' : 'ended on'} ${long(one.paid_through)}.`;
+  return `${named && one.label ? `${one.label}: the` : 'The'} payment for your ${TIERS[one.tier]} plan, ${m(one.price_cents)} a month, didn't go through. ${paid} Check the card you pay the plan with, or ask your bank. Crew Days work without a plan.`;
 }
 const digest = values => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 const stale = () => refuse(409, 'PLAN_CHANGED', 'The plan changed. Check the location and price again.');
 const notReady = () => refuse(409, 'PLAN_NOT_READY', 'We can’t verify the plan right now. Check again before making changes.');
 const revision = 181;
 
+const trusted = (location, actor, snapshot) => snapshot?.approved === true && snapshot.revision === revision && snapshot.businessId === location.business_user_id &&
+  snapshot.actorId === actor && Array.isArray(snapshot.terms) && location.is_active;
+
 // Only project server-owned terms. The shared reader resolves moved contracts,
 // conflicts, trials and expiration. Keep the exact source line for the write.
 function project(location, actor, snapshot, now) {
-  if (snapshot?.approved !== true || snapshot.revision !== revision || snapshot.businessId !== location.business_user_id ||
-      snapshot.actorId !== actor || !Array.isArray(snapshot.terms) || !location.is_active) return null;
+  if (!trusted(location, actor, snapshot)) return null;
   const { projectLocationPlan } = require('../businessMoney/locationPlan');
   const { terms } = snapshot;
   const view = projectLocationPlan(location, { approved: true, terms, now, billing: true });
@@ -305,18 +315,32 @@ function project(location, actor, snapshot, now) {
   const expected = { revision, actor, businessId: location.business_user_id, locationId: location.id, channel: line.channel,
     contract: line.contract, billRef: line.billRef, billVersion: line.billVersion, version: line.version, state: line.state, status, tier: line.tier, priceCents: line.priceCents, currency: line.currency,
     start: line.start, paidThrough: line.paidThrough, cancelAtPeriodEnd: line.cancelAtPeriodEnd, nextTier: view.next_tier };
-  return { location_id: location.id, label: location.label, status, tier: line.tier, price_cents: line.priceCents, paid_through: new Date(line.paidThrough).toISOString(),
+  const paid_through = new Date(line.paidThrough).toISOString();
+  return { location_id: location.id, label: location.label, status, tier: line.tier, price_cents: line.priceCents, paid_through,
+    next_bill_at: status === 'active' && view.next_tier !== 'core' ? paid_through : null, next_tier: status === 'active' && view.next_tier !== line.tier ? view.next_tier : null,
     expected, operationId: line.operationId, plan_revision: authorized ? digest(expected) : null };
 }
 
-async function plansOf(businessId, userId, dayId = null) {
+// Only told (failedText): without what a change needs, so that nothing can be done with it.
+function failedRenewal(location, actor, snapshot, now) {
+  if (!trusted(location, actor, snapshot)) return null;
+  const { terms } = snapshot;
+  if (require('../businessMoney/locationPlan').projectLocationPlan(location, { approved: true, terms, now }).reason !== 'past_due') return null;
+  const [line] = terms.filter(t => t.locationId === location.id && t.businessId === location.business_user_id && t.state === 'past_due' &&
+    !terms.some(other => other.channel === t.channel && other.contract === t.contract && other.version > t.version)).sort((a, b) => b.paidThrough - a.paidThrough);
+  if (!line || !Object.hasOwn(TIERS, line.tier) || line.currency !== 'usd' || !Number.isSafeInteger(line.priceCents) || line.priceCents <= 0) return null;
+  return { location_id: location.id, label: location.label, status: 'failed', tier: line.tier, price_cents: line.priceCents, paid_through: new Date(line.paidThrough).toISOString() };
+}
+
+const plansOf = async (...asked) => (await everyPlanOf(...asked)).filter(one => one.status !== 'failed');
+async function everyPlanOf(businessId, userId, dayId = null) {
   const source = RULES.source;
   if (!source) return [];
   try {
     const [snapshot, locations] = await Promise.all([source.of(businessId, { userId, dayId }),
       funds.read(supabaseAdmin.from('BusinessLocation').select('id,business_user_id,is_active,label').eq('business_user_id', businessId).eq('is_active', true), 'season_locations')]);
     if (dayId && snapshot?.dayId !== dayId) return [];
-    return locations.filter(location => !dayId || location.id === snapshot.dayLocationId).map(location => project(location, userId, snapshot, Date.now())).filter(Boolean);
+    return locations.filter(location => !dayId || location.id === snapshot.dayLocationId).map(location => project(location, userId, snapshot, Date.now()) || failedRenewal(location, userId, snapshot, Date.now())).filter(Boolean);
   } catch {
     throw notReady();
   }
@@ -357,12 +381,12 @@ async function creditView(businessId, cycles, now) {
 }
 
 /** What the crew's days brought in the last year, beside the plan. */
-async function worthOf(businessId, cycles, now) {
+async function worthOf(businessId, cycles, now, running) {
   const results = require('./results');
   const today = DateTime.fromMillis(now, { zone: ZONE });
   const from = today.minus({ days: YEAR }).toISODate();
   const { days, planned } = await results.between(businessId, from, today.toISODate());
-  return require('./seasonCompare').compare({ results: days, cycles: cycles.map((c) => cycleView(c, now)).filter((c) => c.ends_on >= from), from, to: today.toISODate(), planned });
+  return require('./seasonCompare').compare({ results: days, cycles: cycles.map((c) => cycleView(c, now)).filter((c) => c.ends_on >= from), from, to: today.toISODate(), planned, running });
 }
 
 /** GET /business/:id/season-plan */
@@ -370,8 +394,9 @@ async function page(businessId, userId, now = Date.now(), dayId = undefined) {
   mustBeOn();
   await mustSee(businessId, userId);
   // A billing outage must not take away the statements already earned.
-  const [plans, cycles, may] = await Promise.all([plansOf(businessId, userId).catch(() => []), cyclesOf(businessId), canBill(businessId, userId).catch(() => false)]);
-  const views = plans.map(plan => {
+  const [every, cycles, may] = await Promise.all([everyPlanOf(businessId, userId).catch(() => []), cyclesOf(businessId), canBill(businessId, userId).catch(() => false)]);
+  const failed = every.filter(one => one.status === 'failed');
+  const views = every.filter(one => one.status !== 'failed').map(plan => {
     const one = planView(plan);
     const writable = may && Boolean(plan.plan_revision) && typeof RULES.source?.changeIfCurrent === 'function';
     return { ...one, revision, plan_revision: writable ? plan.plan_revision : null,
@@ -382,9 +407,9 @@ async function page(businessId, userId, now = Date.now(), dayId = undefined) {
   return {
     plans: views,
     ...(dayId === undefined ? {} : { credit_target: await creditTarget(businessId, userId, dayId, views, cycles, credits).catch(() => null) }),
-    text: views.length ? null : RULES.source ? 'No current plan is available. Crew Days work without one.' : 'Plans can\'t be bought yet. Crew Days work without one.', never_sold: NEVER_SOLD,
+    text: failed.length ? failed.map(one => failedText(one, every.length > 1, now)).join(' ') : views.length ? null : RULES.source ? 'No current plan is available. Crew Days work without one.' : 'Plans can\'t be bought yet. Crew Days work without one.', never_sold: NEVER_SOLD,
     cycles: cycles.map((c) => cycleView(c, now)), cycles_text: cycles.length ? 'Each paid month has a statement and a file for your accounting. They stay here when you pause.' : null,
-    credits: { ...credits, can_edit: views.some(one => one.can.credits) }, compare: await worthOf(businessId, cycles, now),
+    credits: { ...credits, can_edit: views.some(one => one.can.credits) }, compare: await worthOf(businessId, cycles, now, views.some(one => one.status === 'active')),
   };
 }
 
