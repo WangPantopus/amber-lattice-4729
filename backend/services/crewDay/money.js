@@ -293,7 +293,8 @@ const busyNow = () => new CrewDayError(409, 'CHANGED', 'Your card is being check
  * Something other than the card went wrong while it was asked: Stripe may have placed a hold this server never wrote
  * down. Any such payment of this invoice is cancelled at Stripe before the invoice closes. Throws when it can't be told.
  */
-async function releaseUnrecorded(invoice, booking) {
+/** The customer whose card an invoice asked. */
+async function askedCustomer(invoice, booking) {
   // Whom it asked stands on the invoice. Only read: a customer made now would have no holds, and one that isn't there proves nothing.
   let customerId = invoice.recipient_user_id ? null : booking.card_customer_id;
   if (invoice.recipient_user_id) {
@@ -302,6 +303,10 @@ async function releaseUnrecorded(invoice, booking) {
     customerId = data?.stripe_customer_id;
   }
   if (!customerId) throw store.unavailable('hold_customer', new Error('no customer to ask about'));
+  return customerId;
+}
+async function releaseUnrecorded(invoice, booking) {
+  const customerId = await askedCustomer(invoice, booking);
   // One that was taken, and all of which went back since, is gone as well: its status at the bank stays "succeeded".
   await stripeService().cancelUnrecordedIntents({ customerId, invoiceId: invoice.id, since: invoice.created_at, taken: takenAtBank });
 }
@@ -1570,7 +1575,7 @@ const RUN_MS = 150 * 1000;
 // Letting go comes after the new holds, in the time that is left.
 const STRAYS_MS = 30 * 1000;
 // What went wrong here for something other than the card, until it goes well.
-const later = { claims: new Set(), holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set(), approvals: new Set(), taps: new Set() };
+const later = { claims: new Set(), holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set(), approvals: new Set(), taps: new Set(), reported: new Set() };
 const by = (...keys) => (a, b) => keys.reduce((order, key) => order || (key(a) > key(b)) - (key(a) < key(b)), 0);
 
 /**
@@ -1937,6 +1942,90 @@ async function releaseUnfinished(before) {
   return released;
 }
 
+// A request to a bank that a stopped server had sent may still arrive: only after this long is a payment that the bank doesn't know one that was never made (as in releaseStrays).
+const ON_ITS_WAY_MS = 20 * 60 * 1000;
+/** Whether the bank has a payment for this invoice that we never wrote down and that isn't canceled. Only read; throws when it can't say. */
+async function unwrittenAtBank(invoice, booking) {
+  const customer = await askedCustomer(invoice, booking);
+  const { paymentIntents } = require('../../stripe/getStripeClient').getStripeClient();
+  for (let [page, after] = [0, null]; page < 50; page += 1) {
+    /* eslint-disable no-await-in-loop -- one page after the other */
+    const batch = await paymentIntents.list({ customer, created: { gte: Math.floor(Date.parse(invoice.created_at) / 1000) - 60 }, limit: 100, ...(after ? { starting_after: after } : {}) });
+    if (!Array.isArray(batch?.data) || typeof batch.has_more !== 'boolean') throw new Error('the bank\'s list isn\'t whole');
+    for (const intent of batch.data.filter((one) => one.metadata?.invoice_id === invoice.id && one.status !== 'canceled')) {
+      const { data: known, error } = await supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id).maybeSingle();
+      if (error) throw store.unavailable('reported_payment', error);
+      if (!known) return true;
+    }
+    if (!batch.has_more) return false;
+    after = batch.data.at(-1)?.id;
+    if (!after) throw new Error('the bank\'s list doesn\'t go on');
+    /* eslint-enable no-await-in-loop */
+  }
+  throw new Error('the bank\'s list is too long');
+}
+/** What became of one invoice, by the bank's own word: 'paid', 'held' (a hold stands and nothing was begun to take it), 'over' (canceled, given back, or never made), or null. Only read. */
+async function fateAtBank(invoice, booking, written) {
+  const ids = [...new Set([invoice.payment_id, ...written.filter((one) => one.metadata?.invoice_id === invoice.id).map((one) => one.id)].filter(Boolean))];
+  // Closed without a payment: only after the bank had said that nothing stands.
+  if (!ids.length && invoice.status === 'void') return 'over';
+  let fate = 'over';
+  for (const id of ids) {
+    /* eslint-disable no-await-in-loop -- one, as a rule */
+    const payment = await rail().readPayment(id);
+    if (!payment) return null;
+    if (payment.payment_status === 'refunded_full' || (!payment.stripe_payment_intent_id && OVER.includes(payment.payment_status))) continue; // eslint-disable-line no-continue
+    if (!payment.stripe_payment_intent_id) return null;
+    const { status } = await stripeService().retrievePaymentIntent(payment.stripe_payment_intent_id);
+    if (status === 'canceled') continue; // eslint-disable-line no-continue
+    if (fate !== 'over') return null;
+    if (status === 'succeeded') {
+      if (await takenAtBank(payment.stripe_payment_intent_id) === 0) continue; // eslint-disable-line no-continue
+      // Our own record has to say that taking it had begun: only then writing it down asks nothing but the bank's word (stripeService.resumeStalledCapture, recordOnly).
+      if (['authorized', 'authorize_pending', ...OVER].includes(payment.payment_status)) return null;
+      fate = 'paid';
+    } else if (status === 'requires_capture' && payment.payment_status === 'authorized') fate = 'held';
+    else return null;
+    /* eslint-enable no-await-in-loop */
+  }
+  if (fate === 'over' && invoice.status !== 'void' && (Date.now() - Date.parse(invoice.created_at) < ON_ITS_WAY_MS || await unwrittenAtBank(invoice, booking))) return null;
+  return fate;
+}
+/**
+ * A payment was pressed, its bank was silent, and then its home reported a problem. The charge waits for the report, but what became of that payment is asked (the owner of payments, January 1): only read.
+ * Nothing is taken, canceled or confirmed, no card is asked and no payment is made. One that the bank has taken is recorded as always. The yes comes off only when the bank says that the payment is
+ * canceled, or never had it and nothing can be on its way any more; never for a silence. A hold that stands stays as it is, and its yes with it.
+ */
+async function askWhileReported(given) {
+  const booking = await readBooking(given.id);
+  const waitsFor = (b) => b?.problem_status === 'open' && again.silent(b) && !again.bankTook(b) && !again.asksBank(b) && !claimLive(b.charge_claimed_at) && !claimLive(b.hold_claimed_at);
+  if (!waitsFor(booking)) return booking;
+  const invoices = await clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select(ASKED).eq('crew_day_booking_id', booking.id), 'reported_bills');
+  const written = await writtenFor(booking);
+  const settledExtras = rules.extraHolds(booking).filter((hold) => hold.paid).map((hold) => hold.invoice_id);
+  let known = true;
+  for (const invoice of invoices.filter((one) => !settledExtras.includes(one.id))) {
+    /* eslint-disable no-await-in-loop -- a few */
+    const fate = await fateAtBank(invoice, booking, written);
+    const named = invoicesOf(booking).includes(invoice.id);
+    if (fate === 'paid' && named && invoice.payment_id && invoice.status !== 'void') {
+      // The bank has taken it: this writes that down. The visit's own payment makes the visit paid.
+      const { outcome, invoice: bill } = await rail().finalize(invoice.id, { source: 'crew_day' });
+      if (outcome !== 'paid') { known = false; continue; } // eslint-disable-line no-continue
+      await onInvoicePaid(bill);
+      if (invoice.id === booking.invoice_id) return readBooking(booking.id);
+    } else if (fate === 'held' && named && (invoice.id !== booking.invoice_id || (booking.status === 'done' && !again.payOf(booking)?.approved))) continue; // eslint-disable-line no-continue -- nobody began to take it
+    else if (fate !== 'over') known = false;
+    /* eslint-enable no-await-in-loop */
+  }
+  const now = await readBooking(booking.id);
+  const pay = again.payOf(now);
+  const since = Math.max(...[pay?.approved?.at, pay?.first?.at, now?.charge_claimed_at].filter(Boolean).map((at) => Date.parse(at)), 0);
+  if (!known || !waitsFor(now) || Date.now() - since < ON_ITS_WAY_MS || ['invoice_id', 'charge_attempts', 'hold_attempts'].some((key) => (now[key] ?? null) !== (booking[key] ?? null))) return now;
+  const proposal = { ...now.proposal, ...(pay ? { pay: { ...pay, approved: null, first: null } } : {}), case: { ...now.proposal?.case, known_tries: now.charge_attempts || 0 } };
+  return await patch(now.id, { charge_claimed_at: null, proposal }, asRead(now)) || readBooking(now.id);
+}
+
 /**
  * Every ten minutes: finished homes whose 24 hours passed, or that the household confirmed, with no open problem. The one
  * due longest first; one that was tried before waits behind those nobody has tried yet.
@@ -1960,6 +2049,9 @@ async function runCharges({ now = new Date() } = {}) {
     else if (again.waits(after || {})) result.asked += 1;
     else if (after?.status === 'payment_failed') result.failed += 1;
   }, { ms: RUN_MS, later: later.charges });
+  // Reported after a payment whose bank hasn't answered: only asked what became of it.
+  const reported = (await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', ['done', 'payment_failed']).eq('problem_status', 'open'), 'reported_silent')).filter(again.silent);
+  await clock.through('reported', reported, askWhileReported, { ms: RUN_MS, later: later.reported });
   // A tap left behind by a server that stopped: its note comes off once its end is known.
   const noted = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, updated_at, proposal').in('status', ['done', 'payment_failed']).not('proposal->try->>id', 'is', null)
     .lte('proposal->try->>at', new Date(now.getTime() - 60 * 1000).toISOString()), 'taps_left');

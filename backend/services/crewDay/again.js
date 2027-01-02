@@ -179,8 +179,8 @@ const asking = (b) => rules.ON_ROUTE.includes(b.status) && !b.started_at && b.ho
  * bank's answer: money.runCharges goes on asking.
  * Whoever refuses a card or ends a hold takes the yes off. So it counts while it is written, also where less is due by now: extra work may have been paid from its own hold since. */
 const unanswered = (b) => b.status === 'payment_failed' && (Boolean(payOf(b)?.approved) || firstOpen(b));
-/** The same, or a charge of finished work that began before its report: neither paid nor refused, and the report stops only what comes after it. */
-const silent = (b) => unanswered(b) || (b.status === 'done' && b.problem_status === 'open' && (Boolean(b.charge_claimed_at) || (Boolean(payOf(b)?.approved) && triesSince(b) > 0) || (b.charge_attempts > 0 && Boolean(b.household_confirmed_at))));
+/** The same, or a charge of finished work that began before its report: neither paid nor refused, and the report stops only what comes after it. `known_tries`: up to that charge the bank has said that it took nothing (./money.js, askWhileReported). */
+const silent = (b) => unanswered(b) || (b.status === 'done' && b.problem_status === 'open' && (Boolean(b.charge_claimed_at) || (Boolean(payOf(b)?.approved) && triesSince(b) > 0) || (b.charge_attempts > (b.proposal?.case?.known_tries || 0) && Boolean(b.household_confirmed_at))));
 /** What its home reads of that while its report is open: no promise that nothing was charged, and no new charge either. */
 const SILENT_CASE = 'We\'re still asking your bank whether your last payment went through. We don\'t charge your card again until your report is settled.';
 /** Its charge was begun after the home's "Looks good", or after its time to look, and it is neither paid nor refused: that tap's answer is missing too. Not while a report is open: then nothing is asked. */
