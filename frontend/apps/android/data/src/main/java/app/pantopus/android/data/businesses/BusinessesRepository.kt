@@ -12,6 +12,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessLocationRemovedRe
 import app.pantopus.android.data.api.models.businesses.BusinessLocationUpdateResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocationsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessMutationMessageResponse
+import app.pantopus.android.data.api.models.businesses.BusinessNeedsYouDto
 import app.pantopus.android.data.api.models.businesses.BusinessOwnerReviewsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.businesses.BusinessReviewRespondRequest
@@ -92,6 +93,9 @@ open class BusinessesRepository
 
         /** P1-C — owner-scoped dashboard (publish state + onboarding). */
         open suspend fun dashboard(businessId: String): NetworkResult<BusinessDashboardResponse> = safeApiCall { api.dashboard(businessId) }
+
+        /** What waits for this member at the business, by what their role may open at this read. */
+        open suspend fun needsYou(businessId: String): NetworkResult<BusinessNeedsYouDto> = safeApiCall { api.needsYou(businessId) }
 
         /** P1-C / Wave F — owner analytics: the "This week" tiles (7d) and the Insights screen; [refresh] skips the server's cache. */
         open suspend fun insights(

@@ -24,7 +24,7 @@ const AUTH_PAGES = new Set(['/login', '/register']);
 // to the public page and (b) as the fallback when a stale session cannot be
 // refreshed.
 const PUBLIC_ALIASES: Array<[RegExp, (id: string) => string]> = [
-  [/^\/app\/gigs\/(?!(?:new|saved|requests)$)([^/]+)$/, (id) => `/gigs/${id}`],
+  [/^\/app\/gigs\/(?!(?:new|saved|alerts|requests)$)([^/]+)$/, (id) => `/gigs/${id}`],
   [/^\/app\/marketplace\/([^/]+)$/, (id) => `/listing/${id}`],
   [/^\/app\/feed\/post\/([^/]+)$/, (id) => `/posts/${id}`],
   // A Moment's link (founder, 2026-11-29: public unless kept to connections): the post page shows a live Moment for

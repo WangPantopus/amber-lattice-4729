@@ -241,7 +241,8 @@ class BusinessAccessGateViewModel
 /**
  * Opens an owner section only for someone the business says may use it, on every arrival and every return. The
  * dashboard hides these sections from everyone else, but a direct link or a permission revoked while the app was away
- * can still land here. A read that fails opens nothing. [content] gets the answer that opened it.
+ * can still land here. A read that fails opens nothing. [content] gets the answer that opened it;
+ * [onRefused] is told when the answer is no.
  */
 @Composable
 fun BusinessAccessGate(
@@ -250,6 +251,7 @@ fun BusinessAccessGate(
     allows: (BusinessAccessDto) -> Boolean,
     onBack: () -> Unit,
     viewModel: BusinessAccessGateViewModel = hiltViewModel(),
+    onRefused: () -> Unit = {},
     content: @Composable (BusinessAccessDto) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -262,6 +264,7 @@ fun BusinessAccessGate(
         content(answer.access)
         return
     }
+    if (answer is BusinessAccessState.Known || answer == BusinessAccessState.Refused) LaunchedEffect(answer) { onRefused() }
     Column(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("businessAccessGate")) {
         ContentDetailTopBar(title = title, onBack = onBack)
         when (answer) {
