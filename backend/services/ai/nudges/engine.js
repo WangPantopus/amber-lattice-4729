@@ -298,14 +298,17 @@ function nudgesSentDuring(before, latest) {
   return added;
 }
 
-/** The person's most recent conversation, or a new one titled for the nudge. */
+/** The person's most recent conversation of their own (none begun inside a business), or a new one titled for the nudge. */
 async function latestConversation(userId, title) {
-  const { data, error } = await supabaseAdmin.from('AIConversation')
+  const read = (own) => own(supabaseAdmin.from('AIConversation')
     .select('id, messages, message_count, updated_at')
-    .eq('user_id', userId)
+    .eq('user_id', userId))
     .order('updated_at', { ascending: false })
     .limit(1)
     .maybeSingle();
+  let { data, error } = await read((query) => query.is('business_user_id', null));
+  // A database without that column yet has only their own.
+  if (error && ['42703', 'PGRST204'].includes(error.code)) ({ data, error } = await read((query) => query));
   if (error) throw new Error(`Conversation read failed: ${error.message}`);
   if (data) return { conversation: data, created: false };
   const { data: created, error: createError } = await supabaseAdmin.from('AIConversation')

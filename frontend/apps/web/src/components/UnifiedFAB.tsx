@@ -43,8 +43,8 @@ const ROUTES_WITH_PAGE_FAB = ['/app/homes/'];
  */
 const ROUTES_WITHOUT_FAB = ['/app/chat', '/app/mailbox', '/app/moments', '/app/plans', '/app/today/around', '/app/today/needs-you', '/app/at-home', '/app/tables', '/app/today/week', '/app/taken-care-of', '/app/settings/memory', '/app/scheduling/bookings', '/app/scheduling/setup', '/app/invoice', '/app/b'];
 
-/** A business's own chats (its inbox's conversations): chat, under the business's address, the older one too. */
-export const isBusinessChat = (pathname: string) => /^\/app\/business(?:es)?\/[^/]+\/(?:chat|inbox)(?:\/|$)/.test(pathname);
+/** A business's own chats (its inbox's conversations): chat, under the business's address, the older one too, and asking Pantopus there. */
+export const isBusinessChat = (pathname: string) => /^\/app\/business(?:es)?\/[^/]+\/(?:chat|inbox|ask)(?:\/|$)/.test(pathname);
 
 // The deal agent's pages, and the composers and a task's page while they hold its list, sheets and bid form: the button covered their words and ticks.
 const isDealPage = (pathname: string) => isDealRoom(pathname) || (/^\/app\/gigs(?:-v2)?\/(?:new|[0-9a-f-]{36})\/?$/.test(pathname) && gigScopeOn());

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, KeyboardEvent } from 'react';
+import Link from 'next/link';
 import {
   Sparkles,
   Send,
@@ -8,6 +9,7 @@ import {
   StopCircle,
   ChevronLeft,
   Trash2,
+  Store,
 } from 'lucide-react';
 import { useAIChat } from '@/hooks/useAIChat';
 import type { AIChatContext } from '@pantopus/types';
@@ -41,10 +43,14 @@ interface AIAssistantViewProps {
   onBack?: () => void;
   /** The screen the assistant was opened from (Place's "Ask Pantopus about your home"). */
   context?: AIChatContext | null;
+  /** Inside this business (Business Mode): only about it, with its own conversations. Key the view by it. */
+  businessId?: string | null;
 }
 
-export function AIAssistantView({ initialMessage, onBack, context = null }: AIAssistantViewProps) {
+export function AIAssistantView({ initialMessage, onBack, context = null, businessId = null }: AIAssistantViewProps) {
   const {
+    place,
+    openPlace,
     messages,
     isRestoring,
     isStreaming,
@@ -54,7 +60,10 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
     startNewConversation,
     deleteConversations,
     abort,
-  } = useAIChat({ context });
+  } = useAIChat({ context, businessId });
+  const business = place.state === 'open' ? place.business : null;
+  // Nothing can be asked inside a business until the server said for which one, and as whom.
+  const waits = businessId !== null && !business;
   // Read here too: this page can be the first one opened, and useAIChat asks for the idea card only once it is known.
   useFindingThings();
   const { confirm } = useConfirm();
@@ -82,13 +91,15 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
 
   // Words handed over by an idea's "Ask Pantopus": in the box, not sent.
   useEffect(() => {
+    // They were written for the person's own Ask: they wait there.
+    if (businessId) return;
     const asked = takeAskLead();
     if (asked) setLead(asked);
     const given = takeForAsk();
     if (!given && !asked) return;
     if (given) setInput(given);
     inputRef.current?.focus();
-  }, []);
+  }, [businessId]);
   const changeAsk = (index: number, given?: string) => {
     const asked = messages.slice(0, index).reverse().find((message) => message.role === 'user')?.content ?? '';
     setInput(given ?? asked);
@@ -114,11 +125,11 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
 
   const handleSend = useCallback(() => {
     const text = input.trim();
-    if (!text || isStreaming || deleting) return;
+    if (!text || isStreaming || deleting || waits) return;
     if (!sendMessage(text)) return;
     setInput('');
     setLead(null);
-  }, [input, isStreaming, deleting, sendMessage]);
+  }, [input, isStreaming, deleting, waits, sendMessage]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -139,7 +150,9 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
   const handleDeleteConversation = useCallback(async () => {
     const yes = await confirm({
       title: 'Delete this conversation?',
-      description: "Pantopus Assistant won't remember it. Any earlier chats with the assistant are deleted too.",
+      description: business
+        ? `Pantopus Assistant won't remember it. Your earlier chats inside ${business.name} are deleted too. Your own chats stay.`
+        : "Pantopus Assistant won't remember it. Any earlier chats with the assistant are deleted too.",
       confirmLabel: 'Delete',
       variant: 'destructive',
     });
@@ -150,7 +163,7 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
     } finally {
       setDeleting(false);
     }
-  }, [confirm, deleteConversations]);
+  }, [business, confirm, deleteConversations]);
 
   return (
     <div className="flex flex-col h-full bg-app-surface">
@@ -166,27 +179,29 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
         )}
         <div className="flex items-center gap-2 flex-1 min-w-0">
           <div className="w-8 h-8 rounded-full bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center flex-shrink-0">
-            <Sparkles className="w-4 h-4 text-white" />
+            {businessId ? <Store className="w-4 h-4 text-white" aria-hidden /> : <Sparkles className="w-4 h-4 text-white" />}
           </div>
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-app-text truncate">
-              Pantopus Assistant
+            <h2 className="text-sm font-semibold text-app-text truncate" data-testid={businessId ? 'ask.business' : undefined}>
+              {businessId ? (business ? `Asking for ${business.name}` : 'Ask Pantopus') : 'Pantopus Assistant'}
             </h2>
             <p className="text-xs text-app-text-muted">
-              {isStreaming ? (statusText || 'Thinking…') : 'Ask about your home, your area or anything in Pantopus'}
+              {isStreaming ? (statusText || 'Thinking…') : businessId ? (business ? `This business only · ${business.role_text}` : 'For this business') : 'Ask about your home, your area or anything in Pantopus'}
             </p>
           </div>
         </div>
         <button
           onClick={handleNewConversation}
-          className="p-2 rounded-lg hover:bg-app-surface/60 transition-colors text-app-text-muted hover:text-app-text-strong"
+          disabled={waits}
+          aria-label="New conversation"
+          className="p-2 rounded-lg hover:bg-app-surface/60 transition-colors text-app-text-muted hover:text-app-text-strong disabled:opacity-50"
           title="New conversation"
         >
           <Plus className="w-4 h-4" />
         </button>
         <button
           onClick={handleDeleteConversation}
-          disabled={deleting}
+          disabled={deleting || waits}
           aria-label="Delete conversation"
           className="p-2 rounded-lg hover:bg-app-surface/60 transition-colors text-app-text-muted hover:text-app-text-strong disabled:opacity-50"
           title="Delete conversation"
@@ -208,7 +223,39 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
           </div>
         )}
 
-        {messages.length === 0 && !isRestoring && (
+        {/* Closed, or not readable just now: the reason, and the ways on. */}
+        {(place.state === 'closed' || place.state === 'unread') && (
+          <div role="alert" className="mx-auto flex h-full max-w-md flex-col items-center justify-center px-6 text-center" data-testid="ask.closed">
+            <p className="text-base font-semibold text-app-text">{place.message}</p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {place.state === 'unread' || place.again ? (
+                <button type="button" onClick={openPlace} className="min-h-11 rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700">
+                  {place.state === 'unread' ? 'Try again' : 'Start a new one'}
+                </button>
+              ) : null}
+              <Link href="/app/chat/ai-assistant" className="inline-flex min-h-11 items-center rounded-xl border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-surface-sunken">Open your own Ask</Link>
+            </div>
+          </div>
+        )}
+
+        {messages.length === 0 && !isRestoring && business && (
+          <div className="flex flex-col items-center justify-center h-full text-center px-6">
+            <h3 className="text-lg font-semibold text-app-text mb-2">Ask about {business.name}</h3>
+            <p className="text-sm text-app-text-muted mb-6 max-w-sm">
+              Your answers go by your role here: {business.role_text}. Only you see this conversation. Your home, your mail and your own chats aren’t part of it.
+            </p>
+            <div className="flex flex-wrap gap-2 justify-center">
+              {BUSINESS_PROMPTS.map((text) => (
+                <button key={text} type="button" onClick={() => { setInput(text); inputRef.current?.focus(); }}
+                  className="min-h-11 rounded-full border border-violet-100 bg-violet-50 px-4 text-sm text-violet-700 transition-colors hover:bg-violet-100">
+                  {text}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {messages.length === 0 && !isRestoring && !businessId && (
           <div className="flex flex-col items-center justify-center h-full text-center px-6">
             <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-100 to-indigo-100 flex items-center justify-center mb-4">
               <Sparkles className="w-8 h-8 text-violet-500" />
@@ -251,7 +298,7 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
       </div>
 
       {/* Input */}
-      <div className="border-t border-app-border-subtle px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-app-surface-raised/50">
+      <div className={`${place.state === 'closed' ? 'hidden ' : ''}border-t border-app-border-subtle px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-app-surface-raised/50`}>
         {lead ? (
           <div className="mx-auto mb-3 max-w-3xl" role="status" data-testid="ask.lead">
             <p className="text-[17px] font-bold leading-6 text-app-text">{lead.title}</p>
@@ -266,9 +313,9 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               rows={1}
-              placeholder="Describe what you need…"
+              placeholder={business ? `Ask about ${business.name}…` : 'Describe what you need…'}
               className="w-full resize-none rounded-xl border border-app-border bg-app-surface pl-4 pr-12 py-2.5 text-base md:text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400 placeholder:text-app-text-muted min-h-10 max-h-32 [field-sizing:content] scrollbar-thin"
-              disabled={isStreaming || deleting}
+              disabled={isStreaming || deleting || waits}
             />
           </div>
 
@@ -283,7 +330,7 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
           ) : (
             <button
               onClick={handleSend}
-              disabled={!input.trim()}
+              disabled={!input.trim() || waits}
               className="flex-shrink-0 w-10 h-10 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:bg-app-border disabled:cursor-not-allowed text-white disabled:text-app-text-muted flex items-center justify-center transition-colors"
               title="Send"
             >
@@ -297,6 +344,9 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
 }
 
 // ─── Quick prompt suggestions ────────────────────────────────
+
+// Inside a business: what every role there may ask. The answer goes by the role.
+const BUSINESS_PROMPTS = ['What needs me today?', 'Who is coming this week?', 'What do our newest reviews say?', 'What are our hours?'];
 
 // Launch cuts #4 (task drafts for open posting) and #3 (listings): their prompts are hidden.
 const QUICK_PROMPTS = [

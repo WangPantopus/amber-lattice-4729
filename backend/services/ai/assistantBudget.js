@@ -7,6 +7,9 @@
  *   AI_ASSISTANT=off              turns the assistant off (answers AI_DISABLED)
  *   AI_PERSON_DAILY_TURNS=120     turns one person may take in 24 hours
  *   AI_GLOBAL_DAILY_TURNS=4000    turns everyone together may take since midnight UTC
+ *   AI_BUSINESS_DAILY_TURNS=300   turns a business's team together may take inside it in 24 hours
+ *
+ * A turn inside a business is logged as business:<its id>. It counts as its person's turn and everyone's too.
  *
  * The kindness check a post composer runs when the person taps Post (postCheck.js, logged as
  * post_check) and the place picker's "Suggest places" (planPlaceSuggest.js, logged as plan_place)
@@ -40,11 +43,13 @@ const logger = require('../../utils/logger');
 const DISABLED = { error: 'AI_DISABLED', message: 'Pantopus AI is paused right now. Please try again later.' };
 const PERSON_LIMIT = { error: 'AI_BUDGET', message: 'Pantopus AI has done a lot for you today. Try again tomorrow.' };
 const GLOBAL_LIMIT = { error: 'AI_BUDGET', message: 'Pantopus AI has done a lot today. Try again tomorrow.' };
+const businessLimit = (name) => ({ error: 'AI_BUDGET', message: `Pantopus AI has done a lot for ${name} today. Try again tomorrow.` });
 const GLOBAL_MEMO_MS = 60_000;
 // The endpoint names that count as turns.
 // Ask the record (services/profilePage/ask.js, logged as profile_ask) and Pulse Ask the map
 // (services/pulse/mapAsk.js, logged as pulse_map_ask) are turns too.
 const TURN_ENDPOINTS = ['chat', 'post_check', 'plan_place', 'profile_ask', 'pulse_map_ask'];
+const turns = (query) => query.or(`endpoint.in.(${TURN_ENDPOINTS.join(',')}),endpoint.like."business:*"`);
 
 let globalMemo = { count: 0, until: 0 };
 
@@ -60,10 +65,19 @@ function isDisabled() {
 
 async function personTurns(userId) {
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const { count, error } = await supabaseAdmin.from('AIRequestLog')
+  const { count, error } = await turns(supabaseAdmin.from('AIRequestLog')
     .select('id', { count: 'exact', head: true })
     .eq('user_id', userId)
-    .in('endpoint', TURN_ENDPOINTS)
+    .gte('created_at', since));
+  if (error) throw new Error(error.message);
+  return count || 0;
+}
+
+async function businessTurns(businessId) {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { count, error } = await supabaseAdmin.from('AIRequestLog')
+    .select('id', { count: 'exact', head: true })
+    .eq('endpoint', `business:${businessId}`)
     .gte('created_at', since);
   if (error) throw new Error(error.message);
   return count || 0;
@@ -73,25 +87,25 @@ async function globalTurns() {
   if (globalMemo.until > Date.now()) return globalMemo.count;
   const midnight = new Date();
   midnight.setUTCHours(0, 0, 0, 0);
-  const { count, error } = await supabaseAdmin.from('AIRequestLog')
+  const { count, error } = await turns(supabaseAdmin.from('AIRequestLog')
     .select('id', { count: 'exact', head: true })
-    .in('endpoint', TURN_ENDPOINTS)
-    .gte('created_at', midnight.toISOString());
+    .gte('created_at', midnight.toISOString()));
   if (error) throw new Error(error.message);
   globalMemo = { count: count || 0, until: Date.now() + GLOBAL_MEMO_MS };
   return globalMemo.count;
 }
 
 /**
- * Whether this person may start a chat turn now.
+ * Whether this person may start a chat turn now, for themself or inside a business ({ id, name }).
  * @returns {Promise<null|{error: string, message: string}>} null to go ahead, else the error to send.
  */
-async function checkChatBudget(userId) {
+async function checkChatBudget(userId, business = null) {
   if (isDisabled()) return DISABLED;
   try {
-    const [mine, everyone] = await Promise.all([personTurns(userId), globalTurns()]);
+    const [mine, everyone, ours] = await Promise.all([personTurns(userId), globalTurns(), business ? businessTurns(business.id) : 0]);
     if (mine >= positiveInt(process.env.AI_PERSON_DAILY_TURNS, 120)) return PERSON_LIMIT;
     if (everyone >= positiveInt(process.env.AI_GLOBAL_DAILY_TURNS, 4000)) return GLOBAL_LIMIT;
+    if (business && ours >= positiveInt(process.env.AI_BUSINESS_DAILY_TURNS, 300)) return businessLimit(business.name);
   } catch (err) {
     logger.warn('AI budget check failed; letting the turn through', { userId, error: err.message });
   }

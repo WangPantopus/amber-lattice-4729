@@ -49,6 +49,7 @@ const { homesOf, isUuid } = require('./assistantKit');
 const { screenContextText, screenName } = require('./screenContext');
 const { checkChatBudget } = require('./assistantBudget');
 const crewDay = require('./readToolsCrewDay');
+const businessAsk = require('./businessAsk');
 const { noteChatPrompt } = require('./warmup');
 const memory = require('./memory');
 const followUps = require('./followUps');
@@ -403,6 +404,11 @@ async function findConversation(userId, conversationId) {
   return data || null;
 }
 
+/** The person's own conversations: one begun inside a business is never among them (businessAsk.js). */
+const ownOnly = (query) => query.is('business_user_id', null);
+/** An answer from a database without that column yet: everything there is the person's own. */
+const withoutBusiness = (error) => Boolean(error) && businessAsk.MISSING_COLUMN.has(error.code);
+
 /** `found` (findConversation's answer) when there is one, else a new conversation. */
 async function getOrCreateConversation(userId, found) {
   if (found) return found;
@@ -531,6 +537,8 @@ function buildUserContent({ message, photos, unreadable, timeZone, askedFrom, co
  */
 async function streamChat({
   userId, conversationId, message, coarseLocation, images, cards, context: screen, sessionScope, user, signal,
+  // The business they are asking for (Business Mode), or null for themself.
+  businessId = null,
   // The app that is asking: 'web', 'ios', 'android' or null when it doesn't say (routes/ai.js).
   client: clientKind = null,
 }, sseWriter) {
@@ -554,6 +562,11 @@ async function streamChat({
   // What this app can show and what this person has.
   const shown = new Set(Array.isArray(cards) ? cards : []);
   const viewer = { id: userId, role: user?.role || null };
+  // Inside a business nothing below is read: not their home, mail, Wallet or what Pantopus remembers for them.
+  if (businessId) {
+    await streamBusinessChat({ client, userId, user: viewer, businessId, conversationId, message, images, shown, signal, startTime }, sseWriter);
+    return;
+  }
   // Everything below that only reads starts now, beside the budget check, instead of after it: on a hosted
   // database each read is a round trip, and the person waits for the longest chain of them before the first word.
   // A turn the budget stops has read a little for nothing; nothing is written or opened until it has passed.
@@ -615,7 +628,14 @@ async function streamChat({
 
   let conversation;
   try {
-    conversation = await getOrCreateConversation(userId, await conversationRead);
+    const found = await conversationRead;
+    // Begun inside a business, by an app that names none (an older one, an old link): it never goes on as their own.
+    if (found?.business_user_id) {
+      sseWriter.write('error', { error: 'OTHER_WORKSPACE', message: businessAsk.ELSEWHERE().message });
+      sseWriter.end();
+      return;
+    }
+    conversation = await getOrCreateConversation(userId, found);
   } catch {
     sseWriter.write('error', { error: 'CONVERSATION_ERROR', message: 'Could not load conversation.' });
     sseWriter.end();
@@ -1045,6 +1065,176 @@ async function streamChat({
       ...logged,
     }),
     turn.outcome === 'complete' ? closeRecord('done') : closeRecord('couldnt', turn.outcome),
+  ]);
+}
+
+// ─── 1b. The same, inside one business (Business Mode) ──────────────────────
+
+/**
+ * Save a finished business turn. Two turns at once in one conversation both stay: whoever comes second adds their part
+ * to what was saved meanwhile. The place the person had during the turn goes with it; a right only one of the two had
+ * is kept, so losing it still closes the conversation. Never throws: the answer was given.
+ */
+async function saveBusinessTurn(conversation, turn, { before, finished, title }) {
+  let latest = conversation;
+  for (let attempt = 0; attempt < 4 && latest; attempt++) {
+    const at = new Date().toISOString();
+    const seat = businessAsk.keptSeat(turn.seat);
+    const earlier = latest.business_seat?.seat_id === seat.seat_id ? latest.business_seat.permissions || [] : [];
+    const added = finished && finished.slice(before);
+    const messages = finished && compactForStorage(latest === conversation ? finished : [...sanitizeHistory(latest.messages), ...added]);
+    const { data, error } = await supabaseAdmin.from('AIConversation').update({
+      ...(messages ? { messages } : {}), message_count: (latest.message_count || 0) + 2, last_message_at: at, updated_at: at,
+      business_seat: { ...seat, permissions: [...new Set([...seat.permissions, ...earlier])].sort() },
+      ...(title && !latest.message_count ? { title } : {}),
+    }).eq('id', conversation.id).eq('user_id', turn.userId).eq('business_user_id', turn.seat.business.id).eq('updated_at', latest.updated_at).select('id');
+    if (error) {
+      logger.warn('Failed to update a business conversation', { conversationId: conversation.id, error: error.message });
+      return;
+    }
+    if (data?.length) return;
+    // Another turn finished meanwhile, or the conversation was deleted.
+    ({ data: latest } = await supabaseAdmin.from('AIConversation').select('*').eq('id', conversation.id).eq('user_id', turn.userId).maybeSingle());
+  }
+}
+
+/**
+ * One turn inside a business: streamChat's events, with the business's own lookups and nothing of the person's.
+ * Who asks is checked before anything is counted or opened, around every lookup, and once more before the turn is kept
+ * (businessAsk.js); a place or right lost on the way ends it with the reason and saves nothing.
+ */
+async function streamBusinessChat({ client, userId, user, businessId, conversationId, message, images, shown, signal, startTime }, sseWriter) {
+  const fail = (err) => { sseWriter.write('error', { error: err.code, message: err.message }); sseWriter.end(); };
+  const endpoint = `business:${String(businessId).toLowerCase()}`;
+  let turn;
+  let conversation;
+  try {
+    turn = await businessAsk.openTurn({ userId, user, businessId, shown });
+    if (images?.length) throw new businessAsk.BusinessAskError(400, 'NO_PHOTOS', 'Photos and documents can’t be added here yet. Ask in words.');
+    if (conversationId) {
+      const { data, error } = await supabaseAdmin.from('AIConversation').select('*').eq('id', conversationId).eq('user_id', userId).maybeSingle();
+      if (error) throw businessAsk.UNREAD();
+      // Before the column exists there is nothing of a business: what is found is the person's own.
+      businessAsk.assertGoesOn(data, turn.seat);
+      conversation = data;
+    }
+    const blocked = await checkChatBudget(userId, turn.seat.business);
+    if (blocked) {
+      fail({ code: blocked.error, message: blocked.message });
+      await logRequest({
+        userId, conversationId: conversation?.id || null, endpoint: 'chat_blocked', model: CHAT_MODEL,
+        promptVersion: prompts.VERSIONS.businessChat, status: 'blocked', latencyMs: Date.now() - startTime, errorMessage: blocked.error,
+      });
+      return;
+    }
+    if (!conversation) {
+      const { data, error } = await supabaseAdmin.from('AIConversation')
+        .insert({ user_id: userId, title: 'New conversation', business_user_id: turn.seat.business.id, business_seat: businessAsk.keptSeat(turn.seat) })
+        .select().single();
+      if (error) {
+        logger.error('Failed to create a business conversation', { userId, businessId, errorCode: error.code, error: error.message });
+        throw new businessAsk.BusinessAskError(503, 'CONVERSATION_ERROR', 'Could not start the conversation. Please try again.');
+      }
+      conversation = data;
+    }
+  } catch (err) {
+    if (!(err instanceof businessAsk.BusinessAskError)) logger.error('Business chat could not open', { userId, businessId, error: err.message });
+    fail(err instanceof businessAsk.BusinessAskError ? err : businessAsk.UNREAD());
+    return;
+  }
+
+  const record = agentRecord.chatTurn({ userId, conversationId: conversation.id });
+  const usage = emptyUsage();
+  const log = async (fields) => logRequest({
+    userId, conversationId: conversation.id, endpoint, model: CHAT_MODEL, promptVersion: prompts.VERSIONS.businessChat,
+    latencyMs: Date.now() - startTime, agentRequestId: await record.ready(),
+    inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cacheHit: usage.cacheReadTokens > 0, ...fields,
+  });
+  const over = (status, error) => Promise.all([log({ status, errorMessage: error }), record.close({ status: 'couldnt', error })]);
+
+  const tools = await businessAsk.toolsFor(turn);
+  const names = tools.map((tool) => tool.name);
+  const systemMessages = supportsSystemMessages(CHAT_MODEL);
+  const history = sanitizeHistory(conversation.messages).filter((m) => systemMessages || m.role !== 'system');
+  const text = `${CONTEXT_HEADER} ${businessAsk.contextText(turn)}`;
+  const context = text === lastContextText(history) ? null : text;
+  const sentAt = new Date(startTime).toISOString();
+  const messages = [
+    ...history,
+    { role: 'user', content: buildUserContent({ message, photos: [], unreadable: 0, timeZone: turn.zone, contextText: systemMessages ? null : context }), at: sentAt },
+    ...(systemMessages && context ? [{ role: 'system', content: context, at: sentAt }] : []),
+  ];
+  const deadline = AbortSignal.timeout(AGENT_TIMEOUT_MS);
+  const replyText = plainTextStream((delta) => sseWriter.write('text_delta', { delta }));
+  // It is taught no button lines; one it writes anyway isn't shown.
+  const shownText = replyWithoutButtons((words) => replyText.push(words));
+  const ran = new Map();
+  let result;
+  try {
+    sseWriter.write('conversation', { conversationId: conversation.id, isNew: !conversationId, business: businessAsk.shownBusiness(turn.seat) });
+    result = await runAgentTurn({
+      client, model: CHAT_MODEL, effort: CHAT_EFFORT, maxTokens: CHAT_MAX_TOKENS, maxRounds: MAX_TOOL_ROUNDS,
+      system: systemBlocks(prompts.businessChatSystem({ cards: names.includes('draft_review_reply'), pantopusOnly: scope.pantopusOnly() }), { ttl: '1h' }),
+      tools, messages, usage, signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+      onText: (delta) => shownText.push(delta),
+      onToolStart: (name) => sseWriter.write('status', { tool: names.includes(name) ? name : null, message: businessAsk.statusOf(name) || 'Working on it…' }),
+      runTool: async (use) => {
+        const started = Date.now();
+        const known = names.includes(use.name);
+        const found = known ? await businessAsk.run(use.name, use.input, turn) : { error: `Unknown tool: ${use.name}. The tools are: ${names.join(', ')}.` };
+        ran.set(use.id, { name: use.name, result: found });
+        record.tool(use.name, { label: businessAsk.statusOf(use.name) || 'Working on it…', result: found, latencyMs: Date.now() - started, known });
+        if (found.draftType) {
+          record.card(found.draft);
+          sseWriter.write('draft', { type: found.draftType, draft: found.draft, valid: found.valid });
+        }
+        return { type: 'tool_result', tool_use_id: use.id, content: JSON.stringify(found), ...(found.error ? { is_error: true } : {}) };
+      },
+      finishAfterTools: (uses, { said }) => {
+        const calls = uses.map((use) => ran.get(use.id));
+        return scope.closingForScope(calls, { said }) || closingForDrafts(calls);
+      },
+    });
+    await businessAsk.again(turn);
+  } catch (err) {
+    if (signal?.aborted) {
+      sseWriter.end();
+      await over('cancelled', 'cancelled');
+      return;
+    }
+    if (err instanceof businessAsk.BusinessAskError) {
+      fail(err);
+      await over('blocked', err.code);
+      return;
+    }
+    const late = deadline.aborted;
+    logger[late ? 'warn' : 'error']('Business chat turn failed', { userId, businessId, late, error: err.message });
+    fail(late ? { code: 'TIMEOUT', message: 'Response took too long. Please try again.' } : { code: 'AI_ERROR', message: 'Something went wrong with the AI. Please try again.' });
+    await over(late ? 'timeout' : 'error', late ? 'timeout' : err.message);
+    return;
+  }
+  shownText.flush();
+
+  if (['refused', 'truncated', 'empty'].includes(result.outcome)) {
+    const refused = result.outcome === 'refused';
+    fail({ code: 'AI_ERROR', message: refused ? 'I can’t help with that one. Try rephrasing, or ask about something else.' : 'Something went wrong with the AI. Please try again.' });
+    await over(refused ? 'refusal' : 'error', result.outcome);
+    return;
+  }
+
+  const answeredAt = new Date().toISOString();
+  await saveBusinessTurn(conversation, turn, {
+    before: history.length,
+    finished: result.outcome === 'complete' ? result.messages.map((m, i) => (i < messages.length ? m : { ...m, at: answeredAt })) : null,
+    title: message.slice(0, 60) + (message.length > 60 ? '…' : ''),
+  });
+  replyText.flush();
+  for (const link of turn.links.values()) sseWriter.write('link', link);
+  sseWriter.write('done', { conversationId: conversation.id, usage: { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens }, toolCalls: result.toolCalls });
+  sseWriter.end();
+  await Promise.all([
+    log({ status: 'ok', toolCallsCount: result.toolCalls }),
+    record.close(result.outcome === 'complete' ? { status: 'done' } : { status: 'couldnt', error: result.outcome }),
   ]);
 }
 
@@ -1852,19 +2042,41 @@ ${alertsResult.alerts.map(a => `- ${a.event} (${a.severity}): ${a.headline}. ${a
 // ─── Conversation Management ────────────────────────────────────────────────
 
 async function listConversations(userId, { oldestFirst = false } = {}) {
-  const { data, error } = await supabaseAdmin
+  const read = () => supabaseAdmin
     .from('AIConversation')
     .select('id, title, message_count, last_message_at, created_at, updated_at')
     .eq('user_id', userId)
     .order('updated_at', { ascending: oldestFirst })
     .order('id', { ascending: oldestFirst })
     .limit(50);
+  let { data, error } = await ownOnly(read());
+  if (withoutBusiness(error)) ({ data, error } = await read());
 
   if (error) {
     logger.error('listConversations error', { userId, error: error.message });
     throw error;
   }
   return data || [];
+}
+
+/**
+ * The person's conversations inside one business, newest first, and the business as the app names it. Only theirs: the
+ * rest of the team never sees them. One from before they lost a right there isn't listed (businessAsk.js).
+ */
+async function listBusinessConversations(userId, businessId, { oldestFirst = false } = {}) {
+  const seat = await businessAsk.seatIn(userId, businessId);
+  const { data, error } = await supabaseAdmin.from('AIConversation')
+    .select('id, title, message_count, last_message_at, created_at, updated_at, business_seat')
+    .eq('user_id', userId).eq('business_user_id', seat.business.id)
+    .order('updated_at', { ascending: oldestFirst }).order('id', { ascending: oldestFirst }).limit(50);
+  if (error) {
+    logger.error('listBusinessConversations error', { userId, businessId, error: error.message });
+    throw businessAsk.UNREAD();
+  }
+  return {
+    conversations: data.filter((row) => businessAsk.stillHolds(row.business_seat, seat)).map(({ business_seat: _seat, ...row }) => row),
+    business: businessAsk.shownBusiness(seat),
+  };
 }
 
 // ─── Conversation History (what the apps show after a relaunch) ─────────────
@@ -1924,7 +2136,7 @@ function storedResults(messages) {
  * Each item says when it was said (`at`): its message's time, or for a turn saved before times were
  * kept, the time of the item before it or else `startedAt`, the conversation's start.
  */
-async function displayMessages(stored, { cards = [], startedAt, userId } = {}) {
+async function displayMessages(stored, { cards = [], startedAt, userId, businessId = null } = {}) {
   const shown = new Set(cards);
   const items = [];
   const history = sanitizeHistory(stored);
@@ -2026,6 +2238,11 @@ async function displayMessages(stored, { cards = [], startedAt, userId } = {}) {
         && isUuid(result.link.url.slice('pantopus://order/'.length))) {
         turnLinks.push({ label: 'View order', url: result.link.url });
       }
+      // Inside a business: the page each lookup stands for, once a turn, as the chat showed it.
+      if (businessId && shown.has('link') && shown.has('business_page')) {
+        const page = businessAsk.linkOf(block.name, result, businessId);
+        if (page && !turnLinks.some((link) => link.url === page.url)) turnLinks.push(page);
+      }
       // A link button (show_link) goes with this reply's text.
       if (block.name === 'show_link' && result?.link?.url && shown.has('link')) turnLinks.push(result.link);
       if (order && block === latestOrder) {
@@ -2075,27 +2292,34 @@ async function displayMessages(stored, { cards = [], startedAt, userId } = {}) {
  * doesn't exist; an empty list when the database has no transcripts yet.
  * @param {object} [options]
  * @param {string[]} [options.cards] — The cards the app can show, as the chat request lists them
+ * @param {string|null} [options.businessId] — The business it was begun in. Without it, or with another, it isn't
+ *   shown, and neither is one whose person lost their place or a right there: both throw (businessAsk.js).
  */
-async function getConversationMessages(userId, conversationId, { cards = [] } = {}) {
-  const { data, error } = await supabaseAdmin
+async function getConversationMessages(userId, conversationId, { cards = [], businessId = null } = {}) {
+  const seat = businessId ? await businessAsk.seatIn(userId, businessId, { begun: true }) : null;
+  const read = (fields) => supabaseAdmin
     .from('AIConversation')
-    .select('id, title, messages, created_at')
+    .select(fields)
     .eq('id', conversationId)
     .eq('user_id', userId)
     .maybeSingle();
+  let { data, error } = await read('id, title, messages, created_at, business_user_id, business_seat');
+  if (seat && error) throw businessAsk.UNREAD();
+  if (withoutBusiness(error)) ({ data, error } = await read('id, title, messages, created_at'));
+  if (data) businessAsk.assertGoesOn(data, seat);
   if (error) {
     // Most likely the messages column (migration ai_conversation_messages) isn't applied yet.
     logger.warn('getConversationMessages error', { userId, conversationId, errorCode: error.code, error: error.message });
-    const { data: row } = await supabaseAdmin.from('AIConversation').select('id, title')
-      .eq('id', conversationId).eq('user_id', userId).maybeSingle();
+    const { data: row } = await ownOnly(supabaseAdmin.from('AIConversation').select('id, title')
+      .eq('id', conversationId).eq('user_id', userId)).maybeSingle();
     return row ? { conversationId: row.id, title: row.title, messages: [] } : null;
   }
   if (!data) return null;
   const startedAt = new Date(data.created_at).toISOString();
-  const messages = await displayMessages(data.messages, { cards, startedAt, userId });
+  const messages = await displayMessages(data.messages, { cards, startedAt, userId, businessId: seat?.business.id || null });
   // Each action card's done state, for apps that list "state" (phase 3 contract §4.3).
   if (cards.includes('state')) await cardState.attachStates(userId, messages);
-  return { conversationId: data.id, title: data.title, messages };
+  return { conversationId: data.id, title: data.title, messages, ...(seat ? { business: businessAsk.shownBusiness(seat) } : {}) };
 }
 
 async function deleteConversation(userId, conversationId) {
@@ -2242,6 +2466,7 @@ module.exports = {
   draftMailOpening,
   suggestCardNote,
   listConversations,
+  listBusinessConversations,
   getConversationMessages,
   deleteConversation,
   // For background model calls (background.js), which log to the same table.

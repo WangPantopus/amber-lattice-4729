@@ -4551,7 +4551,7 @@ function replyText(req, res) {
 
 /**
  * POST /:businessId/reviews/:reviewId/respond — the business's reply (reviews.respond). Sent again it replaces the reply, as
- * older apps edit one. The reviewer is told of the first.
+ * older apps edit one. The reviewer is told of the first. `only_first` (a reply Ask got ready) never replaces one there is.
  * PATCH the same path edits a reply there is; DELETE takes it away.
  */
 const saveReply = (editing) => async (req, res) => {
@@ -4566,13 +4566,18 @@ const saveReply = (editing) => async (req, res) => {
       return res.status(404).json({ error: "This review has no reply yet.", code: 'NO_RESPONSE' });
     }
 
+    const onlyFirst = !editing && req.body?.only_first === true;
     const now = new Date().toISOString();
-    const { data: saved, error: updateErr } = await supabaseAdmin
+    const write = supabaseAdmin
       .from('Review')
       .update({ owner_response: text, owner_responded_at: now, updated_at: now })
-      .eq('id', reviewId)
+      .eq('id', reviewId);
+    const { data: saved, error: updateErr } = await (onlyFirst ? write.is('owner_response', null) : write)
       .select('owner_response, owner_responded_at')
       .maybeSingle();
+    if (onlyFirst && !updateErr && !saved) {
+      return res.status(409).json({ error: 'This review already has a reply. Change it on the Reviews page.', code: 'ALREADY_ANSWERED' });
+    }
     if (updateErr || !saved) {
       logger.error('Review respond error', { error: updateErr?.message, reviewId });
       return res.status(500).json({ error: 'Failed to save response' });
