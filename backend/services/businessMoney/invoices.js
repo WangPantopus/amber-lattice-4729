@@ -435,5 +435,5 @@ async function sendInvoice({
 
 module.exports = {
   MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT, NOT_AN_UNCHARGED_VISIT, knownInvoiceRecipients, subtotalOf, checkedTipsAndTax,
-  feeEstimate, mayBeSentTo, readRecipient, requestInvoiceId, isRequestInvoice, deliverAgain, sendInvoice,
+  feeEstimate, mayBeSentTo, hidFrom, readRecipient, requestInvoiceId, isRequestInvoice, deliverAgain, sendInvoice,
 };
