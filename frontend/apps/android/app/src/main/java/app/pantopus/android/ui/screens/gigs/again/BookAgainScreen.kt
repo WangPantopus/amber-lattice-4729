@@ -67,24 +67,7 @@ internal fun BookAgainScreen(
                 page.requestId == null -> ({ Refused(page, onPost, onBack) })
                 else -> null
             },
-    ) {
-        when {
-            ui.gone -> DealNote(VisitWords.GONE, Modifier.testTag("bookAgain.gone"))
-            page == null && ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
-            page == null || ui.openRequest != null -> CareRowsPlaceholder(ROWS)
-            page.canAsk -> Form(ui, page, viewModel::change)
-            else -> {
-                page.helper?.let { VisitPersonRow(it, VisitWords.earlier(page.source)) }
-                // No reason is given, and none is guessed.
-                DealCard(
-                    "You can’t send ${ui.name} a request right now",
-                    "Your past job and receipt haven’t changed. You can post this as a new task, or try again later.",
-                    Modifier.testTag("bookAgain.refused"),
-                    tone = DealTone.Warn,
-                )
-            }
-        }
-    }
+    ) { Body(ui, viewModel) }
     if (asksToLeave) {
         CareQuestion(
             AICareConfirmDto("Leave without sending?", "What you wrote here is not kept.", "Leave", "Keep writing"),
@@ -95,6 +78,30 @@ internal fun BookAgainScreen(
             onNo = { asksToLeave = false },
             destructive = true,
         )
+    }
+}
+
+@Composable
+private fun Body(
+    ui: BookAgainUi,
+    viewModel: BookAgainViewModel,
+) {
+    val page = ui.page
+    when {
+        ui.gone -> DealNote(VisitWords.GONE, Modifier.testTag("bookAgain.gone"))
+        page == null && ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
+        page == null || ui.openRequest != null -> CareRowsPlaceholder(ROWS)
+        page.canAsk -> Form(ui, page, viewModel::change)
+        else -> {
+            page.helper?.let { VisitPersonRow(it, VisitWords.earlier(page.source)) }
+            // No reason is given, and none is guessed.
+            DealCard(
+                "You can’t send ${ui.name} a request right now",
+                "Your past job and receipt haven’t changed. You can post this as a new task, or try again later.",
+                Modifier.testTag("bookAgain.refused"),
+                tone = DealTone.Warn,
+            )
+        }
     }
 }
 

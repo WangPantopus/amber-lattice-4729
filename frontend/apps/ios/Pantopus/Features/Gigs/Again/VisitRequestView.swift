@@ -139,7 +139,11 @@ struct VisitRequestView: View {
                     showsPlace: true
                 )
             } else {
-                VisitTimeRows(title: nil, time: request.agreed.map { VisitTime($0, zone: request.timeZone) } ?? request.askedTime, showsPlace: true)
+                VisitTimeRows(
+                    title: nil,
+                    time: request.agreed.map { VisitTime($0, zone: request.timeZone) } ?? request.askedTime,
+                    showsPlace: true
+                )
             }
             if let fits = VisitWords.fits(request.yourTime) {
                 DealCard(
@@ -285,7 +289,12 @@ struct VisitTimeRows: View {
     var body: some View {
         if let title { DealOverline(text: title) }
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            DealRow(label: "When", value: time.when, note: DealTimes.note(zone: time.zone.identifier, place: "the visit"), identifier: "visit.when")
+            DealRow(
+                label: "When",
+                value: time.when,
+                note: DealTimes.note(zone: time.zone.identifier, place: "the visit"),
+                identifier: "visit.when"
+            )
             if let length = time.length {
                 PlaceRowDivider()
                 DealRow(label: "Length", value: length, identifier: "visit.length")

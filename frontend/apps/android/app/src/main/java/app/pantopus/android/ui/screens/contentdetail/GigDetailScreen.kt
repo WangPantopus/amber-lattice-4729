@@ -88,7 +88,7 @@ import com.stripe.android.paymentsheet.rememberPaymentSheet
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-@Suppress("CyclomaticComplexMethod")
+@Suppress("CyclomaticComplexMethod", "LongParameterList")
 @Composable
 fun GigDetailScreen(
     onBack: () -> Unit = {},

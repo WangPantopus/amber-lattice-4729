@@ -212,7 +212,8 @@ extension VisitRequest {
                 tone: .info
             )
         case "booked":
-            return VisitStanding("You\u{2019}re booked for \((agreed.map { VisitTime($0, zone: timeZone) } ?? askedTime).when)", tone: .good)
+            let time = agreed.map { VisitTime($0, zone: timeZone) } ?? askedTime
+            return VisitStanding("You\u{2019}re booked for \(time.when)", tone: .good)
         case "declined":
             return VisitStanding("You said no", "\(name) was told. This request has ended.")
         case "passed":

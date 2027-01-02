@@ -150,7 +150,7 @@ private fun Beside(
     }
     if (request.canAskAgain) Next(request, ways)
     val earlier = request.source
-    if (request.isHelpers && request.state == "no_answer" && request.endedBy == "helper" && earlier != null) {
+    if (request.isHelpers && request.missedByHelper && earlier != null) {
         DealCard(
             "Still free then?",
             "You can write to $name from your earlier job.",

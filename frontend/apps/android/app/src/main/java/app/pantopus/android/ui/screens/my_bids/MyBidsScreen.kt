@@ -121,10 +121,7 @@ fun MyBidsScreen(
             fab = fab,
             banner = banner,
             onBack = onBack,
-            customHeader = {
-                VisitRequestCards(VisitSide.Received, onOpenVisit)
-                if (LaunchFeatures.openGigs) InsightsRow(line = "What you earned, and the offers people took", path = "tasks?view=did")
-            },
+            customHeader = { MyBidsHeader(onOpenVisit) },
         )
 
         toast?.let { payload -> MyBidsToastOverlay(payload) }
@@ -165,6 +162,12 @@ fun MyBidsScreen(
             onDismiss = { viewModel.dismissFilterSheet() },
         )
     }
+}
+
+@Composable
+private fun MyBidsHeader(onOpenVisit: (VisitPage) -> Unit) {
+    VisitRequestCards(VisitSide.Received, onOpenVisit)
+    if (LaunchFeatures.openGigs) InsightsRow(line = "What you earned, and the offers people took", path = "tasks?view=did")
 }
 
 @Composable

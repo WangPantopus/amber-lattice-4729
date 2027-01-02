@@ -115,6 +115,9 @@ data class VisitRequestDto(
     @Json(name = "can_ask_again") val canAskAgain: Boolean = false,
 ) {
     val isHelpers: Boolean get() = role == "helper"
+
+    /** The helper let the time to answer pass. */
+    val missedByHelper: Boolean get() = state == "no_answer" && endedBy == "helper"
 }
 
 /** The helper's one suggestion. */
