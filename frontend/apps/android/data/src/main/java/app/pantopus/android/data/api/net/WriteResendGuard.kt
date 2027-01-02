@@ -47,7 +47,7 @@ class WriteResendGuard : Interceptor {
         }
     }
 
-    /** OkHttp sends a request again after a 408 without a wait, and after a 503 with `Retry-After: 0`. With a wait it hands the answer on. */
+    /** OkHttp sends again after a 408 without a wait and a 503 with `Retry-After: 0`. With a wait it hands the answer on. */
     private fun withAWait(response: Response): Response {
         val wait = response.header(RETRY_AFTER)
         val sentAgain = (response.code == HTTP_CLIENT_TIMEOUT && wait == null) || (response.code in TRY_AGAIN && wait?.trim() == "0")
