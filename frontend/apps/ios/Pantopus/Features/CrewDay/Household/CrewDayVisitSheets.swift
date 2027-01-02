@@ -437,8 +437,8 @@ private struct CrewDayLeaveSheet: View {
             onClose: model.close
         ) {
             CrewDayWords(text: reserved
-                ? "You pay nothing. Your spot is released, any card hold is let go, and nobody else's price changes."
-                : "You pay nothing. You can ask again while booking is open.")
+                ? "Canceling is free. Your spot is released, any hold still on your card is let go, and nobody else's price changes."
+                : "Closing it is free. You can ask again while booking is open.")
             CrewDayProblemNote(text: model.problem)
             PrimaryButton(title: reserved ? "Yes, cancel free" : "Yes, close it", isLoading: model.busy == "leave") {
                 await model.run("leave", leaves)

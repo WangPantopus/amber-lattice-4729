@@ -385,7 +385,7 @@ extension CrewDayReservationModel {
                 CrewDayEndpoints.leaveReservation(request: requestId, homeId: page?.mine?.homeId), expectedSessionGeneration: session
             )
             busy = nil
-            took(answer.reservation, done: "You left. Nothing was held or charged.")
+            took(answer.reservation, done: "You left.")
         } catch {
             busy = nil
             await load()
@@ -439,8 +439,7 @@ extension CrewDayReservationModel {
             // One home has one reservation, so another yes can't make a second one.
             show(page)
             preview = nil
-            let isSafe = CrewDayReservationDTO.isUntouched(page.mine)
-            problem = "We don't see it here. \(isSafe ? "Nothing is held or charged. " : "")Look at your request before you try again."
+            problem = "We don't see it here. Look at your request before you try again."
             return
         }
         card.forget()

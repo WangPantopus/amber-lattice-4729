@@ -15,7 +15,7 @@ struct CrewDayReservationView: View {
     private let open: CrewDayOpen
     private static let consent = "crewDay.reservation.consent"
     static let top = "crewDay.reservation.top"
-    static let nothingHeld = "Nothing is held now, and nothing is charged."
+    static let nothingHeld = "Reserving doesn't hold or charge anything yet."
 
     init(requestId: String, offerId: String?, onBack: @escaping @MainActor () -> Void, open: @escaping CrewDayOpen) {
         _model = State(initialValue: CrewDayReservationModel(requestId: requestId, offerId: offerId))
@@ -208,10 +208,6 @@ private struct CrewDayReservationStands: View {
     let open: CrewDayOpen
     @State private var asksToLeave = false
 
-    private var isWaiting: Bool {
-        ["open", "assigned"].contains(mine.status)
-    }
-
     private var tone: String {
         if let tone = mine.tone, mine.status != "ended" { return tone }
         return switch mine.status {
@@ -246,10 +242,7 @@ private struct CrewDayReservationStands: View {
         }
         if mine.card != nil || mine.endsText != nil || mine.can?.leave == true {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                if let card = mine.card { CrewDayQuietLine(
-                    icon: .creditCard,
-                    text: "Card: \(card.label).\(isWaiting ? " Nothing is held yet." : "")"
-                ) }
+                if let card = mine.card { CrewDayQuietLine(icon: .creditCard, text: "Card: \(card.label).") }
                 if let ends = mine.endsText { CrewDayQuietLine(icon: .clock, text: ends) }
                 if mine.can?.change == true, !mine.alternatives.isEmpty {
                     CrewDayIconButton(
