@@ -76,6 +76,8 @@ final class CrewDayTeamsModel {
         do {
             let page: CrewDayTeamsDTO = try await APIClient.shared.request(endpoint)
             turn += 1
+            // Refused meanwhile by a later read: this answer doesn't bring the teams back.
+            guard phase.value != nil else { return }
             phase = .loaded(page)
             sheet = nil
             toast = ToastMessage(text: done, kind: .success)

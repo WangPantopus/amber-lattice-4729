@@ -13,6 +13,9 @@ struct CrewDayStatementView: View {
     let onBack: @MainActor () -> Void
     let open: CrewDayOpen
     @State private var phase = CrewDayPhase<CrewDayStatementDTO>.loading
+    /// Counts the reads: only the last one's answer stands, so an older one never brings back what was refused since.
+    @State private var turn = 0
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: "Statement", onBack: onBack, action: nil, scalesType: true)
@@ -28,12 +31,16 @@ struct CrewDayStatementView: View {
     }
 
     private func load() async {
+        turn += 1
+        let mine = turn
         do {
             let answer: CrewDayStatementAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.statement(day: dayId))
+            guard mine == turn else { return }
             phase = .loaded(answer.statement)
         } catch is CancellationError {
             return
         } catch {
+            guard mine == turn || CrewDayErrors.deniesAccess(error) else { return }
             phase = .after(error, showing: phase)
         }
     }

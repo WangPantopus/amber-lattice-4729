@@ -388,7 +388,7 @@ extension CrewDayPageModel {
             }
             guard number == readNumber, busy == nil, !Task.isCancelled, currentReader else { return }
             guard now.id == dayId, now.businessUserId == businessId else { return deny(APIError.notFound) }
-            if !now.hasRouteAccess || (shown.canEdit && !now.canEdit) {
+            if !now.hasRouteAccess || (shown.canEdit && !now.canEdit) || (shown.money != nil && now.money == nil) {
                 readNumber += 1
                 take(now)
             }

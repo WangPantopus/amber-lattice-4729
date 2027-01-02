@@ -180,7 +180,7 @@ extension CrewDayVisitModel {
 
     private func readyToChangeCard(_ yes: CrewDayYes?) async -> Bool {
         guard let shown = visit, canReviewCard(shown) else { return false }
-        if card.wentOutPlain || pending?.leavesOtherCard == true { return await readBeforeAnother(yes, shown) }
+        if card.sentPlain || pending?.leavesOtherCard == true { return await readBeforeAnother(yes, shown) }
         guard card.needsTypedReview else { return true }
         guard card.isChosen, let yes, CrewDayYes(shown.yes?.card) == yes else {
             closeCardReview()

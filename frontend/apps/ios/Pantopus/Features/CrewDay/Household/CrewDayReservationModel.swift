@@ -53,6 +53,9 @@ final class CrewDayReservationModel {
     private(set) var unsure: Unsure?
     /// Whoever opened the page: nothing of it is read or agreed to for somebody who signed in meanwhile.
     private let session = AuthManager.shared.requestSessionGeneration
+    /// Counts the reads, and the last one that is on the page or was overtaken by a step: an older answer never replaces it.
+    private var turn = 0
+    private var shown = 0
 
     struct Unsure: Equatable {
         let number: String?
@@ -121,7 +124,7 @@ final class CrewDayReservationModel {
 
     /// Somebody else signed in, or the request isn't this reader's any more.
     func forget() {
-        phase = .gone
+        (phase, shown) = (.gone, turn)
         (picks, letGo, first) = ([:], [:], nil)
         (isPicking, preview, hasAgreed, unsure, problem) = (false, nil, false, nil, nil)
         card.forget()
@@ -133,22 +136,24 @@ final class CrewDayReservationModel {
         guard isCurrent else { return forget() }
         guard busy == nil, unsure == nil else { return }
         let asked = homeId
+        turn += 1
+        let mine = turn
         do {
             // Without a home the server answers for the one that has a reservation.
             let answer: CrewDayReservationAnswer = try await APIClient.shared.request(
                 CrewDayEndpoints.reservation(request: requestId, homeId: homeId), expectedSessionGeneration: session
             )
             // Another home was picked meanwhile: its own read is on the way.
-            guard busy == nil, asked == homeId else { return }
+            guard busy == nil, asked == homeId, mine > shown else { return }
             let before = page?.mine
-            phase = .loaded(answer.reservation)
+            (phase, shown) = (.loaded(answer.reservation), mine)
             if !hasStarted { start(answer.reservation) } else { keepWhatStands(before: before) }
             keepWhatIsThere()
             readHome = homeId
         } catch is CancellationError {
             return
         } catch {
-            guard asked == homeId else { return }
+            guard asked == homeId, mine > shown || CrewDayErrors.deniesAccess(error) else { return }
             if CrewDayErrors.deniesAccess(error) { forget() }
             phase = .after(error, showing: phase)
         }
@@ -355,6 +360,23 @@ final class CrewDayReservationModel {
         await load()
     }
 
+    /// What a step brought. A read that began before it is older.
+    private func show(_ page: CrewDayReservationPageDTO) {
+        (phase, shown) = (.loaded(page), turn)
+    }
+
+    private func took(_ page: CrewDayReservationPageDTO, done: String) {
+        show(page)
+        (picks, letGo, first) = ([:], [:], nil)
+        (isPicking, preview, hasAgreed) = (page.mine == nil, nil, false)
+        toast = ToastMessage(text: done, kind: .success)
+        NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+    }
+}
+
+// MARK: - Leaving, and an answer that never came
+
+extension CrewDayReservationModel {
     func leave() async {
         guard busy == nil else { return }
         busy = "leave"
@@ -374,18 +396,6 @@ final class CrewDayReservationModel {
         }
     }
 
-    private func took(_ page: CrewDayReservationPageDTO, done: String) {
-        phase = .loaded(page)
-        (picks, letGo, first) = ([:], [:], nil)
-        (isPicking, preview, hasAgreed) = (page.mine == nil, nil, false)
-        toast = ToastMessage(text: done, kind: .success)
-        NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
-    }
-}
-
-// MARK: - An answer that never came
-
-extension CrewDayReservationModel {
     /// What became of a yes whose answer never came. With a number the server says it for certain, and closes one that never
     /// arrived. Without one only a reservation that stands by now is an answer.
     func checkAgain() async {
@@ -417,7 +427,7 @@ extension CrewDayReservationModel {
             card.forget()
             return took(answer.reservation, done: "Reserved. Nothing is held or charged.")
         }
-        phase = .loaded(answer.reservation)
+        show(answer.reservation)
         preview = nil
         problem = attempt.text ?? "That didn't go through, and nothing was reserved. You can try again."
     }
@@ -427,7 +437,7 @@ extension CrewDayReservationModel {
         guard let mine = page.mine, mine != unsure.before, mine.status != "ended" else {
             // One home has one reservation, so another yes can't make a second one.
             self.unsure = nil
-            phase = .loaded(page)
+            show(page)
             preview = nil
             problem = "We don't see it here. Nothing is held or charged. Look at your request before you try again."
             return

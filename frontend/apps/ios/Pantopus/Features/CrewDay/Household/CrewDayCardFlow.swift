@@ -66,6 +66,11 @@ final class CrewDayCardFlow {
         saved.map { plainSetups.contains($0.setupId) } ?? false
     }
 
+    /// Any card of this visit went out without a number: the next one reads the visit first, also from a sheet opened anew.
+    var sentPlain: Bool {
+        !plainSetups.isEmpty
+    }
+
     /// Closing a sheet invalidates every response still in flight for that opening, even if the same sheet reopens.
     private(set) var opening = 0
     /// Dismissing the sheet cannot restore a refused wallet or authorize a replacement from cached terms.
