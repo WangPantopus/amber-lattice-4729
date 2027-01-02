@@ -152,6 +152,11 @@ extension VisitRequest {
         ["asked", "suggested", "holding", "unpaid"].contains(state)
     }
 
+    /// What the work is made of is read until it is over, also at a step this version doesn't know.
+    var showsWork: Bool {
+        isWaiting || state == "booked" || !isKnown
+    }
+
     /// A step this version of the app doesn't know: its title and the way to a newer one, and no button.
     var isKnown: Bool {
         isWaiting || ["booked", "declined", "passed", "no_answer", "not_paid", "taken_back", "ended"].contains(state)
