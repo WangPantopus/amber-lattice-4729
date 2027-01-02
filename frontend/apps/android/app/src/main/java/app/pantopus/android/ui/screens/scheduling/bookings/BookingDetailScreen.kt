@@ -794,7 +794,7 @@ private fun BookingMoneyCard(
         data.payLink?.takeIf { data.collectText == null }?.let { link ->
             Spacer(Modifier.height(Spacing.s3))
             PrimaryButton(
-                title = "Send a payment link",
+                title = if (link.atShop) "Show a payment code" else "Send a payment link",
                 onClick = { onPayLink(link) },
                 modifier = Modifier.testTag("bookingDetail.payLink"),
             )

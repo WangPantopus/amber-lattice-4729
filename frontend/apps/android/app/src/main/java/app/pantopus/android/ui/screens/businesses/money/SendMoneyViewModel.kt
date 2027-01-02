@@ -82,6 +82,8 @@ data class BookingPayLink(
     val amountCents: Int,
     val guestName: String? = null,
     val guestEmail: String? = null,
+    /** A walk-in: the code is scanned at the shop, and nothing offers to send it. */
+    val atShop: Boolean = false,
 )
 
 /** A pay-link the business just made, to copy, share or show as a QR. */
@@ -186,6 +188,11 @@ class SendMoneyViewModel
 
         /** The booking a pay-link is being made for (Wave C): that link is its bill, so the sheet offers nothing else. */
         val bookingId: StateFlow<String?> = _bookingId.asStateFlow()
+
+        private val _atShop = MutableStateFlow(false)
+
+        /** That booking is a walk-in's. */
+        val atShop: StateFlow<Boolean> = _atShop.asStateFlow()
 
         private val _madeLink = MutableStateFlow<MadePayLink?>(null)
         val madeLink: StateFlow<MadePayLink?> = _madeLink.asStateFlow()
@@ -313,6 +320,7 @@ class SendMoneyViewModel
             if (_isSending.value) return
             resetDraft()
             _bookingId.value = prefill.bookingId
+            _atShop.value = prefill.atShop
             _lineItems.value =
                 listOf(
                     InvoiceLineItemDraft(
@@ -483,6 +491,7 @@ class SendMoneyViewModel
             _customerLabel.value = ""
             _recipientEmail.value = ""
             _bookingId.value = null
+            _atShop.value = false
             _madeLink.value = null
             _sendError.value = null
             pendingRequest = null
