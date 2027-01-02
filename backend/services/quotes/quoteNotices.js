@@ -291,30 +291,63 @@ async function refundNotMade(quote, { heldCents, clock, refusal, supportUrl }) {
 const TEAM_NOTICES = ['quote_accepted', 'quote_declined', 'quote_visit_not_booked', 'quote_visit_address', 'quote_visit_needed', 'quote_visit_taken',
   'quote_cancelled_automatically', 'quote_cancelled_by_customer', 'quote_refund_needs_support'];
 
+const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * What the team hears of an accepted job whose customer deletes their account: 'cancelled' while it is still to come, or
+ * nothing says that it was done; 'closed' when that can't be told (its time has come, its final bill is out, or it was
+ * accepted over 30 days ago); null when it is done, or its visit's own cancellation says it.
+ */
+function lastWord(quote, visit, customerId, now) {
+  const begins = (at) => Date.parse(at) > now;
+  if (visit) {
+    if (visit.status === 'completed' || visit.cancelled_by === customerId) return null;
+    if (['pending', 'confirmed'].includes(visit.status)) return begins(visit.start_at) ? null : 'closed';
+    if (visit.status === 'no_show') return 'closed';
+  }
+  if (quote.balance_invoice_id) return 'closed';
+  if (!visit && quote.start_at) return begins(quote.start_at) ? 'cancelled' : 'closed';
+  return now - Date.parse(quote.accepted_at || quote.created_at) > MONTH_MS ? 'closed' : 'cancelled';
+}
+
 /**
  * A customer deletes their account, and their quotes go with it. Read before, while the quotes are there; `finish` is for
- * once the account is gone: the notices that name them lead nowhere then and go, and for a job they had accepted whose
- * visit isn't to come (an open one is cancelled, and the business hears of that) its team hears that it ended, without a name.
+ * once the account is gone: the notices that name them lead nowhere then and go, and the team hears the last of each job
+ * they had accepted (lastWord), once, with its date and amount. Never who it was, nor that an account was closed.
  * @returns {Promise<{ finish: () => Promise<void> }>}
  */
 async function ofLeaving(customerId) {
   const supabaseAdmin = require('../../config/supabaseAdmin');
-  const { readAllRows, readByIds } = require('../businessMoney/shared');
+  const { readAllRows, readByIds, businessClock } = require('../businessMoney/shared');
+  const { DateTime } = require('luxon');
   const quotes = await readAllRows((from, to) => supabaseAdmin.from('BusinessQuote')
-    .select('id, business_user_id, customer_user_id, room_id, title, total_cents, status, booking_id', { count: 'exact' })
+    .select('id, business_user_id, customer_user_id, room_id, title, total_cents, status, booking_id, balance_invoice_id, start_at, duration_min, accepted_at, created_at', { count: 'exact' })
     .eq('customer_user_id', customerId).order('id').range(from, to));
-  const jobs = quotes.filter((q) => q.status === 'accepted');
-  const visits = await readByIds(jobs.map((q) => q.booking_id).filter(Boolean), (ids) => supabaseAdmin.from('Booking').select('id, status, cancelled_by').in('id', ids));
-  // One they cancelled: a deletion that stopped halfway did, and the business has heard.
-  const visited = new Set(visits.filter((v) => ['pending', 'confirmed', 'completed'].includes(v.status) || v.cancelled_by === customerId).map((v) => v.id));
+  const accepted = quotes.filter((q) => q.status === 'accepted');
+  const visits = new Map((await readByIds(accepted.map((q) => q.booking_id).filter(Boolean),
+    (ids) => supabaseAdmin.from('Booking').select('id, status, start_at, cancelled_by').in('id', ids))).map((v) => [v.id, v]));
+  const now = Date.now();
+  const jobs = accepted.map((quote) => {
+    const visit = visits.get(quote.booking_id);
+    // The time it is on for: a visit may have been moved since, and one that was called off has none.
+    const time = visit ? { start_at: ['cancelled', 'declined'].includes(visit.status) ? null : visit.start_at, duration_min: null } : {};
+    return { quote: { ...quote, ...time }, word: lastWord(quote, visit, customerId, now) };
+  }).filter((j) => j.word);
   return {
     finish: async () => {
       await readByIds(quotes.map((q) => q.id), (ids) => supabaseAdmin.from('Notification').delete().in('type', TEAM_NOTICES).in('metadata->>quote_id', ids));
-      for (const quote of jobs.filter((q) => !visited.has(q.booking_id))) {
-        // eslint-disable-next-line no-await-in-loop -- a person's few jobs
+      for (const { quote, word } of jobs) {
+        /* eslint-disable no-await-in-loop -- a person's few jobs */
+        const zone = await businessClock(quote.business_user_id);
+        const when = require('./quoteCards').whenText(quote, zone)
+          || `accepted ${DateTime.fromISO(quote.accepted_at || quote.created_at, { zone }).setLocale('en-US').toFormat('LLL d, yyyy')}`;
+        const job = `${quote.title}, ${money(quote.total_cents)}, ${when}.`;
         await tellTeam(quote, {
-          type: 'quote_cancelled_by_customer', title: 'A customer cancelled the job', body: `${quote.title}.`, metadata: { user_id: null },
+          ...(word === 'cancelled' ? { type: 'quote_cancelled_by_customer', title: 'A customer cancelled the job', body: job }
+            : { type: 'quote_job_closed', title: 'This job is closed', body: `${job} The customer can't be reached through Pantopus any more.` }),
+          metadata: { user_id: null },
         });
+        /* eslint-enable no-await-in-loop */
       }
     },
   };
