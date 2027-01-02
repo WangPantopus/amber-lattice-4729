@@ -1494,6 +1494,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
       if (announce) {
         const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
         alertMatchingSavedSearches({ ...gig, ...shownAs }, location).catch(() => {});
+        void require('../services/gig/businessLeads').showToBusinesses(gig); // never throws
       }
     }
 
@@ -6264,6 +6265,13 @@ router.get('/:gigId/cancellation-preview', verifyToken, async (req, res) => {
     const info = computeCancellationInfo(gig, userId);
     const policyKey = gig.cancellation_policy || 'standard';
     const policyConfig = CANCELLATION_POLICIES[policyKey] || CANCELLATION_POLICIES.standard;
+    if (gig.status === 'assigned') {
+      // The fee as it would be charged (gig_stop_terms), not as it is worked out here: nothing while no money is held.
+      const fee = (await gigStop.preview({ gigId, actorId: userId, action: 'cancel' })).terms.policyFeeCents / 100;
+      if (fee === 0 && info.fee > 0) Object.assign(info, { zone_label: 'After acceptance, no fee', fee_pct: 0, in_grace: true });
+      else if (fee > 0) Object.assign(info, { zone_label: 'After acceptance (grace period expired)', fee_pct: policyConfig.fee_zone1_pct * 100, in_grace: false });
+      info.fee = fee;
+    }
 
     res.json({
       ...info,
@@ -6274,7 +6282,7 @@ router.get('/:gigId/cancellation-preview', verifyToken, async (req, res) => {
     });
   } catch (err) {
     logger.error('Cancellation preview error', { error: err.message });
-    res.status(500).json({ error: 'Failed to preview cancellation' });
+    res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to preview cancellation' });
   }
 });
 
@@ -8395,6 +8403,8 @@ for (const [action, mode] of [
           : await require('../services/legacyGigAuthorization').recover(ask);
       const { paymentChanged, ...progress } = result;
       if (paymentChanged) emitGigUpdate(req, req.params.gigId, 'payment-update');
+      // The apps know four states. "Ended, and can be held again" is the one they have for a hold that failed.
+      if (progress.recoveryState === 'failed') progress.recoveryState = 'needs_review';
       return res.json({ ...progress, actorId: scope.actor_id, sessionScope: scope.session_scope });
     } catch (error) {
       logger.warn('Assigned authorization recovery failed', { gigId: req.params.gigId, errorCode: error.code });

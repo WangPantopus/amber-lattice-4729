@@ -299,7 +299,9 @@ function core(order, items, payment, { timeZone = null, gift = null, giftCards =
     loyalty_reward_applied: order.loyalty_reward_applied === true,
     amount_due_cents: due, amount_due_text: money(due),
     ...(giftCards && gift ? { gift_card: { last4: gift.last4, applied_cents: gift.paidCents, applied_text: money(gift.paidCents),
-      refunded_cents: gift.backCents, refunded_text: gift.backCents > 0 ? money(gift.backCents) : null } } : {}),
+      refunded_cents: gift.backCents, refunded_text: gift.backCents > 0 ? money(gift.backCents) : null,
+      // Said only where it isn't the gift card first, as everywhere else.
+      ...(tender().holdsTaxBesideGift(order, payment) ? { refund_text: 'What is refunded goes to the card first, then to the gift card. The sales tax always goes to the card.' } : {}) } } : {}),
     prep_minutes: order.prep_minutes || null,
     ready_by_at: iso(order.ready_by_at),
     accept_deadline_at: iso(order.accept_deadline_at),

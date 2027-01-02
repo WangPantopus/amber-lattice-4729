@@ -1,23 +1,30 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
+import { useLocalRequestsOn } from '@/lib/localRequests';
 import { visitTerms } from './repeatOffer';
 
 const PAGES = 4;
+const NOBODY: Asked[] = [];
 
 export interface Asked { businessId: string; sentAt?: string | null }
 
-/** The open quotes sent since each business was asked, oldest first. Nobody is ranked or marked as the best. */
-async function readQuotes(asked: Asked[]) {
+/**
+ * The open quotes sent since each business was asked, or (`seen`) those of businesses that were shown the task, oldest
+ * first. Nobody is ranked or marked as the best.
+ */
+async function readQuotes(asked: Asked[], gigId: string, seen: boolean) {
   const since = new Map(asked.map((business) => [business.businessId, Date.parse(business.sentAt || '')]));
   const found: api.businessQuotes.MyQuote[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < PAGES; page += 1) {
     const result: Awaited<ReturnType<typeof api.businessQuotes.listMine>> = await api.businessQuotes.listMine({ status: 'open', limit: 50, cursor });
-    found.push(...result.quotes.filter((quote) => Date.parse(quote.created_at) >= (since.get(quote.business.id) ?? Infinity)));
+    found.push(...result.quotes.filter((quote) => (seen ? quote.task_id === gigId
+      : Date.parse(quote.created_at) >= (since.get(quote.business.id) ?? Infinity))));
     cursor = result.next_cursor;
     if (!cursor) break;
   }
@@ -33,25 +40,49 @@ function Term({ label, value }: { label: string; value: string | null }) {
   );
 }
 
-interface Props { actorId: string; gigId: string; asked: Asked[] }
+interface Props {
+  actorId: string;
+  gigId: string;
+  asked: Asked[];
+  /** Quotes from businesses the task was shown to, which the person never asked. */
+  seen?: boolean;
+}
 
-function useTaskQuotes({ actorId, gigId, asked }: Props) {
+function useTaskQuotes({ actorId, gigId, asked, seen = false }: Props) {
   return useQuery({
-    queryKey: ['task-business-quotes', actorId, gigId, asked.map((business) => `${business.businessId}:${business.sentAt}`)],
-    queryFn: () => readQuotes(asked),
-    enabled: asked.length > 0,
+    queryKey: ['task-business-quotes', actorId, gigId, seen, asked.map((business) => `${business.businessId}:${business.sentAt}`)],
+    queryFn: () => readQuotes(asked, gigId, seen),
+    enabled: seen || asked.length > 0,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
     retry: false,
   });
 }
 
+/** Whether a business the Task was shown to has an open quote for it. `actorId`: whose Task it is, when it is their own page. */
+export function useSeenQuotes(actorId: string | null, gigId: string): boolean {
+  const seen = useLocalRequestsOn(Boolean(actorId));
+  return Boolean(useTaskQuotes({ actorId: actorId || '', gigId, asked: NOBODY, seen }).data?.length);
+}
+
 const count = (quotes: unknown[]) => (quotes.length === 1 ? '1 quote' : `${quotes.length} quotes`);
+
+/** The same for businesses the Task was shown to: nothing until one has sent a quote. */
+export function SeenTaskQuotes({ actorId, gigId }: { actorId: string; gigId: string }) {
+  const [open, setOpen] = useState(false);
+  const task = { actorId, gigId, asked: NOBODY, seen: true };
+  return (
+    <>
+      <TaskQuotesButton {...task} onOpen={() => setOpen(true)} />
+      {open && <TaskQuotesSheet {...task} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
 
 /** On a person's own Task: how many quotes the businesses they asked have sent. It opens the comparison. */
 export function TaskQuotesButton({ onOpen, ...task }: Props & { onOpen: () => void }) {
   const quotes = useTaskQuotes(task);
-  if (task.asked.length === 0) return null;
+  if (!task.seen && task.asked.length === 0) return null;
   if (quotes.isError && !quotes.data) {
     return (
       <p role="alert" className="text-sm text-app-text">
@@ -78,7 +109,7 @@ export function TaskQuotesSheet({ onClose, ...task }: Props & { onClose: () => v
   const quotes = useTaskQuotes(task);
   const list = quotes.data || [];
   return (
-    <BottomSheet open onClose={onClose} title={quotes.data ? count(list) : 'Quotes'} subhead="From businesses you asked" tall className="lg:max-w-4xl">
+    <BottomSheet open onClose={onClose} title={quotes.data ? count(list) : 'Quotes'} subhead={task.seen ? 'From businesses that saw your task' : 'From businesses you asked'} tall className="lg:max-w-4xl">
       {quotes.data && list.length === 0 ? (
         <p role="status" className="text-sm text-app-text-secondary">None of these quotes is open any more. Their conversations have the latest.</p>
       ) : (
