@@ -92,7 +92,9 @@ fun CrewDayStatementScreen(
                 }
             }
             CrewDayCard(title = "Every dollar", modifier = Modifier.testTag("crewDay.statement.lines")) {
-                if (page.known) CrewDayRows(page.lines.map { CrewDayRowText(it.label, exactDollars(it.amountCents), strong = it.key == "net") })
+                if (page.known) {
+                    CrewDayRows(page.lines.map { CrewDayRowText(it.label, exactDollars(it.amountCents), strong = it.key == "net") })
+                }
                 listOfNotNull(page.tax?.text, page.open?.text).forEach { CrewDayQuiet(it) }
             }
             CrewDayCard(title = "By home") {
