@@ -98,14 +98,14 @@ function remainingVisit(quote, remainingCents, { captured, processingCents } = {
   const terms = quote?.terms;
   if (!terms || !collector(terms.tax_collected_by) || quote.taxCollectedBy !== terms.tax_collected_by || !money(terms.pretax_cents) || !money(terms.total_cents)
     || !Number.isInteger(terms.tax_rate_bp) || terms.tax_rate_bp < 0 || terms.tax_rate_bp > 10000
-    || !money(terms.total_cents) || terms.pretax_cents !== splitVisit(terms.total_cents, terms.tax_rate_bp).work
+    || terms.pretax_cents !== splitVisit(terms.total_cents, terms.tax_rate_bp).work
     || terms.total_cents !== terms.pretax_cents + terms.tax_cents || !terms.total_cents
     || quote.chargeCents !== terms.total_cents || !money(remainingCents) || remainingCents > terms.pretax_cents
     || !Number.isFinite(quote.feePct) || quote.feePct < 0 || quote.feePct > 100
     || !['business', 'pantopus'].includes(quote.cardFeeBorneBy) || typeof captured !== 'boolean'
     || (captured ? !money(processingCents) : processingCents != null)) return null;
-  // Less work has its own tax, never more than was agreed for all of it.
-  const taxCents = remainingCents === terms.pretax_cents ? terms.tax_cents : Math.min(terms.tax_cents, tax(remainingCents, terms.tax_rate_bp));
+  // All of the work has the tax that was agreed. Less work has its own, which is never more.
+  const taxCents = remainingCents === terms.pretax_cents ? terms.tax_cents : tax(remainingCents, terms.tax_rate_bp);
   const total = remainingCents + taxCents;
   const card = captured ? processingCents : total ? require('../../stripe/stripeService').estimateCardFeeCents(total) : 0;
   const released = terms.total_cents - total;
