@@ -3797,6 +3797,10 @@ router.get('/:id/outreach', verifyToken, async (req, res) => {
     const { businessChoices } = require('../services/gig/outreach');
     const view = await businessChoices(req.params.id, req.user.id);
     if (!view) return res.status(404).json({ error: 'No business suggestions for this task.' });
+    // Still a 404: every app and older page shows no card for it. The reason is for a page that was open from before.
+    if (!view.asking && !view.businesses.length) {
+      return res.status(404).json({ error: 'Someone has offered to do this task, so you can’t ask businesses here.', code: 'TASK_NOT_ASKING' });
+    }
     const scope = getRequestSessionScope(req);
     return res.json({ ...view, gigId: req.params.id, actorId: scope.actor_id, sessionScope: scope.session_scope });
   } catch {
@@ -6181,6 +6185,10 @@ router.post('/:gigId/confirm-completion', verifyToken, samePress, async (req, re
     return res.status(err.statusCode || 500).json({ ...(err.code === 'HOLD_ENDED' ? { code: err.code } : {}), error: err.statusCode ? err.message : 'Failed to confirm completion' });
   }
 });
+
+// A finished task into the poster's home record, only when they ask (services/gigHomeSave.js).
+router.get('/:gigId/home-save', verifyToken, require('../services/gigHomeSave').getRoute);
+router.post('/:gigId/home-save', verifyToken, require('../services/gigHomeSave').postRoute);
 
 /**
  * POST /api/gigs/:gigId/problem
