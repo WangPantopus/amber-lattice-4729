@@ -5,6 +5,7 @@
 // ============================================================
 
 const { getStripeClient } = require('./getStripeClient');
+const { isNoAnswer } = require('./noAnswer');
 const stripe = getStripeClient();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
@@ -358,8 +359,9 @@ class StripeService {
     try {
       return await create({ ...base, individual: known });
     } catch (err) {
-      // Only an answer that something in the request isn't taken is worth another try with less in it.
-      if (err?.type !== 'StripeInvalidRequestError') throw err;
+      // Only an answer that something in the request isn't taken is worth another try with less in it: while the first try is still being
+      // worked on, which has the same type, that would make a second account.
+      if (err?.type !== 'StripeInvalidRequestError' || isNoAnswer(err)) throw err;
       logger.warn('Account not taken with what we know', { userId, param: err.param || null, error: err.message });
       return create(base);
     }
@@ -1382,6 +1384,8 @@ class StripeService {
     existingPaymentId,
     homeId,
     metadata = {},
+    // Noted on our own row only. Stripe refuses other content under one key, and two tries of one request can know different things of these.
+    rowMetadata = {},
     description,
     idempotencyKey,
     // Whose platform fee rate prices this payment, when that is not the payee (an invoice is priced for its business
@@ -1596,7 +1600,7 @@ class StripeService {
             payment_succeeded_at: initialStatus === PAYMENT_STATES.AUTHORIZED ? now : null,
             description: description || null,
             // The guest's name, as the business sees who paid, and what counts their payments: kept here, never at Stripe.
-            metadata: { ...metadata, ...visitAmounts,
+            metadata: { ...rowMetadata, ...metadata, ...visitAmounts,
               ...(guest ? { guest_name: guest.name || null, guest_email_hash: guest.emailHash } : {}) },
             ...saleColumns,
           })
