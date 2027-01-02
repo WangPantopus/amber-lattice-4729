@@ -62,11 +62,13 @@ async function ask(name, order, params, again = false) {
     logger.error('pickupCode.failed', { orderId: order.id, name, error: error?.message });
     throw fail(503, 'UNAVAILABLE', "We couldn't do that right now. Please try again in a moment.");
   }
-  // The customer's card is being charged for it this moment (businessMoney/orderPayment.js): that is brought to its end, and it is asked once more.
-  if (data.error === 'PAYMENT_IN_PROGRESS' && !again) {
-    await require('../businessMoney/orderPayment').finish(order.id);
+  // The customer's card is being charged for it this moment, or let go (businessMoney/orderPayment.js): that is brought to its end, and it is asked once more.
+  const card = require('../businessMoney/orderPayment');
+  if (card.UNDER_WAY.includes(data.error) && !again) {
+    await card.finish(order.id);
     return ask(name, order, params, true);
   }
+  if (data.error === 'REFUND_IN_PROGRESS') throw await card.refundRefusal(order.id);
   if (!data.ok) throw Object.assign(refusal(data, order), data.just_now ? { justLocked: true } : {});
   return data;
 }

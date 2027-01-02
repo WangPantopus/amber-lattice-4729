@@ -664,8 +664,9 @@ router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema)
     const bill = req.body.booking_id
       ? await require('../services/scheduling/bookingMoney').payLinkBill({ businessId, bookingId: req.body.booking_id, lineItems: req.body.line_items }) : null;
     if (bill?.standing) {
-      const [standing] = await businessRows([bill.standing]);
-      return res.json({ invoice: standing, email: { sent: Boolean(bill.standing.recipient_email), repeated: true } });
+      const again = await payLinks.sendAgain(bill.standing, req.body.recipient_email || null);
+      const [standing] = await businessRows([again.invoice]);
+      return res.json({ invoice: standing, email: again.email });
     }
     const options = await tipsAndTax(req, res, subtotalOf(req.body.line_items || []));
     if (!options) return;
