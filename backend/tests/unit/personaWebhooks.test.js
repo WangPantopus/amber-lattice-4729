@@ -57,6 +57,9 @@ const mockStripe = {
   invoices: {
     retrieve: jest.fn(),
   },
+  invoicePayments: {
+    list: jest.fn(),
+  },
   charges: {
     retrieve: jest.fn(),
   },
@@ -122,8 +125,7 @@ function fakeSubscription(overrides = {}) {
     status: 'active',
     cancel_at_period_end: false,
     canceled_at: null,
-    current_period_start: periodStartSec(),
-    current_period_end: periodEndSec(),
+    items: { data: [{ id: 'si_test', current_period_start: periodStartSec(), current_period_end: periodEndSec() }] },
     trial_end: null,
     metadata: {
       persona_id: PERSONA_ID,
@@ -450,24 +452,24 @@ describe('handlePersonaInvoicePaymentFailed', () => {
 // 8. handlePersonaChargeRefunded.
 // ---------------------------------------------------------------------------
 describe('handlePersonaChargeRefunded', () => {
-  test('sets status=expired by chasing charge → invoice → subscription', async () => {
+  test('sets status=expired by chasing charge → payment → invoice → subscription', async () => {
     seedTable('PersonaMembership', [{
       id: 'mem-1', persona_id: PERSONA_ID, user_id: FAN_ID, tier_id: TIER_2_ID,
       fan_handle: 'l', fan_handle_normalized: 'l',
       status: 'active', stripe_subscription_id: 'sub_test_123',
     }]);
     mockStripe.invoices.retrieve.mockResolvedValueOnce({
-      id: 'in_x', subscription: 'sub_test_123',
+      id: 'in_x', parent: { subscription_details: { subscription: 'sub_test_123' } },
     });
+    mockStripe.invoicePayments.list.mockResolvedValueOnce({ data: [{ invoice: 'in_x' }] });
     mockStripe.subscriptions.retrieve.mockResolvedValueOnce(
       fakeSubscription(),
     );
 
     await personaWebhookHandlers.handlePersonaChargeRefunded({
-      id: 'ch_x', invoice: 'in_x',
-      amount_refunded: 500, amount: 500,
-      refunds: { data: [{ id: 're_x' }] },
-    });
+      id: 'ch_x', payment_intent: 'pi_x',
+      amount_refunded: 500, amount: 500, refunded: true,
+    }, 'acct_mock');
 
     const stored = getTable('PersonaMembership').find((m) => m.id === 'mem-1');
     expect(stored.status).toBe('expired');
@@ -480,16 +482,16 @@ describe('handlePersonaChargeRefunded', () => {
       status: 'active', stripe_subscription_id: 'sub_other',
     }]);
     mockStripe.invoices.retrieve.mockResolvedValueOnce({
-      id: 'in_x', subscription: 'sub_other',
+      id: 'in_x', parent: { subscription_details: { subscription: 'sub_other' } },
     });
+    mockStripe.invoicePayments.list.mockResolvedValueOnce({ data: [{ invoice: 'in_x' }] });
     mockStripe.subscriptions.retrieve.mockResolvedValueOnce({
       id: 'sub_other', metadata: {},
     });
     await personaWebhookHandlers.handlePersonaChargeRefunded({
-      id: 'ch_x', invoice: 'in_x',
-      amount_refunded: 500, amount: 500,
-      refunds: { data: [{ id: 're_x' }] },
-    });
+      id: 'ch_x', payment_intent: 'pi_x',
+      amount_refunded: 500, amount: 500, refunded: true,
+    }, 'acct_mock');
     const stored = getTable('PersonaMembership').find((m) => m.id === 'mem-1');
     expect(stored.status).toBe('active');
   });
@@ -508,10 +510,11 @@ describe('handlePersonaChargeDisputeCreated', () => {
     seedTable('PersonaBlock', []);
     seedTable('IdentityAuditLog', []);
     mockStripe.charges.retrieve.mockResolvedValueOnce({
-      id: 'ch_disputed', invoice: 'in_d',
+      id: 'ch_disputed', payment_intent: 'pi_d',
     });
+    mockStripe.invoicePayments.list.mockResolvedValueOnce({ data: [{ invoice: 'in_d' }] });
     mockStripe.invoices.retrieve.mockResolvedValueOnce({
-      id: 'in_d', subscription: 'sub_test_123',
+      id: 'in_d', parent: { subscription_details: { subscription: 'sub_test_123' } },
     });
     mockStripe.subscriptions.retrieve.mockResolvedValueOnce(
       fakeSubscription(),
@@ -519,7 +522,7 @@ describe('handlePersonaChargeDisputeCreated', () => {
 
     await personaWebhookHandlers.handlePersonaChargeDisputeCreated({
       id: 'dp_test', charge: 'ch_disputed',
-    });
+    }, 'acct_mock');
 
     const stored = getTable('PersonaMembership').find((m) => m.id === 'mem-1');
     expect(stored.status).toBe('expired');
@@ -565,8 +568,13 @@ describe('handlePersonaInvoicePaid', () => {
     const newStart = new Date('2026-05-15T00:00:00Z').getTime() / 1000;
     const newEnd   = new Date('2026-06-15T00:00:00Z').getTime() / 1000;
     await personaWebhookHandlers.handlePersonaInvoicePaid({
-      id: 'in_test_2', subscription: 'sub_test_123',
-      period_start: newStart, period_end: newEnd,
+      id: 'in_test_2', parent: { subscription_details: { subscription: 'sub_test_123' } },
+      // The invoice's own period looks one period back.
+      period_start: newStart - 30 * 86400, period_end: newStart,
+      lines: { data: [{
+        period: { start: newStart, end: newEnd },
+        parent: { type: 'subscription_item_details', subscription_item_details: { subscription: 'sub_test_123', proration: false } },
+      }] },
     });
     const stored = getTable('PersonaMembership').find((m) => m.id === 'mem-1');
     expect(stored.current_period_start).toBe('2026-05-15T00:00:00.000Z');
