@@ -114,7 +114,7 @@ export interface CrewDaySeason { key: string; label: string; days: number; homes
 export interface CrewDayStatementHome {
   /** "Moved to Tue, Jan 12", or null. */ moved_text?: string | null;
   /** A stand-in that opens nothing where `homes_open` is false; may be left out there, as `visit_text` is. */ id?: string; /** "Home A": never a name or an address. */ label: string; visit_text?: string; state?: string | null; basis_text: string | null; paid_cents: number | null; refunded_cents: number; fee_cents: number | null; card_fee_cents: number | null; net_cents: number | null; tax_cents: number | null; /** Sales tax Pantopus keeps back and sends on itself, in neither fee nor `net_cents`. Left out by an older server. */ tax_withheld_cents?: number | null;
-  /** False: an estimate. */ final: boolean; /** Whether it is in the lines. */ counted: boolean; payout: { key: 'none' | 'waiting' | 'paused' | 'disputed' | 'sent'; text: string; at: string | null };
+  /** False: an estimate. */ final: boolean; /** Whether it is in the lines. */ counted: boolean; /** What it leaves is still being worked out: `state` says so, and there are no amounts. */ working?: boolean; payout: { key: 'none' | 'waiting' | 'paused' | 'disputed' | 'sent'; text: string; at: string | null };
 }
 /** The lines add up to `net` to the cent; nothing is added up by a client. What is taken off is negative. */
 export interface CrewDayStatement {
@@ -501,7 +501,7 @@ export interface CrewDayHome {
   /** What the household pays after what already went back; null for somebody who sees no amounts. */ pays_now_cents?: number | null;
   asks?: CrewDayAsk[] | null; stop?: CrewDayStop | null; existing_damage?: { note: string; photos: CrewDayPhoto[] } | null; skipped?: boolean; here_at?: string | null; /** That the day is getting short, in words. */ time_text?: string | null;
   can_edit?: boolean; started_at?: string | null; started_text?: string | null; /** Until when the report is due, in words; and that it is late. */ report_by_at?: string | null; report_by_text?: string | null; report_late?: boolean;
-  sees_money?: boolean; /** Null for whoever sees no amounts, and without a price. */ fee?: CrewDayFee | null; proposal: CrewDayDates | null; new_date_choice: string | null; route_position: number | null;
+  sees_money?: boolean; /** Null for whoever sees no amounts, and without a price. */ fee?: CrewDayFee | null; /** Why nobody can say yet what the crew keeps: then `fee` is null, and no amount stands beside it. */ fee_note?: string | null; proposal: CrewDayDates | null; new_date_choice: string | null; route_position: number | null;
   problem: ({ status: string; kind_label: string; note: string | null } & CrewDayCase) | null;
 }
 export interface CrewDayHomePage extends CrewDayHome {
@@ -514,13 +514,13 @@ export interface CrewDayHomePage extends CrewDayHome {
   thread: CrewDayThreadItem[]; request_photos: CrewDayPhoto[]; photos: CrewDayPhoto[]; summary: string | null; problem_photos: CrewDayPhoto[]; net_cents: number | null; included: string[]; can_message: boolean;
 }
 /** What of one home's total isn't the crew's, and why it is that much. */
-export interface CrewDayFee { basis: 'own' | 'pantopus'; fee_pct: number; /** Both together. */ fee_cents: number; /** What Pantopus takes, without the card's fee. Left out by a server that doesn't send it apart yet. */ commission_cents?: number; /** The card's own fee, when the crew bears it. */ card_fee_cents: number; /** Sales tax Pantopus keeps back and sends on itself, in neither fee nor `net_cents`. Left out by an older server. */ tax_withheld_cents?: number; net_cents: number; text: string; /** It paid: no forecast any more. */ final: boolean }
+export interface CrewDayFee { basis: 'own' | 'pantopus'; fee_pct: number; /** Both together. */ fee_cents: number; /** What Pantopus takes, without the card's fee. Left out by a server that doesn't send it apart yet. */ commission_cents?: number; /** The card's own fee, when the crew bears it. */ card_fee_cents: number; /** Sales tax Pantopus keeps back and sends on itself, in neither fee nor `net_cents`. Left out by an older server. */ tax_withheld_cents?: number; /** Whether `net_cents` still has sales tax in it that the crew reports and pays. Left out by an older server. */ tax_inside?: boolean; net_cents: number; text: string; /** It paid: no forecast any more. */ final: boolean }
 export interface CrewDayMoney {
   /** Homes that moved to another date, outside the sums until their work is done. */ moved?: { homes: number; text: string } | null;
   /** One line for each rate its homes pay, adding up to the sums below. */ rates?: { basis: 'own' | 'pantopus'; fee_pct: number; text: string; homes: number; customer_total_cents: number; fee_cents: number; net_cents: number }[];
   homes: number; /** One rate among them: true for all only without `fee_mixed`. */ fee_pct: number | null; /** Homes pay different rates. */ fee_mixed?: boolean; customer_total_cents: number; fee_cents: number;
   /** The same sum apart: what Pantopus takes, and the card's fee where the crew bears it. Left out by an older server. */ commission_cents?: number; card_fee_cents?: number; /** Sales tax Pantopus keeps back and sends on itself, in no fee and not in the crew's sum. */ tax_withheld_cents?: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
-  in_review_cents: number; paused_cents: number; refunded_cents: number; card_problem_cents: number; /** What homes pay that aren't on the route yet, outside the sums above. Left out by an older server, which has it in `card_problem_cents`. */ off_route_cents?: number; /** Homes whose work stopped: outside these sums until they have a price. */ stopped_homes?: number;
+  in_review_cents: number; paused_cents: number; refunded_cents: number; card_problem_cents: number; /** What homes pay that aren't on the route yet, outside the sums above. Left out by an older server, which has it in `card_problem_cents`. */ off_route_cents?: number; /** Homes whose work stopped: outside these sums until they have a price. */ stopped_homes?: number; /** Homes whose share is still being worked out, outside these sums. */ working?: { homes: number; text: string } | null;
 }
 /** Package prices come from the same forms as the crew's own prices. The service supplies the labels, questions and proof. */
 export type CrewDayPackageName = 'standard' | 'extended' | 'other';

@@ -190,8 +190,8 @@ const watchWide = (changed: () => void) => { const query = window.matchMedia(WID
 /** Projected, collected and paid out are three different things, and are never shown as one. */
 function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
   const real = money.collected_cents || money.awaiting_payout_cents || money.paid_out_cents || money.in_review_cents || money.paused_cents || money.refunded_cents || money.card_problem_cents || money.off_route_cents;
-  // The server counts a stopped home among the homes and leaves its money out.
-  const counted = money.homes - (money.stopped_homes ?? 0);
+  // The server counts a stopped home, and one whose share is being worked out, among the homes and leaves their money out.
+  const counted = money.homes - (money.stopped_homes ?? 0) - (money.working?.homes ?? 0);
   const rates = money.rates ?? [];
   // Two different things, each from the server: what Pantopus takes, and the card's fee where the crew bears it.
   const fees: [string, number][] = money.commission_cents === undefined || money.card_fee_cents === undefined ? [['Pantopus fee and card fees', money.fee_cents]]
@@ -199,7 +199,7 @@ function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
   if (money.tax_withheld_cents && money.tax_withheld_cents > 0) fees.push([TAX_WITHHELD, money.tax_withheld_cents]);
   // Every home paid: nothing about the amount is a projection any more. What went back is out of both sums already; added
   // here, it could stand in for a home that still has to pay.
-  const settled = money.collected_cents > 0 && money.collected_cents >= money.customer_total_cents && !money.stopped_homes && !money.in_review_cents && !money.paused_cents && !money.card_problem_cents && !money.off_route_cents;
+  const settled = money.collected_cents > 0 && money.collected_cents >= money.customer_total_cents && !money.stopped_homes && !money.working && !money.in_review_cents && !money.paused_cents && !money.card_problem_cents && !money.off_route_cents;
   return (
     <section className="rounded-2xl bg-gradient-to-br from-[#143a45] to-[#1d5c4f] p-5 text-white">
       <p className="text-sm font-semibold text-white/85">{settled ? 'Your payout' : 'Projected for you'}</p><p className="mt-0.5 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{dollars(money.projected_net_cents)}</p>
@@ -209,6 +209,7 @@ function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
       </dl>
       {rates.length > 0 && <ul className="mt-2 space-y-1.5 border-l-2 border-white/25 pl-3 text-[0.8125rem] leading-5 text-white/85">{rates.map((rate) => <li key={`${rate.basis}-${rate.fee_pct}`} className="flex justify-between gap-3 tabular-nums"><span>{rates.length > 1 && `${rate.homes} ${rate.homes === 1 ? 'home' : 'homes'}. `}{rate.text}</span>{rates.length > 1 && <span className="flex-none">{dollars(-rate.fee_cents)}</span>}</li>)}</ul>}
       {money.stopped_homes ? <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{money.stopped_homes} stopped {money.stopped_homes === 1 ? 'home isn\'t' : 'homes aren\'t'} counted until {money.stopped_homes === 1 ? 'it has' : 'they have'} a price.</p> : null}
+      {money.working?.text && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{money.working.text}</p>}
       {money.moved?.text && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{money.moved.text}</p>}
       {day.tax_rate_bp > 0 && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">Sales tax of {day.tax_rate_bp / 100}% is inside these amounts.{day.tax_note ? ` ${day.tax_note}` : ''}{rates.length > 0 && (rates.length > 1 ? ' The percents are taken of the price before tax.' : ' The percent is taken of the price before tax.')}</p>}
       {real ? <dl className="mt-3 space-y-1.5 border-t border-white/20 pt-3 text-sm tabular-nums">{([['Collected from homes', money.collected_cents], ['On its way to you', money.awaiting_payout_cents], ['Paid out to you', money.paid_out_cents], ['In review, not charged yet', money.in_review_cents], ['Paused with support', money.paused_cents], ['Card needs attention', money.card_problem_cents], ['Not on the route yet', money.off_route_cents ?? 0], ['Refunded', money.refunded_cents]] as const)
@@ -223,7 +224,7 @@ function ByHome({ day, businessId }: { day: Day; businessId: string }) {
   if (!homes.length) return null;
   return (
     <Card title="By home">
-      <Rows rows={homes.map((home) => ({ label: <>{home.address?.line ?? home.label}<span className="block text-[0.8125rem]">{home.state.label}</span>{home.fee && <span className="block text-[0.8125rem]">{home.fee.final ? 'You keep' : "You'd keep"} {dollars(home.fee.net_cents)}. {home.fee.text}</span>}</>, value: dollars(home.pays_now_cents ?? home.price_cents ?? 0), wide: true }))} />
+      <Rows rows={homes.map((home) => ({ label: <>{home.address?.line ?? home.label}<span className="block text-[0.8125rem]">{home.state.label}</span>{home.fee && <span className="block text-[0.8125rem]">{home.fee.final ? 'You keep' : "You'd keep"} {dollars(home.fee.net_cents)}. {home.fee.text}</span>}{!home.fee && home.fee_note && <span className="block text-[0.8125rem]">{home.fee_note}</span>}</>, value: dollars(home.pays_now_cents ?? home.price_cents ?? 0), wide: true }))} />
       <div className="mt-2 flex flex-wrap gap-x-5"><Link href={`/app/businesses/${businessId}/crew-days/d/${day.id}/statement`} className="inline-flex min-h-11 items-center text-sm font-semibold text-app-business hover:underline">See every dollar</Link>
         <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className="inline-flex min-h-11 items-center text-sm font-semibold text-app-business hover:underline">Fees and payouts</Link></div>
     </Card>

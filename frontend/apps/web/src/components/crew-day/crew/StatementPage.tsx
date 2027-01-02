@@ -21,7 +21,7 @@ const dollars = (cents: number) => MONEY.format(cents / 100).replace('-', '−')
 
 /** One home's amounts, as they come. What waits for a case or a bank isn't "You get": it can still go back. */
 function HomeRows({ home }: { home: Home }) {
-  if (home.net_cents === null || home.paid_cents === null) return null;
+  if (home.working || home.net_cents === null || home.paid_cents === null) return null;
   const net = ['paused', 'disputed'].includes(home.payout.key) ? 'Waits' : home.final ? 'You get' : "You'd get";
   return (
     <Rows rows={[
@@ -98,7 +98,8 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
                 <div className="flex items-center justify-between gap-4">{opens && home.id ? <Link href={`${dayHref}?home=${home.id}`} className="inline-flex min-h-11 items-center font-semibold text-app-business hover:underline">{home.label}</Link> : <span className="inline-flex min-h-11 items-center font-semibold text-app-text">{home.label}</span>}<span className="text-sm text-app-text-secondary">{home.state}</span></div>
                 {home.moved_text && home.moved_text !== home.state && <p className="text-sm leading-5 text-app-text-strong">{home.moved_text}</p>}
                 <HomeRows home={home} />
-                <p className="mt-1 text-[0.8125rem] leading-5 text-app-text-secondary">Payout: {home.payout.text}</p>
+                {/* While it is worked out, its payout says the same words as its state. */}
+                {!home.working && <p className="mt-1 text-[0.8125rem] leading-5 text-app-text-secondary">Payout: {home.payout.text}</p>}
               </li>))}</ul></Card>
             <div className="space-y-2.5">
               <a href={crewDays.statementCsvPath(dayId)} download className={state.key === 'estimate' ? secondaryButton : crewButton}><Download className="h-4 w-4" aria-hidden />Download as a spreadsheet</a>
