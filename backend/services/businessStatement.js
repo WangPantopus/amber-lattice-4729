@@ -353,16 +353,19 @@ const namesOrder = (note, number) => new RegExp(`(^|(?<![a-z])p|order|#)[\\s#-]*
 /**
  * Of these orders, the ones whose money a payment through Pantopus already is: the customer paid at the counter's QR code (or by a
  * payment link), and the shop marked the order paid as well. A payment that was opened from an order names it (business_order_id,
- * businessMoney/orderPayment.js), and that decides. Nothing ties any other to an order but its note, so it has to name the order's
- * number (numbers start again each day), be for the order's exact amount before a tip, and have been taken after the order was placed
- * and no later than an hour after it was marked paid. One refunded in full is no payment. A payment is one order's: the nearest in time.
+ * businessMoney/orderPayment.js), and that decides, also once it was given back: then only money taken after that is the shop's own.
+ * Nothing ties any other to an order but its note, so it has to name the order's number (numbers start again each day), be for the
+ * order's exact amount before a tip, and have been taken after the order was placed and no later than an hour after it was marked
+ * paid. One refunded in full is no payment. A payment is one order's: the nearest in time.
  * Without the number in the note nothing says they are the same sale, and none is guessed.
  */
 async function paidThroughPantopus(businessId, orders) {
   const found = new Set();
   if (!orders.length) return found;
-  const opened = await readByIds(orders.map((o) => o.id), (ids) => supabaseAdmin.from('BusinessInvoice').select('business_order_id, payment_id')
-    .eq('business_user_id', businessId).in('business_order_id', ids).not('payment_id', 'is', null).not('paid_at', 'is', null));
+  const named = require('./businessMoney/orderPayment');
+  const own = await named.paymentsOf(orders);
+  for (const order of orders) if (named.moneyOf(own.get(order.id), order.at)) found.add(order.id);
+  const took = new Set([...own.values()].flat().map((one) => one.payment_id));
   const from = Math.min(...orders.map((o) => Date.parse(o.created_at)));
   const to = Math.max(...orders.map((o) => Date.parse(o.at))) + HOUR_MS;
   const invoices = await readAllRows((a, b) => supabaseAdmin.from('BusinessInvoice')
@@ -376,7 +379,7 @@ async function paidThroughPantopus(businessId, orders) {
       && paidAt >= Date.parse(o.created_at) && paidAt <= Date.parse(o.at) + HOUR_MS && notes.some((note) => namesOrder(note, o.order_number)))
       .map((o) => ({ order: o.id, payment: i.payment_id, apart: Math.abs(Date.parse(o.at) - paidAt) }));
   }).sort((a, b) => a.apart - b.apart);
-  const pairs = [...opened.map((i) => ({ order: i.business_order_id, payment: i.payment_id })), ...noted];
+  const pairs = noted.filter((one) => !took.has(one.payment));
   if (!pairs.length) return found;
   const payments = await readByIds([...new Set(pairs.map((one) => one.payment))], (ids) => supabaseAdmin.from('Payment')
     .select('id, amount_total, refunded_amount, payment_status').in('id', ids));
