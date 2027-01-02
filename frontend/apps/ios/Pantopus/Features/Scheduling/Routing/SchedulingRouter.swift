@@ -138,6 +138,8 @@ enum SchedulingRouter {
             MyDayView(businessId: businessId, push: push)
         case let .myDayVisit(businessId, stop):
             MyDayVisitView(businessId: businessId, stop: stop)
+        case let .moveDay(owner):
+            MoveDayView(owner: owner, push: push)
         // I9 — Bookings Extras
         case let .groupRoster(owner, bookingId):
             GroupRosterStubView(viewModel: GroupRosterStubViewModel(owner: owner, bookingId: bookingId, push: push))

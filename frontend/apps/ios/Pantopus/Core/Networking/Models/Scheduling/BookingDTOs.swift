@@ -46,6 +46,8 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
     public var cancellation: BookingCancellationDTO?
     /// `GET /my-bookings` only: another time the business suggested (`booking_new_time`).
     public var newTime: BookingNewTimeDTO?
+    /// On a business's list, for whoever runs its bookings: the last new time asked about.
+    public var asked: AskedNewTimeDTO?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -54,7 +56,7 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
         case serviceName = "service_name"
         case withName = "with_name"
         case whereText = "where_text"
-        case money
+        case money, asked
         case ownerType = "owner_type"
         case ownerId = "owner_id"
         case eventTypeId = "event_type_id"
