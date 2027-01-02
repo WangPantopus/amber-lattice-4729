@@ -442,7 +442,8 @@ class AIChatRepository
                 "link" -> link(json.text("label"), json.text("url"))?.let(AIChatStreamEvent::Link)
                 "error" -> {
                     val message = aiErrorMessage(json) ?: json.text("message") ?: json.text("error") ?: "AI error."
-                    if (json.text("code") in CLOSED_CODES) AIChatStreamEvent.Closed(message) else AIChatStreamEvent.Error(message)
+                    // The stream carries the code as `error`.
+                    if (json.text("error") in CLOSED_CODES) AIChatStreamEvent.Closed(message) else AIChatStreamEvent.Error(message)
                 }
                 "done" -> AIChatStreamEvent.Done
                 else -> null

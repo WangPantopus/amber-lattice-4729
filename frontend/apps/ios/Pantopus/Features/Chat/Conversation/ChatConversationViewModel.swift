@@ -313,7 +313,8 @@ final class AIChatStreamClient: AIChatStreaming, @unchecked Sendable {
         case "error":
             // AI_BUDGET and AI_DISABLED, like every error, show their message as sent.
             let message = (object["message"] as? String) ?? (object["error"] as? String) ?? "AI error."
-            let code = object["code"] as? String
+            // The stream carries the code as `error`.
+            let code = object["error"] as? String
             continuation.yield(code == "BUSINESS_CLOSED" || code == "OTHER_WORKSPACE" ? .closed(message) : .error(message))
         default:
             break
