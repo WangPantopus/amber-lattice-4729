@@ -463,11 +463,12 @@ public enum SchedulingEndpoints {
     }
 
     /// `POST /bookings/:id/approve` — pending → confirmed.
-    public static func approveBooking(owner: SchedulingOwner, id: String) -> Endpoint {
+    public static func approveBooking(owner: SchedulingOwner, id: String, reviewed: ReviewedBooking? = nil) -> Endpoint {
         Endpoint(
             method: .post,
             path: "\(owner.pathPrefix)/bookings/\(id)/approve",
-            query: query(owner)
+            query: query(owner),
+            body: reviewed.map { BookingReasonRequest(reviewed: $0) }
         )
     }
 

@@ -145,7 +145,7 @@ async function moneyOf(orders) {
     const payment = paymentOf.get(order.payment_id) || null;
     if (order.payment_id && !payment) throw new Error('An order has a payment that could not be read');
     if (order.gift_card_id && order.gift_card_applied_cents > 0 && !gifts.has(order.id)) throw new Error("An order's gift card could not be read");
-    const taken = Boolean(payment) && wasTaken(payment.payment_status);
+    const taken = wasTaken(payment);
     const gift = gifts.get(order.id) || { paidCents: 0, backCents: 0, last4: null, voided: false };
     const mine = refunds.filter((refund) => refund.payment_id === order.payment_id);
     // What the bank sent back, and what became of it: the customer doesn't have that part.
