@@ -275,8 +275,10 @@ final class StorefrontCheckoutModel {
         return body
     }
 
+    /// Nobody hands a parcel over: no tip is asked for one.
     private func tipCents(on preview: StorefrontPreviewDTO?) -> Int {
-        switch tip {
+        if isShipping { return 0 }
+        return switch tip {
         case .none: 0
         case let .custom(cents): cents
         case let .percent(percent):

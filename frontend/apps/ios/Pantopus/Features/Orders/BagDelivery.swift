@@ -124,7 +124,7 @@ final class BagDelivery {
     @ObservationIgnored var name = ""
 
     /// As the bag was left. A link that names a pickup time is for a pickup.
-    func restore(from bag: StorefrontBag?, pickupAt: String?) {
+    func restore(from bag: StorefrontBag?, pickupAt: Date?) {
         sentBy = bag?.ships == true ? .shipping : .delivery
         isOn = pickupAt == nil && (bag?.delivers == true || bag?.ships == true)
     }
