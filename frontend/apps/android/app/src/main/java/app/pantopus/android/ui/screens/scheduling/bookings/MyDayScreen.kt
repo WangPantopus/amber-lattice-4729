@@ -1,5 +1,3 @@
-@file:Suppress("PackageNaming", "MagicNumber")
-
 package app.pantopus.android.ui.screens.scheduling.bookings
 
 import androidx.compose.foundation.background
