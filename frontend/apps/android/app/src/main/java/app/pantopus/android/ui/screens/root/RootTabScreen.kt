@@ -787,6 +787,16 @@ internal fun takenCareLinkRoute(to: DeepLinkRouter.Destination): String? =
         else -> null
     }
 
+/** An incomplete named opening must never turn into a request for anyone available. */
+private fun DeepLinkRouter.Destination.BookPage.bookingRoute(): String? {
+    val host = openingHost ?: return SchedulingRoutes.publicBooking(slug, service, slot, minutes, preferredDay = preferredDay)
+    val serviceSlug = service
+    val start = slot
+    val length = minutes
+    if (serviceSlug == null || start == null || length == null) return null
+    return SchedulingRoutes.namedOpening(slug, serviceSlug, start, length, host)
+}
+
 /** A task's own page, for the deal agent's pages that lead back to it. */
 internal fun gigDetailPattern(): String = ChildRoutes.GIG_DETAIL
 
@@ -4479,15 +4489,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookPage -> {
-                navController.navigate(
-                    SchedulingRoutes.publicBooking(
-                        pending.slug,
-                        pending.service,
-                        pending.slot,
-                        pending.minutes,
-                        preferredDay = pending.preferredDay,
-                    ),
-                )
+                pending.bookingRoute()?.let { navController.navigate(it) }
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookOneOff -> {
@@ -6702,6 +6704,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 type = NavType.StringType
                                 defaultValue = ""
                             },
+                            optionalStringNavArg(SchedulingRoutes.ARG_OPENING_HOST),
                             optionalStringNavArg(SchedulingRoutes.ARG_SLOT),
                             optionalStringNavArg(SchedulingRoutes.ARG_MINUTES),
                             optionalStringNavArg(SchedulingRoutes.ARG_PREFERRED_DAY),
