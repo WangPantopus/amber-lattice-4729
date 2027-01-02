@@ -326,14 +326,14 @@ async function newTotal(day, claimed, { quiet = false } = {}) {
     if (waited && !offered && said.terms_ref === item.tax_basis.terms_ref) {
       // What it agreed to is right again: its card is held like any other's.
       fields = { hold_state: null, hold_failure: null, hold_fix_by: null, hold_claimed_at: null, line_items: [item] };
-    } else if (total > whole.price_cents && !await hasRoomFor(today, total - whole.price_cents).catch(async (err) => { await unclaim(claimed); throw err; })) {
+    } else if (total > whole.price_cents && !await hasRoomFor(today, whole, total).catch(async (err) => { await unclaim(claimed); throw err; })) {
       fields = { ...failed, hold_failure: again.ROOM, hold_fix_by: until || fixBy(whole, today, new Date(), { least: false }), line_items: [{ ...item, again: { ...(offered ? { was_cents: was } : {}), room_at: now, total_cents: total } }] };
     } else {
       const next = { ...whole, price_cents: total, tax_cents: tax, quote_no: whole.quote_no + 1, line_items: [{ ...item, price_cents: total, ...(item.tax_ref ? { tax_ref: said.terms_ref } : {}) }] };
       const [line] = next.line_items;
       fields = { ...failed, hold_failure: again.TOTAL, price_cents: total, tax_cents: tax, quote_no: next.quote_no, line_items: [{ ...line, again: { was_cents: was }, tax_basis: { ...workTax.basisOf(said), agreement: packages.agreement(next, today) } }],
-        // Nothing waited for its home until now: it has an hour at least to read it.
-        hold_fix_by: waited ? DateTime.max(DateTime.fromISO(until), DateTime.now().plus({ hours: 1 })).toUTC().toISO() : until || fixBy(whole, today) };
+        // Nothing waited for its home until now: it has an hour at least to read it. Before a day is decided there is one time for everybody (fixBy).
+        hold_fix_by: waited && (today.confirmed_at || !rules.byHeldCards(today)) ? DateTime.max(DateTime.fromISO(until), DateTime.now().plus({ hours: 1 })).toUTC().toISO() : until || fixBy(whole, today) };
     }
     kept = await patch(whole.id, fields, (q) => own(claimed)(q.in('status', rules.ON_ROUTE).is('started_at', null).eq('updated_at', whole.updated_at)));
   }
@@ -355,10 +355,10 @@ async function newTotal(day, claimed, { quiet = false } = {}) {
   await (waits ? notices.noRoomForTotal(today, kept) : notices.totalChanged(today, kept)).catch(() => {});
   return kept;
 }
-/** Whether what a visit that counts already would add to what is at risk fits, as a new charge does (../businessMoney/crewDayCommitment.js). It keeps no room. */
-async function hasRoomFor(day, cents) {
+/** Whether there is room for the new total of a visit that counts already with its old one (../businessMoney/crewDayCommitment.js). It keeps no room. */
+async function hasRoomFor(day, booking, cents) {
   try {
-    return await require('../businessMoney/crewDayCommitment').mayCommit({ businessUserId: day.business_user_id, charges: [{ cents }] });
+    return await require('../businessMoney/crewDayCommitment').mayCommit({ businessUserId: day.business_user_id, charges: [{ key: `home:${booking.id}`, cents }] });
   } catch (err) {
     if (err.code !== 'PAID_ROUTES_PAUSED') throw unsaid();
     return false;
@@ -381,8 +381,10 @@ async function withoutRoom() {
   return data.map((booking) => {
     const day = dayOf.get(String(booking.crew_day_id));
     const total = booking.line_items[0].again.total_cents;
-    const ahead = paidRoutes.roomAhead(now, { cents: total - booking.price_cents, charges: 1 }, day.business_user_id);
-    const missing = Math.max(0, ahead.needs_cents - ahead.room_cents);
+    // It counts already with what it agreed to: only what its new total is more needs room.
+    const counts = now.counted.find((one) => one.key === `home:${booking.id}`);
+    const ahead = now.state !== 'closed' && paidRoutes.roomAhead(now, { cents: total - (counts?.cents || 0), charges: counts ? 0 : 1 }, day.business_user_id);
+    const missing = ahead ? ahead.missing_cents : 0;
     const why = missing ? `${rules.formatReceipt(missing)} of room is missing to offer it` : now.state === 'open' ? 'There is room by now, and it is asked again within the hour' : 'No paid visit is taken right now';
     return { booking, room: `The sales tax of this home changed, and its new total is ${rules.formatReceipt(total)}. ${why}. Its card isn't held. Without room its visit ends ${rules.formatDeadline(booking.hold_fix_by, day.timezone)}, and nothing is charged.` };
   });
