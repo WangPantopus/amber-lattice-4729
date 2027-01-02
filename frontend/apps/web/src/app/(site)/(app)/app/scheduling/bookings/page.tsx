@@ -39,6 +39,7 @@ import {
   type Pillar,
 } from "@/components/scheduling/pillarTokens";
 import MyDay from "@/components/scheduling/bookings/MyDay";
+import { WalkInLineLink } from "@/components/scheduling/business/WalkInLine";
 import BookingRow, {
   type InboxRow,
 } from "@/components/scheduling/bookings/BookingRow";
@@ -392,6 +393,7 @@ function BookingsInbox() {
               My day
             </Link>
           )}
+          {focus && <WalkInLineLink owner={focus.owner} />}
           {!lost && <button
             type="button"
             onClick={() => {

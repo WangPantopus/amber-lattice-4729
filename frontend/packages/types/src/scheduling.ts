@@ -246,6 +246,43 @@ export interface BusinessResourceList {
   max_count: number;
 }
 
+/** The walk-in line at one place, for the team members who manage bookings. The texts are shown as they come. */
+export interface WalkInLine {
+  place: { id: string; name: string };
+  places: { id: string; name: string }[];
+  day_text: string;
+  now_text: string;
+  open: boolean;
+  waiting: number;
+  /** "3 waiting, about 25 min" */
+  headline: string;
+  /** `minutes` is null when no time is left today. */
+  wait: { minutes: number | null; set_by_shop: boolean; text: string };
+  with: {
+    booking_id: string;
+    host: string | null;
+    name: string;
+    service: string | null;
+    since_text: string;
+    until_text: string;
+  }[];
+  people: WalkInPerson[];
+  services: { id: string; name: string; minutes: number }[];
+}
+
+export interface WalkInPerson {
+  id: string;
+  /** Where they stand; sent back with "Skip". */
+  line_at: string;
+  number: number;
+  name: string;
+  service: string;
+  event_type_id: string;
+  joined_text: string;
+  /** "here"; a word this app doesn't know shows nothing. */
+  state: string;
+}
+
 export interface BusinessResourceInput {
   name?: string;
   kind?: string;

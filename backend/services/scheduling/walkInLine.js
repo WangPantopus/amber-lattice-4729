@@ -38,7 +38,7 @@ function lineDay(zone, now = Date.now()) {
 }
 
 /** Somebody can wait for it: switched on, done at the business, for one customer at a time. */
-const canWaitFor = (service) => service.is_active && service.assignment_mode !== 'group' && whereOf(service) !== 'customer' && !isVisitType(service);
+const canWaitFor = (service) => service.is_active && service.assignment_mode !== 'group' && whereOf(service) === 'business' && !isVisitType(service);
 
 async function shopAt(businessId, locationId) {
   const [places, pages, services] = await Promise.all([
