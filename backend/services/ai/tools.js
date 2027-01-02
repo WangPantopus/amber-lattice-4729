@@ -34,6 +34,7 @@ const { ruleToolDefinitions, runRuleTool } = require('./rules');
 const { needsYouDefinition, runNeedsYou } = require('./needsYou');
 const { dispatchToolDefinitions, runDispatchTool } = require('./dispatchTools');
 const { dealToolDefinitions, runDealTool } = require('./dealTools');
+const { shopToolDefinitions, runShopTool } = require('./shopTools');
 const { OUT_OF_SCOPE, outOfScopeDefinition, runOutOfScope } = require('./scope');
 const { homesOf, localToUtc, isUuid } = require('./assistantKit');
 
@@ -281,6 +282,8 @@ const toolDefinitions = [
   ...dispatchToolDefinitions,
   // From words to one filled card of the deal agent (dealTools.js): nothing starts without its button.
   ...dealToolDefinitions,
+  // A watch on one exact item of a shop, and a pickup somebody at home reminds of (shopTools.js): only a tap starts either.
+  ...shopToolDefinitions,
   // Phase 3: standing rules, what Pantopus does on its own once they turn it on (rules.js).
   ...ruleToolDefinitions,
   showLinkDefinition,
@@ -321,7 +324,7 @@ function closingForDrafts(calls) {
 }
 
 // Mail (and the Wallet) open on the phones only after Face ID or the passcode.
-const PRIVATE_TOOL_NAMES = new Set([...MAIL_TOOL_NAMES, ...WALLET_TOOL_NAMES, 'my_shop_orders']);
+const PRIVATE_TOOL_NAMES = new Set([...MAIL_TOOL_NAMES, ...WALLET_TOOL_NAMES, 'my_shop_orders', 'draft_pickup_reminder']);
 const IDENTITY_NEEDED = "That opens in the app only after it checks it's them (the phone's face or fingerprint unlock, or its passcode), and it hasn't for this conversation. Say so in a sentence and point them to that screen; don't guess what is there.";
 // For an app that asks for the check in the thread (`cards` lists "identity_ask"): the chat puts a "Verify it's me"
 // button under the reply (agentService), and the app sends the question again once the check passes.
@@ -389,6 +392,9 @@ const TOOL_TIMEOUTS_MS = {
   // The dispatch service's preview: the classifier, the home's facts and the ranker's reads.
   draft_dispatch: 12000,
   rebook_dispatch: 12000,
+  // Item search, the bag and the shop's pickup times; the orders and the household.
+  draft_shop_watch: 12000,
+  draft_pickup_reminder: 10000,
   route_dispatch: 8000,
   // 2C: the goods service's matching (nearby open items) and an owner's offers.
   find_items: 10000,
@@ -512,7 +518,7 @@ async function _executeToolImpl(name, args, ctx) {
   // leaves these tools out otherwise; this is the same rule for a call that names one anyway).
   if (PRIVATE_TOOL_NAMES.has(name) && !ctx.identity) {
     if (!ctx.identityAsk) return { error: IDENTITY_NEEDED };
-    const error = name === 'my_shop_orders'
+    const error = ['my_shop_orders', 'draft_pickup_reminder'].includes(name)
       ? "The app needs to check it's them before reading orders. Say so briefly. The app shows the verification button. Don't guess any details."
       : IDENTITY_ASK;
     return { error, identity_needed: true };
@@ -539,6 +545,8 @@ async function _executeToolImpl(name, args, ctx) {
   if (dispatched) return dispatched;
   const dealt = await runDealTool(name, args, ctx);
   if (dealt) return dealt;
+  const shopped = await runShopTool(name, args, ctx);
+  if (shopped) return shopped;
   const followed = await runFollowUpTool(name, args, ctx);
   if (followed) return followed;
   const ruled = await runRuleTool(name, args, ctx);

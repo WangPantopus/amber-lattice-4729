@@ -1111,4 +1111,7 @@ module.exports = {
   // A deal (services/deals/job.js) keeps its history and tells its owner the same way.
   recordRun,
   notify,
+  // "My partner can remind me" (pickupPartner.js) goes by the same rules of a household.
+  householdStanding,
+  firstName,
 };
