@@ -126,6 +126,7 @@ struct BookingsInboxView: View {
                     viewModel.rowIsDone(sheet)
                     await viewModel.handleSheetCompleted(sheet)
                 },
+                onSaid: { await viewModel.handleSheetSaid($0, by: sheet) },
                 onSwitchToReschedule: { booking in viewModel.activeSheet = .reschedule(booking) }
             )
         }
