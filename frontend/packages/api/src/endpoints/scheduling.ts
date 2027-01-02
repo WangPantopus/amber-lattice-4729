@@ -500,12 +500,16 @@ export function getBooking(id: string, owner?: SchedulingOwnerRef) {
   );
 }
 
+/**
+ * hours_missing: no day has a time because nothing says when this business's booking could be: add its opening hours, the
+ * place they count at, or the working hours of whoever does it ('staff'). Absent from older servers.
+ */
 export function getBookingAvailableSlots(
   id: string,
   params: { from: string; to: string; tz?: string },
   owner?: SchedulingOwnerRef,
 ) {
-  return get<{ slots: BookingSlot[] }>(
+  return get<{ slots: BookingSlot[]; hours_missing?: "hours" | "location" | "staff" }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/available-slots`,
     { ...ownerParams(owner), ...params },
   );
