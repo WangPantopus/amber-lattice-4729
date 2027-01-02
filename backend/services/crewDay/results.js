@@ -91,6 +91,7 @@ const lineOf = (left, costs) => (costText(costs) ? `${left < 0 ? 'less than it c
  * Pure: one day's result from its statement, its homes, its costs and the records of ./worth.js. `opens`: whether the reader may open the day's
  * homes (./days.js). Without it, what waits is said as in their statement and never what for, and nothing tells how a visit went or how long it
  * took: on a day with one home that would be this home's. Hours the crew said itself stay, and what is worked out from them.
+ * While no home's share is known (`working.all`) the day has no result: its words are empty, and its numbers say nothing.
  */
 function resultOf(day, rows, statement, costs, events = [], opens = false) {
   const estimate = statement.state.key === 'estimate';
@@ -102,7 +103,8 @@ function resultOf(day, rows, statement, costs, events = [], opens = false) {
   const taxed = inside.filter((h) => h.tax_cents > 0 || h.tax_withheld_cents > 0);
   const spent = costs && (costs.work_cents !== null || costs.trip_cents !== null) ? (costs.work_cents || 0) + (costs.trip_cents || 0) : null;
   const before = net - tax;
-  const left = spent === null ? null : before - spent;
+  const unknown = statement.working?.all === true;
+  const left = spent === null || unknown ? null : before - spent;
   const minutes = costs?.minutes ?? (opens ? worth.measured(rows, day) : null);
   const kept = left ?? before;
   const gone = rows.filter((b) => b.status === 'cancelled' && b.cancelled_by === 'household' && b.cancelled_at && day.confirmed_at && b.cancelled_at > day.confirmed_at).length;
@@ -118,11 +120,12 @@ function resultOf(day, rows, statement, costs, events = [], opens = false) {
     homes, homes_text: countText(homes, 'home', 'homes'), estimate, settled: !estimate && !statement.open && !statement.delayed,
     net_cents: net, tax_cents: tax, tax_note: taxed.length ? require('./workTax').note(taxed.map((h) => h.tax_by)) : null, before_costs_cents: before,
     own_costs: { work_cents: costs?.work_cents ?? null, trip_cents: costs?.trip_cents ?? null, minutes: costs?.minutes ?? null, note: costs?.note ?? null, text: PRIVATE },
-    left_cents: left, result_cents: kept, result_text: signed(kept),
-    result_line: left === null ? `${tax ? 'after sales tax, ' : ''}before your own costs` : lineOf(left, costs),
+    left_cents: left, result_cents: kept, result_text: unknown ? '' : signed(kept), working: statement.working,
+    result_line: unknown ? '' : left === null ? `${tax ? 'after sales tax, ' : ''}before your own costs` : lineOf(left, costs),
     crew_minutes: minutes, minutes_text: minutes === null ? null : costs?.minutes != null ? 'Hours for the crew' : worth.between(rows, day)?.minutes ? 'Time at the homes and between them' : 'Time at the homes',
-    per_hour_cents: minutes ? Math.round((kept * 60) / minutes) : null, notes,
+    per_hour_cents: minutes && !unknown ? Math.round((kept * 60) / minutes) : null, notes,
     ...worth.ofDay(day, rows, events, { statement, estimate, before, homes: inside.filter((h) => h.net_cents > 0).length, left, costs, minutes, opens }),
+    ...(unknown ? { compare: null, compare_text: null, assumed: [] } : {}),
   };
 }
 

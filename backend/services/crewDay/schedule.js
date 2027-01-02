@@ -131,6 +131,7 @@ async function runDeadlines({ now = new Date() } = {}) {
     (b, day) => endFor(b.proposal.dates?.length ? 'no_new_date' : 'no_day_offered', (q) => q.eq('proposal->>id', b.proposal.id).eq('status', 'new_dates'))(b, day));
   await step('cards_not_fixed', (await read(homes().in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null).lte('hold_fix_by', at), 'unfixed_cards')).filter((b) => !rules.asking(b) && !rules.waitsForBank(b)),
     async (b, day) => {
+      if (require('./days').waitsForDecision(b, day)) return false;
       // The bank may have said yes with nobody told.
       const after = await money.checkCard(b.id);
       if (!after || !rules.cardRefused(after) || rules.waitsForBank(after)) return false;
@@ -214,6 +215,8 @@ async function runDeadlines({ now = new Date() } = {}) {
   Object.assign(result, await require('./matching').keepWord(now).catch((err) => { logger.warn('crewDay.words_later', { error: err.message }); return { homes_told: 0 }; }));
   Object.assign(result, await require('./pool').run(now.getTime()));
   Object.assign(result, await require('./reservations').run(now.getTime()).catch((err) => { logger.warn('crewDay.reservations_later', { error: err.message }); return { reservations_ended: 0 }; }));
+  // First: a yes that is over opens nothing any more.
+  Object.assign(result, await require('./yesAhead').run().catch((err) => { logger.warn('crewDay.yes_ahead_later', { error: err.message }); return { yes_ahead_ended: 0 }; }));
   Object.assign(result, await require('./tripGroups').run(now).catch((err) => { logger.warn('crewDay.groups_later', { error: err.message }); return { groups_sent: 0 }; }));
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) await require('./links').forgetUnproven();
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.people_forgotten = await require('./people').forget(now.getTime()).catch((err) => { logger.warn('crewDay.people_not_forgotten', { error: err.message }); return 0; });

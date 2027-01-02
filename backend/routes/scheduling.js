@@ -53,6 +53,7 @@ const { findPage, ensurePage, uniqueViolation } = require('../services/schedulin
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
 const { samePress, sameMoment, forgetPresses } = require('../middleware/samePress');
 const { ilikeContains } = require('../utils/escapeIlike');
+const { userFacing } = require('../utils/userFacingError');
 const guestCheckout = require('../services/guestCheckout');
 
 // Buying a business's package can be done without an account (services/guestCheckout.js); everything else here is signed in.
@@ -972,7 +973,12 @@ router.get('/bookings/summary', withOwner('view'), asyncHandler(async (req, res)
 
 // One access check per request: a route that changes the booking asks for 'edit' here.
 async function loadOwnedBooking(req, level = 'view') {
-  const { data } = await supabaseAdmin.from('Booking').select('*').eq('id', req.params.id).maybeSingle();
+  const { data, error } = Joi.string().uuid().validate(req.params.id).error ? { data: null }
+    : await supabaseAdmin.from('Booking').select('*').eq('id', req.params.id).maybeSingle();
+  if (error) {
+    logger.error('[scheduling] booking unread', { bookingId: req.params.id, error: error.message });
+    throw userFacing(Object.assign(new Error("We couldn't load this booking. Please try again in a moment."), { statusCode: 503, code: 'UNAVAILABLE' }));
+  }
   if (!data) {
     const err = new Error('Booking not found.');
     err.statusCode = 404;
@@ -1813,9 +1819,10 @@ function invoiceRow({
   checkout_payer_id: _payer,
   checkout_hold_until: _hold,
   crew_visit_terms: _terms,
+  recipient_left_at: left,
   ...invoice
 }) {
-  return invoice;
+  return left ? { ...invoice, unpayable: true } : invoice;
 }
 // A quote's deposit (Wave C) is a step of accepting the quote: until it is paid it is no invoice, here as on the Money
 // screens. Announced like one, it would reach the customer as a bill beside the quote they are deciding on.
@@ -1855,6 +1862,7 @@ const invoiceSendSchema = Joi.object({
 function whyNotSendable(invoice) {
   if (invoice.status === 'paid') return 'This invoice is already paid.';
   if (invoice.status === 'void') return invoice.paid_at ? 'This invoice was refunded.' : 'This invoice was cancelled.';
+  if (invoice.recipient_left_at) return "This bill can't be paid through Pantopus any more, so it can't be sent again.";
   if (invoicePayments.wayOf(invoice) !== 'invoice') return 'This one is paid from its link. Copy the link and share that instead.';
   return ['sent', 'viewed', 'overdue'].includes(invoice.status) ? null : "This invoice can't be sent.";
 }

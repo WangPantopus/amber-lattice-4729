@@ -24,6 +24,7 @@ const pauses = require('./pauses');
 const rules = require('./rules');
 const followUps = require('./followUps');
 const orderReminders = require('./orderReminders');
+const pickupPartner = require('./pickupPartner');
 const homeAsks = require('../homeAsks');
 const orderHelp = require('../businessCommerce/orderHelp');
 const { money } = require('../businessMoney/shared');
@@ -77,8 +78,8 @@ async function alertsOf(userId) {
 async function facts(userId, now, reader = null, user = null) {
   // Read beside the rest: only the deals have to know it first.
   const pausing = pauses.pausedAt(userId);
-  const [paused, ruleRows, waiting, reminders, plans, alerts, asks, refunds, forecasts, checks, tableRows, deals] = await Promise.all([
-    pausing, rules.readRules(userId), followUps.listWaiting(userId), orderReminders.list(userId), planSeries.waitingOf(userId), alertsOf(userId),
+  const [paused, ruleRows, waiting, reminders, partners, plans, alerts, asks, refunds, forecasts, checks, tableRows, deals] = await Promise.all([
+    pausing, rules.readRules(userId), followUps.listWaiting(userId), orderReminders.list(userId), pickupPartner.list(userId), planSeries.waitingOf(userId), alertsOf(userId),
     homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine({ id: userId, role: null }, { now, reader, asking: false }),
     // Deals are for people with their own switches (services/deals). Without the person their role isn't known, and there are none.
     user ? pausing.then((since) => dealRows.rowsOf(user, { now: DateTime.fromMillis(now, { zone: reader || 'UTC' }), paused: since })) : { on: false, coming: [], off: [] },
@@ -94,6 +95,8 @@ async function facts(userId, now, reader = null, user = null) {
     off: ruleRows.filter((rule) => !rule.enabled),
     waiting,
     reminders,
+    // A pickup that somebody at home reminds of: both of them see it.
+    partners,
     series,
     alerts: alerts.off ? [] : alerts.alerts,
     alertsOff: alerts.off ? alerts.alerts : [],
@@ -113,7 +116,7 @@ async function facts(userId, now, reader = null, user = null) {
 
 const TABLE_STATES = ['asked', 'held', 'other_time', 'taken'];
 
-const countOf = (found) => found.on.length + found.waiting.length + found.reminders.length + found.series.length + found.alerts.length + found.asks.length + found.refunds.length + found.forecasts.length + found.tables.length + found.deals.coming.length;
+const countOf = (found) => found.on.length + found.waiting.length + found.reminders.length + found.partners.length + found.series.length + found.alerts.length + found.asks.length + found.refunds.length + found.forecasts.length + found.tables.length + found.deals.coming.length;
 
 /** The line under Needs you: { count, paused, line }. Throws when it can't be read. */
 async function summary(userId, now = new Date(), user = null) {
@@ -281,6 +284,21 @@ function reminderRow(one, { state }) {
       control('cancel_check_back', 'End it', { style: 'destructive', id: one.id, confirm: { title: 'End this reminder?', body: "Pantopus won't remind you to order this again.", yes: 'End it', no: 'Keep it' } }),
     ],
   }, { state, pausedLine: about(PAUSED_ROW) });
+}
+
+/** "My partner can remind me" (pickupPartner.js), as the buyer has it and as the one who was asked does: never what was ordered or what it cost. */
+function partnerRow(one, { state }) {
+  const shop = clip(one.shop, 80);
+  const end = (label, confirm) => control('cancel_check_back', label, { style: 'destructive', id: one.id, confirm });
+  return row({
+    id: `pickup_partner:${one.id}`, kind: 'check_back', title: one.mine ? `${one.name} reminds you: pickup at ${shop}` : `Pickup at ${shop}, for ${one.name}`, at: one.at, line: one.when,
+    sentence: one.mine ? `Pantopus reminds ${one.name} of your pickup at ${shop}.` : `${one.name} asked Pantopus to remind you of a pickup at ${shop}${one.where ? `, ${one.where}` : ''}.`, next: one.when,
+    note: one.mine ? `${one.name} sees the shop, where it is and until when. Not what you ordered or what it cost.` : 'One reminder. You can say no, and they hear that you did.',
+    controls: one.mine ? [
+      control('open', 'Open the order', { link: `pantopus://order/${one.order_id}` }),
+      end('Take it back', { title: 'Take this back?', body: `Pantopus won't remind ${one.name} of this pickup.`, yes: 'Take it back', no: 'Keep it' }),
+    ] : [end('No, not me', { title: 'Say no?', body: `Pantopus won't remind you, and tells ${one.name}.`, yes: 'Say no', no: 'Keep it' })],
+  }, { state });
 }
 
 function alertRow(alert, { now, state, off }) {
@@ -675,7 +693,7 @@ async function rowsNow(user, now, { weather = true } = {}) {
   };
   const dealRow = (one) => withCheck(one, one.deal_id ? { ok: looks.get(one.deal_id)?.ok || one.progress?.as_of, failed: looks.get(one.deal_id)?.failed } : {}, now);
   const comingUp = [
-    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map(checkBack), ...found.reminders.map((one) => reminderRow(one, { state })), ...found.series.map(series), ...found.asks.map((ask) => askRow(ask, { now })),
+    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map(checkBack), ...found.reminders.map((one) => reminderRow(one, { state })), ...found.partners.map((one) => partnerRow(one, { state })), ...found.series.map(series), ...found.asks.map((ask) => askRow(ask, { now })),
       ...found.refunds.map((one) => refundRow(one, { now })), ...forecasts.map(weatherRow),
       ...found.tables.map((one) => tableRow(one, { now })), ...found.deals.coming.map(dealRow)].sort(byDecision),
     ...found.alerts.map((alert) => alertRow(alert, { now, state })),
@@ -738,7 +756,7 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
 async function pausePreview(user, { deviceZone = null, now: at = new Date() } = {}) {
   const now = clockIn(await zoneFor(user.id, deviceZone), at);
   const found = await facts(user.id, at.getTime(), now.zoneName, user);
-  const others = found.on.length + found.waiting.length + found.reminders.length + found.series.length + found.alerts.length + found.forecasts.length;
+  const others = found.on.length + found.waiting.length + found.reminders.length + found.partners.length + found.series.length + found.alerts.length + found.forecasts.length;
   return dealRows.pausePreview(user, { others, now });
 }
 

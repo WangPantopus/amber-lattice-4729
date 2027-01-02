@@ -467,11 +467,11 @@ async function update(day, fields, statuses = [day.status], { asRead = Boolean(f
 
 const week = () => require('./pilotWeek');
 /** Opens a day for booking, or sends it to Pantopus first when the crew's documents haven't been checked. */
-async function open(day, userId, { reviewed = false, asSent = false, checked = false } = {}) {
+async function open(day, userId, { reviewed = false, asSent = false, checked = false, homes = null, ahead = null } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
   // With room for its least number of homes: a day that can't get them together is promised to nobody.
-  await paidRoutes.mustHoldLeast('crew', day, { about: { day } });
+  await paidRoutes.mustHoldLeast('crew', day, { homes, about: { day } });
   // Before anybody is looked for to be on duty. Without the pilot's limits that includes whether this kind of work may open at all.
   const free = pilot.setting.ended();
   if (free) await packages.mayBeSeen(day);
@@ -513,7 +513,7 @@ async function open(day, userId, { reviewed = false, asSent = false, checked = f
   const barriers = await teams.mark(newest).catch(async (err) => { await giveBack(); throw err; });
   const opened = await require('./oneRoute').taking(newest, newest.assigned_user_ids, () => update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...pilot.mark(), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar, ...barriers }, submitted_at: day.submitted_at || now,
     ...(guaranteed ? {} : { decide_by: start.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC().toISO() }), ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}) })).catch(async (err) => { await giveBack(); throw err; });
-  await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
+  await store.addEvent({ day: opened, actorUserId: ahead ? null : userId, actorRole: ahead ? 'system' : reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
   // Before anybody can be given a home's address.
   await notices.addressNote(opened).catch((err) => logger.warn('crewDay.address_note_untold', { crewDayId: opened.id, error: err.message }));
   await require('./requests').answerFrom(opened).catch((err) => logger.warn('crewDay.request_not_answered', { crewDayId: opened.id, error: err.message }));
@@ -533,7 +533,7 @@ async function editorOf(businessUserId, userId) {
  * Pantopus sets it up for the crew, which approves it before anyone can open the link.
  */
 /** `from`: the offer a day is opened from. Its options and extras keep their ids: homes agreed to exactly these (./reservations.js). */
-async function create(userId, body = {}, { operatorId = null, from = null } = {}) {
+async function create(userId, body = {}, { operatorId = null, from = null, ahead = null } = {}) {
   const businessUserId = String(body.business_id || '');
   if (!operatorId) await editorOf(businessUserId, userId);
   const form = parseForm(body, from ? { price_options: from.price_options, add_ons: from.add_ons } : {});
@@ -577,7 +577,7 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
   const request = body.request_id ? await require('./requests').forCrew(body.request_id, businessUserId) : null;
   const day = await insertWithCode({ kind: 'offer', business_user_id: businessUserId, created_by: operatorId ? null : userId, ...form,
     assigned_user_ids: team, ...ofTeam, status: operatorId ? 'awaiting_crew' : 'draft', prepared_by: operatorId, repeat_of: repeatOf });
-  await store.addEvent({ day, actorUserId: userId, actorRole: operatorId ? 'operator' : 'crew', kind: 'day_created', data: repeatOf ? { repeat_of: repeatOf } : {}, visibleTo: 'crew' });
+  await store.addEvent({ day, actorUserId: ahead ? null : userId, actorRole: ahead ? 'system' : operatorId ? 'operator' : 'crew', kind: 'day_created', data: repeatOf ? { repeat_of: repeatOf } : {}, visibleTo: 'crew' });
   if (request) await require('./requests').link(request, day, { byUserId: operatorId });
   if (operatorId) await notices.dayPrepared(day).catch(() => {});
   if (waits) await require('./duty').want(day, day.service_date).catch((err) => logger.warn('crewDay.duty_unasked', { crewDayId: day.id, error: err.message }));
@@ -695,17 +695,33 @@ async function saveForm(dayId, userId, body) {
 }
 
 /** POST /:id/open { not_taxed? }: a draft, a declined day put right, or the one Pantopus prepared, opened by the crew itself. `asSent`: from an offer that homes chose. */
-async function openDay(dayId, userId, body = {}, { asSent = false } = {}) {
+async function openDay(dayId, userId, body = {}, { asSent = false, homes = null, ahead = null } = {}) {
   let day = await store.getDay(dayId);
   await requireCrew(day, userId, 'profile.edit');
   if (['open', 'pending_review'].includes(day.status)) return day;
   if (!['draft', 'declined', 'awaiting_crew'].includes(day.status)) throw new CrewDayError(409, 'DAY_NOT_DRAFT', "This Crew Day can't be opened now.");
   if (body.not_taxed === true && !taxSaid(day)) day = await update(day, { pilot: { ...day.pilot, not_taxed: true } });
-  return open(day, userId, { asSent, checked: body.calendar_checked });
+  return open(day, userId, { asSent, homes, ahead, checked: body.calendar_checked });
+}
+
+/**
+ * The trip goes without the homes whose lost hold its decision waited for, and they may still join it: from now on with the time that any home has on such a day, and never with less than it was told.
+ * Written before anybody hears that the day goes ahead: a server that stops in between leaves a day that nobody was told about, and the next one begins here again.
+ */
+async function timeToJoin(day) {
+  if (!day.confirmed_at || day.confirm_notified_at || !rules.byHeldCards(day)) return;
+  const money = require('./money');
+  const homes = ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => b.status === 'booked' && !b.started_at && confirmsLate(b, day));
+  for (const home of homes) {
+    const by = money.fixBy(home, day);
+    // Changed since: it gave its card, or has another time already.
+    if (Date.parse(by) > Date.parse(home.hold_fix_by)) await money.patch(home.id, { hold_fix_by: by }, (q) => q.eq('hold_state', 'failed').eq('hold_failure', home.hold_failure).eq('hold_fix_by', home.hold_fix_by)); // eslint-disable-line no-await-in-loop -- one, as a rule
+  }
 }
 
 /** Every reserved home hears that a conditional day goes ahead, once. */
 async function announceConfirmed(day, { except = null } = {}) {
+  await timeToJoin(day);
   const { data: mine } = await supabaseAdmin.from('CrewDay').update({ confirm_notified_at: new Date().toISOString() }).eq('id', day.id)
     .not('confirmed_at', 'is', null).is('confirm_notified_at', null).select('*').maybeSingle();
   if (!mine) return;
@@ -734,8 +750,13 @@ async function decide(day) {
   await require('./money').holdDay(day);
   // One that is giving another card has let its first hold go for a moment: neither counted nor missing, it is waited for, as long as the database waits for a card that is being asked.
   // After that it isn't counted, whatever our own record says of the hold that its bank was asked to end, and its place waits for the bank (rules.bankUntil).
-  const changing = ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => b.status === 'booked' && (rules.betweenCards(b) || rules.changingCard(b)));
-  if (changing.length && Date.now() < Date.parse(day.decide_by) + 30 * 60 * 1000) return false;
+  const rows = ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => b.status === 'booked');
+  const changing = rows.filter((b) => rules.betweenCards(b) || rules.changingCard(b));
+  // One whose hold is lost is waited for in the same time: until its bank has answered (the clock asks it, askDate.finishMoves), and then until the home has confirmed its card again. Only a new hold counts.
+  // Not where the trip couldn't reach its minimum with them either: then nobody waits for nothing.
+  const lost = rules.waitsForLost(day) ? rows.filter((b) => rules.holdLost(b) || confirmsLate(b, day)) : [];
+  const missing = rows.filter((b) => rules.cardRefused(b) && !b.hold_claimed_at && !changing.includes(b) && !lost.includes(b)).length;
+  if ((changing.length || (lost.length && rows.length - missing >= day.min_homes)) && Date.now() < rules.decideEnd(day)) return false;
   for (const home of changing.filter(rules.changingCard)) if (!await require('./money').notCounted(home, day)) return false; // eslint-disable-line no-await-in-loop -- one, as a rule
   const { data: outcome, error } = await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
   // One of its homes is being changed this very moment: nothing was decided, and the next run asks again.
@@ -744,10 +765,24 @@ async function decide(day) {
     return false;
   }
   if (error) throw store.unavailable('decide', error);
-  if (outcome === 'confirmed') await announceConfirmed(await store.getDay(day.id));
-  else if (outcome === 'short') await fellThrough(await store.getDay(day.id));
+  if (outcome === 'confirmed') {
+    await announceConfirmed(await store.getDay(day.id));
+  } else if (outcome === 'short') {
+    // For Pantopus's staff alone: it would have gone with them. The crew reads no reason.
+    const held = rows.filter((b) => b.hold_state === 'placed' && !rules.notHeld(b)).length;
+    if (lost.length && held < day.min_homes && held + lost.length >= day.min_homes) await store.addEvent({ day, actorRole: 'system', kind: 'short_by_lost_hold', data: { homes: lost.length, held }, visibleTo: 'operator' });
+    await fellThrough(await store.getDay(day.id));
+  }
   return ['confirmed', 'short'].includes(outcome);
 }
+/** Its bank said that its hold is gone while the decision waited, and it was asked to confirm its card until the end of that (money.confirmBy). */
+const confirmsLate = (b, day) => b.hold_state === 'failed' && b.hold_failure === require('./again').LOST && Date.parse(b.hold_fix_by) > Date.parse(day.decide_by);
+/**
+ * Whether the place of such a home still waits for that decision, although its own time is over: both end at the same moment, and the decision can fail just then, or its server go away before the home has its
+ * new time (timeToJoin). Then its place stays until the day is decided and its homes were told, at most until its visit would begin.
+ */
+const waitsForDecision = (b, day) => rules.byHeldCards(day) && !day.worth?.min_proceeds_cents && day.status === 'open' && !(day.confirmed_at && day.confirm_notified_at) && confirmsLate(b, day)
+  && Date.now() < rules.localInstant(b.service_date, b.window_start, day.timezone).toMillis();
 
 /** A conditional day whose deadline passed short of its minimum: it closes, everyone hears, and nobody pays. */
 async function closeShort(day, now = new Date()) {
@@ -1006,6 +1041,6 @@ async function usualPrices(businessUserId) {
 }
 
 module.exports = {
-  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, opensHomes, homesOpener, FORM_FIELDS, editableFields, formVersion, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
+  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, opensHomes, homesOpener, FORM_FIELDS, editableFields, formVersion, freeMinutes, create, edit, openDay, announceConfirmed, waitsForDecision, confirmEarly, closeShort, decide, review, jobsOn,
   usualPrices, update, rainClashes, jobsFor, toShow, homeZone, onDate, editorOf, withUsualPrices: compare.withUsualPrices, homesThatFit, stretchesOf, templatesOf, saveTemplate, removeTemplate, rainDays,
 };
