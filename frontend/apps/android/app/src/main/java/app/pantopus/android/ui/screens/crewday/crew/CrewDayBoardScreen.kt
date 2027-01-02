@@ -541,6 +541,8 @@ private fun Money(
             "Refunded" to money.refundedCents,
         )
     val ink = PantopusColors.appTextInverse
+    // No "$0" for what nobody can say yet.
+    val known = money.working?.all != true
     Column(
         modifier =
             Modifier
@@ -553,7 +555,7 @@ private fun Money(
     ) {
         Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
             Text("Projected for you", style = PantopusTextStyle.small, color = ink)
-            Text(crewDollars(money.projectedNetCents), style = PantopusTextStyle.h1, color = ink)
+            if (known) Text(crewDollars(money.projectedNetCents), style = PantopusTextStyle.h1, color = ink)
             Text(
                 "${homes(money.homes - money.stoppedHomes)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
                 style = PantopusTextStyle.small,
@@ -568,12 +570,14 @@ private fun Money(
             }
         }
         HorizontalDivider(color = ink.copy(alpha = FADED))
-        CrewDayRows(
-            listOf(CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents))) + money.feeRows() +
-                listOfNotNull(money.taxWithheldCents.takeIf { it > 0 }?.let { CrewDayRowText(TAX_WITHHELD, crewDollars(-it)) }),
-            ink = ink,
-            quiet = ink,
-        )
+        if (known) {
+            CrewDayRows(
+                listOf(CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents))) + money.feeRows() +
+                    listOfNotNull(money.taxWithheldCents.takeIf { it > 0 }?.let { CrewDayRowText(TAX_WITHHELD, crewDollars(-it)) }),
+                ink = ink,
+                quiet = ink,
+            )
+        }
         // Each rate in the server's words: who pays the card's fee goes with it.
         money.rates.filter { it.text.isNotBlank() }.forEach { Text(it.text, style = PantopusTextStyle.small, color = ink) }
         money.moved?.text?.let { Text(it, style = PantopusTextStyle.small, color = ink) }

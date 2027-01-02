@@ -64,6 +64,13 @@ data class CrewDaySeasonsDto(
     @Json(name = "empty_text") val emptyText: String? = null,
 )
 
+/** Homes whose share nobody can say yet: in no sum. [all]: no home's is known, and then the sums say nothing. */
+@JsonClass(generateAdapter = true)
+data class CrewDayWorkingDto(
+    val text: String = "",
+    val all: Boolean = false,
+)
+
 /** How one day went. */
 @JsonClass(generateAdapter = true)
 data class CrewDayResultDto(
@@ -77,6 +84,8 @@ data class CrewDayResultDto(
     val estimate: Boolean = false,
     /** False while anything can still change. */
     val settled: Boolean = false,
+    /** Its words are among [notes] too. */
+    val working: CrewDayWorkingDto? = null,
     @Json(name = "net_cents") val netCents: Int = 0,
     @Json(name = "tax_cents") val taxCents: Int = 0,
     /** Who collected the sales tax, in the server's words; null while that isn't known. */
