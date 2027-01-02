@@ -201,6 +201,7 @@ public struct ToPayCountResponse: Decodable, Sendable, Hashable {
 /// The sender's quote: what the customer pays, what Pantopus keeps and why,
 /// the card fee, what reaches you and when. Drawn line by line, as sent.
 public struct MoneySendQuoteDTO: Decodable, Sendable, Hashable {
+    public let bookingId: String?
     public let lines: [MoneyLineDTO]
     public let feeReason: String?
     public let payoutText: String?
@@ -210,6 +211,7 @@ public struct MoneySendQuoteDTO: Decodable, Sendable, Hashable {
     public let youGetCents: Int
 
     private enum CodingKeys: String, CodingKey {
+        case bookingId = "booking_id"
         case lines
         case feeReason = "fee_reason"
         case payoutText = "payout_text"
@@ -221,6 +223,7 @@ public struct MoneySendQuoteDTO: Decodable, Sendable, Hashable {
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        bookingId = try c.decodeIfPresent(String.self, forKey: .bookingId)
         lines = (try? c.decodeIfPresent([MoneyLineDTO].self, forKey: .lines)) ?? []
         feeReason = try? c.decodeIfPresent(String.self, forKey: .feeReason)
         payoutText = try? c.decodeIfPresent(String.self, forKey: .payoutText)
@@ -239,6 +242,7 @@ public struct MoneySendQuoteDTO: Decodable, Sendable, Hashable {
         customerPaysCents: Int = 0,
         youGetCents: Int = 0
     ) {
+        bookingId = nil
         self.lines = lines
         self.feeReason = feeReason
         self.payoutText = payoutText
@@ -259,14 +263,16 @@ public struct BusinessInvoiceQuoteRequest: Encodable, Sendable, Hashable {
     public let recipientUserId: String?
     public let lineItems: [CreateBusinessInvoiceLineItem]
     public let taxCents: Int?
-    /// The draft is a link anyone can pay, which costs less than an invoice.
+    /// A booking balance keeps the deposit terms even on a payment link.
     public var payLink = false
+    public var bookingId: String?
 
     private enum CodingKeys: String, CodingKey {
         case recipientUserId = "recipient_user_id"
         case lineItems = "line_items"
         case taxCents = "tax_cents"
         case payLink = "pay_link"
+        case bookingId = "booking_id"
     }
 }
 

@@ -46,7 +46,7 @@ public struct MyBidsView: View {
                 target: target,
                 onCancel: { viewModel.cancelWithdraw() },
                 onConfirm: { reason in
-                    Task { await viewModel.confirmWithdraw(reason: reason) }
+                    Task { await viewModel.confirmWithdraw(target, reason: reason) }
                 }
             )
             .presentationDetentsFittingContentOnIPad([.medium])

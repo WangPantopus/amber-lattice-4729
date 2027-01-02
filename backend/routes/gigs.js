@@ -47,6 +47,8 @@ const jobScope = require('../services/deals/scope');
 const takeHome = require('../services/deals/takeHome');
 const compareBids = require('../services/deals/compare');
 const dealReserve = require('../services/deals/reserve');
+const taskBooking = require('../services/deals/spend/taskBooking');
+const taskAddress = require('../services/taskAddress');
 const badges = require('../services/deals/badge');
 const dealStore = require('../services/deals/store');
 const dealInstructions = require('../services/deals/instructions');
@@ -59,6 +61,7 @@ const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
+const { resolveGigPrecision, applyLocationPrecision } = require('../utils/locationPrivacy');
 const { PAYMENT_STATES, getPaymentStateInfo } = require('../stripe/paymentStateMachine');
 const browseCache = require('../services/gig/browseCacheService');
 const affinityService = require('../services/gig/affinityService');
@@ -420,6 +423,9 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   delete safe.ending;
   // Only task detail can check the current assignment and who may read the helper's words.
   delete safe.worker_ack_note;
+  // The helper sees only the area until the agreed time (services/deals/spend/taskBooking.js).
+  delete safe.address_from;
+  if (taskAddress.isHeldBack(gig, viewerId)) taskAddress.holdBack(safe);
   // A task posted for a business (created_by is the team member who posted it) names the business, never the person
   // behind it: who posted or cancelled it reads as the business, except to that person themselves.
   if (safe.created_by && safe.user_id && String(safe.created_by) !== String(safe.user_id)) {
@@ -468,10 +474,15 @@ function privateListGig(gig, canViewPrivateWork) {
 
 // A saved Gig row sent back by a write such as /start. Its raw PostGIS columns
 // are EWKB hex strings, which the apps decode as location objects and reject;
-// drop them (as the create reply does) with the tracking fields above.
-function savedGigReply(gig, canViewPrivateWork = false) {
-  const safe = redactGigTracking(gig, canViewPrivateWork);
-  if (safe) for (const key of ['exact_location', 'approx_location', 'pickup_location', 'dropoff_location']) delete safe[key];
+// drop them (as the create reply does) with the tracking fields above. `viewerId`: who reads the answer. They read the
+// address here only when the task's own page (GET /:id) shows it to them.
+function savedGigReply(gig, canViewPrivateWork = false, viewerId = null) {
+  const safe = redactGigTracking(gig, canViewPrivateWork, viewerId);
+  if (safe) {
+    for (const key of ['exact_location', 'approx_location', 'pickup_location', 'dropoff_location']) delete safe[key];
+    const { precision, isOwner } = resolveGigPrecision(gig, viewerId);
+    applyLocationPrecision(safe, precision, isOwner, { setUnlockedFlag: false });
+  }
   return safe && withRequirements(safe);
 }
 
@@ -726,7 +737,17 @@ function emitGigUpdate(req, gigId, eventType) {
 
 const bidAmountSchema = gigAmountSchema.custom((value, helpers) => value > 0 ? value : helpers.error('any.invalid'))
   .messages({ 'any.invalid': '{{#label}} must be between $0.50 and $999,999.99, with at most two decimal places.' });
+// What the task's page gave a helper as `read_key`, sent back unchanged with what they answer: which version of the task they had read (21-hiring-hold-contract.md, section 5.3).
+const readKey = Joi.string().hex().length(32).allow(null);
+// A new offer from an app that says nothing has none, and nothing but their own answer ever writes it.
+const readBy = (body) => ({ read_key: body?.read_key || null, read_at: new Date().toISOString() });
+// The offer’s created_at remains the start of the conversation check, even after another read.
+// A change of it, or a yes to a counter, from a page that didn't show the task leaves both as they are: what they had read is what they had read, and a task that changed since has another key.
+const readAgainBy = (body) => (body?.read_key ? readBy(body) : {});
+/** An offer's row for an answer: what its helper had read is between their app and the server. */
+const withoutRead = ({ read_key: _key, read_at: _at, ...bid } = {}) => bid;
 const bidFields = {
+  read_key: readKey,
   bid_amount: bidAmountSchema,
   amount: bidAmountSchema,
   message: Joi.string().trim().max(2000).allow('', null),
@@ -747,10 +768,10 @@ const bidFields = {
 // `talk`: the bid is the terms both settled on (services/deals/talk); what the poster relies on then comes from the record.
 const settledTalk = Joi.object({ id: Joi.string().uuid().required(), revision: Joi.number().integer().min(1).required() });
 const createBidSchema = Joi.object({ ...bidFields, at_posted_price: Joi.boolean(), talk: settledTalk }).xor('bid_amount', 'amount');
-const editBidSchema = Joi.object(bidFields).oxor('bid_amount', 'amount').min(1);
+const editBidSchema = Joi.object(bidFields).oxor('bid_amount', 'amount').or(...Object.keys(bidFields).filter((key) => key !== 'read_key'));
 const includeKeys = Joi.array().max(6).items(Joi.string().max(40)).unique();
 const counterBidSchema = Joi.object({ amount: bidAmountSchema.required(), message: bidFields.message, include: includeKeys });
-const acceptCounterSchema = Joi.object({ include: includeKeys });
+const acceptCounterSchema = Joi.object({ include: includeKeys, read_key: readKey });
 const bidPreviewSchema = Joi.object({
   ...bidFields,
   trip: Joi.object({
@@ -975,7 +996,8 @@ function computeCancellationInfo(gig, cancellingUserId) {
       };
     }
 
-    const inGrace = acceptedAt ? Date.now() - acceptedAt.getTime() < graceMins * 60 * 1000 : true;
+    // (After an automatic booking at least until its helper reads the address: gig_stop_terms charges by the same.)
+    const inGrace = acceptedAt ? Date.now() - acceptedAt.getTime() < graceMins * 60 * 1000 || Date.parse(gig.address_from) > Date.now() : true;
 
     if (inGrace) {
       return {
@@ -1002,6 +1024,9 @@ function computeCancellationInfo(gig, cancellingUserId) {
 }
 
 const updateGigSchema = Joi.object({
+  // Echo the exact timestamp read when opening the editor, including database microseconds.
+  expected_updated_at: Joi.string().isoDate().raw(),
+  quiet_edit: Joi.boolean().strict(),
   requirements: requirementsSchema,
   title: Joi.string().min(5).max(255),
   description: Joi.string().min(10),
@@ -1050,7 +1075,7 @@ const updateGigSchema = Joi.object({
     homeId: Joi.string().uuid().allow(null).optional(),
     place_id: Joi.string().allow('', null).optional(),
   }),
-}).min(1); // At least one field required
+}).with('quiet_edit', 'expected_updated_at').min(1);
 
 const reportGigSchema = Joi.object({
   reason: Joi.string()
@@ -1520,6 +1545,7 @@ router.get('/nearby', async (req, res) => {
     const { resolveGigPrecision: _resolveNearby, applyLocationPrecision: _applyNearby } = require('../utils/locationPrivacy');
 
     // Batch-fetch exact coordinates for unlocked gigs (exact pin on map)
+    await taskAddress.fill(limitedGigs, viewerId);
     const unlockedNearbyIds = limitedGigs.filter((g) => _resolveNearby(g, viewerId).locationUnlocked).map((g) => g.id).filter(Boolean);
     const exactCoordsByGigIdNearby = new Map();
     if (unlockedNearbyIds.length > 0) {
@@ -1887,6 +1913,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
     //    The assignment terms bound at start and completion
     //    belong to the assigned worker only; other bidders receive them as null.
     const kept = await dealReserve.keptAmong(safeBids.filter((b) => Array.isArray(gigsById[b.gig_id]?.requirements)));
+    const mayWithdraw = await taskBooking.withdrawable(safeBids, userId);
     const merged = safeBids.map((b) => {
       const gig = gigsById[b.gig_id] || null;
       const viewerIsWorker = Boolean(gig?.accepted_by) && String(gig.accepted_by) === String(userId);
@@ -1894,6 +1921,8 @@ router.get('/my-bids', verifyToken, async (req, res) => {
       const { requirements: _asked, scope_version: _version, payment_status: _payment, owner_confirmed_at: confirmedAt, ...shown } = gig || {};
       return {
         ...ownBid(gig, b, 'helper', { reserved: kept.has(b.id) }),
+        // While their offer is being paid, where it says so (taskBooking.withdrawable).
+        ...(mayWithdraw.has(b.gig_id) ? { can_withdraw: true } : {}),
         status: b.status === 'assigned' ? 'accepted' : b.status,
         gig: gig ? {
           ...shown,
@@ -2137,7 +2166,7 @@ router.get('/received-offers', verifyToken, async (req, res) => {
       bidder: serializeTaskPerson(bidders[i].creator),
     }));
 
-    return res.json({ offers: merged, total: merged.length });
+    return res.json({ offers: await taskBooking.asListed(merged, { badge: false }), total: merged.length });
   } catch (err) {
     logger.error('Received offers error', { error: err?.message });
     if (err?.code === 'AUTHORIZATION_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
@@ -2518,6 +2547,7 @@ router.get('/', optionalAuth, async (req, res) => {
 
       // Batch-fetch exact coordinates for unlocked gigs so list/map can show exact pin (Gap 2)
       const { resolveGigPrecision: resolveForFetch } = require('../utils/locationPrivacy');
+      await taskAddress.fill(rows, currentUserId);
       const unlockedGigIds = rows
         .filter((g) => resolveForFetch(g, currentUserId).locationUnlocked)
         .map((g) => g.id)
@@ -2537,7 +2567,6 @@ router.get('/', optionalAuth, async (req, res) => {
       const posterFields = await loadTaskPosterFields(rows);
       const gigsWithCounts = rows.map((g) => {
         // Apply per-viewer location privacy
-        const { resolveGigPrecision, applyLocationPrecision } = require('../utils/locationPrivacy');
         const { precision, isOwner, locationUnlocked } = resolveGigPrecision(g, currentUserId);
 
         let approxLat = g.approx_latitude;
@@ -2860,6 +2889,7 @@ router.get('/in-bounds', optionalAuth, async (req, res) => {
 
     // Batch-fetch exact coordinates for unlocked gigs (exact pin on map)
     const { resolveGigPrecision: _resolveBoundsPre } = require('../utils/locationPrivacy');
+    await taskAddress.fill(rows, currentUserId);
     const unlockedBoundsIds = rows.filter((g) => _resolveBoundsPre(g, currentUserId).locationUnlocked).map((g) => g.id).filter(Boolean);
     const exactCoordsByGigIdBounds = new Map();
     if (unlockedBoundsIds.length > 0) {
@@ -3481,6 +3511,7 @@ router.get('/browse', optionalAuth, async (req, res) => {
 
     // ── Batch-fetch exact coordinates for unlocked gigs (exact pin on map) ──
     const { resolveGigPrecision: _resolveBrowsePre } = require('../utils/locationPrivacy');
+    await taskAddress.fill(filteredGigs, userId);
     const unlockedBrowseIds = filteredGigs.filter((g) => _resolveBrowsePre(g, userId).locationUnlocked).map((g) => g.id).filter(Boolean);
     const exactCoordsByGigIdBrowse = new Map();
     if (unlockedBrowseIds.length > 0) {
@@ -3820,7 +3851,6 @@ router.get('/:id', optionalAuth, async (req, res) => {
     delete gig.approx_location;
 
     // Enforce location privacy based on precision + viewer relationship
-    const { resolveGigPrecision, applyLocationPrecision } = require('../utils/locationPrivacy');
     const { precision, isOwner, locationUnlocked } = resolveGigPrecision(gig, currentUserId);
     if (gig.location) {
       applyLocationPrecision(gig.location, precision, isOwner, { stripAddress: false, setUnlockedFlag: false });
@@ -3845,6 +3875,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
     // What the poster filled in, as one list that every app shows the same way.
     const isHelper = Boolean(currentUserId) && String(gig.accepted_by) === String(currentUserId);
     Object.assign(shown, gigAnswers.listFor({ ...gig, time_zone: placeZone }, { partOfIt: canViewPrivateWork, poster: canViewPrivateWork && !isHelper }));
+    if (taskAddress.isHeldBack(gig, currentUserId)) Object.assign(shown, { answers: (shown.answers || []).filter((one) => !one.helper_only), answers_note: taskAddress.laterLine(gig) });
     // Between "done" and "confirmed" both sides read what happens without an answer, and until when.
     const confirming = require('../services/gigConfirm');
     if (canViewPrivateWork && confirming.isWaiting(gig)) {
@@ -3852,6 +3883,10 @@ router.get('/:id', optionalAuth, async (req, res) => {
       const other = worker ? await loadTaskPersonName(gig.user_id, 'The poster', gig.accepted_by) : '';
       shown.confirm_note = confirming.confirmNote(gig, { worker, other });
     }
+    // Booked by Pantopus itself: each of the two reads what stands about it, and nobody else that it was (services/deals/spend/taskBooking.js).
+    if (currentUserId) Object.assign(shown, await taskBooking.beside(req.user, gig));
+    // Which version of the task this is, for whoever answers it: their app sends it back with the offer.
+    if (currentUserId && gig.status === 'open' && !canViewPrivateWork && await taskBooking.asksWhatWasRead()) shown.read_key = await taskBooking.keyOf(gig.id);
     const ending = require('../services/gigEnding');
     if (canViewPrivateWork && ending.hasStarted(gig)) shown.ending = await endingView(gig, currentUserId);
     // Before the start: a new time that was suggested, or the way to suggest one.
@@ -3888,11 +3923,20 @@ router.get('/:id', optionalAuth, async (req, res) => {
   }
 });
 
-/**
- * PATCH /api/gigs/:id
- * Update a gig
- */
-router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) => {
+// Older servers strip unknown fields on the original route, including the
+// version and offer guard. A reviewed save must fail there without writing.
+router.patch('/:id/reviewed', verifyToken, validate(
+  updateGigSchema.fork('expected_updated_at', (field) => field.required()),
+), saveGigEdits);
+router.patch('/:id', verifyToken, validate(updateGigSchema), saveGigEdits);
+
+// Android reports PostgREST's UTC offset as Z. Match that spelling without
+// passing through Date, which would discard the last three version digits.
+function matchesEditVersion(expected, stored) {
+  return typeof stored === 'string' && (expected === stored || expected === stored.replace(/\+00:00$/, 'Z'));
+}
+
+async function saveGigEdits(req, res) {
   try {
     const { id } = req.params;
     const userId = req.user.id;
@@ -3907,7 +3951,10 @@ router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) =>
       .eq('id', id)
       .single();
 
-    if (fetchError || !existingGig) {
+    if (fetchError && !['PGRST116', '22P02'].includes(fetchError.code)) {
+      return res.status(503).json({ error: 'The task could not be checked. Try again.' });
+    }
+    if (!existingGig) {
       return res.status(404).json({ error: 'Gig not found' });
     }
 
@@ -3916,21 +3963,26 @@ router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) =>
       return res.status(403).json({ error: 'You can only update your own gigs' });
     }
 
+    const { expected_updated_at: expected, quiet_edit: quiet, ...updateData } = req.body;
+    if (expected !== undefined && (existingGig.status !== 'open' || !matchesEditVersion(expected, existingGig.updated_at))) {
+      return res.status(409).json({ code: 'GIG_EDIT_CHANGED', error: 'This task changed. Reopen it before editing.' });
+    }
     if (existingGig.status !== 'open') {
       return res.status(400).json({ error: 'Can only update open gigs' });
     }
 
-    const updateData = { ...req.body };
     const scheduleError = gigScheduleError({ ...existingGig, ...updateData }, updateData);
     if (scheduleError) return res.status(400).json({ error: scheduleError, code: 'INVALID_SCHEDULE' });
     if (typeof updateData.category === 'string') updateData.category = canonicalGigCategory(updateData.category);
     const nextCategory = updateData.category ?? existingGig.category;
     if (updateData.requirements !== undefined) {
       if (await scopeOn(req.user)) updateData.requirements = jobScope.cleanRequirements(updateData.requirements, nextCategory);
+      else if (expected !== undefined) return res.status(409).json({ error: 'Reopen this task to check what it includes.' });
       else delete updateData.requirements;
     } else if (existingGig.requirements && nextCategory !== existingGig.category) {
       updateData.requirements = jobScope.keptFor(existingGig.requirements, nextCategory);
     }
+    if (!Object.keys(updateData).length) return res.status(400).json({ error: 'Choose a change to save.' });
     const priceEdit = await gigPriceRules.priceEdit(existingGig, updateData);
     if (priceEdit.refusal) return res.status(priceEdit.refusal.status).json(priceEdit.refusal.body);
 
@@ -3968,24 +4020,41 @@ router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) =>
       delete updateData.location;
     }
 
+    // Words too: the helper is booked for what they read (services/deals/spend/taskBooking.js).
+    await taskBooking.assertNotAsked(id, true);
     // Nothing else moves updated_at on an edit, so stamp it here: a second edit
     // that read the same version then fails the comparison below instead of saving over this one.
-    updateData.updated_at = new Date().toISOString();
+    // A quiet edit also checks offers under the same task lock as bid admission.
+    const write = quiet
+      ? supabaseAdmin.rpc('edit_quiet_gig', {
+          p_gig_id: id, p_owner_id: existingGig.user_id, p_actor_id: userId,
+          p_expected_updated_at: expected, p_changes: updateData,
+        })
+      : supabaseAdmin.from('Gig')
+          .update({
+            ...updateData,
+            updated_at: new Date(Math.max(Date.now(), (Date.parse(existingGig.updated_at) || 0) + 1)).toISOString(),
+          })
+          .eq('id', id)
+          .eq('status', 'open')
+          .eq('updated_at', existingGig.updated_at)
+          .select();
+    const { data: updatedGig, error } = await write.maybeSingle();
 
-    const { data: updatedGig, error } = await supabaseAdmin
-      .from('Gig')
-      .update(updateData)
-      .eq('id', id)
-      .eq('status', 'open')
-      .eq('updated_at', existingGig.updated_at)
-      .select()
-      .maybeSingle();
+    if (error?.message === 'GIG_EDIT_FORBIDDEN') {
+      return res.status(403).json({ error: 'You no longer have permission to edit this task.' });
+    }
+    if (error?.message === 'GIG_OFFER_WAITING') {
+      return res.status(409).json({ code: 'OFFERS_WAITING', error: 'Review the latest offers before changing this task.' });
+    }
 
     if (error?.message === 'GIG_SCOPE_CHECKOUT') {
+      if (await taskBooking.askedFor(id)) await taskBooking.assertNotAsked(id, true);
       return res.status(409).json({ code: 'CHECKOUT_OPEN', error: 'You’ve started booking someone for this task. Finish that or go back first.' });
     }
     if (error) {
       logger.error('Error updating gig', { error: error.message, gigId: id });
+      if (quiet) return res.status(503).json({ error: 'The task and its offers could not be checked. Try again.' });
       return res.status(500).json({ error: 'Failed to update gig' });
     }
     if (!updatedGig) return res.status(409).json({ error: 'This task changed. Refresh before editing again.' });
@@ -3998,13 +4067,13 @@ router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) =>
     browseCache.clear();
     emitGigUpdate(req, id, 'status-change');
 
-    res.json({ gig: savedGigReply(updatedGig, true) });
+    res.json({ gig: savedGigReply(updatedGig, true, req.user.id) });
   } catch (err) {
     if (err instanceof DealError) return sendDealError(res, err);
     logger.error('Gig update error', { error: err.message, gigId: req.params.id });
     res.status(500).json({ error: 'Failed to update gig' });
   }
-});
+}
 
 /**
  * PATCH /api/gigs/:id/status — retired.
@@ -4133,6 +4202,7 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
         status: 'pending',
         expires_at: await gigPriceRules.offerExpiry(gig),
         ...(setPrice ? { posted_price: gig.price } : {}),
+        ...readBy(req.body),
       })
       .select()
       .single();
@@ -4219,7 +4289,7 @@ router.get('/:gigId/bids', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'Only the gig poster can view bids' });
     }
 
-    res.json({ bids: await gigBidList.load(gig) });
+    res.json({ bids: await gigBidList.load(gig, { client: req.get('x-client-platform') }) });
   } catch (err) {
     logger.error('Get bids error', { error: err?.message, stack: err?.stack });
     res.status(500).json({ error: 'Failed to fetch bids' });
@@ -4241,7 +4311,7 @@ function bidScopeFields(gig, body, totalCents) {
 function ownBid(gig, whole, reader = 'helper', { reserved = false } = {}) {
   return { ...shownBid(gig, whole), ...badges.onBid(gig, whole, reader, { reserved }) };
 }
-function shownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, by_hand_at: _byHand, ...bid }) {
+function shownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, by_hand_at: _byHand, read_key: _read, read_at: _readAt, ...bid }) {
   return { ...bid, ...(_rule && !_byHand ? { by_pantopus: true, by_line: 'Pantopus, for you' } : {}), ...jobScope.bidScope(gig, { ...bid, starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include }) };
 }
 
@@ -4281,7 +4351,14 @@ async function comparedGig(req) {
 /** GET /api/gigs/:gigId/compare: the bids side by side and, for a poster who asked Pantopus, which one fits best. */
 router.get('/:gigId/compare', verifyToken, scopeRoute(async (req, res) => {
   const gig = await comparedGig(req);
-  res.json(await compareBids.page(gig, { ...await dealInstructions.forTask(req.user, gig.id), reserving: await dealReserve.reserveOn(req.user), viewer: req.user.id }));
+  const [task, reserving, booking] = await Promise.all([dealInstructions.forTask(req.user, gig.id), dealReserve.reserveOn(req.user), taskBooking.forCompare(req.user, gig)]);
+  res.json(await compareBids.page(gig, { ...task, reserving, booking, viewer: req.user.id }));
+}));
+
+/** POST /api/gigs/:gigId/booking-seen: the card "I booked Alex for you" stood on the poster's screen (21-hiring-hold-contract.md, section 7.3). Twice changes nothing. */
+router.post('/:gigId/booking-seen', verifyToken, dealRoute(async () => true, () => new DealError(404, 'NOT_FOUND', 'Not found'), async (req, res) => {
+  await taskBooking.seen(req.user, req.params.gigId);
+  res.status(204).end();
 }));
 
 // ─── Reserving one before paying (docs/product/deal-agent/09-commitment-contract.md, section 4) ───
@@ -4377,6 +4454,7 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
       .update({
         ...edit.fields,
         ...answered,
+        ...readAgainBy(req.body),
         bid_amount: bidAmount,
         message: message || null,
         proposed_time: proposed_time || answered.proposed_time || null,
@@ -4473,6 +4551,9 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Bid does not belong to this gig' });
     }
 
+    // Pantopus is booking somebody for this task at this moment, or lets go of what it held.
+    await taskBooking.assertNotAsked(gigId);
+    await taskBooking.assertNotOurs(bidId);
     const { expected } = req.body || {};
     const moved = await takeRefusal(req.user, gig, bid, expected);
     if (moved) return sendDealError(res, moved);
@@ -4501,6 +4582,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     }
     if (agreedPrice > 0) {
       let paymentResult;
+      await taskBooking.assertNotAsked(gigId);
       try {
         paymentResult = await paidGigAcceptance.begin(gig, bid, actorUserId);
       } catch (error) {
@@ -4691,7 +4773,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     emitGigUpdate(req, gigId, 'bid-accepted');
     emitGigUpdate(req, gigId, 'status-change');
     return res.json({
-      gig: withoutInviteAndSeries(updatedGig) || null,
+      gig: savedGigReply(updatedGig, true, req.user.id),
       bid: { ...bid, status: 'accepted' },
       roomId,
       paymentRequired: false,
@@ -4752,6 +4834,7 @@ router.post('/:gigId/bids/:bidId/finalize-accept', verifyToken, async (req, res)
       return res.status(400).json({ error: 'You cannot accept your own task' });
     }
 
+    if (bid.status === 'pending_payment') await taskBooking.assertNotOurs(bidId);
     // The poster has paid, and one of the two has blocked the other since they were picked: nobody is booked.
     const isGone = async () => bid.status === 'pending_payment' && blockService.isBlocked(gig.user_id, bid.user_id);
     if (await isGone()) return await helperGone(req, res, gig, bid);
@@ -4779,13 +4862,14 @@ router.post('/:gigId/bids/:bidId/finalize-accept', verifyToken, async (req, res)
     emitGigUpdate(req, gigId, 'status-change');
 
     return res.json({
-      gig: withoutInviteAndSeries(updatedGig) || null,
+      gig: savedGigReply(updatedGig, true, req.user.id),
       bid: { ...bid, status: 'accepted', pending_payment_expires_at: null, pending_payment_intent_id: null },
       roomId,
       message: finalized.reused ? 'Bid acceptance already confirmed' : 'Bid accepted and gig assigned.',
       reused: finalized.reused === true,
     });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Finalize accept: unexpected error', { error: err?.message, stack: err?.stack });
     return res.status(500).json({ error: 'Failed to finalize acceptance' });
@@ -4817,10 +4901,17 @@ router.post('/:gigId/bids/:bidId/abort-accept', verifyToken, async (req, res) =>
     const { data: bid, error: bidErr } = await supabaseAdmin.from('GigBid')
       .select('id, gig_id, status, pending_payment_intent_id').eq('id', bidId).eq('gig_id', gigId).single();
     if (bidErr || !bid) return res.status(404).json({ error: 'Bid not found' });
+    // An app that knows only a payment by hand: "Cancel the payment" takes back what Pantopus is doing right now.
+    const stopped = bid.status === 'pending_payment' ? await taskBooking.wish(gigId, 'stop', actorUserId) : null;
+    if (stopped === 'later') return res.status(409).json({ code: 'BEING_BOOKED', error: 'I’ve stopped the booking. The bank hasn’t answered yet: look again in a moment.' });
+    if (stopped) {
+      const { data: now } = await supabaseAdmin.from('GigBid').select('*').eq('id', bidId).maybeSingle();
+      return res.json({ bid: withoutRead(now), reused: false, message: 'Nobody is booked, and nothing is held on your card.' });
+    }
     try {
       const result = await paidGigAcceptance.abort(gig, bid, actorUserId);
       void dealReserve.payingChanged(req.user, gigId);
-      return res.json({ bid: result.bid, reused: result.reused, message: 'Payment aborted. Bid restored to pending.' });
+      return res.json({ bid: withoutRead(result.bid), reused: result.reused, message: 'Payment aborted. Bid restored to pending.' });
     } catch (error) {
       return res.status(error.statusCode || 503).json({ error: error.statusCode ? error.message : 'Cancellation is awaiting confirmation. Please retry.', code: error.code || 'payment_cancellation_retry' });
     }
@@ -4878,6 +4969,7 @@ router.post('/:gigId/bids/:bidId/reject', verifyToken, async (req, res) => {
     if (bidFetchErr || !bidData) {
       return res.status(404).json({ error: 'Bid not found' });
     }
+    await taskBooking.assertNotOurs(bidId);
 
     const { data: rejectedBid, error: bidError } = await supabaseAdmin
       .from('GigBid')
@@ -4909,6 +5001,7 @@ router.post('/:gigId/bids/:bidId/reject', verifyToken, async (req, res) => {
     emitGigUpdate(req, gigId, 'bid-update');
     res.json({ message: 'Bid rejected successfully' });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     logger.error('Reject bid error', { error: err.message });
     res.status(500).json({ error: 'Failed to reject bid' });
   }
@@ -4958,6 +5051,7 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
     if (String(bid.gig_id) !== String(gigId)) {
       return res.status(400).json({ error: 'Bid does not belong to this gig' });
     }
+    if (bid.status === 'pending_payment') await taskBooking.assertNotOurs(bidId);
     if (bid.status !== 'pending') {
       return res.status(400).json({ error: 'Can only counter pending bids' });
     }
@@ -5014,6 +5108,7 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
     emitGigUpdate(req, gigId, 'bid-update');
     res.json({ bid: ownBid(gig, updatedBid, 'poster') });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     logger.error('Counter-offer error', { error: err.message });
     res.status(500).json({ error: 'Failed to send counter-offer' });
   }
@@ -5071,6 +5166,7 @@ router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, validate(acceptCo
         ...(alsoAsked.length ? jobScope.withIncluded(gig, bid, alsoAsked) : { counter_include: null }),
         counter_status: 'accepted',
         status: 'pending', // Back to pending (counter resolved)
+        ...readAgainBy(req.body),
         updated_at: nowIso,
       })
       .eq('id', bidId)
@@ -5295,6 +5391,9 @@ router.delete('/:gigId/bids/:bidId', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'You can only withdraw your own bids' });
     }
 
+    // Pantopus is asking the poster's bank for them at this moment: kept, and nobody is booked.
+    if (bid.status === 'pending_payment' && (await taskBooking.wish(gigId, 'withdraw', userId, { reason }))) return res.json({ message: 'You’ve withdrawn. Nobody was booked.', rebid_available_at: new Date(Date.now() + 5 * 60 * 1000).toISOString() });
+    if (bid.status === 'pending_payment') return res.status(409).json({ error: taskBooking.STILL_PAYING, code: 'BID_BEING_PAID' });
     if (bid.status !== 'pending' && bid.status !== 'countered') {
       return res.status(400).json({ error: 'You can only withdraw pending or countered bids' });
     }
@@ -5371,7 +5470,7 @@ router.post('/:gigId/start', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigError } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, accepted_by, accepted_at, title, payment_id, payment_status, price, scheduled_start, origin_home_id')
+      .select('id, user_id, status, accepted_by, accepted_at, title, payment_id, payment_status, price, scheduled_start, time_window_start, time_window_end, origin_home_id, address_from')
       .eq('id', gigId)
       .maybeSingle();
 
@@ -5404,11 +5503,15 @@ router.post('/:gigId/start', verifyToken, async (req, res) => {
     if (gig.status !== 'assigned') {
       const { saved, error } = await recoverSavedStart();
       if (error) return res.status(503).json({ error: 'Unable to verify the current task' });
-      if (saved) return res.json({ gig: savedGigReply(saved, true), reused: true });
+      if (saved) return res.json({ gig: savedGigReply(saved, true, req.user.id), reused: true });
       return res
         .status(400)
         .json({ error: `Gig must be assigned to start (current: ${gig.status})` });
     }
+
+    // Started days ahead, its poster could not cancel it any more: only for a booking that nobody tapped for (21-hiring-hold-contract.md, section 8).
+    const early = await taskBooking.startRefusal(gig);
+    if (early) return res.status(409).json(early);
 
     if (await gigNewPrice.waitingAsk(gigId)) {
       return res.status(409).json({ code: 'NEW_PRICE_WAITING', error: "You've asked for a new price. Take it back or wait for an answer before you start." });
@@ -5440,7 +5543,7 @@ router.post('/:gigId/start', verifyToken, async (req, res) => {
       // reporting a failure for work the same worker has already started.
       const { saved, error } = await recoverSavedStart();
       if (error) return res.status(503).json({ error: 'Unable to verify the current task' });
-      if (saved) return res.json({ gig: savedGigReply(saved, true), reused: true });
+      if (saved) return res.json({ gig: savedGigReply(saved, true, req.user.id), reused: true });
       logger.error('Error starting gig', { error: updateError?.message || 'Payment snapshot changed', gigId, userId });
       if (updateError?.code === '23514') {
         return res.status(409).json({ error: 'Payment authorization changed. Please check its status before starting.', code: 'payer_authorization_required' });
@@ -5471,7 +5574,7 @@ router.post('/:gigId/start', verifyToken, async (req, res) => {
     }
 
     emitGigUpdate(req, gigId, 'status-change');
-    return res.json({ gig: savedGigReply(updatedGig, true) });
+    return res.json({ gig: savedGigReply(updatedGig, true, req.user.id) });
   } catch (err) {
     logger.error('Start gig error', { error: err.message });
     return res.status(500).json({ error: 'Failed to start gig' });
@@ -5853,7 +5956,7 @@ router.post('/:gigId/mark-completed', verifyToken, async (req, res) => {
     const proof = { completion_note: note ? String(note).slice(0, 2000) : null,
       completion_photos: safePhotos, completion_checklist: safeChecklist };
     if (gig.status === 'completed') {
-      if (matchesWorkerCompletion(gig, userId, proof)) return res.json({ gig: savedGigReply(gig, true), reused: true });
+      if (matchesWorkerCompletion(gig, userId, proof)) return res.json({ gig: savedGigReply(gig, true, req.user.id), reused: true });
       return res.status(409).json({ code: 'COMPLETION_CHANGED', error: 'This task already has different completion details. Refresh its details.' });
     }
     let hasProofPhoto = false;
@@ -5891,7 +5994,7 @@ router.post('/:gigId/mark-completed', verifyToken, async (req, res) => {
       || !Array.isArray(result.notifications) || typeof result.reused !== 'boolean') {
       return res.status(503).json({ error: 'Completion could not be confirmed. Please retry.' });
     }
-    if (result.reused) return res.json({ gig: savedGigReply(updatedGig, true), reused: true });
+    if (result.reused) return res.json({ gig: savedGigReply(updatedGig, true, req.user.id), reused: true });
 
     // ─── Track category affinity (non-blocking) ───
     if (gig.category && gig.accepted_by) {
@@ -5905,7 +6008,7 @@ router.post('/:gigId/mark-completed', verifyToken, async (req, res) => {
 
     emitGigUpdate(req, gigId, 'completion-update');
     emitGigUpdate(req, gigId, 'status-change');
-    return res.json({ gig: savedGigReply(updatedGig, true) });
+    return res.json({ gig: savedGigReply(updatedGig, true, req.user.id) });
   } catch (err) {
     logger.error('Mark completed error', { error: err.message });
     return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to mark gig completed' });
@@ -6033,7 +6136,7 @@ router.post('/:gigId/confirm-completion', verifyToken, async (req, res) => {
     const userId = req.user.id;
     const { satisfaction, note, expectedReview } = req.body || {};
     const updatedGig = await confirmCompletionHelper(req, { gigId, userId, satisfaction, note, expectedReview });
-    return res.json({ gig: savedGigReply(updatedGig, true) });
+    return res.json({ gig: savedGigReply(updatedGig, true, req.user.id) });
   } catch (err) {
     logger.error('Confirm completion error', { error: err.message });
     return res.status(err.statusCode || 500).json({ ...(err.code === 'HOLD_ENDED' ? { code: err.code } : {}), error: err.statusCode ? err.message : 'Failed to confirm completion' });
@@ -6062,7 +6165,7 @@ const stopTheClock = (bySupport) => problemStep(async (req, res, next) => {
   emitGigUpdate(req, req.params.gigId, 'completion-update');
   return next();
 });
-const answerProblem = (req, res) => res.json({ gig: savedGigReply(req.taskProblem.gig, true) });
+const answerProblem = (req, res) => res.json({ gig: savedGigReply(req.taskProblem.gig, true, req.user.id) });
 router.post('/:gigId/problem', verifyToken, validate(problemSchema), stopTheClock(false), taskProblemLimiter, problemStep(async (req, res) => {
   await require('../services/gigConfirm').sendProblem({ gig: req.taskProblem.gig, actor: req.user, message: req.body.message });
   return answerProblem(req, res);
@@ -6085,7 +6188,7 @@ const endingRoute = (act) => async (req, res) => {
   try {
     const gig = await act(req);
     for (const event of ['completion-update', 'status-change', 'payment-update']) emitGigUpdate(req, gig.id, event);
-    return res.json({ gig: savedGigReply(gig, true), ending: await endingView(gig, req.user.id) });
+    return res.json({ gig: savedGigReply(gig, true, req.user.id), ending: await endingView(gig, req.user.id) });
   } catch (err) {
     if (!err.statusCode) logger.error('Ending a task failed', { gigId: req.params.gigId, error: err.message });
     return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
@@ -6106,7 +6209,7 @@ router.post('/:gigId/complete', verifyToken, async (req, res) => {
     const userId = req.user.id;
     const { satisfaction, note, expectedReview } = req.body || {};
     const updatedGig = await confirmCompletionHelper(req, { gigId, userId, satisfaction, note, expectedReview });
-    return res.json({ gig: savedGigReply(updatedGig, true) });
+    return res.json({ gig: savedGigReply(updatedGig, true, req.user.id) });
   } catch (err) {
     logger.error('Complete gig error', { error: err.message });
     return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to confirm completion' });
@@ -6164,7 +6267,7 @@ const newTimeRoute = (act) => async (req, res) => {
     const gig = await act(req);
     for (const event of ['rescheduled', 'status-change']) emitGigUpdate(req, gig.id, event);
     const worker = String(gig.accepted_by) === String(req.user.id);
-    return res.json({ gig: savedGigReply(gig, true), new_time: await require('../services/gigNewTime').viewFor(gig, { worker }) });
+    return res.json({ gig: savedGigReply(gig, true, req.user.id), new_time: await require('../services/gigNewTime').viewFor(gig, { worker }) });
   } catch (err) {
     if (!err.statusCode) logger.error('A new time for a task failed', { gigId: req.params.gigId, error: err.message });
     return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
@@ -7684,7 +7787,7 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
     });
     res.json({
       incident,
-      gig: withoutInviteAndSeries(updatedGig),
+      gig: savedGigReply(updatedGig, true, userId),
       fee: chargedFeeCents / 100,
       holdRelease,
       ...(!isPoster ? { feeCharge } : {}),
@@ -7764,7 +7867,9 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
     // Another price can be suggested once a task, in whatever offer that was.
     // Kept for them while the poster pays (services/deals/reserve.js).
     const kept = bid && ['pending', 'pending_payment'].includes(bid.status) && await dealReserve.reserveOn(req.user) ? await dealReserve.forHelper(await compareBids.readGig(gigId), bid) : {};
-    return res.json({ bid, price_suggested: (data || []).some(gigPriceRules.isSuggested), ...kept });
+    const booked = bid?.status === 'accepted' ? await taskBooking.besideBid(req.user, gigId) : {};
+    if (bid && (await taskBooking.withdrawable([latest], userId)).has(gigId)) bid.can_withdraw = true;
+    return res.json({ bid, price_suggested: (data || []).some(gigPriceRules.isSuggested), ...kept, ...booked });
   } catch (err) {
     logger.error('My bid fetch error', { error: err.message, gigId, userId });
     return res.status(500).json({ error: 'Failed to fetch my bid' });
@@ -7820,7 +7925,7 @@ router.patch('/:id/my-bid', verifyToken, validate(editBidSchema), async (req, re
     const edit = await gigPriceRules.offerEdit(gig, userId, existing, { amount: bid_amount, message });
     if (edit.refusal) return res.status(edit.refusal.status).json(edit.refusal.body);
 
-    const patch = { ...edit.fields };
+    const patch = { ...edit.fields, ...readAgainBy(req.body) };
     if (bid_amount !== undefined) patch.bid_amount = bid_amount;
     if (message !== undefined) patch.message = message;
     if (proposed_time !== undefined) patch.proposed_time = proposed_time;
@@ -7885,6 +7990,8 @@ router.delete('/:id/my-bid', verifyToken, async (req, res) => {
     }
 
     if (!existing) return res.status(404).json({ error: 'Bid not found' });
+    if (existing.status === 'pending_payment' && (await taskBooking.wish(gigId, 'withdraw', userId))) return res.json({ ok: true, message: 'You’ve withdrawn. Nobody was booked.' });
+    if (existing.status === 'pending_payment') return res.status(409).json({ error: taskBooking.STILL_PAYING, code: 'BID_BEING_PAID' });
     if (existing.status !== 'pending')
       return res.status(400).json({ error: 'Only pending bids can be withdrawn' });
 

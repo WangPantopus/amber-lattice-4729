@@ -23,11 +23,14 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayForm
+import app.pantopus.android.data.crewday.CrewDayReadTicket
+import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewTeamsRepository
 import app.pantopus.android.data.crewday.compared
 import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayField
 import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.data.crewday.takesAway
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.crewCents
 import app.pantopus.android.ui.screens.crewday.crewDollarsTyped
@@ -282,6 +285,24 @@ data class CrewDaySaved(
     val preview: Boolean,
 )
 
+/** A worker can still report a home after losing permission to edit the day. Only the day read decides route access. */
+private suspend fun CrewDayReports.observeEditorDay(
+    dayId: String,
+    businessId: String,
+    asked: CrewDayReadTicket,
+    read: NetworkResult<CrewDayDetailDto>,
+) {
+    when (read) {
+        is NetworkResult.Failure -> dayRefused(dayId, businessId, read.error, asked)
+        is NetworkResult.Success -> {
+            val day = read.data
+            if (day.id != dayId) return
+            if (day.canEdit || day.onRoute) return rememberDays(businessId, day.reportDays(), asked)
+            dayRefused(dayId, businessId, NetworkError.Forbidden, asked)
+        }
+    }
+}
+
 /** New day (blank, for a request, a repeat, or what is left of a day), or a saved one to change. */
 @HiltViewModel
 @Suppress("TooManyFunctions")
@@ -290,6 +311,7 @@ class CrewDayEditorViewModel
     constructor(
         private val repository: CrewDayCrewRepository,
         private val crews: CrewTeamsRepository,
+        private val reports: CrewDayReports,
         private val kept: SavedStateHandle,
     ) : ViewModel() {
         private val businessId: String = arg(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
@@ -369,6 +391,7 @@ class CrewDayEditorViewModel
         }
 
         private fun closeEditor(error: NetworkError) {
+            dayRead++
             kept[STEP_KEY] = WORK
             _state.value = CrewDayUiState.Error(error)
         }
@@ -435,6 +458,7 @@ class CrewDayEditorViewModel
 
         private var nextKey = 0
         private var reading: Job? = null
+        private var dayRead = 0
 
         init {
             load()
@@ -448,18 +472,50 @@ class CrewDayEditorViewModel
             return (if (ui.form.conditional) from.conditional else from.guaranteed)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         }
 
+        private fun stillLoading(
+            turn: Int,
+            asked: CrewDayReadTicket,
+        ): Boolean {
+            if (turn != dayRead) return false
+            val now = reports.beforeReading()
+            val signedIn = now.account != null && now.account == asked.account && now.session == asked.session
+            if (signedIn && reports.routeAccess.latest(businessId, "", dayId ?: repeatOf) <= asked.losses) return true
+            closeEditor(NetworkError.Forbidden)
+            return false
+        }
+
+        private suspend fun readDay(
+            id: String,
+            turn: Int,
+            asked: CrewDayReadTicket,
+        ): NetworkResult<CrewDayDetailDto> {
+            val day = repository.day(id)
+            val denied = NetworkResult.Failure(NetworkError.Forbidden)
+            if (!stillLoading(turn, asked)) return denied
+            reports.observeEditorDay(id, businessId, asked, day)
+            if (day is NetworkResult.Success && (day.data.id != id || !day.data.canEdit)) return denied
+            return day
+        }
+
         fun load() {
+            val turn = ++dayRead
+            val asked = reports.beforeReading()
             _state.value = CrewDayUiState.Loading
             viewModelScope.launch {
                 val list = repository.list(businessId)
-                val from = dayId ?: repeatOf
-                val day = from?.let { repository.day(it) }
-                val refused = (list as? NetworkResult.Failure)?.error ?: (day as? NetworkResult.Failure)?.error
-                if (refused != null) {
-                    _state.value = CrewDayUiState.Error(refused)
+                if (!stillLoading(turn, asked)) return@launch
+                if (list is NetworkResult.Failure) {
+                    _state.value = CrewDayUiState.Error(list.error)
                 } else if (list is NetworkResult.Success) {
                     if (!list.data.canEdit) return@launch closeEditor(NetworkError.Forbidden)
+                    val day = (dayId ?: repeatOf)?.let { readDay(it, turn, asked) }
+                    if (!stillLoading(turn, asked)) return@launch
+                    if (day is NetworkResult.Failure) {
+                        _state.value = CrewDayUiState.Error(day.error)
+                        return@launch
+                    }
                     val teams = crews.teams(businessId)
+                    if (!stillLoading(turn, asked)) return@launch
                     if (teams is NetworkResult.Failure && teams.error is NetworkError.Forbidden) return@launch closeEditor(teams.error)
                     val page = (teams as? NetworkResult.Success)?.data?.takeIf { it.on && it.teams.isNotEmpty() }
                     start(list.data, (day as? NetworkResult.Success)?.data, page)
@@ -799,6 +855,7 @@ class CrewDayEditorViewModel
             if (missing != null) return
             val form = now.typedForm().withoutUnchangedTeam(now)
             _busy.value = if (preview) PREVIEW else SAVE
+            val asked = reports.beforeReading()
             viewModelScope.launch {
                 val id = dayId
                 val result =
@@ -818,7 +875,10 @@ class CrewDayEditorViewModel
                         ui { it.copy(homes = it.homes.named(result.data.priceOptions), extras = it.extras.named(result.data.addOns)) }
                         _saved.emit(CrewDaySaved(result.data.id, preview))
                     }
-                    is NetworkResult.Failure -> refused(result.error)
+                    is NetworkResult.Failure -> {
+                        if (id != null && result.error.takesAway) reports.dayRefused(id, businessId, result.error, asked)
+                        refused(result.error)
+                    }
                 }
                 _busy.value = null
             }

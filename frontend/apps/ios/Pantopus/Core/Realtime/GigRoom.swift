@@ -64,6 +64,16 @@ enum GigRoom {
         }
     }
 
+    /// Something changed on this task: the server tells its poster on every open page, also outside the task's room. A permission to book,
+    /// the bank being asked, the booking itself.
+    static func hearStatus(of gigId: String?, onChange: @escaping @MainActor () async -> Void) async {
+        guard let gigId else { return }
+        let events = SocketClient.shared.events(named: "gig:status-change", as: GigRoomEvent.self)
+        for await event in events where event.gigId == gigId {
+            await onChange()
+        }
+    }
+
     /// Something about an offer on an item: a yes, a hold that was placed or let go. It has no room, only the notice.
     static func hearItemOffers(onChange: @escaping @MainActor () async -> Void) async {
         let notices = SocketClient.shared.events(named: "notification:new", as: NotificationSignal.self)

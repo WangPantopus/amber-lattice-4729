@@ -43,6 +43,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
+import app.pantopus.android.ui.components.CareButton
+import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.ToastKind
@@ -53,9 +55,13 @@ import app.pantopus.android.ui.screens.deals.items.inDollars
 import app.pantopus.android.ui.screens.deals.items.stands
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.insights.OwnInsights
+import app.pantopus.android.ui.screens.listing_offers.takesAYes
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
+import app.pantopus.android.ui.screens.trades.ListingTradesViewModel
+import app.pantopus.android.ui.screens.trades.TradeRoutes
+import app.pantopus.android.ui.screens.trades.isOpenForTrades
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -76,13 +82,17 @@ fun ListingDetailScreen(
     onFindSimilar: (() -> Unit)? = null,
     /** Where what an item's facts add leads to; null in a preview. */
     items: ListingItemRoutes? = null,
+    /** Where a trade leads to; null in a preview. */
+    trades: TradeRoutes? = null,
     viewModel: ListingDetailViewModel = hiltViewModel(),
+    tradesViewModel: ListingTradesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val saved by viewModel.saved.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var sheetVisible by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState()
+    // Saved: "List something" leaves for another screen and Back comes to the sheet as it was.
+    var sheetVisible by rememberSaveable { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = viewModel.listingSnapshot()?.isOpenForTrades() == true)
     // One offer request at a time; a refused offer keeps the sheet open with the server's reason.
     var offerSending by remember { mutableStateOf(false) }
     var offerError by remember { mutableStateOf<String?>(null) }
@@ -166,28 +176,43 @@ fun ListingDetailScreen(
 
     val talks = listingTalkWay(viewModel, items, onSay = showCheckoutError)
 
+    val trade =
+        rememberListingTrade(
+            item = viewModel,
+            trades = tradesViewModel,
+            routes = trades,
+            onViewOffers = onViewOffers,
+            closeOfferSheet = { sheetVisible = false },
+        ) { text, kind ->
+            toastKind = kind
+            toastText = text
+        }
+
     ContentDetailShell(
-        state = state.suggestingTerms(talks?.list?.start),
+        state = trade.over(state.suggestingTerms(talks?.list?.start)),
         onQuietAction = { onListingQuietAction(viewModel, onViewOffers, onSuggest = { talks?.onSuggest?.invoke() }) },
         onBack = onBack,
         onPrimaryAction = {
-            onListingPrimaryAction(
-                viewModel = viewModel,
-                items = items,
-                continueCheckout = continueCheckout,
-                askHaveIt = { confirmVisible = true },
-                askPutBack = { putBackVisible = true },
-                onMessage = openMessages,
-                onFindSimilar = onFindSimilar,
-                onViewOffers = onViewOffers,
-                showMyOffer = { myOfferSheetVisible = true },
-                showOfferSheet = {
-                    offerError = null
-                    sheetVisible = true
-                },
-            )
+            trade.primary {
+                onListingPrimaryAction(
+                    viewModel = viewModel,
+                    items = items,
+                    continueCheckout = continueCheckout,
+                    askHaveIt = { confirmVisible = true },
+                    askPutBack = { putBackVisible = true },
+                    onMessage = openMessages,
+                    onFindSimilar = onFindSimilar,
+                    onViewOffers = onViewOffers,
+                    showMyOffer = { myOfferSheetVisible = true },
+                    showOfferSheet = {
+                        offerError = null
+                        trade.startWithMoney()
+                        sheetVisible = true
+                    },
+                )
+            }
         },
-        onSecondaryAction = openMessages,
+        onSecondaryAction = { trade.secondary(openMessages) },
         onRetry = { viewModel.load() },
         onMessageCounterparty = openMessages,
         overflowItems = overflowItems,
@@ -199,8 +224,14 @@ fun ListingDetailScreen(
         },
         activeGlassActions = setOfNotNull(PantopusIcon.Bookmark.takeIf { saved }),
         notice = { ListingItemNotice(viewModel, items, talks?.list?.talks?.firstOrNull()) },
+        afterHero = {
+            trade.AfterHero()
+            HeldOfferButton(viewModel, items) { myOfferSheetVisible = true }
+        },
         scrollFooter = { ListingItemParts(viewModel, items) },
     )
+
+    trade.Sheets()
 
     if (state is ContentDetailUiState.Error) CodeAtTheDoor(viewModel.listingId, items)
 
@@ -211,26 +242,29 @@ fun ListingDetailScreen(
             sheetState = sheetState,
         ) {
             val isFree = viewModel.listingSnapshot()?.isFree == true
-            OfferSheetContent(
-                isFree = isFree,
-                askingPrice = viewModel.listingSnapshot()?.price,
-                sending = offerSending,
-                errorText = offerError,
-                onSubmit = { amount, message ->
-                    if (!offerSending) {
-                        offerSending = true
-                        offerError = null
-                        viewModel.makeOffer(amount, message, onFailure = { offerError = it }) { ok ->
-                            offerSending = false
-                            if (ok) {
-                                sheetVisible = false
-                                toastKind = ToastKind.Success
-                                toastText = if (isFree) "Interest sent" else "Offer sent"
+            trade.OfferSheet(onClose = { sheetVisible = false }) { head ->
+                OfferSheetContent(
+                    head = head,
+                    isFree = isFree,
+                    askingPrice = viewModel.listingSnapshot()?.price,
+                    sending = offerSending,
+                    errorText = offerError,
+                    onSubmit = { amount, message ->
+                        if (!offerSending) {
+                            offerSending = true
+                            offerError = null
+                            viewModel.makeOffer(amount, message, onFailure = { offerError = it }) { ok ->
+                                offerSending = false
+                                if (ok) {
+                                    sheetVisible = false
+                                    toastKind = ToastKind.Success
+                                    toastText = if (isFree) "Interest sent" else "Offer sent"
+                                }
                             }
                         }
-                    }
-                },
-            )
+                    },
+                )
+            }
         }
     }
 
@@ -336,6 +370,19 @@ private fun openedItemOffer(
     if (viewModel.isOwnedByMe() || viewModel.isSold() || pays) return false
     if (viewModel.newestOfferSnapshot()?.stands == true) items.onMyOffer(listing.id) else items.onOffer(listing.id)
     return true
+}
+
+/** The way to an offer of money, and to "Withdraw", while the item is held. */
+@Composable
+private fun HeldOfferButton(
+    viewModel: ListingDetailViewModel,
+    items: ListingItemRoutes?,
+    showMyOffer: () -> Unit,
+) {
+    val label = viewModel.heldOffer.collectAsStateWithLifecycle().value ?: return
+    val modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5, vertical = Spacing.s2).testTag("listingDetail.heldOffer")
+    // The newer item pages keep an offer on a page of its own.
+    CareButton(label, { if (!openedItemOffer(viewModel, items)) showMyOffer() }, modifier, kind = CareButtonKind.Outlined)
 }
 
 /** The listing couldn't be read: whoever stands at the door without a connection still gets to their code. */
@@ -472,16 +519,17 @@ private fun MyOfferSheet(
             withdrawing = withdrawing,
             accepting = accepting,
             errorText = actionError,
-            onAccept = {
-                if (!withdrawing && !accepting) {
-                    accepting = true
-                    actionError = null
-                    viewModel.acceptCounter(onFailure = { actionError = it }) { ok ->
-                        accepting = false
-                        if (ok) onDone("Counter-offer accepted")
+            onAccept =
+                {
+                    if (!withdrawing && !accepting) {
+                        accepting = true
+                        actionError = null
+                        viewModel.acceptCounter(onFailure = { actionError = it }) { ok ->
+                            accepting = false
+                            if (ok) onDone("Counter-offer accepted")
+                        }
                     }
-                }
-            },
+                }.takeIf { viewModel.listingSnapshot()?.takesAYes != false },
             onWithdraw = {
                 if (!withdrawing && !accepting) {
                     withdrawing = true
@@ -528,6 +576,8 @@ private fun shareListing(
 
 @Composable
 private fun OfferSheetContent(
+    /** In place of the title where a trade can be offered: the item, and "Money" or "A trade". */
+    head: (@Composable () -> Unit)?,
     isFree: Boolean,
     askingPrice: Double?,
     sending: Boolean,
@@ -536,13 +586,17 @@ private fun OfferSheetContent(
 ) {
     // Starts at the asking price, as on web; a free listing sends interest without an amount.
     val initialAmount = askingPrice?.takeIf { it > 0 && !isFree }?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
-    var amountField by remember { mutableStateOf(TextFieldValue(initialAmount.orEmpty())) }
-    var messageField by remember { mutableStateOf(TextFieldValue("")) }
+    var amountField by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initialAmount.orEmpty())) }
+    var messageField by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     Column(
         modifier = Modifier.fillMaxWidth().padding(Spacing.s5),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        Text(text = "Make an offer", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
+        if (head != null) {
+            head()
+        } else {
+            Text(text = "Make an offer", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
+        }
         Text(
             text = "Send the seller your offer. Pickup details get worked out in chat.",
             fontSize = 13.sp,
@@ -612,7 +666,8 @@ private fun MyOfferSheetContent(
     withdrawing: Boolean,
     accepting: Boolean,
     errorText: String?,
-    onAccept: () -> Unit,
+    /** Null while the item is held: a counter can't be accepted then. */
+    onAccept: (() -> Unit)?,
     onWithdraw: () -> Unit,
 ) {
     val countered = offer.status == "countered"
@@ -655,7 +710,7 @@ private fun MyOfferSheetContent(
             )
         }
         Spacer(modifier = Modifier.height(Spacing.s1))
-        if (countered) {
+        if (countered && onAccept != null) {
             AcceptCounterButton(
                 amount = amount,
                 accepting = accepting,

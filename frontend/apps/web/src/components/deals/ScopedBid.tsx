@@ -97,7 +97,7 @@ function AnswerBody({ id, row, excluded, answer, total, extras, onExtras, onSave
 type Sheet = { kind: 'answer'; key: string } | { kind: 'extras' } | { kind: 'review' } | { kind: 'trip' } | null;
 
 function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }: {
-  gig: BidGig; bid: deals.ScopedBid | null; suggesting: boolean; onCancel: (() => void) | null; onSent: (terms: deals.BidTerms, note: string) => Promise<void>; onTaskChanged: () => void; user: string;
+  gig: BidGig; bid: deals.ScopedBid | null; suggesting: boolean; onCancel: (() => void) | null; onSent: (terms: deals.BidTerms, note: string, /** As it was when this form opened. */ readKey?: string) => Promise<void>; onTaskChanged: () => void; user: string;
 }) {
   const fixed = gig.style === 'set_price' && !suggesting;
   const name = `bid.${gig.id}`;
@@ -106,6 +106,8 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
   const [written, setDraft] = useState<BidDraft>(() => readDraft<BidDraft>(name, user)?.data ?? start());
   // On a set price the total is always the task's own.
   const draft = useMemo<BidDraft>(() => (fixed ? { ...written, amount: String(gig.price) } : written), [written, fixed, gig.price]);
+  // The page behind the form reads itself again, and they may not have read that.
+  const [readKey] = useState(gig.readKey);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [list, setList] = useState<deals.JobList | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -148,7 +150,7 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
     if (sending || !terms) return;
     setSending(true); setFailure(null);
     try {
-      await onSent(terms, draft.note);
+      await onSent(terms, draft.note, readKey);
       dropDraft(name);
     } catch (failed) {
       if (codeOf(failed) === 'SCOPE_CHANGED') { setSheet(null); onTaskChanged(); } else {
@@ -308,9 +310,9 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
     }
   };
 
-  const send = async (terms: deals.BidTerms, note: string, suggesting: boolean) => {
+  const send = async (terms: deals.BidTerms, note: string, suggesting: boolean, readKey?: string) => {
     const before = waiting?.updated_at;
-    const data = { amount: terms.bid_amount, message: note.trim() || null, starts_at: terms.starts_at ?? null, ends_at: terms.ends_at ?? null, scope: terms.scope };
+    const data = { amount: terms.bid_amount, message: note.trim() || null, starts_at: terms.starts_at ?? null, ends_at: terms.ends_at ?? null, scope: terms.scope, ...(readKey ? { read_key: readKey } : {}) };
     let sent: deals.ScopedBid | null = null;
     try {
       sent = (await askingAdult(() => (waiting ? gigs.updateBid(gigId, waiting.id, data) : gigs.placeBid({ gig_id: gigId, ...data, message: data.message ?? undefined, ...(setPrice && !suggesting ? { at_posted_price: true } : {}) })))).bid;
@@ -333,7 +335,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
     await run('back', () => gigs.withdrawBid(gigId, waiting.id), 'Withdrawn.', (now) => !now || !WAITING.includes(now.status));
   };
   const include = waiting?.counter_include ?? [];
-  const accept = () => run('accept', () => gigs.acceptCounter(gigId, String(waiting?.id), include.map((item) => item.key)), 'You said yes. They still pick and pay.', (now) => now?.counter_status === 'accepted');
+  const accept = () => run('accept', () => gigs.acceptCounter(gigId, String(waiting?.id), include.map((item) => item.key), gig.readKey), 'You said yes. They still pick and pay.', (now) => now?.counter_status === 'accepted');
   const decline = async () => {
     if (!(await askFirst({ title: 'Say no to this change?', description: 'Your own bid stays as you sent it.', confirmLabel: 'Say no', cancelLabel: 'Not now', variant: 'destructive' }))) return;
     await run('decline', () => gigs.declineCounter(gigId, String(waiting?.id)), 'You said no. Your bid stays.', (now) => now?.counter_status === 'declined');
@@ -350,7 +352,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
   const form = (suggesting: boolean, onCancel: (() => void) | null) => (
     // The task can change under it: what was answered stays, and only what is still asked goes out.
     <BidForm key={`${waiting?.updated_at ?? ''}:${suggesting}`} gig={gig} bid={waiting} suggesting={suggesting} user={me} onCancel={onCancel} onTaskChanged={() => { setMoved(true); onChanged(); }}
-      onSent={(terms, note) => send(terms, note, suggesting)} />
+      onSent={(terms, note, readKey) => send(terms, note, suggesting, readKey)} />
   );
   return (
     <section id="your-bid" tabIndex={-1} className={`scroll-mt-20 outline-none ${box}`} aria-label="Your bid" data-testid="scopedBid">
@@ -377,9 +379,10 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
           <Sent gig={gig} bid={waiting} timeSaid={!!reserved?.rows?.length} />
           {waiting.by_pantopus && waiting.status !== 'pending_payment' && !outdated && !reserved ? <InfoCard title="Nothing is booked yet" line="The poster still picks and pays. You can withdraw it until then." testId="bid.byPantopusLine" /> : null}
           {reserved ? null : waiting.status === 'pending_payment' ? <Note>They’re booking you now.</Note> : waiting.expires_at && !outdated ? <Note>They have until {pickBy(waiting.expires_at)} to pick.</Note> : null}
-          {waiting.status !== 'pending_payment' && isOpen ? (
+          {/* While somebody pays, only where the server says that withdrawing still goes. */}
+          {isOpen && (waiting.status !== 'pending_payment' || waiting.can_withdraw) ? (
             <div className="flex flex-wrap gap-2.5">
-              {reserved && !outdated ? null : setPrice && waiting.is_suggested_price
+              {waiting.status === 'pending_payment' || (reserved && !outdated) ? null : setPrice && waiting.is_suggested_price
                 ? <button type="button" onClick={() => setOpen('bid')} disabled={busy !== null} className={`flex-1 basis-40 ${FILLED_BUTTON}`}>Do it for {money(gig.price)} instead</button>
                 : <button type="button" onClick={() => setOpen('bid')} disabled={busy !== null} className={`flex-1 basis-40 ${outdated ? FILLED_BUTTON : QUIET_BUTTON}`} data-testid="bid.change">{outdated ? (setPrice ? 'Check your offer' : 'Check your bid') : setPrice ? 'Change it' : 'Change bid'}</button>}
               <button type="button" onClick={() => { void takeBack(); }} disabled={busy !== null || offline} className={`flex-1 basis-32 ${DANGER_BUTTON}`} data-testid="bid.takeBack">{busy === 'back' ? 'Saving…' : 'Withdraw offer'}</button>
@@ -389,7 +392,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
         </div>
       ) : bid?.status === 'accepted' ? (
         <>
-          <h3 className="text-[19px] font-bold leading-6 text-app-text">You were picked, for {money(bid.bid_amount)}.</h3>
+          <h3 className="text-[19px] font-bold leading-6 text-app-text">{mine.automatic_booking?.title ?? `You were picked, for ${money(bid.bid_amount)}.`}</h3>
           <Badge badge={bid.badge} />
           <Sent gig={gig} bid={bid} />
           <button type="button" onClick={onOpenChat} className={`w-full ${FILLED_BUTTON}`}>Open chat</button>

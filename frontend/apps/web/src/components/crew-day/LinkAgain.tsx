@@ -21,7 +21,8 @@ export function goneLink(error: unknown): GoneLink | null {
   if (status === 410 && code === 'LINK_OFF') return { why: 'off', title: title ?? 'This link no longer works', text: rest };
   if (status === 410 && code === 'LINK_ENDED') return { why: 'ended', title: title ?? 'This link has ended', text: rest };
   if (status === 410 && code === 'LINK_IN_ACCOUNT') return { why: 'account', title: title ?? 'This visit is in an account now', text: rest };
-  if (status === 404) return { why: 'unknown', title: "This link doesn't open a visit", text: 'Check that it is the whole link, or ask for a new one.' };
+  // OTHER_DAY_GONE is about another day it asked for. Its own visit is still there.
+  if (status === 404 && code !== 'OTHER_DAY_GONE') return { why: 'unknown', title: "This link doesn't open a visit", text: 'Check that it is the whole link, or ask for a new one.' };
   return null;
 }
 

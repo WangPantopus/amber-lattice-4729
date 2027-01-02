@@ -247,7 +247,7 @@ function Season({ businessId }: { businessId: string }) {
   // The button that paused or started the plan goes with it: focus stays on that plan's card.
   const [acted, setActed] = useState<{ plan: string } | null>(null);
   useEffect(() => { if (acted && (!document.activeElement || document.activeElement === document.body)) document.querySelector<HTMLElement>(`[data-plan="${acted.plan}"]`)?.focus(); }, [acted]);
-  const revoke = useCallback(() => {
+  const revoke = useCallback((gone = false) => {
     if (!active.current || denied.current) return;
     denied.current = true;
     version.current += 1;
@@ -257,7 +257,7 @@ function Season({ businessId }: { businessId: string }) {
     setDays([]);
     setRefused('');
     setReadOnly(true);
-    setProblem('Reload this page to check your access to the season plan.');
+    setProblem(gone ? "The season plan isn't available for this business." : 'Reload this page to check your access to the season plan.');
   }, []);
   // A refusal on any statement, export or change retires the whole private page.
   const read = useCallback(async <T,>(request: () => Promise<T>) => {
@@ -268,7 +268,7 @@ function Season({ businessId }: { businessId: string }) {
       return response;
     } catch (error) {
       const { status } = apiError(error);
-      if (!mine() || [401, 403, 404, 410].includes(status ?? 0)) revoke();
+      if (!mine() || [401, 403, 404, 410].includes(status ?? 0)) revoke(mine() && status === 404);
       throw error;
     }
   }, [mine, revoke]);

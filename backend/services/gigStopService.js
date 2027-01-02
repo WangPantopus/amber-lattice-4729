@@ -54,7 +54,7 @@ async function originalReason({ gigId, actorId, requestId, reason, reasonNote, r
   return saved.request.reason;
 }
 // Why somebody left can be private: only Pantopus reads these, and the other person of the task only that it was cancelled.
-const PRIVATE_REASONS = new Set(['emergency', 'safety_concern']);
+const PRIVATE_REASONS = new Set(['emergency', 'safety_concern', 'blocked']);
 const shownReason = reason => (reason && !PRIVATE_REASONS.has(reason) ? reason : null);
 /** `readerId`: whoever asks. Their own request comes back whole, because their app retries with it. */
 function project(data, readerId = data.request?.actor_id) {
@@ -103,10 +103,11 @@ async function preview({ gigId, actorId, action, reason = null, user = null }) {
   const said = reasonsFor(action);
   // A payment page that was left is let go with the task (execute), so it stands in the way of nothing.
   const left = data.eligible !== true && data.unavailableReason === 'PAYMENT_REVIEW' && ENDS_OPEN.has(action) && isOpen(data.gig)
-    && Boolean(await require('./gigPaymentAcceptance').openCheckout(gigId));
+    && Boolean(await require('./gigPaymentAcceptance').openCheckout(gigId) || await require('./deals/spend/taskBooking').askedFor(gigId));
   if (on) said.private_reasons = { ...said.private_reasons, choices: await lateFee.besideReasons(said.private_reasons.choices, data.lateFee, { actorId, terms: data.terms }) };
   return { action, terms: data.terms, eligible: data.eligible === true || left, unavailableReason: left ? null : data.unavailableReason || null,
     financialAction: data.financialAction, activeRequestId: data.activeRequestId || null, ...said,
+    ...await require('./deals/spend/taskBooking').besideStop({ gigId, actorId, action, reason }),
     // A policy fee below the provider's 50-cent minimum is not charged; the preview says why.
     ...(data.feeReason ? { feeStatus: data.feeStatus, feeReason: data.feeReason } : {}) };
 }
@@ -196,7 +197,12 @@ async function execute({ gigId, actorId, sessionScope, requestId, action, expect
   const original = await originalReason({ gigId, actorId, requestId, reason, reasonNote, reasonNoteHash });
   const told = waive && askAboutFee ? await lateFee.toldFor({ gigId, actorId, reason }) : null;
   // Nobody is booked yet and the payment page was left: its checkout goes first, a hold included. While the bank decides about it, the task waits.
-  if (ENDS_OPEN.has(action)) await require('./gigPaymentAcceptance').letGoOpenCheckout(gigId, actorId);
+  if (ENDS_OPEN.has(action)) {
+    // Pantopus is asking the bank for somebody at this moment: that is given up, and then the task is canceled, now or with the bank's answer.
+    const asked = await require('./deals/spend/taskBooking').wish(gigId, 'cancel', actorId, { gigId, actorId, sessionScope, requestId, action, expectedTerms, reason, reasonNote, reasonNoteHash, rollbackMode, askAboutFee });
+    if (asked === 'later') throw fail('STOP_PROVIDER_PENDING', 'The bank hasn’t answered yet. Nobody is booked, and the task is canceled as soon as it has.', 503);
+    await require('./gigPaymentAcceptance').letGoOpenCheckout(gigId, actorId);
+  }
   let data = await rpc('begin_gig_stop', { p_gig_id: gigId, p_actor_id: actorId, p_session_scope: sessionScope,
     p_request_id: requestId, p_action: action, p_expected: expectedTerms, p_reason: original, p_rollback_mode: rollbackMode,
     ...(waive ? { p_waive: true } : {}), ...(askAboutFee ? { p_ask: true, ...(told ? { p_told: told } : {}) } : {}) });

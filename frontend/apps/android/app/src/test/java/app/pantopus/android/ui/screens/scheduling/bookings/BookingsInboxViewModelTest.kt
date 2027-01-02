@@ -147,7 +147,7 @@ class BookingsInboxViewModelTest {
             // Optimistic: the only pending row leaves, so the segment reads empty immediately.
             assertTrue(vm.state.value is BookingsInboxUiState.Empty)
             advanceUntilIdle()
-            coVerify { repo.approveBooking(SchedulingOwner.Personal, "b2") }
+            coVerify { repo.approveBooking(SchedulingOwner.Personal, "b2", any()) }
         }
 
     @Test

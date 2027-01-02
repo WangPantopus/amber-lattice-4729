@@ -320,14 +320,14 @@ private fun WhileOn(
 internal fun NavGraphBuilder.sheetOver(
     route: String,
     arguments: List<NamedNavArgument>,
-    content: @Composable () -> Unit,
+    content: @Composable (NavBackStackEntry) -> Unit,
 ) = dialog(
     route = route,
     arguments = arguments,
     dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-) {
+) { entry ->
     // The sheet darkens the page itself: this window under it adds nothing.
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window
     SideEffect { window?.setDimAmount(0f) }
-    content()
+    content(entry)
 }

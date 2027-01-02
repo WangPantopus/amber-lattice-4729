@@ -133,7 +133,7 @@ function clockProblem(windows, zone, now, until) {
 /**
  * The poster's terms for one task: { terms, problems, summary, … }. The task's own times win over the goal's.
  */
-function forPoster(gig, given, now, { negotiation = false, reserving = false, live = null } = {}) {
+function forPoster(gig, given, now, { negotiation = false, reserving = false, live = null, then = null } = {}) {
   const zone = places.gigZone(gig);
   const local = words.at(now, zone);
   const problems = [];
@@ -149,7 +149,7 @@ function forPoster(gig, given, now, { negotiation = false, reserving = false, li
   if (until.toMillis() <= local.toMillis()) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
   else if (from && until > from) problems.push({ field: 'until', line: `The task starts ${words.shortWhen(from, local)}. Choose an earlier time.` });
   else if (Number.isFinite(deadline) && until.toMillis() > deadline) problems.push({ field: 'until', line: `The task closes ${words.shortWhen(words.at(deadline, zone), local)}. Choose an earlier time.` });
-  const choices = posterLevels(gig, negotiation, { ...given, reserving });
+  const choices = posterLevels(gig, negotiation, { ...given, reserving, then });
   const handle = Boolean(given.handle || given.auto);
   if (handle && !reserving) problems.push({ field: 'auto', line: levels.OFF_LINE });
   if (handle && !given.limit_cents) problems.push({ field: 'limit_cents', line: 'Say the most you’d pay. I never reserve anyone above it.' });
@@ -173,7 +173,7 @@ function forPoster(gig, given, now, { negotiation = false, reserving = false, li
 /** How much Pantopus does for a poster (levels.js). */
 function posterLevels(gig, negotiation, chosen) {
   const fixed = ['set_price', 'need_now'].includes(gigPriceRules.priceStyle(gig));
-  return levels.list('poster', chosen, { negotiate: !negotiation ? levels.OFF_LINE : fixed ? 'This task has a set price, so there’s nothing to negotiate.' : null, handle: chosen.reserving ? null : levels.OFF_LINE,
+  return levels.list('poster', chosen, { negotiate: !negotiation ? levels.OFF_LINE : fixed ? 'This task has a set price, so there’s nothing to negotiate.' : null, handle: chosen.reserving ? null : levels.OFF_LINE, then: chosen.reserving ? chosen.then : null,
     also: chosen.level === 'negotiate' && chosen.target_cents ? `I also negotiate, starting at ${words.dollars(chosen.target_cents)}.` : null });
 }
 
@@ -267,7 +267,7 @@ function negotiationRows(gig, terms) {
 // A weekend plan is put together with its helper, job by job (learn/weekend.js).
 const ASKS_FIRST = 'A weekend plan asks before each job.';
 /** The helper's search: from their home, in its zone. */
-function forHelper(home, given, now, { adult = null, negotiation = false, automatic = false, unpaid = null, live = null, raw = null } = {}) {
+function forHelper(home, given, now, { adult = null, negotiation = false, automatic = false, unpaid = null, lacking = null, live = null, raw = null } = {}) {
   const filled = live ? use().kinds(raw, given, live) : { categories: given.categories };
   const problems = [];
   // Asked once, the way a first bid asks; a search for someone who can't take a task would only ever find nothing.
@@ -310,6 +310,7 @@ function forHelper(home, given, now, { adult = null, negotiation = false, automa
   if (given.auto) {
     if (planned) problems.push({ field: 'auto', line: ASKS_FIRST });
     else if (!automatic) problems.push({ field: 'auto', line: 'This isn’t available right now.' });
+    else if (lacking) problems.push({ field: 'auto', code: lacking.code, line: lacking.line, blocked: lacking });
     if (!rate) problems.push({ field: 'min_net_cents_per_hour', line: 'Say the least you work for by the hour. I never go under it.' });
     if (level !== 'negotiate' && known.size && !covers.length) problems.push({ field: 'covers', line: 'Say what you can do and bring. I never promise anything else.' });
     if (!trip && !perMile) problems.push({ field: 'trip_minutes', line: 'Say how long you’d travel, or what a mile costs you, so that I count it.' });
@@ -317,8 +318,8 @@ function forHelper(home, given, now, { adult = null, negotiation = false, automa
   }
   const more = { target_cents_per_hour: target ?? null, last_cents_per_hour: last ?? null, covers, other_minutes: given.other_minutes ?? 0, start_talks: given.start_talks ?? true, per_day: given.per_day ?? 3 };
   const terms = { role: 'helper', level, ...more, categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone, auto: given.auto ? { most_jobs: given.auto.most_jobs } : null, ...(live ? { learned: filled.learned } : {}), ...(planned ? { plan: planned.plan } : {}) };
-  const byItself = planned ? ASKS_FIRST : automatic ? null : levels.OFF_LINE;
-  return { terms, problems, levels: levels.list('helper', terms, { negotiate: negotiation ? null : levels.OFF_LINE, handle: byItself, also: terms.auto && level === 'negotiate' && target ? `I also negotiate, starting at ${words.dollars(target)} an hour.` : null }), automatic: { title: 'Handle everything', line: 'I say yes to matching jobs within your rules. The poster still picks and pays.', offered: !byItself, why: byItself, most: 5 }, covers_options: options, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
+  const byItself = planned ? ASKS_FIRST : !automatic ? levels.OFF_LINE : lacking ? lacking.line : null;
+  return { terms, problems, levels: levels.list('helper', terms, { negotiate: negotiation ? null : levels.OFF_LINE, handle: byItself, blocked: byItself && !planned && automatic ? lacking : null, also: terms.auto && level === 'negotiate' && target ? `I also negotiate, starting at ${words.dollars(target)} an hour.` : null }), automatic: { title: 'Handle everything', line: 'I say yes to matching jobs within your rules. The poster still picks and pays.', offered: !byItself, why: byItself, most: 5 }, covers_options: options, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
 }
 
 /** What a helper can say they do and bring, for the kinds of work they chose: [{ category, items: [{ key, label }] }]. */

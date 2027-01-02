@@ -148,6 +148,24 @@ export interface CatalogCategory {
   is_active: boolean;
 }
 
+/** A count for each size, or flavor, or color (docs/product/stock-by-size/api.md): only on an item counted one by one. */
+export interface OptionCounts {
+  group_id: string;
+  /** The shop's own word: "Size", "Flavor". */
+  group_name: string;
+  total: number;
+  /** `sold_out`: none is left, or the shop marked it. */
+  options: { option_id: string; name: string; left: number; sold_out: boolean }[];
+  /** An older version of Pantopus wrote another total beside the sizes: each one is counted again. */
+  doubtful?: boolean;
+}
+
+/** What the item's form sends. `seen`: the number it opened with; `left` equal to it means "not touched". */
+export interface OptionCountsInput {
+  group_id: string;
+  counts: { option_id: string; left: number; seen?: number }[];
+}
+
 export interface CatalogItem {
   id: string;
   business_user_id: string;
@@ -177,6 +195,8 @@ export interface CatalogItem {
   track_inventory?: boolean;
   /** The business's own reads only: a public page says `in_stock` and `low_stock`. */
   stock_quantity?: number | null;
+  /** The business's own reads only, and only when each size is counted. */
+  option_counts?: OptionCounts | null;
   in_stock?: boolean;
   prep_minutes?: number | null;
   /** The register it is kept in step with. */
@@ -657,6 +677,7 @@ export async function createCatalogItem(businessId: string, data: {
   in_stock?: boolean;
   track_inventory?: boolean;
   stock_quantity?: number | null;
+  option_counts?: OptionCountsInput | null;
   prep_minutes?: number | null;
   modifiers?: ModifierGroup[];
   /** One id per intended item, reused on a retry, so a lost reply can't add it twice. */
@@ -731,6 +752,8 @@ export async function updateCatalogItem(businessId: string, itemId: string, data
   in_stock: boolean;
   track_inventory: boolean;
   stock_quantity: number | null;
+  /** null goes back to one count for the item. */
+  option_counts: OptionCountsInput | null;
   prep_minutes: number | null;
   modifiers: ModifierGroup[];
 }>): Promise<{ item: CatalogItem }> {

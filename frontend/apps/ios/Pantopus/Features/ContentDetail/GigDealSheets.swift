@@ -144,7 +144,7 @@ private struct GigTalkPages: ViewModifier {
             ) {
                 Button("See the discussion") { pages.talking = viewModel.helperTalk.map { GigTalking(talkId: $0.id) } }
                 Button(viewModel.viewerCanEditBid ? "Change my bid" : "Send a bid", role: .destructive) {
-                    pages.form = BidFormTarget(gigId: viewModel.gigId)
+                    pages.form = viewModel.formTarget()
                 }
                 Button("Not now", role: .cancel) {}
             } message: {
@@ -194,8 +194,13 @@ struct GigHelperTalk: View {
 struct GigCompareEntry: View {
     let viewModel: GigDetailViewModel
     @Binding var pages: GigDealPages
+    /// What came of a sheet over this: allowed, taken back, or why it couldn't be.
+    let onSaid: (String, ToastKind) -> Void
+    @Environment(\.scenePhase) private var scenePhase
     @State private var page: GigCompareResponse?
     @State private var instructing: LetPantopusModel?
+    @State private var booking: BookingAsk?
+    @State private var hours: HoursOfDeal?
 
     /// Another bid, or one that changed: what is said here is read again.
     private var bidsKey: [String] {
@@ -213,25 +218,51 @@ struct GigCompareEntry: View {
             ) { pages.comparing = GigComparing() }
             if let page, DealAgentFlags.shared.isOn {
                 LetPantopusCard(page: page, isOffers: viewModel.priceStyle == .setPrice, identifier: "gigDetail.letPantopus") {
-                    instructing = LetPantopusModel(gigId: viewModel.gigId, ruleId: page.liveDeal?.id)
+                    instruct()
                 }
+            }
+            if let before = page?.beforeBooking, let dealId = page?.liveDeal?.id {
+                BeforeBookingLine(before: before, dealId: dealId) { hours = $0 }
             }
         }
         .padding(.horizontal, Spacing.s5)
         .padding(.top, 22)
         .task(id: bidsKey) { await read() }
         .task { await GigRoom.hearReservations { await read() } }
+        .task { await GigRoom.hearStatus(of: viewModel.gigId) { await read() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await read() } } }
         .onChange(of: pages.comparing) { before, after in if before != nil, after == nil { Task { await read() } } }
         .sheet(item: $instructing) { sheet in
             LetPantopusSheet(
                 model: sheet,
                 onUse: { _ in
                     instructing = nil
-                    Task { await read() }
+                    askToBook(sheet.bookingAsk)
                 },
                 onManual: { instructing = nil },
                 onClose: { instructing = nil }
             )
+        }
+        .asksToBook($booking, gigId: viewModel.gigId, onChange: instruct) { words in said(words, .success) }
+        .changesHoldHours($hours) { said($0, $1) }
+    }
+
+    private func said(_ words: String?, _ kind: ToastKind) {
+        if let words { onSaid(words, kind) }
+        Task { await read() }
+    }
+
+    private func instruct() {
+        instructing = LetPantopusModel(gigId: viewModel.gigId, ruleId: page?.liveDeal?.id)
+    }
+
+    /// "Handle everything" was turned on: whether I may also book is asked on a page of its own, once the sheet has closed.
+    private func askToBook(_ next: BookingAsk?) {
+        Task {
+            await read()
+            guard let next else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            booking = next
         }
     }
 

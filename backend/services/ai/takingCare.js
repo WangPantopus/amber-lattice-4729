@@ -23,6 +23,7 @@ const { linkFor } = require('./appGuide');
 const pauses = require('./pauses');
 const rules = require('./rules');
 const followUps = require('./followUps');
+const orderReminders = require('./orderReminders');
 const homeAsks = require('../homeAsks');
 const orderHelp = require('../businessCommerce/orderHelp');
 const { money } = require('../businessMoney/shared');
@@ -31,7 +32,7 @@ const tables = require('../tables');
 const dealRows = require('../deals/rows');
 const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, daysFrom, fullClock } = require('./plainTimes');
 
-const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs, plan alerts and shop watches have stopped. Your briefings stay on.';
+const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, reminders to order again, check-backs, plan alerts and shop watches have stopped. Your briefings stay on.';
 // With forecast checks on the page, they stop too.
 const PAUSED_WITH_CHECKS = PAUSED_LINE.replace('plan alerts and shop watches', 'plan alerts, forecast checks for your plans and shop watches');
 // With a search or a comparison that waits, those too, and that they don't come back by themselves.
@@ -75,8 +76,8 @@ async function alertsOf(userId) {
 async function facts(userId, now, reader = null, user = null) {
   // Read beside the rest: only the deals have to know it first.
   const pausing = pauses.pausedAt(userId);
-  const [paused, ruleRows, waiting, plans, alerts, asks, refunds, forecasts, checks, tableRows, deals] = await Promise.all([
-    pausing, rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
+  const [paused, ruleRows, waiting, reminders, plans, alerts, asks, refunds, forecasts, checks, tableRows, deals] = await Promise.all([
+    pausing, rules.readRules(userId), followUps.listWaiting(userId), orderReminders.list(userId), planSeries.waitingOf(userId), alertsOf(userId),
     homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine({ id: userId, role: null }, { now, reader, asking: false }),
     // Deals are for people with their own switches (services/deals). Without the person their role isn't known, and there are none.
     user ? pausing.then((since) => dealRows.rowsOf(user, { now: DateTime.fromMillis(now, { zone: reader || 'UTC' }), paused: since })) : { on: false, coming: [], off: [] },
@@ -91,6 +92,7 @@ async function facts(userId, now, reader = null, user = null) {
     on,
     off: ruleRows.filter((rule) => !rule.enabled),
     waiting,
+    reminders,
     series,
     alerts: alerts.off ? [] : alerts.alerts,
     alertsOff: alerts.off ? alerts.alerts : [],
@@ -110,7 +112,7 @@ async function facts(userId, now, reader = null, user = null) {
 
 const TABLE_STATES = ['asked', 'held', 'other_time', 'taken'];
 
-const countOf = (found) => found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.asks.length + found.refunds.length + found.forecasts.length + found.tables.length + found.deals.coming.length;
+const countOf = (found) => found.on.length + found.waiting.length + found.reminders.length + found.series.length + found.alerts.length + found.asks.length + found.refunds.length + found.forecasts.length + found.tables.length + found.deals.coming.length;
 
 /** The line under Needs you: { count, paused, line }. Throws when it can't be read. */
 async function summary(userId, now = new Date(), user = null) {
@@ -260,6 +262,20 @@ function checkBackRow(item, { now, state }) {
       style: 'destructive', id: item.id, confirm: { title: 'Cancel the check-back?', body: "Pantopus won't look at this again.", yes: 'Cancel it', no: 'Keep it' },
     })],
   }, { state, pausedLine: at < now ? `Paused. It was set for ${when}.` : PAUSED_ROW });
+}
+
+/** "Remind me to order this again": skipping, pausing and changing one are on the order's own page. */
+function reminderRow(one, { state }) {
+  // Two orders at one shop are told apart by what they were.
+  const about = (line) => [one.what, line].filter(Boolean).join(' · ');
+  return row({
+    id: `order_reminder:${one.id}`, kind: 'check_back', title: `Order again at ${clip(one.shop_name, 80)}`, at: one.next_on && `${one.next_on}T12:00:00Z`,
+    line: about(one.next_line), sentence: `${about(one.line)}.`, next: one.next_line, note: 'One notice on that day, when it can be ordered. Nothing is ordered by itself.',
+    controls: [
+      control('open', 'Open the order', { link: `pantopus://order/${one.order_id}` }),
+      control('cancel_check_back', 'End it', { style: 'destructive', id: one.id, confirm: { title: 'End this reminder?', body: "Pantopus won't remind you to order this again.", yes: 'End it', no: 'Keep it' } }),
+    ],
+  }, { state, pausedLine: about(PAUSED_ROW) });
 }
 
 function alertRow(alert, { now, state, off }) {
@@ -585,7 +601,7 @@ async function rowsNow(user, now, { weather = true } = {}) {
     ? withForecast(weeklyRow(rule, { plan: planOf.get(rule.config?.latest_plan_id), runs: runs.get(rule.id), now, state: as }), forecastOf.get(rule.config?.latest_plan_id))
     : pickupRow(rule, { name: nameFor(rule), next: pickupOf.get(rule.id), runs: runs.get(rule.id), now, state: as }));
   const comingUp = [
-    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => withForecast(seriesRow(one, { now, state }), weekly.has(one.plan.post_id) ? null : forecastOf.get(one.plan.post_id))), ...found.asks.map((ask) => askRow(ask, { now })),
+    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.reminders.map((one) => reminderRow(one, { state })), ...found.series.map((one) => withForecast(seriesRow(one, { now, state }), weekly.has(one.plan.post_id) ? null : forecastOf.get(one.plan.post_id))), ...found.asks.map((ask) => askRow(ask, { now })),
       ...found.refunds.map((one) => refundRow(one, { now })), ...forecasts.map((one) => forecastRow(one, { now, state })),
       ...found.tables.map((one) => tableRow(one, { now })), ...found.deals.coming].sort(byDecision),
     ...found.alerts.map((alert) => alertRow(alert, { now, state })),
@@ -648,7 +664,7 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
 async function pausePreview(user, { deviceZone = null, now: at = new Date() } = {}) {
   const now = clockIn(await zoneFor(user.id, deviceZone), at);
   const found = await facts(user.id, at.getTime(), now.zoneName, user);
-  const others = found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.forecasts.length;
+  const others = found.on.length + found.waiting.length + found.reminders.length + found.series.length + found.alerts.length + found.forecasts.length;
   return dealRows.pausePreview(user, { others, now });
 }
 

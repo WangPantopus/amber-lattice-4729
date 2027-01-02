@@ -13,6 +13,9 @@ const MAX_LOCATIONS = 500;
 // Locations nobody comes to.
 const NOT_VISITED = new Set(['service_area_only', 'mailing_only']);
 
+/** Somewhere an order can be picked up. */
+const isVisited = (row) => Boolean(row.address) && !NOT_VISITED.has(row.location_type);
+
 const listedAt = (item) => (Array.isArray(item?.available_at_location_ids) ? item.available_at_location_ids : []);
 
 async function openLocations(businessId) {
@@ -61,7 +64,7 @@ async function leftWithout(businessId, removedId) {
 /** How many orders are still to be made and picked up at a location. */
 async function openOrdersAt(businessId, locationId) {
   const { count, error } = await supabaseAdmin.from('BusinessOrder').select('id', { count: 'exact', head: true })
-    .eq('business_user_id', businessId).eq('location_id', locationId).eq('fulfillment_mode', 'pickup')
+    .eq('business_user_id', businessId).eq('location_id', locationId).in('fulfillment_mode', require('./carSide').PICKUP_MODES)
     .in('status', ['placed', 'accepted', 'preparing', 'ready']);
   if (error) throw new Error(error.message);
   return count || 0;
@@ -113,7 +116,7 @@ async function pickupNames(businessId) {
       .eq('business_user_id', businessId).limit(1000);
     if (error) throw new Error(error.message);
     const rows = data || [];
-    const open = rows.filter((row) => row.is_active && row.address && !NOT_VISITED.has(row.location_type));
+    const open = rows.filter((row) => row.is_active && isVisited(row));
     return new Map(rows.filter((row) => open.length > 1 || !row.is_active).map((row) => [row.id, placeName(row)]));
   } catch (err) {
     logger.warn('businessCommerce.pickup_names_unread', { businessId, error: err.message });
@@ -121,4 +124,4 @@ async function pickupNames(businessId) {
   }
 }
 
-module.exports = { NOT_VISITED, isShown, pickupAt, pickupNames, placeName, MAX_LOCATIONS, openLocations, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, openOrdersAt, bookedAt };
+module.exports = { NOT_VISITED, isShown, isVisited, pickupAt, pickupNames, placeName, MAX_LOCATIONS, openLocations, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, openOrdersAt, bookedAt };

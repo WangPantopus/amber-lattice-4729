@@ -61,6 +61,7 @@ import com.squareup.moshi.Moshi
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -241,13 +242,22 @@ class GigsRepository
         ): NetworkResult<GigBidMutationResponse> =
             safeApiCall { api.counterBid(gigId, bidId, CounterBidBody(amount = amount, message = message, include = include)) }
 
+        /** The poster has read the card of a booking that Pantopus made. Once for each booking; twice changes nothing. */
+        suspend fun bookingSeen(gigId: String): NetworkResult<Unit> =
+            safeApiCall {
+                // It answers without a body.
+                val answer = api.bookingSeen(gigId)
+                if (!answer.isSuccessful) throw HttpException(answer)
+            }
+
         /** `POST .../counter/accept` — bidder takes the poster's counter amount. */
         suspend fun acceptCounterOffer(
             gigId: String,
             bidId: String,
             /** What the counter also asks for, as it was shown. */
             include: List<String>? = null,
-        ): NetworkResult<GigBidMutationResponse> = safeApiCall { api.acceptCounterOffer(gigId, bidId, AcceptCounterBody(include)) }
+            readKey: String? = null,
+        ): NetworkResult<GigBidMutationResponse> = safeApiCall { api.acceptCounterOffer(gigId, bidId, AcceptCounterBody(include, readKey)) }
 
         /** `POST .../counter/decline` — bidder declines; original bid stands. */
         suspend fun declineCounterOffer(

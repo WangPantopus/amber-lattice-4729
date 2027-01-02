@@ -2,17 +2,17 @@
 
 // E8 — Group Event Roster & Seats. Presentational: a capacity header (seats
 // filled + bar + confirmed/pending/waitlisted stats), the seated attendee list,
-// and the waitlist with per-row "Promote to seat" (enabled only while a seat is
-// open). The host can message everyone and nudge the seat cap. Data + actions
+// and the invitation review for this class. The host can message everyone
+// and nudge the seat cap. Data + actions
 // are wired by the roster page.
 
-import { ArrowUp, Megaphone, Minus, Plus, UserPlus, Users } from "lucide-react";
+import type { ReactNode } from "react";
+import { Megaphone, Minus, Plus, UserPlus, Users } from "lucide-react";
 import clsx from "clsx";
-import type { BookingAttendee, WaitlistEntry } from "@pantopus/types";
+import type { BookingAttendee } from "@pantopus/types";
 import type { Pillar } from "@/components/scheduling/pillarTokens";
 import { pillarTokens } from "@/components/scheduling/pillarTokens";
 import { Avatar, CapacityBar, SectionOverline, Stat } from "./ui";
-import { fmtDate } from "./format";
 import type { Capacity } from "./roster";
 
 function RsvpChip({ status }: { status: BookingAttendee["rsvp_status"] }) {
@@ -39,8 +39,6 @@ export default function RosterSeats({
   capacity,
   attendees,
   waitlist,
-  promotingId,
-  onPromote,
   onMessageAll,
   onAdjustCapacity,
   onAddAttendee,
@@ -48,10 +46,7 @@ export default function RosterSeats({
   pillar: Pillar;
   capacity: Capacity;
   attendees: BookingAttendee[];
-  waitlist: WaitlistEntry[];
-  promotingId: string | null;
-  /** Absent for someone who can't promote: the waitlist is then only read. */
-  onPromote?: (entry: WaitlistEntry) => void;
+  waitlist: ReactNode;
   onMessageAll?: () => void;
   onAdjustCapacity?: (next: number) => void;
   onAddAttendee?: () => void;
@@ -114,59 +109,7 @@ export default function RosterSeats({
         )}
       </div>
 
-      {/* Waitlist */}
-      {waitlist.length > 0 && (
-        <div>
-          <SectionOverline className="mb-2">
-            Waitlist · {waitlist.length}
-            {capacity.open > 0 &&
-              ` · ${capacity.open} seat${capacity.open === 1 ? "" : "s"} open`}
-          </SectionOverline>
-          <ul className="space-y-2">
-            {waitlist.map((w, i) => {
-              const canPromoteRow = capacity.open > 0;
-              const busy = promotingId === w.id;
-              return (
-                <li
-                  key={w.id}
-                  className="rounded-xl border border-app-border bg-app-surface p-3 shadow-sm"
-                >
-                  <div className="flex items-center gap-3">
-                    <Avatar name={w.invitee_name} pillar={pillar} size={36} />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold text-app-text">
-                        {w.invitee_name || w.invitee_email || "Guest"}
-                      </p>
-                      <p className="truncate text-[11px] text-app-text-muted">
-                        #{i + 1} · joined {fmtDate(w.created_at)}
-                      </p>
-                    </div>
-                  </div>
-                  {onPromote && <button
-                    type="button"
-                    onClick={() => onPromote(w)}
-                    disabled={!canPromoteRow || busy}
-                    className={clsx(
-                      "mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition",
-                      canPromoteRow
-                        ? clsx(tk.bgSoft, tk.text)
-                        : "cursor-not-allowed bg-app-surface-sunken text-app-text-muted",
-                    )}
-                  >
-                    <ArrowUp className="h-3.5 w-3.5" aria-hidden />
-                    {busy ? "Promoting…" : "Promote to seat"}
-                  </button>}
-                  {onPromote && !canPromoteRow && (
-                    <p className="mt-1.5 text-center text-[10px] text-app-text-muted">
-                      Open a seat to promote
-                    </p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
+      {waitlist}
 
       {/* Host controls — at bottom per design order (CapacityHeader → Seated → Waitlist → HostControls) */}
       {(onAddAttendee || onAdjustCapacity || onMessageAll) && (

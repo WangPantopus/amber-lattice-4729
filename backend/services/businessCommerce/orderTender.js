@@ -125,10 +125,11 @@ function tenderPreview(tender) {
 }
 
 /**
- * How a card charge of an order paid partly by gift card divides: the gift card pays the sale first, then the tax,
- * then the tip. Pantopus's percent is taken on the sale the buyer's card pays, and only on that (the business paid
- * its rate on the gift card's money when the gift card was sold, and gets it back for tax and tip: giftCards.returnFee). Answers { saleCents, taxCents, tipCents }, whose
- * sum is what the card is charged.
+ * How a card charge of an order paid partly by gift card divides: the gift card pays the sale first, then what bringing or sending
+ * the order costs (its fee, then the charges of single big items), then the tax, then the tip. Pantopus's percent is taken on the sale
+ * the buyer's card pays, and only on that (the business paid its rate on the gift card's money when the gift card was sold, and gets it
+ * back for everything but the sale: giftCards.returnFee). Answers { saleCents, feeCents, chargesCents, taxCents, tipCents }, whose sum
+ * is what the card is charged. Fee and charges are zero for every pickup.
  */
 function cardShare(order) {
   let gift = order.gift_card_applied_cents || 0;
@@ -138,21 +139,47 @@ function cardShare(order) {
     return cents - paid;
   };
   const saleCents = take(order.subtotal_cents - (order.discount_cents || 0));
+  const feeCents = take(order.fulfillment_fee_cents || 0);
+  const chargesCents = take(order.item_charges_cents || 0);
   const taxCents = take(order.tax_cents || 0);
   const tipCents = take(order.tip_cents || 0);
-  return { saleCents, taxCents, tipCents };
+  return { saleCents, feeCents, chargesCents, taxCents, tipCents };
+}
+
+const PARTS = ['sale', 'fee', 'charges', 'tax', 'tip'];
+
+/**
+ * What went back of each part of an order, in cents: { sale, fee, charges, tax, tip }. The one rule for it: money back comes off the goods
+ * the card or the gift card paid for first, then off the fee and the charges of bringing or sending it, then the tax, and the tip last. Free delivery stays free: what an
+ * order was priced with is never priced again. Told apart for the card and the gift card, as each gets back only what it paid.
+ */
+function backOf(order, payment, giftBack = 0) {
+  const share = cardShare(order);
+  const cents = { sale: order.subtotal_cents - (order.discount_cents || 0), fee: order.fulfillment_fee_cents || 0, charges: order.item_charges_cents || 0,
+    tax: order.tax_cents || 0, tip: order.tip_cents || 0 };
+  let onCard = payment?.refunded_amount || 0;
+  let onGift = giftBack;
+  return Object.fromEntries(PARTS.map((part) => {
+    const byCard = share[`${part}Cents`];
+    const [card, gift] = [Math.min(onCard, byCard), Math.min(onGift, cents[part] - byCard)];
+    onCard -= card;
+    onGift -= gift;
+    return [part, card + gift];
+  }));
 }
 
 /**
  * What a card and a gift card paid of an order's goods, and what is left of it: { card, gift }, each { paid, left } in cents.
- * A part given back comes off the goods and never takes the tax or the tip back (businessMoney/refunds.repricedShare, statementPart).
+ * A part given back comes off the goods and never takes the tax, the tip or what it cost to bring or send it back while there are goods
+ * left (businessMoney/refunds.repricedShare, statementPart, backOf).
  * `payment` is the order's settled card payment, or null.
  */
 function goodsOf(order, payment, giftBack = 0) {
-  const { saleCents, taxCents, tipCents } = cardShare(order);
+  const { saleCents, feeCents, chargesCents, taxCents, tipCents } = cardShare(order);
   const applied = order.gift_card_applied_cents || 0;
-  const giftSale = applied - ((order.tax_cents || 0) - taxCents) - ((order.tip_cents || 0) - tipCents);
-  const cardLeft = !payment || payment.payment_status === 'refunded_full' ? 0 : payment.amount_total - (payment.refunded_amount || 0) - taxCents - tipCents;
+  const giftSale = order.subtotal_cents - (order.discount_cents || 0) - saleCents;
+  const cardLeft = !payment || payment.payment_status === 'refunded_full' ? 0
+    : payment.amount_total - (payment.refunded_amount || 0) - feeCents - chargesCents - taxCents - tipCents;
   return {
     card: { paid: payment ? saleCents : 0, left: Math.max(0, Math.min(saleCents, cardLeft)) },
     gift: { paid: giftSale, left: giftBack >= applied ? 0 : Math.max(0, giftSale - giftBack) },
@@ -519,8 +546,7 @@ async function afterFullRefund(order, payment = null) {
 
 /**
  * Some of an order's money went back, to the card or the gift card. A part: on a punch card that counts dollars, the order counts
- * for what is left of its sale. As for the shop's share (businessMoney/refunds.repricedShare), a part comes off the sale alone and
- * never off the tax or the tip. All of it: what the order earned is taken back, on every card. Both totals are read here, after
+ * for what is left of its sale: a part comes off the goods first (backOf). All of it: what the order earned is taken back, on every card. Both totals are read here, after
  * the refund was saved, so of two at once the later sees both. Any number of times. Answers true when it is
  * settled, "open" when the punch card doesn't show the sale (not yet, or no more: it keeps its newest 200 entries), which nothing here
  * takes for settled, and false when it failed. Never throws.
@@ -546,7 +572,7 @@ async function afterSomeRefund(order) {
     // Not `cardVoided`, which takes a card it can't read for one that stands: here that is asked again.
     const all = cardAll && (giftBack >= giftPaid || (await giftCards.readCard(order.gift_card_id))?.status === 'voided');
     const said = await loyalty.lower({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}`,
-      saleCents: all ? 0 : Math.max(0, order.subtotal_cents - (order.discount_cents || 0) - made.since) });
+      saleCents: all ? 0 : Math.max(0, order.subtotal_cents - (order.discount_cents || 0) - Math.min(made.since, backOf(order, own, giftBack).sale)) });
     // A card that counts orders keeps its stamp until all of the money is back.
     if (all && said?.reason === 'COUNTS_ORDERS') return await afterFullRefund(order);
     return said?.reason === 'NOT_CREDITED' ? 'open' : Boolean(said);
@@ -946,16 +972,18 @@ function partsOf(order) {
 /**
  * What gift cards paid of a business's orders in a month, for its statement: the statement's own lines are card
  * payments, and the sales tax and tips a gift card paid are in none of them. Answers { orders, paid_cents, tax_cents,
- * tips_cents }, less what went back, or null when there were none.
+ * tips_cents }, less what went back, or null when there were none. `fulfillment_cents` is there only where a gift card paid for bringing or
+ * sending an order.
  */
 async function statementPart(businessUserId, { from, to }) {
   const rows = await shared.readAllRows((a, b) => supabaseAdmin.from('BusinessOrder')
-    .select('id, subtotal_cents, discount_cents, tax_cents, tip_cents, gift_card_id, gift_card_applied_cents', { count: 'exact' })
+    .select('id, subtotal_cents, discount_cents, tax_cents, tip_cents, fulfillment_fee_cents, item_charges_cents, gift_card_id, gift_card_applied_cents', { count: 'exact' })
     .eq('business_user_id', businessUserId).gt('gift_card_applied_cents', 0).in('status', ['accepted', 'preparing', 'ready', 'completed'])
     .gte('accepted_at', from).lt('accepted_at', to).order('id').range(a, b));
   if (!rows.length) return null;
   const back = await refundedOf(rows);
   const out = { orders: 0, paid_cents: 0, tax_cents: 0, tips_cents: 0 };
+  let fulfillment = 0;
   for (const order of rows) {
     const returned = back.get(order.id) || 0;
     // All of it went back: a gift card paid nothing of this order in the end, so it is not one of these.
@@ -966,11 +994,13 @@ async function statementPart(businessUserId, { from, to }) {
     const share = cardShare(order);
     out.tax_cents += (order.tax_cents || 0) - share.taxCents;
     out.tips_cents += (order.tip_cents || 0) - share.tipCents;
+    const gone = backOf(order, null, returned);
+    fulfillment += (order.fulfillment_fee_cents || 0) - share.feeCents - gone.fee + (order.item_charges_cents || 0) - share.chargesCents - gone.charges;
   }
-  return out.orders > 0 ? out : null;
+  return out.orders > 0 ? { ...out, ...(fulfillment > 0 ? { fulfillment_cents: fulfillment } : {}) } : null;
 }
 
 module.exports = {
-  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, goodsOf, shareOut, isUnsettled, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
+  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, backOf, goodsOf, shareOut, isUnsettled, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
   settleClosed, settleClosedParts, stillHeld, afterAccepted, afterFullRefund, afterSomeRefund, sweepRefundedSales, wasPickedUp, rewardMayComeBack, WITH_REWARD, tellGiftRefund, giveRewardBack, afterRefundWithReward, takeKnownStamp, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
 };

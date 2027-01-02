@@ -775,6 +775,8 @@ export interface CreatePublicBookingResult {
   page?: { confirmation_message: string | null; timezone: string | null };
   manageToken: string;
   clientSecret: string | null;
+  /** Only the first signed-in checkout response identifies the coupon hold for this payment. */
+  coupon_reservation_version?: string;
   /** Someone paying without an account: confirms the payment and reopens the receipt. Never put it in an address. */
   guest_receipt_token?: string;
   /** Who was chosen. */

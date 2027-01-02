@@ -10,6 +10,7 @@ import * as api from '@pantopus/api';
 import { gigBidCheckoutUrl } from '@/components/gig-detail/GigBidCheckout';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { By } from '@/components/deals/OfferCard';
+import Badge from '@/components/deals/Badge';
 import { bidPath } from '@/components/deals/paths';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
@@ -24,18 +25,21 @@ interface Offer {
   is_suggested_price?: boolean;
   /** Pantopus said it for them (contract 09, section 3). */
   by_pantopus?: boolean;
+  /** Pantopus asks the poster's bank for this one right now. Its status is one of its own then. */
+  being_booked?: boolean;
+  badge?: api.deals.Badge | null;
   bidder_verified_home?: boolean;
-  bidder_is_new?: boolean;
+  bidder_is_new?: boolean | null;
   bidder_distance_miles?: number | null;
   bidder?: {
     id?: string; displayName?: string; handle?: string; href?: string; avatarUrl?: string | null;
-    average_rating?: number | null; review_count?: number | null; gigs_completed?: number | null; no_show_count?: number | null;
+    paid_task_count?: number | null; average_rating?: number | null; review_count?: number | null; gigs_completed?: number | null; no_show_count?: number | null;
   } | null;
 }
 
 const WAITING = ['pending', 'countered', 'pending_payment'];
 
-export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = false }: { gigId: string; gigStatus: string; refreshKey?: number; /** Compare bids is there: an offer opens on it, with what it includes, before it can be booked. */ compare?: boolean }) {
+export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = false, asked = null }: { /** The one Pantopus asks the poster's bank for by itself: there is no payment of theirs to finish. */ asked?: api.deals.ComparedBid | null; gigId: string; gigStatus: string; refreshKey?: number; /** Compare bids is there: an offer opens on it, with what it includes, before it can be booked. */ compare?: boolean }) {
   const router = useRouter();
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +79,7 @@ export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = fal
     }
   };
 
-  const shown = (offers || []).filter((offer) => [...WAITING, 'accepted'].includes(offer.status));
+  const shown = (offers || []).filter((offer) => offer.being_booked || [...WAITING, 'accepted'].includes(offer.status));
   const lapses = shown.filter((offer) => offer.status === 'pending' && offer.expires_at).map((offer) => String(offer.expires_at)).sort()[0];
 
   return (
@@ -92,10 +96,16 @@ export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = fal
       {shown.map((offer) => {
         const who = offer.bidder || {};
         const name = who.displayName || who.handle || 'A neighbor';
-        const finished = Number(who.gigs_completed) || 0;
+        const finished = who.paid_task_count === who.gigs_completed ? who.paid_task_count : null;
+        const proven = offer.bidder_is_new === false && typeof finished === 'number'
+          && Number.isSafeInteger(finished) && finished > 0;
+        const rating = Number(who.average_rating);
+        const reviews = Number(who.review_count);
         const facts = [
-          offer.bidder_is_new !== false ? 'New here' : `${finished} finished ${finished === 1 ? 'task' : 'tasks'}`,
-          offer.bidder_is_new === false && Number(who.average_rating) > 0 ? `★ ${Number(who.average_rating).toFixed(1)} (${who.review_count || 0})` : null,
+          offer.bidder_is_new === true && finished === 0 ? 'New here' : null,
+          proven ? `${finished} completed ${finished === 1 ? 'job' : 'jobs'}` : null,
+          Number.isSafeInteger(reviews) && reviews > 0 && rating >= 1 && rating <= 5
+            ? `${rating.toFixed(1)} · ${reviews} ${reviews === 1 ? 'review' : 'reviews'}` : null,
           Number(who.no_show_count) > 0 ? `${who.no_show_count} no-show${Number(who.no_show_count) === 1 ? '' : 's'}` : null,
           offer.bidder_distance_miles != null ? `${offer.bidder_distance_miles} mi away` : null,
         ].filter(Boolean);
@@ -114,12 +124,13 @@ export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = fal
               {offer.bidder_verified_home && (
                 <span className="inline-flex items-center gap-1 font-semibold text-green-700"><Home className="h-3.5 w-3.5" aria-hidden />Verified home</span>
               )}
-              <span>{facts.join(' · ')}</span>
+              {facts.length > 0 && <span>{facts.join(' · ')}</span>}
             </p>
             {offer.by_pantopus && <p className="text-sm text-app-text-secondary"><By automatic>Pantopus, for {name.split(' ')[0]}</By></p>}
             {offer.message && <p className="text-sm text-app-text-strong">{offer.message}</p>}
             {offer.status === 'accepted' && <p className="text-sm font-semibold text-green-700">Picked</p>}
-            {gigStatus === 'open' && WAITING.includes(offer.status) && (
+            {(offer.being_booked || offer.id === asked?.id) && <Badge badge={offer.id === asked?.id ? asked?.badge : offer.badge} />}
+            {gigStatus === 'open' && WAITING.includes(offer.status) && !offer.being_booked && offer.id !== asked?.id && (
               <div className="flex gap-2 pt-1">
                 {offer.status !== 'pending_payment' && (
                   <button type="button" disabled={busy !== null} onClick={() => void pass(offer, name)}
