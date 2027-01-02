@@ -211,7 +211,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       if (doubt.current?.tap.id === tap.id) setDoubt(null);
       // Nothing is open at the bank: said as it is, and "again" only while the visit still asks for it.
       const { booking } = heard;
-      const lost = heard.byPage && tap.about === 'pay' && !tap.numbered && !tap.ended && booking.no_payment_open === true && booking.status !== 'paid' ? `We see no open payment for this visit.${booking.status === 'payment_failed' ? ' You can try again.' : ''}` : '';
+      const lost = heard.byPage && tap.about === 'pay' && !tap.numbered && !tap.ended && booking.no_payment_open === true && booking.status !== 'paid' ? `We see no open payment for this visit.${booking.status === 'payment_failed' && asksBank(booking) ? ' You can try again.' : ''}` : '';
       // What was said while it waited is over with it. A decline's own sentence stays, and so do the words about a card change nobody can confirm.
       setProblem((now) => neutral || lost || (heard.booking.status === 'paid' || (now && now === waitingWords.current) ? '' : now));
       return true;
