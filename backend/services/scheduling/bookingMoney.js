@@ -368,7 +368,7 @@ async function collectBalance({ booking, actorId, body = {} }) {
   const service = eventType?.name || 'your visit';
   const { id, standing } = await billIdFor(booking);
   if (standing) return resumeBill(booking, standing, terms);
-  // A deposit paid or given back while they were asked "Collect $50.00?": nothing goes out until they saw the new sum.
+  // A deposit joined the booking while they were asked "Collect $70.00?": nothing goes out until they saw the new sum.
   if (body.expected_balance_cents != null && body.expected_balance_cents !== described.balance_cents) {
     throw Object.assign(fail(409, 'BALANCE_CHANGED', `What's left to pay changed. It is ${described.balance_text} now.`), { money: described });
   }
