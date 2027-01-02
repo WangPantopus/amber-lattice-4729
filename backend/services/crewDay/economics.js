@@ -50,7 +50,7 @@ function visitOf(charges, taxRateBp) {
 }
 
 /** Pure: the two lists for these visits and routes. */
-function linesOf(visits, { routes, failed }) {
+function linesOf(visits, { routes, failed, working = 0 }) {
   const line = (key, cents, source, text) => ({ key, cents: exact(cents), amount_text: m(cents), source, text });
   const [own, introduced] = [visits.filter((v) => v.own), visits.filter((v) => !v.own)];
   const [byCrew, back, bank, loss] = [sum(visits, (v) => v.byCrew), sum(visits, (v) => v.back), sum(visits, (v) => v.bank), introduced.filter((v) => v.loss)];
@@ -68,7 +68,7 @@ function linesOf(visits, { routes, failed }) {
   const leaves = exact(stops + sum(trips, (one) => one.cents));
   const each = (cents) => (visits.length ? exact(cents / visits.length) : null);
   return { money, costs, stops_leave_cents: stops, stops_each_cents: each(stops), trips, leaves_cents: leaves, each_cents: each(leaves),
-    text: visits.length ? `${m(leaves)} is left of ${count(visits.length, 'visit')}, about ${m(each(leaves))} each. Without the trips, ${m(each(stops))} each.` : 'Nothing was charged yet.' };
+    text: visits.length ? `${m(leaves)} is left of ${count(visits.length, 'visit')}, about ${m(each(leaves))} each. Without the trips, ${m(each(stops))} each.` : working ? 'Nothing can be added up yet.' : 'Nothing was charged yet.' };
 }
 
 /** Whether a day opened and never ran. */
@@ -89,7 +89,8 @@ async function reckon(days) {
   const all = [...rowsOf.values()].flat();
   const [records, minutes] = await Promise.all([require('./brought').of(all), minutesOf(all.map((b) => b.id))]);
   const atRisk = now.counted.filter((one) => ids.has(String(one.day_id)));
-  const said = linesOf(visits, { routes: ran.size, failed });
+  // A route whose visits are all in no sum costs nothing in it either.
+  const said = linesOf(visits, { routes: new Set(visits.map((v) => v.day_id)).size, failed, working });
   return { ...said, text: `${said.text}${working ? ` ${count(working, 'visit')} ${working === 1 ? 'is' : 'are'} still being worked out, and in no sum.` : ''}`, working, visits: visits.length, introduced: visits.filter((v) => !v.own).length, own: visits.filter((v) => v.own).length, routes: ran.size, failed_routes: failed,
     at_risk: { cents: atRisk.reduce((total, one) => total + one.risk_cents, 0), charges: atRisk.length, text: 'At risk, in none of the sums' },
     minutes: { total: minutes.reduce((total, one) => total + one.minutes, 0), visits: new Set(minutes.map((one) => one.booking_id)).size, text: 'Minutes staff wrote down. Nobody has said what one costs, so they are in no sum.' },

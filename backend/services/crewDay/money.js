@@ -208,7 +208,7 @@ async function summary(day, rows, known = null) {
     if (['done', 'payment_failed'].includes(b.status)) out[b.problem_status === 'open' ? 'paused_cents' : 'in_review_cents'] += b.price_cents;
   }
   out.moved = moved.moneyOf(day, rows, shares);
-  if (working) out.working = { homes: working, text: workingText(working) };
+  if (working) out.working = { homes: working, text: workingText(working), all: !out.rates.length };
   out.refunded_cents = rows.reduce((sum, b) => sum + (b.refunded_cents || 0), 0);
   if (out.fee_pct === null) out.fee_pct = (await shareOf(day, 10000)).fee_pct;
   return out;
