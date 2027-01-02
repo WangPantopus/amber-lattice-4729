@@ -674,6 +674,7 @@ import app.pantopus.android.ui.screens.scheduling.insights.EventTypePerformanceS
 import app.pantopus.android.ui.screens.scheduling.insights.InsightsDashboardScreen
 import app.pantopus.android.ui.screens.scheduling.insights.NoShowReportScreen
 import app.pantopus.android.ui.screens.scheduling.insights.TeamPerformanceScreen
+import app.pantopus.android.ui.screens.scheduling.invitee.confirm.HeldBookingHost
 import app.pantopus.android.ui.screens.scheduling.invitee.confirm.ManageBookingScreen
 import app.pantopus.android.ui.screens.scheduling.invitee.customer.RecurringSetupScreen
 import app.pantopus.android.ui.screens.scheduling.invitee.discovery.BookerLandingScreen
@@ -5026,6 +5027,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val postTask = ({ navController.navigate(ChildRoutes.composeGig(GigsCategory.All.key)) }).takeIf { LaunchFeatures.openGigs }
     // "Are you 18 or older?", over any screen, while a task's post, bid or acceptance waits for the answer.
     GigAdultAskHost()
+    // A booking left unpaid that couldn't be let go, over any screen.
+    HeldBookingHost(onMyBookings = { navController.navigate(SchedulingRoutes.MY_BOOKINGS) { launchSingleTop = true } })
     if (createOpen) {
         CreateAskSheet(
             options =
