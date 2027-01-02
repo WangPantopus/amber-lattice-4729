@@ -5,10 +5,24 @@
 import { cache } from 'react';
 import { fetchBizJson } from './business';
 
+export interface BusinessFeeRate {
+  standard_pct: number;
+  founding_pct: number;
+  card_fee_by: 'business' | 'pantopus' | string;
+}
+
 export interface BusinessFees {
-  card_fee: { text: string };
-  sales: { key: string; label: string; own_text: string; pantopus_text: string }[];
-  payout: { text: string };
+  card_fee: { pct?: number; fixed_cents?: number; text: string };
+  sales: {
+    key: string;
+    label: string;
+    own_customer?: BusinessFeeRate;
+    pantopus_customer?: BusinessFeeRate | null;
+    own_text: string;
+    pantopus_text: string;
+  }[];
+  payout: { hours_after?: number; text: string };
+  founding?: { places: number; months: number; own_customer_pct: number; pantopus_customer_pct: number };
   summary: {
     own_customers: string;
     founding: string;
@@ -58,4 +72,83 @@ export function feeLines(fees: BusinessFees | null): string[] {
     fees.summary.customers,
     fees.payout.text,
   ];
+}
+
+export interface SellerRateEstimate {
+  platformPct: number;
+  cardFeeBy: string;
+  platformCents: number;
+  cardCents: number;
+  totalFeeCents: number;
+  netCents: number;
+}
+
+export interface SellerProceedsEstimate {
+  buyerTotalCents: number;
+  ownStandard: SellerRateEstimate;
+  ownFounding: SellerRateEstimate;
+  pantopusStandard: SellerRateEstimate | null;
+  pantopusFounding: SellerRateEstimate | null;
+  ownText: string;
+  pantopusText: string;
+  cardFeeText: string;
+  payoutText: string;
+  customersText: string;
+  pickupAtCounterText?: string;
+}
+
+function calcRate(
+  amountCents: number,
+  platformPct: number,
+  cardFeeBy: string,
+  cardPct: number,
+  cardFixedCents: number,
+): SellerRateEstimate {
+  const platformCents = Math.round(amountCents * (platformPct / 100));
+  const cardCents = cardFeeBy === 'business' ? Math.round(amountCents * (cardPct / 100)) + cardFixedCents : 0;
+  const totalFeeCents = platformCents + cardCents;
+  return {
+    platformPct,
+    cardFeeBy,
+    platformCents,
+    cardCents,
+    totalFeeCents,
+    netCents: Math.max(0, amountCents - totalFeeCents),
+  };
+}
+
+/**
+ * Compute buyer total and estimated seller proceeds strictly from the server-owned `/api/public/business-fees` payload.
+ * Returns null if the server fees could not be read or lack numeric rate fields — never invents a rate.
+ */
+export function estimateSellerProceeds(
+  fees: BusinessFees | null,
+  saleKey: string,
+  amountCents: number,
+): SellerProceedsEstimate | null {
+  if (!fees || amountCents <= 0) return null;
+  const sale = fees.sales.find((one) => one.key === saleKey);
+  const cardPct = fees.card_fee?.pct;
+  const cardFixed = fees.card_fee?.fixed_cents;
+  if (!sale?.own_customer || typeof cardPct !== 'number' || typeof cardFixed !== 'number') return null;
+
+  const own = sale.own_customer;
+  const brought = sale.pantopus_customer ?? null;
+  return {
+    buyerTotalCents: amountCents,
+    ownStandard: calcRate(amountCents, own.standard_pct, own.card_fee_by, cardPct, cardFixed),
+    ownFounding: calcRate(amountCents, own.founding_pct, own.card_fee_by, cardPct, cardFixed),
+    pantopusStandard: brought ? calcRate(amountCents, brought.standard_pct, brought.card_fee_by, cardPct, cardFixed) : null,
+    pantopusFounding: brought ? calcRate(amountCents, brought.founding_pct, brought.card_fee_by, cardPct, cardFixed) : null,
+    ownText: sale.own_text,
+    pantopusText: sale.pantopus_text,
+    cardFeeText: fees.card_fee.text,
+    payoutText: fees.payout.text,
+    customersText: fees.summary.customers,
+    pickupAtCounterText: fees.summary.pickup_paid_there,
+  };
+}
+
+export function formatUsdCents(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
 }

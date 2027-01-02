@@ -52,6 +52,40 @@ export default function ListYourBusiness() {
   const [made, setMade] = useState<{ id: string; username: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [existingMatch, setExistingMatch] = useState<api.businesses.PublicBusinessSearchCandidate | null>(null);
+
+  // Check whether an existing Pantopus or public-registry listing already matches before creating a duplicate.
+  useEffect(() => {
+    const trimmed = details.name.trim();
+    if (step !== 'details' || trimmed.length < 3) {
+      setExistingMatch(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      api.businesses
+        .findPublicBusinesses({
+          q: trimmed,
+          city: details.city.trim() || undefined,
+          state: details.state || undefined,
+        })
+        .then((res) => {
+          if (cancelled) return;
+          const lower = trimmed.toLowerCase();
+          const hit = (res.results || []).find(
+            (c) => c.name.trim().toLowerCase() === lower || (c.already_claimed && c.name.toLowerCase().includes(lower)),
+          );
+          setExistingMatch(hit ?? null);
+        })
+        .catch(() => {
+          if (!cancelled) setExistingMatch(null);
+        });
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [step, details.name, details.city, details.state]);
 
   // What an invitation carries wins over what this browser kept for another name.
   useEffect(() => {
@@ -160,6 +194,29 @@ export default function ListYourBusiness() {
               </label>
             </div>
             <p className="text-sm text-app-text-secondary">Your street address is never asked for or shown. Nothing is public until you publish it.</p>
+            {existingMatch ? (
+              <div role="status" className="rounded-xl border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100">
+                <p className="font-semibold">
+                  {existingMatch.already_claimed
+                    ? `“${existingMatch.name}” already has a claimed page on Pantopus.`
+                    : `We found an existing public record for “${existingMatch.name}”.`}
+                </p>
+                <p className="mt-1">
+                  {existingMatch.already_claimed && existingMatch.claimed_username ? (
+                    <Link href={`/b/${encodeURIComponent(existingMatch.claimed_username)}`} className="font-semibold underline">
+                      View existing page instead of creating a duplicate →
+                    </Link>
+                  ) : (
+                    <Link
+                      href={`/businesses?q=${encodeURIComponent(existingMatch.name)}#find-business`}
+                      className="font-semibold underline"
+                    >
+                      Claim the existing record instead of creating a duplicate →
+                    </Link>
+                  )}
+                </p>
+              </div>
+            ) : null}
             {problem}
             <button type="submit" disabled={busy} className={PRIMARY} data-testid="list-business-make">{busy ? 'Making your page…' : 'Make my page'}</button>
           </form>
