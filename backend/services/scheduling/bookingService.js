@@ -1383,6 +1383,20 @@ function assertTransition(booking, allowedFrom, action) {
   }
 }
 
+const isBusy = (error) => ['55P03', '40P01'].includes(error?.code);
+
+/**
+ * Makes a write again that met another one on the same class: a seat can't pass its room on to one being deleted at this
+ * moment, and the database refuses the whole write. `write` starts a new request each time.
+ */
+async function againWhenBusy(write) {
+  for (let attempt = 1; ; attempt += 1) {
+    const answer = await write();
+    if (attempt === 5 || !isBusy(answer.error)) return answer;
+    await new Promise((resolve) => { setTimeout(resolve, 80 * attempt); });
+  }
+}
+
 /**
  * Atomically flip a booking's status, succeeding only while the row is still in one of
  * `allowedFrom`. Returns the updated row, or null when a concurrent actor already moved it.
@@ -1394,18 +1408,6 @@ function assertTransition(booking, allowedFrom, action) {
  *
  * `unpaid`: and only while no payment is joined to it. Joining one doesn't change the row's version.
  */
-/**
- * Makes a write again that met another one on the same class: a seat can't pass its room on to one being deleted at this
- * moment, and the database refuses the whole write. `write` starts a new request each time.
- */
-async function againWhenBusy(write) {
-  for (let attempt = 1; ; attempt += 1) {
-    const answer = await write();
-    if (attempt === 5 || !['55P03', '40P01'].includes(answer.error?.code)) return answer;
-    await new Promise((resolve) => { setTimeout(resolve, 80 * attempt); });
-  }
-}
-
 async function transitionBooking(bookingId, allowedFrom, patch, expectedVersion, { unpaid = false } = {}) {
   const { data, error } = await againWhenBusy(() => {
     let query = supabaseAdmin
@@ -2058,6 +2060,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
     if (/GROUP_SLOT_FULL/.test(error.message || '')) throw new BookingError('This time is fully booked.', 409, 'SLOT_FULL');
     if (/DAILY_CAP_REACHED/.test(error.message || '')) throw new BookingError('This day is fully booked for this event type.', 409, 'DAILY_CAP_REACHED');
     if (isOverlapViolation(error)) throw new BookingError('That time was just taken.', 409, 'SLOT_TAKEN');
+    if (isBusy(error)) throw new BookingError("We couldn't move this booking just now. Please try again.", 503, 'BOOKING_UNAVAILABLE');
     throw new BookingError('Could not reschedule.', 500, 'RESCHEDULE_FAILED');
   }
   if (!updated && reviewed) throw changedSince();
