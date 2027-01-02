@@ -244,9 +244,6 @@ fun BusinessCatalogScreen(
                     isSaving = isMutating,
                     countNow = countNow?.takeIf { it.itemId == (target as? CatalogEditorTarget.Edit)?.row?.id },
                     onCountTaken = viewModel::countTaken,
-                    showsBigItem =
-                        access.canPriceShipping &&
-                            (target as? CatalogEditorTarget.Edit)?.row?.let { it.ships || it.bigItemCents != null } == true,
                     onClose = closeSubview,
                     onSave = { draft ->
                         when (target) {
