@@ -56,6 +56,8 @@ async function moreOf(offer, request) {
 }
 const without = ({ yes_ahead: _gone, ...worth }) => worth;
 const pressing = (yes) => Boolean(yes?.used) && Date.now() - Date.parse(yes.used) < PRESS_MS;
+/** While it is being opened by a yes: for how many homes at most. Else null. */
+const pressingFor = (offer) => (pressing(yesOf(offer)) ? yesOf(offer).most_homes : null);
 /** The calendars that say something about this trip, each with the mark of that connection: one that went and came back has another. */
 const calendarsOf = async (offer, request) => (await calendars.saying(await offers().dayThatGoes(offer, request))).map((row) => `${row.calendar_id}|${row.finished || ''}`).sort();
 
@@ -96,8 +98,14 @@ async function forCrew(list, requestOf) {
   const names = new Map(data.map((u) => [String(u.id), u.first_name || u.name]));
   for (const offer of some) {
     const [yes, request] = [yesOf(offer), requestOf.get(String(offer.request_id))];
-    // eslint-disable-next-line no-await-in-loop -- the few that have such a yes
-    const stands = Boolean(yes) && on() && yes.seen === versionOf(offer, request) && yes.more === await moreOf(offer, request);
+    let stands = Boolean(yes) && on() && yes.seen === versionOf(offer, request);
+    try {
+      if (stands) stands = yes.more === await moreOf(offer, request); // eslint-disable-line no-await-in-loop -- the few that have such a yes
+    } catch (err) {
+      // Nobody can say whether it stands: the crew reads its offers all the same, and nothing about this yes.
+      logger.warn('crewDay.yes_ahead_unread', { offerId: offer.id, error: err.message });
+      continue; // eslint-disable-line no-continue
+    }
     const may = on() && offers().standing(offer) === 'pending';
     out.set(String(offer.id), { yes_ahead: {
       version: versionOf(offer, request), least_homes: needsOf(offer), most_homes: offer.capacity,
@@ -264,4 +272,4 @@ async function run() {
   return { yes_ahead_ended: ended };
 }
 
-module.exports = { on, forCrew, say, takeBack, press, run, versionOf };
+module.exports = { on, pressingFor, forCrew, say, takeBack, press, run, versionOf };
