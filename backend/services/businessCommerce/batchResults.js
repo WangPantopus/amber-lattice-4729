@@ -20,6 +20,7 @@ const { readAllRows, readByIds } = require('../businessMoney/shared');
 const { lineOf } = require('../businessStatement');
 const { walletCents, correctedCents } = require('../businessMoney/feeCorrection');
 const { words, line, RULE } = require('../campaignMoney/resultsPage');
+const { isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 
 const { num, cash, plural } = words;
 const MINUTE_MS = 60 * 1000;
@@ -62,7 +63,8 @@ function moneyByLine(order, payment, giftBack) {
   const fate = fateOf(order);
   const lines = [...order.lines].sort((a, b) => (a.id < b.id ? -1 : 1));
   const goods = tender.shareOut(order.subtotal_cents - (order.discount_cents || 0), lines.map((line) => line.line_total_cents));
-  const open = tender.isUnsettled(payment);
+  // A hold that is being let go was never charged: nothing came in and nothing is on its way back.
+  const open = tender.isUnsettled(payment) && !isHoldGoingBack(payment);
   const settled = payment && !open && KEPT.has(payment.payment_status) ? payment : null;
   const { card, gift } = tender.goodsOf(order, settled, giftBack);
   const sale = tender.shareOut(tender.cardShare(order).saleCents, goods);
@@ -82,7 +84,7 @@ function moneyByLine(order, payment, giftBack) {
   const giftLeft = order.gift_card_id && order.accepted_at && fate !== 'called_off' ? tender.shareOut(gift.left, onGift) : none;
   const atPickup = order.payment_mode === 'pay_at_pickup';
   // Paid by card at the counter or by its link (businessMoney/orderPayment.js): on the card, with its own fees.
-  const app = atPickup && order.app_payment && HAS.has(order.app_payment.payment_status) ? order.app_payment : null;
+  const app = atPickup && order.app_payment && HAS.has(order.app_payment.payment_status) && !isHoldGoingBack(order.app_payment) ? order.app_payment : null;
   if (app) {
     const [whole, appLine] = [goods.reduce((sum, cents) => sum + cents, 0), lineOf(app)];
     const gaveBack = appLine.full ? whole : Math.round((whole * appLine.refunded) / app.amount_total);
@@ -162,7 +164,7 @@ async function read(businessUserId, itemId, { finance = false } = {}) {
     // The sheet's own count of this batch, so the two can't differ.
     batches.ordersOf(item, batch),
     finance ? readByIds(rows.flatMap((row) => [row.order.payment_id, appIn(row.order)?.payment_id]), (ids) => supabaseAdmin.from('Payment')
-      .select('id, gig_id, amount_total, refunded_amount, amount_platform_fee, amount_to_payee, amount_processing_fee, fee_pct, tip_cents, payment_status, sold_type, transfer_completed_at, stripe_transfer_id, dispute_id, dispute_status, metadata').in('id', ids)) : [],
+      .select('id, gig_id, amount_total, refunded_amount, amount_platform_fee, amount_to_payee, amount_processing_fee, fee_pct, tip_cents, payment_status, captured_at, sold_type, transfer_completed_at, stripe_transfer_id, dispute_id, dispute_status, metadata').in('id', ids)) : [],
     finance ? tender.refundedOf(rows.map((row) => row.order)) : new Map(),
     finance ? Promise.all(rounds.map((round) => mailOf(item, round))) : rounds.map(() => 0),
   ]);

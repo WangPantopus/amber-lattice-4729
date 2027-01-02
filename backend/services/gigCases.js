@@ -19,6 +19,7 @@ const db = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { holdEnds, DAY_MS } = require('./gigHold');
 const { timeWords, isWaiting, priceOf } = require('./gigConfirm');
+const { isHoldGoingBack } = require('../stripe/paymentStateMachine');
 
 const TYPE = 'support_case';
 const LEGS = { pickup: 'Pickup', dropoff: 'Drop-off' };
@@ -78,7 +79,7 @@ async function readCase(id) {
 /** What a payment says here is for staff and for how a case may end. A task without one has none. */
 async function paymentOf(gig) {
   if (!gig.payment_id) return null;
-  const { data, error } = await db.from('Payment').select('id, payment_status, authorization_expires_at').eq('id', gig.payment_id).maybeSingle();
+  const { data, error } = await db.from('Payment').select('id, payment_status, captured_at, authorization_expires_at').eq('id', gig.payment_id).maybeSingle();
   if (error) throw unavailable('payment', error);
   return data;
 }
@@ -237,7 +238,7 @@ function moneyOf(gig, payment) {
   const status = payment?.payment_status;
   const ends = holdEnds(payment);
   const price = priceOf(gig);
-  const state = !payment ? 'No money was paid' : ends > Date.now() ? `${price || 'The money'} is held until ${timeWords(ends)}` : status === 'refund_pending' ? 'A refund is on its way' : status === 'refunded_full' ? 'All of it went back'
+  const state = !payment ? 'No money was paid' : ends > Date.now() ? `${price || 'The money'} is held until ${timeWords(ends)}` : isHoldGoingBack(payment) ? 'The hold is being let go. Nothing was charged' : status === 'refund_pending' ? 'A refund is on its way' : status === 'refunded_full' ? 'All of it went back'
     : status === 'refunded_partial' ? 'Part of it went back' : status === 'canceled' ? 'Nothing is held any more' : status === 'disputed' ? 'The bank is looking at it' : CHARGED.includes(status) ? `${price || 'The card'} was charged` : 'Nothing is held or charged';
   const steps = [];
   if (require('./gigEnding').waitsForSupport(gig)) steps.push({ text: 'This task waits for your decision about the work and the money.', label: 'Decide about the task', href: `/app/admin/handovers?task=${gig.id}` });
@@ -280,7 +281,7 @@ async function rowsForStaff(rows, adminId) {
     return new Map((data || []).map((one) => [String(one.id), one]));
   };
   const gigs = await read('Gig', '*', rows.map((row) => row.gig_id));
-  const payments = await read('Payment', 'id, payment_status, authorization_expires_at', [...gigs.values()].map((gig) => gig.payment_id).filter(Boolean));
+  const payments = await read('Payment', 'id, payment_status, captured_at, authorization_expires_at', [...gigs.values()].map((gig) => gig.payment_id).filter(Boolean));
   const emails = await emailsOf([...new Set(rows.flatMap((row) => [row.reported_by, row.reported_against]).filter(Boolean))]);
   const cases = await Promise.all(rows.filter((row) => gigs.has(String(row.gig_id))).map((row) => {
     const gig = gigs.get(String(row.gig_id));
