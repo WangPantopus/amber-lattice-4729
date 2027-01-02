@@ -22,7 +22,7 @@ const { endedByStripe, noAccess } = lifecycle;
 const { getStripeClient } = require('../stripe/getStripeClient');
 const { computeProratedRefund } = require('./personaBlockService');
 const { readAllRows, money } = require('./businessMoney/shared');
-const { periodOf } = require('../stripe/subscriptionShapes');
+const { periodOf, priceOf } = require('../stripe/subscriptionShapes');
 
 /** A membership that is over here. Its subscription may still run: a block writes this also when Stripe gave no answer. */
 const OVER = ['canceled', 'expired', 'blocked', 'removed'];
@@ -133,15 +133,39 @@ const settle = (membership, creator = false) => lastNotice(membership.stripe_sub
   .then((notice) => notice && !notice.said && noteOn(notice, { said: { at: new Date().toISOString(), by: 'stripe', note: null }, finished: true }))
   .catch((err) => logger.warn('leavingMemberships.notice_left', { membershipId: membership.id, error: err.message }));
 
+/** Ended because its creator leaves: the member hears of it from here, once the money is settled. */
+const tellsItself = (subscription) => subscription.cancellation_details?.comment === REASON;
+/** The moment it ended, in seconds. (canceled_at may be older: the day a member set theirs to run out.) */
+const endOf = (subscription) => subscription.ended_at || subscription.canceled_at;
+
+/**
+ * What the days after its end are worth, in cents, all by Stripe: every try asks for the same sum, whatever the row says by then. The
+ * member may follow for free or pay for another level meanwhile. Null when Stripe doesn't say when it ended, or for which period.
+ */
+function daysAfterEnd(membership, subscription) {
+  const period = periodOf(subscription);
+  if (!endOf(subscription) || !period) return null;
+  const iso = (seconds) => new Date(seconds * 1000).toISOString();
+  return computeProratedRefund({
+    current_period_start: iso(period.start), current_period_end: iso(period.end), tier: { price_cents: priceOf(subscription) ?? membership.tier?.price_cents },
+  }, endOf(subscription) * 1000);
+}
+
 /** What a member should still get, in cents, of one that we ended for a creator who leaves: null once they have heard, or for another end. */
 async function daysNotGivenBack(membership, subscription) {
-  const ended = subscription.ended_at || subscription.canceled_at;
-  const period = periodOf(subscription);
-  if (subscription.cancellation_details?.comment !== REASON || !ended || !period) return null;
-  if (await readOne('Notification', 'id', 'idempotency_key', toldKey(membership))) return null;
-  const iso = (seconds) => new Date(seconds * 1000).toISOString();
-  return computeProratedRefund({ ...membership, current_period_start: iso(period.start), current_period_end: iso(period.end) }, ended * 1000) || null;
+  if (!tellsItself(subscription) || await readOne('Notification', 'id', 'idempotency_key', toldKey(membership))) return null;
+  return daysAfterEnd(membership, subscription) || null;
 }
+
+/**
+ * It has ended and its days weren't given back, and a new try can help. But the creator may never try again, and the row may lose this
+ * subscription, so staff hear now, once. What they give back by hand comes off the sum of a later try.
+ */
+const tellDaysOwed = (membership, err) => lifecycle.tellStaffRefundNotMade(membership, REASON, {
+  code: err.code,
+  message: err.message,
+  why: `A creator is deleting their account. A member's membership has ended, and ${err.refundCents ? money(err.refundCents) : 'the money'} for the days they don't use wasn't given back. If the creator tries again, that gives it back. If they don't, somebody has to do it at Stripe: see there first what was given back since it ended${err.account ? ` (account ${err.account})` : ''}.`,
+});
 
 /**
  * Trying again can't help. False when it is over after all: Stripe told us so, or staff said so of one that isn't paid for
@@ -266,8 +290,6 @@ async function mail(membership, { title, body }) {
     logger.warn('leavingMemberships.mail_left', { membershipId: membership.id, error: err.message });
   }
 }
-/** Ended because its creator leaves: the member hears of it from here, once the money is settled. */
-const tellsItself = (subscription) => subscription.cancellation_details?.comment === REASON;
 
 const toldKey = (membership) => `membership-ended:${membership.stripe_subscription_id}`;
 /** Once: that it is over, and about the money. Never why, nor that an account was deleted. `mayRun`: Stripe has it where we can't reach it. */
@@ -287,8 +309,8 @@ const tell = (membership, persona, refund, mayRun = false) => require('./notific
 
 /**
  * A member's membership to this Beacon: over at once, then the unused days back, then the word to them. True when it ended for this.
- * What throws says how far it came: `running` (Stripe wouldn't end it), or `refundCents` (it has ended, and this wasn't given back). One that
- * Stripe has on no account that we know throws too: see leftToStaff.
+ * What throws says how far it came: `running` (Stripe wouldn't end it), or `refundCents` (it has ended, and this wasn't given back; null when
+ * the sum isn't known). One that Stripe has on no account that we know throws too: see leftToStaff.
  */
 async function endMember(membership, persona) {
   const { subscriptions } = getStripeClient();
@@ -296,21 +318,19 @@ async function endMember(membership, persona) {
   const { account } = found;
   let subscription = found.answer;
   if (!ENDED.includes(subscription.status)) {
-    // One that is over here (a block whose own end failed) only ends: what it gives back was decided then.
-    subscription = await subscriptions.cancel(subscription.id, OVER.includes(membership.status) ? {} : { cancellation_details: { comment: REASON } }, { stripeAccount: account })
+    // One that is over here (a block or their own leaving, whose end at Stripe failed) only ends: what it gives back was decided then.
+    subscription = await subscriptions.cancel(subscription.id, isPaid(membership) ? { cancellation_details: { comment: REASON } } : {}, { stripeAccount: account })
       .catch((err) => { throw Object.assign(err, { running: true, account }); });
   }
-  const forThis = subscription.cancellation_details?.comment === REASON;
+  const forThis = tellsItself(subscription);
   if (forThis) {
-    // The moment it ended, so that every try asks for the same sum. (canceled_at may be older: the day a member set theirs to run out.)
-    const ended = (subscription.ended_at || subscription.canceled_at) * 1000;
-    if (!ended) throw new Error('When the membership ended is unknown');
-    let due = 0;
-    const refund = await lifecycle.issueRefund({ ...membership, persona, sold_on: account }, { sum: (m) => { due = computeProratedRefund(m, ended); return due; }, reason: REASON, staffHear: false })
+    const due = daysAfterEnd(membership, subscription);
+    if (due === null) throw Object.assign(new Error('When the membership ended, or its period, is unknown'), { refundCents: null, account });
+    const refund = due ? await lifecycle.issueRefund({ ...membership, persona, sold_on: account }, { sum: () => due, since: endOf(subscription), reason: REASON, staffHear: false })
       .catch((err) => {
         if (nothingToGiveBack(err)) return null;
         throw Object.assign(err, { refundCents: due, account });
-      });
+      }) : null;
     await tell(membership, persona, refund);
   }
   await close(membership);
@@ -516,7 +536,10 @@ async function endAll(userId, ended) {
           if (await endMember(membership, persona)) over += 1;
         } catch (err) {
           if (err.refundCents !== undefined) over += 1;
-          if (!isFinalFor(err)) throw err;
+          if (!isFinalFor(err)) {
+            if (err.refundCents !== undefined) await tellDaysOwed(membership, err);
+            throw err;
+          }
           refusal = err;
         }
         const left = refusal && await leftToStaff(membership, refusal, { creator: persona });
@@ -525,6 +548,9 @@ async function endAll(userId, ended) {
           // Nothing waits for it. `left`: it may still run somewhere, and the member reads what to do then.
           if (left && isPaid(membership)) { await tell(membership, persona, null, true); over += 1; }
           await close(membership, Boolean(left));
+        } else if (refusal && !left) {
+          // Over after all. A late message may have made the row paid again, and nobody could delete this account then.
+          await close(membership);
         }
       }
     }
@@ -561,7 +587,7 @@ async function notices(userId) {
   for (const persona of personas || []) {
     const members = (await withSubscription('persona_id', persona.id)).filter((m) => m.user_id !== userId && isPaid(m)).length;
     if (members) {
-      sentences.push(`${members === 1 ? '1 person pays' : `${members} people pay`} for ${persona.display_name || 'your Beacon'}. ${members === 1 ? 'Their membership ends' : 'Their memberships end'} today, and the days they don't use are paid back from your payout account.`);
+      sentences.push(`${members === 1 ? '1 person pays' : `${members} people pay`} for ${persona.display_name || 'your Beacon'}. ${members === 1 ? 'Their membership ends' : 'Their memberships end'} today, and the days they don't use are paid back from your payout account. Whoever has less than $1.00 of it left gets their whole last payment back.`);
     }
   }
   return sentences;

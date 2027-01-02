@@ -397,12 +397,23 @@ async function periodInvoice(stripe, subscription, opts) {
 
 const refundError = (code, message) => Object.assign(new Error(message), { code });
 
+const notMadeKey = (subscriptionId, reason) => `membership-refund-not-made:${subscriptionId}:${reason}`;
+
+/** When staff first heard that this refund wasn't made, in seconds: from then on one made by hand may be it. Null when they never did. */
+async function staffAskedAt(subscriptionId, reason) {
+  const key = `${notMadeKey(subscriptionId, reason)}:`;
+  const { data, error } = await supabaseAdmin.from('Notification').select('created_at').eq('type', 'membership_refund_not_made')
+    .gte('idempotency_key', key).lt('idempotency_key', `${key}~`).order('created_at', { ascending: true }).limit(1);
+  if (error) throw error;
+  return data[0] ? Math.floor(Date.parse(data[0].created_at) / 1000) : null;
+}
+
 // Staff hear once that a refund wasn't made, and why (`err.why` in their words,
 // when neither of the two below fits). `orThrow` as in tellStaff.
 async function tellStaffRefundNotMade(membership, reason, err, { orThrow = false } = {}) {
   const subscriptionId = membership.stripe_subscription_id;
   logger.error('persona_lifecycle.refund_not_made', { membershipId: membership.id, subscriptionId, reason, code: err.code || null, error: err.message });
-  await tellStaff(`membership-refund-not-made:${subscriptionId}:${reason}`, {
+  await tellStaff(notMadeKey(subscriptionId, reason), {
     type: 'membership_refund_not_made',
     title: "A membership's refund wasn't made",
     body: `${err.why || (err.code === 'PAYMENT_NOT_FOUND' ? 'Stripe shows no payment for the period it was for.' : 'Stripe refused it or gave no answer.')} Look at the creator's account at Stripe: subscription ${subscriptionId}.`,
@@ -429,9 +440,11 @@ async function tellStaff(key, notice, { orThrow = false } = {}) {
 // One refund of a payment for a reason. What Stripe has already is looked up
 // first: one for the same reason is the answer. `cents` makes the sum from what
 // was given back before: { ours, all }; nothing left means that the earlier one
-// stands. `note` is what the creator reads of it at Stripe; nobody asked for
-// such a refund, so it doesn't say that the customer did.
-async function refundPayment(stripe, opts, { source, reason, key, cents, note = null }) {
+// stands. One made by hand at Stripe counts as ours when it came after `since`
+// (asked only when there is one): then it was for these days. `note` is what the
+// creator reads of it at Stripe; nobody asked for such a refund, so it doesn't
+// say that the customer did.
+async function refundPayment(stripe, opts, { source, reason, key, cents, note = null, since = null }) {
   const made = async () => (await stripe.refunds.list({ ...source, limit: 100 }, opts)).data;
   const failed = (refund) => ['failed', 'canceled'].includes(refund.status);
   const same = (refund) => refund.metadata?.pantopus_reason === reason && !failed(refund);
@@ -440,7 +453,10 @@ async function refundPayment(stripe, opts, { source, reason, key, cents, note = 
   const before = standing.find(same);
   if (before) return before;
   const total = (refunds) => refunds.reduce((sum, refund) => sum + refund.amount, 0);
-  const amount = cents({ ours: total(standing.filter((refund) => refund.metadata?.pantopus_reason)), all: total(standing) });
+  const marked = (refund) => Boolean(refund.metadata?.pantopus_reason);
+  const from = since && !standing.every(marked) ? await since() : null;
+  const ours = standing.filter((refund) => marked(refund) || (from !== null && refund.created >= from));
+  const amount = cents({ ours: total(ours), all: total(standing) });
   if (amount <= 0) return standing[0];
 
   // One refund per payment and reason. The amount stays out of the key: it
@@ -475,8 +491,9 @@ async function refundPayment(stripe, opts, { source, reason, key, cents, note = 
 //
 // What Stripe already has is looked up first. A refund made for the same
 // reason is the answer; those we made for another reason come off the sum, so
-// the same days are never given back twice.
-async function issueRefund(membership, { sum = computeProratedRefundCents, reason = 'fan_request', staffHear = true } = {}) {
+// the same days are never given back twice. So do those made by hand since
+// `since` (in Stripe's seconds) or, without it, since staff were asked to.
+async function issueRefund(membership, { sum = computeProratedRefundCents, reason = 'fan_request', staffHear = true, since = null } = {}) {
   if (!membership) throw new Error('issueRefund requires membership');
   if (!membership.stripe_subscription_id) return null;
 
@@ -505,6 +522,7 @@ async function issueRefund(membership, { sum = computeProratedRefundCents, reaso
     source,
     reason,
     key: `persona-sub-refund:${membership.id}`,
+    since: async () => since ?? staffAskedAt(membership.stripe_subscription_id, reason),
     // Never more than is left of what the fan paid on that invoice.
     cents: ({ ours, all }) => Math.min(due - ours, Number.isFinite(invoice.amount_paid) ? invoice.amount_paid - all : Infinity),
   });

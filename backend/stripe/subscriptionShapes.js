@@ -13,6 +13,9 @@ function periodOf(subscription) {
   return from?.current_period_start && from.current_period_end ? { start: from.current_period_start, end: from.current_period_end } : null;
 }
 
+/** What a subscription costs for a period, in cents, or null: what it was sold for, whatever its level costs today. */
+const priceOf = (subscription) => subscription?.items?.data?.[0]?.price?.unit_amount ?? null;
+
 /**
  * The period an invoice pays for: its subscription's own line. Null when it has none (an upgrade bills only the difference).
  * Never the invoice's own period_start and period_end, which look one period back.
@@ -56,4 +59,4 @@ async function subscriptionOfCharge(stripe, charge, opts) {
   return subscriptionId ? stripe.subscriptions.retrieve(subscriptionId, opts) : null;
 }
 
-module.exports = { subscriptionOf, periodOf, periodPaid, paymentOf, subscriptionOfCharge };
+module.exports = { subscriptionOf, periodOf, priceOf, periodPaid, paymentOf, subscriptionOfCharge };
