@@ -22,7 +22,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
-import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRowDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -48,6 +47,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.CrewDayWhenClosed
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.mine.CrewDayRowCard
 import app.pantopus.android.ui.screens.crewday.mine.Section
@@ -57,6 +57,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,6 +85,32 @@ class CrewDaysTabViewModel
         val teamNames: StateFlow<Map<String, String>?> = _teamNames.asStateFlow()
 
         private var askedForTeams = false
+        private var askingForTeams: Job? = null
+        private val _calendars = MutableStateFlow(false)
+        val calendars: StateFlow<Boolean> = _calendars.asStateFlow()
+        private var checkingCalendars: Job? = null
+
+        /** The crew itself is gone for this person: its streets and what the homes wrote go too. */
+        override val leavesWhenClosed: Boolean get() = true
+
+        override fun hasLeft() {
+            askingForTeams?.cancel()
+            checkingCalendars?.cancel()
+            askedForTeams = false
+            _teamNames.value = null
+            _calendars.value = false
+            clearProblem()
+        }
+
+        /** The signed-in person can have a calendar even without permission to edit teams. */
+        private fun lookForCalendars() {
+            checkingCalendars?.cancel()
+            checkingCalendars =
+                viewModelScope.launch {
+                    val result = teams.calendars(businessId)
+                    _calendars.value = (result as? NetworkResult.Success)?.data?.on == true
+                }
+        }
 
         /**
          * Asked once: most businesses have one crew, and nothing else here waits for the answer. Where there are teams the
@@ -92,14 +119,15 @@ class CrewDaysTabViewModel
         private fun lookForTeams() {
             if (askedForTeams && _teamNames.value == null) return
             askedForTeams = true
-            viewModelScope.launch {
-                when (val result = teams.teams(businessId)) {
-                    is NetworkResult.Success -> _teamNames.value = result.data.takeIf { it.on }?.teams?.associate { it.id to it.name }
-                    // Refused (a 404 from an older server): no teams here. No answer: what was read before stands, asked again.
-                    is NetworkResult.Failure ->
-                        if (result.error.code in REFUSALS) _teamNames.value = null else askedForTeams = _teamNames.value != null
+            askingForTeams =
+                viewModelScope.launch {
+                    when (val result = teams.teams(businessId)) {
+                        is NetworkResult.Success -> _teamNames.value = result.data.takeIf { it.on }?.teams?.associate { it.id to it.name }
+                        // Refused (a 404 from an older server): no teams here. No answer: what was read before stands, asked again.
+                        is NetworkResult.Failure ->
+                            if (result.error.code in REFUSALS) _teamNames.value = null else askedForTeams = _teamNames.value != null
+                    }
                 }
-            }
         }
 
         override suspend fun read(): NetworkResult<CrewDayListDto> {
@@ -109,6 +137,7 @@ class CrewDaysTabViewModel
                     is NetworkResult.Success -> {
                         read.data.myStops?.let { reports.keepStops(businessId, it, asked) }
                         if (read.data.canEdit) lookForTeams()
+                        lookForCalendars()
                     }
                     // Refused: whether this person is still on the team is said by their own list alone.
                     is NetworkResult.Failure -> if (read.error.code in REFUSED) reports.askStops(businessId)
@@ -175,6 +204,7 @@ data class CrewDaysTabActions(
     val onGrow: (businessId: String) -> Unit,
     /** Who and what each team has; shown only where a business may run several. */
     val onTeams: (businessId: String) -> Unit,
+    val onCalendars: (businessId: String) -> Unit,
 )
 
 @Composable
@@ -209,6 +239,7 @@ private fun CrewDaysList(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val teamNames by viewModel.teamNames.collectAsStateWithLifecycle()
+    val calendars by viewModel.calendars.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
@@ -217,6 +248,10 @@ private fun CrewDaysList(
     // The street being declined asked for any crew: passing on it, with nobody to tell.
     var passing by rememberSaveable { mutableStateOf(false) }
     val businessId = viewModel.businessId
+    CrewDayWhenClosed(state) {
+        declining = null
+        takingBack = null
+    }
     LifecycleResumeEffect(Unit) {
         viewModel.arrive()
         onPauseOrDispose { }
@@ -291,6 +326,7 @@ private fun CrewDaysList(
             OpenDays(list, open) { actions.onGrow(businessId) }
             Section("Drafts", list.drafts) { DayRow(it, open) }
             TeamsDoor(teamNames) { actions.onTeams(businessId) }
+            CalendarsDoor(calendars) { actions.onCalendars(businessId) }
             PastDays(list, open) { actions.onResults(businessId) }
             season()
             Templates(list, busy, viewModel::deleteTemplate)
@@ -348,6 +384,15 @@ private fun TeamsDoor(
 ) {
     if (teamNames == null) return
     CrewDayButton("Teams", onOpen, Modifier.testTag("crewDay.teams.enter"), CrewDayButtonStyle.Secondary, PantopusIcon.Users)
+}
+
+@Composable
+private fun CalendarsDoor(
+    available: Boolean,
+    onOpen: () -> Unit,
+) {
+    if (!available) return
+    CrewDayButton("Calendars", onOpen, Modifier.testTag("crewDay.calendars.enter"), CrewDayButtonStyle.Secondary, PantopusIcon.Calendar)
 }
 
 @Composable
@@ -578,9 +623,8 @@ private fun DayRow(
             CrewDayChip(day.state.label, day.state.tone)
             if (day.needsReply > 0) CrewDayChip("${day.needsReply} ${if (day.needsReply == 1) "needs" else "need"} a reply", "warn")
         }
-        val minimum = day.minHomes
-        if (day.state.key == "forming" && minimum != null) {
-            CrewDayProgress(CrewDayProgressDto(minOf(day.committed, minimum), minimum), Modifier.padding(top = Spacing.s2))
+        day.state.formingProgress(day.committed, day.minHomes)?.let {
+            CrewDayProgress(it, Modifier.padding(top = Spacing.s2), label = day.state.title)
         }
     }
 }
