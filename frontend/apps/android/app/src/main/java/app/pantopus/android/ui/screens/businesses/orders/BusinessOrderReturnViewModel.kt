@@ -149,7 +149,7 @@ class BusinessOrderReturnViewModel
 
         private fun accept(order: BusinessOrderDto) {
             val returnId = order.orderReturn?.id ?: return
-            send(order, went = ::answered, done = "${nameOf(order)} is told. Refund once you have it back.") {
+            send(order, went = ::answered, done = { "${nameOf(order)} is told. Refund once you have it back." }) {
                 orders.answerReturn(businessId, order.id, ReturnAnswerRequest(returnId, yes = true))
             }
         }
@@ -158,7 +158,7 @@ class BusinessOrderReturnViewModel
             val ui = _ui.value
             val asked = ui.asked ?: return
             val note = ui.note.trim().ifEmpty { return }
-            send(order, went = ::answered, done = "${nameOf(order)} is told why.") {
+            send(order, went = ::answered, done = { "${nameOf(order)} is told why." }) {
                 orders.answerReturn(businessId, order.id, ReturnAnswerRequest(asked.returnId, yes = false, note = note))
             }
         }
@@ -179,7 +179,7 @@ class BusinessOrderReturnViewModel
                     note = ui.note.trim().takeIf { ui.part },
                 )
             val photo = ui.photo.takeIf { ui.part && !ui.photoSent }
-            send(order, went = { it.action(ReturnActionDto.CAME_BACK) == null }, done = "Refund sent.") {
+            send(order, went = { it.action(ReturnActionDto.CAME_BACK) == null }, done = ::refundWords) {
                 val sent = photo?.let { orders.sendReturnPhoto(businessId, order.id, asked.returnId, it) }
                 if (sent != null && sent.error == null) _ui.update { it.copy(photoSent = true) }
                 // A photo that didn't arrive stops here: the refund isn't made without what was meant to go with it.
@@ -187,12 +187,20 @@ class BusinessOrderReturnViewModel
             }
         }
 
+        /** It can wait for the shop's balance: then nothing went out yet, and the server says why. */
+        private fun refundWords(returned: ShopReturnDto?): String =
+            if (returned?.state == "refunded") {
+                "Refund sent. Their bank can take a few days."
+            } else {
+                returned?.line ?: "Saved. The refund goes out as soon as it can."
+            }
+
         private fun answered(returned: ShopReturnDto): Boolean = returned.action(ReturnActionDto.ACCEPT) == null
 
         private fun send(
             order: BusinessOrderDto,
             went: (ShopReturnDto) -> Boolean,
-            done: String,
+            done: (ShopReturnDto?) -> String,
             call: suspend () -> OrderAnswer<BusinessOrderDto>,
         ) {
             if (order.id in _ui.value.working) return
@@ -211,7 +219,7 @@ class BusinessOrderReturnViewModel
                 val returned = now?.orderReturn
                 val worked = error == null || (unheard && returned != null && went(returned))
                 if (now != null && (returned != null || error == null)) _changed.emit(now)
-                settle(order.id, error.returnProblem(worked, answer.order != null, returned != null, FAILED, UNSURE), done)
+                settle(order.id, error.returnProblem(worked, answer.order != null, returned != null, FAILED, UNSURE), done(returned))
             }
         }
 

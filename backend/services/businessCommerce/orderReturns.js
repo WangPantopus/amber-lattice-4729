@@ -488,6 +488,9 @@ async function addPhoto(order, { id, buffer }) {
     if (err.code === 'RETURN_MOVED_ON') await proof.drop(order.id, path);
     throw err;
   }
+  const replaced = request.outcome.photo;
+  // One that can't go now goes with the hourly worker.
+  if (replaced) await proof.drop(order.id, replaced);
 }
 
 /** The photo, by a link that ends: for its customer and for the shop's own. */
