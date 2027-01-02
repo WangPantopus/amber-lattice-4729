@@ -357,8 +357,9 @@ function closedRefund(refundable) {
  * one rule for it: refundBusinessPayment asks it, and so does a caller that gives something else back first (a
  * storefront order's gift card). `refundable`: refundableOf's answer, with can_refund true. Pure.
  */
-function amountRefusal(refundable, amountCents = null) {
+function amountRefusal(refundable, amountCents = null, { small = false } = {}) {
   const left = refundable.left_cents;
+  if (small && Number.isSafeInteger(amountCents) && amountCents > 0 && amountCents <= left - refundable.tip_cents) return null;
   if (amountCents !== null) {
     if (!Number.isSafeInteger(amountCents) || amountCents < MIN_REFUND_CENTS || amountCents > left) {
       return fail(422, 'VALIDATION', `Refund ${shared.money(MIN_REFUND_CENTS)} up to ${shared.money(left)}.`, { field: 'amount_cents' });
@@ -388,7 +389,7 @@ const refundedSince = () => fail(409, 'REFUND_STATE_CHANGED', 'This payment chan
  * refundable }. Throws errors with statusCode/code/message safe to show.
  */
 async function refundBusinessPayment({ businessId, paymentId, amountCents = null, reason = 'requested_by_customer', note = null,
-  clientRequestId, actorId, expectedRefundedCents = null, rewardBack = false }) {
+  clientRequestId, actorId, expectedRefundedCents = null, rewardBack = false, small = false }) {
   let payment = await readPayment(paymentId);
   if (!payment || String(businessOf(payment)).toLowerCase() !== String(businessId).toLowerCase()) {
     throw fail(404, 'NOT_FOUND', 'Payment not found.');
@@ -415,7 +416,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   let amount = priorRequest ? priorRequest.requested_amount
     : (amountCents === null || amountCents === undefined ? null : Number(amountCents));
   if (!priorRequest) {
-    const refusal = amountRefusal(refundable, amount);
+    const refusal = amountRefusal(refundable, amount, { small });
     if (refusal) throw refusal;
     // More was refunded by hand at Stripe than could be recorded (returnedRefunds.js): so much isn't left there any more, and a
     // refund of it would wait for ever.

@@ -184,7 +184,7 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
               className={`h-11 rounded-xl border text-sm font-semibold disabled:opacity-50 ${part === isPart ? 'border-violet-600 bg-violet-50 text-violet-700' : 'border-app-border text-app-text hover:bg-app-hover'}`}>{isPart ? 'A part' : all}</button>
           ))}
         </div>
-        {order.gift_card && <p className="text-sm text-app-text-secondary">A gift card paid {order.gift_card.applied_text} of this. That goes back to the gift card first{order.amount_due_cents ? ', then to their card' : ''}.</p>}
+        {order.gift_card && <p className="text-sm text-app-text-secondary">A gift card paid {order.gift_card.applied_text} of this. {order.gift_card.refund_text ?? `That goes back to the gift card first${order.amount_due_cents ? ', then to their card' : ''}.`}</p>}
         {!part && order.refund_ask?.refund_note && <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-order">{order.refund_ask.refund_note}</p>}
         {(delivery || shipping) && !tooMuch && ['accepted', 'preparing', 'ready'].includes(statusNow) && (!part || (cents !== null && (Boolean(order.gift_card) || cents >= order.total_cents - (order.refunded_cents ?? 0)))) && (
           <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-delivery">{part && order.gift_card && cents! < order.total_cents - (order.refunded_cents ?? 0) ? 'If nothing more can go back after this, it cancels the order.' : 'This cancels the order.'}{delivery?.state === 'out' ? ` ${delivery.by?.first_name ?? 'Whoever has it'} is told to bring it back.` : ''}</p>
