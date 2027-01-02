@@ -119,10 +119,16 @@ const CLOSED_WORDS = {
   done: ['This day is finished', 'Ask the crew when they\'re coming back.'],
 };
 
+/** [title, text] of a day that takes nobody. Called off while a bank still has the money of one of its homes, it doesn't say that nobody was charged, to anybody, until that went back: then the mark is gone (./money.js, finishLost). */
+function closedWords(status, rows) {
+  const [title, body] = CLOSED_WORDS[status] || [];
+  return [title, ['cancelled', 'fell_through'].includes(status) && rows.some(again.bankTook) ? body.replace(/ ?Nobody was charged\.$/, '') : body];
+}
+
 /** What whoever isn't on the day yet reads of it: on the invitation, and in the crew's preview of it. */
 function standingForNew(day, rows) {
   const status = availability(day, rows);
-  const [title, body] = CLOSED_WORDS[status] || [];
+  const [title, body] = closedWords(status, rows);
   return status === 'open' ? publicly.forNew(day, rows) : { key: status, label: title, text: body };
 }
 function cardForNew(day, rows) {
@@ -161,7 +167,7 @@ async function invitation(code, user = null) {
     // Ask Pantopus is offered only where it may read this day for this person. What can't be told now is left out, like a no.
     if (await require('./namedReads').mayExplain(user.id, { day, rows, crew }).catch(() => false)) viewer.may_ask = true;
   }
-  const [title, body] = CLOSED_WORDS[status] || [];
+  const [title, body] = closedWords(status, rows);
   const both = await compare.forInvitation(day, { facts, viewer: { userId: user?.id, ofCrew: viewer?.role === 'crew' }, taking: status === 'open' && publicly.forNew(day, rows).key !== 'closed', lowest: priceFrom(day), rows });
   const priced = lengths.kept(day) ? (o) => ({ ...(both.seen ? both.seen(o) : {}), open: status === 'open' && publicly.isOpenFor(day, rows, o.id) }) : both.seen;
   return {

@@ -628,9 +628,10 @@ class StripeService {
   /**
    * Cancels a customer's uncaptured payments made for one invoice that have no Payment row: Stripe placed the hold and the
    * server stopped, or failed, before writing it down (a street day's home, services/crewDay). Throws when Stripe can't say.
+   * `taken(id)`: what the bank has taken of such a payment and not given back, in cents. Nothing left of it is as good as gone; else the error carries `taken_cents`.
    * @returns {Promise<number>} how many were cancelled
    */
-  async cancelUnrecordedIntents({ customerId, invoiceId, since }) {
+  async cancelUnrecordedIntents({ customerId, invoiceId, since, taken = null }) {
     const created = Math.floor(Date.parse(since) / 1000) - 60;
     const unknown = (why) => new Error(`Unrecorded payments are not known: ${why}`);
     if (!customerId || !invoiceId || !Number.isFinite(created)) throw unknown('nothing to look for');
@@ -649,6 +650,11 @@ class StripeService {
         if (known) continue;
         if ((intent.customer?.id || intent.customer) !== customerId) throw unknown('another customer');
         if (intent.status === 'canceled') continue;
+        if (intent.status === 'succeeded' && taken) {
+          const left = await taken(intent.id);
+          if (left === 0) continue;
+          throw Object.assign(unknown('one is succeeded'), left ? { taken_cents: left } : {});
+        }
         // Under way, taken, or a state we don't know, and nowhere written down: that isn't gone.
         if (!['requires_payment_method', 'requires_confirmation', 'requires_action', 'requires_capture'].includes(intent.status)) throw unknown(`one is ${intent.status}`);
         const gone = await stripe.paymentIntents.cancel(intent.id);

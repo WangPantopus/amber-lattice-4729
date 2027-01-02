@@ -27,8 +27,10 @@ const lookedInto = (b) => Boolean(b?.proposal?.letting_go) && require('./lostHol
 const unfinished = (b) => Boolean(b.hold_claimed_at || b.charge_claimed_at || payOf(b)?.approved || firstOpen(b) || b.extra?.claim || ['letting_go', 'late_holds', 'try', 'claim'].some((key) => b.proposal?.[key]));
 /** Its bank did answer: it has taken the money of a hold that was let go. Somebody at Pantopus decides about that, so no clock ends the visit and nobody says that nothing was charged. */
 const bankTook = (b) => Boolean(b?.proposal) && require('./lostHolds').remembered(b.proposal).some((one) => one.taken_cents);
-/** That visit has ended, was missed, or gets another time: its home may not owe what was taken. */
-const offItsDay = (b) => ENDED.includes(b.status) || b.status === 'new_dates' || Boolean(b.missed_at || b.new_date_choice || b.proposal?.other_day) || !b.hold_state;
+/** Before its work, or never done for money: what its bank took was taken too early. After the work the payment has its own words. */
+const tookEarly = (b) => bankTook(b) && (!rules.workDone(b) || rules.doneFree(b));
+/** That visit has ended, was missed, or gets another time: its home may not owe what was taken. Never of work that was done and has to be paid. */
+const offItsDay = (b) => (!rules.workDone(b) || rules.doneFree(b)) && (ENDED.includes(b.status) || b.status === 'new_dates' || Boolean(b.missed_at || b.new_date_choice || b.proposal?.other_day) || !b.hold_state);
 /** What its home reads while that lasts (the owner of payments, January 1): the sum its bank says it took, and no promise that nothing was charged. */
 function tookText(b) {
   const cents = require('./lostHolds').remembered(b.proposal).reduce((sum, one) => sum + (one.taken_cents || 0), 0);
@@ -36,7 +38,7 @@ function tookText(b) {
     + `We'll write to you. Questions? Write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'}.`;
 }
 /** What a visit that ended says of money. */
-const owes = (b) => (bankTook(b) ? tookText(b) : 'You owe nothing.');
+const owes = (b) => (tookEarly(b) ? tookText(b) : 'You owe nothing.');
 const WHY = { ended: 'hold_ended', lower: 'price_lowered', changed: 'total_changed' };
 const m = (cents) => rules.formatReceipt(cents);
 
@@ -134,7 +136,7 @@ function mark(b, total, { by, said = null }) {
 const apart = (b) => b.price_cents - rules.dueCents(b);
 /** Where the card stands, on the home's own page, while its bank is still being asked about an earlier hold: not "not charged", nobody knows. */
 const CARD_ASKED = 'Being checked';
-const nothing = (b) => (bankTook(b) && !rules.workDone(b) ? tookText(b) : asksBank(b) ? `${lookedInto(b) ? 'Pantopus is looking into' : 'We\'re still asking your bank about'} the earlier hold on your card.` : apart(b) ? `${m(apart(b))} was charged for extra work, and nothing else.` : 'Nothing was charged.');
+const nothing = (b) => (tookEarly(b) ? tookText(b) : asksBank(b) ? `${lookedInto(b) ? 'Pantopus is looking into' : 'We\'re still asking your bank about'} the earlier hold on your card.` : apart(b) ? `${m(apart(b))} was charged for extra work, and nothing else.` : 'Nothing was charged.');
 
 const dueFor = (b, total) => (total === b.price_cents ? rules.dueCents(b) : total);
 
@@ -191,4 +193,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { bankTook, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

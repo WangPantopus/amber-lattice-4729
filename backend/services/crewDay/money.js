@@ -291,7 +291,8 @@ async function releaseUnrecorded(invoice, booking) {
     customerId = data?.stripe_customer_id;
   }
   if (!customerId) throw store.unavailable('hold_customer', new Error('no customer to ask about'));
-  await stripeService().cancelUnrecordedIntents({ customerId, invoiceId: invoice.id, since: invoice.created_at });
+  // One that was taken, and all of which went back since, is gone as well: its status at the bank stays "succeeded".
+  await stripeService().cancelUnrecordedIntents({ customerId, invoiceId: invoice.id, since: invoice.created_at, taken: takenAtBank });
 }
 
 function cardFailure(err) {
@@ -1668,8 +1669,8 @@ async function endedAtBank(invoiceId, booking) {
     // All of that went back. Another payment of it may still be under way: looked for below, like for any other.
   }
   const ids = [...new Set([invoice.payment_id, ...(await writtenFor(booking)).filter((one) => one.metadata?.invoice_id === invoice.id).map((one) => one.id)].filter(Boolean))];
-  // Everything the bank has of this invoice that we never wrote down. One that was taken was asked for the invoice's total, like every payment of it.
-  await releaseUnrecorded(invoice, booking).catch((err) => { throw /one is succeeded/.test(err.message) ? Object.assign(err, { taken_cents: invoice.total_cents }) : err; });
+  // Everything the bank has of this invoice that we never wrote down. Throws with `taken_cents` where some of it was taken and didn't go back.
+  await releaseUnrecorded(invoice, booking);
   for (const id of ids) {
     /* eslint-disable no-await-in-loop -- one, as a rule */
     const payment = await rail().readPayment(id);

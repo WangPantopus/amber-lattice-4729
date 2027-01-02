@@ -191,7 +191,7 @@ function heldLine(day, booking) {
   const sum = rules.formatMoney(booking.price_cents);
   // Its bank is being asked at this moment: no word about what was before.
   if (require('./again').asking(booking)) return `Your card is being ${booking.hold_state === 'failed' ? 'changed' : 'checked'}. This takes a moment. You don't have to do anything.`;
-  if (require('./again').bankTook(booking)) return require('./again').tookText(booking);
+  if (require('./again').tookEarly(booking)) return require('./again').tookText(booking);
   if (rules.waitsForBank(booking)) {
     return `${rules.betweenCards(booking) ? `We don't know yet whether ${sum} is held on ${label(booking)}, so we're asking your bank.` : `Your bank hasn't confirmed yet that the earlier hold on ${label(booking)} is gone, so no other card is held. We go on asking.`} `
       + `Your spot waits for your bank until ${rules.formatDeadline(rules.bankUntil(booking, day), day.timezone)}. Nothing was charged.`;
