@@ -116,13 +116,13 @@ struct OpensServiceWays: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.serviceWayOpener, ServiceWayOpener(open: open, choose: { choosing = $0 }))
-            .sheet(item: $choosing, onDismiss: openPicked, content: { service in
+            .environment(\.serviceWayOpener, ServiceWayOpener(open: open) { choosing = $0 })
+            .sheet(item: $choosing, onDismiss: openPicked) { service in
                 ServiceWaysSheet(service: service) { way in
                     picked = Picked(service: service, way: way)
                     choosing = nil
                 }
-            })
+            }
             .sheet(item: $visit) { WalkInSheet(visit: $0) }
     }
 

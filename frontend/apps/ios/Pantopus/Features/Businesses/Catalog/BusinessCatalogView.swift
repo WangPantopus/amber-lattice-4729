@@ -83,14 +83,6 @@ public struct BusinessCatalogView: View {
         changes = 0
     }
 
-    /// The categories, for someone who may change them.
-    private var categoriesAction: ContentDetailTopBarAction? {
-        guard rights.manages else { return nil }
-        return ContentDetailTopBarAction(icon: .folderPlus, accessibilityLabel: "Manage categories") {
-            Task { @MainActor in showsCategories = true }
-        }
-    }
-
     public var body: some View {
         Group {
             if rights.edits {
@@ -452,6 +444,14 @@ private extension BusinessCatalogView {
             onCancel: onCancel,
             onSave: onSave
         )
+    }
+
+    /// The categories, for someone who may change them.
+    var categoriesAction: ContentDetailTopBarAction? {
+        guard rights.manages else { return nil }
+        return ContentDetailTopBarAction(icon: .folderPlus, accessibilityLabel: "Manage categories") {
+            Task { @MainActor in showsCategories = true }
+        }
     }
 
     func closeEditor() {

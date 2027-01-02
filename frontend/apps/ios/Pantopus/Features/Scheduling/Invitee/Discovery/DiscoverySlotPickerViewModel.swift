@@ -264,31 +264,10 @@ final class DiscoverySlotPickerViewModel {
                     )
                 )
                 guard generation == fetchGeneration else { return }
+                switch answer {
                 // Nobody was counted: the next read asks as the page opening again.
-                if case let .otherWays(other) = answer { (phase, opened) = (.otherWays(other), false) }
-                guard case let .times(response) = answer else { return }
-                guard let slots = BookingSlotAsk.offered(
-                    response,
-                    minutes: openingMinutes,
-                    slug: eventTypeSlug,
-                    eventID: eventType?.id,
-                    host: host
-                )
-                else {
-                    phase = .error(message: "This opening changed. Go back to check the service again.")
-                    return
-                }
-                eventType = response.eventType
-                InviteeBookingDraftStore.shared.keep(response.eventType.questions, slug: slug, eventTypeSlug: eventTypeSlug)
-                rangeSlots = slots
-                offer(response.hosts)
-                switch response.status {
-                case .paused:
-                    phase = .paused
-                case .unavailable, .expired:
-                    phase = .error(message: "This link isn't available")
-                case .active, .secret, .unknown:
-                    phase = .ready
+                case let .otherWays(other): (phase, opened) = (.otherWays(other), false)
+                case let .times(response): take(response)
                 }
             }
             if phase == .ready, !preserveDay { selectFirstAvailableDayIfNeeded() }
@@ -296,6 +275,24 @@ final class DiscoverySlotPickerViewModel {
             guard generation == fetchGeneration else { return }
             let words = (error as? SchedulingError).map { Self.message(for: $0) }
             phase = .error(message: words ?? "Something went wrong. Try again.")
+        }
+    }
+
+    /// The times a booking link answered.
+    private func take(_ response: PublicSlotsResponse) {
+        let minutes = openingMinutes
+        guard let slots = BookingSlotAsk.offered(response, minutes: minutes, slug: eventTypeSlug, eventID: eventType?.id, host: host) else {
+            phase = .error(message: "This opening changed. Go back to check the service again.")
+            return
+        }
+        eventType = response.eventType
+        InviteeBookingDraftStore.shared.keep(response.eventType.questions, slug: slug, eventTypeSlug: eventTypeSlug)
+        rangeSlots = slots
+        offer(response.hosts)
+        switch response.status {
+        case .paused: phase = .paused
+        case .unavailable, .expired: phase = .error(message: "This link isn't available")
+        case .active, .secret, .unknown: phase = .ready
         }
     }
 }

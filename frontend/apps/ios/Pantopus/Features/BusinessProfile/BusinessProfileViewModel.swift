@@ -527,10 +527,7 @@ extension BusinessProfileViewModel {
 
         let header = buildHeader(business: business, profile: profile, location: primaryLocation, name: resolvedDisplayName)
 
-        let scopedHours = scopedHours(
-            from: hours,
-            primaryLocationId: primaryLocation?.id
-        )
+        let scopedHours = scopedHours(from: hours, primaryLocationId: primaryLocation?.id)
         let specialDays = (publicResponse?.specialHours ?? []).filter {
             $0.locationId == nil || primaryLocation == nil || $0.locationId == primaryLocation?.id
         }
