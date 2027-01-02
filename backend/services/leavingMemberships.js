@@ -4,6 +4,7 @@
  * nothing back, and the account isn't deleted until Stripe has said that it is over.
  *
  * Any failure stops the deletion. The next try goes on where it stopped: one that is over at Stripe already counts as done.
+ * Whatever stops it from then on, the answer also says which memberships have ended.
  */
 const supabaseAdmin = require('../config/supabaseAdmin');
 const lifecycle = require('./personaSubscriptionLifecycleService');
@@ -28,7 +29,7 @@ const notEnded = (whose, cause) => Object.assign(new Error('A membership could n
 });
 
 const withSubscription = (column, value) => readAllRows((from, to) => supabaseAdmin.from('PersonaMembership')
-  .select('*', { count: 'exact' }).eq(column, value).not('stripe_subscription_id', 'is', null).order('id').range(from, to));
+  .select('*, tier:PersonaTier!tier_id(price_cents, billing_interval)', { count: 'exact' }).eq(column, value).not('stripe_subscription_id', 'is', null).order('id').range(from, to));
 
 const accountOf = async (persona) => (await readOne('StripeAccount', 'stripe_account_id', 'user_id', persona.user_id))?.stripe_account_id || null;
 
@@ -36,9 +37,12 @@ const accountOf = async (persona) => (await readOne('StripeAccount', 'stripe_acc
 const surelyOver = (m) => m.status === 'canceled' || (OVER.includes(m.status)
   && Boolean(m.canceled_at && m.current_period_end) && Date.parse(m.canceled_at) >= Date.parse(m.current_period_end));
 
+/** Paid for now. Who left a paid membership and follows for free still has that subscription's id on the row. */
+const isPaid = (m) => !OVER.includes(m.status) && m.tier?.price_cents !== 0;
+
 /** The row here says so once Stripe has. */
 async function close(membership) {
-  if (OVER.includes(membership.status)) return;
+  if (!isPaid(membership)) return;
   const now = new Date().toISOString();
   const { error } = await supabaseAdmin.from('PersonaMembership')
     .update({ status: 'expired', canceled_at: now, cancel_at_period_end: false, updated_at: now }).eq('id', membership.id);
@@ -70,9 +74,9 @@ async function endOwn(membership, persona) {
 
 /**
  * Before the deletion changes anything. Throws with `reply` when one can't be ended; those already ended stay ended.
- * @returns {Promise<number>} how many were ended
+ * @param {(sentence: string) => void} ended  called for each one that has ended, with what the person is told
  */
-async function endAll(userId) {
+async function endAll(userId, ended) {
   const own = await withSubscription('user_id', userId).catch((err) => { throw notEnded('your memberships', err); });
   const left = own.filter((membership) => !surelyOver(membership));
   for (const membership of left) {
@@ -81,25 +85,22 @@ async function endAll(userId) {
       persona = await readOne('PublicPersona', 'id, user_id, display_name', 'id', membership.persona_id);
       await endOwn(membership, persona);
     } catch (err) {
-      throw notEnded(persona?.display_name ? `your membership to ${persona.display_name}` : 'one of your memberships', err);
+      throw notEnded(persona?.display_name ? `your membership with ${persona.display_name}` : 'one of your memberships', err);
     }
+    if (isPaid(membership)) ended(`Your membership with ${persona.display_name || 'a Beacon'} has ended.`);
   }
-  return left.length;
 }
 
 /** One that began while the deletion ran (a checkout paid just now), right before the account goes. */
 async function anyRunning(userId) {
-  return (await withSubscription('user_id', userId)).some((m) => !OVER.includes(m.status));
+  return (await withSubscription('user_id', userId)).some(isPaid);
 }
 
 /** What the person reads before they press delete: one sentence for each membership that ends. */
 async function notices(userId) {
-  const running = (await withSubscription('user_id', userId)).filter((m) => !OVER.includes(m.status));
-  return Promise.all(running.map(async (membership) => {
-    const [persona, tier] = await Promise.all([
-      readOne('PublicPersona', 'display_name', 'id', membership.persona_id),
-      membership.tier_id ? readOne('PersonaTier', 'billing_interval', 'id', membership.tier_id) : null,
-    ]);
+  const running = (await withSubscription('user_id', userId)).filter(isPaid);
+  return Promise.all(running.map(async ({ persona_id: personaId, tier }) => {
+    const persona = await readOne('PublicPersona', 'display_name', 'id', personaId);
     return `Your membership with ${persona?.display_name || 'a Beacon'} ends today. The rest of the ${tier?.billing_interval === 'year' ? 'year' : 'month'} isn't paid back.`;
   }));
 }

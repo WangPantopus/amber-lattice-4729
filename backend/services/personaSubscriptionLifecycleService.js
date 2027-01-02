@@ -408,15 +408,19 @@ async function tellStaffRefundNotMade(membership, reason, err) {
   });
 }
 
-// Each member of staff once for a key. Never throws.
-async function tellStaff(key, notice) {
+// Each member of staff once for a key. `orThrow`: the notice is the only trace, so one that
+// couldn't be written throws. Otherwise this never does.
+async function tellStaff(key, notice, { orThrow = false } = {}) {
   try {
     const { createNotification } = require('./notificationService');
-    for (const { id: userId } of await require('./crewDay/caseFile').staff()) {
-      await createNotification({ userId, icon: '⚠️', context: 'personal', ...notice, idempotencyKey: `${key}:${userId}` });
+    const staff = await require('./crewDay/caseFile').staff();
+    if (orThrow && !staff.length) throw new Error('there is nobody on staff to tell');
+    for (const { id: userId } of staff) {
+      await createNotification({ userId, icon: '⚠️', context: 'personal', ...notice, idempotencyKey: `${key}:${userId}`, orThrow });
     }
   } catch (error) {
     logger.error('persona_lifecycle.staff_not_told', { key, error: error.message });
+    if (orThrow) throw error;
   }
 }
 

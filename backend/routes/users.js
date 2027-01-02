@@ -6609,10 +6609,14 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     // Their paid memberships end at Stripe before anything else changes, so a stop here has deleted
     // nothing. One that can't be ended stops the deletion: without its row nothing here would know that it goes on.
+    // Whatever stops it later, the answer also says which have ended.
     const leavingMemberships = require('../services/leavingMemberships');
+    const ended = [];
+    const answer = res.json.bind(res);
+    res.json = (body) => answer(body.error && ended.length ? { ...body, error: [body.error, ...ended].join(' ') } : body);
     try {
-      const ended = await leavingMemberships.endAll(userId);
-      if (ended) logger.info('Account deletion ended memberships', { userId, ended });
+      await leavingMemberships.endAll(userId, (sentence) => ended.push(sentence));
+      if (ended.length) logger.info('Account deletion ended memberships', { userId, ended: ended.length });
     } catch (err) {
       if (!err.reply) throw err;
       logger.warn('Account deletion stopped: a membership could not be ended', { userId, error: err.cause?.message, errorCode: err.cause?.code || null });
