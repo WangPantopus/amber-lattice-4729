@@ -946,13 +946,15 @@ async function isBack(invoiceId) {
   const payment = invoice?.payment_id ? await rail().readPayment(invoice.payment_id) : null;
   return !payment || (payment.refunded_amount || 0) >= payment.amount_total;
 }
-/** Of extra work that the visit still counts as paid: 'coming' while its money is on its way back (letGo), or is back and the visit doesn't say so yet; 'refused' where its bank refused that for good, so it stays paid; else null. */
+/** Of extra work that the visit still counts as paid: 'coming' while its money is on its way back (letGo), or is back and the visit doesn't say so yet, or where its home's yes gives it back and a silent bank kept that from starting; 'refused' where its bank refused that for good, so it stays paid; else null. */
 async function goingBack(booking) {
   const paid = rules.extraHolds(booking).filter((hold) => hold.paid);
   if (!paid.length) return null;
-  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('status').in('id', paid.map((hold) => backId(hold.invoice_id)));
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status').in('id', paid.map((hold) => backId(hold.invoice_id)));
   if (error) throw store.unavailable('extra_back', error);
-  return data.some((one) => ['pending', 'requires_action', 'succeeded'].includes(one.status)) ? 'coming' : data.length ? 'refused' : null;
+  const begun = new Set(data.map((one) => one.id));
+  const meant = again.payOf(booking)?.approved?.gives_back || [];
+  return data.some((one) => ['pending', 'requires_action', 'succeeded'].includes(one.status)) || paid.some((hold) => meant.includes(hold.invoice_id) && !begun.has(backId(hold.invoice_id))) ? 'coming' : data.length ? 'refused' : null;
 }
 
 /** A visit that names no hold. */

@@ -273,9 +273,10 @@ function yesFrom(b, said, total = b.price_cents) {
   if (said.total_cents !== shown.total_cents || String(said.card_last4 ?? '') !== String(shown.card_last4 ?? '')) {
     throw new CrewDayError(409, 'QUOTE_CHANGED', 'The amount or the card changed. Check both and try again.');
   }
+  // A lower price gives back what was paid for extra work and asks for all of it in one: nothing of it is paid by then. `gives_back`: those bills (./money.js, goingBack).
+  const back = total === b.price_cents ? [] : rules.extraHolds(b).filter((hold) => hold.paid).map((hold) => hold.invoice_id);
   return { total_cents: shown.total_cents, payment_method_id: b.payment_method_id, at: new Date().toISOString(), tries: b.charge_attempts || 0,
-    // A lower price gives back what was paid for extra work and asks for all of it in one: nothing of it is paid by then.
-    apart_cents: total === b.price_cents ? apart(b) : 0 };
+    apart_cents: total === b.price_cents ? apart(b) : 0, ...(back.length ? { gives_back: back } : {}) };
 }
 
 /** What a visit that waits, or whose new card was refused, says to its household. `gone`: the payment company let the earlier hold go. */
