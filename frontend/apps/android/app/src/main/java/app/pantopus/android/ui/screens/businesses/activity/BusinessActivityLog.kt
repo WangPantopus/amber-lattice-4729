@@ -175,6 +175,8 @@ internal object BusinessActivityWords {
             "delete_location" to "Removed a location",
             "create_mailing_address" to "Saved the mailing address",
             "set_hours" to "Changed the weekly hours",
+            "assistant.paused" to "Paused Pantopus’s help",
+            "assistant.resumed" to "Resumed Pantopus’s help",
             "create_special_hours" to "Added holiday hours",
             "update_special_hours" to "Changed holiday hours",
             "delete_special_hours" to "Removed holiday hours",

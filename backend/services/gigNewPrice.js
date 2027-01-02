@@ -7,16 +7,25 @@
  */
 const supabaseAdmin = require('../config/supabaseAdmin');
 const gigStop = require('./gigStopService');
+const { isPrivateVisit } = require('./gigSides');
 const { priceStyle, offerExpiry, money, cents, refuse, WAITING } = require('./gigPriceRules');
 
 const ORDER = 'price_increase';
 const MAX_PRICE = 999999.99;
 
+const keepsItsPrice = () => refuse(409, 'PRICE_CHANGE_UNAVAILABLE', "Price changes aren't available for this task. It keeps its agreed price.");
+
+/**
+ * Why a visit that two people agreed on in private keeps its price, or null. A new price gives the task back for a moment,
+ * and such a visit has nobody else to go to: the database calls it off instead, and no offer comes back.
+ */
+const visitRefusal = (gig) => (isPrivateVisit(gig) ? keepsItsPrice() : null);
+
 /** Why this person can't ask for this new price now, or null. */
 async function askRefusal(gig, userId, { type, amountChange }) {
-  if (!['set_price', 'need_now'].includes(priceStyle(gig)) || !(Number(gig.price) > 0)) {
-    return refuse(409, 'PRICE_CHANGE_UNAVAILABLE', "Price changes aren't available for this task. It keeps its agreed price.");
-  }
+  const visit = visitRefusal(gig);
+  if (visit) return visit;
+  if (!['set_price', 'need_now'].includes(priceStyle(gig)) || !(Number(gig.price) > 0)) return keepsItsPrice();
   if (String(gig.accepted_by) !== String(userId) || type !== ORDER || !(Number(amountChange) > 0)) {
     return refuse(409, 'PRICE_CHANGE_UNAVAILABLE', 'Only the helper can ask for a new price, when the job is bigger than described.');
   }
@@ -38,6 +47,18 @@ async function waitingAsk(gigId) {
     .gt('amount_change', 0).limit(1);
   if (error) throw new Error(error.message);
   return data?.[0] || null;
+}
+
+/**
+ * Why the poster can't say yes to this ask, or null: an ask from before such visits kept their price. Once the yes has begun
+ * to let the hold go (whoever pressed), it runs to its end. Throws when that can't be read.
+ */
+async function yesRefusal(gig, order) {
+  const visit = visitRefusal(gig);
+  if (!visit) return null;
+  const { data: begun, error } = await supabaseAdmin.from('GigStopRequest').select('id').eq('id', order.id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return begun ? null : visit;
 }
 
 /** The stop this order already made, or null when it never got that far. */
@@ -87,4 +108,4 @@ async function agree(gig, order, { actorId, sessionScope }) {
   return { bidId: offer.id, amount: Number(offer.bid_amount) };
 }
 
-module.exports = { ORDER, askRefusal, waitingAsk, agree, money };
+module.exports = { ORDER, askRefusal, waitingAsk, yesRefusal, agree, money };

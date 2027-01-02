@@ -341,6 +341,7 @@ struct AIActionCardView: View {
         case "plan_requests": ("Requests", .users)
         case "plan_message": ("Message", .messageCircle)
         case "post_reply", "post_solve": ("Post", .messageSquare)
+        case "review_reply": ("Reply to a review", .messageSquare)
         case "home_task": ("Task", .checkCircle)
         case "home_task_update": ("Task update", .checkCheck)
         case "home_system": ("Home system", .wrench)

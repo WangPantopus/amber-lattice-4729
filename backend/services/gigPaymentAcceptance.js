@@ -1,5 +1,6 @@
 const { createHash } = require('node:crypto');
 const db = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
 const stripeService = require('../stripe/stripeService');
 const { agreedFee, rateFor } = require('./taskFee');
 const { getStripeClient } = require('../stripe/getStripeClient');
@@ -43,7 +44,8 @@ function completionExpected(gig) {
     .map(key => [key, gig[key] ?? null]));
 }
 
-async function begin(gig, bid, actorId = gig.user_id) {
+/** `card`: a saved card (pm_…) that its poster chose for this beforehand. It is asked for at once, with nobody there; without it the poster pays in the sheet. */
+async function begin(gig, bid, actorId = gig.user_id, { card = null } = {}) {
   // Read before anything is written: while it can't be, nothing has begun, and the same tap works later.
   const rate = bid.status === 'pending_payment' ? null : await rateFor({ posterId: gig.user_id, helperId: bid.user_id, gigId: gig.id, strict: true });
   const { attempt, reused } = await rpc('begin_paid_gig_acceptance_as_actor', {
@@ -92,6 +94,7 @@ async function begin(gig, bid, actorId = gig.user_id) {
       payerId: attempt.payer_id, payeeId: attempt.payee_id, gigId: attempt.gig_id,
       amount: attempt.amount, currency: attempt.currency, homeId: gig.origin_home_id || null,
       metadata: { acceptance_attempt_id: attempt.id }, idempotencyKey: `gig-accept:${attempt.id}`,
+      ...(card ? { paymentMethodId: card, offSession: true } : {}),
       // Decided once for this acceptance: a retry asks the bank for exactly the same.
       fee: await agreedFee(attempt, rate),
     });
@@ -114,7 +117,8 @@ async function finalize(gig, bid, actorId = gig.user_id) {
       p_gig_id: gig.id, p_bid_id: bid.id, p_payer_id: gig.user_id, p_actor_id: actorId, p_payment_id: gig.payment_id,
     }, 'gig');
   }
-  if (gig.status !== 'open' || bid.status !== 'pending_payment' || !bid.pending_payment_intent_id) {
+  // A private visit stays a draft until its money is held (services/gig/bookAgain.js).
+  if ((gig.status !== 'open' && !(gig.status === 'draft' && gig.direct_invite_status === 'holding')) || bid.status !== 'pending_payment' || !bid.pending_payment_intent_id) {
     throw conflict('The bid has no pending payment to authorize');
   }
   const paymentId = bid.pending_payment_intent_id;
@@ -177,4 +181,21 @@ async function letGoOpenCheckout(gigId, actorId) {
   if (open) await abort({ id: open.gig_id, user_id: open.payer_id }, { id: open.bid_id }, actorId);
   return Boolean(open);
 }
-module.exports = { begin, finalize, abort, openCheckout, letGoOpenCheckout, terms, rpc, completionReview, completionExpected };
+/**
+ * Stripe says that a hold stands which no payment of ours knows. When its checkout was closed without one (close_task_checkout), nobody looks for it any more, and
+ * it is let go. While the checkout is open its own steps find it in Stripe's list: nothing closes an ordinary task's by time, and a private visit's is closed only
+ * after another look, so just its last moments need the message again. Throws for that, and while the hold isn't let go: Stripe sends it again.
+ */
+async function turnedUp(intent) {
+  const again = (why) => Object.assign(new Error(why), { statusCode: 503 });
+  const { data: checkout, error } = await db.from('GigPaymentAcceptance').select('id, gig_id, state, payment_id, created_at').eq('id', intent.metadata.acceptance_attempt_id).maybeSingle();
+  if (error) throw again('The checkout of this hold could not be read');
+  if (!checkout || checkout.payment_id || checkout.state === 'accepted') return;
+  if (checkout.state !== 'canceled') {
+    if (await require('./gig/bookAgain').closesSoon(checkout)) throw again('The checkout of this hold is about to be closed');
+    return;
+  }
+  logger.error('gig_acceptance.hold_turned_up_late', { gigId: checkout.gig_id, acceptanceId: checkout.id });
+  await require('../stripe/itemHold').cancel(intent.id);
+}
+module.exports = { begin, finalize, abort, turnedUp, openCheckout, letGoOpenCheckout, terms, rpc, completionReview, completionExpected };

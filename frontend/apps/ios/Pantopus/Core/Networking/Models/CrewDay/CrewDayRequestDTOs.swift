@@ -60,6 +60,31 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
         @Kept var text: String
     }
 
+    /// This home's reservation, for the card on the page; its own page has the rest.
+    struct Reservation: Decodable, Hashable {
+        @Kept var id: String
+        /// `open`, `assigned`, `visit` or `ended`.
+        @Kept var status: String
+        @Kept var title: String
+        @KeptPart var text: String?
+        @KeptPart var homeId: String?
+        @KeptPart var bookingId: String?
+        /// The offers it stands for, but those that are over.
+        @KeptList var offerIds: [String]
+
+        private enum CodingKeys: String, CodingKey {
+            case id, status, title, text
+            case homeId = "home_id"
+            case bookingId = "booking_id"
+            case offerIds = "offer_ids"
+        }
+
+        /// Reserved, and no crew has said yes.
+        var isWaiting: Bool {
+            ["open", "assigned"].contains(status)
+        }
+    }
+
     /// A street that shares its offers: nobody chooses for the others, and it isn't over when one day opens.
     struct Pool: Decodable, Hashable {
         @Kept var text: String
@@ -73,6 +98,7 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     @Kept var statusText: String
     /// Nil wherever a request works as it always did.
     @KeptPart var pool: Pool?
+    @KeptPart var reservation: Reservation?
     @KeptPart var lastNo: LastNo?
     /// The best first; empty when there is nothing, or an offer fits.
     @KeptList var alternatives: [Alternative]
@@ -98,7 +124,7 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     @KeptPart var can: Can?
 
     private enum CodingKeys: String, CodingKey {
-        case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can, alternatives, pool, beside
+        case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can, alternatives, pool, beside, reservation
         case fitOrder = "fit_order"
         case nextWord = "next_word"
         case serviceLabel = "service_label"
@@ -188,9 +214,10 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         }
     }
 
-    /// A home's: works, choose, recommend, change_mind, ask_again. A crew's: withdraw, confirm, decline.
+    /// A home's: works, reserve, choose, recommend, change_mind, ask_again. A crew's: withdraw, confirm, decline.
     struct Can: Decodable, Hashable {
         @Kept var works: Bool
+        @Kept var reserve: Bool
         @Kept var choose: Bool
         @Kept var recommend: Bool
         @Kept var changeMind: Bool
@@ -200,7 +227,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         @Kept var decline: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case works, choose, recommend, withdraw, confirm, decline
+            case works, reserve, choose, recommend, withdraw, confirm, decline
             case changeMind = "change_mind"
             case askAgain = "ask_again"
         }
@@ -252,6 +279,9 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @KeptPart var worksText: String?
     /// Enough homes said so for its own minimum.
     @Kept var isEnough: Bool
+    /// "2+ homes have reserved", and the group that is with this crew now.
+    var reserved: CrewDayReservedDTO
+    @KeptPart var group: CrewDayGroupDTO?
     @Kept var canOpen: Bool
     @KeptPart var openText: String?
     /// To its own crew: where it stands, and the day it became.
@@ -260,8 +290,9 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @KeptPart var crewDayId: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, crew, included, excluded, note, can, title, text, works
+        case id, status, crew, included, excluded, note, can, title, text, works, group
         case bookingOpen = "booking_open"
+        case reserved = "reserved_text"
         case bookingText = "booking_text"
         case openDay = "open_day"
         case isPooled = "pooled"

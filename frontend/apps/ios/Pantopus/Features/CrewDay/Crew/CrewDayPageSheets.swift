@@ -165,7 +165,7 @@ struct CrewDayPageSheet: View {
 
     private var cancel: some View {
         page("Call off this day?", holdsWork: !words.isEmpty) {
-            CrewDayWords(text: day.cancelText ?? "Every home hears now and pays nothing. This can't be undone.")
+            CrewDayWords(text: day.cancelText ?? "Every home hears now, and it's free for them. This can't be undone.")
             CrewDayTextBox(label: "Why (optional)", text: $text, limit: 300, lines: 2...5, identifier: "crewDay.day.cancelReason")
             CrewDayProblemNote(text: model.problem)
             DestructiveButton(title: "Call it off", isLoading: model.busy == "cancel") {

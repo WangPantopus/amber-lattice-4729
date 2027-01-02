@@ -19,12 +19,16 @@ final class CrewDayCalendarCheckModel {
     private let reader = CrewDayReports.shared.asked
     /// A later read or a step makes an earlier read's answer worthless.
     private var readNumber = 0
+    /// A step was refused. The next read says what may still be here, and without an answer nothing stays.
+    private var isDoubted = false
     private(set) var phase = CrewDayPhase<CrewDayCalendarCheckDTO>.loading
     private(set) var busy: String?
     let calendarReview = CrewDayCalendarReview()
     var problem: String?
     /// Not a fault: the crew's yes was heard, and Pantopus looks for somebody on duty that day.
     private(set) var heard: String?
+    /// Another group stands on the page than the one that was read: no yes before it is read too.
+    private(set) var hasChanged = false
 
     init(businessId: String, offerId: String) {
         self.businessId = businessId
@@ -50,6 +54,7 @@ final class CrewDayCalendarCheckModel {
         picked = nil
         problem = nil
         heard = nil
+        hasChanged = false
     }
 
     func load() async {
@@ -58,16 +63,21 @@ final class CrewDayCalendarCheckModel {
         readNumber += 1
         let number = readNumber
         do {
+            let before = phase.value?.offer.group
             let check = try await readOffer()
             guard number == readNumber else { return }
+            isDoubted = false
             phase = .loaded(check)
+            if check.offer.group == nil {
+                hasChanged = false
+            } else if let before, before.whatCounts != check.offer.group?.whatCounts {
+                hasChanged = true
+            }
             await readTeams(number)
-        } catch is CancellationError {
-            return
         } catch {
-            guard number == readNumber else { return }
+            guard number == readNumber, isDoubted || !(error is CancellationError) else { return }
             if CrewDayErrors.deniesAccess(error) { forget() }
-            phase = .after(error, showing: phase)
+            phase = .after(error, showing: isDoubted ? .loading : phase)
         }
     }
 
@@ -104,8 +114,15 @@ final class CrewDayCalendarCheckModel {
         await load()
     }
 
-    /// The crew's yes; answers the day it opened.
-    func confirm(discoverable: Bool) async -> String? {
+    /// Only for the group that stood there at the tap.
+    func readsGroupAgain(_ read: [String]) {
+        guard phase.value?.offer.group?.whatCounts == read else { return }
+        hasChanged = false
+        problem = nil
+    }
+
+    /// The crew's yes; answers the day it opened. With a group it is a yes to the homes it read, in the team that was offered.
+    func confirm(discoverable: Bool, group: CrewDayGroupDTO? = nil) async -> String? {
         guard busy == nil, isCurrent, let check = phase.value else { return nil }
         let team = picked
         readNumber += 1
@@ -114,7 +131,9 @@ final class CrewDayCalendarCheckModel {
         heard = nil
         do {
             let answer: CrewDayDetailAnswer = try await calendarReview.request(
-                CrewDayCrewEndpoints.confirm(offer: offerId, discoverable: discoverable, teamId: otherTeam)
+                CrewDayCrewEndpoints.confirm(
+                    offer: offerId, discoverable: discoverable, teamId: group == nil ? otherTeam : nil, group: group
+                )
             ) { try await self.stillStands(check, team: team) }
             busy = nil
             guard isCurrent else { return nil }
@@ -127,9 +146,11 @@ final class CrewDayCalendarCheckModel {
                 return nil
             }
             let said = CrewDayErrors.message(error)
-            if CrewDayErrors.code(error) == "NEEDS_DUTY" { heard = said } else { problem = said }
+            let changed = CrewDayErrors.code(error) == "GROUP_CHANGED"
+            if CrewDayErrors.code(error) == "NEEDS_DUTY" { heard = said } else if !changed { problem = said }
             // Nothing opened; what changed meanwhile shows under the reason.
             await load()
+            if changed, phase.value?.offer.group != nil { hasChanged = true }
             return nil
         }
     }
@@ -147,6 +168,7 @@ final class CrewDayCalendarCheckModel {
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
             problem = CrewDayErrors.message(error)
+            if CrewDayErrors.deniesAccess(error) { isDoubted = true }
         }
         busy = nil
         await load()
@@ -157,15 +179,20 @@ final class CrewDayCalendarCheckModel {
         readNumber += 1
         busy = "decline"
         problem = nil
-        defer { busy = nil }
         do {
             let _: CrewDayProposalAnswer = try await APIClient.shared.request(
                 CrewDayCrewEndpoints.decline(offer: offerId, note: note), expectedSessionGeneration: reader.session
             )
+            busy = nil
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return true
         } catch {
+            busy = nil
             problem = CrewDayErrors.message(error)
+            if CrewDayErrors.deniesAccess(error) {
+                isDoubted = true
+                await load()
+            }
             return false
         }
     }
@@ -196,11 +223,13 @@ struct CrewDayCalendarCheckView: View {
                 CrewDayPhaseNote(phase: model.phase, gone: "This offer isn't here any more") { await model.load() }
             }
         }
+        .crewDayShowsPartsAtTop()
         .readsAgain(every: .seconds(60)) { await model.load() }
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in
             isDeclining = false
             model.forget()
         }
+        .onChange(of: model.phase.isRefused) { _, refused in if refused { isDeclining = false } }
         .sheet(isPresented: $isDeclining) {
             CrewDayOfferDeclineSheet(model: model) { isDeclining = false } onDone: {
                 isDeclining = false
@@ -220,18 +249,20 @@ struct CrewDayCalendarCheckView: View {
     /// It runs on a street that shares its offers: nobody chooses this crew, it opens its day by itself.
     private var isPooled: Bool {
         guard let offer = model.phase.value?.offer else { return false }
-        return offer.isPooled && offer.status == "pending"
+        return offer.isPooled && offer.status == "pending" && offer.group == nil
     }
 
     /// While it waits for Pantopus there is no yes yet, but there is a no. And once a home takes its choice back, the offer can be too.
     private func hasSteps(_ offer: CrewDayProposalDTO) -> Bool {
-        offer.can?.confirm == true || offer.can?.decline == true || offer.can?.withdraw == true
+        offer.can?.confirm == true || offer.can?.decline == true || offer.can?.withdraw == true || offer.group != nil
     }
 
     @ViewBuilder
     private func sections(_ check: CrewDayCalendarCheckDTO) -> some View {
         let offer = check.offer
-        if isPooled {
+        if let group = offer.group {
+            CrewDayGroupCard(group: group).id(CrewDayGroupCard.top).crewDaySection(.leading, 0)
+        } else if isPooled {
             CrewDayPooledState(check: check).crewDaySection(.leading, 0)
         } else {
             CrewDayStateCard(
@@ -240,6 +271,11 @@ struct CrewDayCalendarCheckView: View {
                 words: offer.text ?? "The day isn't open and nobody is booked."
             )
             .crewDaySection(.leading, 0)
+        }
+        if let reserved = offer.reserved.text, !reserved.isEmpty {
+            CrewDayQuietLine(icon: .users, text: "\(reserved).")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .crewDaySection(.leading, 0)
         }
         // An offer that ended under the tap has no foot any more, and why nothing happened still has to be read.
         if !hasSteps(offer), model.problem != nil || model.heard != nil {
@@ -263,12 +299,12 @@ struct CrewDayCalendarCheckView: View {
             }
         }
         .crewDaySection(.leading, 1)
-        if !model.teams.isEmpty, offer.status == "chosen" || isPooled { whichTeam(offer).crewDaySection(.leading, 2) }
+        if !model.teams.isEmpty, offer.group == nil, offer.status == "chosen" || isPooled { whichTeam(offer).crewDaySection(.leading, 2) }
         CrewDayPanel(title: "What you offered") {
             CrewDayRows(rows: rows(of: offer))
         }
         .crewDaySection(.trailing, 2)
-        if mayOpen(check) {
+        if mayOpen(check), offer.group == nil {
             CrewDayChoice(
                 title: "Also show it to people nearby on Pantopus",
                 detail: "The homes that asked hear about it either way.",
@@ -277,10 +313,11 @@ struct CrewDayCalendarCheckView: View {
             ) { isDiscoverable.toggle() }
                 .crewDaySection(.trailing, 3)
         }
-        if offer.status == "chosen" {
+        if offer.status == "chosen", offer.group == nil {
             CrewDayQuietLine(
                 icon: .info,
-                text: "Opening the day books nobody: each home checks its own price. It closes your other offers for these hours."
+                text: offer.reserved.isPossible ? "Opening the day closes your other offers for these hours."
+                    : "Opening the day books nobody: each home checks its own price. It closes your other offers for these hours."
             )
             .crewDaySection(.trailing, 4)
         }
@@ -302,6 +339,30 @@ struct CrewDayCalendarCheckView: View {
         }
     }
 
+    /// A yes to the group that is on the page, or to coming although too few are left. What is in its way stands with the calendar.
+    @ViewBuilder
+    private func groupButtons(_ group: CrewDayGroupDTO, canConfirm: Bool) -> some View {
+        if canConfirm, group.can?.accept == true || group.can?.guarantee == true {
+            CrewDayWords(
+                text: "Saying yes opens the day with these homes on it. Their cards are held 24 to 48 hours before.",
+                isQuiet: true
+            )
+            PrimaryButton(
+                title: group.can?.accept == true ? "Yes, I come" : "Come for \(CrewDayCount.homes(group.stops))",
+                isLoading: model.busy == "confirm",
+                isEnabled: model.busy == nil
+            ) {
+                guard let dayId = await model.confirm(discoverable: false, group: group) else { return }
+                open(.replacing(.crewDay(businessId: businessId, dayId: dayId)))
+            }
+            .accessibilityIdentifier("crewDay.group.accept")
+        }
+        if group.can?.decline == true {
+            GhostButton(title: group.state == "short" ? "Let it go" : "I can't come", isEnabled: model.busy == nil) { isDeclining = true }
+                .accessibilityIdentifier("crewDay.calendarCheck.decline")
+        }
+    }
+
     private func rows(of offer: CrewDayProposalDTO) -> [CrewDayRows.Row] {
         var rows: [CrewDayRows.Row] = []
         for price in offer.priceOptions + offer.addOns {
@@ -314,7 +375,13 @@ struct CrewDayCalendarCheckView: View {
     private func dock(_ check: CrewDayCalendarCheckDTO) -> some View {
         CrewDayDock {
             answered
-            if isPooled { pooledSteps(check) } else if check.offer.can?.withdraw == true {
+            if let group = check.offer.group {
+                if model.hasChanged {
+                    CrewDayGroupReadAgain(group: group) { model.readsGroupAgain($0) }
+                } else {
+                    groupButtons(group, canConfirm: check.canConfirm)
+                }
+            } else if isPooled { pooledSteps(check) } else if check.offer.can?.withdraw == true {
                 GhostButton(title: "Take it back", isLoading: model.busy == "withdraw", isEnabled: model.busy == nil) {
                     await model.withdraw()
                 }
@@ -354,7 +421,10 @@ struct CrewDayCalendarCheckView: View {
     @ViewBuilder
     private func pooledSteps(_ check: CrewDayCalendarCheckDTO) -> some View {
         if mayOpen(check) {
-            CrewDayWords(text: CrewDayPooledWords.opening, isQuiet: true)
+            CrewDayWords(
+                text: check.offer.reserved.isPossible ? CrewDayPooledWords.openingReserved : CrewDayPooledWords.opening,
+                isQuiet: true
+            )
             if check.offer.isEnough {
                 PrimaryButton(title: "Open this day", isLoading: model.busy == "confirm", isEnabled: model.busy == nil) { await opens() }
                     .accessibilityIdentifier("crewDay.calendarCheck.confirm")
