@@ -273,6 +273,7 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
   ) : null;
 
   const asked = view.businesses.filter((b) => b.sentAt);
+  const closed = view.asking === false;
   const returnTo = encodeURIComponent(`/app/gigs/${preview.gigId}`);
   const business = editor?.business;
   const pending = !!editor?.saved?.value.attempt;
@@ -355,9 +356,9 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
   );
 
   return (
-    <section className={card + ' space-y-3'} aria-label="Local businesses you can ask">
+    <section className={card + ' space-y-3'} aria-label={closed ? 'Businesses you asked' : 'Local businesses you can ask'}>
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-lg font-bold text-app-text">{all ? 'Who to ask' : 'Your task is live'}</h2>
+        <h2 className="text-lg font-bold text-app-text">{closed ? 'Businesses you asked' : all ? 'Who to ask' : 'Your task is live'}</h2>
         {view.businesses.length > 2 && <button className="flex min-h-11 items-center gap-1 text-sm font-semibold text-primary-700" onClick={() => setAll(!all)}>
           {all ? <><ArrowLeft size={16} aria-hidden />Back</> : 'See all'}
         </button>}
@@ -366,7 +367,8 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
         <p className={secondary}>We couldn’t find a local business to suggest for this task. Your task stays open.</p>
       ) : (
         <>
-          <p className={secondary}>These local businesses list {view.service.toLowerCase()}. Ask each one about availability and the full price.</p>
+          <p className={secondary}>{closed ? 'Someone has offered to do this task, so you can’t ask more businesses here. Quotes from the ones you asked stay.'
+            : `These local businesses list ${view.service.toLowerCase()}. Ask each one about availability and the full price.`}</p>
           <ul className="divide-y divide-app-border">
             {view.businesses.slice(0, all ? undefined : 2).map(b => (
               <li key={b.businessId} className="flex flex-wrap items-center gap-3 py-3">
@@ -389,9 +391,9 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
           <TaskQuotesButton actorId={preview.actorId} gigId={preview.gigId} asked={asked} onOpen={() => onCompare(asked)} />
         </>
       )}
-      <Link className={outline + ' flex items-center justify-center'} href={`/app/gigs/new?editGigId=${encodeURIComponent(preview.gigId)}&quiet=1`}>
+      {!closed && <Link className={outline + ' flex items-center justify-center'} href={`/app/gigs/new?editGigId=${encodeURIComponent(preview.gigId)}&quiet=1`}>
         Change the day or time
-      </Link>
+      </Link>}
       {warning}
     </section>
   );
