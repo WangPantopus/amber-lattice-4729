@@ -721,16 +721,26 @@ const refundRefused = (dispatchId) => fail(409, 'REFUND_REFUSED', "The bank didn
 /** A refund that we ended ourselves because nobody wants it any more (its last try was refused, and nothing of it went back). The bank refused no refund then. */
 const endedByUs = (asked) => asked.status === 'canceled' && /^refused:/.test(asked.provider_status || '');
 
-/** The refunds asked for of a payment, the newest first. One that we ended counts as never asked for. */
-async function refundsOf(paymentId) {
-  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status, description, amount_cents, provider_refund_id, provider_status, created_at').eq('payment_id', paymentId)
-    .eq('operation', 'refund').order('created_at', { ascending: false });
-  if (error) throw unavailable();
-  return (data || []).filter((one) => !endedByUs(one));
+/**
+ * The refunds of these payments, payment id → the newest first. Also what somebody gave back in Stripe's own pages and we never asked for:
+ * those have no id. One that we ended counts as never asked for.
+ */
+async function refundsOfMany(paymentIds) {
+  const { readByIds } = require('../businessMoney/shared');
+  const ids = [...new Set(paymentIds)];
+  const [asked, atStripe] = await Promise.all([
+    readByIds(ids, (some) => supabaseAdmin.from('PaymentRefundRequest').select('id, payment_id, status, description, amount_cents, provider_refund_id, provider_status, created_at').eq('operation', 'refund').in('payment_id', some)),
+    readByIds(ids, (some) => supabaseAdmin.from('PaymentRefundReceipt').select('payment_id, status, amount_cents, provider_refund_id, created_at:provider_created_at').is('request_id', null).eq('status', 'succeeded').in('payment_id', some)),
+  ]).catch(() => { throw unavailable(); });
+  const out = new Map(ids.map((id) => [id, []]));
+  for (const one of [...asked.filter((request) => !endedByUs(request)), ...atStripe]) out.get(one.payment_id)?.push(one);
+  for (const list of out.values()) list.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  return out;
 }
+const refundsOf = async (paymentId) => (await refundsOfMany([paymentId])).get(paymentId);
 
 /** The newest refund asked for of a payment, or null. */
-const newestRefund = async (paymentId) => (await refundsOf(paymentId))[0] || null;
+const newestRefund = async (paymentId) => (await refundsOf(paymentId)).find((one) => one.id) || null;
 
 const DONE = ['confirmed', 'recorded'];
 
@@ -751,7 +761,7 @@ function sumsOf(payment, dispatch) {
  *
  *   - Called off or given back, or a deposit that is kept in part: until everything that isn't the payee's has gone back. A newer refund of a part
  *     only changes the sum. Resolving it takes it off the list and pays nobody.
- *   - Anything else: while the newest refund stands refused. Resolving it lets the payee's money go (keptBack), and so does support's
+ *   - Anything else: while the newest refund stands refused, and nothing was given back since. Resolving it lets the payee's money go (keptBack), and so does support's
  *     decision that the request goes on (problems.js).
  *
  * onRefundRecorded writes it down, holds the money and gives it its date; finishRefunds does the same again for every such payment,
@@ -759,9 +769,10 @@ function sumsOf(payment, dispatch) {
  */
 function openRefund(payment, refunds, dispatch) {
   const newest = refunds[0];
-  if (!newest) return null;
+  const asked = refunds.find((one) => one.id);
+  if (!asked || payment.payment_status === 'refunded_full') return null;
   const sums = sumsOf(payment, dispatch);
-  if (sums.owed_cents > 0) return { ...sums, asked: refunds.find((one) => REFUSED.includes(one.status)) || newest };
+  if (sums.owed_cents > 0) return { ...sums, asked: refunds.find((one) => REFUSED.includes(one.status)) || asked };
   if (!REFUSED.includes(newest.status)) return null;
   const decided = dispatch?.completion_proof?.decision;
   if (decided?.what === 'confirm' && !decided.begun && Date.parse(decided.at) > Date.parse(newest.created_at)) return null;
@@ -775,7 +786,7 @@ function openRefund(payment, refunds, dispatch) {
 async function keptBack(payment, dispatch) {
   if (sumsOf(payment, dispatch).owed_cents > 0) return true;
   const refunds = await refundsOf(payment.id);
-  if (refunds[0] && ![...REFUSED, 'succeeded'].includes(refunds[0].status)) return true;
+  if (refunds.some((one) => ![...REFUSED, 'succeeded'].includes(one.status))) return true;
   const open = openRefund(payment, refunds, dispatch);
   return Boolean(open) && !(await require('../moneyCases').isLetGo(`refund:${open.asked.id}`));
 }
@@ -799,8 +810,9 @@ async function onRefundRecorded(payment) {
   if (!payment || !isDispatchPayment(payment) || !payment.sold_id) return;
   if (payment.refunded_amount > 0) await recountCustomer(payment);
   const refunds = await refundsOf(payment.id);
-  const asked = refunds[0];
-  const refused = Boolean(asked) && REFUSED.includes(asked.status);
+  const asked = refunds.find((one) => one.id);
+  // (Refused, and then all of it given back in Stripe's own pages: it is back.)
+  const refused = Boolean(asked) && REFUSED.includes(asked.status) && payment.payment_status !== 'refunded_full';
   const dispatch = await readDispatch(payment.sold_id);
   if (!dispatch) return;
   const done = DONE.includes(dispatch.status);
@@ -840,7 +852,7 @@ async function finishRefunds(now = Date.now()) {
     .gt('updated_at', new Date(now - ANSWERED_BACK_MS).toISOString()).lt('updated_at', new Date(now - 2 * 60 * 1000).toISOString()).order('id').range(from, to));
   const open = new Map();
   for (const { status, description, payment } of asked) {
-    const back = status === 'succeeded' && description === BY_PAYEE && payment.payment_status === 'refunded_full';
+    const back = description === BY_PAYEE && payment.payment_status === 'refunded_full';
     if (payment.sold_id && (back || (REFUSED.includes(status) && !isPaidOut(payment) && payment.payment_status !== 'refunded_full'))) open.set(payment.id, payment.sold_id);
   }
   const standingYet = await readAllRows((from, to) => supabaseAdmin.from('Payment').select('id, sold_id, refunds:PaymentRefundRequest!inner(id)', { count: 'exact' })
@@ -1114,7 +1126,7 @@ async function onPaymentEvent(payment, event) {
 
 module.exports = {
   META_TYPE, MIN_CENTS, MAX_CENTS, HOLD_STATES, CAPTURED_STATES, TAKEABLE,
-  isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund, giveBack, refundRefused, newestRefund, endedByUs, openRefund, onRefundRecorded, finishRefunds, waitsForRefund, REFUSED, BY_PAYEE, PENDING_WORDS,
+  isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund, giveBack, refundRefused, newestRefund, refundsOfMany, openRefund, onRefundRecorded, finishRefunds, waitsForRefund, REFUSED, BY_PAYEE, PENDING_WORDS,
   freeze, unfreeze, releasable, paymentsOf, titlesFor, viewFor, onPaymentEvent, sheetOf,
   stalled, mayTryAgain, endingSoon, learnStalled, matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, partRefundShare, releaseAfterPartRefund, releaseOrphans,
 };

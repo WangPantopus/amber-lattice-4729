@@ -202,15 +202,14 @@ const byId = async (table, columns, ids) => new Map((await inParts(ids, (some) =
 
 /** Of these refunds the ones that are still a case, by id, each with its sums. What is one is said in services/dispatch/payments.js (openRefund), and nowhere else. */
 async function refusedStill(ids) {
-  const { endedByUs, openRefund } = require('./dispatch/payments');
+  const { refundsOfMany, openRefund } = require('./dispatch/payments');
   const asked = await byId('PaymentRefundRequest', `id, payment_id, provider_refund_id, payment:payment_id(${PAYMENT})`, ids);
-  const all = await inParts([...asked.values()].map((one) => one.payment_id), (some) => db.from('PaymentRefundRequest').select('id, payment_id, status, provider_status, amount_cents, created_at').eq('operation', 'refund').in('payment_id', some), 'refunds');
+  const all = await refundsOfMany([...asked.values()].map((one) => one.payment_id));
   const requests = await byId('Dispatch', 'id, status, dispatch_kind, deposit_payment_id, completion_proof', [...asked.values()].map((one) => one.payment?.sold_id).filter(Boolean));
   const out = new Map();
   for (const [id, one] of asked) {
     if (!one.payment || one.payment.transfer_completed_at || !['captured_hold', 'refunded_partial', 'refund_pending'].includes(one.payment.payment_status)) continue;
-    const refunds = all.filter((other) => same(other.payment_id, one.payment_id) && !endedByUs(other)).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-    const open = openRefund(one.payment, refunds, requests.get(one.payment.sold_id));
+    const open = openRefund(one.payment, all.get(one.payment_id), requests.get(one.payment.sold_id));
     if (open && same(open.asked.id, id)) out.set(id, { ...one, ...open, cents: open.owed_cents || open.asked.amount_cents });
   }
   return out;
