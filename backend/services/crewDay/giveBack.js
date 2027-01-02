@@ -25,6 +25,7 @@ const nowIso = () => new Date().toISOString();
 const PAID = ['paid', 'refunded'];
 // A refund the bank refused for good is asked for again under the next of these; anything else keeps its first one.
 const REQUESTS = 3;
+const BY_HAND = 'BY_HAND';
 // A person looks after this many runs of the clock without all of it back.
 const ALERT_AFTER = 3;
 
@@ -32,7 +33,7 @@ const caseOf = (booking) => booking.proposal?.case || {};
 const refundOf = (booking) => caseOf(booking).refund || null;
 /** Decided, and not all of it back yet. */
 const pending = (booking) => Boolean(refundOf(booking)) && !refundOf(booking).done_at;
-/** Nothing more of it is sent by itself: somebody at Pantopus looks at it. */
+/** Nothing more of it is sent by itself: somebody at Pantopus looks at it. `by_hand`, { payment, cents }: a lost dispute ended its refund and we won later, so staff give that back at Stripe. */
 const looked = (booking) => pending(booking) && Boolean(refundOf(booking).looked_at);
 const backSoFar = (payments) => payments.reduce((sum, payment) => sum + (payment.refunded_amount || 0), 0);
 
@@ -61,7 +62,7 @@ async function requestId(refundId, paymentId, at) {
   const refused = new Set(data.filter((r) => ['failed', 'canceled'].includes(r.status) && !stays(r)).map((r) => r.id));
   const id = ids.find((one) => !refused.has(one));
   if (!id) throw new CrewDayError(409, 'REFUND_REFUSED', 'The bank refused this refund several times.');
-  return id;
+  return { requestId: id, byHand: data.some((r) => r.id === id && stays(r)) };
 }
 
 const paymentsNow = async (booking) => (await money.paymentsOf([booking])).get(String(booking.id)) || [];
@@ -96,8 +97,11 @@ async function push(booking) {
     const back = payment.refunded_amount || 0;
     const part = Math.min(left, goal - back);
     if (part <= 0) continue;
+    const { requestId: request, byHand } = await requestId(id, payment.id, at);
+    // What a person does about it is said only while it is won: not while its bank looks at it again.
+    if (byHand) throw Object.assign(new CrewDayError(409, BY_HAND, 'A lost dispute ended this refund: a person looks at it.'), payment.dispute_status !== 'won' ? {} : { by_hand: { payment: payment.stripe_payment_intent_id, cents: part } });
     const result = await require('../paymentRefundService').create({ paymentId: payment.id, amount: part === payment.amount_total - back ? null : part, reason: 'other', actorId: operatorId, actorMode: 'policy', businessPartial: true,
-      requestId: await requestId(id, payment.id, at), description: by === 'offer' ? 'Crew Day price lowered by agreement' : 'Crew Day support refund' });
+      requestId: request, description: by === 'offer' ? 'Crew Day price lowered by agreement' : 'Crew Day support refund' });
     if (!result?.success) return false;
     left -= part;
     /* eslint-enable no-await-in-loop */
@@ -118,9 +122,10 @@ async function goOn(bookingId) {
     all = await push(booking);
   } catch (err) {
     logger.warn('crewDay.refund_goes_on', { bookingId, refundId: id, error: err.message });
-    const waits = err.code === 'refund_reconciliation_required';
-    if (waits !== Boolean(refundOf(booking).looked_at) && (waits || err.code === 'refund_refused')) {
-      await money.patch(bookingId, { proposal: { ...booking.proposal, case: { ...caseOf(booking), refund: { ...refundOf(booking), looked_at: waits ? nowIso() : null } } } }, (q) => q.eq('updated_at', booking.updated_at));
+    const waits = ['refund_reconciliation_required', BY_HAND].includes(err.code);
+    const { looked_at: since, by_hand: hand, ...refund } = refundOf(booking);
+    if ((waits !== Boolean(since) || hand?.cents !== err.by_hand?.cents) && (waits || err.code === 'refund_refused')) {
+      await money.patch(bookingId, { proposal: { ...booking.proposal, case: { ...caseOf(booking), refund: { ...refund, looked_at: waits ? since || nowIso() : null, ...(err.by_hand ? { by_hand: err.by_hand } : {}) } } } }, (q) => q.eq('updated_at', booking.updated_at));
     }
   }
   for (let attempt = 0; all && attempt < 5; attempt += 1) {
@@ -167,6 +172,8 @@ function text(booking, side) {
   const rest = to - from - back;
   const whose = `${side === 'household' ? 'your' : 'the household\'s'} ${rules.backTo(booking)}`;
   if (rest <= 0) return `${rules.formatReceipt(back)} went back to ${whose}.`;
+  const hand = side === 'operator' && refundOf(booking).by_hand;
+  if (hand) return `${rules.formatReceipt(rest)} hasn't gone back to ${whose} yet. We won the dispute about it, so nothing goes out by itself. Give ${rules.formatReceipt(hand.cents)} back once at Stripe, on payment ${hand.payment}, never as a new payment.`;
   if (looked(booking)) return back ? `${rules.formatReceipt(back)} went back to ${whose}. The other ${rules.formatReceipt(rest)} hasn't gone back yet. Pantopus is looking at it.` : `${rules.formatReceipt(rest)} hasn't gone back to ${whose} yet. Pantopus is looking at it.`;
   return back ? `${rules.formatReceipt(back)} went back to ${whose}. We're still sending the other ${rules.formatReceipt(rest)}, and keep trying.` : `${rules.formatReceipt(rest)} is on its way back to ${whose}. We keep trying until it is there.`;
 }

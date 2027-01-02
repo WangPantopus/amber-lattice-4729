@@ -11,8 +11,10 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const shared = require('../businessMoney/shared');
 const returnedRefunds = require('../returnedRefunds');
+const { isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
 const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 const { validTimezone } = require('../../utils/timezone');
@@ -72,7 +74,7 @@ async function readPayment(id) {
   const returned = (await returnedRefunds.ofPayments([payment])).get(payment.id) || null;
   return returned ? { ...returnedRefunds.asReached(payment, returned), returned } : payment;
 }
-const isCaptured = (payment) => CAPTURED.has(payment?.payment_status);
+const isCaptured = (payment) => CAPTURED.has(payment?.payment_status) && !isHoldGoingBack(payment);
 
 /** The name on the paper: what they typed when they paid or booked without an account's, else their account's. */
 async function payerName(userId, typedName) {
@@ -118,14 +120,20 @@ async function forInvoice(id) {
   };
   const priced = require('../businessMoney/invoicePayments').quote(paid ? { ...invoice, status: 'paid' } : invoice, seller.name);
   const part = { deposit: 'Deposit', balance: 'Final bill' }[invoice.quote_part] || null;
+  // A visit whose sales tax was determined: its rate, its refunds with the tax in them, and a credit memo for each.
+  const visit = await require('./visitReceipt').partsOf(saved, referenceOf(invoice.id), (at) => dayOf(at, seller.time_zone)).catch((err) => {
+    logger.error('receipts.visit_unread', { invoiceId: invoice.id, error: err.message });
+    throw unavailable();
+  });
   return {
     kind: 'invoice', row: invoice, payment, seller,
     reference: referenceOf(invoice.id),
     title: part,
     payer: await payerName(invoice.recipient_user_id || payment?.payer_id, invoice.guest_name),
     items: itemsOf(invoice.line_items),
-    lines: [...(invoice.discount_cents > 0 ? [{ label: 'Deal', text: money(-invoice.discount_cents) }] : []), ...priced.lines.map((line) => ({ label: line.label === 'You pay' ? 'Amount due' : line.label, text: line.text, strong: line.key === 'total' }))],
+    lines: [...(invoice.discount_cents > 0 ? [{ label: 'Deal', text: money(-invoice.discount_cents) }] : []), ...priced.lines.map((line) => ({ label: line.label === 'You pay' ? 'Amount due' : line.key === 'tax' && visit ? visit.tax_label : line.label, text: line.text, strong: line.key === 'total' }))],
     note: invoice.memo || null,
+    ...(visit ? { visit } : {}),
     ...(paid ? paidParts(payment, seller, { paidAt: invoice.paid_at }) : {
       document: 'Invoice', paid: false, state: invoice.status === 'void' ? 'cancelled' : 'due', total_cents: priced.total_cents,
       date_label: 'Sent', date_text: dayOf(invoice.created_at, seller.time_zone),

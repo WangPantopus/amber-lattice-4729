@@ -28,7 +28,7 @@
 const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { PAYMENT_STATES } = require('../../stripe/paymentStateMachine');
+const { PAYMENT_STATES, isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 const shared = require('./shared');
 const orderPayment = require('./orderPayment');
 const guestCheckout = require('../guestCheckout');
@@ -572,9 +572,10 @@ async function sheetFor(payment, clientSecret, priced, invoice, couponVersion) {
 async function captureNow(paymentId, { beforeCapture = null } = {}) {
   const svc = stripeService();
   const statusNow = async () => {
-    const { data, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
+    const { data, error } = await supabaseAdmin.from('Payment').select('payment_status, captured_at').eq('id', paymentId).maybeSingle();
     if (error) throw error;
-    return data?.payment_status || null;
+    // Never charged, and never will be: for whoever waits for the money it is gone, also while Stripe hasn't said so yet.
+    return isHoldGoingBack(data) ? PAYMENT_STATES.CANCELED : data?.payment_status || null;
   };
   let status;
   try {
@@ -663,7 +664,7 @@ const couponGone = () => Object.assign(fail(409, 'COUPON_NO_LONGER_AVAILABLE', "
  */
 async function letGoForCoupon(paymentId) {
   const payment = await readPayment(paymentId).catch(() => null);
-  if (payment?.payment_status !== PAYMENT_STATES.CANCELED || !couponOf(payment)) return null;
+  if ((payment?.payment_status !== PAYMENT_STATES.CANCELED && !isHoldGoingBack(payment)) || !couponOf(payment)) return null;
   const coupon = await coupons().readRedemption(couponOf(payment)).catch(() => null);
   if (!coupon) return null;
   const elsewhere = (coupon.status === 'redeemed' && coupon.payment_id !== paymentId)
@@ -700,7 +701,7 @@ async function undoPayment(paymentId, why) {
     await refundVoided(paymentId);
     return;
   }
-  if (PAID_STATES.has(payment.payment_status)) {
+  if (PAID_STATES.has(payment.payment_status) && !isHoldGoingBack(payment)) {
     const { sendAlert, SEVERITY } = require('../alertingService');
     await sendAlert({
       severity: SEVERITY.CRITICAL, title: 'Business payment captured for the wrong invoice',
