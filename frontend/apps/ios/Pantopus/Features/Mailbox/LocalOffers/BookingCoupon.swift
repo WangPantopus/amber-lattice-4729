@@ -33,12 +33,21 @@ final class BookingCoupon {
     private var attached: [Attached] = []
 
     /// A booking made with a coupon and not paid, which keeps the time and the coupon.
+    @MainActor
     struct Unpaid {
         /// The server's name for that hold; nil when a payment was tried, or the name never came: it isn't let go from here.
         let version: String?
+        /// The sign-in it was booked with: nobody who signs in later lets go of it, or is told of it.
+        fileprivate let session = AuthManager.shared.requestSessionGeneration
+
+        fileprivate var isTheirs: Bool {
+            session == AuthManager.shared.requestSessionGeneration
+        }
     }
 
     private var unpaid: [Attached.ID: Unpaid] = [:]
+    /// "Check your booking", while it is up.
+    @ObservationIgnored private weak var told: UIAlertController?
 
     @discardableResult
     func attach(_ coupon: Attached) -> Attached {
@@ -77,6 +86,7 @@ final class BookingCoupon {
     func signedOut() {
         attached = []
         unpaid = [:]
+        told?.dismiss(animated: false)
     }
 
     /// The booking this service's coupon went with isn't paid.
@@ -85,29 +95,39 @@ final class BookingCoupon {
         unpaid[coupon.id] = booking
     }
 
-    /// Its payment starts: from now on it may be paid, so leaving no longer lets go of it. Answers how it stood.
+    /// Its payment starts: from now on it may be paid, so leaving no longer lets go of it and only tells where it is.
+    /// Answers how it stood.
     func startPaying(pageSlug: String, eventTypeSlug: String) -> Unpaid? {
-        coupon(pageSlug: pageSlug, eventTypeSlug: eventTypeSlug).flatMap { unpaid.removeValue(forKey: $0.id) }
+        guard let coupon = coupon(pageSlug: pageSlug, eventTypeSlug: eventTypeSlug) else { return nil }
+        return unpaid.updateValue(Unpaid(version: nil), forKey: coupon.id)
+    }
+
+    /// It is paid, or its time was let go: leaving has nothing left to do or to say.
+    func settled(pageSlug: String, eventTypeSlug: String) {
+        guard let coupon = coupon(pageSlug: pageSlug, eventTypeSlug: eventTypeSlug) else { return }
+        unpaid[coupon.id] = nil
     }
 
     /// They left the checkout unpaid: the booking is let go, and with it the time and the coupon. Asked once; when that
     /// didn't work, or mustn't be asked, they are told where the booking is.
     func letGo(_ coupon: Attached?) async {
-        guard let coupon, let booking = unpaid.removeValue(forKey: coupon.id) else { return }
+        guard let coupon, let booking = unpaid.removeValue(forKey: coupon.id), booking.isTheirs else { return }
         if let version = booking.version {
-            let call = MailOffersEndpoints.release(deliveryId: coupon.deliveryId, version: version)
+            let call = MailOffersEndpoints.release(deliveryId: coupon.deliveryId, version: version) {
+                guard booking.isTheirs else { throw CancellationError() }
+            }
             // Its own task: the screen that waits for it may close meanwhile.
             let answer = Task { try await APIClient.shared.request(call, as: OfferReleaseResponse.self) }
             if await (try? answer.value) != nil { return }
         }
-        Task { await sayItIsStillThere() }
+        Task { await sayItIsStillThere(booking) }
     }
 
     /// Over whatever is on screen: the checkout may be closed by now.
-    private func sayItIsStillThere() async {
+    private func sayItIsStillThere(_ booking: Unpaid) async {
         // Not on a checkout that is still sliding away.
         try? await Task.sleep(for: .milliseconds(600))
-        guard AuthManager.shared.accessToken != nil, var top = AppScenes.currentWindow?.rootViewController else { return }
+        guard booking.isTheirs, var top = AppScenes.currentWindow?.rootViewController else { return }
         while let next = top.presentedViewController, !next.isBeingDismissed {
             top = next
         }
@@ -120,6 +140,7 @@ final class BookingCoupon {
         alert.addAction(UIAlertAction(title: "My bookings", style: .default) { _ in
             DeepLinkRouter.shared.handle(path: "/scheduling/my-bookings")
         })
+        told = alert
         top.present(alert, animated: true)
     }
 

@@ -129,7 +129,7 @@ final class Checkout {
     /// Closes for another screen asked for in this window. Something open over the checkout, Stripe's sheet above all, is
     /// finished first.
     fileprivate func stepAside() {
-        guard let screen = window?.rootViewController?.presentedViewController else { return }
+        guard let screen = window?.rootViewController?.presentedViewController, !screen.isBeingDismissed else { return }
         // Over a shop's bag only Stripe's sheet is one more.
         let above = takesItsSheets ? screen.presentedViewController?.presentedViewController : screen.presentedViewController
         guard above == nil else { return }
