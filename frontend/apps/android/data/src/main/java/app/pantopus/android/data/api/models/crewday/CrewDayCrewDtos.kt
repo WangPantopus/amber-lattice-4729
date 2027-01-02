@@ -511,6 +511,8 @@ data class CrewDayHomeDto(
     @Json(name = "extra_waiting") val extraWaiting: CrewDayExtraDto? = null,
     /** Why this home costs what it does; null without a price. */
     val fee: CrewDayFeeDto? = null,
+    /** Nobody can say yet what the crew gets of it: then [fee] is null, and these words stand in place of every amount. */
+    @Json(name = "fee_note") val feeNote: String? = null,
     /** Whether this reader sees amounts; null from an older server. */
     @Json(name = "sees_money") val seesMoney: Boolean? = null,
     /** "Started at 10:05 AM". */
@@ -616,6 +618,8 @@ data class CrewDayFeeDto(
     val text: String = "",
     /** On a home's own price: the sales tax that Pantopus keeps back of it. */
     @Json(name = "tax_withheld_cents") val taxWithheldCents: Int? = null,
+    /** What the crew keeps still has sales tax in it that the crew reports and pays. */
+    @Json(name = "tax_inside") val taxInside: Boolean = false,
 )
 
 /** Projected, collected and paid out are three different things, and are never shown as one. */
@@ -650,6 +654,8 @@ data class CrewDayMoneyDto(
     @Json(name = "stopped_homes") val stoppedHomes: Int = 0,
     /** Homes that moved to another date: in none of these sums, which [CrewDayMovedMoneyDto.text] says. */
     val moved: CrewDayMovedMoneyDto? = null,
+    /** Homes whose share nobody can say yet: in none of these sums, which its text says. */
+    val working: CrewDayStatementAsideDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
