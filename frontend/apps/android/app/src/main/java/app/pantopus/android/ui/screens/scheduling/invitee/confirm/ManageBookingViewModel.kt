@@ -6,16 +6,19 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.ManageActions
+import app.pantopus.android.data.api.models.scheduling.ManageBookingDetail
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
+import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.cancelRefund
+import app.pantopus.android.ui.screens.scheduling.invitee.customer.LinkNewTime
 import app.pantopus.android.ui.screens.scheduling.payments.CancellationRefundPolicyViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -43,6 +46,7 @@ class ManageBookingViewModel
         savedStateHandle: SavedStateHandle,
         private val auth: AuthRepository? = null,
         private val quotes: BusinessQuotesRepository? = null,
+        network: NetworkMonitor? = null,
     ) : ViewModel() {
         private val token: String = savedStateHandle.get<String>(SchedulingRoutes.ARG_MANAGE_TOKEN).orEmpty()
 
@@ -63,6 +67,16 @@ class ManageBookingViewModel
 
         /** A quote's visit that was dropped: the customer's "Cancel job & get refund" (Wave C follow-up 1). */
         val jobCancel = QuoteJobCancel(quotes, viewModelScope, onDone = ::refresh)
+
+        /** A time the business suggested, to answer on this page. */
+        internal val newTime =
+            LinkNewTime(
+                scope = viewModelScope,
+                network = network,
+                send = { startAt, accept -> repo.publicAnswerNewTime(token, startAt, accept) },
+                onAnswer = ::readAfterNewTime,
+            )
+        private var last: ManageBookingResponse? = null
 
         fun start() {
             if (started) {
@@ -101,7 +115,7 @@ class ManageBookingViewModel
             readJob =
                 viewModelScope.launch {
                     when (val result = readBooking()) {
-                        is NetworkResult.Success -> _state.value = ManageBookingUiState.Loaded(map(result.data))
+                        is NetworkResult.Success -> show(result.data)
                         is NetworkResult.Failure -> {
                             when (errors.decode(result.error, notFoundAs = SchedulingError.Expired)) {
                                 is SchedulingError.Expired, is SchedulingError.Unavailable -> _state.value = ManageBookingUiState.Expired
@@ -115,6 +129,22 @@ class ManageBookingViewModel
                         }
                     }
                 }
+        }
+
+        private fun show(response: ManageBookingResponse) {
+            last = response
+            newTime.show(response.booking)
+            _state.value = ManageBookingUiState.Loaded(map(response))
+        }
+
+        /** How it stands after an answer, also when the page can't be read again; false: it couldn't. */
+        private suspend fun readAfterNewTime(now: ManageBookingDetail?): Boolean {
+            // One that was on its way would bring the old time back.
+            readJob?.cancel()
+            if (now != null) last?.let { show(it.copy(booking = it.booking.answered(now))) }
+            val read = readBooking() as? NetworkResult.Success ?: return false
+            show(read.data)
+            return true
         }
 
         // ─── Reschedule ───────────────────────────────────────────────────────
