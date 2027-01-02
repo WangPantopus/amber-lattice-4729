@@ -58,6 +58,9 @@ sealed interface ChatQuoteEvent {
      */
     data class Notice(val message: String, val supportUrl: String? = null, val retry: (() -> Unit)? = null) : ChatQuoteEvent
 
+    /** The yes to a quote without a deposit, asked once its terms were on screen or it has none. */
+    data class AskToAccept(val card: BusinessQuoteCardDto) : ChatQuoteEvent
+
     /** The card sheet for a deposit. */
     data class PresentCheckout(val payment: PayInvoiceResponse) : ChatQuoteEvent
 }
@@ -159,17 +162,50 @@ class ChatQuotesViewModel
             detailJob =
                 viewModelScope.launch {
                     val result = quotes.quote(quoteId)
-                    _detail.update { open ->
-                        if (open == null || open.card.id != quoteId) return@update open
-                        when (result) {
-                            is NetworkResult.Success -> open.copy(card = result.data.card, detail = result.data, error = null)
-                            is NetworkResult.Failure -> open.copy(error = result.error.moneyMessage("Couldn't load this quote."))
-                        }
-                    }
+                    _detail.update { open -> if (open == null || open.card.id != quoteId) open else open.read(result) }
                 }
         }
 
+        private fun ChatQuoteDetail.read(result: NetworkResult<BusinessQuoteDetailDto>): ChatQuoteDetail =
+            when (result) {
+                is NetworkResult.Success -> copy(card = result.data.card, detail = result.data, error = null)
+                is NetworkResult.Failure -> copy(error = result.error.moneyMessage("Couldn't load this quote."))
+            }
+
         // ─── The customer ─────────────────────────────────────────────
+
+        /**
+         * Accept, tapped. A note can hold what the price leaves out: the first visit only, what's excluded, how to
+         * cancel. The chat's card doesn't have it, so it is read before agreeing or paying, and a quote with one opens
+         * instead. One that can't be read opens too, which says so and offers to try again.
+         */
+        fun startAccepting(card: BusinessQuoteCardDto) {
+            if (card.id in _busy.value) return
+            _busy.update { it + card.id }
+            viewModelScope.launch {
+                val ready =
+                    try {
+                        termsSeen(card)
+                    } finally {
+                        _busy.update { it - card.id }
+                    }
+                if (!ready) return@launch
+                // A deposit's card sheet is its own question; a plain yes asks first.
+                if (card.actions?.payDeposit == true) accept(card) else _events.send(ChatQuoteEvent.AskToAccept(card))
+            }
+        }
+
+        /** Whether the quote's note is on screen, or it has none; otherwise the quote opens. */
+        private suspend fun termsSeen(card: BusinessQuoteCardDto): Boolean {
+            if (_detail.value?.takeIf { it.card.id == card.id }?.detail != null) return true
+            val result = quotes.quote(card.id)
+            val open = _detail.value
+            // Another quote was opened meanwhile: this tap is over.
+            if (open != null && open.card.id != card.id) return false
+            if (result is NetworkResult.Success && result.data.note.isNullOrBlank()) return true
+            _detail.value = (open ?: ChatQuoteDetail(card)).read(result)
+            return false
+        }
 
         /** Accepts for the total on the card. With a deposit, the card sheet comes up and paying it is the yes. */
         fun accept(card: BusinessQuoteCardDto) =
