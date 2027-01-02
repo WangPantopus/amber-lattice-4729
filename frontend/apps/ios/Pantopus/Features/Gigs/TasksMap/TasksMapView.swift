@@ -515,6 +515,11 @@ public struct TasksMapView: View {
         }
     }
 
+    private var emptyHint: String {
+        if viewModel.isPartial { return "Zoom in and search there, or change your filters." }
+        return "Be the first to post one — people nearby will see it."
+    }
+
     private var emptyBody: some View {
         VStack(spacing: Spacing.s0) {
             ZStack {
@@ -533,11 +538,7 @@ public struct TasksMapView: View {
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .padding(.bottom, 5)
-            Text(
-                viewModel.isPartial
-                    ? "Zoom in and search there, or change your filters."
-                    : "Be the first to post one — people nearby will see it."
-            )
+            Text(emptyHint)
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
