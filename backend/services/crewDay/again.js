@@ -193,6 +193,34 @@ const nothing = (b) => (tookEarly(b) ? tookText(b) : asksBank(b) ? `${lookedInto
 const dueFor = (b, total) => (total === b.price_cents ? rules.dueCents(b) : total);
 
 /**
+ * What a payment is for where extra work has a hold of its own: that part is taken on the card it is held on, which may be another one than the card that pays for the visit.
+ * { visit_cents, extra: [{ card, cents }] }, or null where there is only one payment.
+ */
+function inParts(b, due = rules.dueCents(b)) {
+  const open = rules.extraHolds(b).filter((hold) => !hold.paid);
+  const cents = open.reduce((sum, hold) => sum + hold.amount_cents, 0);
+  if (!open.length || cents >= due) return null;
+  const extra = new Map();
+  for (const hold of open) {
+    // One whose time is over is asked anew, and after a refused payment the visit's card pays for it too (./money.js, chargeExtra): null.
+    const own = (b.status === 'payment_failed' && !(Date.parse(hold.expires_at) > Date.now()) ? null : hold.card || hold.on) || null;
+    const key = own?.payment_method_id || '';
+    extra.set(key, { card: own, cents: (extra.get(key)?.cents || 0) + hold.amount_cents });
+  }
+  return { visit_cents: due - cents, extra: [...extra.values()] };
+}
+/** " with Visa ending 4242: $217.60 for the visit and $54.40 for the extra work.", or each part with its own card. */
+function onCards(b, due) {
+  const parts = inParts(b, due);
+  if (!parts) return ` with ${cards.label(b)}`;
+  const visit = `${m(parts.visit_cents)} for the visit`;
+  const same = ({ card }) => !card || card.payment_method_id === b.payment_method_id;
+  if (parts.extra.every(same)) return ` with ${cards.label(b)}: ${visit} and ${m(due - parts.visit_cents)} for the extra work`;
+  const all = [`${visit} with ${cards.label(b)}`, ...parts.extra.map((one) => `${m(one.cents)} for the extra work with ${cards.label(same(one) ? b : one.card)}`)];
+  return `: ${all.slice(0, -1).join(', ')}, and ${all[all.length - 1]}`;
+}
+
+/**
  * What stands beside a tap that pays: { total_cents, card_last4, card_text, button, text }, or null when that tap needs none.
  * An app that shows `text` sends back `charge_ok` with the sum and the card; one that doesn't, sends nothing, and is asked after.
  */
@@ -205,7 +233,7 @@ function words(b, total = b.price_cents, { accepting = false } = {}) {
   // What a payment that waits says of its hold stands above the button already.
   const then = why === WHY.ended ? ` Your bank ended the earlier hold, so ${apart(b) ? 'the rest wasn\'t' : 'nothing was'} charged.` : why === WHY.changed ? ' The total changed after you reserved.'
     : why === BANK ? ' Your bank will ask you to approve it.' : was && !waits(b) && b.status !== 'payment_failed' ? ` The earlier hold of ${m(was)} is let go.` : '';
-  return { total_cents: due, card_last4: b.card_last4, card_text: cards.label(b), button, text: `${button} with ${cards.label(b)}.${then}` };
+  return { total_cents: due, card_last4: b.card_last4, card_text: cards.label(b), button, text: `${button}${total === b.price_cents ? onCards(b, due) : ` with ${cards.label(b)}`}.${then}` };
 }
 
 /**
