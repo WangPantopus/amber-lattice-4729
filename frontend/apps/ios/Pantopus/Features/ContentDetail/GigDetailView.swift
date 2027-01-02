@@ -571,6 +571,10 @@ public struct GigDetailView: View {
                 }
             }
             if viewModel.isCompletedOwner {
+                FinishedJobHomeSave(
+                    job: .task(id: viewModel.gigId),
+                    margins: EdgeInsets(top: 22, leading: Spacing.s5, bottom: 0, trailing: Spacing.s5)
+                )
                 ownerInviteWorkerCard
                 GigRepeatVisitPreview(detail: viewModel)
             }

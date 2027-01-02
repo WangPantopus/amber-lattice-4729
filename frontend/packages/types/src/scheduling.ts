@@ -219,6 +219,56 @@ export interface EventTypeDetail {
   eventType: EventType;
   assignees: EventTypeAssignee[];
   questions: IntakeQuestion[];
+  /** A business's: what it needs of the rooms and equipment. Absent from older servers, and when it couldn't be read. */
+  needs?: ServiceNeeds;
+}
+
+/** One of a business's rooms, chairs or pieces of equipment. Only its own team reads these. */
+export interface BusinessResource {
+  id: string;
+  name: string;
+  kind: string;
+  kind_label: string | null;
+  /** How many of it there are. */
+  count: number;
+  location_id: string;
+  place: string | null;
+  needed_by: { event_type_id: string; name: string }[];
+  /** Visits to come that hold one. */
+  coming_visits: number;
+}
+
+export interface BusinessResourceList {
+  resources: BusinessResource[];
+  kinds: { key: string; label: string }[];
+  places: { id: string; name: string }[];
+  can_change: boolean;
+  max_count: number;
+}
+
+export interface BusinessResourceInput {
+  name?: string;
+  kind?: string;
+  location_id?: string;
+  count?: number;
+}
+
+/** What one service needs, each thing with how many of it, and what it can need where it is done. */
+export interface ServiceNeeds {
+  needs: { id: string; count: number }[];
+  resources: { id: string; name: string; kind: string; count: number; location_id: string; place: string | null }[];
+  available: boolean;
+  why_not: string | null;
+  /** It is done at another place now, so customers see no times until this is chosen again. */
+  moved: boolean;
+}
+
+/** A visit that stands in the way of a change: the business opens it from there. */
+export interface VisitInTheWay {
+  id: string;
+  start_at: string;
+  service: string | null;
+  when: string;
 }
 
 /** Body for POST /event-types (create). PUT uses Partial<EventTypeInput>. */
@@ -499,6 +549,8 @@ export interface OwnerBookingDetail {
   where_text?: string | null;
   /** What a payment link would ask for; null when `actions.pay_link` is false. */
   pay_link?: { booking_id?: string; amount_cents: number; label: string } | null;
+  /** The rooms and equipment a business's booking holds, for its team ("Room 2"). Absent from older servers. */
+  reserved_text?: string | null;
   /** For someone who can change bookings: who it is with now (null: nobody on the team). Absent for anyone else. */
   assigned_member?: BookingTeamPerson | null;
   /** For someone who can change bookings: who it can be given to, in order (the reassign picker). Absent for anyone else. */

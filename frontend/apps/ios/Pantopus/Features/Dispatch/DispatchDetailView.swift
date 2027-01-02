@@ -121,7 +121,9 @@ struct DispatchDetailView: View {
     }
 
     private func cancelDialog(at place: DialogPlace) -> DispatchCancelDialog {
-        DispatchCancelDialog(place: place, isAsked: $asksCancel, words: cancelWords) { await model.cancel() }
+        DispatchCancelDialog(place: place, isAsked: $asksCancel, words: cancelWords, asksWhy: model.dispatch?.role == "requester") {
+            await model.cancel(reason: $0)
+        }
     }
 
     private var cancelWords: String {
@@ -250,6 +252,7 @@ struct DispatchDetailView: View {
         if let proof = dispatch.completionProof, !proof.isEmpty {
             DispatchProofPanel(proof: proof, isMine: isDoer)
         }
+        DispatchHomeSave(dispatch: dispatch) { await model.load() }
         if dispatch.role == "requester", !DispatchStatusLook.isClosed(dispatch.status ?? "") {
             AskPantopusBox(
                 title: "Ask Pantopus about this request",

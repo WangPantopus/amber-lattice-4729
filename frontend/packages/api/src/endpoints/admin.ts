@@ -1125,6 +1125,44 @@ export async function getTaskBookings(): Promise<{ bookings: TaskBookingRow[] }>
 export async function lookAtTaskBooking(id: string, note: string): Promise<{ bookings: TaskBookingRow[] }> {
   return post(`/api/admin/payment-ops/task-bookings/${encodeURIComponent(id)}`, { note });
 }
+/** Money whose owner or outcome nobody knows (backend/services/moneyCases.js). `cleared`: open, and nothing is wrong any more. `still`: resolved, and our records still say the same. */
+export interface OpenMoneyRow {
+  /** What it is about: 'payment:<id>', 'withdrawal:<id>', 'refund:<id>', 'event:<id>' or 'intent:<Stripe's id>'. */
+  subject: string;
+  kind: string;
+  state: 'open' | 'resolved';
+  title: string;
+  /** What it means, and what to look at. */
+  next: string | null;
+  cleared: boolean;
+  still: boolean;
+  /** What was sold: "An invoice". */
+  sold: string | null;
+  amount_cents: number | null;
+  currency: string;
+  since: string | null;
+  payer: string | null;
+  payee: string | null;
+  gig_id: string | null;
+  payment_id: string | null;
+  intent_id: string | null;
+  event: string | null;
+  owner: { id: string; name: string; you: boolean } | null;
+  log: { did: 'taken' | 'resolved' | 'reopened'; by: string; at: string; note: string | null }[];
+  can: ('take' | 'resolve' | 'reopen')[];
+}
+/** The open ones, the oldest first, then the resolved ones of the last two weeks and those that are still the same for us. `more`: there are more than fit. */
+export async function getOpenMoney(subject?: string | null): Promise<{ open: OpenMoneyRow[]; resolved: OpenMoneyRow[]; more: boolean }> {
+  return get('/api/admin/payment-ops/open-money', subject ? { subject } : undefined);
+}
+/** Stripe's own answer about one, asked at this moment. */
+export async function askBankAboutMoney(subject: string): Promise<{ text: string; known: boolean; until: string | null; asked_at: string }> {
+  return get('/api/admin/payment-ops/open-money/bank', { subject });
+}
+/** `from`: who had it on the page. `kind`: what was wrong on the page. No money moves. */
+export async function actOnOpenMoney(subject: string, step: { action: 'take'; from: string | null } | { action: 'resolve'; note: string; kind: string } | { action: 'reopen' }): Promise<{ item: OpenMoneyRow }> {
+  return post('/api/admin/payment-ops/open-money', { subject, ...step });
+}
 /** A request that waits for a decision: one of the two said that something is wrong. `stop`: why nothing can be decided right now. */
 export interface RequestProblemRow {
   id: string;
@@ -1156,6 +1194,47 @@ export async function decideTaskFee(id: string, what: 'waive' | 'stand', note: s
 /** `to_both`: the note goes to the buyer and the seller (only "settle" once the hold has ended). */
 export async function lookAtHandoverProblem(offerId: string, step: { what: string; note?: string; to_both?: boolean; starts_at?: string; ends_at?: string; request_id?: string }): Promise<{ problem: HandoverProblemRow }> {
   return post(`/api/admin/payment-ops/item-problems/${encodeURIComponent(offerId)}`, step);
+}
+
+/** What we keep of an order's address, without the address (services/businessCommerce/addressRequests.js). */
+export interface KeptAddressOrder {
+  id: string;
+  number: string;
+  shop: string;
+  placed_at: string;
+  status: string;
+  /** A parcel, not brought by the shop. */
+  sent: boolean;
+  kept: boolean;
+  removed_at: string | null;
+  /** When it goes by itself. Null while something keeps it. */
+  goes_at: string | null;
+  why_kept: string[];
+  /** Other admins who asked to open it in the last day and wait for a second admin's yes. */
+  asks: { id: string; who: string; why: string; reference: string; at: string }[];
+  /** This admin asked, and nobody has said yes yet. */
+  waits: boolean;
+  /** For the reason and number it was looked up with. */
+  can: { show: boolean; ask: boolean; remove: boolean; keep: boolean; let_go: boolean; let_go_legal: boolean };
+}
+export interface KeptAddress { recipient: string; street: string; unit?: string; city: string; state: string; zip: string; phone?: string; way_in?: string }
+/** Why somebody looks, chosen, with the number of the email or case. Both stay on record. */
+export interface AddressRequestAbout { why: 'asked_what_we_keep' | 'asked_to_remove' | 'delivery_dispute' | 'legal'; reference: string }
+/** Paid for, and nobody touched it for 90 days: somebody has to bring it or give the money back. */
+export interface WaitingAddressOrder { id: string; number: string; shop: string; since: string }
+export async function getKeptAddresses(): Promise<{ kept: number; held: number; late: number; long: number; removed: number; notes: number; notes_late: number; can_keep: boolean; waiting_count: number; waiting: WaitingAddressOrder[] }> {
+  return get('/api/admin/addresses');
+}
+export interface SealedKind { kind: string; name: string; key: { name: string; now: 'set' | 'none' | 'not_a_key'; older: 'set' | 'none' | 'not_a_key' }; current: number; older: number; unopened: number; old_key_may_go: boolean }
+export async function getAddressKeys(): Promise<{ kinds: SealedKind[] }> {
+  return get('/api/admin/addresses/keys');
+}
+/** By an order's number or an email. Each order found is written down as looked up. */
+export async function findKeptAddresses(find: string, about: AddressRequestAbout): Promise<{ orders: KeptAddressOrder[]; notes: number; more: boolean }> {
+  return post('/api/admin/addresses/find', { find, ...about });
+}
+export async function actOnKeptAddress(id: string, action: 'show' | 'ask' | 'allow' | 'remove' | 'keep' | 'let_go' | 'let_go_legal', about: AddressRequestAbout, ask?: string): Promise<{ order: KeptAddressOrder; address?: KeptAddress }> {
+  return post(`/api/admin/addresses/${encodeURIComponent(id)}`, { action, ...about, ...(ask ? { ask } : {}) });
 }
 
 /** How Pantopus AI does, by product and finished week (backend/services/ai/scorecard.js). `few`: fewer people than may be shown. `unread`: that week couldn't be counted. */
