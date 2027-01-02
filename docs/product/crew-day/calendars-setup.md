@@ -76,10 +76,15 @@ Extra work at a visit goes by them too, when the crew offers it and again when t
 - **It can't be read for now** (no answer, a time limit, an error on their side): everything stays and it is tried again.
 - **Something of ours is wrong** (the client id, its secret, or the key that seals people's access): nothing is deleted, and
   staff hear once a day.
-- An open day that took fewer homes because of it takes no more than before until its crew sets the number again.
+- An open day that took fewer homes because of it takes no more than before until its crew sets another number.
 
-**Switching `CREW_DAY_CALENDAR_SYNC` off again:** open days then no longer look at the calendars and may take more homes
-within a minute. Tell the crews first. Nothing is read any more, and whoever connected a calendar can still disconnect it.
+**Switching `CREW_DAY_CALENDAR_SYNC` off again:** nothing is read any more, and whoever connected a calendar can still
+disconnect it. Pantopus then asks Google and Microsoft nothing, so nobody would notice when somebody takes Pantopus off over
+there. So the times kept of every calendar are deleted within about five minutes, and the connection with its keys stays. An
+open day that took fewer homes because of them takes no more than that until its crew sets another number, also once
+calendars are on again. Only in those first minutes may a day take more homes. Switched on again, every calendar is read
+anew, and one that was taken off over there goes then. Before leaving calendars off for long, tell whoever connected one:
+their keys stay here until they disconnect it or leave.
 
 ## Before it is opened for everybody
 

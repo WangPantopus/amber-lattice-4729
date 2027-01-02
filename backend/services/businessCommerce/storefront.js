@@ -22,7 +22,7 @@ const { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, publicModes } = require('./orderab
 
 const MAX_PAGE_ITEMS = 300;
 const COMMERCE_COLUMNS = 'category_id, is_orderable, fulfillment_modes, modifiers, track_inventory, stock_quantity, in_stock, prep_minutes, '
-  + 'available_at_location_ids, external_provider, last_synced_at, updated_at, details';
+  + 'available_at_location_ids, external_provider, last_synced_at, updated_at, details, big_item_cents';
 // A count typed by hand is taken at its word this long. (`updated_at` is the item's last change of any kind, a sale included,
 // so a count called old is at least this old; one hidden by a later edit of the price isn't found.)
 const COUNT_GOOD_FOR_MS = 7 * 24 * 60 * 60 * 1000;
@@ -140,18 +140,21 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
       supabaseAdmin.from('BusinessCatalogCategory').select('id, name').eq('business_user_id', businessUserId).limit(500),
     ]);
     const categoryName = new Map((categories || []).map((c) => [c.id, c.name]));
-    const [soldAt, brought] = await Promise.all([
+    const unread = (err) => { logger.warn('businessCommerce.item_delivery_unread', { businessUserId, error: err.message }); return () => null; };
+    const [soldAt, brought, shipped] = await Promise.all([
       soldAtOf(businessUserId, rows),
       // The page loads without it.
-      itemDelivery.forItems({ businessUserId, read, rows, asksFirst: looksFirst }).catch((err) => { logger.warn('businessCommerce.item_delivery_unread', { businessUserId, error: err.message }); return () => null; }),
+      itemDelivery.forItems({ businessUserId, read, rows, asksFirst: looksFirst }).catch(unread),
+      itemDelivery.shippedItems({ businessUserId, read, rows }).catch(unread),
     ]);
     const decorated = rows.map((item) => {
       // How many are left stays here: the page gets in stock and running low.
       const { category_id: _c, is_orderable: _o, fulfillment_modes: _f, modifiers: _m, track_inventory: _t, stock_quantity: _q, in_stock: _s,
-        prep_minutes: _p, available_at_location_ids: _l, external_provider: _e, updated_at: _u, last_synced_at: _y, details: _d, ...row } = item;
+        prep_minutes: _p, available_at_location_ids: _l, external_provider: _e, updated_at: _u, last_synced_at: _y, details: _d, big_item_cents: _b, ...row } = item;
       const at = soldAt(item);
       const batch = batches.publicView(item);
       const delivery = inStock(item) ? brought(item, at) : null;
+      const shipping = inStock(item) ? shipped(item, at) : null;
       return {
         ...row,
         category_id: item.category_id || null,
@@ -173,6 +176,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
         modifiers: publicModifiers(stockSplit.optionsNow(item)),
         ...(batch ? { batch } : {}),
         ...(delivery ? { delivery } : {}),
+        ...(shipping ? { shipping } : {}),
       };
     });
     // Open or closed is said of the place an order without a place of its own goes to.

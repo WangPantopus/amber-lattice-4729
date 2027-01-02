@@ -1023,6 +1023,75 @@ export async function getUnendedMembership(id: string): Promise<{ membership: Un
 /** Staff say that it is over. Without a `note`, 409 NOTE_NEEDED when Stripe doesn't let us end it. The member hears that they can delete their account. */
 export async function membershipEnded(id: string, note: string): Promise<{ membership: UnendedMembership }> {
   return post(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}/ended`, { note });
+
+/**
+ * A payment that a cardholder disputed with their bank, for staff (backend/services/disputeDesk.js). `state`: 'answer' (the bank waits for us),
+ * 'late' (its deadline passed), 'sending' (a press whose end isn't known), 'sent' (the bank decides), 'won', 'lost', or 'closed' (the bank only
+ * asked, and took nothing). `stop`: why nothing can be sent. `missing`: what we don't have, null when it wasn't read. `owed_cents`: won after
+ * it was lost, and a person still has to give this much back to the payee (or, of a mail campaign, to the business). `given_back`: what they
+ * got so far, and how. `on_way_cents`: a campaign's refund that Stripe has sent and that hasn't arrived. `stuck`: the amounts on our side don't
+ * fit what the bank said. `others`: the other disputes of the same payment.
+ */
+export interface BankDisputeRow {
+  id: string;
+  dispute_id: string | null;
+  kind: string;
+  campaign: boolean;
+  inquiry: boolean;
+  amount_cents: number | null;
+  paid_cents: number | null;
+  reason: string | null;
+  reason_text: string | null;
+  opened_at: string | null;
+  deadline: string | null;
+  closed_at: string | null;
+  owed_cents: number | null;
+  on_way_cents: number | null;
+  stuck: boolean;
+  others: { dispute_id: string; amount_cents: number; state: BankDisputeRow['state']; deadline: string | null }[];
+  given_back: { cents: number; how: 'wallet' | 'outside'; reference: string; at: string; by: string | null }[];
+  state: 'answer' | 'late' | 'sending' | 'sent' | 'won' | 'lost' | 'closed';
+  sent_at: string | null;
+  stop: string | null;
+  missing: string[] | null;
+}
+/** Money that somebody at Pantopus put into the payee's wallet since the win: one of these may be what was owed. */
+export interface BankDisputeCredit { id: string; cents: number; about: string | null; at: string }
+/**
+ * What would be sent to the bank, word for word, and its version: the press carries it. `extra`: what people wrote (messages, notes). It is for
+ * staff, and only what is in `picked` is in `evidence`.
+ */
+export interface BankDisputePreview {
+  version: string;
+  extra: { id: string; about: string; text: string }[];
+  picked: string[];
+  evidence: {
+    product_description?: string;
+    service_date?: string;
+    customer_name?: string;
+    customer_email_address?: string;
+    cancellation_policy_disclosure?: string;
+    uncategorized_text?: string;
+  };
+}
+/** Open ones first, the nearest deadline first. */
+export async function getBankDisputes(): Promise<{ disputes: BankDisputeRow[] }> {
+  return get('/api/admin/payment-ops/disputes');
+}
+export async function getBankDispute(id: string): Promise<{ dispute: BankDisputeRow; preview: BankDisputePreview | null; credits?: BankDisputeCredit[] | null }> {
+  return get(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}`);
+}
+/** The same with the messages and notes that the admin picked (`extra` ids). */
+export async function previewBankDispute(id: string, include: string[]): Promise<{ dispute: BankDisputeRow; preview: BankDisputePreview | null; credits?: BankDisputeCredit[] | null }> {
+  return post(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}/preview`, { include });
+}
+/** Writes down how a payee got their money back. Moves no money; the same line again counts once. */
+export async function giveBackBankDispute(id: string, body: { how: 'wallet' | 'outside'; reference: string; cents?: number; left_cents: number }): Promise<{ already: boolean; left_cents: number }> {
+  return post(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}/given-back`, body);
+}
+/** Sends the answer that was read to the bank. The same press again sends nothing twice; 409 CHANGED when something is different by now. */
+export async function sendBankDispute(id: string, version: string, include: string[]): Promise<{ sent: boolean; already: boolean; dispute: BankDisputeRow }> {
+  return post(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}/send`, { version, include });
 }
 
 /** A problem with a Marketplace handover, for the person who looks at it (docs/product/deal-agent/09-commitment-contract.md, 5.2). What the two wrote to each other isn't in it. */

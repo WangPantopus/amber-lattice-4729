@@ -15,6 +15,9 @@ struct StorefrontSettingsSheet: View {
     /// The shop's own delivery, on a page of its own.
     @State private var delivery: DeliverySettingsModel
     @State private var showsDelivery = false
+    /// And what it ships, beside it.
+    @State private var shipping: ShippingSettingsModel
+    @State private var showsShipping = false
     let onOpenPayments: (@MainActor () -> Void)?
     /// The sentence of a refusal, or nil when it was saved.
     let onSave: @MainActor (CommerceSettingsPatch) async -> String?
@@ -56,6 +59,7 @@ struct StorefrontSettingsSheet: View {
     ) {
         self.settings = settings
         _delivery = State(initialValue: DeliverySettingsModel(businessId: businessId))
+        _shipping = State(initialValue: ShippingSettingsModel(businessId: businessId))
         self.onOpenPayments = onOpenPayments
         self.onSave = onSave
         _takesOrders = State(initialValue: settings.orderingEnabled)
@@ -109,14 +113,15 @@ struct StorefrontSettingsSheet: View {
             }
             .onChange(of: showsDelivery) { _, isShown in if !isShown { delivery.leave() } }
             .task { await delivery.look() }
+            .shippingSettingsPage(isShown: $showsShipping, model: shipping)
         }
-        // The delivery page asks before it drops something: a phone's swipe down, which asks nothing, waits for that.
-        .keepsTypedWords(!isUntouched, isBusy: isSaving || delivery.isSaving || delivery.hasChanges)
+        // Those pages ask before they drop something: a phone's swipe down, which asks nothing, waits for that.
+        .keepsTypedWords(!isUntouched, isBusy: isSaving || pagesHoldWork)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefrontSettings")
         // Cancel drops a change without asking, so Esc is Cancel only while everything is as it was.
-        .closesOnEscape(settings.canEdit ? "Cancel" : "Done", enabled: !isSaving && isUntouched && !showsDelivery) { dismiss() }
-        .sendsOnCommandReturn("Save", enabled: settings.canEdit && !showsDelivery, isSending: isSaving) { Task { await save() } }
+        .closesOnEscape(settings.canEdit ? "Cancel" : "Done", enabled: !isSaving && isUntouched && !isOnItsOwnPage) { dismiss() }
+        .sendsOnCommandReturn("Save", enabled: settings.canEdit && !isOnItsOwnPage, isSending: isSaving) { Task { await save() } }
     }
 
     private var mainForm: some View {
@@ -185,10 +190,7 @@ struct StorefrontSettingsSheet: View {
                 side: Binding(get: { carSide }, set: { self.carSide = $0 }), places: $locationWords, canEdit: settings.canEdit
             )
         }
-        DeliverySettingsRow(model: delivery) {
-            delivery.willOpen()
-            showsDelivery = true
-        }
+        OwnWaysRows(delivery: delivery, shipping: shipping, showsDelivery: $showsDelivery, showsShipping: $showsShipping)
     }
 
     private var salesTax: some View {
@@ -481,5 +483,16 @@ private extension StorefrontSettingsSheet {
         return words && switches && places && prep == settings.defaultPrepMinutes && wait == settings.acceptTimeoutMinutes
             && schedule == settings.scheduledPickup && carSide == settings
             .carSide && takesTableRequests == (settings.tableRequestsOff != true)
+    }
+}
+
+private extension StorefrontSettingsSheet {
+    /// The delivery page or the shipping one is on top.
+    var isOnItsOwnPage: Bool {
+        showsDelivery || showsShipping
+    }
+
+    var pagesHoldWork: Bool {
+        delivery.isSaving || delivery.hasChanges || shipping.isSaving || shipping.hasChanges
     }
 }

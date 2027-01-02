@@ -16,7 +16,7 @@ extension StorefrontCheckoutModel {
 
     /// Until when the shop would answer isn't known yet.
     var owesTime: Bool {
-        isBringing ? delivery.time == nil : needsTime || isApart
+        isBringing ? !isShipping && delivery.time == nil : needsTime || isApart
     }
 
     /// The shop takes no orders at all just now, whatever is in the bag.

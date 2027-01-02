@@ -35,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
 import app.pantopus.android.data.api.models.orders.DeliveryState
+import app.pantopus.android.data.api.models.orders.LeftOutDto
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderDeliveryDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
@@ -53,19 +54,19 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** It ended without being brought, or they came for it: where it was to go says nothing any more. */
-private fun BuyerOrderDto.goesNowhere(delivery: OrderDeliveryDto): Boolean =
-    delivery.isCollected || status in setOf(OrderStatus.DECLINED, OrderStatus.EXPIRED, OrderStatus.CANCELLED)
+/** It ended without being brought or shipped, or they came for it: where it was to go says nothing any more. */
+private val BuyerOrderDto.goesNowhere: Boolean
+    get() = delivery?.isCollected == true || status in setOf(OrderStatus.DECLINED, OrderStatus.EXPIRED, OrderStatus.CANCELLED)
 
-/** The shop brings it, or brought it. */
+/** The shop brings or ships it, or did. */
 internal val BuyerOrderDto.isStillBrought: Boolean
-    get() = delivery?.let { !goesNowhere(it) } == true
+    get() = isSent && !goesNowhere
 
-/** What to know about a delivery now: since when it is on its way, how it was delivered, and what to do where something is wrong. */
+/** What to know about a delivery or a parcel now: since when it is on its way, how it arrived, and what to do where something is wrong. */
 @Composable
 internal fun OrderDeliveryLines(order: BuyerOrderDto) {
-    val delivery = order.delivery ?: return
-    deliverySays(order, delivery)?.let {
+    if (!order.isSent) return
+    (order.delivery?.let { deliverySays(order, it) } ?: order.shipping?.let { shippingSays(order, it) })?.let {
         Text(
             it,
             color = commercePalette.text,
@@ -74,7 +75,7 @@ internal fun OrderDeliveryLines(order: BuyerOrderDto) {
             modifier = Modifier.testTag("orderTracker.delivery.says"),
         )
     }
-    delivery.line?.let {
+    order.sentLine?.let {
         CommerceBanner(
             it,
             CommerceTone.Wait,
@@ -110,10 +111,12 @@ internal fun OrderDeliveryCard(
     /** "What was missing?", item by item. */
     onMissing: (reason: String) -> Unit,
 ) {
-    val delivery = order.delivery ?: return
-    val nowhere = order.goesNowhere(delivery)
+    if (!order.isSent) return
+    val delivery = order.delivery
+    val shipping = order.shipping
+    val nowhere = !order.isStillBrought
     // Its state is part of the key: changed elsewhere, or erased, it is read again.
-    LaunchedEffect(order.status, delivery.state, nowhere) { if (nowhere) address.forget() else address.read() }
+    LaunchedEffect(order.status, delivery?.state, shipping?.state, nowhere) { if (nowhere) address.forget() else address.read() }
     // It doesn't wait on a phone that was put away: read again when they are back.
     var away by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
@@ -124,7 +127,7 @@ internal fun OrderDeliveryCard(
         if (away && !nowhere) address.read()
         away = false
     }
-    val leftOut = delivery.leftOut.orEmpty()
+    val leftOut = order.leftOut
     if (nowhere && leftOut.isEmpty()) return
     if (!nowhere) HiddenInRecents()
     CommerceCard(modifier = Modifier.testTag("orderTracker.delivery")) {
@@ -132,24 +135,37 @@ internal fun OrderDeliveryCard(
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 PantopusIconImage(icon = PantopusIcon.Home, contentDescription = null, size = 20.dp, tint = commercePalette.accent)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Quiet(if (order.status == OrderStatus.COMPLETED) "Delivered to" else "Goes to")
-                    Place(order, delivery, ui, address::read, address::change)
+                    Quiet(order.addressHeading)
+                    Place(order, ui, address::read, address::change)
                 }
             }
-            if (order.status == OrderStatus.COMPLETED) AfterDelivery(order, delivery, address, onMissing)
+            if (order.status == OrderStatus.COMPLETED) AfterDelivery(order, address, onMissing)
         }
         if (!nowhere && leftOut.isNotEmpty()) HorizontalDivider(color = commercePalette.borderSubtle)
-        if (leftOut.isNotEmpty()) {
-            Column(
-                modifier = Modifier.testTag("orderTracker.delivery.leftOut").semantics(mergeDescendants = true) {},
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Strong("Not in this order", heading = true)
-                leftOut.forEach { entry ->
-                    Plain(entry.words)
-                    entry.text?.let { Quiet(it) }
-                }
-            }
+        if (leftOut.isNotEmpty()) LeftOut(leftOut)
+    }
+}
+
+private val BuyerOrderDto.leftOut: List<LeftOutDto> get() = (delivery?.leftOut ?: shipping?.leftOut).orEmpty()
+
+private val BuyerOrderDto.addressHeading: String
+    get() =
+        when {
+            status == OrderStatus.COMPLETED -> "Delivered to"
+            shipping != null -> "Ships to"
+            else -> "Goes to"
+        }
+
+@Composable
+private fun LeftOut(entries: List<LeftOutDto>) {
+    Column(
+        modifier = Modifier.testTag("orderTracker.delivery.leftOut").semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Strong("Not in this order", heading = true)
+        entries.forEach { entry ->
+            Plain(entry.words)
+            entry.text?.let { Quiet(it) }
         }
     }
 }
@@ -158,15 +174,15 @@ internal fun OrderDeliveryCard(
 @Composable
 private fun AfterDelivery(
     order: BuyerOrderDto,
-    delivery: OrderDeliveryDto,
     address: OrderAddressViewModel,
     onMissing: (reason: String) -> Unit,
 ) {
-    delivery.proof?.let {
+    // Only one the shop brings itself has a photo or a seal.
+    order.delivery?.proof?.let {
         HorizontalDivider(color = commercePalette.borderSubtle)
         DeliveryPhotoRow(it, "orderTracker.delivery.photo", load = address::photo)
     }
-    delivery.seal?.let {
+    order.delivery?.seal?.let {
         HorizontalDivider(color = commercePalette.borderSubtle)
         OrderSealRow(it, "orderTracker.delivery.seal", load = address::seal)
     }
@@ -184,7 +200,6 @@ private fun AfterDelivery(
 @Composable
 private fun Place(
     order: BuyerOrderDto,
-    delivery: OrderDeliveryDto,
     ui: OrderAddressUi,
     onRead: () -> Unit,
     onChange: () -> Unit,
@@ -204,7 +219,7 @@ private fun Place(
                     "Only staff filling this order see it."
                 },
             )
-            if (delivery.canChangeAddress) {
+            if (order.delivery?.canChangeAddress == true || order.shipping?.canChangeAddress == true) {
                 CommerceButton(
                     "Change the address or note",
                     onChange,
@@ -300,7 +315,8 @@ internal fun OrderAddressSheet(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() },
             )
-            Quiet("$shop brings order ${order.orderNumber} here. The price stays the same.")
+            val sends = if (order.shipping != null) "ships" else "brings"
+            Quiet("$shop $sends order ${order.orderNumber} here. The price stays the same.")
             FIELDS.forEach { field ->
                 PantopusTextField(
                     label = field.label,
