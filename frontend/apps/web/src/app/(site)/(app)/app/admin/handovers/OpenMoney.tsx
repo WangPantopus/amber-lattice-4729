@@ -1,7 +1,9 @@
 'use client';
 
 // Money whose owner or outcome nobody knows (backend/services/moneyCases.js): charges, holds, payouts, refunds and withdrawals that stand still, and payments at
-// Stripe that we have no record of. Somebody here has each one, asks the bank, and writes how it ended. Nothing on this page moves money.
+// Stripe that we have no record of. Somebody here has each one, asks the bank, and writes how it ended. Nothing on this page
+// charges a card or gives money back. A refund that somebody made at Stripe in place of ours is closed here, and then the rest of that payment is paid out.
+// Beside them stand the questions of businesses about a fee (./FeeQuestions.tsx), where a yes corrects the fee.
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -9,6 +11,7 @@ import * as api from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { formatCents } from '@/components/money/money';
+import FeeQuestions from './FeeQuestions';
 
 type Row = api.admin.OpenMoneyRow;
 type Step = Parameters<typeof api.admin.actOnOpenMoney>[1];
@@ -17,7 +20,7 @@ type Bank = Awaited<ReturnType<typeof api.admin.askBankAboutMoney>>;
 const PATH = '/app/admin/handovers';
 const statusOf = (err: unknown) => (err as { statusCode?: number } | null)?.statusCode;
 const when = (at: string) => new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-const DID: Record<string, string> = { taken: 'took it', resolved: 'resolved it', reopened: 'opened it again' };
+const DID: Record<string, string> = { taken: 'took it', resolved: 'resolved it', reopened: 'opened it again', closed: 'closed it, given back at Stripe' };
 const BUTTON = 'min-h-[44px] rounded-lg border border-app-border px-4 text-sm font-semibold text-app-text transition hover:bg-app-hover disabled:opacity-50';
 const MAIN = 'min-h-[44px] rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:opacity-50';
 const QUIET = 'min-h-[44px] rounded-lg px-4 text-sm font-medium text-app-text-secondary transition hover:bg-app-hover disabled:opacity-50';
@@ -28,6 +31,7 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
   const [writing, setWriting] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [asking, setAsking] = useState(false);
   const [bank, setBank] = useState<Bank | null>(null);
   const [bankFailed, setBankFailed] = useState(false);
@@ -55,6 +59,12 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
   const take = async () => {
     if (row.owner && !(await confirmStore.open({ title: `Take it from ${row.owner.name}?`, description: 'Talk to them first. They aren’t told by this page.', confirmLabel: 'Take it', cancelLabel: 'Not now' }))) return;
     await send({ action: 'take', from: row.owner?.id ?? null }, 'You have it.');
+  };
+  const close = async () => {
+    if (!(await confirmStore.open({ title: 'Did you give it back at Stripe?', description: 'We look at Stripe’s own list first. If it’s there, our refund isn’t sent any more, and what is left of the payment is paid out as usual. This can’t be undone.', confirmLabel: 'Look and close it', cancelLabel: 'Not now' }))) return;
+    setClosing(true);
+    await send({ action: 'close' }, 'Closed. It’s with the resolved ones.');
+    setClosing(false);
   };
   const ask = async () => {
     if (asking) return;
@@ -88,7 +98,7 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
           <div>
             <label htmlFor={`${id}-note`} className="block text-sm font-semibold text-app-text">How did it end?</label>
             <textarea id={`${id}-note`} rows={2} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setRefused(''); }} className="mt-1.5 w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text" data-testid="admin-money-note" />
-            <p className="mt-1 text-xs text-app-text-secondary">Only admins read this. No money moves and nobody is told.</p>
+            <p className="mt-1 text-xs text-app-text-secondary">{row.kind === 'refund_refused' ? 'Only admins read this, and nobody is told. What happens to the money is said above.' : 'Only admins read this. No money moves and nobody is told.'}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={busy || note.trim().length < 5} className={MAIN} data-testid="admin-money-save">{busy ? 'Saving…' : 'It’s resolved'}</button>
@@ -98,6 +108,7 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
       ) : (
         <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
           {row.can.includes('take') ? <button type="button" disabled={busy} onClick={() => void take()} className={row.owner ? BUTTON : MAIN} data-testid="admin-money-take">{row.owner ? `Take it from ${row.owner.name}` : 'Take it'}</button> : null}
+          {row.can.includes('close') ? <button type="button" disabled={busy} onClick={() => void close()} className={BUTTON} data-testid="admin-money-close">{closing ? 'Looking at Stripe…' : 'I gave it back at Stripe'}</button> : null}
           {row.can.includes('resolve') ? <button type="button" disabled={busy} onClick={() => { setRefused(''); setWriting(true); }} className={row.owner ? MAIN : BUTTON} data-testid="admin-money-resolve">It’s resolved</button> : null}
           {row.can.includes('reopen') ? <button type="button" disabled={busy} onClick={() => void send({ action: 'reopen' }, 'It’s open again, and you have it.')} className={BUTTON} data-testid="admin-money-reopen">Open it again</button> : null}
         </div>
@@ -128,16 +139,20 @@ export default function OpenMoney({ only }: { only: string | null }) {
     }
   }, [only]);
   useEffect(() => { setFound(null); void load(); }, [load]);
-  if (!only && !failed && !found?.open.length && !found?.resolved.length) return null;
+  const fees = found?.fees ?? [];
+  const money = Boolean(found?.open.length || found?.resolved.length);
+  if (!only && !failed && !money && !fees.length) return null;
   const rows = (list: Row[]) => <ul className="space-y-4">{list.map((row) => <OneAmount key={row.subject} row={row} onDone={() => void load()} onStale={() => void load()} />)}</ul>;
   return (
     <section aria-labelledby="open-money" className="space-y-4" data-testid="admin-open-money">
-      <h2 id="open-money" className="pt-2 text-lg font-bold text-app-text">Money nobody could place</h2>
-      <p className="text-sm text-app-text-secondary">Nobody knows yet whose it is, or how it ended. Take one, ask Stripe, and write down how it ended. Nothing here moves money.</p>
+      <h2 id="open-money" className="pt-2 text-lg font-bold text-app-text">{fees.length ? 'Open money' : 'Money nobody could place'}</h2>
+      {fees.length ? null : <p className="text-sm text-app-text-secondary">Nobody knows yet whose it is, or how it ended. Take one, ask Stripe, and write down how it ended. Nothing here charges a card or gives money back.</p>}
       {only ? <Link href={PATH} className="inline-block py-2 text-sm font-semibold text-violet-700 hover:underline">See everything</Link> : null}
       {failed ? <div role="alert" className="rounded-xl border border-app-border p-4 text-sm text-app-text">{failed} <button type="button" onClick={() => void load()} className={LINK}>Try again</button></div> : null}
       {!found && !failed ? <div role="status" aria-label="Loading" className="h-40 animate-pulse rounded-xl bg-app-surface-sunken motion-reduce:animate-none" /> : null}
-      {only && found && !found.open.length && !found.resolved.length ? <p className="text-sm text-app-text" data-testid="admin-money-none">This one isn’t on the list any more.</p> : null}
+      {only && found && !money && !fees.length ? <p className="text-sm text-app-text" data-testid="admin-money-none">This one isn’t on the list any more.</p> : null}
+      <FeeQuestions rows={fees} onDone={() => void load()} />
+      {fees.length && money ? <div><h3 className="pt-2 text-base font-bold text-app-text">Money nobody could place</h3><p className="mt-1 text-sm text-app-text-secondary">Nobody knows yet whose it is, or how it ended. Take one, ask Stripe, and write down how it ended. Nothing in this part moves money.</p></div> : null}
       {found?.open.length ? rows(found.open) : null}
       {found?.more ? <p className="text-sm text-app-text" data-testid="admin-money-more">There are more than fit here. They come up as these are resolved.</p> : null}
       {found?.resolved.length ? (only ? rows(found.resolved) : (

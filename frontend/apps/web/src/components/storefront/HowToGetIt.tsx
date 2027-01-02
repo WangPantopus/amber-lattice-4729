@@ -1,6 +1,6 @@
 'use client';
 
-import { Clock, Store, Truck } from 'lucide-react';
+import { Clock, Package, Store, Truck } from 'lucide-react';
 import type { PublicCatalogItem } from '@pantopus/api';
 import type { ShopItem } from '@pantopus/api/endpoints/storefrontOrders';
 import { streetLine } from '@/components/business/shared/streetLine';
@@ -13,7 +13,7 @@ import { useStillAhead } from './useStillAhead';
 
 /**
  * "How you can get it", in an item's sheet: where and when it can be picked up, how far ahead it has to be ordered, and until
- * when an order can be called off; and what it costs brought, while the shop brings it. All of it as the shop set it; what the shop doesn't say isn't here.
+ * when an order can be called off; and what it costs brought or shipped, while the shop does that. All of it as the shop set it; what the shop doesn't say isn't here.
  */
 export default function HowToGetIt({ item, store, pickupFromSearch }: { item: PublicCatalogItem; pickupFromSearch?: boolean; store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place'> }) {
   // Where the bag is, unless this isn't sold there.
@@ -22,6 +22,7 @@ export default function HowToGetIt({ item, store, pickupFromSearch }: { item: Pu
   const paused = pausedNow(commerce);
   // Only there while the shop really brings it: nothing of it while it takes no orders, or while this can't be had.
   const delivery = paused || whyNot(item) ? undefined : (item as ShopItem).delivery;
+  const shipping = paused || whyNot(item) ? undefined : (item as ShopItem).shipping;
   // A first time goes the moment it can't be ordered for any more, also while this is open.
   const inTime = useStillAhead(delivery?.next.order_by);
   // A batch is picked up in its own window, which stands above this.
@@ -70,6 +71,7 @@ export default function HowToGetIt({ item, store, pickupFromSearch }: { item: Pu
       <ul className="divide-y divide-app-border-subtle rounded-xl border border-app-border px-3">
         {row(Store, 'Pickup, free', [when, street])}
         {delivery && row(Truck, `Delivery, ${delivery.is_free ? 'free' : delivery.fee_text}`, [brought || ''])}
+        {shipping && row(Package, `Shipping, ${shipping.is_free ? 'free' : shipping.fee_text}`, [shipping.text])}
         {row(Clock, ahead ?? 'Changed your mind?', [cancel])}
       </ul>
     </section>

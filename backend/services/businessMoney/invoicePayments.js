@@ -32,6 +32,7 @@ const { PAYMENT_STATES } = require('../../stripe/paymentStateMachine');
 const shared = require('./shared');
 const orderPayment = require('./orderPayment');
 const guestCheckout = require('../guestCheckout');
+const { asSold } = require('./feeCorrection');
 
 const stripeService = () => require('../../stripe/stripeService');
 
@@ -342,7 +343,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   // one. An uncertain price never authorizes cancelling or recapturing a hold.
   const way = wayOf(invoice);
   const booked = ['invoice', 'pay_link'].includes(way) && !invoice.quote_id
-    ? await require('../scheduling/bookingMoney').saleOfBill(invoice.id) : null;
+    ? await require('../scheduling/bookingMoney').saleOfBill(invoice.id, invoice.fee_basis) : null;
   const depositBasis = shared.bookingBasis(booked?.soldType, booked?.basis);
   // One live payment per invoice.
   if (invoice.payment_id) {
@@ -350,7 +351,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     if (existing && !guestCheckout.isPayerOf(existing, viewer)) {
       throw fail(409, 'checkout_in_progress', 'Someone else is completing this payment right now. Try again in a few minutes.');
     }
-    if (depositBasis && (!existing || existing.sold_type !== 'booking' || existing.fee_basis !== depositBasis)) {
+    if (depositBasis && (!existing || existing.sold_type !== 'booking' || asSold(existing).fee_basis !== depositBasis)) {
       throw shared.paymentCheckFailed();
     }
     if (existing) {
@@ -406,13 +407,13 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   if (!payeeId) throw fail(shared.CANNOT_RECEIVE.status, shared.CANNOT_RECEIVE.code, shared.CANNOT_RECEIVE.error);
   // Who brought the customer (W1): a named invoice tied to a Pantopus lead, or a customer Pantopus brought making their
   // first purchase, is Pantopus's; a pay-link or the counter is the business's own. A quote's final bill is charged as
-  // its deposit was: one sale, so a small deposit never buys the rest a lower rate. A quote's invoice without that (its
-  // deposit, or the bill of a quote with no deposit) is charged at the basis it was made with (quotes.quoteFeeBasis, as
+  // its deposit was when the bill was made: one sale, so a small deposit never buys the rest a lower rate. A quote's
+  // invoice without that (its deposit, or the bill of a quote with no deposit) has its own basis too (quotes.quoteFeeBasis, as
   // its preview showed): it never changes between the quote and the payment. Any other invoice sent at the business's own
   // rate keeps it too: its form showed that rate, and a customer marked since as one Pantopus brought (crewDayHouseholds)
   // never makes it dearer. A house on a Crew Day's link is one Pantopus brought, unless it had bought from the crew before.
   const quoteBasis = invoice.quote_id
-    ? (!isDeposit(invoice) && await quotes().feeBasisOf(invoice.quote_id)) || invoice.fee_basis || null
+    ? invoice.fee_basis || (!isDeposit(invoice) && await quotes().feeBasisOf(invoice.quote_id)) || null
     : null;
   // A home on a street day is priced at the basis its invoice was made with (crewDay/money.basisFor).
   const visitBasis = isCrewDayVisit(invoice) ? invoice.fee_basis : null;
@@ -1054,10 +1055,12 @@ async function notifyPaid(invoice, payment) {
   const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
   const staff = await getTeamMembersWithPermissions(invoice.business_user_id, ['finance.view']);
   if (!staff.length) return;
-  const who = shared.withHouse(invoice, payment.payer_id ? await shared.payerShortName(payment.payer_id) : guestCheckout.guestShortName(invoice.guest_name));
+  const name = payment.payer_id ? await shared.payerShortName(payment.payer_id) : guestCheckout.guestShortName(invoice.guest_name);
+  // Which house it was is for those who open homes: with the street it is the address.
+  const open = invoice.crew_day_link_id ? new Set((await getTeamMembersWithPermissions(invoice.business_user_id, ['profile.edit'])).map(String)) : new Set();
   const tip = payment.tip_cents || 0;
   const base = payment.amount_total - tip;
-  const title = tip > 0 ? `${who} paid ${shared.money(base)} + ${shared.money(tip)} tip` : `${who} paid ${shared.money(payment.amount_total)}`;
+  const titleFor = (who) => (tip > 0 ? `${who} paid ${shared.money(base)} + ${shared.money(tip)} tip` : `${who} paid ${shared.money(payment.amount_total)}`);
   const toBusiness = payment.payee_id === invoice.business_user_id;
   // Crew Day may set or pause a payout after this payment was read. Never promise
   // a fixed delay or bank arrival from the earlier snapshot.
@@ -1075,7 +1078,7 @@ async function notifyPaid(invoice, payment) {
   await Promise.all(staff.map((userId) => createNotification({
     userId,
     type: 'invoice_paid',
-    title,
+    title: titleFor(open.has(String(userId)) ? shared.withHouse(invoice, name) : name),
     body,
     link: `/app/businesses/${invoice.business_user_id}/dashboard?tab=money`,
     metadata: { invoice_id: invoice.id, business_id: invoice.business_user_id, amount_cents: payment.amount_total, tip_cents: tip, way_in: cameBy(invoice) },

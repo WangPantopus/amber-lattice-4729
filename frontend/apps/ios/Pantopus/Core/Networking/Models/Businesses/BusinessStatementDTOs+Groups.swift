@@ -95,6 +95,8 @@ public extension BusinessStatementDTO {
         public let cardFeeCents: Int
         /// Sales tax Pantopus collects and sends in; only where there is any.
         public let taxHeldCents: Int?
+        /// What came back of fees that Pantopus corrected in the month; only where there is any.
+        public let feeCorrectedCents: Int?
         public let yoursCents: Int
         public let paidOutCents: Int
         public let waitingCents: Int
@@ -117,6 +119,7 @@ public extension BusinessStatementDTO {
             case pantopusFeeCents = "pantopus_fee_cents"
             case cardFeeCents = "card_fee_cents"
             case taxHeldCents = "tax_held_cents"
+            case feeCorrectedCents = "fee_corrected_cents"
             case yoursCents = "yours_cents"
             case paidOutCents = "paid_out_cents"
             case waitingCents = "waiting_cents"

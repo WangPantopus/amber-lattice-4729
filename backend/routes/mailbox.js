@@ -1754,6 +1754,9 @@ router.get('/deleted', verifyToken, async (req, res) => {
  * GET /api/mailbox/:id
  * Get single mail item
  */
+/** A campaign as its business reads it: what the bank said and what staff did about a dispute is for staff (services/disputeDesk.js). */
+const forAdvertiser = ({ dispute: _dispute, ...campaign }) => campaign;
+
 /**
  * GET /api/mailbox/campaigns
  * Get user's ad campaigns. Declared before GET /:id, which used to answer this path (Mail tab, SRV-3).
@@ -1773,7 +1776,7 @@ router.get('/campaigns', verifyToken, async (req, res) => {
       return res.status(500).json({ error: "Couldn't load your campaigns. Try again in a moment.", code: 'MAIL_UNAVAILABLE' });
     }
 
-    res.json({ campaigns: campaigns || [] });
+    res.json({ campaigns: (campaigns || []).map(forAdvertiser) });
 
   } catch (err) {
     logger.error('Campaigns fetch error', { error: err.message, userId: req.user.id });
@@ -7283,7 +7286,7 @@ router.post('/campaigns', verifyToken, validate(createCampaignSchema), async (re
 
     res.status(201).json({
       message: 'Campaign created successfully',
-      campaign
+      campaign: forAdvertiser(campaign)
     });
 
   } catch (err) {

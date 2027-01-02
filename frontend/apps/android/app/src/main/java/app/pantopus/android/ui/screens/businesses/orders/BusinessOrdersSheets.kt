@@ -346,8 +346,8 @@ private fun declineWords(
             "The customer's card hold is let go, and what their gift card paid goes back to it. They see the reason you pick."
         isNew && order.isPrepaid -> "The customer's card hold is let go and nothing is charged. They see the reason you pick."
         isNew -> "Nothing has been paid. The customer sees the reason you pick."
-        // One the shop brings: what was left out is back already, and whoever is on the way with it hears of it.
-        order.isPrepaid && order.delivery != null -> {
+        // One the shop brings or ships: what was left out is back already, and whoever is on the way with it hears of it.
+        order.isPrepaid && order.isSent -> {
             val rest = MoneyText.money(order.totalCents - (order.refundedCents ?: 0))
             val money = if ((order.refundedCents ?: 0) > 0) "the rest of their money back, $rest" else "all of their money back"
             "The customer gets $money. They see the reason you pick.${order.toldToBringItBack}"
@@ -422,24 +422,25 @@ private fun DeclineSheet(
     }
 }
 
-/** Where the money goes: a gift card that paid part of it gets its part back first. */
+/** Where the money goes: a gift card that paid part of it gets its part back first, or as the server says it. */
 private fun refundWords(order: BusinessOrderDto): String {
     val who = order.customer?.firstName ?: "the customer"
     val card = "the card $who paid with"
     return when {
         order.giftCard == null -> "It goes back to $card. This can't be undone."
         order.amountDueCents == 0 -> "It goes back on the gift card $who paid with. This can't be undone."
+        order.giftCard?.refundText != null -> "${order.giftCard?.refundText} This can't be undone."
         else -> "It goes back on the gift card first, then to $card. This can't be undone."
     }
 }
 
-/** All that is left of one still to be brought, also typed as a part, ends it. What a gift card's part comes to only the server knows. */
+/** All that is left of one still to be brought or shipped, also typed as a part, ends it. What a gift card's part comes to only the server knows. */
 private fun endsDelivery(
     order: BusinessOrderDto,
     cents: Int?,
     left: Int,
 ): String? {
-    if (order.delivery == null || order.status in OrderStatus.CLOSED || cents == null) return null
+    if (!order.isSent || order.status in OrderStatus.CLOSED || cents == null) return null
     return when {
         cents == left -> "This cancels the order."
         order.giftCard != null -> "If nothing more can go back after this, it cancels the order."

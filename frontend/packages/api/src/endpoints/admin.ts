@@ -1001,6 +1001,105 @@ export async function settleReturnedRefund(id: string, settled: { settled: true;
   return post(`/api/admin/payment-ops/returned-refunds/${encodeURIComponent(id)}/settled`, settled);
 }
 
+/** A paid membership that couldn't be ended at Stripe and so keeps somebody from deleting their account. Never who the member is. */
+export interface UnendedMembership {
+  id: string;
+  /** The Beacon's name. */
+  name: string;
+  /** False: it is over here, but it may still run at Stripe. */
+  paid: boolean;
+  price_cents: number | null;
+  interval: string | null;
+  subscription_id: string;
+  /** The creator's account at Stripe, when it is known. */
+  account_id: string | null;
+  /** The creator's account is closed to us: nothing on it can be ended or paid back through Pantopus. */
+  no_access: boolean;
+  over: boolean;
+  /** The member has heard that it has ended. */
+  told: boolean;
+}
+
+/** Both ids come from the staff notice: who joins again keeps the membership and has a new subscription, which nobody asked us to end. */
+export async function getUnendedMembership(id: string, subscription: string): Promise<{ membership: UnendedMembership }> {
+  return get(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}`, { subscription });
+}
+
+/** Staff say that it is over. 409 STILL_RUNNING while Stripe shows that it runs; 409 NOTE_NEEDED without a `note` when Stripe doesn't let us look. The member hears of it. */
+export async function membershipEnded(id: string, subscription: string, note: string): Promise<{ membership: UnendedMembership }> {
+  return post(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}/ended`, { subscription, note });
+}
+
+/**
+ * A payment that a cardholder disputed with their bank, for staff (backend/services/disputeDesk.js). `state`: 'answer' (the bank waits for us),
+ * 'late' (its deadline passed), 'sending' (a press whose end isn't known), 'sent' (the bank decides), 'won', 'lost', or 'closed' (the bank only
+ * asked, and took nothing). `stop`: why nothing can be sent. `missing`: what we don't have, null when it wasn't read. `owed_cents`: won after
+ * it was lost, and a person still has to give this much back to the payee (or, of a mail campaign, to the business). `given_back`: what they
+ * got so far, and how. `on_way_cents`: a campaign's refund that Stripe has sent and that hasn't arrived. `stuck`: the amounts on our side don't
+ * fit what the bank said. `others`: the other disputes of the same payment.
+ */
+export interface BankDisputeRow {
+  id: string;
+  dispute_id: string | null;
+  kind: string;
+  campaign: boolean;
+  inquiry: boolean;
+  amount_cents: number | null;
+  paid_cents: number | null;
+  reason: string | null;
+  reason_text: string | null;
+  opened_at: string | null;
+  deadline: string | null;
+  closed_at: string | null;
+  owed_cents: number | null;
+  on_way_cents: number | null;
+  stuck: boolean;
+  others: { dispute_id: string; amount_cents: number; state: BankDisputeRow['state']; deadline: string | null }[];
+  given_back: { cents: number; how: 'wallet' | 'outside'; reference: string; at: string; by: string | null }[];
+  state: 'answer' | 'late' | 'sending' | 'sent' | 'won' | 'lost' | 'closed';
+  sent_at: string | null;
+  stop: string | null;
+  missing: string[] | null;
+}
+/** Money that somebody at Pantopus put into the payee's wallet since the win: one of these may be what was owed. */
+export interface BankDisputeCredit { id: string; cents: number; about: string | null; at: string }
+/**
+ * What would be sent to the bank, word for word, and its version: the press carries it. `extra`: what people wrote (messages, notes). It is for
+ * staff, and only what is in `picked` is in `evidence`.
+ */
+export interface BankDisputePreview {
+  version: string;
+  extra: { id: string; about: string; text: string }[];
+  picked: string[];
+  evidence: {
+    product_description?: string;
+    service_date?: string;
+    customer_name?: string;
+    customer_email_address?: string;
+    cancellation_policy_disclosure?: string;
+    uncategorized_text?: string;
+  };
+}
+/** Open ones first, the nearest deadline first. */
+export async function getBankDisputes(): Promise<{ disputes: BankDisputeRow[] }> {
+  return get('/api/admin/payment-ops/disputes');
+}
+export async function getBankDispute(id: string): Promise<{ dispute: BankDisputeRow; preview: BankDisputePreview | null; credits?: BankDisputeCredit[] | null }> {
+  return get(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}`);
+}
+/** The same with the messages and notes that the admin picked (`extra` ids). */
+export async function previewBankDispute(id: string, include: string[]): Promise<{ dispute: BankDisputeRow; preview: BankDisputePreview | null; credits?: BankDisputeCredit[] | null }> {
+  return post(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}/preview`, { include });
+}
+/** Writes down how a payee got their money back. Moves no money; the same line again counts once. */
+export async function giveBackBankDispute(id: string, body: { how: 'wallet' | 'outside'; reference: string; cents?: number; left_cents: number }): Promise<{ already: boolean; left_cents: number }> {
+  return post(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}/given-back`, body);
+}
+/** Sends the answer that was read to the bank. The same press again sends nothing twice; 409 CHANGED when something is different by now. */
+export async function sendBankDispute(id: string, version: string, include: string[]): Promise<{ sent: boolean; already: boolean; dispute: BankDisputeRow }> {
+  return post(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}/send`, { version, include });
+}
+
 /** A problem with a Marketplace handover, for the person who looks at it (docs/product/deal-agent/09-commitment-contract.md, 5.2). What the two wrote to each other isn't in it. */
 export interface HandoverProblemRow {
   offer_id: string;
@@ -1148,19 +1247,53 @@ export interface OpenMoneyRow {
   intent_id: string | null;
   event: string | null;
   owner: { id: string; name: string; you: boolean } | null;
-  log: { did: 'taken' | 'resolved' | 'reopened'; by: string; at: string; note: string | null }[];
-  can: ('take' | 'resolve' | 'reopen')[];
+  log: { did: 'taken' | 'resolved' | 'reopened' | 'closed'; by: string; at: string; note: string | null }[];
+  can: ('take' | 'close' | 'resolve' | 'reopen')[];
 }
-/** The open ones, the oldest first, then the resolved ones of the last two weeks and those that are still the same for us. `more`: there are more than fit. */
-export async function getOpenMoney(subject?: string | null): Promise<{ open: OpenMoneyRow[]; resolved: OpenMoneyRow[]; more: boolean }> {
+/** A business says that a sale's customer was its own already (backend/services/businessMoney/feeCases.js). Only staff read `evidence`. */
+export interface FeeCaseRow {
+  /** 'fee:<payment id>' */
+  subject: string;
+  /** "FC-1F2E-3D4C" */
+  number: string;
+  /** Which of its questions this is: 1, or 2 after a no. */
+  round: number;
+  state: 'open' | 'answered';
+  payment_id: string;
+  sold: string;
+  on: string | null;
+  business: string | null;
+  customer: string | null;
+  paid_text: string;
+  refunded_text: string | null;
+  /** What a yes gives back now, and the fee both ways; or why there is nothing to correct right now. Null once it is answered. */
+  stake: { cents: number; text: string | null; why: string | null; paid?: 'payment' | 'wallet'; was?: string; own?: string } | null;
+  way_text: string;
+  reason: string;
+  asked_at: string;
+  due_at: string | null;
+  due_text: string | null;
+  late: boolean;
+  before: { reason: string; note: string | null } | null;
+  evidence: { key: string; text: string }[];
+  owner: { id: string; name: string; you: boolean } | null;
+  answer: { yes: boolean; note: string; by: string; at: string; cents_text: string | null } | null;
+  can: ('take' | 'decide')[];
+}
+/** The open ones, the oldest first, then the resolved ones of the last two weeks and those that are still the same for us. `more`: there are more than fit. `fees`: absent from older servers. */
+export async function getOpenMoney(subject?: string | null): Promise<{ open: OpenMoneyRow[]; resolved: OpenMoneyRow[]; more: boolean; fees?: FeeCaseRow[] }> {
   return get('/api/admin/payment-ops/open-money', subject ? { subject } : undefined);
 }
 /** Stripe's own answer about one, asked at this moment. */
 export async function askBankAboutMoney(subject: string): Promise<{ text: string; known: boolean; until: string | null; asked_at: string }> {
   return get('/api/admin/payment-ops/open-money/bank', { subject });
 }
-/** `from`: who had it on the page. `kind`: what was wrong on the page. No money moves. */
-export async function actOnOpenMoney(subject: string, step: { action: 'take'; from: string | null } | { action: 'resolve'; note: string; kind: string } | { action: 'reopen' }): Promise<{ item: OpenMoneyRow }> {
+/** `from`: who had it on the page. `kind`: what was wrong on the page. No money moves. `close`: staff gave it back at Stripe, so our own refund isn't sent any more; Stripe's own list decides. */
+export async function actOnOpenMoney(subject: string, step: { action: 'take'; from: string | null } | { action: 'resolve'; note: string; kind: string } | { action: 'close' } | { action: 'reopen' }): Promise<{ item: OpenMoneyRow }> {
+  return post('/api/admin/payment-ops/open-money', { subject, ...step });
+}
+/** A yes corrects the fee, once; a no changes nothing. The business reads `note`. */
+export async function actOnFeeCase(subject: string, step: { action: 'take'; from: string | null } | { action: 'decide'; round: number; yes: boolean; note: string }): Promise<{ fee: FeeCaseRow }> {
   return post('/api/admin/payment-ops/open-money', { subject, ...step });
 }
 /** A request that waits for a decision: one of the two said that something is wrong. `stop`: why nothing can be decided right now. */

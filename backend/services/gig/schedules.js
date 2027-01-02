@@ -2,7 +2,7 @@
 
 /**
  * A standing schedule: the same helper comes again on agreed dates, at one price, on one card. Both said yes once to all of it, and it never renews by itself.
- * It is a "GigSeries" (20261231130770_task_schedules.sql). Each visit becomes an ordinary task of the two five days before it, with its own payment; whatever
+ * It is a "GigSeries" (20261231130750_task_schedules.sql). Each visit becomes an ordinary task of the two five days before it, with its own payment; whatever
  * happens to that task (its hold, a new time, a stop, a refund) is the task's own.
  *
  * Here: what the two read of it, another card, and its end. What has begun can be read, mended and ended also while `task_schedules` is off.

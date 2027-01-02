@@ -82,7 +82,8 @@ function toRow(
 ): Row {
   const pillar = pillarForOwner(booking.owner_type);
   const assignedLabel =
-    pillar === "business"
+    // Somebody who may only look isn't told who does a visit: then it says nothing of it, not that nobody does.
+    pillar === "business" && booking.host_user_id !== undefined
       ? booking.host_user_id
         ? "Assigned"
         : "Unassigned"

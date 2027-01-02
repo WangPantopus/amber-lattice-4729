@@ -135,7 +135,7 @@ async function moneyOf(orders) {
   const ids = paid.map((order) => order.payment_id);
   const [payments, asked, refunds, gifts] = await Promise.all([
     shared.readByIds(ids, (some) => supabaseAdmin.from('Payment').select('*').in('id', some)),
-    shared.readByIds(ids, (some) => supabaseAdmin.from('PaymentRefundRequest').select('id, payment_id, status, actor_mode, amount_cents, provider_refund_id, created_at').in('payment_id', some).eq('operation', 'refund')),
+    shared.readByIds(ids, (some) => supabaseAdmin.from('PaymentRefundRequest').select('id, payment_id, status, actor_mode, amount_cents, provider_refund_id, provider_status, created_at').in('payment_id', some).eq('operation', 'refund')),
     shared.readByIds(ids, (some) => supabaseAdmin.from('Refund').select(returnedRefunds.FIELDS).in('payment_id', some)),
     views.giftOf(orders),
   ]);
@@ -170,7 +170,8 @@ async function moneyOf(orders) {
       lastBackAt: returnedRefunds.lastReachedAt(mine),
       // A refund Stripe has yet to confirm: { cents, byShop }, one made again by hand among them.
       pending: pending && cardBack + gift.backCents + pending.cents > inAll ? null : pending,
-      failed: requests.filter((request) => FAILED.includes(request.status)),
+      // One that ended because the bank gave the customer as much is no refund that failed.
+      failed: requests.filter((request) => FAILED.includes(request.status) && !require('../paymentRefundService').bankGave(request, payment)),
       owed: back?.owed || 0, settled: back?.settled || 0,
     }];
   }));
@@ -182,7 +183,8 @@ function pendingOf(requests, refunds, back) {
   const known = requests.map((request) => request.provider_refund_id);
   const byHand = refunds.filter((refund) => ACTIVE.includes(refund.refund_status) && !refund.metadata?.returned && !known.includes(refund.stripe_refund_id));
   const cents = mine.reduce((sum, request) => sum + (request.amount_cents || 0), 0) + byHand.reduce((sum, refund) => sum + refund.amount, 0);
-  if (cents > 0) return { cents, byShop: mine.some((request) => request.actor_mode === 'policy') };
+  // `looked`: nothing more is sent by itself, and somebody at Pantopus looks at it.
+  if (cents > 0) return { cents, byShop: mine.some((request) => request.actor_mode === 'policy'), looked: mine.some(require('../paymentRefundService').waitsForPerson) };
   return back?.again > 0 ? { cents: back.again, byShop: false, again: true } : null;
 }
 
@@ -284,11 +286,11 @@ function helpView(order, m, request, { name, zone, now: at, on }) {
     case 'settled':
       return { ...out, title: `${money(m.settled)} was settled another way`, line: `Your bank had sent the refund back, and Pantopus looked at it.`, actions: [write] };
     case 'agreed': {
-      const { cents, byShop, again } = m.pending;
+      const { cents, byShop, again, looked } = m.pending;
       // The amount from the first moment: a yes to a part is no yes to all of it.
       const what = cents + m.back < m.paid ? `${money(cents)} of ${all}` : money(cents);
       const who = byShop ? `${name} ${request?.outcome.state === 'asked' ? `agreed to ${what}` : `is refunding ${what}`}` : `Pantopus is refunding ${again ? `${money(cents)} again` : what}`;
-      return { ...out, title: 'Refund requested', line: `${who}. We're waiting for the payment to be confirmed.`,
+      return { ...out, title: 'Refund requested', line: `${who}. ${looked ? "It hasn't gone through yet, and Pantopus is looking at it." : "We're waiting for the payment to be confirmed."}`,
         facts: m.back > 0 ? [`${money(m.back)} of your ${all} ${wayBack().over ? 'was refunded' : 'is coming back'}`] : [] };
     }
     case 'cant_refund':
@@ -390,7 +392,7 @@ function askView(order, m, request, { firstName, zone, now }) {
       actions: [button('refund', `Refund ${all}`, { style: 'filled', amount_cents: cents, ask_id: askIdOf(request) }), button('decline_refund', "We can't refund this")] };
   }
   if (outcome.state === 'asked' && state === 'agreed') return { ...out, title: `${firstName} asks for ${money(askedFor(m, request))} back`,
-    line: `${m.pending.byShop ? 'Your' : "Pantopus's"} refund of ${money(m.pending.cents)} is going through.` };
+    line: `${m.pending.byShop ? 'Your' : "Pantopus's"} refund of ${money(m.pending.cents)} ${m.pending.looked ? "hasn't gone through yet. Pantopus is looking at it." : 'is going through.'}` };
   if (state === 'said_no') return { ...out, title: 'You said no to a refund', line: outcome.note ? `You wrote: ${outcome.note}` : null };
   if (state === 'no_answer') return { ...out, title: `${firstName} asked for ${money(askedFor(m, request))} back`, line: "It wasn't answered in time." };
   if (state === 'cant_refund') {

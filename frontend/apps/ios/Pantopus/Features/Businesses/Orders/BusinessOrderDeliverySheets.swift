@@ -8,7 +8,7 @@
 
 import SwiftUI
 
-/// The queue's sheet about an order the shop brings.
+/// The queue's sheet about an order the shop brings or ships.
 @MainActor
 struct BusinessDeliverySheet: View {
     let sheet: BusinessOrdersSheet
@@ -20,6 +20,9 @@ struct BusinessDeliverySheet: View {
         case let .leaveOut(order): BusinessLeaveOutSheet(opened: order, viewModel: viewModel)
         case let .doorPhoto(order): BusinessDoorPhotoSheet(opened: order, viewModel: viewModel)
         case let .seal(order): BusinessSealSheet(opened: order, viewModel: viewModel)
+        case let .ship(order): BusinessCarrierSheet(opened: order, changes: false, viewModel: viewModel)
+        case let .trackingNumber(order): BusinessCarrierSheet(opened: order, changes: true, viewModel: viewModel)
+        case let .cameBack(order): BusinessCameBackSheet(opened: order, viewModel: viewModel)
         default: EmptyView()
         }
     }
@@ -113,9 +116,8 @@ struct BusinessDeliveryPeopleSheet: View {
     }
 }
 
-/// Something isn't there: it is left out and its money goes back, the rest is still brought. One request for one choice, so a lost answer
-/// is
-/// finished and never paid twice.
+/// Something isn't there: it is left out and its money goes back, the rest is still brought or shipped. One request for one choice, so a
+/// lost answer is finished and never paid twice.
 @MainActor
 struct BusinessLeaveOutSheet: View {
     let opened: BusinessOrderDTO
@@ -142,7 +144,11 @@ struct BusinessLeaveOutSheet: View {
     }
 
     private var seen: Int {
-        opened.delivery?.leftOut.count ?? 0
+        opened.core.leftOut.count
+    }
+
+    private var isShipped: Bool {
+        opened.shipping != nil
     }
 
     var body: some View {
@@ -150,7 +156,8 @@ struct BusinessLeaveOutSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     Text(
-                        "\(opened.customer.firstName) gets the money for it back. The delivery fee stays, and the rest is still delivered."
+                        "\(opened.customer.firstName) gets the money for it back. The \(isShipped ? "shipping" : "delivery") fee stays, "
+                            + "and the rest is still \(isShipped ? "shipped" : "delivered")."
                     )
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -206,14 +213,14 @@ struct BusinessLeaveOutSheet: View {
     }
 
     private func left(of line: StorefrontOrderLineDTO) -> Int {
-        opened.delivery?.left(of: line) ?? 0
+        opened.core.left(of: line)
     }
 
     private func row(_ line: StorefrontOrderLineDTO) -> some View {
         let left = left(of: line)
         return OrderCountRow(
             line: line,
-            detail: "\(left) to deliver",
+            detail: "\(left) to \(isShipped ? "ship" : "deliver")",
             chosen: gone[line.id] ?? 0,
             most: left,
             word: "left out",
@@ -271,9 +278,8 @@ struct BusinessLeaveOutSheet: View {
 // MARK: - Closing with the order
 
 extension View {
-    /// A sheet about one the shop brings closes once what it says isn't true any more: it was accepted, delivered or cancelled, something
-    /// was
-    /// left out or refunded, or (`byStep`) it took any step. Not while it is being sent. Nothing for an order that is picked up.
+    /// A sheet about one the shop brings or ships closes once what it says isn't true any more: it was accepted, delivered or cancelled,
+    /// something was left out or refunded, or (`byStep`) it took any step. Not while it is being sent. Nothing for one that is picked up.
     func closesOnceMoved(
         _ opened: BusinessOrderDTO,
         in viewModel: BusinessOrdersViewModel,
@@ -306,11 +312,11 @@ private struct ClosesOnceMoved: ViewModifier {
     private func footing(_ order: BusinessOrderDTO) -> [Int] {
         let stage = order.status == .placed ? 0 : order.status.isOpen ? 1 : 2
         // A live message's copy may not say what was refunded: then only what it says counts.
-        return [stage, byContents ? order.delivery?.leftOut.count ?? 0 : 0, byStep ? order.delivery?.rev ?? 0 : 0]
+        return [stage, byContents ? order.core.leftOut.count : 0, byStep ? order.core.stepRev ?? 0 : 0]
     }
 
     private var hasMoved: Bool {
-        guard opened.delivery != nil, !isSending else { return false }
+        guard !opened.core.isPickup, !isSending else { return false }
         if viewModel.hasGone(opened) { return true }
         let now = viewModel.shown(opened)
         if byRefund, let before = opened.refundedCentsSaid, let after = now.refundedCentsSaid, before != after { return true }
