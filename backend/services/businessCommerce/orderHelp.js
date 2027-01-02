@@ -173,7 +173,8 @@ async function moneyOf(orders) {
       lastBackAt: returnedRefunds.lastReachedAt(mine),
       // A refund Stripe has yet to confirm: { cents, byShop }, one made again by hand among them.
       pending: pending && cardBack + gift.backCents + pending.cents > inAll ? null : pending,
-      failed: requests.filter((request) => FAILED.includes(request.status)),
+      // One that ended because the bank gave the customer as much is no refund that failed.
+      failed: requests.filter((request) => FAILED.includes(request.status) && !require('../paymentRefundService').bankGave(request, payment)),
       owed: back?.owed || 0, settled: back?.settled || 0,
     }];
   }));
