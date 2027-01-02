@@ -309,12 +309,12 @@ async function send({ note, kind, id, again, owed, lateWin = null, part = null }
   }
   if (part) {
     const about = await require('./paymentRefundService').partToTell(id, part);
-    // Settled in the meantime.
-    if (!about?.part) return true;
+    // Settled in the meantime, or that dispute was won since: the notice of the late win names the refund then.
+    if (!about?.part?.tookCents) return true;
     const [mail, alert] = await Promise.all([
       require('./adminAlerts').notifyRefundNotThrough(about),
-      sendAlert({ severity: SEVERITY.WARNING, title: 'The bank took a part of what an open refund is for: a person gives the rest back',
-        message: `${kind}. A refund of ${money(about.request.amount_cents)} is open, the bank took ${money(about.part.tookCents)}, and ${money(about.part.missingCents)} is still missing. Nothing more is sent by itself. It is on the list of open money in the admin pages.`,
+      sendAlert({ severity: SEVERITY.WARNING, title: 'The bank took a part of what an open refund is for: a person has to finish it',
+        message: `${kind}. A refund of ${money(about.request.amount_cents)} is open, the bank took ${money(about.part.tookCents)}, and ${about.part.missingCents ? `${money(about.part.missingCents)} is still missing` : 'the rest was given back at Stripe'}. Nothing more is sent by itself. It is on the list of open money in the admin pages.`,
         metadata: { paymentId: id, disputeId: note.id, requestId: part }, dedup_key: `dispute-part:${part}`, report: true }),
     ]);
     return heard(mail, alert);
