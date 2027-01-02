@@ -15,6 +15,7 @@
 
 const logger = require('../../utils/logger');
 const rules = require('./rules');
+const visitTax = require('../businessMoney/visitTax');
 
 const { CrewDayError } = rules;
 const KIND = 'tax_added';
@@ -24,9 +25,8 @@ const on = () => require('./switches').on('tax_added');
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, { field });
 const tooOld = (message) => new CrewDayError(409, 'UPDATE_APP', message);
 
-/** The tax on a price before tax, rounded to the nearest cent, half a cent up, as the money side does. */
-const taxOn = (pretaxCents, rateBp) => Math.floor((pretaxCents * rateBp + 5000) / 10000);
-const totalOf = (pretaxCents, rateBp) => pretaxCents + taxOn(pretaxCents, rateBp);
+/** The total of a price before tax at the street's rate, as an estimate (../businessMoney/visitTax.js). A home's own total never comes from here. */
+const totalOf = (pretaxCents, rateBp) => visitTax.addTax(pretaxCents, rateBp)?.total_cents ?? null;
 
 /** Whether a form asks for prices of this kind, or says outright that it has the other one. */
 const asks = (list) => Array.isArray(list) && list.some((raw) => isAdded(raw) || raw?.pretax_cents !== undefined);
@@ -214,4 +214,4 @@ async function mustStillBe(day, booking) {
   throw changed({ was_cents: booking.price_cents, total_cents: total });
 }
 
-module.exports = { look, mayOpenCard, rateOf, lineOf, itemOf, waits, stateOf, notKnown, partsOf, price, mayAsk, mustStillBe, KIND, isAdded, has, on, taxOn, totalOf, parse, mustStandAlone, estimated, shown, mustNameIt };
+module.exports = { look, mayOpenCard, rateOf, lineOf, itemOf, waits, stateOf, notKnown, partsOf, price, mayAsk, mustStillBe, KIND, isAdded, has, on, totalOf, parse, mustStandAlone, estimated, shown, mustNameIt };
