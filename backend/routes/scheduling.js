@@ -1823,16 +1823,22 @@ router.post('/invoices/:id/send', validate(invoiceSendSchema), withOwner('financ
   if (inv.recipient_user_id) {
     const currency = String(inv.currency || 'USD').toUpperCase();
     const amount = (inv.total_cents / 100).toFixed(2);
-    await notificationService.createNotification({
-      userId: inv.recipient_user_id, type: 'invoice_sent', title: 'You have a new invoice',
-      body: currency === 'USD' ? `Invoice for $${amount}` : `Invoice for ${amount} ${currency}`, icon: '🧾',
-      link: `/app/invoice/${inv.id}`, metadata: { invoice_id: inv.id }, context: 'personal',
-      // A retry of this send preserves the notice and its read state. A later
-      // deliberate Resend has a fresh key; older clients retain their behavior.
-      ...(req.body?.client_request_id ? {
-        idempotencyKey: `invoice-send:${inv.id}:${inv.recipient_user_id}:${req.body.client_request_id.toLowerCase()}`,
-      } : {}),
-    });
+    // Nobody is told "sent" when the notice wasn't stored: pressing again sends it, once.
+    try {
+      await notificationService.createNotification({
+        userId: inv.recipient_user_id, type: 'invoice_sent', title: 'You have a new invoice',
+        body: currency === 'USD' ? `Invoice for $${amount}` : `Invoice for ${amount} ${currency}`, icon: '🧾',
+        link: `/app/invoice/${inv.id}`, metadata: { invoice_id: inv.id }, context: 'personal', orThrow: true,
+        // A retry of this send preserves the notice and its read state. A later
+        // deliberate Resend has a fresh key; older clients retain their behavior.
+        ...(req.body?.client_request_id ? {
+          idempotencyKey: `invoice-send:${inv.id}:${inv.recipient_user_id}:${req.body.client_request_id.toLowerCase()}`,
+        } : {}),
+      });
+    } catch (err) {
+      logger.error('invoice_send.notice_not_stored', { invoiceId: inv.id, error: err.message });
+      return res.status(503).json({ error: "The invoice wasn't sent. Please try again.", message: "The invoice wasn't sent. Please try again.", code: 'NOT_SENT' });
+    }
     // The payer's bill in their Mail: one per invoice, so sending it again never delivers a second (SRV-7).
     // eslint-disable-next-line global-require
     await require('../services/invoiceBills').deliverBillSafe(inv);
