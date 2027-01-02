@@ -740,7 +740,7 @@ struct GigActiveTaskPanel: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigDetail.cantMakeIt")
-            Text("Takes you off the task and releases the poster’s payment hold.")
+            Text("Takes you off the task. If the poster’s money is held for it, that hold is released.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }

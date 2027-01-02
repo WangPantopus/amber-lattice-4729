@@ -102,7 +102,7 @@ public struct OffersView: View {
     }
 
     private var acceptCancel: String {
-        (viewModel.acceptCandidate?.bidAmount ?? 0) > 0 ? "Not now" : "Cancel"
+        (viewModel.acceptCandidate.map(OffersViewModel.agreedAmount) ?? 0) > 0 ? "Not now" : "Cancel"
     }
 
     private var rejectMessage: String {
