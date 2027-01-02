@@ -23,7 +23,7 @@ const morePartsMayBeOn = () => isOn(MORE);
 const FOUNDER = {
   more_parts: { setting: MORE, name: 'Parts outside the pilot may be on', text: 'Each still needs its own setting. The pilot\'s limits stay.' },
   no_pilot_limits: { setting: 'CREW_DAY_NO_PILOT_LIMITS', name: 'The pilot\'s limits end',
-    text: 'Any crew, any kind of work, any weekday from 7 AM to 8 PM, up to 1,600 meters, and as many days a week as there are. The order of the trials, the founder\'s stage and the written "Every transaction was reconciled" are no longer asked. Still asked: the daily comparison of the money, the limit on what is outstanding, the stop at the loss limit and at a dispute, two people on duty, insurance, Washington, and the sales tax lookup for driveways, windows and yard work.' },
+    text: 'Any crew, more kinds of work (which ones stand below), any weekday from 7 AM to 8 PM, up to 1,600 meters, and as many days a week as there are. The order of the trials, the founder\'s stage and the written "Every transaction was reconciled" are no longer asked. Still asked: the daily comparison of the money, the limit on what is outstanding, the stop at the loss limit and at a dispute, two people on duty, insurance, Washington, and the sales tax lookup for everything but gutter cleaning.' },
 };
 const PARTS = {
   paid_routes: { setting: 'CREW_DAY_PAID_ROUTES', name: 'Paid Crew Days', pilot: true, text: 'Anything new that is paid. The three gates come on top.' },

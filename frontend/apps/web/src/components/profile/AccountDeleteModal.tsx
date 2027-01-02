@@ -91,7 +91,7 @@ export default function AccountDeleteModal({ open, onClose, onConfirm }: Account
 
       <div className="fixed inset-0 z-[81] flex items-center justify-center p-4">
         <div
-          className="bg-surface rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
+          className="bg-surface rounded-2xl shadow-2xl w-full max-w-md max-h-full overflow-y-auto"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby={titleId}
@@ -133,6 +133,10 @@ export default function AccountDeleteModal({ open, onClose, onConfirm }: Account
               <li className="flex items-start gap-2">
                 <span className="text-red-500 mt-0.5">•</span>
                 <span>Your messages and connections</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="text-red-500 mt-0.5">•</span>
+                <span>Your upcoming bookings and waitlist requests, which are canceled</span>
               </li>
             </ul>
 

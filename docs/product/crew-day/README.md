@@ -28,7 +28,7 @@ the founder sets them, and neither does the other's:
 | Setting | On | Stays |
 |---|---|---|
 | `CREW_DAY_MORE_PARTS` | the parts outside the pilot may be switched on, each by its own setting | every limit of the pilot, and the order of its trials |
-| `CREW_DAY_NO_PILOT_LIMITS` | the pilot's limits end (`pilot.js`): named crews, the one kind of work, 400 meters (then 1,600), Wednesday to Saturday and the pilot's hours (then any day, 7 AM to 8 PM), one day a week, the order of the trials with the founder's stage and the written "every transaction was reconciled" | the three gates with the daily comparison of the money, the limit on what is outstanding, the stops at the loss limit and at a dispute, tax (for driveways, windows and yard work always by the lookup, never by the crew's word alone), seven-day payouts, insurance (driveways and windows open only with the packages, where the crew confirms that it covers them), two people on duty (then on every weekday, until 9 PM of the next day), Washington, rain to the day's own rain date alone, and a day that never takes more homes than fit by the minutes |
+| `CREW_DAY_NO_PILOT_LIMITS` | the pilot's limits end (`pilot.js`): named crews, the one kind of work, 400 meters (then 1,600), Wednesday to Saturday and the pilot's hours (then any day, 7 AM to 8 PM), one day a week, the order of the trials with the founder's stage and the written "every transaction was reconciled" | the three gates with the daily comparison of the money, the limit on what is outstanding, the stops at the loss limit and at a dispute, tax (for everything but gutter cleaning by the lookup, never by the crew's word alone), seven-day payouts, insurance (driveways and windows open only with the packages, where the crew confirms that it covers them; roof moss, holiday lights and yard work stay closed, since nothing asks the crew that yet, and so does "Something else", which names no work), two people on duty (then on every weekday, until 9 PM of the next day), Washington, rain to the day's own rain date alone, and a day that never takes more homes than fit by the minutes |
 
 A day keeps what it was opened with for its homes, whatever the settings say later. Somebody new gets a place only where today's settings
 allow it too.
@@ -209,6 +209,7 @@ switch of its own, all off (`packages.js`; questions and bounds in `scopes.js`, 
   For gutters a report from an app that names none counts with all its photos. The other three open only once every app in use can name them.
 - For driveways, windows and yard work the sales tax has to be looked up for the day and again for each home (`workTax.js`). No lookup is connected
   yet, so no such day opens. A crew also says that its insurance covers driveways and windows.
+  Without the pilot's limits that holds for every kind but gutter cleaning, and a kind whose insurance nobody asks about stays closed (`packages.js`, `closedKinds`).
 - The answers stand beside the price, and no invoice carries them.
 
 ## What every app must do
