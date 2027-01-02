@@ -1046,10 +1046,12 @@ export interface StaffMembership {
   interval: string | null;
   /** Paid for now. False: it is over. */
   runs: boolean;
+  /** A press stopped half way, and it is over since: one more press finishes it. */
+  unfinished: boolean;
   /** Whether Stripe lets us into the creator's account. null: no answer just now. */
   reachable: boolean | null;
-  /** Ended by staff. `at_stripe` false: only on Pantopus, so Stripe may still charge. `why`: 'no_access', 'not_there' (not on the creator's present account) or 'no_account'. */
-  ended: { at: string; reason: string; at_stripe: boolean; why: string | null; told: boolean } | null;
+  /** Ended by staff. `at_stripe` false: only on Pantopus, so Stripe may still charge. `why`: 'no_access', 'not_there' (not on the creator's present account) or 'no_account'. `finished` false: one more press goes on. `told`: who has heard. `runs` beside it: a late message brought it back here. */
+  ended: { at: string; reason: string; at_stripe: boolean; why: string | null; finished: boolean; told: 'both' | 'member' | null } | null;
 }
 
 /** By a number of Stripe's: a creator's account (acct_…), a customer (cus_…) or a subscription (sub_…). `more`: too many to show. */
@@ -1057,7 +1059,7 @@ export async function findMemberships(number: string): Promise<{ memberships: St
   return get('/api/admin/payment-ops/memberships', { number });
 }
 
-/** Ends it at Stripe first, then here; no money goes back. 409 OVER when it ended meanwhile, 409 STILL_RUNNING when Stripe refuses, 503 without an answer: nothing has changed. */
+/** Ends it at Stripe first, then here; no money goes back. 409 OVER when it ended meanwhile, 409 STILL_RUNNING when Stripe refuses, 503: the text says whether it goes on with the next press. */
 export async function endMembership(id: string, subscription: string, reason: string): Promise<{ membership: StaffMembership }> {
   return post(`/api/admin/payment-ops/memberships/${encodeURIComponent(id)}/end`, { subscription, reason });
 }

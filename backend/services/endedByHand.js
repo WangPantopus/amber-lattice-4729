@@ -5,8 +5,8 @@
  * there. No answer changes nothing here.
  *
  * Written down in "IdentityAuditLog" (action below), which only the server reads: who, why, when, and how far it got. Its id comes from the
- * subscription, so there is one for each: 'begun' → 'ended' (one press wins) → told. A press after a stop, or Stripe's own message that the
- * subscription is over, goes on from there.
+ * subscription, so there is one for each: 'begun' → 'ended' (one press wins) → finished. A press after a stop, or Stripe's own message that
+ * the subscription is over, goes on from there. 'over_before': it ended otherwise after all, and whoever ended it told them.
  */
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
@@ -24,14 +24,20 @@ const SAME_END_MS = 2 * 60 * 1000;
 
 const ok = ({ data, error }) => { if (error) throw error; return data; };
 const fail = (statusCode, code, message) => Object.assign(new Error(message), { statusCode, code });
+const over = () => fail(409, 'OVER', 'This membership is over already.');
 const recordId = (subscriptionId) => idFrom('membership ended by staff', subscriptionId);
 const recordOf = async (subscriptionId) => ok(await supabaseAdmin.from('IdentityAuditLog')
   .select('id, actor_user_id, target_id, metadata').eq('id', recordId(subscriptionId)).maybeSingle());
+/** Whether an end at this moment came from one of the presses. The first one counts too: it may have worked without an answer. */
+const ours = (at, { presses }) => presses.some((press) => Math.abs(Date.parse(at) - Date.parse(press)) <= SAME_END_MS);
+/** When it was over. Who had asked to cancel at the end of a period has an earlier day in canceled_at. */
+const endedAt = ({ ended_at: ended, canceled_at: canceled }) => new Date((ended || canceled || Date.now() / 1000) * 1000).toISOString();
 const dayOf = (iso) => new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'America/Los_Angeles' });
 
 /** What staff read: the member by the name they have on this Beacon and their number at Stripe, never by their account. */
 function shown(membership, accountId, reachable, record) {
-  const ended = record && record.metadata.state !== 'begun' ? record.metadata : null;
+  const ended = record?.metadata.state === 'ended' ? record.metadata : null;
+  const runs = leaving.isPaid(membership);
   return {
     id: membership.id,
     subscription_id: membership.stripe_subscription_id,
@@ -42,10 +48,12 @@ function shown(membership, accountId, reachable, record) {
     since: membership.joined_at,
     price_cents: (ended ? ended.price_cents : membership.tier?.price_cents) ?? null,
     interval: (ended ? ended.interval : membership.tier?.billing_interval) || null,
-    runs: leaving.isPaid(membership),
+    runs,
+    // A press that stopped half way, and it is over since: one more press finishes it.
+    unfinished: !runs && record?.metadata.state === 'begun',
     // Asked before the press. null: Stripe gave no answer just now.
     reachable,
-    ended: ended && { at: ended.at, reason: ended.reason, at_stripe: ended.at_stripe, why: ended.why || null, told: ended.told === true },
+    ended: ended && { at: ended.at, reason: ended.reason, at_stripe: ended.at_stripe, why: ended.why || null, finished: ended.finished === true, told: ended.told || null },
   };
 }
 
@@ -59,21 +67,30 @@ async function reachable(accountId) {
 }
 
 /**
- * The memberships behind a number of Stripe's: a creator's account (all that are paid for now), a customer or a subscription.
+ * The memberships behind a number of Stripe's: a creator's account (all that are paid for now, and those ended by hand that aren't finished
+ * yet), a customer or a subscription.
  * { memberships, more }: `more` when there are too many to show, so that staff ask with the customer's number.
  */
 async function find(number) {
+  let halfDone = [];
   let query = supabaseAdmin.from('PersonaMembership').select(MEMBERSHIP).not('stripe_subscription_id', 'is', null);
   if (number.startsWith('acct_')) {
     const account = ok(await supabaseAdmin.from('StripeAccount').select('user_id').eq('stripe_account_id', number).maybeSingle());
     const personas = account ? ok(await supabaseAdmin.from('PublicPersona').select('id').eq('user_id', account.user_id)) : [];
     if (!personas.length) return { memberships: [], more: false };
-    query = query.in('persona_id', personas.map((one) => one.id)).not('status', 'in', `(${leaving.OVER.join(',')})`);
+    const ids = personas.map((one) => one.id);
+    query = query.in('persona_id', ids).not('status', 'in', `(${leaving.OVER.join(',')})`);
+    const open = ok(await supabaseAdmin.from('IdentityAuditLog').select('id, target_id').eq('action', ACTION).in('persona_id', ids)
+      .in('metadata->>state', ['begun', 'ended']).is('metadata->>finished', null).limit(MOST));
+    if (open.length) {
+      halfDone = ok(await supabaseAdmin.from('PersonaMembership').select(MEMBERSHIP).in('id', open.map((one) => one.target_id)))
+        .filter((one) => !leaving.isPaid(one) && open.some((record) => record.id === recordId(one.stripe_subscription_id)));
+    }
   } else {
     query = query.eq(number.startsWith('cus_') ? 'stripe_customer_id' : 'stripe_subscription_id', number);
   }
   const rows = ok(await query.order('joined_at', { ascending: false }).order('id').limit(MOST + 1));
-  const some = rows.slice(0, MOST).filter((one) => !number.startsWith('acct_') || leaving.isPaid(one));
+  const some = [...halfDone, ...rows.slice(0, MOST).filter((one) => !number.startsWith('acct_') || leaving.isPaid(one))];
   const accounts = new Map();
   for (const { persona } of some) {
     if (!persona || accounts.has(persona.user_id)) continue;
@@ -96,19 +113,25 @@ async function noAccess() {
   return { at_stripe: false, why: 'no_access' };
 }
 
-/** Ended at Stripe: { at_stripe: true }. Out of our reach: { at_stripe: false, why }. Throws when it still runs there, or without an answer. */
-async function endAtStripe(membership, accountId) {
+/** How it is at Stripe: over since `at`: { at_stripe: true, at }. Out of our reach: { at_stripe: false, why }. null: it runs. Throws without an answer. */
+async function atStripe(membership, accountId) {
   if (!accountId) return { at_stripe: false, why: 'no_account' };
   try {
     const now = await getStripeClient().subscriptions.retrieve(membership.stripe_subscription_id, {}, { stripeAccount: accountId });
-    if (OVER_AT_STRIPE.includes(now.status)) return { at_stripe: true };
+    return OVER_AT_STRIPE.includes(now.status) ? { at_stripe: true, at: endedAt(now) } : null;
   } catch (err) {
     // Stripe keeps one that is over. One it doesn't know is on another account: the creator had that one before.
     if (err.code === 'resource_missing') return { at_stripe: false, why: 'not_there' };
     if (leaving.noAccess(err)) return noAccess();
     throw err;
   }
-  return await leaving.overAtStripe(membership, membership.persona, accountId) ? { at_stripe: true } : noAccess();
+}
+
+/** The same once it is ended there. Throws when it still runs, too. */
+async function endAtStripe(membership, accountId) {
+  const before = await atStripe(membership, accountId);
+  if (before) return before;
+  return await leaving.overAtStripe(membership, membership.persona, accountId) ? { at_stripe: true, at: new Date().toISOString() } : noAccess();
 }
 
 /** What is left to do once the end is written down: our row, and the two who hear of it. Every step can be done again. */
@@ -116,16 +139,17 @@ async function finish(record) {
   const { subscription_id: subscriptionId, at, at_stripe: atStripe } = record.metadata;
   const membership = ok(await supabaseAdmin.from('PersonaMembership').select(MEMBERSHIP)
     .eq('id', record.target_id).eq('stripe_subscription_id', subscriptionId).maybeSingle());
+  let told = null;
   if (membership) {
     if (leaving.isPaid(membership)) {
-      let over = { status: 'canceled' };
+      let closed = { status: 'canceled' };
       if (!atStripe) {
         // It may charge once more there. Without the paid level, that charge doesn't bring the membership back (as after a block).
         const free = await lifecycle.getTierByRank(membership.persona_id, 1);
-        over = free ? { status: 'expired', tier_id: free.id } : { status: 'removed' };
+        closed = free ? { status: 'expired', tier_id: free.id } : { status: 'removed' };
       }
       ok(await supabaseAdmin.from('PersonaMembership')
-        .update({ ...over, canceled_at: at, cancel_at_period_end: false, updated_at: new Date().toISOString() })
+        .update({ ...closed, canceled_at: at, cancel_at_period_end: false, updated_at: new Date().toISOString() })
         .eq('id', membership.id).eq('stripe_subscription_id', subscriptionId));
     }
     const { createNotification } = require('./notificationService');
@@ -142,6 +166,7 @@ async function finish(record) {
       idempotencyKey: `membership-ended-by-hand:${subscriptionId}`,
       orThrow: true,
     });
+    told = 'member';
     if (membership.persona?.user_id) {
       await createNotification({
         userId: membership.persona.user_id,
@@ -155,11 +180,12 @@ async function finish(record) {
         idempotencyKey: `membership-ended-by-hand-creator:${subscriptionId}`,
         orThrow: true,
       });
+      told = 'both';
     }
   }
-  const told = { ...record.metadata, told: true };
-  ok(await supabaseAdmin.from('IdentityAuditLog').update({ metadata: told }).eq('id', record.id));
-  return { ...record, metadata: told };
+  const metadata = { ...record.metadata, finished: true, told: record.metadata.told || told };
+  ok(await supabaseAdmin.from('IdentityAuditLog').update({ metadata }).eq('id', record.id));
+  return { ...record, metadata };
 }
 
 /** One press, or Stripe's message, makes 'ended' of 'begun'. Whoever was slower goes on with what the quicker one wrote. */
@@ -167,11 +193,48 @@ async function settle(subscriptionId, metadata, actor = {}) {
   const [won] = ok(await supabaseAdmin.from('IdentityAuditLog').update({ ...actor, metadata: { ...metadata, state: 'ended' } })
     .eq('id', recordId(subscriptionId)).eq('metadata->>state', 'begun').select('id, actor_user_id, target_id, metadata'));
   const record = won || await recordOf(subscriptionId);
-  return { record: record.metadata.told ? record : await finish(record), won: Boolean(won) };
+  if (record.metadata.state !== 'ended') throw over();
+  return { record: record.metadata.finished ? record : await finish(record), won: Boolean(won) };
 }
 
+/** It ended otherwise: no press waits for it any more. */
+const overBefore = async (record) => ok(await supabaseAdmin.from('IdentityAuditLog').update({ metadata: { ...record.metadata, state: 'over_before' } })
+  .eq('id', record.id).eq('metadata->>state', 'begun').select('id'));
+
+/** A press is written down before Stripe is asked. One after a stop keeps the time of those before. */
+async function begin(membership, { subscriptionId, adminId, reason }, before) {
+  const now = new Date().toISOString();
+  const row = {
+    actor_user_id: adminId,
+    target_user_id: membership.user_id,
+    persona_id: membership.persona_id,
+    action: ACTION,
+    target_type: 'PersonaMembership',
+    target_id: membership.id,
+  };
+  const metadata = {
+    state: 'begun', subscription_id: subscriptionId, presses: [now], reason,
+    price_cents: membership.tier?.price_cents ?? null, interval: membership.tier?.billing_interval || null,
+  };
+  if (!before) {
+    const { error } = await supabaseAdmin.from('IdentityAuditLog').insert({ id: recordId(subscriptionId), ...row, metadata });
+    if (!error) return metadata;
+    if (error.code !== '23505') throw error;
+  }
+  // The oldest and the newest: a press that had no answer, and this one.
+  const presses = [...(before || await recordOf(subscriptionId)).metadata.presses.slice(-9), now];
+  ok(await supabaseAdmin.from('IdentityAuditLog').update({ ...row, metadata: { ...metadata, presses } })
+    .eq('id', recordId(subscriptionId)).neq('metadata->>state', 'ended'));
+  return { ...metadata, presses };
+}
+
+/** What is written down or sent once Stripe has answered: when that fails, the press didn't change nothing (`goesOn`: what staff read). */
+const afterStripe = (atStripeToo, work) => work().catch((err) => {
+  throw Object.assign(err, { goesOn: `${atStripeToo ? 'It has ended at Stripe, but not' : 'Not'} everything here is done yet. Please press again in a few minutes: it goes on from there.` });
+});
+
 /**
- * @param {(what: { reason: string, at_stripe: boolean }) => void} writeDown  for the admins' log, by the press that ended it
+ * @param {(what: { at_stripe: boolean }) => void} writeDown  for the admins' log, by the press that ended it. Never the reason: that stays in the record.
  */
 async function end({ id, subscriptionId, adminId, reason }, writeDown) {
   const membership = ok(await supabaseAdmin.from('PersonaMembership').select(MEMBERSHIP)
@@ -179,30 +242,26 @@ async function end({ id, subscriptionId, adminId, reason }, writeDown) {
   let record = await recordOf(subscriptionId);
   if (!membership) throw fail(404, 'NOT_FOUND', "This membership isn't there any more.");
   const accountId = membership.persona && await leaving.accountOf(membership.persona);
-  if (!record || record.metadata.state === 'begun') {
-    // By them, by Stripe or by a block, since the page was read.
-    if (!leaving.isPaid(membership)) throw fail(409, 'OVER', 'This membership is over already.');
-    const row = {
-      actor_user_id: adminId,
-      target_user_id: membership.user_id,
-      persona_id: membership.persona_id,
-      action: ACTION,
-      target_type: 'PersonaMembership',
-      target_id: membership.id,
-      metadata: {
-        state: 'begun', subscription_id: subscriptionId, at: new Date().toISOString(), reason,
-        price_cents: membership.tier?.price_cents ?? null, interval: membership.tier?.billing_interval || null,
-      },
-    };
-    const { error } = await supabaseAdmin.from('IdentityAuditLog').insert({ id: recordId(subscriptionId), ...row });
-    if (error && error.code !== '23505') throw error;
-    if (error) ok(await supabaseAdmin.from('IdentityAuditLog').update(row).eq('id', recordId(subscriptionId)).eq('metadata->>state', 'begun'));
-    const there = await endAtStripe(membership, accountId);
-    const done = await settle(subscriptionId, { ...row.metadata, ...there }, { actor_user_id: adminId });
+  const paid = leaving.isPaid(membership);
+  if (record?.metadata.state === 'ended') {
+    // Paid for again: a late message of Stripe's wrote that. The row closes once more, and nobody hears twice.
+    if (!record.metadata.finished || paid) record = await afterStripe(record.metadata.at_stripe, () => finish(record));
+  } else {
+    let metadata = record?.metadata;
+    let there;
+    if (paid) {
+      metadata = await begin(membership, { subscriptionId, adminId, reason }, record);
+      there = await endAtStripe(membership, accountId);
+    } else {
+      // By them, by Stripe or by a block, since the page was read. Or by a press that stopped half way: then this one finishes it.
+      if (metadata?.state !== 'begun') throw over();
+      there = await atStripe(membership, accountId);
+      if (!there?.at_stripe) throw over();
+      if (!ours(there.at, metadata)) { await overBefore(record); throw over(); }
+    }
+    const done = await afterStripe(there.at_stripe, () => settle(subscriptionId, { ...metadata, at: new Date().toISOString(), ...there }, { actor_user_id: adminId }));
     record = done.record;
-    if (done.won) writeDown({ reason, at_stripe: there.at_stripe });
-  } else if (!record.metadata.told) {
-    record = await finish(record);
+    if (done.won) writeDown({ at_stripe: there.at_stripe });
   }
   const after = ok(await supabaseAdmin.from('PersonaMembership').select(MEMBERSHIP).eq('id', id).maybeSingle());
   return shown(after || membership, accountId, record.metadata.at_stripe, record);
@@ -214,16 +273,17 @@ async function end({ id, subscriptionId, adminId, reason }, writeDown) {
  */
 async function onStripeEnd(subscription) {
   const record = await recordOf(subscription.id);
-  if (!record) return false;
-  const { state, at, told } = record.metadata;
-  if (state === 'begun') {
-    const endedAt = (subscription.canceled_at || subscription.ended_at || 0) * 1000;
-    if (Math.abs(endedAt - Date.parse(at)) > SAME_END_MS) return false;
-    await settle(subscription.id, { ...record.metadata, at_stripe: true });
-  } else if (!told) {
-    await finish(record);
+  const { state, finished } = record?.metadata || {};
+  if (state === 'begun' && ours(endedAt(subscription), record.metadata)) {
+    await settle(subscription.id, { ...record.metadata, at_stripe: true, at: endedAt(subscription) });
+    return true;
   }
-  return true;
+  if (state === 'begun') await overBefore(record);
+  if (state === 'ended' && !finished) await finish(record);
+  return state === 'ended';
 }
 
-module.exports = { find, end, onStripeEnd };
+/** Ended by hand: what Stripe still sends about it, late, mustn't give the membership back. */
+const isEnded = async (subscriptionId) => (await recordOf(subscriptionId))?.metadata.state === 'ended';
+
+module.exports = { find, end, onStripeEnd, isEnded };

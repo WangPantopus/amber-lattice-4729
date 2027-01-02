@@ -31,6 +31,31 @@ function MayStillCharge({ row }: { row: Membership }) {
   );
 }
 
+/** One more press for one that stopped half way. The server knows where it goes on. */
+function GoOn({ row, reason, text, button, onChange }: { row: Membership; reason: string; text: string; button: string; onChange: (row: Membership) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const go = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setProblem('');
+    try {
+      onChange((await api.admin.endMembership(row.id, row.subscription_id, reason)).membership);
+    } catch (err) {
+      setProblem(errorText(err, 'That didn’t work. Please try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="mt-3" onSubmit={(event) => { void go(event); }}>
+      <p className="text-sm text-app-text">{text}</p>
+      {problem && <p role="alert" className="mt-2 text-sm text-red-600">{problem}</p>}
+      <button type="submit" disabled={busy} className={`mt-3 bg-violet-600 hover:bg-violet-700 ${BUTTON}`}>{busy ? 'Working…' : button}</button>
+    </form>
+  );
+}
+
 function OneMembership({ row, onChange }: { row: Membership; onChange: (row: Membership) => void }) {
   const reasonId = useId();
   const [open, setOpen] = useState(false);
@@ -66,18 +91,18 @@ function OneMembership({ row, onChange }: { row: Membership; onChange: (row: Mem
       {row.ended ? (
         <>
           <p ref={status} tabIndex={-1} role="status" className="mt-3 text-sm font-semibold text-app-text outline-none">
-            Ended by staff on {day(row.ended.at)}.{row.ended.told ? ' The member and the creator were told.' : ''}
+            Ended by staff on {day(row.ended.at)}.{row.ended.told === 'both' ? ' The member and the creator were told.' : row.ended.told ? ' The member was told.' : ''}
           </p>
           <p className="mt-1 break-words text-sm text-app-text-secondary">Reason: {row.ended.reason}</p>
           {!row.ended.at_stripe && <MayStillCharge row={row} />}
-          {!row.ended.told && (
-            <form className="mt-3" onSubmit={(event) => { event.preventDefault(); setBusy(true); setProblem(''); void api.admin.endMembership(row.id, row.subscription_id, row.ended!.reason).then((done) => onChange(done.membership)).catch((err) => setProblem(errorText(err, 'That didn’t work. Please try again.'))).finally(() => setBusy(false)); }}>
-              <p className="text-sm text-app-text">They haven’t both been told yet.</p>
-              {problem && <p role="alert" className="mt-2 text-sm text-red-600">{problem}</p>}
-              <button type="submit" disabled={busy} className={`mt-3 bg-violet-600 hover:bg-violet-700 ${BUTTON}`}>{busy ? 'Sending…' : 'Tell them'}</button>
-            </form>
+          {(!row.ended.finished || row.runs) && (
+            <GoOn row={row} reason={row.ended.reason} onChange={onChange} button="Finish"
+              text={row.runs ? 'A late message from Stripe made it look paid here again. Finish closes it once more.' : 'Not everything is done yet. The member or the creator may not have heard.'} />
           )}
         </>
+      ) : row.unfinished ? (
+        <GoOn row={row} reason="Finished after a stop" onChange={onChange} button="Finish"
+          text="Somebody on staff began to end this, and it has ended since. Finish writes that down and tells the member and the creator." />
       ) : !row.runs ? (
         <p className="mt-3 text-sm text-app-text">This membership is over already.</p>
       ) : !open ? (

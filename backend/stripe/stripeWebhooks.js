@@ -2776,6 +2776,7 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
     }
     return;
   }
+  if (await require('../services/endedByHand').isEnded(subscription.id)) return;
 
   const status = mapSubscriptionStatus(subscription.status);
   const updates = {
@@ -3013,6 +3014,7 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
   const { data: membership } = membershipResult;
   if (!membership) return;
   if (await freeFollowOf(subscriptionId, 'persona.invoice_payment_failed')) return;
+  if (await require('../services/endedByHand').isEnded(subscriptionId)) return;
 
   assertSupabaseRows(await supabaseAdmin
     .from('PersonaMembership')

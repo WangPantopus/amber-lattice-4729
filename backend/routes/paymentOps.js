@@ -604,7 +604,7 @@ const membershipAnswer = (what, sorry) => async (req, res) => {
   } catch (err) {
     if (err.statusCode && err.code && err.statusCode < 500 && !err.type) return res.status(err.statusCode).json({ error: err.message, code: err.code });
     logger.error('payment-ops membership error', { error: err.message });
-    return res.status(503).json({ error: sorry, code: 'UNAVAILABLE' });
+    return res.status(503).json({ error: err.goesOn || sorry, code: 'UNAVAILABLE' });
   }
 };
 const askAgain = (message) => Object.assign(new Error(message), { statusCode: 400, code: 'INVALID_REQUEST' });
@@ -622,7 +622,7 @@ router.post('/memberships/:id/end', membershipAnswer(async (req, byHand) => {
     membership: await byHand.end({ id: req.params.id, subscriptionId: subscription, adminId: req.user.id, reason: why }, (said) => auditLog('membership_ended_by_hand', req.user.id,
       { membership_id: req.params.id, subscription_id: subscription, ...said })),
   };
-}, "We got no answer, so nothing has changed here. Please try again in a few minutes."));
+}, "That didn't get through, so nothing has changed here yet. Please try again in a few minutes."));
 
 // ============================================================
 // Marketplace handovers where something is wrong (services/marketplace/handoverProblems.js): the open ones with their deadlines, or one with its
