@@ -11,7 +11,7 @@ jest.mock('../__mocks__/verifyToken', () => {
 });
 jest.mock('../../utils/businessPermissions', () => ({ hasPermission: jest.fn().mockResolvedValue(false),
   getBusinessIdsWithPermissions: jest.fn().mockResolvedValue([]), getTeamMembersWithPermissions: jest.fn().mockResolvedValue([]) }));
-// These send the same press again on purpose, and mean the route to answer it. The guard has its own test.
+// These send the same press again on purpose, and mean the route to answer it.
 jest.mock('../../middleware/samePress', () => {
   const pass = (req, res, next) => next();
   return { samePress: pass, sameMoment: [pass], forgetPresses: pass, forgetPressesOf: () => {}, answerOnce: () => {} };
