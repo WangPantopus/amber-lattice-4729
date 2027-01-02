@@ -653,12 +653,13 @@ async function saveForm(dayId, userId, body) {
   }
   // On a day that takes homes: no more than fit beside what came onto the calendar since. The number that stands already is no change.
   const relength = Boolean(lengths.kept(day)) && lengths.changed(day, { ...day, ...changes });
-  // The apps send the whole form with any change: the number that stands says nothing among other fields.
-  const said = changes.capacity !== undefined && (changes.capacity !== day.capacity || asked.length === 1);
+  // The apps send the whole form with any change: the number that stands says nothing among other fields, unless the app says that the crew picked it (`capacity_picked`).
+  const picked = changes.capacity !== undefined && body.capacity_picked === true;
+  const said = picked || (changes.capacity !== undefined && (changes.capacity !== day.capacity || asked.length === 1));
   if ((changes.capacity !== undefined || changes.minutes_per_home > (day.minutes_per_home || 0) || relength) && ['open', 'in_progress'].includes(day.status)) {
     // A number goes by the crew's calendars as they are now.
     if (changes.capacity !== undefined) await calendars.look(day);
-    const { capacity, pilot: kept } = await places.change(day, changes.capacity ?? day.capacity, changes.minutes_per_home, changes.price_options, { said });
+    const { capacity, pilot: kept } = await places.change(day, changes.capacity ?? day.capacity, changes.minutes_per_home, changes.price_options, { said, picked });
     if (changes.capacity !== undefined) changes = { ...changes, capacity, ...(kept ? { pilot: { ...kept, ...(changes.pilot || {}), places: kept.places } } : {}) };
   }
   // Its kinds or their minutes changed: which mixes fit is worked out anew, in the same save.

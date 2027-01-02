@@ -308,7 +308,7 @@ async function lateForCrew(day, userId, text) {
 async function lateAnswered(day, booking, yes) {
   const { offer, from } = booking.proposal.late_ask;
   const [later, agreed] = [rules.formatWindow(offer.window_start, offer.window_end), rules.formatWindow(from.window_start, from.window_end)];
-  await crew(day, { type: visit('late_answered'), booking, title: yes ? `A home says yes: ${later}` : 'A home keeps its hours', body: yes ? `${day.title}: come ${later} today.` : `${day.title}: ${yes === null ? 'no answer, so ' : ''}its visit stays ${agreed}. If you can't make it, offer another day.` });
+  await crew(day, { type: visit('late_answered'), booking, to: rules.offRoute(booking) ? await planners(day) : null, title: yes ? `A home says yes: ${later}` : 'A home keeps its hours', body: yes ? `${day.title}: come ${later} today.` : `${day.title}: ${yes === null ? 'no answer, so ' : ''}its visit stays ${agreed}. If you can't make it, offer another day.` });
   if (yes === null) await household(day, booking, { type: visit('late_answered'), title: 'Your visit stays as you agreed', body: `You didn't answer about coming ${offer.early ? 'earlier' : 'later'}, so it stays ${agreed}.`, mail: false });
 }
 async function etaChanged(day, booking) {
@@ -556,15 +556,18 @@ async function walkUpOver(day, booking) {
 async function homeLeft(day, booking, wasReserved) {
   await crew(day, { type: visit('booking_cancelled'), title: wasReserved ? 'A home cancelled' : 'A home withdrew its request', body: `${day.title}.${wasReserved ? ' Every other price stays the same.' : ''}`, booking, push: wasReserved });
 }
-async function homeNeedsCard(day, booking) {
-  if (rules.waitsForBank(booking)) {
-    await crew(day, { type: visit('home_card'), title: 'A home\'s card is being checked', body: `${day.title}: ${again.bankTook(booking) ? 'Pantopus is looking into it. It keeps its spot meanwhile' : `its bank hasn't answered about a change of cards. It keeps its spot until ${by(rules.bankUntil(booking, day), day)}`}, and doesn't count until its card holds.`, booking, push: false });
-    return;
-  }
-  await crew(day, { type: visit('home_card'), title: 'A home\'s card needs attention', body: `${day.title}: it's off the route until the household fixes it${Date.parse(booking.hold_fix_by) > Date.now() ? `, by ${by(booking.hold_fix_by, day)}` : ''}.`, booking, push: false });
+/** Of the people a day is told to, those who plan it. Nobody when the team can't be read: then it stands on the day's page alone. */
+async function planners(day) {
+  const may = new Set((await getTeamMembersWithPermissions(day.business_user_id, ['profile.edit']).catch(() => [])).map(String));
+  const owner = String(await getBusinessPrimaryOwnerId(day.business_user_id).catch(() => null));
+  return (await crewPeople(day)).filter((id) => may.has(id) || id === owner);
 }
-async function homeReleasedForCard(day, booking, { silent = false } = {}) {
-  await crew(day, { type: visit('home_released'), title: 'A spot opened', body: `${day.title}: a home's ${silent ? 'bank didn\'t answer about its card' : 'card wasn\'t fixed'} in time, so it was released.`, booking });
+/** A home isn't on the route yet: what to do meanwhile, and never why (./sure.js). The people who only work the route hear nothing. */
+async function homeNeedsCard(day, booking) {
+  await crew(day, { type: visit('home_not_yet'), title: 'A home isn\'t on the route yet', body: `${day.title}. ${require('./sure').keepsText(booking, day)}`, booking, push: false, to: await planners(day) });
+}
+async function homeReleasedForCard(day, booking) {
+  await crew(day, { type: visit('home_released'), title: 'A spot opened', body: `${day.title}: a home that wasn't on the route yet didn't come back in time.`, booking, to: await planners(day) });
 }
 async function extraAnswered(day, booking) {
   const yes = booking.extra.status === 'approved';

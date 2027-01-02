@@ -207,9 +207,11 @@ const forecastDay = named('forecast_day', async (userId, id) => {
 const workDay = named('work_day', async (userId, id) => {
   const found = await dayFor(userId, id);
   if (!found?.crew) return null;
-  const { day, rows } = found;
+  const { day } = found;
   const { canEdit, onRoute } = await reads().accessFor(day, userId);
   if (!canEdit && !onRoute) return null;
+  // Whoever only works the route reads of the stops that stand, as on the day's page.
+  const rows = canEdit ? found.rows : found.rows.filter((b) => !rules.offRoute(b));
   const now = new Date();
   const { reportBy } = require('./dayOf');
   const labels = await reads().labelsOf(day);
@@ -217,8 +219,8 @@ const workDay = named('work_day', async (userId, id) => {
   const visits = rows.filter((b) => !rules.asking(b)).filter((b) => (rules.COMMITTED.includes(b.status) && b.status !== 'new_dates') || rules.doneFree(b));
   const onIt = visits.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at);
   const kept = (b) => rules.stopped(b) || rules.skipped(b) || Boolean(b.cant_get_in_at && !b.gate_ready_at && !b.started_at);
-  // Its hours are over and nobody has reported the work. Not where no report can be sent now: a card that needs attention, or extra work the home still decides on (./dayOf.js, markDone).
-  const due = !day.confirmed_at ? [] : onIt.filter((b) => !kept(b) && b.hold_state !== 'failed' && !rules.extraOpen(b) && rules.localInstant(b.service_date, b.window_end, day.timezone).toMillis() < now.getTime());
+  // Its hours are over and nobody has reported the work. Not where no report can be sent now: a home that isn't on the route yet, or extra work the home still decides on (./dayOf.js, markDone).
+  const due = !day.confirmed_at ? [] : onIt.filter((b) => !kept(b) && rules.stillServed(b) && !rules.extraOpen(b) && rules.localInstant(b.service_date, b.window_end, day.timezone).toMillis() < now.getTime());
   // Only a report for work nobody started has a midnight, and only that one is looked at first when it comes late (reportBy, as on the crew's page).
   const begun = due.filter((b) => b.started_at);
   const waiting = due.filter((b) => !b.started_at).map((b) => ({ b, by: reportBy(b, day, now) }));
