@@ -35,7 +35,10 @@ function useRecipients(enabled: boolean) {
 
 const NOT_YET = 'This can’t be sent in a chat just now. Please try again in a little while.';
 
-function Row({ thing, to, shut, linkOnly }: { thing: SharedThing; to: Recipient; shut: boolean; linkOnly: () => Promise<boolean> }) {
+/** What the sender says with a business or a person. */
+interface Said { words?: string; had_job?: true; job?: SharedThing['job'] }
+
+function Row({ thing, to, shut, linkOnly, said }: { thing: SharedThing; to: Recipient; shut: boolean; linkOnly: () => Promise<boolean>; said: Said }) {
   // A group takes what some of its people can't open; its sender hears who before it goes.
   const [missing, setMissing] = useState<string | null>(null);
   const send = useMutation({
@@ -51,7 +54,7 @@ function Row({ thing, to, shut, linkOnly }: { thing: SharedThing; to: Recipient;
         if (first) { setMissing(more.length ? `${first.name} and ${more.length} more` : first.name); return false; }
       }
       const roomId = to.group ? to.id : (await api.chat.createDirectChat(to.id)).roomId;
-      await api.chat.sendMessage({ roomId, messageText: thing.title || 'Shared from Pantopus', metadata: { item: { kind: thing.kind, id: thing.id } }, clientMessageId: crypto.randomUUID() });
+      await api.chat.sendMessage({ roomId, messageText: thing.title || 'Shared from Pantopus', metadata: { item: { kind: thing.kind, id: thing.id, ...said } }, clientMessageId: crypto.randomUUID() });
       return true;
     },
     onSuccess: (sent) => { if (sent) thing.onShared?.(); },
@@ -82,14 +85,16 @@ function Row({ thing, to, shut, linkOnly }: { thing: SharedThing; to: Recipient;
 function ShareDialog({ thing }: { thing: SharedThing }) {
   const signedIn = Boolean(api.getAuthToken());
   const [typed, setTyped] = useState('');
+  const [words, setWords] = useState('');
+  const [sayJob, setSayJob] = useState(false);
   const people = useRecipients(signedIn);
   const wanted = typed.trim().toLowerCase();
   const shown = people.list.filter((one) => !wanted || one.name.toLowerCase().includes(wanted)).slice(0, 40);
   const asked = shown.filter((one) => !one.group).slice(0, 20).map((one) => one.id);
   // Who can't open it, before anything is sent.
   const check = useQuery({
-    queryKey: ['share', 'check', thing.kind, thing.id, asked.join()], enabled: signedIn && !people.loading,
-    queryFn: () => api.chatItems.checkItem({ kind: thing.kind, id: thing.id }, { userIds: asked }), staleTime: 60_000, retry: false,
+    queryKey: ['share', 'check', thing.kind, thing.id, thing.job?.id ?? null, asked.join()], enabled: signedIn && !people.loading,
+    queryFn: () => api.chatItems.checkItem({ kind: thing.kind, id: thing.id }, { userIds: asked }, thing.job), staleTime: 60_000, retry: false,
     placeholderData: (before) => before,
   });
   // A server not updated yet can't put a card in a chat: only the title would arrive, with nothing to open. Its link goes
@@ -103,6 +108,11 @@ function ShareDialog({ thing }: { thing: SharedThing }) {
     if (error && (!status || status === 429 || status >= 500)) throw error;
     return isServerBehind(error);
   };
+  // Only with a business or a person, and only from a server that keeps what is said with them.
+  const recommend = check.data?.recommend ?? null;
+  const said: Said = recommend ? {
+    ...(words.trim() ? { words: words.trim() } : {}), ...(sayJob && recommend.had_job ? { had_job: true as const, ...(thing.job ? { job: thing.job } : {}) } : {}),
+  } : {};
   const shut = new Set((check.data?.cannot_see ?? []).map((one) => one.id));
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
@@ -126,6 +136,22 @@ function ShareDialog({ thing }: { thing: SharedThing }) {
       )}
       {signedIn && (gone || (behind && !thing.url) ? <p className="px-5 py-10 text-center text-sm text-app-text-secondary">{gone ? 'This isn’t available any more.' : NOT_YET}</p> : (
         <>
+          {recommend && (
+            <div className="space-y-2 border-b border-app-border px-5 py-3">
+              <label className="block text-sm font-medium text-app-text">
+                Say why you recommend them <span className="font-normal text-app-text-secondary">(optional)</span>
+                <textarea value={words} onChange={(e) => setWords(e.target.value)} maxLength={recommend.words_max} rows={2} data-testid="recommend-words"
+                  className="mt-1.5 block w-full resize-none rounded-xl bg-app-surface-sunken px-3.5 py-2.5 text-base font-normal text-app-text focus:outline-none focus:ring-2 focus:ring-primary-500 sm:text-sm" />
+              </label>
+              {recommend.had_job && (
+                <label className="flex min-h-9 cursor-pointer items-start gap-2.5 py-1 text-sm text-app-text">
+                  <input type="checkbox" checked={sayJob} onChange={(e) => setSayJob(e.target.checked)} data-testid="recommend-job" className="mt-0.5 h-4 w-4 shrink-0 accent-primary-600" />
+                  <span>Say that they did a job for me
+                    <span className="block text-xs text-app-text-secondary">It won&rsquo;t say what the job was, when it was or what it cost.</span></span>
+                </label>
+              )}
+            </div>
+          )}
           <div className="px-5 pb-1 pt-4">
             <label className="relative block">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-text-muted" aria-hidden />
@@ -137,7 +163,7 @@ function ShareDialog({ thing }: { thing: SharedThing }) {
             {people.loading ? <div className="space-y-3 px-5 py-3" role="status" aria-label="Loading">{[0, 1, 2].map((i) => <div key={i} className="h-10 animate-pulse rounded-xl bg-app-surface-sunken" />)}</div>
               : people.failed ? <p className="px-5 py-8 text-center text-sm text-app-text-secondary">We couldn&rsquo;t load your people. <button type="button" className="font-semibold text-primary-700 underline" onClick={people.retry}>Try again</button></p>
                 : shown.length === 0 ? <p className="px-5 py-8 text-center text-sm text-app-text-secondary">{wanted ? `Nobody called “${typed.trim()}”.` : 'People you’re connected to show here.'}</p>
-                  : <ul>{shown.map((to) => <Row key={to.id} thing={thing} to={to} shut={shut.has(to.id)} linkOnly={linkOnly} />)}</ul>}
+                  : <ul>{shown.map((to) => <Row key={to.id} thing={thing} to={to} shut={shut.has(to.id)} linkOnly={linkOnly} said={said} />)}</ul>}
           </div>
         </>
       ))}

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import {
-  Briefcase, CalendarDays, ChevronRight, Clock, HandHelping, Heart, Home, MapPin, MessageCircle, Newspaper, Radio, Receipt,
+  Briefcase, CalendarDays, Check, ChevronRight, Clock, HandHelping, Heart, Home, MapPin, MessageCircle, Newspaper, Radio, Receipt,
   ShoppingBag, Sparkles, Store, Tag, User, Users, type LucideIcon,
 } from 'lucide-react';
 import type { chatItems } from '@pantopus/api';
@@ -86,6 +86,12 @@ export default function ItemCard({ card, isMine, busy = null, problem = null, on
             {card.detail && <span className={`mt-0.5 ${whole} text-xs text-app-text-secondary [overflow-wrap:anywhere]`}>{card.detail}</span>}
           </div>
         </div>
+        {card.words && <span className="mt-2.5 block whitespace-pre-line text-sm text-app-text [overflow-wrap:anywhere]">&ldquo;{card.words}&rdquo;</span>}
+        {card.job_line && (
+          <span className="mt-2 flex items-start gap-1.5 text-xs font-medium text-app-text-secondary">
+            <Check className="mt-px h-3.5 w-3.5 shrink-0 text-primary-600" aria-hidden /> <span className="[overflow-wrap:anywhere]">{card.job_line}</span>
+          </span>
+        )}
         {card.starts_at && (
           <span className="mt-2 flex items-center gap-1.5 text-xs font-medium text-app-text">
             <CalendarDays className="h-3.5 w-3.5 shrink-0 text-app-text-secondary" aria-hidden /> {itemTime(card.starts_at)}

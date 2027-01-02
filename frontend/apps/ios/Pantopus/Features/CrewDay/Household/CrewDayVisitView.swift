@@ -150,6 +150,7 @@ struct CrewDayVisitView: View {
         case .finished: finished(visit, proxy: proxy)
         case .receipt: receipt(visit, proxy: proxy)
         }
+        if let package = visit.package { CrewDayPackageCard(package: package).crewDaySection(.trailing, 4) }
     }
 
     @ViewBuilder
@@ -311,6 +312,7 @@ struct CrewDayVisitView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             CrewDayWhen(text: visit.visit.text, isOff: visit.visit.off)
+            CrewDayProblemNote(text: visit.needsPackageReview ? "Refresh or check your details to verify this package and price." : nil)
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -319,15 +321,6 @@ struct CrewDayVisitView: View {
     @ViewBuilder
     private func standing(_ visit: CrewDayVisitDTO) -> some View {
         if let walk = visit.joining { CrewDayWalkUpCard(walk: walk, visit: visit) } else { state(visit) }
-    }
-
-    private func state(_ visit: CrewDayVisitDTO) -> some View {
-        CrewDayStateCard(tone: visit.state.tone, title: visit.state.title, words: visit.state.body, deadline: visit.state.deadlineLine) {
-            if let standing = visit.day.standing, !standing.label.isEmpty {
-                CrewDayQuietLine(icon: .users, text: "\(standing.label). \(standing.text)")
-            }
-            if let hold = visit.stop?.holdText { CrewDayWords(text: hold, isQuiet: true) }
-        }
     }
 
     private func messages(_ visit: CrewDayVisitDTO) -> some View {
@@ -469,6 +462,7 @@ private extension CrewDayVisitView {
     func price(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayPanel(title: visit.agreement == nil ? "Your price" : "Your agreement", identifier: "crewDay.price") {
             CrewDayRows(rows: CrewDayPriceRows.rows(of: visit))
+            if let credit = visit.credit { CrewDayCreditNotice(credit: credit) }
             if let scope = visit.quote?.scope ?? visit.agreement?.scope, !scope.isEmpty { CrewDayWords(text: scope) }
         }
     }

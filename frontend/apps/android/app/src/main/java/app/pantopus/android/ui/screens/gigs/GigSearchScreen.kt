@@ -75,7 +75,7 @@ internal fun GigSearchContent(
 
     Box(modifier = Modifier.fillMaxSize().testTag("gigSearch")) {
         SearchListShell(
-            placeholder = "Search gigs, skills, areas…",
+            placeholder = "Search tasks, skills, areas…",
             query = query,
             onQueryChange = onQueryChange,
             results = results,
