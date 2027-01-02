@@ -22,7 +22,7 @@ const GOOD_FOR_MS = 2 * 60 * 60 * 1000;
 const PATIENCE_MS = 8000;
 
 // The same words as for a card that was refused: which of them it is stays between the home and Pantopus.
-const waits = () => require('./sure').notOnRouteYet();
+const waits = (b) => require('./sure').notOnRouteYet(b);
 const holdsOf = (b) => [b.invoice_id, ...rules.extraHolds(b).filter((hold) => !hold.paid).map((hold) => hold.invoice_id)];
 const same = (a, b) => a.length === b.length && a.every((id) => b.includes(id));
 /** The bank said, not long ago, that these very holds stand. */
@@ -57,7 +57,7 @@ async function mustStand(booking) {
     claimed = await money.claimToLetGo(booking.id);
     /* eslint-enable no-await-in-loop */
   }
-  if (!claimed) throw waits();
+  if (!claimed) throw waits(booking);
   const holds = holdsOf(claimed);
   let timer;
   const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('no answer in time')), PATIENCE_MS); });
@@ -68,7 +68,7 @@ async function mustStand(booking) {
   } catch (err) {
     logger.warn('crewDay.hold_not_confirmed', { bookingId: booking.id, error: err.message });
     await money.unclaimQuietly(claimed);
-    throw waits();
+    throw waits(claimed);
   } finally {
     clearTimeout(timer);
   }
@@ -77,13 +77,13 @@ async function mustStand(booking) {
     if (known) return known;
     // Something else of the visit changed in this moment: a note, a stop. The next tap asks again.
     await money.unclaimQuietly(claimed);
-    throw waits();
+    throw waits(claimed);
   }
   const free = await money.unclaimQuietly(claimed);
   // Extra work held apart that isn't there any more: all of it is let go, and the household confirms the whole at once.
   const after = await money.endLost(free || claimed, { all: answers.slice(1).some((stands) => !stands) });
   logger.warn('crewDay.hold_gone', { bookingId: after.id, waits: Boolean(after.proposal?.letting_go) });
-  throw waits();
+  throw waits(after);
 }
 
 module.exports = { mustStand, GOOD_FOR_MS, PATIENCE_MS };

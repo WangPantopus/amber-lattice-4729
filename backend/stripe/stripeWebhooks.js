@@ -1863,7 +1863,7 @@ async function handlePayout(message, connectedAccountId) {
   const kept = await itsRow(supabaseAdmin.from('Payout').select('payout_status')).maybeSingle();
   assertSupabaseOk(kept, 'Payout read-back failed', { payoutId: payout.id });
   if (!kept.data) throw lookupUnavailable('Payout is recorded for another account', { payoutId: payout.id, accountId: account.id }, new Error('not this payee\'s'));
-  // A business that runs Crew Days hears once that a payout was refused, whichever message says so first. Staff read it in
+  // The payee hears once that their bank refused a payout (at a business, who may see its money), whichever message says so first. Staff read it in
   // the money check.
   if (kept.data.payout_status === 'failed') await require('../services/crewDay/notices').payoutRefused(account.user_id, payout.id);
 }
