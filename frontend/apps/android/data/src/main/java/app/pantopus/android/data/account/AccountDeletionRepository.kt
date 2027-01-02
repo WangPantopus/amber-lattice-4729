@@ -1,5 +1,6 @@
 package app.pantopus.android.data.account
 
+import app.pantopus.android.data.api.models.settings.AccountLeavingResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.AccountDeletionApi
@@ -17,6 +18,9 @@ class AccountDeletionRepository
     constructor(
         private val api: AccountDeletionApi,
     ) {
+        /** What ends with the account at once (paid memberships), in sentences for the sheet that asks. */
+        suspend fun leaving(): NetworkResult<AccountLeavingResponse> = safeApiCall { api.leaving() }
+
         /**
          * `DELETE /api/users/account` — route `backend/routes/users.js:3945`.
          *

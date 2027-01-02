@@ -138,6 +138,12 @@ data class ResendVerificationBody(
     val email: String,
 )
 
+/** `GET /api/users/account/leaving`: what deleting the account ends at once, in the server's sentences. */
+@JsonClass(generateAdapter = true)
+data class AccountLeavingResponse(
+    val notices: List<String>,
+)
+
 /** Envelope from `GET /api/users/auth-methods`. */
 @JsonClass(generateAdapter = true)
 data class AuthMethodsResponse(
