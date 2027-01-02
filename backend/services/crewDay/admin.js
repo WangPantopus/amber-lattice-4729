@@ -253,7 +253,10 @@ async function detail(dayId, operatorId) {
   const gates = ['draft', 'pending_review', 'open', 'in_progress'].includes(day.status) ? await require('./paidRoutes').gatesFor(day).catch(() => null) : [];
   // Null when it can't be read: the rest of the day's page comes all the same.
   const line = await require('./line').forStaff(day).catch((err) => { logger.warn('crewDay.line_unread', { crewDayId: day.id, error: err.message }); return null; });
-  return { duty: await require('./duty').forDay(day), gates, line, day: { ...reads.offer(day), ...reads.dayCard(day, rows, { staff: true }), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: pilotNotesForStaff(day.pilot) }, money: totals, visits, staff };
+  const card = reads.dayCard(day, rows, { staff: true });
+  const short = day.status === 'cancelled' && day.cancel_reason === 'minimum_not_met' ? (await store.eventsFor(day.id, 'operator', { limit: 300 })).find((e) => e.kind === 'short_by_lost_hold') : null;
+  if (short) card.state = { ...card.state, body: `${card.state.body} It fell short only because we couldn't confirm the card of ${short.data.homes === 1 ? 'one home' : `${short.data.homes} homes`} in time: a hold was lost, and a new one didn't stand before the decision.` };
+  return { duty: await require('./duty').forDay(day), gates, line, day: { ...reads.offer(day), ...card, crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: pilotNotesForStaff(day.pilot) }, money: totals, visits, staff };
 }
 
 /** PATCH /:id/pilot: the minutes a person has to write down. */
