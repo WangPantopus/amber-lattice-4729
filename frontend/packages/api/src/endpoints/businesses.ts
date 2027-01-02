@@ -191,6 +191,8 @@ export interface CatalogItem {
   // ── Ordering (Wave D): absent from an older server. ──
   is_orderable?: boolean;
   fulfillment_modes?: FulfillmentMode[];
+  /** What it costs more to ship. */
+  big_item_cents?: number | null;
   modifiers?: ModifierGroup[] | null;
   track_inventory?: boolean;
   /** The business's own reads only: a public page says `in_stock` and `low_stock`. */
