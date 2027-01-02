@@ -126,7 +126,7 @@ struct NavigationDrawerView: View {
     func menu(bottomInset: CGFloat) -> some View {
         VStack(spacing: Spacing.s0) {
             contextPill
-            ScrollView {
+            NavigationMenuScroll(spaceAtEnd: isOnHome ? Spacing.s4 : Spacing.s10 + bottomInset) {
                 VStack(alignment: .leading, spacing: Spacing.s0) {
                     if viewModel.isSwitcherOpen {
                         switcherList
