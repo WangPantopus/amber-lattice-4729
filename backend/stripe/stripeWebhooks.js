@@ -2301,7 +2301,8 @@ async function personaSubscriptionBinding(subscription, stripeAccountId, operati
 }
 
 // True when the Beacon or the fan a subscription names has no account any
-// more. Nobody can have this membership, so the subscription is ended.
+// more: both reads succeeded and one found nobody. Nobody can have this
+// membership. Missing metadata says nothing about who is gone.
 async function personaSubscriptionOrphaned(meta, operation) {
   if (!meta?.persona_id || !meta?.fan_user_id) return false;
   const [persona, fan] = await Promise.all([
@@ -2313,11 +2314,33 @@ async function personaSubscriptionOrphaned(meta, operation) {
   return !persona.data || !fan.data;
 }
 
-// Ends such a subscription, unless this event says that it is over already.
-async function endOrphanedPersonaSubscription(subscription, stripeAccountId, operation) {
-  if (['canceled', 'incomplete_expired'].includes(subscription.status)) return;
-  const ended = await cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata?.persona_id);
-  logger.info('persona.subscription.orphaned', { subscriptionId: subscription.id, operation, ended });
+const PERSONA_SUBSCRIPTION_OVER = ['canceled', 'incomplete_expired'];
+// Written into the cancellation at Stripe when it is ended here because nobody
+// can have the membership. So a later event still knows that its money goes back.
+const NOBODY_HAS_IT = 'nobody_has_it';
+
+// Ends a subscription nobody can have: its fan or creator is gone, or the fan
+// was blocked before they had a membership. Returns from when on (ms) a payment
+// on it goes back: always, if it is ended for this. If it was over already (the
+// fan ended it, or the deletion of their account did), only one that came after.
+// Asks Stripe how it is now: an event tells how it was, and can come days later.
+async function endSubscriptionOfNobody(told, stripeAccountId, operation) {
+  let subscription = told;
+  if (stripeAccountId) {
+    try {
+      subscription = await stripe.subscriptions.retrieve(told.id, stripeAccountOpts(stripeAccountId));
+    } catch (err) {
+      if (err?.code !== 'resource_missing') throw err;
+      return Infinity;
+    }
+  }
+  if (PERSONA_SUBSCRIPTION_OVER.includes(subscription.status)) {
+    if (subscription.cancellation_details?.comment === NOBODY_HAS_IT) return 0;
+    return (subscription.ended_at || Infinity) * 1000;
+  }
+  await cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata?.persona_id, { cancellation_details: { comment: NOBODY_HAS_IT } });
+  logger.info('persona.subscription.of_nobody', { subscriptionId: subscription.id, operation });
+  return 0;
 }
 
 // A payment that came after the membership was over (`sinceMs`) goes back
@@ -2332,6 +2355,8 @@ async function givePaidAfterEndBack(invoice, stripeAccountId, sinceMs, { subscri
     const refund = await lifecycle.refundInvoice(invoice, { stripeAccountId, reason: 'paid_after_end' });
     logger.info('persona.invoice_paid.given_back', { invoiceId: invoice.id, subscriptionId, refundId: refund?.id || null });
   } catch (err) {
+    // Nothing is left to give back, or the bank takes it back already.
+    if (['charge_already_refunded', 'charge_disputed'].includes(err.code)) return;
     if (err.code === 'PAYMENT_NOT_FOUND' || lifecycle.refused(err)) {
       await lifecycle.tellStaffRefundNotMade({ id: membershipId, stripe_subscription_id: subscriptionId }, `paid_after_end:${invoice.id}`, err);
     }
@@ -2339,40 +2364,45 @@ async function givePaidAfterEndBack(invoice, stripeAccountId, sinceMs, { subscri
   }
 }
 
-// An invoice paid for a membership whose fan or creator has no account any
-// more (a checkout paid, or a renewal, after they left). The subscription is
-// ended; the money isn't given back by itself. Staff hear of it, once for
-// each invoice. Nothing for one whose created event may still be on its way.
+// The same from a subscription's created event: the payment page was still open
+// when the account was deleted, or when the fan was blocked.
+async function giveFirstPaymentBack(subscription, stripeAccountId, sinceMs) {
+  const latest = subscription.latest_invoice;
+  const invoiceId = typeof latest === 'string' ? latest : latest?.id;
+  if (!stripeAccountId || !invoiceId) return;
+  await givePaidAfterEndBack(await stripe.invoices.retrieve(invoiceId, stripeAccountOpts(stripeAccountId)), stripeAccountId, sinceMs, { subscriptionId: subscription.id });
+}
+
+// An invoice was paid on a subscription no membership here has. If nobody can
+// have it, the subscription is ended and this payment goes back. If its fan and
+// Beacon are both there, its created event is still on its way: this throws, so
+// that Stripe sends the payment again.
 async function paidForNobody(invoice, stripeAccountId) {
   if (!stripeAccountId || !(invoice.amount_paid > 0)) return;
   const operation = 'persona.invoice_paid';
   const subscription = await stripe.subscriptions.retrieve(shapes.subscriptionOf(invoice), stripeAccountOpts(stripeAccountId));
   const meta = subscription?.metadata || {};
-  if (!await personaSubscriptionOrphaned(meta, operation)) {
-    // A blocked fan who paid a checkout they had opened before.
-    const block = meta.persona_id && meta.fan_user_id ? await personaBlockOf(meta.persona_id, meta.fan_user_id) : null;
-    if (!block || !(await personaSubscriptionBinding(subscription, stripeAccountId, operation)).bound) return;
-    await cancelPersonaSubscription(subscription.id, stripeAccountId, meta.persona_id);
-    await givePaidAfterEndBack(invoice, stripeAccountId, Date.parse(block.created_at), { subscriptionId: subscription.id });
+  if (!meta.persona_id && !meta.fan_user_id) return; // the creator's own, not a membership
+  if (!meta.persona_id || !meta.fan_user_id) {
+    logger.error(`${operation}.metadata_missing`, { invoiceId: invoice.id, subscriptionId: subscription.id });
+    await require('../services/personaSubscriptionLifecycleService').tellStaff(`membership-unknown:${subscription.id}`, {
+      type: 'membership_unknown',
+      title: 'A payment came for a membership we don’t know',
+      body: `Nothing was ended or given back. Look at Stripe: subscription ${subscription.id}, account ${stripeAccountId}.`,
+      metadata: { invoice_id: invoice.id },
+    });
     return;
   }
-  await endOrphanedPersonaSubscription(subscription, stripeAccountId, operation);
-  const staff = await require('../services/crewDay/caseFile').staff();
-  if (!staff.length) logger.error('persona.invoice_paid.nobody_to_tell', { invoiceId: invoice.id, amountPaid: invoice.amount_paid });
-  const { createNotification } = require('../services/notificationService');
-  for (const { id: userId } of staff) {
-    await createNotification({
-      userId,
-      type: 'membership_paid_after_leaving',
-      title: `${require('../services/businessMoney/shared').money(invoice.amount_paid)} was paid for a membership nobody has`,
-      body: `The member or the creator has deleted their account, and the subscription is ended. Nothing was refunded. At Stripe: invoice ${invoice.id}, account ${stripeAccountId}.`,
-      icon: '⚠️',
-      metadata: { invoice_id: invoice.id },
-      context: 'personal',
-      idempotencyKey: `membership-paid-after-leaving:${invoice.id}:${userId}`,
-      orThrow: true,
-    });
+  if (!await personaSubscriptionOrphaned(meta, operation)) {
+    const { bound, blocked } = await personaSubscriptionBinding(subscription, stripeAccountId, operation);
+    if (!bound) return;
+    if (!blocked) {
+      if (PERSONA_SUBSCRIPTION_OVER.includes(subscription.status)) return;
+      throw new Error(`${operation}: the membership isn't here yet`);
+    }
   }
+  const since = await endSubscriptionOfNobody(subscription, stripeAccountId, operation);
+  await givePaidAfterEndBack(invoice, stripeAccountId, since, { subscriptionId: subscription.id });
 }
 
 // Later events find a persona subscription's membership by its id. When no
@@ -2384,7 +2414,7 @@ async function paidForNobody(invoice, stripeAccountId) {
 // fan is gone is ended.
 async function acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId, operation, metadata) {
   if (await personaSubscriptionOrphaned(subscription?.metadata, operation)) {
-    await endOrphanedPersonaSubscription(subscription, stripeAccountId, operation);
+    await endSubscriptionOfNobody(subscription, stripeAccountId, operation);
     return;
   }
   const { bound, blocked } = await personaSubscriptionBinding(subscription, stripeAccountId, operation);
@@ -2405,14 +2435,14 @@ function subscriptionPriceId(subscription) {
 // Ends a persona subscription at once on the connected account that holds
 // it. One already canceled or gone counts as ended. Returns false when no
 // account is known to cancel it on; other failures throw.
-async function cancelPersonaSubscription(subscriptionId, stripeAccountId, personaId) {
+async function cancelPersonaSubscription(subscriptionId, stripeAccountId, personaId, details = {}) {
   const accountId = stripeAccountId || await personaOwnerStripeAccountId(personaId);
   if (!accountId) {
     logger.error('persona.subscription.cancel_no_account', { subscriptionId, personaId });
     return false;
   }
   try {
-    await stripe.subscriptions.cancel(subscriptionId, {}, stripeAccountOpts(accountId));
+    await stripe.subscriptions.cancel(subscriptionId, details, stripeAccountOpts(accountId));
   } catch (err) {
     if (err?.code === 'resource_missing'
       || /already.*cancel|No such subscription/i.test(String(err?.message || ''))) return true;
@@ -2565,9 +2595,9 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
   const meta = subscription?.metadata || {};
   if (!meta.persona_id || !meta.persona_tier_id || !meta.fan_user_id) return;
 
-  // A checkout paid after the fan's or the creator's account was deleted.
+  // Its payment page was still open when the fan's or the creator's account was deleted.
   if (await personaSubscriptionOrphaned(meta, 'persona.subscription.created')) {
-    await endOrphanedPersonaSubscription(subscription, stripeAccountId, 'persona.subscription.created');
+    await giveFirstPaymentBack(subscription, stripeAccountId, await endSubscriptionOfNobody(subscription, stripeAccountId, 'persona.subscription.created'));
     return;
   }
 
@@ -2587,11 +2617,12 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
   // membership from a checkout they opened before the block; the
   // subscription is ended instead.
   if (blocked) {
-    await cancelPersonaSubscription(subscription.id, stripeAccountId, meta.persona_id);
+    const since = await endSubscriptionOfNobody(subscription, stripeAccountId, 'persona.subscription.created');
     logger.info('persona.subscription.created.blocked_fan', {
       subscriptionId: subscription.id,
       personaId: meta.persona_id,
     });
+    await giveFirstPaymentBack(subscription, stripeAccountId, since);
     return;
   }
 
@@ -2867,8 +2898,8 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
   // Over here: active again only if the subscription still runs at Stripe.
   if (stripeAccountId && ['expired', 'canceled', 'removed', 'blocked'].includes(membership.status)) {
     const subscription = await stripe.subscriptions.retrieve(subscriptionId, stripeAccountOpts(stripeAccountId));
-    if (['canceled', 'incomplete_expired'].includes(subscription.status)) {
-      await givePaidAfterEndBack(invoice, stripeAccountId, (subscription.ended_at || NaN) * 1000, { subscriptionId, membershipId: membership.id });
+    if (PERSONA_SUBSCRIPTION_OVER.includes(subscription.status)) {
+      await givePaidAfterEndBack(invoice, stripeAccountId, (subscription.ended_at || Infinity) * 1000, { subscriptionId, membershipId: membership.id });
       return;
     }
   }

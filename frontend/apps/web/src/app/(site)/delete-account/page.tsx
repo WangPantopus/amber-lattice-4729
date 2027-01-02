@@ -84,7 +84,7 @@ export default function DeleteAccountPage() {
               'Your posts, comments and the messages you sent.',
               'Your Support Train sign-ups: open ones are canceled so organizers can fill the slot.',
               'Your bookings and waitlist requests: those to come are canceled and the business is told, without your name. Past ones stay with the business, without your name, email or phone.',
-              ...(launchFeatures.beacon ? ['Paid memberships: yours end right away, with nothing back. Members of your own Beacon get the days they don’t use back, from your payout account.'] : []),
+              ...(launchFeatures.beacon ? ['Paid memberships: yours end right away, and the rest of the month or year isn’t paid back. Members of your own Beacon get the days they don’t use back, from your payout account.'] : []),
               'Homes only you used: a home in private setup is deleted; if you were its last member, its household records are removed too.',
             ]} />
           </PolicySection>

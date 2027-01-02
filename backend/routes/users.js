@@ -6371,6 +6371,17 @@ const businessOwnershipRequired = {
   code: 'BUSINESS_OWNERSHIP_REQUIRED',
 };
 
+/** What deleting the account ends at once, in sentences for the sheet that asks. Read when it opens. */
+router.get('/account/leaving', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    res.json({ notices: await require('../services/leavingMemberships').notices(req.user.id) });
+  } catch (err) {
+    logger.error('Could not read what an account deletion ends', { userId: req.user.id, error: err.message });
+    res.status(503).json({ error: "We couldn't check what ends with your account. Please try again.", code: 'LEAVING_UNAVAILABLE' });
+  }
+});
+
 router.delete('/account', verifyToken, requireStepUp('delete_account'), requireStrongestStepUpForDeletion, async (req, res) => {
   const userId = req.user.id;
   logger.info('Account deletion requested', { userId, stepUpMethod: req.stepUp?.method || null });

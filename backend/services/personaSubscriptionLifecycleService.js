@@ -400,22 +400,23 @@ const refundError = (code, message) => Object.assign(new Error(message), { code 
 async function tellStaffRefundNotMade(membership, reason, err) {
   const subscriptionId = membership.stripe_subscription_id;
   logger.error('persona_lifecycle.refund_not_made', { membershipId: membership.id, subscriptionId, reason, code: err.code || null, error: err.message });
+  await tellStaff(`membership-refund-not-made:${subscriptionId}:${reason}`, {
+    type: 'membership_refund_not_made',
+    title: "A membership's refund wasn't made",
+    body: `${err.code === 'PAYMENT_NOT_FOUND' ? 'Stripe shows no payment for the period it was for.' : 'Stripe refused it or gave no answer.'} Look at the creator's account at Stripe: subscription ${subscriptionId}.`,
+    metadata: { membership_id: membership.id, reason },
+  });
+}
+
+// Each member of staff once for a key. Never throws.
+async function tellStaff(key, notice) {
   try {
     const { createNotification } = require('./notificationService');
     for (const { id: userId } of await require('./crewDay/caseFile').staff()) {
-      await createNotification({
-        userId,
-        type: 'membership_refund_not_made',
-        title: "A membership's refund wasn't made",
-        body: `${err.code === 'PAYMENT_NOT_FOUND' ? 'Stripe shows no payment for the period it was for.' : 'Stripe refused it or gave no answer.'} Look at the creator's account at Stripe: subscription ${subscriptionId}.`,
-        icon: '⚠️',
-        metadata: { membership_id: membership.id, reason },
-        context: 'personal',
-        idempotencyKey: `membership-refund-not-made:${subscriptionId}:${reason}:${userId}`,
-      });
+      await createNotification({ userId, icon: '⚠️', context: 'personal', ...notice, idempotencyKey: `${key}:${userId}` });
     }
   } catch (error) {
-    logger.error('persona_lifecycle.refund_staff_not_told', { membershipId: membership.id, error: error.message });
+    logger.error('persona_lifecycle.staff_not_told', { key, error: error.message });
   }
 }
 
@@ -567,7 +568,7 @@ async function cancelSubscriptionImmediately(membership) {
     );
   } catch (err) {
     const message = String(err?.message || '');
-    if (/already.*canceled|No such subscription/i.test(message)) return;
+    if (err?.code === 'resource_missing' || /already.*canceled|No such subscription/i.test(message)) return;
     throw err;
   }
   logger.info('persona_lifecycle.cancel_immediate', {
@@ -588,5 +589,6 @@ module.exports = {
   refused,
   periodAtStripe,
   tellStaffRefundNotMade,
+  tellStaff,
   computeProratedRefundCents,
 };

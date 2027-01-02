@@ -3,8 +3,8 @@
  * subscription lives at Stripe, on the creator's account, and would go on taking money with no row here to say so. So each is
  * ended there first, and the account isn't deleted until Stripe has said that it is over.
  *
- * A member who leaves gets nothing back, as when they cancel. When a creator leaves, each member gets the days they don't use
- * any more back, by a block's sum (personaBlockService), and hears once that the membership is over.
+ * A member who leaves gets nothing back. When a creator leaves, each member gets the days they don't use any more back, by a
+ * block's sum (personaBlockService), and hears once that the membership is over.
  *
  * Any failure stops the deletion, and the next try goes on where it stopped, one membership after the other. What is left to do
  * is read from Stripe, never from the row here, which the webhook may have closed meanwhile: a subscription ended for this
@@ -17,7 +17,7 @@ const { computeProratedRefund } = require('./personaBlockService');
 const { getStripeClient } = require('../stripe/getStripeClient');
 const { readAllRows, money } = require('./businessMoney/shared');
 
-/** A membership that is over here. */
+/** A membership that is over here. Its subscription may still run: a block writes this also when Stripe gave no answer. */
 const OVER = ['canceled', 'expired', 'blocked', 'removed'];
 /** A subscription that is over at Stripe. */
 const ENDED = ['canceled', 'incomplete_expired'];
@@ -47,6 +47,10 @@ const withSubscription = (column, value) => readAllRows((from, to) => supabaseAd
 
 const accountOf = async (persona) => (await readOne('StripeAccount', 'stripe_account_id', 'user_id', persona.user_id))?.stripe_account_id || null;
 
+/** Nothing is left at Stripe to end: 'canceled' is only ever written on Stripe's word, and another one ran to the end of its period. */
+const surelyOver = (m) => m.status === 'canceled' || (OVER.includes(m.status)
+  && Boolean(m.canceled_at && m.current_period_end) && Date.parse(m.canceled_at) >= Date.parse(m.current_period_end));
+
 /** The row here says so once Stripe has. */
 async function close(membership) {
   if (OVER.includes(membership.status)) return;
@@ -56,13 +60,26 @@ async function close(membership) {
   if (error) throw error;
 }
 
+/** Trying again can't help: staff hear, once. */
+const tellStaffNotEnded = (membership, why) => lifecycle.tellStaff(`membership-not-ended:${membership.stripe_subscription_id}`, {
+  type: 'membership_not_ended',
+  title: "A membership couldn't be ended",
+  body: `Somebody is deleting their account, and ${why}. Until it is ended their account stays. At Stripe: subscription ${membership.stripe_subscription_id}.`,
+  metadata: { membership_id: membership.id },
+});
+
 /** Their own membership to somebody's Beacon: over at once, nothing back. */
 async function endOwn(membership, persona) {
   if (!persona || !(await accountOf(persona))) {
-    if (OVER.includes(membership.status)) return;
+    await tellStaffNotEnded(membership, "the creator's Stripe account isn't known here");
     throw new Error('The account the membership is billed on is unknown');
   }
-  await lifecycle.cancelSubscriptionImmediately({ ...membership, persona });
+  try {
+    await lifecycle.cancelSubscriptionImmediately({ ...membership, persona });
+  } catch (err) {
+    if (lifecycle.refused(err)) await tellStaffNotEnded(membership, 'Stripe refused to end it, for example because the creator has disconnected their Stripe account');
+    throw err;
+  }
   await close(membership);
 }
 
@@ -116,7 +133,7 @@ async function closeCheckouts(persona, accountId) {
   } while (after);
 }
 
-/** Something may still be to do at Stripe: it isn't over here, or it was ended before the time paid for. */
+/** A member's: something may still be to do at Stripe, also when the webhook closed the row between two tries. */
 const mayBeLeft = (m) => !OVER.includes(m.status) || !m.canceled_at || !m.current_period_end || Date.parse(m.canceled_at) < Date.parse(m.current_period_end);
 
 /**
@@ -124,18 +141,18 @@ const mayBeLeft = (m) => !OVER.includes(m.status) || !m.canceled_at || !m.curren
  * @returns {Promise<number>} how many were ended
  */
 async function endAll(userId) {
-  let count = 0;
   const own = await withSubscription('user_id', userId).catch((err) => { throw notEnded('your memberships', err); });
-  for (const membership of own) {
+  const left = own.filter((membership) => !surelyOver(membership));
+  for (const membership of left) {
     let persona = null;
     try {
       persona = await readOne('PublicPersona', 'id, user_id, display_name', 'id', membership.persona_id);
       await endOwn(membership, persona);
-      count += 1;
     } catch (err) {
       throw notEnded(persona?.display_name ? `your membership to ${persona.display_name}` : 'one of your memberships', err);
     }
   }
+  let count = left.length;
   try {
     const { data: personas, error } = await supabaseAdmin.from('PublicPersona').select('id, user_id, display_name').eq('user_id', userId);
     if (error) throw error;
@@ -181,4 +198,16 @@ async function anyRunning(userId) {
   return rows.flat().some((m) => !OVER.includes(m.status));
 }
 
-module.exports = { endAll, anyRunning };
+/** What the person reads before they press delete: one sentence for each membership that ends. */
+async function notices(userId) {
+  const running = (await withSubscription('user_id', userId)).filter((m) => !OVER.includes(m.status));
+  return Promise.all(running.map(async (membership) => {
+    const [persona, tier] = await Promise.all([
+      readOne('PublicPersona', 'display_name', 'id', membership.persona_id),
+      membership.tier_id ? readOne('PersonaTier', 'billing_interval', 'id', membership.tier_id) : null,
+    ]);
+    return `Your membership with ${persona?.display_name || 'a Beacon'} ends today. The rest of the ${tier?.billing_interval === 'year' ? 'year' : 'month'} isn't paid back.`;
+  }));
+}
+
+module.exports = { endAll, anyRunning, notices };
