@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceRow
 import app.pantopus.android.ui.screens.businesses.catalog.CatalogItemPicture
+import app.pantopus.android.ui.screens.businesses.ways.LocalServiceWayOpener
+import app.pantopus.android.ui.screens.businesses.ways.ServiceWaysList
 import app.pantopus.android.ui.screens.saved.MarkedOnPage
 import app.pantopus.android.ui.screens.saved.SaveProductButton
 import app.pantopus.android.ui.theme.PantopusColors
@@ -99,7 +101,15 @@ private fun ServiceRow(
             SaveProductButton(service.id, service.name, Modifier.padding(start = Spacing.s1))
         }
         val booking = service.booking
+        val opener = LocalServiceWayOpener.current
         when {
+            service.ways.isNotEmpty() ->
+                ServiceWaysList(
+                    service = service.name,
+                    ways = service.ways,
+                    onPick = { opener?.open(service.id, it) },
+                    modifier = Modifier.padding(start = ServiceTextInset),
+                )
             booking != null && onBook != null ->
                 BookButton(serviceName = service.name, payText = booking.payText, onClick = { onBook(booking) })
             onAskForQuote != null -> AskForQuoteButton(serviceName = service.name, onClick = onAskForQuote)

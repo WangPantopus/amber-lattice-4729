@@ -53,6 +53,8 @@ import app.pantopus.android.ui.screens.businesses.money.MoneySwitchRow
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteChoiceChip
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteSheetError
 import app.pantopus.android.ui.screens.businesses.quotes.durationWords
+import app.pantopus.android.ui.screens.businesses.ways.ServiceWaysPanelState
+import app.pantopus.android.ui.screens.businesses.ways.ServiceWaysPanels
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -169,6 +171,15 @@ private fun ServiceBookingForm(
         saved.bookUrl?.takeIf { saved.on && it.isNotBlank() }?.let {
             LinkActions(url = it, onCopied = onCopied, testTagPrefix = "serviceBooking.link")
         }
+        ui.ways?.let {
+            ServiceWaysPanels(
+                draft = it,
+                state = ServiceWaysPanelState(isSaving = ui.saving, hasUnsaved = ui.hasUnsaved),
+                onSet = viewModel::setWay,
+                fixWords = ::fixWords,
+                onFix = onFix,
+            )
+        }
         ui.error?.let { error ->
             QuoteSheetError(error, "serviceBooking.error")
             fixWords(ui.errorFix)?.let { FixButton(it) { onFix(ui.errorFix.orEmpty()) } }
@@ -237,6 +248,8 @@ private fun fixWords(fix: String?): String? =
         "hours" -> "Add your hours"
         "location" -> "Add your address"
         "payouts" -> "Set up payouts"
+        "phone" -> "Add your phone"
+        "website" -> "Add your website"
         else -> null
     }
 

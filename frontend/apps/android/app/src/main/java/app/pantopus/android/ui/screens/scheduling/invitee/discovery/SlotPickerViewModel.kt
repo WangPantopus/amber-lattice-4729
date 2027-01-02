@@ -5,12 +5,14 @@ package app.pantopus.android.ui.screens.scheduling.invitee.discovery
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.BookableHostDto
+import app.pantopus.android.data.api.models.scheduling.PublicSlotsResponse
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.businesses.ways.OtherWays
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.WaitlistJoinArgs
@@ -75,7 +77,7 @@ class SlotPickerViewModel
 
         fun start(pickerArgs: SlotPickerArgs) {
             if (started && this::args.isInitialized && args == pickerArgs) {
-                if (args.opening != null) fetchMonth()
+                if (args.opening != null || _state.value is SlotPickerUiState.CannotBook) fetchMonth()
                 return
             }
             started = true
@@ -307,6 +309,12 @@ class SlotPickerViewModel
                 val service = args.eventTypeSlug.orEmpty()
                 val result = repo.publicGetSlots(args.slug.orEmpty(), service, from, to, tzId, asked, args.opening?.minutes)
                 currentCoroutineContext().ensureActive()
+                otherWays(result, service)?.let { other ->
+                    // Nobody was counted: the next read asks as the page opening again.
+                    opened = false
+                    _state.value = SlotPickerUiState.CannotBook(other)
+                    return null
+                }
                 // The business can replace or reprice a listed service while its calendar is open.
                 // Offer notices only for the active service and terms the customer actually saw.
                 waitlistAvailable =
@@ -334,6 +342,21 @@ class SlotPickerViewModel
                 }
             }
         }
+
+        /** The service, or the page, was switched off or paused meanwhile: what else its business offers for it. */
+        private suspend fun otherWays(
+            answer: NetworkResult<PublicSlotsResponse>,
+            service: String,
+        ): OtherWays? =
+            when (answer) {
+                is NetworkResult.Success -> OtherWays.from(answer.data.otherWays)
+                is NetworkResult.Failure ->
+                    if (answer.error == NetworkError.NotFound) {
+                        OtherWays.from(repo.publicOtherWays(args.slug.orEmpty(), service))
+                    } else {
+                        null
+                    }
+            }
 
         /** A changed roster must never turn a named request into consent to hear about anyone. */
         private fun readHosts(answered: List<BookableHostDto>) {
@@ -491,6 +514,11 @@ class SlotPickerViewModel
  */
 sealed interface SlotPickerUiState {
     data object Loading : SlotPickerUiState
+
+    /** It can't be booked now, and its business offers something else for it. */
+    data class CannotBook(
+        val other: OtherWays,
+    ) : SlotPickerUiState
 
     @Suppress("LongParameterList")
     data class Content(

@@ -2,6 +2,7 @@ package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.scheduling.ServiceBookingRequest
 import app.pantopus.android.data.api.models.scheduling.ServiceBookingResponse
+import app.pantopus.android.data.api.models.scheduling.ServiceWaysRequest
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Headers
@@ -23,5 +24,13 @@ interface ServiceBookingApi {
         @Path("businessId") businessId: String,
         @Path("itemId") itemId: String,
         @Body request: ServiceBookingRequest,
+    ): ServiceBookingResponse
+
+    /** What else customers can do with it. The same change sent twice changes nothing. */
+    @POST("api/businesses/{businessId}/catalog/items/{itemId}/ways")
+    suspend fun setWays(
+        @Path("businessId") businessId: String,
+        @Path("itemId") itemId: String,
+        @Body request: ServiceWaysRequest,
     ): ServiceBookingResponse
 }

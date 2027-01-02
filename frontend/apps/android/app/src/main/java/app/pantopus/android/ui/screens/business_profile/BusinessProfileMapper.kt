@@ -25,6 +25,7 @@ import app.pantopus.android.ui.screens.business_profile.storefront.onlyAtWords
 import app.pantopus.android.ui.screens.business_profile.storefront.soldAtSome
 import app.pantopus.android.ui.screens.businesses.MyBusinessesViewModel
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory
+import app.pantopus.android.ui.screens.businesses.ways.serviceWays
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.time.Duration
@@ -97,7 +98,9 @@ object BusinessProfileMapper {
 
         val serviceArea = buildServiceArea(primaryLocation, profile)
         val phoneNumber = profile?.publicPhone ?: primaryLocation?.phone
-        val services = (publicResponse?.catalog ?: emptyList()).map { buildService(it, detail, booksHere) }
+        val walkInPlaces = walkInPlaces(publicResponse, now)
+        val walkInIds = walkInPlaces.map { it.id }.toSet()
+        val services = (publicResponse?.catalog ?: emptyList()).map { buildService(it, detail, walkInIds, booksHere) }
 
         return BusinessProfileContent(
             businessId = business.id,
@@ -112,6 +115,7 @@ object BusinessProfileMapper {
             holidayHours = opening.holidays,
             serviceArea = serviceArea,
             otherLocations = otherLocations(publicResponse, primaryLocation?.id, now),
+            walkInPlaces = walkInPlaces,
             services = services,
             gallery = emptyList(),
             reviewSummary = buildReviewSummary(business, reviewsResponse),
@@ -160,7 +164,7 @@ object BusinessProfileMapper {
                         booking = row.booking,
                         quotable = row.quotable,
                         onlyAt = onlyAtWords(item.soldAt, everywhere),
-                    )
+                    ).copy(ways = row.ways)
                 },
         )
     }
@@ -354,12 +358,32 @@ object BusinessProfileMapper {
         now: LocalDateTime?,
     ): List<BusinessOtherLocation> {
         if (answer == null || mainId == null) return emptyList()
-        return answer.locations.filter { it.id != mainId }.mapNotNull { location ->
+        return places(answer.locations.filter { it.id != mainId }, answer.hours, answer.specialHours, now)
+    }
+
+    /** Where its services can be had by walking in, its main place too. */
+    private fun walkInPlaces(
+        answer: BusinessPublicResponse?,
+        now: LocalDateTime?,
+    ): List<BusinessOtherLocation> {
+        val named = answer?.catalog.orEmpty().flatMap { it.ways.orEmpty() }.flatMap { it.locationIds.orEmpty() }.toSet()
+        if (answer == null || named.isEmpty()) return emptyList()
+        return places(answer.locations.filter { it.id in named }, answer.hours, answer.specialHours, now)
+    }
+
+    /** Each place as the public page gives it, with its own hours, holidays and clock. */
+    fun places(
+        locations: List<BusinessLocationDto>,
+        hours: List<BusinessHoursDto>,
+        specialHours: List<BusinessSpecialHoursDto>,
+        now: LocalDateTime?,
+    ): List<BusinessOtherLocation> =
+        locations.mapNotNull { location ->
             val place = buildServiceArea(location, profile = null) ?: return@mapNotNull null
             val opening =
                 openingOf(
-                    week = answer.hours.filter { it.locationId == location.id },
-                    special = answer.specialHours.filter { it.locationId == location.id },
+                    week = hours.filter { it.locationId == location.id },
+                    special = specialHours.filter { it.locationId == location.id },
                     locationId = location.id,
                     openNow = location.isOpenNow,
                     now = now ?: businessTime(location),
@@ -374,7 +398,6 @@ object BusinessProfileMapper {
                 holidayHours = opening.holidays,
             )
         }
-    }
 
     /** One row a day, its hours in the order they open: lunch and dinner go under each other. */
     private fun buildHours(
@@ -595,9 +618,11 @@ object BusinessProfileMapper {
     private fun buildService(
         item: BusinessCatalogItemDto,
         business: BusinessDetailResponse,
+        walkInAt: Set<String>,
         booksHere: (BusinessCatalogBookingDto) -> Boolean,
-    ): BusinessServiceRow =
-        BusinessServiceRow(
+    ): BusinessServiceRow {
+        val booking = if (isCustomer(business)) booking(item, booksHere) else null
+        return BusinessServiceRow(
             id = item.id,
             name = item.name,
             detail = item.description,
@@ -605,9 +630,11 @@ object BusinessProfileMapper {
             unit = null,
             icon = PantopusIcon.Tag,
             quotable = canAskForQuote(business) && item.canAskQuote == true,
-            booking = if (isCustomer(business)) booking(item, booksHere) else null,
+            booking = booking,
+            ways = serviceWays(item.ways, booking, walkInAt),
             imageUrl = item.imageUrl,
         )
+    }
 
     /** Nobody books or asks for a quote from a business they work for. */
     private fun isCustomer(business: BusinessDetailResponse): Boolean = business.access?.hasAccess != true

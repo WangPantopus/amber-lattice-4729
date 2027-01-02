@@ -154,7 +154,7 @@ fun EditBusinessPageScreen(
         BackHandler(onBack = viewModel::closeCatalog)
         BusinessCatalogScreen(
             onBack = viewModel::closeCatalog,
-            // Hours and the address are edited on this page, under the catalog.
+            // Hours, the address, the phone and the website are edited on this page, under the catalog.
             onFixBooking = { fix -> if (fix == "payouts") onOpenPayments() else viewModel.closeCatalog() },
         )
         return

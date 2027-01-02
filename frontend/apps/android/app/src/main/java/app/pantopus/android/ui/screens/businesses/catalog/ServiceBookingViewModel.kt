@@ -18,6 +18,7 @@ import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.businesses.ways.ServiceWaysDraft
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,8 @@ data class ServiceBookingPerson(
 data class ServiceBookingUi(
     val itemId: String = "",
     val serviceName: String = "",
+    /** The item's own form, under this sheet, has changes that aren't saved. */
+    val itemHasUnsaved: Boolean = false,
     /** Null until read. */
     val saved: ServiceBookingDto? = null,
     val loadError: String? = null,
@@ -56,7 +59,20 @@ data class ServiceBookingUi(
     val error: String? = null,
     /** Where [error] is mended, when that is somewhere else: "payouts" or "location". */
     val errorFix: String? = null,
+    /** What else customers can do with it; null without that part of the sheet. */
+    val ways: ServiceWaysDraft? = null,
 ) {
+    /** Nothing about booking it differs from what is saved. */
+    val bookingUntouched: Boolean
+        get() =
+            saved?.let {
+                listOf(on, pay, where, deposit, cancel, durationMin, requiresApproval, staff) ==
+                    listOf(it.on, it.pay, it.where, it.depositText, it.cancel, it.durationMin, it.requiresApproval, it.staffUserIds.toSet())
+            } ?: true
+
+    /** Something in the sheet, or in the item's form under it, isn't saved: leaving for another screen loses it. */
+    val hasUnsaved: Boolean get() = itemHasUnsaved || !bookingUntouched || ways?.isNew == true
+
     /** The way to pay that is picked, saved or not, takes money that can go back. */
     val asksCancel: Boolean get() = payChoices.any { it.key == pay && it.asksCancel }
 
@@ -71,6 +87,10 @@ data class ServiceBookingUi(
             return block.code !in ServiceBookingViewModel.PAGE_CODES && !staffMayMend
         }
 }
+
+/** The deposit in dollars, as its field has it. */
+private val ServiceBookingDto.depositText: String
+    get() = depositCents?.takeIf { it > 0 }?.let(MoneyText::dollarsField).orEmpty()
 
 /**
  * "Allow online booking" on one of the business's services (Wave C). The server says what can be chosen and why not;
@@ -99,9 +119,16 @@ class ServiceBookingViewModel
         fun open(
             itemId: String,
             serviceName: String,
+            itemHasUnsaved: Boolean = false,
         ) {
             changeJob?.cancel()
-            _ui.value = ServiceBookingUi(itemId = itemId, serviceName = serviceName, team = _ui.value.team)
+            _ui.value =
+                ServiceBookingUi(
+                    itemId = itemId,
+                    serviceName = serviceName,
+                    itemHasUnsaved = itemHasUnsaved,
+                    team = _ui.value.team,
+                )
             load()
         }
 
@@ -142,7 +169,7 @@ class ServiceBookingViewModel
                     pay = booking.pay,
                     payChoices = booking.payChoices.map(::asTaken),
                     where = booking.where,
-                    deposit = booking.depositCents?.takeIf { cents -> cents > 0 }?.let(MoneyText::dollarsField).orEmpty(),
+                    deposit = booking.depositText,
                     cancel = booking.cancel,
                     durationMin = booking.durationMin,
                     requiresApproval = booking.requiresApproval,
@@ -150,6 +177,7 @@ class ServiceBookingViewModel
                     saving = false,
                     error = null,
                     errorFix = null,
+                    ways = ServiceWaysDraft.of(booking.ways, keeping = it.ways),
                 )
             }
 
@@ -206,7 +234,7 @@ class ServiceBookingViewModel
                         }
                     when (val now = (opened as? NetworkResult.Failure) ?: bookings.booking(businessId, ui.itemId)) {
                         is NetworkResult.Success -> {
-                            _ui.update { it.copy(saving = false, saved = now.data) }
+                            _ui.update { it.copy(saving = false, saved = now.data, ways = ServiceWaysDraft.of(now.data.ways, it.ways)) }
                             onOpened()
                         }
                         is NetworkResult.Failure ->
@@ -215,9 +243,21 @@ class ServiceBookingViewModel
                 }
         }
 
+        fun setWay(
+            key: String,
+            on: Boolean,
+        ) = _ui.update { it.copy(ways = it.ways?.with(key, on), error = null) }
+
+        /**
+         * The ways are saved apart, after the rest: pressed again after one of the two failed, only that one is sent.
+         */
         fun save(onSaved: (ServiceBookingDto) -> Unit) {
             val ui = _ui.value
             if (ui.saving || ui.saved?.canChange != true) return
+            if (ui.ways?.isNew == true && ui.bookingUntouched) {
+                changeJob = viewModelScope.launch { saveWays(ui.itemId, note = "Saved.", onSaved) }
+                return
+            }
             val deposit = MoneyText.centsFromDollars(ui.deposit.trim())?.takeIf { it > 0 }
             if (ui.on && ui.pay == PAY_DEPOSIT && deposit == null) {
                 _ui.update { it.copy(error = "Enter the deposit in dollars, like 50.00.", errorFix = null) }
@@ -244,7 +284,7 @@ class ServiceBookingViewModel
                     when (val result = bookings.change(businessId, ui.itemId, request)) {
                         is NetworkResult.Success -> {
                             show(result.data)
-                            onSaved(result.data)
+                            if (_ui.value.ways?.isNew == true) saveWays(ui.itemId, result.data.note, onSaved) else onSaved(result.data)
                         }
                         is NetworkResult.Failure ->
                             _ui.update {
@@ -258,6 +298,36 @@ class ServiceBookingViewModel
                 }
         }
 
+        /** [note]: what to say once they are saved too; null says what the switch is now. */
+        private suspend fun saveWays(
+            itemId: String,
+            note: String?,
+            onSaved: (ServiceBookingDto) -> Unit,
+        ) {
+            val request = _ui.value.ways?.request ?: return
+            _ui.update { it.copy(saving = true, error = null, errorFix = null) }
+            when (val result = bookings.setWays(businessId, itemId, request)) {
+                is NetworkResult.Success -> {
+                    _ui.update { it.copy(ways = null) }
+                    show(result.data)
+                    onSaved(result.data.copy(note = note))
+                }
+                is NetworkResult.Failure -> {
+                    // Somebody else changed them meanwhile: theirs show. One now lacks what it needs: it says so, and the
+                    // switches stay.
+                    val code = result.error.serverCode
+                    val now = if (code in READ_AGAIN) (bookings.booking(businessId, itemId) as? NetworkResult.Success)?.data else null
+                    _ui.update {
+                        it.copy(
+                            saving = false,
+                            error = result.error.moneyMessage("Couldn't save. Try again."),
+                            ways = if (now == null) it.ways else ServiceWaysDraft.of(now.ways, it.ways.takeIf { code != WAYS_CHANGED }),
+                        )
+                    }
+                }
+            }
+        }
+
         companion object {
             const val PAY_DEPOSIT = "deposit"
             const val PAGE_PAUSED = "PAGE_PAUSED"
@@ -268,6 +338,10 @@ class ServiceBookingViewModel
             /** The service is on, and only the page customers book on isn't: the switch still works. */
             val PAGE_CODES = setOf(PAGE_PAUSED, "PAGE_OFF")
             private const val PAY_AT_VISIT = "visit"
+            private const val WAYS_CHANGED = "WAYS_CHANGED"
+
+            /** Refusals of the ways after which the sheet reads them again. */
+            private val READ_AGAIN = setOf(WAYS_CHANGED, "WAY_UNAVAILABLE")
 
             /** Refusals of a save that are mended somewhere else, and where. */
             private val FIXES = mapOf("PAYOUTS_NOT_READY" to "payouts", "WHERE_INVALID" to "location")

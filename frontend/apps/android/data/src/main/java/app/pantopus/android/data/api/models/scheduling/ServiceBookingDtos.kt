@@ -51,6 +51,8 @@ data class ServiceBookingDto(
     @Json(name = "where_choices") val whereChoices: List<ServiceChoiceDto> = emptyList(),
     /** After a change: a sentence to show once. */
     val note: String? = null,
+    /** What else customers can do with it; null where there is nothing to choose, and from a server that doesn't say. */
+    val ways: ServiceWaysSheetDto? = null,
 )
 
 /** `{ booking }`. */

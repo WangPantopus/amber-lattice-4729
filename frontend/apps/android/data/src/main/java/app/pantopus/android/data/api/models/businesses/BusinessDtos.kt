@@ -12,6 +12,7 @@ import app.pantopus.android.data.api.models.orders.ItemDeliveryDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.api.models.rewards.GiftCardOfferDto
 import app.pantopus.android.data.api.models.rewards.LoyaltySummaryDto
+import app.pantopus.android.data.api.models.scheduling.ServiceWayDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -386,6 +387,8 @@ data class BusinessCatalogItemDto(
     /** Its times can be booked online; null: they can't (Wave C). */
     @Json(name = "book_url") val bookUrl: String? = null,
     val booking: BusinessCatalogBookingDto? = null,
+    /** Everything a customer can do with it, where its business chose more than booking; absent, it shows as without. */
+    val ways: List<ServiceWayDto>? = null,
     @Json(name = "category_id") val categoryId: String? = null,
     @Json(name = "category_name") val categoryName: String? = null,
     @Json(name = "duration_minutes") val durationMinutes: Int? = null,
