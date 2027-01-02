@@ -299,7 +299,7 @@ async function householdPage(booking, given = null, who = null) {
   if (again.payOf(booking) && booking.status === 'payment_failed') booking.holds_gone = await money.holdsGone(booking.id).catch(() => false); // eslint-disable-line no-param-reassign
   const openNow = !hidden && booking.status === 'payment_failed' ? await money.openPayment(booking) : null;
   // Nothing to pay with is offered while nobody knows: an app that was signed out, or on a second phone, has no note of a tap whose answer got lost.
-  if (booking.status === 'payment_failed' && !hidden && !bankWait && booking.problem_status !== 'open') [booking.payment_unknown, booking.payment_approved] = [openNow === null && !again.backFirst(booking), openNow === 'approved']; // eslint-disable-line no-param-reassign
+  if (booking.status === 'payment_failed' && !hidden && !bankWait && booking.problem_status !== 'open') [booking.payment_unknown, booking.payment_approved] = [openNow === null, openNow === 'approved']; // eslint-disable-line no-param-reassign
   // Paid in parts: which card paid what, as its button said it before.
   const parts = !hidden && booking.status === 'paid' && !booking.refunded_cents ? await cards.partsText(booking) : null;
   const state = words.household(booking, day, crewName, { closing: !open, paid });
@@ -549,6 +549,12 @@ async function rainCheck(day) {
   return { free: !clash, held: false, text: clash ? `You're busy then, ${clash.time_text}. ${['open', 'in_progress'].includes(day.status) ? 'Free that time before you offer it, or offer each home another day.' : 'Pick another time.'}` : 'You\'re free then, but the time isn\'t held for you. We check again before you offer it.' };
 }
 
+/** Who collects the sales tax of this day's homes, as in its result (./results.js); null where nothing is taxed. Only for who sees amounts. */
+function taxNote(day, rows, known) {
+  const by = rows.filter((b) => b.tax_cents > 0).map((b) => known.shares.get(String(b.id))).filter((share) => share?.pays_cents > 0).map((share) => share.tax_by);
+  return by.length || day.tax_rate_bp > 0 ? require('./workTax').note(by) : null;
+}
+
 /** GET /:id/crew: the whole day for its crew. */
 async function crewDay(dayId, userId) {
   const day = await store.getDay(dayId, { kind: 'offer' });
@@ -573,7 +579,7 @@ async function crewDay(dayId, userId) {
     editable_fields: reader.canEdit && !off ? days.editableFields(day) : [], center: { latitude: day.center_latitude, longitude: day.center_longitude }, radius_m: day.radius_m,
     show_count: day.show_count, discoverable: day.discoverable, minutes_per_home: day.minutes_per_home, places: reader.canEdit ? require('./places').view(day) : null, mix: reader.canEdit ? lengths.view(day, rows) : null, busy: day.busy, tax_rate_bp: day.tax_rate_bp, not_taxed: day.pilot?.not_taxed === true, tax_text: days.taxText(day),
     assigned_user_ids: day.assigned_user_ids, price_options: priced, add_ons: day.add_ons, repeat_of: day.repeat_of,
-    money: known ? await money.summary(day, rows, known) : null,
+    money: known ? await money.summary(day, rows, known) : null, tax_note: known ? taxNote(day, rows, known) : null,
     groups: GROUPS.map(([key, label]) => ({ key, label, homes: homes.filter((h) => (h.moved_text && h.state.label === h.moved_text ? 'moved' : h.state.group) === key) })).filter((g) => g.homes.length),
     routes: (await Promise.all(dates.map((date) => routeOn(date, rows, homeOf, day, bookings.isTaking(day) ? null : walk && walk.open)))).filter((r, i) => r.total || r.off_route.length || (i === 0 && !answers.length)),
     rain: answers.length ? { ...datesView(day.proposed_dates, day), accepted: answers.filter((b) => b.new_date_choice && b.new_date_choice.date !== 'cancel').length, waiting: answers.filter((b) => b.status === 'new_dates').length,

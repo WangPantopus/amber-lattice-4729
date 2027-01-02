@@ -156,8 +156,8 @@ const paidExtras = (b) => rules.extraHolds(b).filter((hold) => hold.paid);
 const centsOf = (holds) => holds.reduce((sum, hold) => sum + hold.amount_cents, 0);
 /** Paid extra work that a lower price gives back: `pay.gives_back`, its bills, written with that price. Not one whose bank has refused that for good (`pay.stays`, ./money.js, letGo). Nothing else sends it back. */
 const goesBack = (b) => paidExtras(b).filter((hold) => (payOf(b)?.gives_back || []).includes(hold.invoice_id) && !(payOf(b)?.stays || []).includes(hold.invoice_id));
-/** Its home's yes, or only a new price, waits for nothing but that: no card was asked since that price, so no payment of it is unknown. */
-const backFirst = (b) => goesBack(b).length > 0 && payOf(b)?.unasked === true && !unfinished({ ...b, proposal: withPay(b, { approved: null }) });
+/** Its home's yes, or only a new price, waits for nothing but that: no card was asked since that price, whatever tap the visit notes. Whether an older payment is open is for its bank to say (./money.js, openPayment). */
+const backFirst = (b) => b.status === 'payment_failed' && goesBack(b).length > 0 && payOf(b)?.unasked === true && !unfinished({ ...b, proposal: { ...withPay(b, { approved: null }), try: null } });
 /** What of it stays paid at this price, in cents. A new lower price gives back all but what its bank has refused. */
 const staysPaid = (b, total = b.price_cents) => centsOf(total === b.price_cents ? paidExtras(b).filter((hold) => !goesBack(b).includes(hold)) : paidExtras(b).filter((hold) => (payOf(b)?.stays || []).includes(hold.invoice_id)));
 // A card can't be charged less.

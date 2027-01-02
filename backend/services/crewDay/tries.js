@@ -143,7 +143,7 @@ const currentVisit = async (id, who) => (await require('./bookings').householdBo
 const began = (b, line) => again.answered(b) && Boolean(line?.at) && Date.parse(line.at) > Date.parse(b.proposal.case.known_at);
 /** Whether something of this visit is still being asked, or will be by itself, besides the tap `line`. */
 const pending = (b, line = null, now = Date.now(), id = line?.try_id) => Boolean(money().claimLive(b.hold_claimed_at) || money().claimLive(b.charge_claimed_at) || b.proposal?.letting_go || b.proposal?.late_holds || b.proposal?.claim || b.extra?.claim
-  || (b.proposal?.try && b.proposal.try.id !== id) || again.silent(b) || (again.unanswered(b) && !began(b, line))
+  || (b.proposal?.try && b.proposal.try.id !== id) || again.silent(b) || (again.unanswered(b) && !began(b, line) && !again.backFirst(b))
   // Nothing was taken so far, but its hold stands, and it is taken once the report is closed: that tap isn't over.
   || (again.answered(b) && b.proposal.case.known_open === true && !began(b, line))
   || (b.status === 'done' && b.problem_status !== 'open' && (b.household_confirmed_at || (b.charge_due_at && Date.parse(b.charge_due_at) <= now))));
@@ -178,6 +178,8 @@ function seen(b, line) {
     if (b.hold_state === 'placed' && (own(b, line) || (!bills.length && !line.later && b.payment_method_id === line.payment_method_id))) return 'held';
     return pending(b, line) ? null : 'done';
   }
+  // A yes to a lower price that is on record, while what was paid for extra work goes back first: no card is asked for it yet, so the tap itself is over.
+  if (way === 'problem-answer' && again.backFirst(b) && Date.parse(again.payOf(b).approved?.at) >= Date.parse(line.at)) return 'done';
   const [paid, held] = [['paid', 'refunded'].includes(b.status), b.hold_state === 'placed'];
   // The bank may tell us before the app does: then all that its word was for was there when it arrived. Whether it was this card, ./paymentYes.js (mustBeSame) has asked before.
   if (way === 'card-check' && b.invoice_id === before.invoice_id && (['paid', 'refunded'].includes(before.status) || (before.hold_state === 'placed' && held))) return 'done';
@@ -422,7 +424,8 @@ async function run(way, { bookingId, who, body }, act) {
       throw err;
     }
   }
-  const note = { id, at: line.at };
+  // A yes to an offer says to which: until it has an end nobody is offered the no to that one (./cases.js, yesUnderWay).
+  const note = { id, at: line.at, ...(way === 'problem-answer' && said.answer === 'accept' && said.offer_id ? { offer_id: String(said.offer_id) } : {}) };
   if (!await noted(booking.id, note)) {
     const ended = await turn(booking.id, line, 'refused', { ended_at: nowIso() }) || await read(booking.id, id);
     const now = await money().readBooking(booking.id);
