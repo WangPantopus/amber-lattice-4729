@@ -1291,7 +1291,7 @@ async function charge(row, { reason = 'due', quiet = false, card = null } = {}) 
     await freed();
     await letGo(booking);
     const now = await readBooking(booking.id);
-    return rules.basePart(now).price_cents < 0 ? stuck(day, now, (await goingBack(now).catch(() => null)) === 'refused' ? PAID_MORE : 'more is held for extra work than is due') : charge(now, { reason, quiet, card });
+    return rules.basePart(now).price_cents < 0 ? ((await goingBack(now).catch(() => null)) === 'refused' ? paidEnough(day, now) : stuck(day, now, 'more is held for extra work than is due')) : charge(now, { reason, quiet, card });
   }
   // Extra work was paid before the price went down, and that money is still on its way back: nothing is charged until it is, or less than agreed would be taken.
   // Nobody can read whether it is: the same.
@@ -1304,7 +1304,7 @@ async function charge(row, { reason = 'due', quiet = false, card = null } = {}) 
     return await goingBack(now).catch(unread) === 'coming' ? stuck(day, now, 'what was paid for extra work is still on its way back') : charge(now, { reason, quiet, card });
   }
   // It stays paid, and what is left is nothing, or less than a card can be asked for.
-  if (back === 'refused' && rules.basePart(booking).price_cents < 50) return stuck(day, booking, PAID_MORE);
+  if (back === 'refused' && rules.basePart(booking).price_cents < 50) return paidEnough(day, booking);
   // While an earlier payment is looked at no card is asked: the new one takes its place first (newCard), or its home is asked again.
   // `card` came with this charge and isn't the visit's yet: whatever else is said, the card that stands on the visit isn't asked in its place.
   let mayAsk = !card && !again.firstOpen(booking) && (JUST_GIVEN.includes(reason) || again.approved(booking) || (booking.status === 'done' && again.asReserved(booking) && await reservedFor(booking)));
@@ -1419,6 +1419,12 @@ const PAID_MORE = 'extra work was paid and its refund refused; that is all that 
 async function stuck(day, booking, why) {
   if (again.triesSince(booking) === QUIET_TRIES) await notices.chargeStuck(day, booking, why).catch(() => {});
   return patch(booking.id, { charge_claimed_at: null });
+}
+
+/** Extra work was paid, its bank refused to give that back, and it is all that is due by now, or more. The page says so, and staff give back what is too much. */
+async function paidEnough(day, booking) {
+  if (!again.paidMore(booking)) await patch(booking.id, { proposal: again.withPay(booking, { paid_more: true }) }, asRead(booking));
+  return stuck(day, booking, PAID_MORE);
 }
 
 /** The home as it stands after any payment of its own that already went through. */

@@ -149,6 +149,8 @@ const held = (b, now = Date.now()) => b.hold_state === 'placed' && Date.parse(b.
 /** What is or was held for what is still due, in cents; null when nothing ever was. */
 const heldCents = (b) => (b.hold_state === 'placed' ? rules.dueCents(b) : payOf(b)?.held_cents ?? null);
 
+/** What was paid for extra work is all that is due by now, or more, and its bank refused to give it back (./money.js, charge): nothing more is charged. The yes stays, so nothing is offered to pay. */
+const paidMore = (b) => payOf(b)?.paid_more === true;
 /** The bank wants the household's approval, and hasn't had it. */
 const bankAsks = (b) => b.status === 'payment_failed' && b.charge_failure === BANK;
 
@@ -282,6 +284,7 @@ function household(b, crewName, gone) {
   const due = m(rules.dueCents(b));
   const hold = !pay?.held_cents ? '' : gone ? ` The earlier hold of ${m(pay.held_cents)} is gone.` : ` The earlier hold of ${m(pay.held_cents)} is being let go.`;
   if (checking(b) && asksBank(b)) return { title: lookedInto(b) ? 'We\'re looking into your payment' : 'We\'re checking your payment', body: `${nothing(b)} Your card isn't asked meanwhile, so please don't pay in another way. This page says how it goes on.` };
+  if (checking(b) && paidMore(b)) return { title: 'Nothing more is charged', body: `You already paid ${m(apart(b))} for extra work, and ${m(b.price_cents)} is the price now. Our team looks at what goes back to you. You don't have to do anything.` };
   if (checking(b)) return { title: 'We\'re still checking with your bank', body: `We find out what happened before any card is asked again, so please don't pay a second time. We'll tell you how it went. Questions? Write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'}.` };
   // Its title, button and terms stay as they were before the bank's page: an app compares them before it sends its check. That the bank said yes is said here.
   if (bankAsks(b) && b.payment_approved) return { title: 'Your bank wants your approval', body: `${rules.extraHolds(b).some((hold) => !hold.paid) ? `Your bank approved what it asked you about. Your payment of ${due} to ${crewName} isn't taken yet.` : `Your bank approved this payment of ${due} to ${crewName}. It isn't taken yet.`} Pay with ${cards.label(b)} to finish it now. If you don't, it's taken by itself, usually within ten minutes.` };
@@ -297,9 +300,9 @@ function household(b, crewName, gone) {
 function line(b, side) {
   if (side === 'crew') return `${CREW.title}.`;
   const due = `${m(rules.dueCents(b))} is due.`;
-  return checking(b) ? 'We\'re checking the payment.' : waits(b) ? `${due} It waits for approval.` : bankAsks(b) ? `${due} The bank wants it approved.` : `${due} The card was refused.`;
+  return checking(b) && paidMore(b) ? 'Nothing more is charged.' : checking(b) ? 'We\'re checking the payment.' : waits(b) ? `${due} It waits for approval.` : bankAsks(b) ? `${due} The bank wants it approved.` : `${due} The card was refused.`;
 }
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { OFFER_WAITS, RIGHT_WAITS, answered, silent, SILENT_CASE, SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { paidMore, OFFER_WAITS, RIGHT_WAITS, answered, silent, SILENT_CASE, SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
