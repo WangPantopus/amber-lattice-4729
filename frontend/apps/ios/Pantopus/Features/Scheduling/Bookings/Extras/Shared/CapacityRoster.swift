@@ -100,7 +100,7 @@ struct CapacityHeaderCard: View {
 }
 
 /// One attendee / waitlist row: avatar (with no mark of its own: whoever books may be a guest), name, meta,
-/// optional status pill + kebab, and an optional full-width promote button.
+/// optional status pill + kebab, and an optional full-width opening review button.
 struct RosterRow: View {
     struct Promote {
         let isEnabled: Bool
@@ -174,12 +174,12 @@ struct RosterRow: View {
             Button(action: promote.onPromote) {
                 HStack(spacing: Spacing.s2 - 2) {
                     Icon(.arrowUp, size: 14, color: promote.isEnabled ? accent : Theme.Color.appTextMuted)
-                    Text("Promote to seat")
+                    Text("Check opening")
                 }
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(promote.isEnabled ? accent : Theme.Color.appTextMuted)
                 .frame(maxWidth: .infinity)
-                .frame(height: 34)
+                .frame(minHeight: 44)
                 .background(promote.isEnabled ? accentBackground : Theme.Color.appSurfaceSunken)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .pointerLift(cornerRadius: Radii.md)
@@ -188,7 +188,7 @@ struct RosterRow: View {
             .buttonStyle(.plain)
             .disabled(!promote.isEnabled)
             if !promote.isEnabled {
-                Text("Open a seat to promote")
+                Text("This class is full")
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.Color.appTextMuted)
             }

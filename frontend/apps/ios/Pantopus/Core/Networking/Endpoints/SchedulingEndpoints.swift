@@ -202,16 +202,52 @@ public enum SchedulingEndpoints {
         Endpoint(
             method: .get,
             path: "\(owner.pathPrefix)/event-types/\(eventTypeId)/waitlist",
-            query: query(owner)
+            query: query(owner),
+            cachePolicy: .reloadIgnoringLocalCacheData
         )
     }
 
+    /// Find a current opening without sending anything or reserving a time.
+    public static func waitlistOpening(
+        owner: SchedulingOwner,
+        entryId: String,
+        interval: (start: String, end: String)? = nil,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+    ) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "\(owner.pathPrefix)/waitlist/\(entryId)/opening",
+            query: query(owner, ["start_at": interval?.start, "end_at": interval?.end]),
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            retries: false,
+            dispatchGuard: dispatchGuard
+        )
+    }
+
+    private struct WaitlistInvitation: Encodable {
+        let opening: WaitlistOpeningResponse.Opening
+        let reviewedHostName: String?
+
+        enum CodingKeys: String, CodingKey {
+            case opening
+            case reviewedHostName = "reviewed_host_name"
+        }
+    }
+
     /// `POST /waitlist/:id/promote` — `{ ok: true }`.
-    public static func promoteWaitlist(owner: SchedulingOwner, entryId: String) -> Endpoint {
+    public static func promoteWaitlist(
+        owner: SchedulingOwner,
+        entryId: String,
+        reviewed: WaitlistOpeningResponse? = nil,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+    ) -> Endpoint {
         Endpoint(
             method: .post,
             path: "\(owner.pathPrefix)/waitlist/\(entryId)/promote",
-            query: query(owner)
+            query: query(owner),
+            body: reviewed.map { WaitlistInvitation(opening: $0.opening, reviewedHostName: $0.requestedHostName) },
+            retries: false,
+            dispatchGuard: dispatchGuard
         )
     }
 
@@ -416,8 +452,13 @@ public enum SchedulingEndpoints {
     }
 
     /// `GET /bookings/:id` — booking + attendees + minimal event type.
-    public static func getBooking(owner: SchedulingOwner, id: String) -> Endpoint {
-        Endpoint(method: .get, path: "\(owner.pathPrefix)/bookings/\(id)", query: query(owner))
+    public static func getBooking(owner: SchedulingOwner, id: String, fresh: Bool = false) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "\(owner.pathPrefix)/bookings/\(id)",
+            query: query(owner),
+            cachePolicy: fresh ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy
+        )
     }
 
     /// `GET /bookings/:id/available-slots?from&to&tz` — reschedule/reassign
