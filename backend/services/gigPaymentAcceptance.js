@@ -6,8 +6,16 @@ const { agreedFee, rateFor } = require('./taskFee');
 const { getStripeClient } = require('../stripe/getStripeClient');
 const { conflict, assertPaymentTerms, NEVER_PAID } = require('../stripe/gigPaymentProof');
 
+// The clock takes an attempt's row and then the task (guard_gig_stop_acceptance), a booking the task and then the row: when both begin together the database lets one
+// go (40P01), or one waits too long (55P03, after five seconds, so only once more). All that the function did is undone by then, and nothing but the database is asked
+// in between. No other error is asked again: 40001 is PostgREST's own to repeat.
+const AGAIN = { '40P01': 2, '55P03': 1 };
 async function rpc(name, args, key) {
-  const { data, error } = await db.rpc(name, args);
+  let { data, error } = await db.rpc(name, args);
+  for (let tries = 0; error && tries < (AGAIN[error.code] || 0); tries += 1) {
+    await new Promise((resolve) => { setTimeout(resolve, 50 + Math.random() * 200); });
+    ({ data, error } = await db.rpc(name, args));
+  }
   if (error) throw Object.assign(new Error('Could not save payment progress. Please retry.'), { statusCode: 503 });
   if (data?.error === 'FORBIDDEN') throw Object.assign(new Error('Your permission to manage this gig has changed.'), { statusCode: 403 });
   if (data?.error === 'BEING_BOOKED') throw Object.assign(conflict('I’m booking this one right now. Look again in a moment.'), { code: 'BEING_BOOKED' });

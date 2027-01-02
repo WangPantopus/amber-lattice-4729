@@ -334,7 +334,8 @@ function withoutContact(text) {
 }
 
 function inArea(day, point) {
-  if (!point || !Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) return false;
+  // No place is never the place 0, 0: a visit whose account was deleted has none (./forget.js).
+  if (point?.latitude == null || point.longitude == null || !Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) return false;
   const center = { latitude: Number(day.center_latitude), longitude: Number(day.center_longitude) };
   return distanceMeters(center, { latitude: Number(point.latitude), longitude: Number(point.longitude) })
     <= Number(day.radius_m) && !(day.pilot?.barriers || []).some((line) => require('./travel').crosses(line, center, point));

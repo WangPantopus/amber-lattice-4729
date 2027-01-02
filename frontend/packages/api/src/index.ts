@@ -22,6 +22,7 @@ export {
   AUTH_SESSION_CHANGE_KEY,
   authSessionMarker,
   configureApiClient,
+  accountDeletion,
   apiRequest,
   get,
   post,
