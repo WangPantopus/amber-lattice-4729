@@ -24,14 +24,14 @@ const LENGTHS = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
 export const rowsOf = (sheet: Sheet | null | undefined): AddOnRow[] =>
   (sheet?.list ?? []).map((one) => ({ key: one.id, id: one.id, name: one.name, minutes: one.minutes, price: (one.price_cents / 100).toFixed(2), paused: one.paused }));
 
-/** What is sent, or the sentence about what is missing. Nothing typed for a price is free. */
+/** What is sent, or the sentence about what is missing. Free is a typed 0: a price left empty is asked for. */
 export function draftsOf(rows: AddOnRow[]): { list: serviceBooking.AddOnDraft[]; problem: null } | { list: null; problem: string } {
   const list: serviceBooking.AddOnDraft[] = [];
   for (const row of rows) {
     const name = row.name.trim();
     if (!name) return { list: null, problem: 'Give each add-on a name, or remove it.' };
-    const cents = /^\s*\$?\s*0*(\.0{0,2})?\s*$/.test(row.price) ? 0 : parseDollars(row.price);
-    if (cents === null) return { list: null, problem: `Enter the price of ${name} as a dollar amount.` };
+    const cents = /^\s*\$?\s*(0+(\.0{0,2})?|\.0{1,2})\s*$/.test(row.price) ? 0 : parseDollars(row.price);
+    if (cents === null) return { list: null, problem: row.price.trim() ? `Enter the price of ${name} as a dollar amount.` : `Enter the price of ${name}, or 0 if it’s free.` };
     list.push({ id: row.id, name, minutes: row.minutes, price_cents: cents, paused: row.paused });
   }
   return { list, problem: null };
@@ -63,7 +63,7 @@ export default function AddOnsEditor({ sheet, rows, onChange }: {
                 </select>
               </label>
               <label className="min-w-0 text-xs text-app-text-secondary">Price
-                <input type="text" inputMode="decimal" autoComplete="off" value={row.price} placeholder="$0.00" onChange={(e) => change(row.key, { price: e.target.value })} className={`mt-1 ${INPUT}`} />
+                <input type="text" inputMode="decimal" autoComplete="off" value={row.price} placeholder="$15.00" onChange={(e) => change(row.key, { price: e.target.value })} className={`mt-1 ${INPUT}`} />
               </label>
             </div>
             <label className="flex min-h-8 items-center gap-2.5 text-sm text-app-text">

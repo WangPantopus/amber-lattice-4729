@@ -50,7 +50,7 @@ import CreditChoice from "./CreditChoice";
 import CouponField from "@/components/money/CouponField";
 import { apiError } from "@/components/money/money";
 import { creditName, creditsFor } from "@/components/scheduling/packages/credits";
-import { bankReturnUrl, checkPayment, confirmedPath, guestScope as bookingScope, keepGuestBooking, keepPayment, sendsAgain } from "./bookingPayment";
+import { bankReturnUrl, checkPayment, confirmedPath, guestScope as bookingScope, keepGuestBooking, dropPayment, keepPayment, sendsAgain } from "./bookingPayment";
 import { requestId } from "@/components/money/money";
 import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import IntakeForm, { BookingSessionChanged, useBookingActor } from "./IntakeForm";
@@ -166,8 +166,10 @@ export default function ConfirmFlow({
   const [manageToken, setManageToken] = useState<string | null>(null);
   const [checkOriginal, setCheckOriginal] = useState<"booking" | "coupon" | null>(null);
   const [termsChanged, setTermsChanged] = useState<string | null>(null);
-  // Asked for again after its price changed: the booking they have, at the price they agreed to; `held` while it isn't paid.
-  const [theirs, setTheirs] = useState<{ message: string; path: string; held: boolean } | null>(null);
+  // Asked for again after its price changed: the booking they have, at the price they agreed to. `held`, its link, while it isn't paid: to finish or to let go.
+  const [theirs, setTheirs] = useState<{ message: string; path: string; held: string | null } | null>(null);
+  const [lettingGo, setLettingGo] = useState(false);
+  const [stillHeld, setStillHeld] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // This email address has had its share of bookings as a guest: an account books on.
   const [emailFull, setEmailFull] = useState(false);
@@ -454,6 +456,28 @@ export default function ConfirmFlow({
     return true;
   };
 
+  // They don't want the time they hold at the price it was: it is given back, and the times show the price there is now.
+  const letGo = async () => {
+    const held = theirs?.held;
+    if (!held || lettingGo) return;
+    setLettingGo(true);
+    setStillHeld(null);
+    try {
+      await publicBooking.letGoByToken(held);
+      dropPayment(held);
+      dropPurchase(guestScope);
+      hold.current = null;
+      if (active.current) await goBackToPicker();
+    } catch (err) {
+      if (!active.current) return;
+      const refused = decodeError(err);
+      if (refused.kind === "error" && refused.code === "ALREADY_PAID") setTheirs({ message: refused.message, path: confirmedPath(held), held: null });
+      else setStillHeld(refused.message);
+    } finally {
+      if (active.current) setLettingGo(false);
+    }
+  };
+
   const removeCoupon = async () => {
     if (!(await leaveCheckout())) return;
     setCoupon(null);
@@ -621,7 +645,7 @@ export default function ConfirmFlow({
         } else if (decoded.kind === "error" && decoded.code === "BOOKED_AT_AGREED_PRICE") {
           const way = (err as { data?: { state?: "held" | "booked"; manageToken?: string | null; guest_receipt_token?: string } }).data;
           if (way?.manageToken && way.guest_receipt_token) keepGuestBooking(way.manageToken, way.guest_receipt_token, values.email.trim());
-          setTheirs({ message: decoded.message, held: way?.state === "held", path: way?.manageToken ? confirmedPath(way.manageToken) : "/app/scheduling/my-bookings" });
+          setTheirs({ message: decoded.message, held: way?.state === "held" ? way.manageToken ?? null : null, path: way?.manageToken ? confirmedPath(way.manageToken) : "/app/scheduling/my-bookings" });
         } else if (decoded.kind === "error" && decoded.code === "BOOKING_CHANGED") {
           setCheckOriginal("booking");
         } else if (decoded.kind === "error" && (decoded.code === "BOOKING_TERMS_CHANGED" || decoded.code === "ADD_ONS_CHANGED")) {
@@ -751,6 +775,17 @@ export default function ConfirmFlow({
         >
           {theirs.held ? "Finish paying" : "See your booking"}
         </button>
+        {theirs.held && (
+          <button
+            type="button"
+            onClick={() => void letGo()}
+            disabled={lettingGo}
+            className={clsx("mx-auto mt-2 flex min-h-11 items-center px-3 text-sm font-semibold hover:underline disabled:opacity-60", tk.text)}
+          >
+            Let this time go
+          </button>
+        )}
+        {stillHeld && <p className="mt-1 text-xs text-app-text">{stillHeld}</p>}
       </div>
     );
   }

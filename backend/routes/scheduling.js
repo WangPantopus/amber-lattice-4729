@@ -2284,10 +2284,12 @@ const recurringSchema = Joi.object({
   invitee_timezone: Joi.string().max(64).allow('', null),
   address: Joi.string().allow('', null), // as for one booking
   from_booking_id: Joi.string().uuid().allow(null),
+  add_on_ids: Joi.array().items(Joi.string().max(64)).max(addOns.MOST), // refused below
 });
 router.post('/bookings/recurring', withOwner('edit'), samePress, forgetPresses, validate(recurringSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et || et.owner_type !== req.scheduling.ownerType || et.owner_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
+  if (req.body.add_on_ids?.length) return res.status(422).json({ error: 'ADD_ONS_NOT_HERE', message: "Add-ons can't be booked with repeating visits." });
   try {
     const account = await bookingService.accountToRebook(et, {
       fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, phone: req.body.invitee_phone, actorId: req.user.id,

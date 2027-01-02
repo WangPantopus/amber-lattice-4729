@@ -1060,6 +1060,21 @@ router.post('/booking/:token/confirm-payment', previewLimiter, asyncHandler(asyn
   res.json({ booking, paid: true, ...claim });
 }));
 
+// A time still held for a card payment, given back: as canceling, by whoever has its link. One paid meanwhile stays (409 ALREADY_PAID).
+router.post('/booking/:token/let-go', requireSchedulingOn, bookingWriteLimiter, sameMoment, forgetPresses, asyncHandler(async (req, res) => {
+  const ctx = await loadByManageToken(req.params.token);
+  if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
+  try {
+    await bookingService.dropUnpaid(ctx.booking);
+  } catch (err) {
+    if (err instanceof bookingService.BookingError) return res.status(err.statusCode).json({ error: err.code, message: err.message });
+    logger.warn('[schedulingPublic] held time not let go', { bookingId: ctx.booking.id, error: err.message });
+    return res.status(503).json({ error: 'PAYMENT_CHECK_FAILED', message: "We couldn't check this payment. Please try again in a moment." });
+  }
+  forgetBooking(req, res, ctx.booking);
+  return res.json({ ok: true });
+}));
+
 // "Finish paying": the way to pay for a booking left unpaid. A manage link alone can't: only the customer, signed in.
 router.post('/booking/:token/pay', requireSchedulingOn, optionalAuth, bookingWriteLimiter, asyncHandler(async (req, res) => {
   const unchecked = { error: 'PAYMENT_CHECK_FAILED', message: "We couldn't check this payment. Please try again in a moment." };

@@ -171,6 +171,11 @@ export function payForBooking(token: string, guestReceiptToken?: string | null) 
   );
 }
 
+/** Gives back a time held for a card payment that is still open. 409 ALREADY_PAID: it was paid meanwhile, and stays. */
+export function letGoByToken(token: string) {
+  return post<{ ok: true }>(`${PUBLIC}/booking/${encodeURIComponent(token)}/let-go`, {});
+}
+
 /** One-click unsubscribe from reminder emails (transactional confirmations still sent). */
 export function unsubscribeByToken(token: string) {
   return post<{ ok: true }>(

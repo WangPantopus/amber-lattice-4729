@@ -947,13 +947,16 @@ async function clockAtPlace(eventType, ms) {
 }
 
 /**
- * Asked for again with the same add-ons after their price changed: the booking they have stays at the price they agreed to.
- * `state` in the answer: 'held' while its card payment is open (`unpaid`), 'booked' after. `wayTo` makes the way to it, as
- * the answer to an unchanged repeat has it. Only for a booking that is theirs and open.
+ * Asked for again with the same add-ons at another price: theirs changed since, or the page shows other sums than this
+ * booking was made at. The booking stays at the price they agreed to, and no card request goes to a page that shows another.
+ * `state` in the answer: 'held' while its card payment is open (`unpaid`), to finish or to let go (dropUnpaid); 'booked'
+ * after. `wayTo` makes the way to it, as the answer to an unchanged repeat has it. Only for a booking that is theirs and open.
  */
-async function assertSamePrice(booking, eventType, { unpaid, wayTo }) {
-  if (asAgreed(booking, eventType).price_cents === eventType.price_cents) return;
-  const sum = require('../businessMoney/shared').money(booking.policy_snapshot.total_cents);
+async function assertSamePrice(booking, eventType, { shown, unpaid, wayTo }) {
+  const { total_cents: total, price_cents: charged, deposit_cents: deposit } = booking.policy_snapshot;
+  const now = charged > 0 ? payments.chargeNowCents({ ...eventType, pay_when: 'booking', price_cents: total, deposit_cents: deposit }) : 0;
+  if (asAgreed(booking, eventType).price_cents === eventType.price_cents && (!shown || (shown.now === now && shown.total === total))) return;
+  const sum = require('../businessMoney/shared').money(total);
   const until = unpaid ? await clockAtPlace(eventType, bookingMoney.payUntilMs(booking)) : null;
   const err = new BookingError(`The price changed since. ${unpaid
     ? `This time is held for you at ${sum}, the price you agreed to${until ? `, until ${until}` : ''}. Finish paying to keep it.`
@@ -1048,7 +1051,7 @@ async function guestBooked(eventType, args, receipt, usedLink = null) {
   // Nothing of it is changed or paid for from a page that showed another price or other terms.
   const asReviewed = async () => {
     if (!eventType.added) return;
-    await assertSamePrice(booking, eventType, { unpaid: Boolean(clientSecret),
+    await assertSamePrice(booking, eventType, { shown: args.shown, unpaid: Boolean(clientSecret),
       wayTo: async () => ({ manageToken: await guestManageToken(booking, receipt), guest_receipt_token: receipt.token }) });
     if (args.shown?.changed) throw args.shown.changed;
   };
@@ -1266,6 +1269,20 @@ async function finishPaying(booking, user, guestToken = null) {
 }
 
 /**
+ * Lets go of a time held for a card payment nobody finished, before it runs out: its customer doesn't want it at that price.
+ * Nothing was taken, and the business never heard of it. Stripe says first whether it was paid meanwhile: then it stays.
+ */
+async function dropUnpaid(booking) {
+  if (!OPEN.includes(booking.status)) return;
+  const paid = () => new BookingError("You've paid for this booking, so it's yours.", 409, 'ALREADY_PAID');
+  if (booking.owner_type !== 'business' || booking.status !== 'pending' || !(booking.payment_id || isUnstarted(booking))) throw paid();
+  const pay = await payingFor(booking);
+  if (pay.closed) return;
+  if (!pay.clientSecret) throw paid();
+  await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; });
+}
+
+/**
  * A booking nobody has paid for yet, with the details its customer has just sent: they may have gone back from paying to
  * correct them. Checked as createBooking checks them; the same ones change nothing. Throws when they can't be saved.
  * @param {Object} details  as createBooking's: { durationMin, invitee, intakeAnswers, address }; `emailToo` for a guest,
@@ -1347,7 +1364,8 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
   // Nothing of it is changed or paid for from a page that showed another price or other terms.
   const asReviewed = async () => {
     if (!eventType.added) return;
-    await assertSamePrice(booking, eventType, { unpaid: Boolean(clientSecret), wayTo: async () => ({ manageToken: await manageTokenFor(booking.id, user) }) });
+    await assertSamePrice(booking, eventType, { shown: requested?.shown, unpaid: Boolean(clientSecret),
+      wayTo: async () => ({ manageToken: await manageTokenFor(booking.id, user) }) });
     if (requested?.shown?.changed) throw requested.shown.changed;
   };
   if (booking.status === 'pending' && (booking.payment_id || isUnstarted(booking))) {
@@ -2398,7 +2416,7 @@ module.exports = {
   guestBooked,
   linkIsFree, bookingForLinkUse,
   alreadyBooked,
-  finishPaying,
+  finishPaying, dropUnpaid,
   guestMayCancel,
   assertNoBlock,
   assertMayBook,

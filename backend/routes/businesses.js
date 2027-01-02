@@ -3681,8 +3681,8 @@ router.get('/:businessId/bookings', verifyToken, async (req, res) => {
         requester_name: b.invitee_name,
         catalog_item_id: b.event_type?.catalog_item_id || null,
         item_name: addOns.withNames(b.event_type?.name, addOns.chosenOf(b)) || null,
-        // With add-ons, the booking's own price: the service's would not fit its name.
-        price_cents: (addOns.chosenOf(b).length ? b.policy_snapshot.total_cents : b.event_type?.price_cents) ?? null,
+        // The service's public price, with what was added at its own. Never what this booking came to: the whole team reads this list.
+        price_cents: b.event_type?.price_cents == null ? null : addOns.chosenOf(b).reduce((sum, one) => sum + one.price_cents, b.event_type.price_cents),
         status: b.status === 'confirmed' ? 'accepted' : b.status,
         start_at: b.start_at,
         end_at: b.end_at,
