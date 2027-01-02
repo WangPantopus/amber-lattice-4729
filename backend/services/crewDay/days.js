@@ -467,7 +467,7 @@ async function update(day, fields, statuses = [day.status], { asRead = Boolean(f
 
 const week = () => require('./pilotWeek');
 /** Opens a day for booking, or sends it to Pantopus first when the crew's documents haven't been checked. */
-async function open(day, userId, { reviewed = false, asSent = false, checked = false, homes = null } = {}) {
+async function open(day, userId, { reviewed = false, asSent = false, checked = false, homes = null, ahead = null } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
   // With room for its least number of homes: a day that can't get them together is promised to nobody.
@@ -513,7 +513,7 @@ async function open(day, userId, { reviewed = false, asSent = false, checked = f
   const barriers = await teams.mark(newest).catch(async (err) => { await giveBack(); throw err; });
   const opened = await require('./oneRoute').taking(newest, newest.assigned_user_ids, () => update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...pilot.mark(), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar, ...barriers }, submitted_at: day.submitted_at || now,
     ...(guaranteed ? {} : { decide_by: start.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC().toISO() }), ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}) })).catch(async (err) => { await giveBack(); throw err; });
-  await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
+  await store.addEvent({ day: opened, actorUserId: ahead ? null : userId, actorRole: ahead ? 'system' : reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
   // Before anybody can be given a home's address.
   await notices.addressNote(opened).catch((err) => logger.warn('crewDay.address_note_untold', { crewDayId: opened.id, error: err.message }));
   await require('./requests').answerFrom(opened).catch((err) => logger.warn('crewDay.request_not_answered', { crewDayId: opened.id, error: err.message }));
@@ -533,7 +533,7 @@ async function editorOf(businessUserId, userId) {
  * Pantopus sets it up for the crew, which approves it before anyone can open the link.
  */
 /** `from`: the offer a day is opened from. Its options and extras keep their ids: homes agreed to exactly these (./reservations.js). */
-async function create(userId, body = {}, { operatorId = null, from = null } = {}) {
+async function create(userId, body = {}, { operatorId = null, from = null, ahead = null } = {}) {
   const businessUserId = String(body.business_id || '');
   if (!operatorId) await editorOf(businessUserId, userId);
   const form = parseForm(body, from ? { price_options: from.price_options, add_ons: from.add_ons } : {});
@@ -577,7 +577,7 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
   const request = body.request_id ? await require('./requests').forCrew(body.request_id, businessUserId) : null;
   const day = await insertWithCode({ kind: 'offer', business_user_id: businessUserId, created_by: operatorId ? null : userId, ...form,
     assigned_user_ids: team, ...ofTeam, status: operatorId ? 'awaiting_crew' : 'draft', prepared_by: operatorId, repeat_of: repeatOf });
-  await store.addEvent({ day, actorUserId: userId, actorRole: operatorId ? 'operator' : 'crew', kind: 'day_created', data: repeatOf ? { repeat_of: repeatOf } : {}, visibleTo: 'crew' });
+  await store.addEvent({ day, actorUserId: ahead ? null : userId, actorRole: ahead ? 'system' : operatorId ? 'operator' : 'crew', kind: 'day_created', data: repeatOf ? { repeat_of: repeatOf } : {}, visibleTo: 'crew' });
   if (request) await require('./requests').link(request, day, { byUserId: operatorId });
   if (operatorId) await notices.dayPrepared(day).catch(() => {});
   if (waits) await require('./duty').want(day, day.service_date).catch((err) => logger.warn('crewDay.duty_unasked', { crewDayId: day.id, error: err.message }));
@@ -695,13 +695,13 @@ async function saveForm(dayId, userId, body) {
 }
 
 /** POST /:id/open { not_taxed? }: a draft, a declined day put right, or the one Pantopus prepared, opened by the crew itself. `asSent`: from an offer that homes chose. */
-async function openDay(dayId, userId, body = {}, { asSent = false, homes = null } = {}) {
+async function openDay(dayId, userId, body = {}, { asSent = false, homes = null, ahead = null } = {}) {
   let day = await store.getDay(dayId);
   await requireCrew(day, userId, 'profile.edit');
   if (['open', 'pending_review'].includes(day.status)) return day;
   if (!['draft', 'declined', 'awaiting_crew'].includes(day.status)) throw new CrewDayError(409, 'DAY_NOT_DRAFT', "This Crew Day can't be opened now.");
   if (body.not_taxed === true && !taxSaid(day)) day = await update(day, { pilot: { ...day.pilot, not_taxed: true } });
-  return open(day, userId, { asSent, homes, checked: body.calendar_checked });
+  return open(day, userId, { asSent, homes, ahead, checked: body.calendar_checked });
 }
 
 /** Every reserved home hears that a conditional day goes ahead, once. */
