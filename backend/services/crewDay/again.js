@@ -244,7 +244,7 @@ const OFFER_WAITS = `${SILENT} You can accept this offer once we know. It stays 
 const apart = (b) => b.price_cents - rules.dueCents(b);
 /** Where the card stands, on the home's own page, while its bank is still being asked about an earlier hold: not "not charged", nobody knows. */
 const CARD_ASKED = 'Being checked';
-const nothing = (b) => (tookEarly(b) ? tookText(b) : asksBank(b) ? `${lookedInto(b) ? 'Pantopus is looking into' : 'We\'re still asking your bank about'} the earlier hold on your card.` : apart(b) ? `${m(apart(b))} was charged for extra work, and nothing else.` : gaveBack(b) ? BACK : 'Nothing was charged.');
+const nothing = (b) => (tookEarly(b) ? tookText(b) : asksBank(b) ? `${lookedInto(b) ? 'Pantopus is looking into' : 'We\'re still asking your bank about'} the earlier hold on your card.` : apart(b) ? `${m(apart(b))} was charged for extra work, ${rules.ENDED.includes(b.status) ? 'and it goes back to you.' : 'and nothing else.'}` : gaveBack(b) ? BACK : 'Nothing was charged.');
 
 /** What its card is asked for at this price, once all that goes back is back. */
 const dueFor = (b, total) => total - staysPaid(b, total);
