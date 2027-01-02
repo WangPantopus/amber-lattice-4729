@@ -30,15 +30,15 @@ function withWord(proposal, id, word) {
   if (late.some((one) => one.invoice_id === id)) return { ...proposal, late_holds: late.map((one) => (one.invoice_id === id ? { ...one, ...word } : one)) };
   return { ...proposal, letting_go: { ...mark, said: { ...mark.said, [id]: { ...mark.said?.[id], ...word } } } };
 }
-/** What stays on the visit of a hold that is over: its bank had taken the money of one of `over`, and nothing of it is left there, so all of it went back. */
-const backOf = (over) => (over.some((one) => one.taken_cents) ? { gave_back: { at: new Date().toISOString() } } : {});
+/** What stays on the visit of a hold that is over: its bank had taken the money of one of `over`, and nothing of it is left there, so all of it went back. What `proposal` says of extra work that went back stays (./money.js, toldBack). */
+const backOf = (over, proposal) => (over.some((one) => one.taken_cents) ? { gave_back: { at: new Date().toISOString(), ...(proposal?.gave_back?.extras ? { extras: proposal.gave_back.extras, early: true } : {}) } } : {});
 /** The same `proposal` without those of `ended`, and itself where that changes nothing. `first`: the mark's own may go too, and the next one takes its place. */
 function without(proposal, ended, { first = false } = {}) {
   const { late_holds: late = [], ...rest } = proposal;
   const left = late.filter((one) => !ended.has(one.invoice_id));
   const next = first && ended.has(rest.letting_go.invoice_id) && !rest.letting_go.also?.length && left.length ? left.shift() : null;
   if (!next && left.length === late.length) return proposal;
-  return { ...rest, ...backOf(remembered(proposal).filter((one) => ended.has(one.invoice_id))), ...(next ? { letting_go: { ...next, lost: true } } : {}), ...(left.length ? { late_holds: left } : {}) };
+  return { ...rest, ...backOf(remembered(proposal).filter((one) => ended.has(one.invoice_id)), proposal), ...(next ? { letting_go: { ...next, lost: true } } : {}), ...(left.length ? { late_holds: left } : {}) };
 }
 
 /** What the bank has said it took, by the newest of these records; null when it never said so. It is on record before anybody is told of it and before the visit has it, so it holds from then on. */
