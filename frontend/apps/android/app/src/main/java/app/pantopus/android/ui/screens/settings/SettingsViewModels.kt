@@ -35,10 +35,12 @@ import app.pantopus.android.ui.screens.shared.grouped_list.GroupedListUiState
 import app.pantopus.android.ui.screens.shared.grouped_list.RowControl
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /** Sentinel routes the Settings index can ask its host to push. */
@@ -878,49 +880,55 @@ class PrivacySettingsViewModel
                     _deletingAccount.value = false
                     return@launch
                 }
-                val deletedUserId = (authRepository.state.value as? AuthRepository.State.SignedIn)?.user?.id
-                val generation = authRepository.beginAccountDeletion()
-                try {
-                    val result = accountDeletion.deleteAccount(stepUpToken)
-                    if (authRepository.hasReplacementSession(generation)) return@launch
-                    // The server revokes the account's sessions before it deletes it
-                    // (and the deletion can still fail after that). When no success
-                    // comes back (timeout, dropped connection, a 401), a rejected
-                    // refresh only shows the deletion started.
-                    val signedOutByDeletion =
-                        when (result) {
-                            is NetworkResult.Success -> false
-                            is NetworkResult.Failure -> {
-                                val noAnswer = result.error is NetworkError.Transport || result.error == NetworkError.Unauthorized
-                                noAnswer && authRepository.refreshTokens() is AuthRepository.RefreshOutcome.AuthRejected
-                            }
+                // The server ends the session before it answers, and this screen may be gone by then. What the answer asks for
+                // here, forgetting the account and its keys, happens all the same.
+                withContext(NonCancellable) { deleteAccount(stepUpToken) }
+            }
+        }
+
+        private suspend fun deleteAccount(stepUpToken: String) {
+            val deletedUserId = (authRepository.state.value as? AuthRepository.State.SignedIn)?.user?.id
+            val generation = authRepository.beginAccountDeletion()
+            try {
+                val result = accountDeletion.deleteAccount(stepUpToken)
+                if (authRepository.hasReplacementSession(generation)) return
+                // The server ends the account's sessions once the account is gone. When no
+                // success comes back (timeout, dropped connection, a 401), a rejected
+                // refresh makes that likely, but it isn't the server's word for it.
+                val signedOutByDeletion =
+                    when (result) {
+                        is NetworkResult.Success -> false
+                        is NetworkResult.Failure -> {
+                            val noAnswer = result.error is NetworkError.Transport || result.error == NetworkError.Unauthorized
+                            noAnswer && authRepository.refreshTokens() is AuthRepository.RefreshOutcome.AuthRejected
                         }
-                    if (authRepository.hasReplacementSession(generation)) return@launch
-                    if (result is NetworkResult.Success) {
-                        _deletingAccount.value = false
-                        _deleteSheetVisible.value = false
-                        authRepository.eraseAllLocalState()
-                        appLock.clearTransientState()
-                        _accountDeleted.value = true
-                    } else if (signedOutByDeletion) {
-                        // Forget the account on this device; the login banner says
-                        // the deletion is unconfirmed rather than failed or done.
-                        _deletingAccount.value = false
-                        _deleteSheetVisible.value = false
-                        authRepository.signOut(SessionEndReason(SessionEndReason.ACCOUNT_DELETION_UNCONFIRMED, isSecurity = false))
-                        deletedUserId?.let { authRepository.removeRememberedAccount(it) }
-                        appLock.clearTransientState()
-                    } else if (result is NetworkResult.Failure) {
-                        _deletingAccount.value = false
-                        _deleteAccountError.value =
-                            result.error.message.ifBlank {
-                                "Failed to delete account. Please try again."
-                            }
                     }
-                } finally {
-                    authRepository.endAccountDeletion(generation)
+                if (authRepository.hasReplacementSession(generation)) return
+                if (result is NetworkResult.Success) {
                     _deletingAccount.value = false
+                    _deleteSheetVisible.value = false
+                    authRepository.eraseAllLocalState()
+                    appLock.clearTransientState()
+                    _accountDeleted.value = true
+                } else if (signedOutByDeletion) {
+                    // Forget the account on this device; the login banner says
+                    // the deletion is unconfirmed rather than failed or done.
+                    _deletingAccount.value = false
+                    _deleteSheetVisible.value = false
+                    // Forgotten before the sign-in screen opens and fills in its address.
+                    deletedUserId?.let { authRepository.removeRememberedAccount(it) }
+                    authRepository.signOut(SessionEndReason(SessionEndReason.ACCOUNT_DELETION_UNCONFIRMED, isSecurity = false))
+                    appLock.clearTransientState()
+                } else if (result is NetworkResult.Failure) {
+                    _deletingAccount.value = false
+                    _deleteAccountError.value =
+                        result.error.message.ifBlank {
+                            "Failed to delete account. Please try again."
+                        }
                 }
+            } finally {
+                authRepository.endAccountDeletion(generation)
+                _deletingAccount.value = false
             }
         }
 
