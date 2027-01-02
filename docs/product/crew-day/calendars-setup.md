@@ -68,7 +68,7 @@ Staff's list of switches names whatever is still missing.
 - **It can't be read for now** (no answer, a time limit, an error on their side): everything stays and it is tried again.
 - **Something of ours is wrong** (the client id, its secret, or the key that seals people's access): nothing is deleted, and
   staff hear once a day.
-- An open day that took fewer homes because of it takes no more than before until its crew sets the number again.
+- An open day that took fewer homes because of it takes no more than before until its crew sets another number.
 
 **Switching `CREW_DAY_CALENDAR_SYNC` off again:** open days then no longer look at the calendars and may take more homes
 within a minute. Tell the crews first. Nothing is read any more, and whoever connected a calendar can still disconnect it.

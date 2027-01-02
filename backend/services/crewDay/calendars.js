@@ -44,6 +44,8 @@ const NOW_MS = MINUTE;
 const AHEAD_DAYS = 62;
 const CONNECT_MS = 10 * MINUTE;
 const GOODBYE_MS = 3000;
+// A connection that is being made was touched this recently.
+const CONNECTING_MS = 2 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PRIVACY = 'Pantopus reads your main calendar, and only from when to when you are busy. Never what it is, where, or with whom. Nothing is written into your calendar.';
 
@@ -150,8 +152,8 @@ async function read(row, zone) {
     if (row.link.status !== 'active' || !row.finished) return row;
     const times = async (renew) => providers.busy(row.link.provider, await keyFor(row, { renew }), { from, to, zone });
     const list = await times(false).catch((err) => { if (err.kind !== 'key') throw err; return times(true); });
-    await mine(row.calendar_id, { busy: kept(list, from, to), read_at: began }, (q) => same(row)(q).or(`read_at.is.null,read_at.lt.${began}`));
-    await supabaseAdmin.from(LINKS).update({ last_synced_at: began }).eq('id', row.calendar_id);
+    const written = await mine(row.calendar_id, { busy: kept(list, from, to), read_at: began }, (q) => same(row)(q).or(`read_at.is.null,read_at.lt.${began}`));
+    if (written) await supabaseAdmin.from(LINKS).update({ last_synced_at: began }).eq('id', row.calendar_id).eq('status', 'active');
   } catch (err) {
     if (err.kind === 'refused') {
       // Only the very grant that was refused: another server may have a newer key, or somebody just connected it again.
@@ -456,7 +458,7 @@ async function page(businessUserId, userId) {
     on: true, can_edit: edits, business_id: String(businessUserId),
     providers: providers.KEYS.map((key) => ({ key, label: providers.label(key), open: isOpen(key), text: isOpen(key) ? `Connect ${providers.label(key)}` : `${providers.label(key)} can't be connected yet.` })),
     calendars: rows.map(told), may_connect: { myself: true, teams: edits ? [...live].map(([id, name]) => ({ id, name })) : [] },
-    privacy_text: [PRIVACY, ...staysThere(rows)].join(' '),
+    privacy_text: [PRIVACY, ...staysThere(rows), ...twoAccounts(rows, userId)].join(' '),
   };
 }
 
@@ -474,12 +476,15 @@ async function pageWhileOff(businessUserId, userId) {
       for: { kind: row.team_id ? 'team' : 'person', id: row.team_id || row.link.user_id, name: (row.team_id ? (data || []).find((team) => team.id === row.team_id)?.name : names.get(row.calendar_id)) || 'your team' },
       mine: true, state: stateOf(row) === 'current' ? 'stale' : stateOf(row), title: 'Not read now', text: 'Calendars are switched off at Pantopus. This one isn\'t read, and nothing goes by it. Disconnect it to delete its busy times and its keys.',
       read_at: row.read_at, read_text: readText(row), can: { refresh: false, connect_again: false, disconnect: true } })),
-    may_connect: { myself: false, teams: [] }, privacy_text: [PRIVACY, ...staysThere(rows, false)].join(' '),
+    may_connect: { myself: false, teams: [] }, privacy_text: [PRIVACY, ...staysThere(rows, false), ...twoAccounts(rows, userId)].join(' '),
   };
 }
 /** What the person has to do over there themself. */
 const staysThere = (rows, offered = true) => providers.KEYS.filter((key) => !providers.endsThere(key) && ((offered && isOpen(key)) || rows.some((row) => row.link.provider === key)))
   .map((key) => `${providers.label(key)} keeps Pantopus on its list after you disconnect it here. Take it off in your account there.`);
+/** Which of their accounts a calendar belongs to isn't known here, so the first of two can't be given back (giveBack). */
+const twoAccounts = (rows, userId) => providers.KEYS.filter((key) => providers.endsThere(key) && rows.some((row) => row.link.provider === key && String(row.link.user_id) === String(userId)))
+  .map((key) => `If you connect two ${providers.label(key)} accounts, the one you disconnect first may keep Pantopus on its list. Take it off in that account.`);
 
 // ── Connecting ─────────────────────────────────────────────────
 
@@ -540,6 +545,8 @@ async function finish(userId, body = {}) {
   if (!asked.calendar && !await prepare(id, asked, teamId)) return waitFor(id, asked, answer);
   let given = null;
   try {
+    // One that is connected again says so first, as a new one does by being there (giveBack).
+    if (asked.calendar) await supabaseAdmin.from(LINKS).update({ updated_at: nowIso() }).eq('id', id);
     const keys = await providers.exchange(asked.provider, { code: body.code, verifier: asked.verifier, redirectUri: back() });
     given = keys.refresh;
     if (!keys.ticked) throw new providers.CalendarError('not_ticked', 'without the busy times');
@@ -550,7 +557,7 @@ async function finish(userId, body = {}) {
     // Nothing of it stays here. One that was connected before and is being connected again is over, unless it wasn't touched.
     if (!asked.calendar) await supabaseAdmin.from(LINKS).delete().eq('id', id);
     else if (given && err.kind !== 'not_ticked') await supabaseAdmin.from(LINKS).update({ status: 'revoked', access_token_enc: null, refresh_token_enc: null, updated_at: nowIso() }).eq('id', id);
-    if (given) await giveBack(asked.provider, given, userId);
+    if (given) await giveBack(asked.provider, given, userId, { except: id });
     if (err.kind === 'refused') {
       // The other tap may have used this code for the calendar that is connected again.
       if (asked.calendar) return waitFor(id, asked, answer);
@@ -608,13 +615,14 @@ function lasting(row) {
 const untold = (provider, message) => logger.warn('crewDay.calendar_not_given_back', { provider, error: message });
 /**
  * Tells the other side that the permission is over, where it has a way. There it is one permission for all that the person connected with that account, and which account it was isn't
- * known here: so only once nothing else of theirs is connected there. `all`: their account here ends. It never throws: our own keys are gone all the same.
+ * known here: so only once nothing else of theirs is connected there, or just being connected. `except`: the one it is about. `all`: their account here ends. It never throws: our own keys are gone all the same.
  */
-async function giveBack(provider, key, userId, { all = false } = {}) {
+async function giveBack(provider, key, userId, { all = false, except = null } = {}) {
   try {
     if (!providers.endsThere(provider)) return;
     if (!all) {
-      const { count, error } = await supabaseAdmin.from(LINKS).select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('provider', provider).eq('status', 'active');
+      const others = supabaseAdmin.from(LINKS).select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('provider', provider).or(`status.eq.active,updated_at.gte.${new Date(Date.now() - CONNECTING_MS).toISOString()}`);
+      const { count, error } = await (except ? others.neq('id', except) : others);
       if (error) return void untold(provider, error.message);
       if (count) return;
     }

@@ -115,10 +115,26 @@ const rawMinutes = (options, raw) => (has(options) ? options : raw);
 
 // Without the pilot's limits (./pilot.js) only these open on the crew's own word, for its tax and for its insurance. Whatever is added to rules.SERVICES later stays closed by itself.
 const OWN_WORD = ['gutter_cleaning'];
+/** The kinds whose packages ask the crew about its insurance. */
+const askedKinds = () => rules.SERVICE_KEYS.filter((service) => !OWN_WORD.includes(service) && kindOf(service)?.covered);
 /** Whether the tax of this work has to be looked up. `free`: a day without the pilot's limits. Otherwise a kind that is new, as soon as its switch is on. */
 const looksUpTax = (day, free) => (free ? !OWN_WORD.includes(day.service) : Boolean(kindOf(day.service)?.isNew) && on(day.service));
 /** The kinds no day without the pilot's limits opens for, with a tax lookup or without: nothing here asks the crew whether its insurance covers them. "Something else" names no work at all. */
 const closedKinds = () => rules.SERVICE_KEYS.filter((service) => !OWN_WORD.includes(service) && (service === 'other' || !kindOf(service)?.covered));
+/** Why no day of this kind can open now, in words, or null. Only without the pilot's limits. */
+function whyClosed(service) {
+  if (!require('./pilot').setting.ended() || OWN_WORD.includes(service)) return null;
+  const { label } = rules.SERVICES[service];
+  if (service === 'other') return 'A Crew Day has to name its kind of work, so this day can\'t open. You can keep it as a draft.';
+  if (closedKinds().includes(service)) return `${label} can't open yet: we have no way yet to confirm that your insurance covers it. You can keep this day as a draft.`;
+  if (typeof require('./workTax').source.ask !== 'function') return `${label} can't open yet: we can't confirm its sales tax yet. You can keep this day as a draft.`;
+  return on(service) ? null : `${label} can't open yet. You can keep this day as a draft.`;
+}
+/** A kind of work in the crew's form. The label says it too: that is what every app shows. */
+function choice(service) {
+  const [why, { label }] = [whyClosed(service), rules.SERVICES[service]];
+  return why ? { label: `${label} (draft only for now)`, closed_text: why } : { label };
+}
 /** Whether the crew confirmed that its insurance covers this very work, where that is asked. */
 const confirmed = (day) => OWN_WORD.includes(day.service) || Boolean(day.price_options?.some((option) => option.package === OTHER && option.covered === true));
 
@@ -131,8 +147,7 @@ async function mayBeSeen(day) {
   const free = require('./pilot').setting.ended();
   const { label } = rules.SERVICES[day.service];
   if (free && closedKinds().includes(day.service)) {
-    throw new CrewDayError(409, 'KIND_CLOSED', day.service === 'other' ? 'A Crew Day has to name its kind of work, so this day can\'t open. You can keep it as a draft.'
-      : `${label} can't open yet: we have no way yet to confirm that your insurance covers it. You can keep this day as a draft.`);
+    throw new CrewDayError(409, 'KIND_CLOSED', whyClosed(day.service));
   }
   if (looksUpTax(day, free)) await require('./workTax').mustKnowDay(day);
   if (free && !confirmed(day)) {
@@ -381,4 +396,4 @@ function proofView(booking, day, events, signed) {
     .map(({ paths, ...one }) => ({ ...one, photos: signed.filter((photo) => paths.includes(photo.path)) })), proof_note: said.proof_note || null };
 }
 
-module.exports = { KINDS, closedKinds, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, applies, agreement, quoteFields, checkRevision, current, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };
+module.exports = { KINDS, closedKinds, askedKinds, choice, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, applies, agreement, quoteFields, checkRevision, current, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };

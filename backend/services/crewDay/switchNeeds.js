@@ -86,11 +86,12 @@ async function of(key) {
 
 /** What stays closed or as it was once the pilot's limits end, for staff beside that setting: { partly, open_days }. `open_days` is null while the database doesn't say. */
 async function withoutLimits() {
+  const kinds = require('./packages').askedKinds().map((key, i) => { const { label } = require('./rules').SERVICES[key]; return i ? label.toLowerCase() : label; });
   const open = () => supabaseAdmin.from('CrewDay').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress']).eq('pilot->>payout_rules', '1');
   const [{ missing }, all, free] = await Promise.all([tax(), open(), open().eq('pilot->>no_limits', 'true')]);
   const unread = all.error || free.error;
   if (unread) logger.warn('crewDay.open_days_not_counted', { error: unread.message });
-  return { partly: ['Only gutter cleaning opens on the crew\'s own word for its sales tax.', `Leaf cleanup, pressure washing and window washing open only with the packages, where the crew confirms its insurance${missing.length ? ', and not yet: their sales tax can\'t be looked up' : ''}.`, ...closedWithoutLimits()],
+  return { partly: ['Only gutter cleaning opens on the crew\'s own word for its sales tax.', ...when(kinds.length, `Only with the packages, where the crew confirms its insurance: ${kinds.length ? listed(kinds) : ''}.${missing.length ? ' Not yet: their sales tax can\'t be looked up.' : ''}`), ...closedWithoutLimits()],
     open_days: unread ? null : { with_limits: all.count - free.count, without_limits: free.count } };
 }
 
