@@ -37,7 +37,7 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { readAllRows, readByIds, orderFulfillment, taxHeld: taxHeldOf, feesNow } = require('./businessMoney/shared');
+const { readAllRows, readByIds, orderFulfillment, taxHeld: taxHeldOf, feesNow, backInAll } = require('./businessMoney/shared');
 const { capturedFeeCents, feeWorkerShare } = require('../stripe/gigPaymentProof');
 const fees = require('./businessMoney/feeCorrection');
 const { refundedAtShare, keptBy } = require('./walletSettlementService');
@@ -150,7 +150,8 @@ async function markInWallet(businessId, payments) {
 
 /** paid_out | disputed_held | waiting for a payment's share (see the file's notes; `in_wallet` from markInWallet). */
 function bucketOf(p) {
-  if ((p.payment_status === 'transferred' || p.transfer_completed_at) && !p.in_wallet) return 'paid_out';
+  // (Or Pantopus paid it itself, outside the payout job.)
+  if (((p.payment_status === 'transferred' || p.transfer_completed_at) && !p.in_wallet) || p.metadata?.paid_by_hand) return 'paid_out';
   if (disputeHolds(p)) return 'disputed_held';
   return 'waiting';
 }
@@ -185,7 +186,10 @@ function feesAfterRefund(p, kept, { fee, card, taxHeld }) {
 
 /** One payment's figures for the statement. Pure. */
 function lineOf(payment) {
-  const p = feesNow(payment);
+  const now = feesNow(payment);
+  // What staff wrote down as given to the payer another way went back too: it is no fee, and not in the share.
+  const p = now.metadata?.paid_outside ? { ...now, refunded_amount: backInAll(now) } : now;
+  const otherWay = (p.refunded_amount || 0) - (now.refunded_amount || 0);
   const full = p.payment_status === 'refunded_full';
   const refunded = p.refunded_amount || 0;
   const stored = { fee: full ? 0 : (p.amount_platform_fee || 0), card: businessCardFee(p) };
@@ -200,7 +204,7 @@ function lineOf(payment) {
   const tip = full ? 0 : (['plan_tip', 'invoice_tip', 'booking_tip'].includes(p.sold_type) ? p.amount_total : (p.tip_cents || 0));
   const tax = full ? 0 : p.metadata?.tax_collected_by === 'pantopus' ? taxHeld : Number(p.metadata?.tax_cents || 0);
   const fulfillment = Math.min(paidToSend, Math.max(0, left - tip - tax));
-  return { full, refunded, fee, card, share, tip: paidToSend ? Math.min(tip, left) : tip,
+  return { full, refunded, ...(otherWay ? { otherWay } : {}), fee, card, share, tip: paidToSend ? Math.min(tip, left) : tip,
     tax: paidToSend ? Math.min(tax, Math.max(0, left - tip)) : tax,
     ...(taxHeld ? { taxHeld } : {}),
     ...(fulfillment ? { fulfillment, itemCharges: Math.min(itemCharges, fulfillment) } : {}), tipCard: tipCard === stored.card ? card : stored.card > card ? Math.min(card, Math.floor((tipCard * card) / stored.card)) : tipCard, bucket: bucketOf(p) };
@@ -721,7 +725,7 @@ async function statementFor(businessId, monthParam) {
         payment_id: p.id, on: dayIn(p.captured_at, range.time_zone), feature: featureOf(p), what: whatOf(p),
         customer: p.payer_id ? names.get(String(p.payer_id))?.first || 'Customer' : 'Guest', brought_by: p.fee_basis === 'own' ? 'own' : 'pantopus',
         rate_pct: p.fee_pct !== null && p.fee_pct !== undefined ? Number(p.fee_pct) : null,
-        paid_cents: p.amount_total, refunded_cents: l.refunded, tip_cents: l.tip, tax_cents: l.tax, ...(l.fulfillment ? { fulfillment_cents: l.fulfillment, item_charges_cents: l.itemCharges } : {}), pantopus_fee_cents: l.fee,
+        paid_cents: p.amount_total, refunded_cents: l.refunded, ...(l.otherWay ? { refunded_another_way_cents: l.otherWay } : {}), tip_cents: l.tip, tax_cents: l.tax, ...(l.fulfillment ? { fulfillment_cents: l.fulfillment, item_charges_cents: l.itemCharges } : {}), pantopus_fee_cents: l.fee,
         card_fee_cents: l.card, yours_cents: l.share, payout: l.bucket, ...(split ? { location: split.nameOf(p) } : {}),
       };
     }),

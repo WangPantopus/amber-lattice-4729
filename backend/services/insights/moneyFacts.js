@@ -106,7 +106,7 @@ async function earnedOf(userId, span) {
   for (const p of payments) {
     const share = shareOf(p);
     add(kinds, p.payment_type === 'tip' || TIPS.has(p.sold_type) ? 'tip' : kindOf(p), share);
-    if (share > 0 && CLEARING.has(p.payment_status)) {
+    if (share > 0 && CLEARING.has(p.payment_status) && !p.metadata?.paid_by_hand) {
       clearing.cents += share;
       if (OPEN_DISPUTE(p)) clearing.disputed_cents += share;
       else clearing.ready.push(p.payout_after || p.cooling_off_ends_at);

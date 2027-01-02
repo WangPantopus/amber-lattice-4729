@@ -102,6 +102,13 @@ function feesNow(payment) {
   return { ...payment, amount_platform_fee: fee, ...(Number.isInteger(share) ? { amount_to_payee: share } : {}), metadata: rest };
 }
 
+/** What the payer of a payment got back of it in all: what was refunded or taken by their bank, and what staff wrote down as given to them another way (dispatch/payments.js settleOutside). Pure. */
+function backInAll(payment) {
+  const back = Number(payment.refunded_amount) || 0;
+  const outside = payment.metadata?.paid_outside;
+  return outside ? Math.min(payment.amount_total, Math.max(back, outside.refunded_before + outside.cents)) : back;
+}
+
 /**
  * The sales tax Pantopus holds of any payment, in cents: what it collects and sends in, and so in nobody's share. One rule for every reader (the
  * payment page, the statement and its file, and Insights, by payment_held_tax in the database). Only where the sale's own stored terms say that Pantopus
@@ -427,7 +434,7 @@ function orderTaxTerms(order, decision) {
 }
 
 module.exports = {
-  feesNow,
+  feesNow, backInAll,
   orderTaxTerms,
   money, dayText, businessTimeZone, businessClock, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
   personNames, withHouse, withoutHouse, opensHouses, readAllRows, readByIds, isStripeFault, orderFulfillment, heldOrderTax, heldOrderParts, taxHeld, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,

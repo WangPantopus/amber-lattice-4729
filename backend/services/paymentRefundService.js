@@ -25,6 +25,10 @@ function isPayerSelfRefundable(payment) {
     && !NON_SELF_REFUNDABLE_META_TYPES.has(payment.metadata?.type),
   );
 }
+/** Staff wrote down that they paid its payee themselves (dispatch/payments.js writePaidByHand): only what is still the payer's goes back. Asked where a refund begins, with the payment locked. */
+const paidByHandWords = (owedCents) => (owedCents > 0
+  ? `The Pantopus team paid the payee their part by hand, as they wrote down. Only ${require('./businessMoney/shared').money(owedCents)} of this payment still has to go back. A bigger refund would pay the rest out a second time, so none was sent.`
+  : 'The Pantopus team paid this money to its payee by hand, as they wrote down. A refund would pay it out a second time, so none was sent.');
 async function rpc(name, args) {
   const { data, error } = await db.rpc(name, args);
   if (error || !data) throw Object.assign(fail('Refund progress could not be saved. Retry the same request.', 503, 'refund_save_pending'), { dbCode: error?.code || null });
@@ -32,7 +36,7 @@ async function rpc(name, args) {
     const status = data.error === 'NOT_FOUND' ? 404 : ['FORBIDDEN', 'SUPPORT_REQUIRED'].includes(data.error) ? 403 : 409;
     const err = fail(data.error === 'SUPPORT_REQUIRED' ? (data.reason === 'GIG_FEE_OPEN' ? FEE_OPEN_MESSAGE : data.reason === 'GIG_FEE' ? FEE_REFUND_MESSAGE
       : 'Payment has been released to the worker. Contact support for a refund.') :
-      `Refund could not continue (${data.error}).`, status, data.error);
+      data.error === 'PAID_BY_HAND' ? paidByHandWords(data.owed_cents) : `Refund could not continue (${data.error}).`, status, data.error);
     if (data.request) { err.refundRequest = publicRequest(data.request); err.refundRow = data.request; }
     throw err;
   }
@@ -808,6 +812,10 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     }
     let records = await localRecords(payment);
     request = records.requests.find(r => r.id === id);
+    // Staff wrote down that the payer got what was owed to them another way (dispatch/payments.js settleOutside). One that is open began before that.
+    if (payment.metadata?.paid_outside && !['pending', 'requires_action'].includes(request?.status)) {
+      throw fail('The customer got this money back another way, as the Pantopus team wrote down. A refund would give it to them twice, so none was sent.', 409, 'PAID_OUTSIDE');
+    }
     // What was given back before decides; a request by its old id counts only for who doesn't say it.
     if (staffPart && (refundedBefore !== null || !request || turnedDown(request))) id = staffPartId(payment.id, refundedBefore ?? 0, records.requests);
     else if (staff && !staffPart) id = staffRestId(payment.id, id, records.requests);

@@ -1249,7 +1249,10 @@ export interface OpenMoneyRow {
   intent_id: string | null;
   event: string | null;
   owner: { id: string; name: string; you: boolean } | null;
-  log: { did: 'taken' | 'resolved' | 'reopened' | 'closed'; by: string; at: string; note: string | null }[];
+  /** `paid_cents`: what whoever resolved it said they had sent the payee by hand. */
+  log: { did: 'taken' | 'resolved' | 'reopened' | 'closed'; by: string; at: string; note: string | null; paid_cents?: number | null }[];
+  /** What the payee has to be paid by hand: whoever resolves it says whether that was sent. Absent from older servers. */
+  pay_cents?: number | null;
   can: ('take' | 'close' | 'resolve' | 'reopen')[];
 }
 /** A business says that a sale's customer was its own already (backend/services/businessMoney/feeCases.js). Only staff read `evidence`. */
@@ -1290,8 +1293,8 @@ export async function getOpenMoney(subject?: string | null): Promise<{ open: Ope
 export async function askBankAboutMoney(subject: string): Promise<{ text: string; known: boolean; until: string | null; asked_at: string }> {
   return get('/api/admin/payment-ops/open-money/bank', { subject });
 }
-/** `from`: who had it on the page. `kind`: what was wrong on the page. No money moves. `close`: staff gave it back at Stripe, so our own refund isn't sent any more; Stripe's own list decides. */
-export async function actOnOpenMoney(subject: string, step: { action: 'take'; from: string | null } | { action: 'resolve'; note: string; kind: string } | { action: 'close' } | { action: 'reopen' }): Promise<{ item: OpenMoneyRow }> {
+/** `from`: who had it on the page. `kind`: what was wrong on the page. No money moves. `paid_cents`: where the row has `pay_cents`, that sum once it was sent to the payee by hand, or 0. `close`: staff gave it back at Stripe, so our own refund isn't sent any more; Stripe's own list decides. */
+export async function actOnOpenMoney(subject: string, step: { action: 'take'; from: string | null } | { action: 'resolve'; note: string; kind: string; paid_cents?: number } | { action: 'close' } | { action: 'reopen' }): Promise<{ item: OpenMoneyRow }> {
   return post('/api/admin/payment-ops/open-money', { subject, ...step });
 }
 /** A yes corrects the fee, once; a no changes nothing. The business reads `note`. */

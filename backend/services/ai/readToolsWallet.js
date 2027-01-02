@@ -235,6 +235,8 @@ async function pendingRelease(userId) {
     .from('Payment')
     .select('id, amount_total, amount_to_payee, cooling_off_ends_at, payment_status, gig_fee:metadata->gig_fee')
     .eq('payee_id', userId)
+    // (What Pantopus paid them itself never comes to the wallet.)
+    .is('metadata->paid_by_hand', null)
     .in('payment_status', ['captured_hold', 'transfer_scheduled', 'transfer_pending'])
     .or('dispute_id.is.null,dispute_status.eq.won');
   if (error) throw new Error(`Pending release read failed: ${error.message}`);
@@ -516,7 +518,7 @@ const RELEASED_STATUSES = new Set(['transferred', 'succeeded']);
 
 // Only the metadata the screens' rules read: the kind of order, an invoice's business, a charged fee, and the terms a share is worked out by after a refund.
 // The rest (a tip's delivery receipts, provider references) is never read.
-const SHARE_TERMS = ['repriced_refunded_amount', 'original_to_payee_cents', 'original_platform_fee_cents', 'role', 'business_card_fee_cents', 'card_fee_by', 'tip_card_fee_by', 'card_fee_cents', 'card_fee_source', 'card_fee_reported_at', 'tax_collected_by', 'tax_cents',
+const SHARE_TERMS = ['paid_outside', 'paid_by_hand', 'repriced_refunded_amount', 'original_to_payee_cents', 'original_platform_fee_cents', 'role', 'business_card_fee_cents', 'card_fee_by', 'tip_card_fee_by', 'card_fee_cents', 'card_fee_source', 'card_fee_reported_at', 'tax_collected_by', 'tax_cents',
   'crew_day_booking_id', 'tax_rate_bp', 'pretax_cents', 'taxed_goods_cents', 'goods_tax_cents', 'taxed_fulfillment_cents', 'fulfillment_tax_cents', 'fulfillment_cents', 'item_charges_cents',
   'fulfillment_mode'];
 const PAYMENT_COLUMNS = [
@@ -606,6 +608,7 @@ function disputeWords(payment, paid) {
 // the credit in their own wallet history once it arrived).
 function walletWords(payment, credit, zone, now) {
   if (credit) return `Credited to your wallet ${shortDay(credit.created_at, zone)} (${money(credit.amount)})`;
+  if (payment.metadata?.paid_by_hand) return `Pantopus paid you ${money(payment.metadata.paid_by_hand.cents)} another way; it isn't in your wallet`;
   if (payment.payment_status === 'disputed') return 'Held while the bank reviews a dispute; not in your balance';
   if (payment.payment_status === 'captured_hold') {
     const ends = payment.cooling_off_ends_at ? new Date(payment.cooling_off_ends_at) : null;
@@ -628,6 +631,7 @@ function paymentForModel(payment, { userId, zone, now, names, refunds, credits, 
   // What reached them, when their bank sent a refund back.
   const back = returnedRefunds.payerReads(Number(payment.refunded_amount || 0), paid ? returned.get(payment.id) : null);
   const refundedCents = back.cents;
+  const otherWay = Number(payment.metadata.paid_outside?.cents) || 0;
   // What a sold thing costs its seller is the seller's alone, as on the screens (payerPayment).
   // For whoever was paid, once a part went back, it is the fee that is left, as their amount is what they keep.
   const partBack = !paid && (payment.refunded_amount > 0 || payment.metadata.repriced_refunded_amount > 0) && payment.refunded_amount < payment.amount_total;
@@ -646,6 +650,7 @@ function paymentForModel(payment, { userId, zone, now, names, refunds, credits, 
     ...(!fee && platformFee > 0 ? cash('platform_fee', platformFee) : {}),
     ...(Number(payment.tip_amount || 0) > 0 ? cash('tip', payment.tip_amount) : {}),
     ...(refundedCents > 0 ? cash('refunded', refundedCents) : {}),
+    ...(otherWay > 0 ? { given_back_another_way: `${money(otherWay)} went back to ${paid ? 'you' : 'them'} another way, not to the card. It is no fee.` } : {}),
     ...(back.note ? { refund: `${back.note}.` } : requests.length ? { refund: refundWords(requests[0]), ...(requests.length > 1 ? { refund_requests: requests.length } : {}) } : {}),
     ...(payment.dispute_id || payment.payment_status === 'disputed' ? { dispute: disputeWords(payment, paid) } : {}),
     ...(wallet ? { wallet } : {}),

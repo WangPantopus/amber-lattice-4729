@@ -252,6 +252,8 @@ router.get('/pending-release', verifyToken, async (req, res) => {
     const releasingSoonItems = [];
 
     for (const p of (holdPayments || [])) {
+      // Pantopus paid them this one itself: it never comes here.
+      if (p.metadata?.paid_by_hand) continue;
       // A charged poster-fault fee pays the worker only its share of the fee.
       const amount = publicGigFee(p)?.worker_share_cents ?? (p.amount_to_payee || 0);
       const coolingEnds = p.cooling_off_ends_at ? new Date(p.cooling_off_ends_at) : null;

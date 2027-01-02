@@ -37,7 +37,7 @@ function kindOf(payment) {
 function payoutState(p) {
   if (p.payment_status === 'refunded_full') return 'refunded';
   if (disputeHolds(p)) return 'disputed';
-  if ((p.payment_status === 'transferred' || p.transfer_completed_at) && !p.in_wallet) return 'paid_out';
+  if (((p.payment_status === 'transferred' || p.transfer_completed_at) && !p.in_wallet) || p.metadata?.paid_by_hand) return 'paid_out';
   return 'on_its_way';
 }
 
@@ -50,6 +50,7 @@ function payoutText(p, timeZone = 'UTC') {
     return pantopusFee + cardFee > 0 ? 'Nothing to pay out: sales tax, which Pantopus sends in, and fees take what is left of this payment.'
       : 'Nothing to pay out: what is left of this payment is sales tax, which Pantopus sends in.';
   }
+  if (p.metadata?.paid_by_hand) return `Pantopus paid you ${shared.money(p.metadata.paid_by_hand.cents)} another way.`;
   if (state === 'paid_out') {
     const on = shared.dayText(p.transfer_completed_at, timeZone);
     return on ? `Paid out on ${on}.` : 'Paid out.';
@@ -58,7 +59,7 @@ function payoutText(p, timeZone = 'UTC') {
   if (p.in_wallet) return 'On its way to your payout account.';
   if (p.payout_after === 'infinity' || p.payout_after === Infinity) {
     // The delivery sets the earliest payout date. A visit without a date waits for a new booking.
-    return p.sold_type === 'catalog_order' ? 'Payout is on hold for this order.' : 'Held until a new visit is booked.';
+    return p.sold_type === 'catalog_order' ? 'Payout is on hold for this order.' : p.sold_type === 'dispatch' ? 'On hold: Pantopus is looking at this payment.' : 'Held until a new visit is booked.';
   }
   const times = [p.cooling_off_ends_at, p.payout_after].filter(Boolean).map((t) => Date.parse(t)).filter(Number.isFinite);
   const when = times.length ? shared.dayText(Math.max(...times), timeZone) : null;
@@ -73,8 +74,8 @@ function figures(row) {
   const tax = Number(p.metadata?.tax_cents || 0);
   const { total: sent, itemCharges: charges } = shared.orderFulfillment(p);
   // The fees, the tax that Pantopus sends in and the share are the statement's own, also after a refund that came once it was paid out.
-  const { refunded, fee: pantopusFee, card: cardFee, taxHeld = 0, share } = lineOf(p);
-  return { subtotal: p.amount_total - tip - tax - sent, ...(sent ? { sentFee: sent - charges, charges } : {}), tax, tip, paid: p.amount_total, refunded, pantopusFee, cardFee, taxHeld, ...(corrected ? { corrected } : {}), share: share + corrected };
+  const { refunded, otherWay = 0, fee: pantopusFee, card: cardFee, taxHeld = 0, share } = lineOf(p);
+  return { subtotal: p.amount_total - tip - tax - sent, ...(sent ? { sentFee: sent - charges, charges } : {}), tax, tip, paid: p.amount_total, refunded, otherWay, pantopusFee, cardFee, taxHeld, ...(corrected ? { corrected } : {}), share: share + corrected };
 }
 
 function lines(row) {
@@ -86,7 +87,9 @@ function lines(row) {
   if (f.tax) out.push({ key: 'tax', label: f.taxHeld || p.metadata?.tax_collected_by === 'pantopus' ? 'Sales tax' : 'Sales tax (passed through)', cents: f.tax, text: shared.money(f.tax) });
   if (f.tip) out.push({ key: 'tip', label: 'Tip', cents: f.tip, text: shared.money(f.tip) });
   out.push({ key: 'paid', label: 'Customer paid', cents: f.paid, text: shared.money(f.paid) });
-  if (f.refunded) out.push({ key: 'refunded', label: 'Refunded', cents: -f.refunded, text: `−${shared.money(f.refunded)}` });
+  const byCard = f.refunded - f.otherWay;
+  if (byCard) out.push({ key: 'refunded', label: 'Refunded', cents: -byCard, text: `−${shared.money(byCard)}` });
+  if (f.otherWay) out.push({ key: 'refunded_another_way', label: 'Given back another way', cents: -f.otherWay, text: `−${shared.money(f.otherWay)}` });
   const rate = p.fee_pct !== null && p.fee_pct !== undefined ? ` (${Number(p.fee_pct)}%)` : '';
   out.push({ key: 'pantopus_fee', label: `Pantopus fee${rate}`, cents: -f.pantopusFee, text: `−${shared.money(f.pantopusFee)}` });
   if (f.cardFee) {
