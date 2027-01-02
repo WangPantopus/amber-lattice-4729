@@ -70,8 +70,11 @@ async function jobCancelled(quote, businessName) {
   }
 }
 
-/** A notice to the business's team, once for its key. Answers false when one couldn't be saved. Never throws. */
-async function tellTeam(quote, { type, title, body, permissions = TEAM, key = null, metadata = {}, evenAcrossBlock = false }) {
+/**
+ * A notice to the business's team, once for its key. Answers false when one couldn't be saved. Never throws.
+ * @param {boolean} [notice.gone]  the quote and its chat are no more: nothing in the notice leads to them
+ */
+async function tellTeam(quote, { type, title, body, permissions = TEAM, key = null, metadata = {}, evenAcrossBlock = false, gone = false }) {
   try {
     if (!evenAcrossBlock && await acrossBlock(quote)) return true;
     await require('../businessNotifications').notifyBusinessTeam(quote.business_user_id, {
@@ -80,8 +83,9 @@ async function tellTeam(quote, { type, title, body, permissions = TEAM, key = nu
       title,
       body,
       icon: '🧾',
-      link: teamLink(quote),
-      metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.customer_user_id, amount_cents: quote.total_cents, ...metadata },
+      link: teamLink(gone ? { business_user_id: quote.business_user_id } : quote),
+      metadata: gone ? { business_id: quote.business_user_id, amount_cents: quote.total_cents }
+        : { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.customer_user_id, amount_cents: quote.total_cents, ...metadata },
       idempotencyKeyPrefix: `${type.replaceAll('_', '-')}:${quote.id}${key ? `:${key}` : ''}`,
       orThrow: true,
     });
@@ -314,7 +318,8 @@ function lastWord(quote, visit, customerId, now) {
  * A customer deletes their account, and their quotes go with it. Read before, while the quotes are there; `finish` is for
  * once the account is gone: the notices that name them lead nowhere then and go, and the team hears the last of each job
  * they had accepted (lastWord), once, with its date and amount. Never who it was, nor that an account was closed.
- * @returns {Promise<{ finish: () => Promise<void> }>}
+ * @returns {Promise<{ finish: (openBills?: Set<string>) => Promise<Set<string>> }>} openBills: final bills they haven't paid,
+ *   spoken of in their job's own notice. Answers those that were.
  */
 async function ofLeaving(customerId) {
   const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -334,7 +339,8 @@ async function ofLeaving(customerId) {
     return { quote: { ...quote, ...time }, word: lastWord(quote, visit, customerId, now) };
   }).filter((j) => j.word);
   return {
-    finish: async () => {
+    finish: async (openBills = new Set()) => {
+      const told = new Set();
       await readByIds(quotes.map((q) => q.id), (ids) => supabaseAdmin.from('Notification').delete().in('type', TEAM_NOTICES).in('metadata->>quote_id', ids));
       for (const { quote, word } of jobs) {
         /* eslint-disable no-await-in-loop -- a person's few jobs */
@@ -342,13 +348,17 @@ async function ofLeaving(customerId) {
         const when = require('./quoteCards').whenText(quote, zone)
           || `accepted ${DateTime.fromISO(quote.accepted_at || quote.created_at, { zone }).setLocale('en-US').toFormat('LLL d, yyyy')}`;
         const job = `${quote.title}, ${money(quote.total_cents)}, ${when}.`;
-        await tellTeam(quote, {
+        const billed = word === 'closed' && openBills.has(quote.balance_invoice_id);
+        const heard = await tellTeam(quote, {
           ...(word === 'cancelled' ? { type: 'quote_cancelled_by_customer', title: 'A customer cancelled the job', body: job }
-            : { type: 'quote_job_closed', title: 'This job is closed', body: `${job} The customer can't be reached through Pantopus any more.` }),
-          metadata: { user_id: null },
+            : { type: 'quote_job_closed', title: 'This job is closed', body: `${job} The customer can't be reached through Pantopus any more${billed ? ", so its bill can't be paid here" : ''}.` }),
+          ...(billed ? { permissions: [...TEAM, 'finance.view'] } : {}),
+          gone: true,
         });
+        if (billed && heard) told.add(quote.balance_invoice_id);
         /* eslint-enable no-await-in-loop */
       }
+      return told;
     },
   };
 }
