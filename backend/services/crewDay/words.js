@@ -362,7 +362,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true, st
   const state = (group, label, tone, line = null, deadline = null) => ({ group, label, tone, line: again.truly(b, line, 'crew', [day.title]), deadline_at: deadline });
   const asked = needsReply ? 'Wrote to you' : null;
   const { NOT_YET, keepsText } = require('./sure');
-  const off = !rules.ON_ROUTE.includes(b.status) ? null : staff ? cardForStaff(b, day, state) : rules.offRoute(b) ? state('reserved', NOT_YET, 'warn', canEdit ? `${b.proposal?.cant_reach ? 'You can\'t reach it today. Offer another time. ' : ''}${keepsText(b, day)}` : null) : null;
+  const off = !rules.ON_ROUTE.includes(b.status) ? null : staff ? cardForStaff(b, day, state) : rules.offRoute(b) ? state('reserved', NOT_YET, 'warn', canEdit ? keepsText(b, day, { reach: !b.proposal?.cant_reach }) : null) : null;
   // Of a card only Pantopus reads here.
   const holds = (text) => (staff ? text : null);
   switch (b.status) {
@@ -387,7 +387,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true, st
       if (needsReply) return state('needs_reply', 'Question', 'warn', asked);
       if (pilot.unsure(day, b.service_date)) return state('reserved', 'Not sure yet', 'warn', pilot.unsureText(b.service_date));
       if (!day.confirmed_at) return state('reserved', 'Reserved', 'info');
-      return b.hold_state === 'placed' ? state('ready', b.gate_ready_at ? 'Gate is ready' : 'Ready', 'good', holds('Card hold placed.')) : state('reserved', 'Reserved', 'good', again.asking(b) ? null : `Card hold is placed ${rules.holdWords(day)} before.`);
+      return b.hold_state === 'placed' ? state('ready', b.gate_ready_at ? 'Gate is ready' : 'Ready', 'good', holds('Card hold placed.')) : state('reserved', 'Reserved', 'good', holds(again.asking(b) ? null : `Card hold is placed ${rules.holdWords(day)} before.`));
     case 'on_the_way':
       if (rules.stopped(b)) return state('needs_reply', 'Stopped', 'warn', stoppedLine(b, canEdit));
       if (off) return off;
@@ -555,7 +555,7 @@ function crewDay(day, rows, { onRoute = false, opens = true, canEdit = false, se
       ? state('wrapping_up', 'No homes left', 'neutral', 'No homes left on the route', 'Nobody on this day is left to visit, and nobody is charged for work that wasn\'t done.')
       : state('wrapping_up', 'Work done', 'good', 'Every home is reported done', opens && rows.some((b) => b.status === 'done' && b.problem_status !== 'open')
         ? (rows.some(require('./debits').pausesCard)
-          ? 'Households can review the work. Some payments are waiting.' : 'Each household has 24 hours to look, and no card is charged before that.') : 'The route is finished.');
+          ? 'Households can review the work. Some payments are waiting.' : 'Each household has 24 hours to look at the work.') : 'The route is finished.');
   }
   const left = require('./places').leftOf(day, committed);
   return state('open', 'Confirmed', 'good', sure ? `Confirmed with ${count(sure, 'home')}` : 'You\'re committed to this day',

@@ -311,7 +311,7 @@ async function lateAnswered(day, booking, yes, asker = null) {
   if (rules.offRoute(booking)) {
     const plan = await planners(day);
     await crew(day, { type: visit('late_answered'), booking, to: plan, title: yes ? `A home says yes: ${later}` : 'A home keeps its hours', body: `${day.title}: ${yes ? `it agreed to ${later}` : `${yes === null ? 'no answer, so ' : ''}its visit stays ${agreed}`}. It isn't on the route yet. ${require('./sure').keepsText(booking, day)}` });
-    if (asker && !plan.includes(String(asker)) && (await crewPeople(day)).map(String).includes(String(asker))) await crew(day, { type: visit('late_answered'), to: [String(asker)], title: 'An answer about your time came', body: `${day.title}: whoever plans this day has it. Your page shows the stops to drive to.` });
+    if (asker && !plan.includes(String(asker)) && (await crewPeople(day)).map(String).includes(String(asker))) await crew(day, { type: visit('late_answered'), to: [String(asker)], title: 'News about your time', body: `${day.title}: whoever plans this day has it. Your page shows the stops to drive to.` });
   } else await crew(day, { type: visit('late_answered'), booking, title: yes ? `A home says yes: ${later}` : 'A home keeps its hours', body: yes ? `${day.title}: come ${later} today.` : `${day.title}: ${yes === null ? 'no answer, so ' : ''}its visit stays ${agreed}. If you can't make it, offer another day.` });
   if (yes === null) await household(day, booking, { type: visit('late_answered'), title: 'Your visit stays as you agreed', body: `You didn't answer about coming ${offer.early ? 'earlier' : 'later'}, so it stays ${agreed}.`, mail: false });
 }
@@ -548,7 +548,7 @@ async function homeReserved(day, booking, committed) {
 }
 /** A home that joined at the truck, once its money is held. The page has its address; a notice never does. */
 async function homeJoined(day, booking) {
-  await crew(day, { type: 'crew_day_new_booking', title: `A home joined your route: ${m(booking.price_cents)} held`, plain: 'A home joined your route', body: `${day.title}. Its card is held. It's your last stop, with its address.`, booking, key: `crew-day-joined:${booking.id}` });
+  await crew(day, { type: 'crew_day_new_booking', title: `A home joined your route: ${m(booking.price_cents)}`, plain: 'A home joined your route', body: `${day.title}. It's on your route now, as your last stop, with its address.`, booking, key: `crew-day-joined:${booking.id}` });
 }
 async function walkUpJoined(day, booking, title) {
   const { arrives_text: arrives } = booking.proposal.walk_up;
