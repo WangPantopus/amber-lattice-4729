@@ -14,8 +14,9 @@
  *   GET  /place-brief            — Place brief with external data
  *   GET  /property-profile       — Property intelligence profile
  *   GET  /pulse                  — Neighborhood Pulse (cold-start)
- *   GET  /conversations          — List user's AI conversations
+ *   GET  /conversations          — List user's AI conversations (?business_id=: the ones they had inside that business)
  *   GET  /conversations/:id/messages?cards= — One conversation's turns, with the cards the app can show
+ *   DELETE /conversations        — Delete all they had inside a business, closed ones too (?business_id=, required)
  *   DELETE /conversations/:id    — Delete a conversation
  *   POST /nudges/:id/fewer       — "Fewer like this" on a nudge or the morning brief
  *   POST /cards/:cardId/state    — What ran on one of the person's cards (done or dismissed)
@@ -42,6 +43,7 @@ const { checkDraftBudget } = require('../services/ai/assistantBudget');
 const agentService = require('../services/ai/agentService');
 const { getAuthorizedMail } = require('../services/ai/mailAccess');
 const { storeSummary } = require('../services/mailSummaries');
+const { BusinessAskError } = require('../services/ai/businessAsk');
 const nudgeEngine = require('../services/ai/nudges/engine');
 const cardState = require('../services/ai/cardState');
 const memory = require('../services/ai/memory');
@@ -115,6 +117,9 @@ const chatSchema = Joi.object({
   // The person's own uploads (POST /api/upload/ai-media hands back ai-photo: references) or image URLs.
   images: Joi.array().items(Joi.string().uri()).max(5).optional(),
   cards: cardsSchema.optional(),
+  // The business they are asking for (Business Mode). Apps that send none ask for the person, as before.
+  // Left out for the person's own; there but empty is refused, never taken for that.
+  business_id: Joi.string().uuid().lowercase().optional(),
   // The screen the person tapped Ask on (docs/product/ai-assistant-phase1-contract-2026-10-20.md §6).
   // Unknown surfaces are ignored; access is checked as that screen checks it.
   context: Joi.object({
@@ -187,6 +192,8 @@ router.get('/health', (req, res) => {
     status: 'ok',
     // Protocol support only. Each read checks identity and current access.
     crew_day_reads: 1,
+    // Ask inside a business: `business_id` on the chat, the list and the history. A client sends it only to a server that says so.
+    business_ask: 1,
     models: {
       chat: CHAT_MODEL,
       draft: DRAFT_MODEL,
@@ -197,7 +204,7 @@ router.get('/health', (req, res) => {
 // ─── Streaming Chat ─────────────────────────────────────────────────────────
 
 router.post('/chat', verifyToken, aiChatLimiter, validate(chatSchema), asyncHandler(async (req, res) => {
-  const { message, conversationId, coarseLocation, images, cards, context } = req.body;
+  const { message, conversationId, coarseLocation, images, cards, context, business_id: businessId } = req.body;
   const userId = req.user.id;
   // Action cards that create household tasks carry this session's scope, as the
   // tasks screen's own requests do (utils/requestSessionScope.js).
@@ -252,7 +259,7 @@ router.post('/chat', verifyToken, aiChatLimiter, validate(chatSchema), asyncHand
 
   await agentService.streamChat(
     {
-      userId, conversationId, message, coarseLocation, images, cards, context, sessionScope, client,
+      userId, conversationId, message, coarseLocation, images, cards, context, sessionScope, client, businessId: businessId || null,
       user: { id: userId, role: req.user.role || null }, signal: clientGone.signal,
     },
     sseWriter
@@ -639,9 +646,37 @@ router.get('/pulse', verifyToken, asyncHandler(async (req, res) => {
 
 // ─── Conversation Management ────────────────────────────────────────────────
 
-router.get('/conversations', verifyToken, asyncHandler(async (req, res) => {
+/**
+ * `?business_id=`: null when the request names no business, undefined once a bad one was answered. Empty, given twice, not an
+ * id or spelled another way (`business_id[]`) is a bad one: what was meant for a business never turns into the person's own.
+ */
+function askedBusiness(req, res) {
+  const named = Object.keys(req.query).filter((key) => /^business/i.test(key));
+  if (!named.length) return null;
+  const { value, error } = Joi.string().uuid().lowercase().required().validate(req.query.business_id);
+  if (!error && named.length === 1) return value;
+  res.status(400).json({ error: 'Invalid business' });
+  return undefined;
+}
+/** The words of a business conversation that is closed, or belongs somewhere else. */
+const askRoute = (handler) => asyncHandler(async (req, res) => {
+  try {
+    await handler(req, res);
+  } catch (err) {
+    if (!(err instanceof BusinessAskError)) throw err;
+    res.status(err.status).json({ error: err.message, code: err.code });
+  }
+});
+
+router.get('/conversations', verifyToken, askRoute(async (req, res) => {
   const { value: order, error } = Joi.string().valid('newest', 'oldest').default('newest').validate(req.query.order);
   if (error) return res.status(400).json({ error: 'Invalid conversation order' });
+  const business = askedBusiness(req, res);
+  if (business === undefined) return;
+  if (business) {
+    res.set('Cache-Control', 'private, no-store');
+    return res.json(await agentService.listBusinessConversations(req.user.id, business, { oldestFirst: order === 'oldest' }));
+  }
   // The apps read this as the assistant opens: their home's context is read now, so their first message finds it ready.
   agentService.readChatContextAhead(req.user.id);
   const conversations = await agentService.listConversations(req.user.id, { oldestFirst: order === 'oldest' });
@@ -651,23 +686,34 @@ router.get('/conversations', verifyToken, asyncHandler(async (req, res) => {
 // A conversation's history, so an app can show it again after a relaunch. `?cards=` is the
 // chat request's list, comma-separated: an app gets back only the cards it can show, so a
 // build without action cards never sees one that another build of the same account made.
-router.get('/conversations/:id/messages', verifyToken, asyncHandler(async (req, res) => {
+router.get('/conversations/:id/messages', verifyToken, askRoute(async (req, res) => {
   const { error: invalid } = Joi.string().uuid().validate(req.params.id);
   if (invalid) return res.status(404).json({ error: 'Conversation not found' });
   const { value: cards, error: badCards } = cardsQuery(req.query.cards);
   if (badCards) return res.status(400).json({ error: 'Validation failed', message: badCards.message });
-  agentService.readChatContextAhead(req.user.id);
-  const conversation = await agentService.getConversationMessages(req.user.id, req.params.id, { cards });
+  const businessId = askedBusiness(req, res);
+  if (businessId === undefined) return;
+  if (businessId) res.set('Cache-Control', 'private, no-store');
+  else agentService.readChatContextAhead(req.user.id);
+  const conversation = await agentService.getConversationMessages(req.user.id, req.params.id, { cards, businessId, user: { id: req.user.id, role: req.user.role || null } });
   if (!conversation) return res.status(404).json({ error: 'Conversation not found' });
   res.json(conversation);
 }));
 
+// Only inside a business: no app deletes all of a person's own at once, and a request that lost its id on the way
+// (`/conversations/`) arrives here too.
+router.delete('/conversations', verifyToken, asyncHandler(async (req, res) => {
+  const business = askedBusiness(req, res);
+  if (business === undefined) return;
+  if (!business) return res.status(400).json({ error: 'Invalid business' });
+  if (!(await agentService.deleteBusinessConversations(req.user.id, business))) return res.status(500).json({ error: 'The conversations weren’t deleted. Please try again.' });
+  res.json({ message: 'Conversations deleted' });
+}));
+
 router.delete('/conversations/:id', verifyToken, asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const deleted = await agentService.deleteConversation(req.user.id, id);
-  if (!deleted) {
-    return res.status(404).json({ error: 'Conversation not found' });
-  }
+  if (Joi.string().uuid().validate(id).error) return res.status(404).json({ error: 'Conversation not found' });
+  if (!(await agentService.deleteConversation(req.user.id, id))) return res.status(500).json({ error: 'The conversation wasn’t deleted. Please try again.' });
   res.json({ message: 'Conversation deleted' });
 }));
 

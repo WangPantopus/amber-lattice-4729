@@ -26,13 +26,22 @@ const on = () => require('./switches').on('mixed_lengths');
 // A day is only sold by kind once the database counts by kind: before that it would take as many homes as the shortest kind allows.
 let known = false;
 let askedAt = 0;
-async function ready() {
-  if (!on()) return false;
-  if (known || Date.now() - askedAt < 60000) return known;
+let unread = null;
+const NO_FUNCTION = ['PGRST202', '42883'];
+// One that doesn't answer counts as one that can't.
+const ready = async () => on() && inDatabase().catch(() => false);
+/** Whether the database counts by kind. Throws when it didn't answer. */
+async function inDatabase() {
+  if (known || Date.now() - askedAt < 60000) {
+    if (unread) throw unread;
+    return known;
+  }
   askedAt = Date.now();
   const { data, error } = await supabaseAdmin.rpc('crew_day_kind', { p_mixes: { kinds: [{ options: ['a'], minutes: 10 }, { options: ['b'], minutes: 20 }] }, p_option: 'a', p_lines: [] });
   known = !error && data === 0;
   if (!known) logger.warn('crewDay.lengths_not_in_database', { error: error?.message });
+  unread = error && !NO_FUNCTION.includes(error.code) ? store.unavailable('lengths', error) : null;
+  if (unread) throw unread;
   return known;
 }
 
@@ -88,6 +97,9 @@ async function workedOut(day, stretches, rows = []) {
 
 /** The same kinds, with room for the homes that are there and for nobody else: the day's team can't go (./teams.js). */
 const asTheyAre = (mixed, day, rows) => ({ ...mixed, fit: [countOf(mixed.kinds, here(day, rows))] });
+
+/** The same kinds, and nothing beyond what `held` says, which is from before (./places.js, `most`). Where the crew changed its kinds since, its number of homes alone holds. */
+const noMoreThan = (mixed, held) => (mixed && held && JSON.stringify(mixed.kinds.map(({ options, minutes }) => [options, minutes])) === JSON.stringify(held.kinds.map(({ options, minutes }) => [options, minutes])) ? { ...mixed, fit: mixes.both(mixed.fit, held.fit) } : mixed);
 
 /** Which of these homes were asked from the line: a Set of ids. */
 async function askedFromLine(askingIds) {
@@ -232,4 +244,4 @@ function minutesFor(raw, day, booking) {
 /** What a home pays for, without what only its crew said. */
 const forHome = (items) => (items || []).map(({ minutes: _minutes, scope: _scope, tax_basis: _basis, ...item }) => item);
 
-module.exports = { on, ready, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, askedFromLine, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };
+module.exports = { on, ready, inDatabase, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, noMoreThan, askedFromLine, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };

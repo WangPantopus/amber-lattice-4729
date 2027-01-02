@@ -27,6 +27,7 @@ import type {
   EventTypeDetail,
   BusinessResourceInput,
   BusinessResourceList,
+  WalkInLine,
   ServiceNeeds,
   EventTypeInput,
   EventTypeAssignee,
@@ -253,6 +254,35 @@ export function removeBusinessResource(id: string, owner: SchedulingOwnerRef) {
 /** What a service needs, all of it; an empty list, nothing. */
 export function setServiceNeeds(eventTypeId: string, needs: ServiceNeeds["needs"], owner: SchedulingOwnerRef) {
   return put<{ needs: ServiceNeeds }>(`${ownerBase(owner)}/event-types/${encodeURIComponent(eventTypeId)}/needs`, { needs });
+}
+
+// ─── The walk-in line of a shop ─────────────────────────────
+// For whoever manages its bookings. Every change answers the whole line. 404 LINE_OFF: this server has none.
+
+export function getWalkInLine(owner: SchedulingOwnerRef, locationId?: string) {
+  return get<WalkInLine>(`${ownerBase(owner)}/walk-in-line`, { ...ownerParams(owner), ...(locationId ? { location_id: locationId } : {}) });
+}
+
+export function addToWalkInLine(data: { name: string; event_type_id: string; location_id?: string }, owner: SchedulingOwnerRef) {
+  return post<WalkInLine>(`${ownerBase(owner)}/walk-in-line`, { ...ownerParams(owner), ...data });
+}
+
+/** Books them from the next full minute, with whoever is free. */
+export function callFromWalkInLine(id: string, owner: SchedulingOwnerRef) {
+  return post<WalkInLine>(`${ownerBase(owner)}/walk-in-line/${encodeURIComponent(id)}/call`, ownerParams(owner));
+}
+
+export function skipInWalkInLine(id: string, seen: string, owner: SchedulingOwnerRef) {
+  return post<WalkInLine>(`${ownerBase(owner)}/walk-in-line/${encodeURIComponent(id)}/skip`, { ...ownerParams(owner), seen });
+}
+
+export function removeFromWalkInLine(id: string, owner: SchedulingOwnerRef) {
+  return post<WalkInLine>(`${ownerBase(owner)}/walk-in-line/${encodeURIComponent(id)}/remove`, ownerParams(owner));
+}
+
+/** Today's settings of one place; `wait_min` null: worked out again. */
+export function setWalkInLine(data: { location_id?: string; open?: boolean; wait_min?: number | null }, owner: SchedulingOwnerRef) {
+  return put<WalkInLine>(`${ownerBase(owner)}/walk-in-line/settings`, { ...ownerParams(owner), ...data });
 }
 
 /** Replaces the entire question set. */

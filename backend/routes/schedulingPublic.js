@@ -30,6 +30,7 @@ const availabilityService = require('../services/scheduling/availabilityService'
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { chosenHost, withHosts, hostChoices } = require('../services/scheduling/hostChoice');
+const { otherWays } = require('../services/scheduling/serviceWays');
 const guestCheckout = require('../services/guestCheckout');
 const { couponFrom } = require('../services/coupons/savedCoupons');
 const { buildIcs } = require('../services/scheduling/icsService');
@@ -308,14 +309,21 @@ async function loadPageEventType(slug, eventTypeSlug) {
 
 router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimiter, optionalAuth, asyncHandler(async (req, res) => {
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
-  if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
+  // Switched off or paused: the answer older apps know, with what else the business offers for this service, if anything.
+  const instead = async () => {
+    const other = isValidSlug(req.params.slug) && isValidSlug(req.params.eventTypeSlug)
+      ? await otherWays({ slug: req.params.slug, eventTypeSlug: req.params.eventTypeSlug, viewerId: req.user?.id }) : null;
+    if (other) res.set('Cache-Control', 'private, no-store');
+    return other ? { other_ways: other } : {};
+  };
+  if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND', ...await instead() });
   const from = req.query.from;
   const to = req.query.to;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
   const tz = req.query.tz || page.timezone;
   // Paused page: no bookable times, surface the paused state instead of an empty grid.
   if (page.is_paused) {
-    return res.json({ eventType: await publicEventType(eventType), timezone: tz, status: 'paused', slots: [] });
+    return res.json({ eventType: await publicEventType(eventType), timezone: tz, status: 'paused', slots: [], ...await instead() });
   }
   // Multi-duration event types: the grid must be generated at the length the invitee picked,
   // otherwise the slots offered here can't be booked. Ignored unless it is one of
@@ -916,7 +924,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       ...(booking.policy_snapshot?.selected_host_only === true
         ? { selected_host_name: await selectedHostName(ctx, req.user?.id) } : {}),
       cancel_reason: booking.cancel_reason,
-      policy_snapshot: booking.policy_snapshot || null,
+      policy_snapshot: booking.policy_snapshot ? { ...booking.policy_snapshot, walk_in: undefined } : null, // that the shop called them in is the shop's own
       // The new time the business suggested, and the two answers to it (14-ordering-contract.md, section 9).
       ...await newTime.forLink(ctx.booking, page),
     },

@@ -46,6 +46,8 @@ const ACTION_WORDS: Record<string, string> = {
   delete_location: 'Removed a location',
   create_mailing_address: 'Saved the mailing address',
   set_hours: 'Changed the weekly hours',
+  'assistant.paused': 'Paused Pantopus’s help',
+  'assistant.resumed': 'Resumed Pantopus’s help',
   create_special_hours: 'Added holiday hours',
   update_special_hours: 'Changed holiday hours',
   delete_special_hours: 'Removed holiday hours',

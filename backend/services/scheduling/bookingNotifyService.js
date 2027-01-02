@@ -173,6 +173,9 @@ async function bookerEmail(booking) {
   return user.data?.email || null;
 }
 
+/** The email a booking with no account is written to by itself; not once whoever confirmed it deleted their account (leavingCustomer.js). */
+const guestEmail = (booking) => (booking.invitee_user_id || booking.policy_snapshot?.customer_left ? null : booking.invitee_email);
+
 /** True for a session of a series after its first: its booker is emailed about the series once, not a session at a time. */
 async function laterInSeries(booking, kind) {
   if (!booking.recurrence_group_id || !['request', 'confirmed'].includes(kind)) return false;
@@ -293,9 +296,11 @@ function customerWords({ kind, name, service, when, proposed, by, back, nothing,
  * @param {'business'|'customer'} [args.by]  who did it, for a business's customer
  * @param {string|null} [args.back]  what comes back to their card, in words (schedulingPaymentsService.backText)
  * @param {string|null} [args.nothing]  reschedule_proposed: what happens when they don't answer
+ * @param {string} [args.calledBy]  who called them from the shop's walk-in line: whoever serves them hears (the owners when nobody in
+ *   particular does), and never who called
  * @returns {Promise<boolean>}  whether the customer was written to, in the app or by email (an email may still come back later)
  */
-async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null, nothing = null }) {
+async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null, nothing = null, calledBy = null }) {
   let told = false;
   try {
     const { booking, onTeam } = await withCurrentTeam(given, { orOwners: true });
@@ -399,8 +404,9 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
     // --- Host, then owner when distinct — respect each person's notification prefs.
     // A business host or owner resolves to the business's owners (appRecipients).
     const hostIds = await appRecipients(booking.host_user_id);
-    const ownerIds = (await appRecipients(booking.owner_user_id)).filter((id) => !hostIds.includes(id));
-    for (const userId of customerOnly ? [] : [...hostIds, ...ownerIds]) {
+    const ownerIds = calledBy && hostIds.length ? [] : (await appRecipients(booking.owner_user_id)).filter((id) => !hostIds.includes(id));
+    if (calledBy) copy.hostBody = `Walk-in, ${eventName}, ${DateTime.fromISO(booking.start_at, { zone: await hostZone(booking, page) }).toFormat('h:mm a')}`;
+    for (const userId of customerOnly ? [] : [...hostIds, ...ownerIds].filter((id) => id !== calledBy)) {
       if (!(await notifyPrefs.hostWants(userId, kind))) continue;
       await notifyAppUser(userId, {
         type: copy.invType === 'booking_request' ? 'booking_request' : copy.invType,
@@ -424,7 +430,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
       }));
     }
     const accountEmail = (await laterInSeries(booking, kind)) ? null : await bookerEmail(booking);
-    const emailTo = accountEmail || (booking.invitee_user_id ? null : booking.invitee_email);
+    const emailTo = accountEmail || guestEmail(booking);
     if (emailTo && schedulingOn()) {
       // A guest, or someone signed in who takes email (sent for these lifecycle events while public scheduling is on;
       // with it off nobody is written to about a booking).
@@ -717,7 +723,7 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
     });
   }
   const accountEmail = await bookerEmail(booking);
-  const emailTo = accountEmail || (booking.invitee_user_id ? null : booking.invitee_email);
+  const emailTo = accountEmail || guestEmail(booking);
   if (emailTo && schedulingOn()) {
     if (await isEmailSuppressed(emailTo, booking.owner_type, booking.owner_id)) return;
     const [organizer, place] = await Promise.all([inviteOrganizer(booking), placeForGuest(booking, eventType)]);

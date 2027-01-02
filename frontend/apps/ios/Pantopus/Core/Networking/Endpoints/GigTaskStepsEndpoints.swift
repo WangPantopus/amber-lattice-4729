@@ -30,6 +30,15 @@ enum GigTaskStepsEndpoints {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/problem", body: GigReportProblemBody(message: message))
     }
 
+    /// `POST /api/gigs/:gigId/problem/case`. A support case, for either side. The same `requestId` again is the same case.
+    static func openCase(gigId: String, message: String, leg: String?, requestId: String) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/gigs/\(gigId)/problem/case",
+            body: GigOpenCaseBody(message: message, leg: leg, requestId: requestId)
+        )
+    }
+
     /// `POST /api/gigs/:gigId/ending`. The other side answers within a day, or support decides.
     static func suggestEnding(gigId: String, reason: String, note: String?) -> Endpoint {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/ending", body: GigSuggestEndingBody(reason: reason, note: note))
