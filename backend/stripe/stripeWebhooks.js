@@ -2094,13 +2094,17 @@ async function endSubscriptionOfNobody(told, stripeAccountId, operation) {
   return 0;
 }
 
+// Staff decide about one payment once, whichever notice comes first: this is also
+// the key of the one that says that nothing tells whether it goes back.
+const undecidedKey = (subscriptionId, invoiceId) => `membership-refund-not-made:${subscriptionId}:end_unknown:${invoiceId}`;
+
 // A payment that came after the membership was over (`sinceMs`) goes back
 // whole: an invoice still a draft at a block or at the deletion of an account
 // (the first hour after a renewal), a checkout opened before it. One paid
 // earlier, or just then, is left: that was decided when the membership ended.
 // A failure throws, so the event comes again; staff hear of a refusal once.
 // NaN: nothing here says whether it was over then. No day is guessed: the payment stays
-// for the moment, and staff hear once for a subscription, with all they need to
+// for the moment, and staff hear once for the payment, with all they need to
 // decide.
 // `userId`, `personaId`: who paid, and for whose membership. They hear once.
 async function givePaidAfterEndBack(invoice, stripeAccountId, sinceMs, { subscriptionId, membershipId = null, userId = null, personaId = null }) {
@@ -2108,7 +2112,7 @@ async function givePaidAfterEndBack(invoice, stripeAccountId, sinceMs, { subscri
   const lifecycle = require('../services/personaSubscriptionLifecycleService');
   if (stripeAccountId && paidAt && invoice.amount_paid > 0 && Number.isNaN(sinceMs)) {
     const day = new Date(paidAt * 1000).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
-    await lifecycle.tellStaffRefundNotMade({ id: membershipId, stripe_subscription_id: subscriptionId }, 'end_unknown',
+    await lifecycle.tellStaffRefundNotMade({ id: membershipId, stripe_subscription_id: subscriptionId }, `end_unknown:${invoice.id}`,
       Object.assign(new Error('Nothing says whether the membership was over then'), {
         why: `Somebody was charged $${(invoice.amount_paid / 100).toFixed(2)} on ${day} for a membership that is over now. We can't tell whether they still had it on that day, so you decide whether this payment goes back.`,
       }), { orThrow: true });
@@ -2193,7 +2197,7 @@ async function tellStaffEndedUnrecorded(subscription, stripeAccountId) {
     .eq('metadata->>subscription_id', subscription.id).limit(1),
   'persona.subscription.ended_unrecorded.lookup_error', { subscriptionId: subscription.id });
   if (onReturn?.length) return;
-  await require('../services/personaSubscriptionLifecycleService').tellStaff(`membership-refund-not-made:${subscription.id}:end_unknown`, {
+  await require('../services/personaSubscriptionLifecycleService').tellStaff(undecidedKey(subscription.id, invoice.id), {
     type: 'membership_unknown',
     title: 'A member paid and never had a membership',
     body: `They paid $${(invoice.amount_paid / 100).toFixed(2)}, and the subscription has ended at Stripe since. If that payment hasn't gone back, give it back there: subscription ${subscription.id}, account ${stripeAccountId}.`,
@@ -2208,7 +2212,7 @@ const MEMBERSHIP_LATE_MS = 60 * 60 * 1000;
 // payment. It is the only trace, so it throws when it couldn't be written.
 async function tellStaffUnknownMembership(invoice, subscriptionId, stripeAccountId) {
   logger.error('persona.invoice_paid.membership_unknown', { invoiceId: invoice.id, subscriptionId });
-  await require('../services/personaSubscriptionLifecycleService').tellStaff(`membership-unknown:${invoice.id}`, {
+  await require('../services/personaSubscriptionLifecycleService').tellStaff(undecidedKey(subscriptionId, invoice.id), {
     type: 'membership_unknown',
     title: 'A member paid and has no membership',
     body: `They paid $${(invoice.amount_paid / 100).toFixed(2)} and nothing was given back. If the membership still isn't there, give the payment back at Stripe and end the subscription, or set the membership right: subscription ${subscriptionId}, account ${stripeAccountId}.`,
