@@ -196,7 +196,7 @@ class InviteeConfirmViewModel
             val repo = offers ?: return
             val deliveryId = repo.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty())
             if (deliveryId == null || !signedIn || a.oneOffToken != null) return
-            val unusable = whyNoCoupon(a)
+            val unusable = whyNoCoupon(a, paysNow)
             _state.update { it.copy(couponChecking = unusable == null, couponNote = unusable, couponRetry = false, couponHint = null) }
             if (unusable != null) return
             couponJob =
@@ -226,14 +226,6 @@ class InviteeConfirmViewModel
                     }
                 }
         }
-
-        private fun whyNoCoupon(a: InviteeConfirmArgs): String? =
-            when {
-                !paysNow -> "Nothing is paid here when you book, so your coupon isn't taken off. Use it on the bill, or in store."
-                a.eventType.requiresApproval == true ->
-                    "This business confirms each booking itself, so your coupon isn't taken off here. Use it on the bill, or in store."
-                else -> null
-            }
 
         /** It can't be used: the price reads in full again, the review says why, and the coupon isn't sent. */
         private fun couponNotTaken(why: String) {
@@ -498,7 +490,7 @@ class InviteeConfirmViewModel
                 _state.update { it.copy(submitting = false, errorMessage = NOT_IN_APP) }
                 return
             }
-            val otherwise = if (data.clientSecret != null) bookedOtherwise(data, a) else null
+            val otherwise = if (data.clientSecret != null) _state.value.bookedOtherwise(data, a) else null
             if (otherwise != null) {
                 // That booking is paid from My bookings, which shows what it costs. Nothing of it is theirs to let go here.
                 unpaidCoupon.forget()
@@ -551,29 +543,6 @@ class InviteeConfirmViewModel
         private fun packageUsed(left: Int): String {
             val name = _state.value.credit?.bookingPackage?.name ?: "your package"
             return "Paid with 1 session of $name. ${if (left == 0) "None" else "$left"} left."
-        }
-
-        /**
-         * A booking that is paid now was made with the coupon and for the price on this screen: null. Else what to say, as
-         * the time may have been booked before, at another price, and the server answers with that booking.
-         */
-        private fun bookedOtherwise(
-            data: PublicBookingCreatedResponse,
-            a: InviteeConfirmArgs,
-        ): String? {
-            if (_state.value.usingCredit) return null
-            val shown = _state.value.coupon
-            val booked = data.booking.policySnapshot.orEmpty()
-            val used = booked["coupon"] as? Map<*, *>
-            val total = (booked["total_cents"] as? Number)?.toInt()
-            val sum = if (shown == null) a.eventType.priceCents else shown.netCents
-            // Only a business's booking keeps its total, and only a business takes a coupon.
-            val samePrice = total == sum || (total == null && shown == null)
-            return when {
-                shown != null && booked.isNotEmpty() && used == null -> NOT_ON_BOOKING
-                used?.get("redemption_id") != shown?.offerRedemptionId || !samePrice -> NOT_AS_SHOWN
-                else -> null
-            }
         }
 
         /** Who to write to while the business decides; without it there's no such button. */
@@ -830,10 +799,6 @@ class InviteeConfirmViewModel
             // Closing drops the coupon. The offer brings it along again, the business's page doesn't.
             const val COUPON_WAY_OUT =
                 "If you already booked, it's in My bookings. To book without the coupon, close this and book from the business's page."
-            const val NOT_ON_BOOKING =
-                "This time is already booked, without your coupon. Pay or cancel it in My bookings, or pick another time for the coupon."
-            const val NOT_AS_SHOWN =
-                "This time is booked, but not as shown here. Check it in My bookings, where you can pay or cancel it, or pick another time."
 
             const val CREDIT_NOT_ON_BOOKING = "This time was already booked without your package. To use it, go back and pick another time."
             const val REDEEM_CONFLICT = "REDEEM_CONFLICT"
@@ -864,6 +829,45 @@ class InviteeConfirmViewModel
             const val TOO_LATE = "That time is no longer held, and you weren't booked. Pick a time again."
         }
     }
+
+private const val NOT_ON_BOOKING =
+    "This time is already booked, without your coupon. Pay or cancel it in My bookings, or pick another time for the coupon."
+private const val NOT_AS_SHOWN =
+    "This time is booked, but not as shown here. Check it in My bookings, where you can pay or cancel it, or pick another time."
+
+private fun whyNoCoupon(
+    a: InviteeConfirmArgs,
+    paysNow: Boolean,
+): String? =
+    when {
+        !paysNow -> "Nothing is paid here when you book, so your coupon isn't taken off. Use it on the bill, or in store."
+        a.eventType.requiresApproval == true ->
+            "This business confirms each booking itself, so your coupon isn't taken off here. Use it on the bill, or in store."
+        else -> null
+    }
+
+/**
+ * A booking that is paid now was made with the coupon and for the price on this screen: null. Else what to say, as
+ * the time may have been booked before, at another price, and the server answers with that booking.
+ */
+private fun ConfirmFlowState.bookedOtherwise(
+    data: PublicBookingCreatedResponse,
+    a: InviteeConfirmArgs,
+): String? {
+    if (usingCredit) return null
+    val shown = coupon
+    val booked = data.booking.policySnapshot.orEmpty()
+    val used = booked["coupon"] as? Map<*, *>
+    val total = (booked["total_cents"] as? Number)?.toInt()
+    val sum = if (shown == null) a.eventType.priceCents else shown.netCents
+    // Only a business's booking keeps its total, and only a business takes a coupon.
+    val samePrice = total == sum || (total == null && shown == null)
+    return when {
+        shown != null && booked.isNotEmpty() && used == null -> NOT_ON_BOOKING
+        used?.get("redemption_id") != shown?.offerRedemptionId || !samePrice -> NOT_AS_SHOWN
+        else -> null
+    }
+}
 
 /** Keep the reviewed identity, time and terms together even when checkout has to wait for a coupon. */
 private suspend fun SchedulingRepository.sendReviewedBooking(
