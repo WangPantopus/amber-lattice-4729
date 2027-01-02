@@ -3,7 +3,7 @@
  *
  * Runs daily. Finds draft businesses created within the last 7 days with
  * incomplete profiles. Sends in-app notification and email reminders.
- * Caps at 3 reminders per business.
+ * Caps at 3 reminders per business. None while the business has paused Pantopus's help, or when that can't be read.
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -13,6 +13,7 @@ const { getBusinessMemberIdsByRole } = require('../utils/businessPermissions');
 const notificationService = require('../services/notificationService');
 const { sendClaimNoticeEmail } = require('../services/emailService');
 const { isInternalBusinessEmail } = require('../services/businessClaim/internalEmail');
+const { businessPaused } = require('../services/ai/businessPause');
 
 const MAX_REMINDERS = 3;
 
@@ -43,6 +44,11 @@ async function draftBusinessReminder() {
     const currentCount = profile.reminder_count || 0;
 
     if (currentCount >= MAX_REMINDERS) continue;
+    const quiet = await businessPaused(businessId).catch((err) => {
+      logger.warn('draftBusinessReminder: pause not read', { businessId, error: err.message });
+      return true;
+    });
+    if (quiet) continue;
 
     // Get business name and owner email
     const { data: bizUser } = await supabaseAdmin

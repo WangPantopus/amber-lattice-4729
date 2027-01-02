@@ -355,6 +355,8 @@ internal fun Composer(
     isAiStreaming: Boolean = false,
     onTextChange: (String) -> Unit,
     onSend: () -> Unit,
+    // Asked inside a business, the assistant reads no photos or files: no + there.
+    takesFiles: Boolean = true,
     onAttach: () -> Unit = {},
     onEmoji: () -> Unit = {},
     isEmojiPickerPresented: Boolean = false,
@@ -370,31 +372,33 @@ internal fun Composer(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onAttach)
-                        .testTag("chatComposerAttach"),
-                contentAlignment = Alignment.Center,
-            ) {
-                // Design `.composer .plus` — 36dp sunken disc, 19dp plus.
+            if (takesFiles) {
                 Box(
                     modifier =
                         Modifier
-                            .size(36.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
-                            .background(PantopusColors.appSurfaceSunken),
+                            .clickable(onClick = onAttach)
+                            .testTag("chatComposerAttach"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.Plus,
-                        contentDescription = "Attach",
-                        size = 19.dp,
-                        strokeWidth = 2f,
-                        tint = PantopusColors.appTextStrong,
-                    )
+                    // Design `.composer .plus` — 36dp sunken disc, 19dp plus.
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(PantopusColors.appSurfaceSunken),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PantopusIconImage(
+                            icon = PantopusIcon.Plus,
+                            contentDescription = "Attach",
+                            size = 19.dp,
+                            strokeWidth = 2f,
+                            tint = PantopusColors.appTextStrong,
+                        )
+                    }
                 }
             }
             // Design `.composer .input` — sunken pill with the smile glyph
