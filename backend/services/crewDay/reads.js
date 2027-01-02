@@ -476,8 +476,12 @@ function extrasOf(booking, seesMoney) {
 /** What this home pays Pantopus and why, and what the crew keeps. Null without a price, and while stopped work has none. */
 function feeOf(booking, share) {
   if (!share || (booking.started_at && booking.proposal?.case?.stopped && booking.problem_status === 'open')) return null;
+  // Nobody can say it yet: no numbers, and `fee_note` says so.
+  if (share.unknown) return null;
   const { basis, fee_pct: pct, fee_cents: fee, card_fee_cents: card, net_cents: net, text, taken } = share;
-  return { basis, fee_pct: pct, fee_cents: fee, commission_cents: fee - card, card_fee_cents: card, net_cents: net, text, final: taken };
+  return { basis, fee_pct: pct, fee_cents: fee, commission_cents: fee - card, card_fee_cents: card,
+    // Pays now = fee + tax that Pantopus collects + what the crew gets. `tax_inside`: the last one still has sales tax in it that the crew reports and pays.
+    tax_withheld_cents: share.tax_withheld_cents || 0, tax_inside: booking.tax_cents > 0 && net > 0 && share.tax_by !== 'pantopus', net_cents: net, text, final: taken };
 }
 
 /** A late report that Pantopus let go on, with nothing said by the household: there is no case left for the crew to read. */
@@ -496,7 +500,7 @@ async function crewHome(booking, index, day, reader, { withPhotos = false, alone
     actions: works ? words.crewActions(booking, day, { canEdit: reader.canEdit, today: booking.service_date === today || Boolean(booking.started_at && booking.service_date < today) }) : [],
     agreed_until: rules.hhmm(booking.window_end), agreed_until_text: `from ${rules.formatTime(rules.localInstant(booking.service_date, booking.window_start, day.timezone).toUTC().toISO(), day.timezone)} until ${rules.formatTime(rules.localInstant(booking.service_date, booking.window_end, day.timezone).toUTC().toISO(), day.timezone)}`,
     asks: works ? [late.view(booking, day, 'crew'), askDate.view(booking, day, 'crew'), ...asks.view(booking, day, 'crew', { canEdit: reader.canEdit })].filter(Boolean) : [],
-    details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: seesMoney ? booking.price_cents : null, pays_now_cents: seesMoney && booking.price_cents !== null ? booking.price_cents - (booking.refunded_cents || 0) : null, refunded_cents: seesMoney ? booking.refunded_cents || 0 : null, fee: seesMoney ? feeOf(booking, share) : null, extras: works || seesMoney ? extrasOf(booking, seesMoney) : [], scope: seesMoney ? booking.quote_scope : rules.withoutAmounts(booking.quote_scope), sees_money: seesMoney,
+    details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: seesMoney ? booking.price_cents : null, pays_now_cents: seesMoney && booking.price_cents !== null ? booking.price_cents - (booking.refunded_cents || 0) : null, refunded_cents: seesMoney ? booking.refunded_cents || 0 : null, fee: seesMoney ? feeOf(booking, share) : null, ...(seesMoney && share?.unknown ? { fee_note: money.WORKING[share.unknown] } : {}), extras: works || seesMoney ? extrasOf(booking, seesMoney) : [], scope: seesMoney ? booking.quote_scope : rules.withoutAmounts(booking.quote_scope), sees_money: seesMoney,
     on_day: reader.onRoute ? stops.onDay(booking, day) : null, stop: await stops.crewView(booking, day, { works, canEdit: reader.canEdit }), existing_damage: works ? await stops.damageView(booking) : null, time_text: alone && works ? await extras.shortText(booking, day) : null, skipped: rules.skipped(booking), here_at: works ? booking.proposal?.route?.here_at || null : null, report_by_at: by.at, report_by_text: by.text, report_late: by.late, can_edit: reader.canEdit, started_at: works ? booking.started_at : null, started_text: works && booking.started_at && booking.started_at !== booking.done_at ? `Started at ${rules.formatTime(booking.started_at, day.timezone)}` : null,
     service_date: booking.service_date, visit_text: words.visitText(booking, false), needs_reply: needsReply, unread: messages.unread(booking, 'crew'),
     // On its own page a home that waits for an answer to its report is finished work.
