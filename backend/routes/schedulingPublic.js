@@ -967,7 +967,7 @@ router.get('/booking/:token/ics', previewLimiter, asyncHandler(async (req, res) 
     summary: serviceNameOf(booking, eventType) || 'Appointment',
     description: eventType ? eventType.description || '' : '',
     location: (await placeForGuest(booking, eventType)).calendar,
-    attendeeEmail: booking.invitee_email || undefined,
+    // Not the guest's email: the link may have been passed on. The file in their own email names them.
     method: cancelled ? 'CANCEL' : 'REQUEST',
     sequence: booking.ics_sequence || 0, // monotonic iTIP revision (migration 167)
   });
