@@ -1127,6 +1127,8 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
     if (held?.paymentChanged) req?.app.get('io')?.to(`gig:${held.gigId}`).emit('gig:payment-update', { gigId: held.gigId, eventType: 'payment-update', timestamp: Date.now() });
     return;
   }
+  // The bank said yes only after the checkout was closed.
+  if (!payment && paymentIntent.metadata?.acceptance_attempt_id) return require('../services/gigPaymentAcceptance').turnedUp(paymentIntent);
   if (!payment) return;
   if (await reconcileLegacyAuthorization(payment, req)) return;
   if (payment.payment_type === 'gig_payment' && payment.gig_id) {

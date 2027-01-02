@@ -1,11 +1,13 @@
 package app.pantopus.android.data.gigs
 
 import app.pantopus.android.data.api.models.gigs.AnswerEndingBody
+import app.pantopus.android.data.api.models.gigs.GigCaseOpenedResponse
 import app.pantopus.android.data.api.models.gigs.GigQuestionDeleteResponse
 import app.pantopus.android.data.api.models.gigs.GigQuestionMutationResponse
 import app.pantopus.android.data.api.models.gigs.GigQuestionUpvoteResponse
 import app.pantopus.android.data.api.models.gigs.GigStartReminderResponse
 import app.pantopus.android.data.api.models.gigs.GigStepResponse
+import app.pantopus.android.data.api.models.gigs.OpenCaseBody
 import app.pantopus.android.data.api.models.gigs.RebookableGigsResponse
 import app.pantopus.android.data.api.models.gigs.ReportProblemBody
 import app.pantopus.android.data.api.models.gigs.SuggestEndingBody
@@ -70,6 +72,14 @@ class GigExtrasRepository
             gigId: String,
             message: String,
         ): NetworkResult<GigStepResponse> = safeApiCall { api.reportProblem(gigId, ReportProblemBody(message)) }
+
+        /** `POST /api/gigs/:gigId/problem/case`: a person at Pantopus reads it. [leg]: the stop it is about, pickup or dropoff. */
+        suspend fun openCase(
+            gigId: String,
+            message: String,
+            leg: String?,
+            requestId: String,
+        ): NetworkResult<GigCaseOpenedResponse> = safeApiCall { api.openCase(gigId, OpenCaseBody(message, leg, requestId)) }
 
         /** `POST /api/gigs/:gigId/ending`: suggests ending a started task. */
         suspend fun suggestEnding(

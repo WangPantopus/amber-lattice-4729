@@ -26,6 +26,8 @@ export interface InvoiceStart {
   lines?: LineDraft[];
   /** The booking this form's link is the bill of. */
   bookingId?: string | null;
+  /** That booking is a walk-in's: the code is shown at the shop, and nothing offers to send it. */
+  atShop?: boolean;
 }
 
 interface FormProps {
@@ -196,23 +198,23 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40">
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="invoice-form-title" tabIndex={-1} className="w-full max-w-lg mx-4 bg-app-surface rounded-xl shadow-2xl border border-app-border max-h-[90vh] flex flex-col overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-app-border-subtle">
-          <h3 id="invoice-form-title" className="text-base font-semibold text-app-text">{madeLink ? 'Payment link ready' : mode === 'link' ? 'New payment link' : 'New Invoice'}</h3>
+          <h3 id="invoice-form-title" className="text-base font-semibold text-app-text">{start.atShop ? (madeLink ? 'Scan to pay' : 'Payment code') : madeLink ? 'Payment link ready' : mode === 'link' ? 'New payment link' : 'New Invoice'}</h3>
           <button aria-label="Close" onClick={leave} disabled={creating} className="p-1 text-app-text-muted hover:text-app-text-secondary disabled:opacity-40"><X className="w-5 h-5" /></button>
         </div>
 
         {madeLink ? (
           <div className="flex-1 overflow-y-auto p-5 space-y-4 text-center">
             <div className="flex justify-center"><QRCode value={madeLink.url} size={180} label="Payment link QR code" /></div>
-            <p className="break-all text-sm text-app-text">{madeLink.url}</p>
-            {madeLink.emailText && <p className="text-sm text-app-text-secondary">{madeLink.emailText}</p>}
-            <div className="flex gap-2">
+            {!start.atShop && <p className="break-all text-sm text-app-text">{madeLink.url}</p>}
+            {!start.atShop && madeLink.emailText && <p className="text-sm text-app-text-secondary">{madeLink.emailText}</p>}
+            {!start.atShop && <div className="flex gap-2">
               <button onClick={() => void copyWithWord(madeLink.url, 'Link copied')}
                 className="h-10 flex-1 rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700">Copy link</button>
               {typeof navigator !== 'undefined' && 'share' in navigator && (
                 <button onClick={() => void navigator.share({ url: madeLink.url }).catch(() => {})}
                   className="h-10 flex-1 rounded-lg border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">Share</button>
               )}
-            </div>
+            </div>}
             <p className="text-xs text-app-text-secondary">One person pays it; they don’t need an account. It closes once paid; cancel it from the list any time before.</p>
             <button onClick={onClose} className="text-sm font-medium text-violet-600 hover:underline">Done</button>
           </div>
@@ -242,12 +244,12 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
                 <input id="link-label" maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Table 4, Mrs. Lee's gutters…"
                   className="w-full text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text" />
               </div>
-              <div>
+              {!start.atShop && <div>
                 <label htmlFor="link-email" className="text-xs text-app-text-secondary mb-1 block">Email it to (optional)</label>
                 <input id="link-email" type="email" maxLength={320} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com"
                   className="w-full text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text" />
                 <p className="mt-1 text-xs text-app-text-muted">We email it once, with a link to stop payment requests. You can also copy or share the link.</p>
-              </div>
+              </div>}
             </div>
           ) : (
           <div>
@@ -330,7 +332,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
           <button onClick={leave} disabled={creating} className="px-4 py-2 text-sm text-app-text-secondary hover:bg-app-hover rounded-lg transition disabled:opacity-40">Cancel</button>
           {!unverified && <button onClick={handleCreate} disabled={creating || needsBalance}
             className="px-5 py-2 text-sm font-semibold bg-violet-600 text-white rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
-            {creating ? (mode === 'link' ? 'Making…' : 'Sending...') : mode === 'link' ? 'Make link' : 'Send Invoice'}
+            {creating ? (mode === 'link' ? 'Making…' : 'Sending...') : start.atShop ? 'Show the code' : mode === 'link' ? 'Make link' : 'Send Invoice'}
           </button>}
         </div>
         </>)}
