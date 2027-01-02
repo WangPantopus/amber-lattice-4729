@@ -348,6 +348,9 @@ final class WaitlistJoinViewModel: Identifiable {
         case let .unknown("PER_BOOKER_CAP_REACHED", message):
             // They already have every booking this service allows them: nothing was saved, and no other time helps.
             errorMessage = message ?? "You already have as many bookings as this service allows at a time. See them in My bookings."
+        case let .unknown("UNABLE_TO_BOOK", message):
+            // Refused before anything is saved, in the server's own words.
+            errorMessage = message ?? "You can't book with this business."
         case .validation, .notFound, .forbidden, .unknown("INVALID_WAITLIST_WINDOW", _), .unknown("PAGE_PAUSED", _):
             errorMessage = error?.userMessage ?? "Couldn’t join this waitlist. Check your details."
         default:
