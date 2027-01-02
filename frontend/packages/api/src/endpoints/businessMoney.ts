@@ -180,6 +180,9 @@ export const createPayLink = (businessId: string, data: {
   client_request_id: string;
 }) => post<{ invoice: MoneyInvoiceRow; email: { sent: boolean; reason?: string; text?: string; repeated?: boolean } }>(
   `/api/businesses/${businessId}/pay-links`, data);
+/** The payment link for a shop order that is paid at pickup: the order says what is asked. If it has one already, that one is the answer. */
+export const createOrderPayLink = (businessId: string, data: { order_id: string; recipient_email?: string | null; customer_label?: string | null }) =>
+  post<{ invoice: MoneyInvoiceRow; email: { sent: boolean; reason?: string; text?: string; repeated?: boolean } }>(`/api/businesses/${businessId}/pay-links`, data);
 
 export const voidInvoice = (businessId: string, invoiceId: string) =>
   patch<{ invoice: MoneyInvoiceRow }>(`/api/businesses/${businessId}/invoices/${invoiceId}`, { status: 'void' });
@@ -567,8 +570,8 @@ export interface CounterPage {
 }
 
 export const getCounterPage = (username: string) => get<CounterPage>(`/api/pay-links/b/${encodeURIComponent(username)}`);
-export const quoteCounter = (businessId: string, amountCents: number, tipCents: number, offerRedemptionId?: string | null) =>
-  post<{ pay: Quote }>(`/api/businesses/${businessId}/counter-pay/quote`, { amount_cents: amountCents, tip_cents: tipCents, ...coupon(offerRedemptionId) });
+export const quoteCounter = (businessId: string, amountCents: number, tipCents: number, offerRedemptionId?: string | null, orderId?: string) =>
+  post<{ pay: Quote }>(`/api/businesses/${businessId}/counter-pay/quote`, { amount_cents: amountCents, tip_cents: tipCents, ...coupon(offerRedemptionId), ...(orderId ? { order_id: orderId } : {}) });
 export const startCounterPay = (businessId: string, data: {
   amount_cents: number;
   tip_cents: number;
@@ -577,6 +580,8 @@ export const startCounterPay = (businessId: string, data: {
   client_request_id: string;
   /** A clipped mail coupon to take off this payment (Wave E). */
   offer_redemption_id?: string | null;
+  /** Their own shop order that is paid at pickup, when they pay from it: `amount_cents` is the order's total. */
+  order_id?: string;
 }) => post<PaymentSheet>(`/api/businesses/${businessId}/counter-pay`, data);
 
 // ---- Businesses that know me (U1) ----

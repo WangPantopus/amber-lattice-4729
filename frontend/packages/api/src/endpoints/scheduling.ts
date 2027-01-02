@@ -25,6 +25,9 @@ import type {
   OneOffLinkInput,
   EventType,
   EventTypeDetail,
+  BusinessResourceInput,
+  BusinessResourceList,
+  ServiceNeeds,
   EventTypeInput,
   EventTypeAssignee,
   IntakeQuestion,
@@ -225,6 +228,30 @@ export function updateAssignees(
     `${ownerBase(owner)}/event-types/${encodeURIComponent(id)}/assignees`,
     { ...ownerParams(owner), assignees },
   );
+}
+
+// ─── A business's rooms, chairs and equipment ───────────────
+// Its team reads them; whoever edits its services changes them. A 409 names the visits in the way (`visits`).
+
+export function listBusinessResources(owner: SchedulingOwnerRef) {
+  return get<BusinessResourceList>(`${ownerBase(owner)}/business-resources`, ownerParams(owner));
+}
+
+/** Adds one, or changes `id`; a field left out keeps its value. Answers the whole list. */
+export function saveBusinessResource(id: string | null, data: BusinessResourceInput, owner: SchedulingOwnerRef) {
+  const body = { ...ownerParams(owner), ...data };
+  return id
+    ? put<BusinessResourceList & { id: string }>(`${ownerBase(owner)}/business-resources/${encodeURIComponent(id)}`, body)
+    : post<BusinessResourceList & { id: string }>(`${ownerBase(owner)}/business-resources`, body);
+}
+
+export function removeBusinessResource(id: string, owner: SchedulingOwnerRef) {
+  return del<BusinessResourceList>(`${ownerBase(owner)}/business-resources/${encodeURIComponent(id)}`, ownerParams(owner));
+}
+
+/** What a service needs, all of it; an empty list, nothing. */
+export function setServiceNeeds(eventTypeId: string, needs: ServiceNeeds["needs"], owner: SchedulingOwnerRef) {
+  return put<{ needs: ServiceNeeds }>(`${ownerBase(owner)}/event-types/${encodeURIComponent(eventTypeId)}/needs`, { needs });
 }
 
 /** Replaces the entire question set. */
