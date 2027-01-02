@@ -485,7 +485,7 @@ const counterPaid = (order) => fail(409, 'COUNTER_PAID', `You recorded ${shared.
  */
 async function close(order, to, { from, patch = {}, by }) {
   const moved = await transition(order.id, from, to, patch);
-  if (!moved.ok) throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : moved.error === 'COUNTER_PAID' ? counterPaid(moved.order) : orderPayment.refusalOf(moved) || closedError(moved.current_status);
+  if (!moved.ok) throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : moved.error === 'COUNTER_PAID' ? counterPaid(moved.order) : await orderPayment.endingRefusal(moved) || closedError(moved.current_status);
   if (moved.changed) {
     const settled = await payments.settleEnded(moved.order);
     await events.calledOffOnTheWay(moved.order);
@@ -1248,7 +1248,7 @@ async function updateStatus(order, to, { actorId = null } = {}) {
   const moved = await transition(current.id, from, to, to === 'completed' && actorId ? { handed_over_by_user_id: actorId } : {});
   if (!moved.ok) {
     throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : moved.error === 'PICKUP_CODE_REQUIRED' ? pickupCode.codeNeeded(moved.order)
-      : moved.error === 'COUNTER_PAID' ? counterPaid(moved.order) : orderPayment.refusalOf(moved) || closedError(moved.current_status);
+      : moved.error === 'COUNTER_PAID' ? counterPaid(moved.order) : await orderPayment.endingRefusal(moved) || closedError(moved.current_status);
   }
   if (moved.changed) {
     if (actorId && ['completed', 'no_show'].includes(to)) {

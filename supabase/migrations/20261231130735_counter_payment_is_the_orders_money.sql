@@ -3,7 +3,7 @@
 --
 -- A pay-at-pickup order that was paid at the counter's QR code or by a payment link opened from it:
 --   it is not called off, or closed as not picked up, while that money is here: it is refunded first;
---   its money is not recorded a second time, and it is handed over as paid;
+--   its money is not recorded a second time, and it is handed over as paid, unless all of that money is on its way back;
 --   it is one sale everywhere, its payment, also after a refund: money the shop says it took counts only from after a refund in full;
 --   a link nobody paid closes with the order.
 -- Bodies from: transition_business_order 20261229401190; hand_over_business_order and record_counter_payment 20261229400610; business_sales 20261231130650;
@@ -13,17 +13,31 @@ SET LOCAL lock_timeout = '5s';
 
 CREATE INDEX IF NOT EXISTS business_invoice_order_idx ON public."BusinessInvoice" (business_order_id) WHERE business_order_id IS NOT NULL;
 
--- The card payments that were opened from these orders, as they stand: 'moving' (held, or being charged now), 'paid' (in, with something left of it)
--- or 'back' (all of it returned, at back_at). One never charged isn't here. No search_path of its own, so that the queries below can take it in.
+-- The card payments that were opened from these orders, as they stand:
+--   'moving'      held, or being charged now;
+--   'paid'        in, and something of it stays;
+--   'going_back'  nothing of it will stay, and the last of it isn't back yet: a refund of all that is left, or a hold that is being let go (paid_at
+--                 is null then);
+--   'back'        all of it returned, at back_at: when its last refund was made, or, where the bank took the rest in a dispute, when that was noted.
+-- One never charged isn't here. No search_path of its own, so that the queries below can take it in.
 CREATE OR REPLACE FUNCTION public.order_app_payments(p_order_ids uuid[])
 RETURNS TABLE (order_id uuid, payment_id uuid, invoice_id uuid, state text, paid_at timestamptz, amount_cents bigint, refunded_cents bigint, back_at timestamptz)
 LANGUAGE sql STABLE AS $$
   SELECT i.business_order_id, p.id, i.id,
          CASE WHEN p.payment_status IN ('authorized', 'capture_pending') THEN 'moving'
-              WHEN p.payment_status = 'refunded_full' OR coalesce(p.refunded_amount, 0) >= p.amount_total THEN 'back' ELSE 'paid' END,
+              WHEN p.payment_status = 'refunded_full' OR coalesce(p.refunded_amount, 0) >= p.amount_total THEN 'back'
+              WHEN p.payment_status = 'refund_pending' AND (p.captured_at IS NULL OR coalesce(p.refunded_amount, 0)
+                + (SELECT coalesce(sum(r.amount_cents), 0) FROM public."PaymentRefundReceipt" r WHERE r.payment_id = p.id AND r.status IN ('pending', 'requires_action'))
+                -- Asked for, and Stripe's answer not noted yet: once it is, the line above has it.
+                + (SELECT coalesce(sum(q.amount_cents), 0) FROM public."PaymentRefundRequest" q WHERE q.payment_id = p.id AND q.operation = 'refund'
+                     AND q.status IN ('pending', 'requires_action') AND NOT EXISTS (SELECT 1 FROM public."PaymentRefundReceipt" r WHERE r.request_id = q.id))
+                >= p.amount_total) THEN 'going_back'
+              ELSE 'paid' END,
          p.captured_at, p.amount_total::bigint, coalesce(p.refunded_amount, 0)::bigint,
          CASE WHEN p.payment_status = 'refunded_full' OR coalesce(p.refunded_amount, 0) >= p.amount_total THEN
-           coalesce((SELECT max(r.provider_created_at) FROM public."PaymentRefundReceipt" r WHERE r.payment_id = p.id AND r.status = 'succeeded'), p.updated_at) END
+           -- Stripe says it in whole seconds: the end of that second, or one made right after the handover would seem to come before it.
+           coalesce((SELECT CASE WHEN sum(r.amount_cents) >= p.amount_total THEN max(r.provider_created_at) + interval '999 milliseconds' END
+                       FROM public."PaymentRefundReceipt" r WHERE r.payment_id = p.id AND r.status = 'succeeded'), p.updated_at) END
     FROM public."BusinessInvoice" i JOIN public."Payment" p ON p.id = i.payment_id
    WHERE i.business_order_id = ANY (p_order_ids)
      AND (p.payment_status IN ('captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full', 'refund_pending', 'disputed')
@@ -55,7 +69,7 @@ DECLARE
   v_intent text;
   v_payment_status text;
   v_claim public."OfferRedemption";
-  v_moving boolean; v_closed jsonb := '[]'::jsonb; v_app jsonb;
+  v_moving boolean; v_going boolean; v_closed jsonb := '[]'::jsonb; v_app jsonb;
   v_now timestamptz := now(); v_stale boolean := coalesce((p_patch->>'nobody_closed_it')::boolean, false);
 BEGIN
   IF jsonb_typeof(p) <> 'object' THEN RAISE EXCEPTION 'transition_business_order: p_patch must be an object'; END IF;
@@ -106,10 +120,12 @@ BEGIN
   -- is being charged this moment ends first; one that nobody paid is closed with the order, and a charge that still gets through is given back.
   IF o.payment_mode = 'pay_at_pickup' AND p_to_status IN ('completed', 'cancelled', 'no_show', 'declined', 'expired') THEN
     PERFORM 1 FROM public."BusinessInvoice" i WHERE i.business_order_id = o.id AND i.status <> 'void' FOR UPDATE;
-    SELECT (jsonb_agg(to_jsonb(a)) FILTER (WHERE a.state = 'paid'))->0, coalesce(bool_or(a.state = 'moving'), false) INTO v_app, v_moving
+    SELECT (jsonb_agg(to_jsonb(a)) FILTER (WHERE a.state = 'paid'))->0, coalesce(bool_or(a.state = 'moving'), false), coalesce(bool_or(a.state = 'going_back'), false) INTO v_app, v_moving, v_going
       FROM public.order_app_payments(ARRAY[o.id]) a;
     IF v_app IS NOT NULL AND p_to_status <> 'completed' THEN
       RETURN jsonb_build_object('ok', false, 'error', 'PAID_IN_APP', 'current_status', o.status, 'order', to_jsonb(o), 'app_payment', v_app); END IF;
+    IF v_app IS NULL AND v_going THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'REFUND_IN_PROGRESS', 'current_status', o.status, 'order', to_jsonb(o)); END IF;
     IF v_moving AND NOT v_stale THEN
       RETURN jsonb_build_object('ok', false, 'error', 'PAYMENT_IN_PROGRESS', 'current_status', o.status, 'order', to_jsonb(o)); END IF;
     IF p_to_status <> 'completed' THEN
@@ -248,7 +264,7 @@ CREATE OR REPLACE FUNCTION public.hand_over_business_order(p_order_id uuid, p_ma
  SET lock_timeout TO '5s'
 AS $function$
 DECLARE
-  o "BusinessOrder"; v_now timestamptz; v_until timestamptz;
+  o "BusinessOrder"; v_now timestamptz; v_until timestamptz; v_why text;
 BEGIN
   IF p_matches IS NULL OR p_code_version IS NULL OR p_actor IS NULL THEN RAISE EXCEPTION 'hand_over_business_order: p_matches, p_code_version and p_actor are required'; END IF;
   SELECT * INTO o FROM "BusinessOrder" b WHERE b.id = p_order_id FOR UPDATE;
@@ -264,8 +280,13 @@ BEGIN
   IF o.status <> 'ready' THEN RETURN jsonb_build_object('ok', false, 'error', 'ORDER_ALREADY_CLOSED', 'current_status', o.status); END IF;
   -- Closed for a while: not even the right code is told from a wrong one.
   IF o.pickup_code_locked_until > v_now THEN RETURN jsonb_build_object('ok', false, 'error', 'CODE_LOCKED', 'locked_until', to_jsonb(o.pickup_code_locked_until)); END IF;
-  IF o.payment_mode = 'pay_at_pickup' AND o.counter_paid_at IS NULL
-     AND NOT EXISTS (SELECT 1 FROM public.order_app_payments(ARRAY[o.id]) a WHERE a.state = 'paid') THEN RETURN jsonb_build_object('ok', false, 'error', 'PAYMENT_NOT_RECORDED', 'current_status', o.status); END IF;
+  IF o.payment_mode = 'pay_at_pickup' AND o.counter_paid_at IS NULL THEN
+    -- Paid by card (order_app_payments), and that money stays: nothing to record. On its way back, or still being charged, it is not handed over.
+    SELECT CASE WHEN bool_or(a.state = 'paid') THEN NULL WHEN bool_or(a.state = 'going_back') THEN 'REFUND_IN_PROGRESS'
+                WHEN bool_or(a.state = 'moving') THEN 'PAYMENT_IN_PROGRESS' ELSE 'PAYMENT_NOT_RECORDED' END INTO v_why
+      FROM public.order_app_payments(ARRAY[o.id]) a;
+    IF v_why IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'error', v_why, 'current_status', o.status); END IF;
+  END IF;
   IF NOT p_matches OR p_code_version <> o.pickup_code_version THEN
     IF o.pickup_code_tries >= 4 THEN
       v_until := v_now + interval '15 minutes';
@@ -286,7 +307,7 @@ CREATE OR REPLACE FUNCTION public.record_counter_payment(p_order_id uuid, p_acto
  SET search_path TO 'public', 'pg_temp'
  SET lock_timeout TO '5s'
 AS $function$
-DECLARE o "BusinessOrder"; v_app jsonb; v_moving boolean;
+DECLARE o "BusinessOrder"; v_app jsonb; v_moving boolean; v_going boolean;
 BEGIN
   IF p_actor IS NULL OR p_paid IS NULL THEN RAISE EXCEPTION 'record_counter_payment: p_actor and p_paid are required'; END IF;
   SELECT * INTO o FROM "BusinessOrder" b WHERE b.id = p_order_id FOR UPDATE;
@@ -300,9 +321,10 @@ BEGIN
   IF o.status NOT IN ('accepted', 'preparing', 'ready') THEN RETURN jsonb_build_object('ok', false, 'error', 'ORDER_ALREADY_CLOSED', 'current_status', o.status); END IF;
   -- Its card payment has it paid already, or is about to: money is not taken twice.
   IF p_paid THEN
-    SELECT (jsonb_agg(to_jsonb(a)) FILTER (WHERE a.state = 'paid'))->0, coalesce(bool_or(a.state = 'moving'), false) INTO v_app, v_moving
+    SELECT (jsonb_agg(to_jsonb(a)) FILTER (WHERE a.state = 'paid'))->0, coalesce(bool_or(a.state = 'moving'), false), coalesce(bool_or(a.state = 'going_back'), false) INTO v_app, v_moving, v_going
       FROM public.order_app_payments(ARRAY[o.id]) a;
     IF v_app IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'error', 'PAID_IN_APP', 'current_status', o.status, 'app_payment', v_app); END IF;
+    IF v_going THEN RETURN jsonb_build_object('ok', false, 'error', 'REFUND_IN_PROGRESS', 'current_status', o.status); END IF;
     IF v_moving THEN RETURN jsonb_build_object('ok', false, 'error', 'PAYMENT_IN_PROGRESS', 'current_status', o.status); END IF;
   END IF;
   UPDATE "BusinessOrder" SET counter_paid_at = CASE WHEN p_paid THEN clock_timestamp() END, counter_paid_by_user_id = CASE WHEN p_paid THEN p_actor END,
@@ -388,7 +410,7 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
      AND (p_user_id IS NULL OR o.customer_user_id = p_user_id)
      AND o.completed_at >= p_from AND o.completed_at < p_to
      -- Not one that was paid in the app: its payment is above. Given back in full, only money the shop took after that counts here.
-     AND NOT EXISTS (SELECT 1 FROM public.order_app_payments(ARRAY[o.id]) a WHERE a.state = 'paid' OR (a.state = 'back' AND a.back_at >= coalesce(o.counter_paid_at, o.completed_at)))
+     AND NOT EXISTS (SELECT 1 FROM public.order_app_payments(ARRAY[o.id]) a WHERE a.state = 'paid' OR (a.state = 'going_back' AND a.paid_at IS NOT NULL) OR (a.state = 'back' AND a.back_at >= coalesce(o.counter_paid_at, o.completed_at)))
   UNION ALL
   -- Preserve the gift redemption at acceptance, independently of pickup.
   SELECT o.customer_user_id, o.accepted_at, 'covered', 0::bigint, 0::bigint, o.gift_card_applied_cents::bigint,
@@ -411,7 +433,7 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
     'previous_pickup_cents', (SELECT COALESCE(sum(o.total_cents), 0) FROM "BusinessOrder" o
                                WHERE o.business_user_id = p_business_user_id AND o.payment_mode = 'pay_at_pickup'
                                  AND o.status = 'completed' AND o.completed_at >= p_prev_from AND o.completed_at < p_prev_to
-                                 AND NOT EXISTS (SELECT 1 FROM public.order_app_payments(ARRAY[o.id]) a WHERE a.state = 'paid' OR (a.state = 'back' AND a.back_at >= coalesce(o.counter_paid_at, o.completed_at))))
+                                 AND NOT EXISTS (SELECT 1 FROM public.order_app_payments(ARRAY[o.id]) a WHERE a.state = 'paid' OR (a.state = 'going_back' AND a.paid_at IS NOT NULL) OR (a.state = 'back' AND a.back_at >= coalesce(o.counter_paid_at, o.completed_at))))
   ) FROM public.business_sales(p_business_user_id, p_from, p_to) s;
 $$;
 
@@ -494,7 +516,7 @@ AS $$
     FROM public."BusinessOrder" o JOIN people q ON q.user_id = o.customer_user_id
     WHERE o.business_user_id = p_business_user_id AND o.payment_id IS NULL AND public.business_mail_picked_up(o)
       -- One paid in the app is its payment, above.
-      AND NOT EXISTS (SELECT 1 FROM public.order_app_payments(ARRAY[o.id]) a WHERE a.state = 'paid' OR (a.state = 'back' AND a.back_at >= coalesce(o.counter_paid_at, o.completed_at, o.closed_at)))
+      AND NOT EXISTS (SELECT 1 FROM public.order_app_payments(ARRAY[o.id]) a WHERE a.state = 'paid' OR (a.state = 'going_back' AND a.paid_at IS NOT NULL) OR (a.state = 'back' AND a.back_at >= coalesce(o.counter_paid_at, o.completed_at, o.closed_at)))
     UNION ALL
     SELECT b.invitee_user_id, b.end_at, 0::bigint, false, NULL, NULL, b.id
     FROM public."Booking" b JOIN people q ON q.user_id = b.invitee_user_id

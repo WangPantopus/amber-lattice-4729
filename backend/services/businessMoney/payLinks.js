@@ -445,27 +445,28 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
 
 const NOT_EMAILED = {
   opted_out: 'Not emailed: that address asked not to get payment requests from this business. Share the link another way.',
+  sent_elsewhere: 'Not emailed: this link already went to another address. Share the link another way.',
   limit: 'Not emailed: that address has had enough payment requests today. Share the link another way.',
 };
 
 /**
- * An order's link that is there already, asked for again. With an address it wasn't sent to, it goes there now, once however often it is asked; with
- * none, or the same one, nothing is sent. Answers as createPayLink.
+ * An order's link that is there already, asked for again. With an address, one that went nowhere yet is sent there now, once however often it is
+ * asked. It goes to one address only, so that asking again never mails people anew. Answers as createPayLink.
  */
 async function sendAgain(invoice, typed) {
   const email = typed ? String(typed).trim().toLowerCase() : null;
   if (!email || email === invoice.recipient_email) return { invoice, email: { sent: Boolean(invoice.recipient_email), repeated: true } };
-  const held = await emailHeld(email, invoice.business_user_id);
+  const held = invoice.recipient_email ? 'sent_elsewhere' : await emailHeld(email, invoice.business_user_id);
   if (held) return { invoice, email: { sent: false, repeated: true, reason: held, text: NOT_EMAILED[held] || NOT_EMAILED.limit } };
-  const save = supabaseAdmin.from('BusinessInvoice').update({ recipient_email: email }).eq('id', invoice.id).in('status', ['sent', 'viewed', 'overdue']);
-  const { data, error } = await (invoice.recipient_email ? save.eq('recipient_email', invoice.recipient_email) : save.is('recipient_email', null)).select().maybeSingle();
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').update({ recipient_email: email }).eq('id', invoice.id)
+    .in('status', ['sent', 'viewed', 'overdue']).is('recipient_email', null).select().maybeSingle();
   if (error) throw new Error(`Failed to save the link's address: ${error.message}`);
-  // Another press was first, and sends it.
-  if (!data) return { invoice: await orderPayment.byLink(invoice.business_order_id) || invoice, email: { sent: true, repeated: true } };
+  // Another press was first. Whether its e-mail goes isn't known yet.
+  if (!data) return { invoice: await orderPayment.byLink(invoice.business_order_id) || invoice, email: { sent: false, repeated: true, reason: 'sending', text: 'This link is being emailed right now.' } };
   const sent = await sendPayLinkEmail(data);
   if (sent.sent) return { invoice: data, email: { ...sent, repeated: true } };
   // It didn't go: the address is taken off again, so that the next press tries it once more.
-  const { data: was } = await supabaseAdmin.from('BusinessInvoice').update({ recipient_email: invoice.recipient_email || null })
+  const { data: was } = await supabaseAdmin.from('BusinessInvoice').update({ recipient_email: null })
     .eq('id', invoice.id).eq('recipient_email', email).select().maybeSingle();
   return { invoice: was || data, email: { ...sent, repeated: true } };
 }

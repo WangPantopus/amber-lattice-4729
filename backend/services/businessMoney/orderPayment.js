@@ -76,7 +76,8 @@ async function byLink(orderId) {
 
 /**
  * The card payments that were opened from these orders: order id → [{ payment_id, invoice_id, state, paid_at, amount_cents, refunded_cents, back_at }].
- * `state` (order_app_payments): 'moving' held or being charged, 'paid' in with something left of it, 'back' all returned. Orders without one are left out.
+ * `state` (order_app_payments): 'moving' held or being charged, 'paid' in and something of it stays, 'going_back' all that is left is on its way back (or
+ * a hold is being let go), 'back' all returned. Orders without one are left out.
  */
 async function paymentsOf(orders) {
   const rows = await shared.readByIds(orders.filter((order) => order.payment_mode === 'pay_at_pickup').map((order) => order.id),
@@ -87,14 +88,14 @@ async function paymentsOf(orders) {
 }
 
 /** The one of them that says how the order's money stands: what is in, else what is on its way, else what was given back last. */
-const standingOf = (own = []) => own.find((one) => one.state === 'paid') || own.find((one) => one.state === 'moving')
+const standingOf = (own = []) => ['paid', 'moving', 'going_back'].map((state) => own.find((one) => one.state === state)).find(Boolean)
   || [...own].sort((a, b) => Date.parse(b.back_at) - Date.parse(a.back_at))[0] || null;
 
 /**
  * The payment that is this order's money, when the shop says at `at` that it has it; null when the shop took money itself. Given back in full, only
  * what the shop took after that is its own. The same rule as the database's sums (20261231130735).
  */
-const moneyOf = (own = [], at = null) => own.find((one) => one.state === 'paid')
+const moneyOf = (own = [], at = null) => own.find((one) => one.state === 'paid') || own.find((one) => one.state === 'going_back' && one.paid_at)
   || own.find((one) => one.state === 'back' && (!at || Date.parse(one.back_at) >= Date.parse(at))) || null;
 
 /** The orders, each with `app_payment`: standingOf its payments. Never throws: what can't be read is left out, and every step asks the database again. */
@@ -108,14 +109,26 @@ async function withPayments(orders) {
   }
 }
 
-/** Why an order can't end, or its money be recorded, over its card payment: the database's answer as an error, or null for any other answer. */
-function refusalOf(answer, { ending = true } = {}) {
+/**
+ * Why an order can't be handed over, or its money be recorded, over its card payment: the database's answer as an error, or null for any other answer.
+ * `first`: what has to come first when it can't be closed (endingRefusal).
+ */
+function refusalOf(answer, { first = null } = {}) {
+  if (answer.error === 'REFUND_IN_PROGRESS') return fail(409, 'REFUND_IN_PROGRESS', 'The refund is still going through. Try again once it is done.');
   if (answer.error === 'PAYMENT_IN_PROGRESS') return fail(409, 'PAYMENT_IN_PROGRESS', "The customer's card payment for this order is going through right now. Try again in a moment.");
   if (answer.error !== 'PAID_IN_APP') return null;
   const { payment_id: paymentId, invoice_id: invoiceId, amount_cents: cents, refunded_cents: back } = answer.app_payment;
   const amount = shared.money(cents - back);
-  return fail(409, 'PAID_IN_APP', ending ? `The customer paid ${amount} of this order by card. Refund it first: open that payment under Money. Then the order can be closed.`
+  return fail(409, 'PAID_IN_APP', first ? `The customer paid ${amount} of this order by card. ${first}`
     : `The customer already paid this order by card (${amount}). Don't take the money again.`, { details: { payment_id: paymentId, invoice_id: invoiceId, paid_cents: cents - back } });
+}
+
+/** The same for an order that is to be closed: the money goes back first, by the shop, or by Pantopus support where the shop can't (refunds.refundableOf). */
+async function endingRefusal(answer) {
+  if (answer.error !== 'PAID_IN_APP') return refusalOf(answer);
+  const { data: payment } = await supabaseAdmin.from('Payment').select('*').eq('id', answer.app_payment.payment_id).maybeSingle();
+  const can = payment ? require('./refunds').refundableOf(payment) : null;
+  return refusalOf(answer, { first: can && !can.can_refund ? can.closed_text : 'Refund it first: open that payment under Money. Then the order can be closed.' });
 }
 
 /** Brings a card payment that is under way to its end, paid or let go. Never throws. */
@@ -135,4 +148,4 @@ async function letGo(closed) {
   }
 }
 
-module.exports = { billOf, checkOpen, atCounter, byLink, paymentsOf, standingOf, moneyOf, withPayments, refusalOf, finish, letGo };
+module.exports = { billOf, checkOpen, atCounter, byLink, paymentsOf, standingOf, moneyOf, withPayments, refusalOf, endingRefusal, finish, letGo };

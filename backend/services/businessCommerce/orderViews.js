@@ -336,11 +336,15 @@ function appMoney(order) {
   const view = { payment_id: one.payment_id, state: one.state, amount_cents: one.amount_cents, amount_text: money(one.amount_cents), paid_at: iso(one.paid_at) };
   if (one.state === 'paid') return { state: 'collected_at_pickup', text: one.refunded_cents > 0 ? 'Paid by card, partly refunded' : 'Paid by card', view };
   if (one.state === 'moving') return { state: 'due_at_pickup', text: 'Card payment going through', view };
+  if (one.state === 'going_back') return one.paid_at ? { state: 'collected_at_pickup', text: 'Refund going through', view } : { state: 'due_at_pickup', text: 'Card hold being released', view };
   // All of it went back: an open order is to be paid again, and money the shop took after that is its own.
   const took = order.counter_paid_at || (order.status === 'completed' ? order.completed_at : null);
   if (OPEN.includes(order.status) && !took) return null;
   return took && ms(took) > ms(one.back_at) ? null : { state: 'refunded', text: 'Refunded', view };
 }
+
+/** How its card payment stands while that isn't over: paid, moving or going_back; else null. */
+const standing = (order) => (order.app_payment && order.app_payment.state !== 'back' ? order.app_payment.state : null);
 
 /** What `refundedOf` reads of an order: its own card payment, or the one it was paid by at the counter or by its link. */
 const cardOf = (order, payment) => payment || (appMoney(order) ? { refunded_amount: order.app_payment.refunded_cents } : null);
@@ -454,7 +458,7 @@ function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) 
   if (delivery().isSent(order) && order.status !== 'placed') return [...delivery().actions(order, perms), ...(canRefund(order, payment, perms, gift) && !delivery().isCalledOff(order) ? ['refund'] : [])];
   const prepaid = order.payment_mode === 'prepaid';
   const coded = order.pickup_code_required === true;
-  const byCard = ['paid', 'moving'].includes(order.app_payment?.state) ? order.app_payment.state : null;
+  const byCard = standing(order);
   if (order.status === 'placed') out.push('accept', 'decline');
   if (order.status === 'accepted') out.push('preparing', 'ready', ...(coded ? [] : ['completed']));
   if (order.status === 'preparing') out.push('ready', ...(coded ? [] : ['completed']));
@@ -540,7 +544,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
       ? Math.max(0, Math.round((Date.parse(order.accept_deadline_at) - nowMs) / 1000)) : null,
     pickup_code_locked_until: order.status === 'ready' && ms(order.pickup_code_locked_until) > nowMs ? iso(order.pickup_code_locked_until) : null,
     counter_paid_at: iso(order.counter_paid_at),
-    no_show_available_at: order.payment_mode === 'pay_at_pickup' && order.status === 'ready' && !order.counter_paid_at && !['paid', 'moving'].includes(order.app_payment?.state) && noShowFromMs(order) !== null
+    no_show_available_at: order.payment_mode === 'pay_at_pickup' && order.status === 'ready' && !order.counter_paid_at && !standing(order) && noShowFromMs(order) !== null
       ? new Date(noShowFromMs(order)).toISOString() : null,
     external_sync: registerLine(order),
     // Setting up payouts is suggested only to whoever can do it.
