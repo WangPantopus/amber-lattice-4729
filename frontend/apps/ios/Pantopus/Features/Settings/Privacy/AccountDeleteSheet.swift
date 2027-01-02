@@ -225,7 +225,8 @@ public struct AccountDeleteSheet: View {
         "Your profile and all personal data",
         "Your task history and reviews",
         "Your home memberships",
-        "Your messages and connections"
+        "Your messages and connections",
+        "Your upcoming bookings and waitlist requests, which are canceled"
     ]
 }
 

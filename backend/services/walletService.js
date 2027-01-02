@@ -741,6 +741,11 @@ class WalletService {
     return settleUnsettledWithdrawals(options);
   }
 
+  /** See above: reads Stripe's list, and changes nothing. */
+  findWithdrawalTransfer(stripe, tx, accountId) {
+    return findWithdrawalTransfer(stripe, tx, accountId);
+  }
+
   /** See recordWithdrawalTransfer above: Stripe's transfer.created for a wallet withdrawal. */
   recordWithdrawalTransfer(transfer) {
     return recordWithdrawalTransfer(transfer);
