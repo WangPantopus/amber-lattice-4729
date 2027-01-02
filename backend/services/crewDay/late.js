@@ -144,7 +144,7 @@ function sentence(homes) {
   const [heard, asked, none] = [of('told'), of('asked'), of('cannot')];
   const names = none.map((one) => one.label);
   return [heard.length ? `${count(heard.length)} heard it.` : null, asked.length ? `We asked ${asked.length === homes.length ? count(asked.length) : asked.length} whether later is fine.` : null,
-    none.length ? `Offer ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`} another day.` : null].filter(Boolean).join(' ') || 'No home is waiting.';
+    none.length ? `Offer ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`} another day.` : null].filter(Boolean).join(' ') || 'No home on your route is waiting.';
 }
 const KIND_TEXT = { told: 'Heard it', asked: 'Asked whether later is fine', cannot: 'Can\'t be reached today. Offer another day.' };
 
@@ -313,6 +313,11 @@ async function outsideOnTheWay(b, day, userId, start, end) {
 // ── The home's answer ──────────────────────────────────────────
 
 const over = () => new CrewDayError(409, 'ASK_CLOSED', 'This is over. Your visit stays as you agreed.');
+/** Who of the crew asked last. Null when it can't be read: then only whoever plans the day hears more. */
+async function askerOf(booking) {
+  const { data } = await supabaseAdmin.from('CrewDayEvent').select('actor_user_id').eq('booking_id', booking.id).eq('kind', 'late_asked').order('created_at', { ascending: false }).limit(1).maybeSingle();
+  return data?.actor_user_id || null;
+}
 /** POST /visits/:id/ask-answer { id, answer: "yes" | "no" } for this question. The date stays, so the card isn't asked again. */
 async function answerHome(booking, day, who, body = {}) {
   const asked = askOf(booking);
@@ -328,7 +333,7 @@ async function answerHome(booking, day, who, body = {}) {
   const saved = await bookings().transition(booking, ON_ROUTE, { proposal: { ...booking.proposal, late_ask: { ...asked, state: yes ? 'answered' : 'refused', closed_at: nowIso() } },
     ...(yes ? { window_start: offer.window_start, window_end: offer.window_end, ...(booking.eta_start ? { eta_start: at(offer.window_start), eta_end: at(offer.window_end), eta_updated_at: nowIso() } : {}) } : {}) }, mine);
   await store.addEvent({ day, booking: saved, actorUserId: who.userId || null, actorRole: 'household', kind: yes ? 'late_accepted' : 'late_kept', data: { offer }, visibleTo: 'both' });
-  await notices().lateAnswered(day, saved, yes).catch(() => {});
+  await notices().lateAnswered(day, saved, yes, await askerOf(booking)).catch(() => {});
   return saved;
 }
 /** Nobody answered: the visit stands as agreed. By the clock. */
@@ -336,7 +341,7 @@ async function endUnanswered(booking, day) {
   const asked = askOf(booking);
   const ended = await bookings().transition(booking, ON_ROUTE, { proposal: { ...booking.proposal, late_ask: { ...asked, state: 'ended', closed_at: nowIso() } } }, (q) => q.eq('proposal->late_ask->>id', asked.id).eq('proposal->late_ask->>state', 'offered').eq('updated_at', booking.updated_at));
   await store.addEvent({ day, booking: ended, actorRole: 'system', kind: 'late_unanswered', data: { offer: asked.offer }, visibleTo: 'both' });
-  await notices().lateAnswered(day, ended, null).catch(() => {});
+  await notices().lateAnswered(day, ended, null, await askerOf(booking)).catch(() => {});
   return true;
 }
 

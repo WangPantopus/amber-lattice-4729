@@ -252,7 +252,7 @@ async function act(bookingId, operatorId, body) {
       body.action === 'release' && booking.status === 'done' && !looking ? { charge_due_at: nowIso() } : {});
     if (settled.status === 'paid') await money.resumePayout(settled);
     const after = body.action === 'release' && settled.status === 'done' && !looking ? await money.charge(settled, { reason: 'released' }) : settled;
-    await tell(after, after.status === 'paid' && settled.status === 'done' ? await cards.chargedText(after) : looking ? `We checked the crew's late report. ${again.chargesItself(after) ? `We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : again.LOOK}` : 'Your case is closed.');
+    await tell(after, after.status === 'paid' && settled.status === 'done' ? await cards.chargedText(after) : looking ? `We checked the crew's late report. ${again.asksBank(after) ? again.household(after, (await store.crewFacts([day.business_user_id])).get(String(day.business_user_id))?.name || 'The crew').body : again.chargesItself(after) ? `We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : again.LOOK}` : 'Your case is closed.');
     return after;
   }
   if (body.action !== 'refund') throw invalid('Pick note, clear, release, refund or resolve.', 'action');
