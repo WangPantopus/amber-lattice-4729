@@ -799,7 +799,8 @@ async function create({ paymentId, amount = null, reason, description = null, ac
       p_actor_mode: actorMode, p_lease_token: lease });
     request = claim.request;
     if (!claim.claimed) return response(paymentId, request.id, { id: actorId, mode: actorMode });
-    if (Date.now() - Date.parse(request.provider_started_at) > 10 * 60 * 1000) {
+    // A hold is let go again however long ago the last try was: nobody is paid by it twice, and what it reads at Stripe was asked just now.
+    if (!release && Date.now() - Date.parse(request.provider_started_at) > 10 * 60 * 1000) {
       throw forAPerson(OUTCOME_UNKNOWN);
     }
     const sent = (promise) => promise.catch(async (error) => {
@@ -909,6 +910,32 @@ async function recoverRequest(request, { pressed = false } = {}) {
   return create({ pressed, paymentId: request.payment_id, requestId: request.id, actorId: request.actor_id,
     actorMode: request.actor_mode, amount: request.requested_amount, reason: request.reason, description: request.description });
 }
-module.exports = { create, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
+/**
+ * Ends a refund that Stripe refused for certain and that isn't wanted any more: it isn't tried again, and the payment reads what it did
+ * before it was asked for. Answers { ended: true, already, payment, refundRequest } or { ended: false, why }, and then nothing is changed:
+ *   NOT_FOUND, NOT_A_REFUND (a hold), MADE (Stripe has it, or it went through), MADE_SINCE (another was made there since),
+ *   NOT_REFUSED (never answered, unsure, or tried again meanwhile), AT_WORK, ANOTHER_ON_ITS_WAY, PART_OF_A_STOP, PAYMENT_STATE.
+ * Throws when Stripe or the database can't be read: not known is not ended.
+ */
+async function endRefused(requestId) {
+  const { data: request, error } = await db.from('PaymentRefundRequest').select('*').eq('id', requestId).maybeSingle();
+  if (error) throw fail('This refund can’t be read right now.', 503);
+  if (!request) return { ended: false, why: 'NOT_FOUND' };
+  const payment = await paymentById(request.payment_id);
+  if (!turnedDown(request)) {
+    if (request.operation !== 'refund') return { ended: false, why: 'NOT_A_REFUND' };
+    if (!/^refused:/.test(request.provider_status || '')) return { ended: false, why: request.status === 'succeeded' || request.provider_refund_id ? 'MADE' : 'NOT_REFUSED' };
+    await verifyProvider(payment);
+    const found = await discover(payment, (await localRecords(payment)).requests);
+    if (found.some(r => r.requestId === request.id)) return { ended: false, why: 'MADE' };
+    if (madeSince(found, request)) return { ended: false, why: 'MADE_SINCE' };
+  }
+  const { data, error: refused } = await db.rpc('end_refused_refund', { p_request_id: request.id, p_refused: request.provider_status });
+  if (refused) throw fail('This refund can’t be ended right now.', 503);
+  if (data.error) return { ended: false, why: data.error };
+  if (!data.already) logger.info('A refused refund was ended', { requestId: request.id, paymentId: payment.id });
+  return { ended: true, already: data.already, payment: publicPayment(data.payment), refundRequest: publicRequest(data.request) };
+}
+module.exports = { create, endRefused, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
   isBusinessRepriceablePayment,
   _test: { assertIntent, verifiedReceipt, discover, legacyRequestId, repayments } };
