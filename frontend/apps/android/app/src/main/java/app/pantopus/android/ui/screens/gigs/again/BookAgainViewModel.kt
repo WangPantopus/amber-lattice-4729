@@ -65,6 +65,16 @@ data class BookAgainUi(
             return writes || start != null || price != firstPrice
         }
 
+    /** What a new public task doesn't take along. */
+    val hasPriceOrNote: Boolean get() = note.isNotBlank() || price != firstPrice
+
+    /** The work as it stands here, for a new public task. */
+    val publicTask: PublicTaskStart
+        get() {
+            val from = page?.startFrom
+            return PublicTaskStart(title, words, from?.category, from?.includes, minutes, PublicTaskStart.ahead(startsAt?.toString()))
+        }
+
     val canHavePrice: Boolean get() = page?.paid?.allowed == true
 
     /** 0 for a free visit; null for what is no price. */

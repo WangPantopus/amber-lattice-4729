@@ -23,6 +23,7 @@ import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealFooter
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealNoteAction
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
@@ -48,6 +49,7 @@ internal fun BookAgainScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     var asksToLeave by rememberSaveable { mutableStateOf(false) }
+    var asksToPost by rememberSaveable { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
     LaunchedEffect(ui.openRequest) { ui.openRequest?.let(onSent) }
 
@@ -67,7 +69,7 @@ internal fun BookAgainScreen(
                 page.requestId == null -> ({ Refused(page, onPost, onBack) })
                 else -> null
             },
-    ) { Body(ui, viewModel) }
+    ) { Body(ui, viewModel) { if (ui.hasPriceOrNote) asksToPost = true else onPost(ui.publicTask) } }
     if (ui.choosesCard) {
         val ask =
             VisitCardAsk(
@@ -77,6 +79,16 @@ internal fun BookAgainScreen(
                 known = page?.paid?.cards.orEmpty(),
             )
         VisitCardSheet(ask, online, onUse = viewModel::choose, onClose = { viewModel.chooseCard(false) })
+    }
+    if (asksToPost) {
+        AsksToPost(
+            ui.name,
+            onYes = {
+                asksToPost = false
+                onPost(ui.publicTask)
+            },
+            onNo = { asksToPost = false },
+        )
     }
     if (asksToLeave) {
         CareQuestion(
@@ -92,16 +104,40 @@ internal fun BookAgainScreen(
 }
 
 @Composable
+private fun AsksToPost(
+    name: String,
+    onYes: () -> Unit,
+    onNo: () -> Unit,
+) = CareQuestion(
+    AICareConfirmDto(
+        "Post a new task instead?",
+        "Your title, description and time go along. The price and your note to $name don’t.",
+        "Go on",
+        "Stay here",
+    ),
+    onYes = onYes,
+    onNo = onNo,
+)
+
+/** The list can't be changed here: a new task starts without it, and with the rest of what was written. */
+@Composable
+private fun GoesAlong(onPostNew: () -> Unit) {
+    DealNote("This list goes along as it was last time. If it doesn’t fit, post a new task instead.")
+    DealNoteAction(null, "Post a new task", onPostNew, Modifier.testTag("bookAgain.postNew"))
+}
+
+@Composable
 private fun Body(
     ui: BookAgainUi,
     viewModel: BookAgainViewModel,
+    onPostNew: () -> Unit,
 ) {
     val page = ui.page
     when {
         ui.gone -> DealNote(VisitWords.GONE, Modifier.testTag("bookAgain.gone"))
         page == null && ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
         page == null || ui.openRequest != null -> CareRowsPlaceholder(ROWS)
-        page.canAsk -> Form(ui, page, viewModel)
+        page.canAsk -> Form(ui, page, viewModel, onPostNew)
         else -> {
             page.helper?.let { VisitPersonRow(it, VisitWords.earlier(page.source)) }
             // No reason is given, and none is guessed.
@@ -120,6 +156,7 @@ private fun Form(
     ui: BookAgainUi,
     page: BookAgainPageDto,
     viewModel: BookAgainViewModel,
+    onPostNew: () -> Unit,
 ) {
     val change = viewModel::change
     val chooseCard = { viewModel.chooseCard(true) }
@@ -147,8 +184,9 @@ private fun Form(
         cursorAtEnd = true,
         namesTheField = true,
     )
-    VisitWork(page.startFrom.items, page.startFrom.answers, GOES_ALONG)
+    VisitItems(page.startFrom.items) { GoesAlong { if (!ui.sending) onPostNew() } }
     VisitIncludes(page.startFrom.includes.orEmpty())
+    VisitAnswers(page.startFrom.answers)
     val limits =
         VisitLimits(visitZone(page.timeZone), ui.furthestDays(), page.rules.shortestMinutes, page.rules.longestMinutes)
     VisitTimeFields(ui.start, ui.minutes, limits, "bookAgain") { start, minutes ->
@@ -202,7 +240,7 @@ private fun Refused(
 ) = DealFooter(
     DealAction("Post it as a new task", {
         val from = page.startFrom
-        onPost(PublicTaskStart(from.title, from.description, from.category, from.minutes))
+        onPost(PublicTaskStart(from.title, from.description, from.category, from.includes, from.minutes))
     }, tag = "bookAgain.post"),
     quiet = DealAction("Back", onBack, tag = "bookAgain.back"),
 )

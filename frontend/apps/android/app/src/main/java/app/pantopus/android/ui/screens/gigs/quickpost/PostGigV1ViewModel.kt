@@ -355,6 +355,10 @@ class PostGigV1ViewModel
         /** The work of a request that came to nothing, to review and post: once, when the form opens. */
         fun startFrom(start: PublicTaskStart) {
             updateForm { it.startedWith(start) }
+            start.includes?.let { rows ->
+                choseIncludes = true
+                ownRows += rows.map { it.key }
+            }
             GigTaskLength.nearest(start.minutes?.let { it / MINUTES_IN_HOUR })?.let(::selectLength)
             loadIncludes()
         }
