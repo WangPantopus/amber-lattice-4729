@@ -12,7 +12,7 @@ export interface SentTap {
   was: string; session: string;
   /** A duplicate cannot establish the original card change. A numbered read may also temporarily bar another tap. */
   statusOnly?: 'duplicate' | 'read';
-  /** For the bank's own approval: the code of the card it was about, which says nothing by itself. For another card after a failed payment: the code of the one before. */ shown?: string;
+  /** For the bank's own approval: the code of the card it was about, which says nothing by itself. */ shown?: string;
   /** The bank's page closed with a yes to this sum, in cents. Missing where this page never learned of one. */ approved?: number;
   /** The server closed this number before the bank's word reached it. Only a press that names the sum tells it, under a new number. */ closed?: boolean;
   /** The server answered the latest press to finish it, and the visit still asked for a card. Another one may be used then. */ answered?: boolean;
@@ -162,9 +162,8 @@ export function endOf(tap: SentTap, visit: crewDays.CrewDayVisit, became: crewDa
   // "Pay" without a number, and no answer: it comes back only once no payment can be open, or the bank waits for its approval of that very one or has given it. That the visit asks for the payment says neither.
   // A visit that isn't waiting for a payment any more, canceled or its charge taken off, has none of these marks.
   if (tap.way === 'pay' && !tap.numbered && !tap.ended) return byPage && (visit.status !== 'payment_failed' || visit.no_payment_open === true || visit.payment_needs_approval === true || visit.payment_approved === true) ? 'over' : 'open';
-  if (byPage && tap.about === 'pay' && tap.way === 'card' && !tap.numbered && visit.no_payment_open === true) return 'over';
-  // Another card arrived, and its bank waits for a yes: the button names that card and the sum, as they were just read. Where the old one still stands, nobody knows yet.
-  if (byPage && tap.about === 'pay' && tap.way === 'card' && !tap.numbered && visit.payment_needs_approval === true && tap.shown && cardOn(visit) && cardOn(visit)?.shown !== tap.shown) return 'over';
+  // The same after another card. The button names the card and the sum as they were just read: the new card's where it arrived, else the one before. The server closes an open payment before it makes another.
+  if (byPage && tap.about === 'pay' && tap.way === 'card' && !tap.numbered && (visit.no_payment_open === true || visit.payment_needs_approval === true)) return 'over';
   // The page was left while the bank was asked, and nobody heard a yes: the bank still waits, or nothing is open there. Then there is nothing to finish, and the payment is asked for as before.
   if (byPage && tap.about === 'pay' && tap.way === 'card-check' && !tap.numbered && tap.approved === undefined && (visit.payment_needs_approval === true || visit.no_payment_open === true)) return 'over';
   // A tap without a number that was refused waits only for the page to be read.

@@ -46,6 +46,8 @@ const NO_VISIT: GoneLink = { why: 'unknown', title: 'Visit unavailable', text: '
 /** Errors of the reading itself. The same status from another question (a tap's number) says nothing about who may see the visit. */
 const readingErrors = new WeakSet<object>();
 const readPage = (id: string, who: crewDays.CrewDayHousehold) => crewDays.readVisit(id, who).catch((error: unknown) => { if (error && typeof error === 'object') readingErrors.add(error); throw error; });
+/** What the page said of a cancel that had no answer. It is over as soon as the visit says more. */
+const LEAVE_UNHEARD = ["We didn't hear back. Your visit still stands, as this page shows. You can try again.", "We didn't hear back, so we don't know yet whether this is canceled. This page looks again by itself."];
 const isShut = (error: unknown) => Boolean(error && typeof error === 'object' && readingErrors.has(error)) && [401, 403, 404, 410].includes(apiError(error).status ?? 0);
 const pendingCardText = (tap: SentTap, became: crewDays.CrewDayTry | null) =>
   tap.numbered && became?.id === tap.id && became.known === false && became.again === false ? became.text : null;
@@ -331,19 +333,20 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     setProblem((now) => now || "You can't ask for another day right now. Your visit stays as it is.");
   }, [cantAsk]);
   // The crew's dates are gone: they were settled elsewhere, or their time ran out.
+  const isOff = visit.status === 'cancelled';
   const noDates = (sheet === 'dates' || sheet === 'drop') && !visit.proposal;
   useEffect(() => {
     if (!noDates) return;
     setSheet(null);
-    setProblem((now) => now || "These dates aren't open any more. This page shows where your visit stands.");
-  }, [noDates]);
+    setProblem((now) => (isOff ? '' : now && !LEAVE_UNHEARD.includes(now) ? now : "These dates aren't open any more. This page shows where your visit stands."));
+  }, [noDates, isOff]);
   // Canceled, by this press or elsewhere, or it can't be canceled free any more: the question is over.
   const noLeave = sheet === 'leave' && !asksToLeave && !busy;
-  const isOff = visit.status === 'cancelled';
   useEffect(() => {
     if (!noLeave) return;
     setSheet(null);
-    setProblem(isOff ? '' : 'Your visit changed while this was open. This page shows where it stands.');
+    // Why a cancel was refused stays: it says more than that something changed.
+    setProblem((now) => (isOff ? '' : now && !LEAVE_UNHEARD.includes(now) ? now : 'Your visit changed while this was open. This page shows where it stands.'));
   }, [noLeave, isOff]);
   // Paid, by whatever tap: what was said about one that didn't go through is over.
   const isPaid = visit.status === 'paid';
@@ -376,8 +379,10 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       if (key === 'leave' && noAnswer(error) && !(error instanceof NotMine)) {
         const now = await ours(() => readPage(id, who)).then((r) => r.booking).catch(() => null);
         if (now) { setVisit(now); wasRead(now); }
-        if (now && !now.actions.some((action) => action.key === 'leave')) { setSheet(null); setNews(newsOf(visit, now)); return true; }
-        setProblem(now ? "We didn't hear back. Your visit still stands, as this page shows. You can try again." : "We didn't hear back, so we don't know yet whether this is canceled. This page looks again by itself.");
+        // Only its own status says that it is canceled. A step that isn't offered any more can have gone for another reason: the crew started, or the dates did.
+        if (now?.status === 'cancelled') { setSheet(null); setNews(newsOf(visit, now)); return true; }
+        if (now && !now.actions.some((action) => ['leave', 'cancel_dates'].includes(action.key))) { setSheet(null); setProblem("We didn't hear back. Your visit isn't canceled, and it can't be canceled here any more. This page shows where it stands."); return false; }
+        setProblem(LEAVE_UNHEARD[now ? 0 : 1]);
         return false;
       }
       if (pays) {
@@ -536,7 +541,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
         }
       }
       // A hold at a server that knows no numbers can be asked for once more as it is: the sheet says so.
-      if (!alone) return await tapped('card', about, send, about === 'pay' ? cardOn(visit)?.shown : undefined, before);
+      if (!alone) return await tapped('card', about, send, undefined, before);
       keepReadFirst(id, who, true);
       const answer = await send();
       answered();
@@ -679,11 +684,11 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     return answer;
   };
   /** The visit as it is now: from the refusal itself, or read anew. Null where that fails. */
-  const asItStands = (error: unknown): Promise<Visit | null> => { const told = visitOf(error); return told ? Promise.resolve(told) : ours(() => crewDays.readVisit(id, who)).then((r) => r.booking).catch((failed) => { if (failed instanceof NotMine) throw failed; return null; }); };
+  const asItStands = (error: unknown): Promise<Visit | null> => { const told = visitOf(error); return told ? Promise.resolve(told) : ours(() => readPage(id, who)).then((r) => r.booking).catch((failed) => { if (failed instanceof NotMine) throw failed; shut(failed); return null; }); };
   /** The visit is paid, and wasn't as this tap went out. */
   const paidMeanwhile = (tap: SentTap, now: Visit) => now.status === 'paid' && !tap.was.startsWith('paid|');
-  // The reading right before the bank is asked again. A private link that ended meanwhile is shown at once, instead of a word that it couldn't be read.
-  const readForBank = () => ours(() => crewDays.readVisit(id, who)).catch((error) => { const gone = who ? goneLink(error) : null; if (gone && gone.why !== 'unknown') onGone?.(gone); throw error; });
+  // The reading right before the bank is asked again. A private link that ended meanwhile, or a visit that isn't theirs to read any more, is shown at once, instead of a word that it couldn't be read.
+  const readForBank = () => ours(() => readPage(id, who)).catch((error) => { const gone = who ? goneLink(error) : null; if (shut(error)) throw error; if (gone && gone.why !== 'unknown') onGone?.(gone); throw error; });
   /**
    * The bank's own page, a step with a number of its own. Its yes belongs to the card, the sum and the hold it was given for (`before`): the visit is read first, and when any of them is another one,
    * or nobody can tell, the yes isn't sent. The code of what was compared goes along, so that the server can look once more.
