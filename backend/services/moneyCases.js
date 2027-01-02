@@ -9,7 +9,7 @@
  *  - Two things have no such trace, so they are written down when they happen: a payment at Stripe that we have no record of (noteUnknown), and a hold whose
  *    records contradict each other (report, by services/marketplace/holdWatchman.js and services/deals/spend/taskWatchman.js).
  *  - Who has one and what they wrote is a row of GigIncident with the type 'money_case', one for each `subject` (payment:<id>, withdrawal:<id>, refund:<id>,
- *    event:<id>, intent:<Stripe's id>). Never on the payment: several money paths write its whole metadata.
+ *    event:<id>, account:<id of our StripeAccount>, intent:<Stripe's id>). Never on the payment: several money paths write its whole metadata.
  *
  * Nothing here charges a card, lets a hold go, or gives money back. A refund that staff made at Stripe instead of ours can be closed here (close): Stripe's own
  * list says whether, and then whatever is left of the payment is paid out as usual. "Resolved" is what a person says: one that is still the same for us stays in sight below,
@@ -35,7 +35,7 @@ const RESOLVED_SHOWN = 14 * DAY;
 /** Stripe sends a message again for three days. Older ones than this belong to no open question. */
 const EVENTS_BACK = 60 * DAY;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SUBJECT = /^(?:(payment|withdrawal|refund|event):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})|(intent):(pi_[A-Za-z0-9_]{1,200}))$/;
+const SUBJECT = /^(?:(payment|withdrawal|refund|event|account):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})|(intent):(pi_[A-Za-z0-9_]{1,200}))$/;
 
 const KINDS = {
   capture_unknown: { title: 'A charge began, and nobody knows how it ended', next: 'The payout job asks Stripe each hour. If Stripe says it was charged and this stays here, our record never heard of it.' },
@@ -48,6 +48,7 @@ const KINDS = {
   hold_stopped: { title: 'A hold that nobody had allowed, still on the card', next: 'Automatic holds stopped because of it. Look at the sale before the hold is let go.' },
   hold_unclear: { title: 'A hold whose records contradict each other', next: 'The payment and the purchase or booking it was for don’t agree. Look at both, and at Stripe, before anything is let go or charged.' },
   withdrawal_unknown: { title: 'A withdrawal that left the wallet, with no transfer recorded', next: 'The payout job settles these each hour: it finds the transfer, sends it, or gives the money back. Never send it by hand before Stripe’s list was looked at.' },
+  account_gone: { title: 'Money in a wallet, and its owner’s Stripe account was disconnected', next: 'Nothing can be paid out to them, and the money stays in their wallet. Ask them what happened. Once Stripe says that we can reach their account again, they open their payment settings, and then it can be paid out. An account they closed can’t be replaced in Pantopus yet: please don’t pay anybody by hand.' },
   refund_open: { title: 'A refund that isn’t through', next: 'Until it is, the payment is neither given back nor paid out.', stopped: 'Nothing more is sent by itself. If the money is still owed, give it back at Stripe and then close this here. Until then the payment is neither given back nor paid out.', task: 'It is part of calling off a task, which ends only with our own refund: please don’t give it back at Stripe. If it doesn’t go through, whoever looks after Pantopus’s code finishes it together with the task.', disputed: 'The bank has a dispute on this payment, and that comes first: until it is over, nothing is given back and this can’t be closed. If the bank decides for the seller, this goes on here.' },
   release_open: { title: 'Letting a card hold go that isn’t through', next: 'Nobody was charged. Until it is through, the customer’s bank still shows the hold.' },
   event_failed: { title: 'A message from Stripe that we couldn’t take in', next: 'Stripe sends it again for three days. What it says may be missing on our side.' },
@@ -165,6 +166,12 @@ async function problems(only = null, now = Date.now()) {
   if (wants('withdrawal')) {
     collect('withdrawals', () => one(db.from('WalletTransaction').select('id, user_id, amount, currency, created_at')).eq('type', 'withdrawal').is('stripe_transfer_id', null).neq('status', 'reversed').lte('created_at', ago(90 * MINUTE)).order('created_at'),
       (list) => list.map((tx) => ({ subject: `withdrawal:${tx.id}`, kind: 'withdrawal_unknown', cents: Number(tx.amount), currency: tx.currency, since: tx.created_at, payee_id: tx.user_id })));
+  }
+  if (wants('account')) {
+    collect('disconnected accounts', () => one(db.from('StripeAccount').select('id, user_id, disconnected_at:requirements->>disconnected_at')).eq('payouts_enabled', false).not('requirements->>disconnected_at', 'is', null).order('requirements->>disconnected_at'), async (list) => {
+      const wallets = new Map((await inParts(list.map((a) => a.user_id), (ids) => db.from('Wallet').select('user_id, balance, currency').in('user_id', ids).gt('balance', 0), 'wallets')).map((wallet) => [wallet.user_id, wallet]));
+      return list.map((a) => { const wallet = wallets.get(a.user_id); return wallet ? { subject: `account:${a.id}`, kind: 'account_gone', cents: Number(wallet.balance), currency: wallet.currency, since: a.disconnected_at, payee_id: a.user_id } : null; });
+    });
   }
   if (wants('refund')) {
     const refunds = require('./paymentRefundService');
@@ -432,6 +439,11 @@ async function bank(subject) {
       const transfer = await require('./walletService').findWithdrawalTransfer(stripe, tx, account);
       return transfer === undefined ? said('Stripe’s list couldn’t be read to its end.', false)
         : transfer ? said(`Sent: ${money(transfer.amount, transfer.currency)}, transfer ${transfer.id}.${transfer.reversed ? ' It was taken back.' : ''}`) : said('Stripe has no such transfer: nothing was sent.');
+    }
+    if (key.table === 'account') {
+      const [account] = await rows(db.from('StripeAccount').select('stripe_account_id').eq('id', key.id), 'account');
+      if (!account?.stripe_account_id) return said('We have no Stripe account for it, so Stripe can’t be asked.', false);
+      return said(await require('../stripe/stripeService').reachesAccount(account.stripe_account_id) ? 'We can reach their account again.' : 'We can’t reach their account: they disconnected it from us, or closed it.');
     }
     const parts = [];
     let until = null;

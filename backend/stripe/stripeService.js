@@ -561,6 +561,17 @@ class StripeService {
     }
   }
 
+  /** Whether Stripe still lets us reach a connected account: false once they disconnected from us or closed it. Throws when Stripe can't say. It only reads. */
+  async reachesAccount(stripeAccountId) {
+    try {
+      await stripe.accounts.retrieve(stripeAccountId);
+      return true;
+    } catch (err) {
+      if (err.code === 'account_invalid' || err.type === 'StripePermissionError') return false;
+      throw err;
+    }
+  }
+
   /**
    * Get Connect account details
    */

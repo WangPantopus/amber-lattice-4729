@@ -138,7 +138,7 @@ router.post('/', async (req, res) => {
       // ============ CONNECT ACCOUNT EVENTS ============
 
       case 'account.updated':
-        await handleAccountUpdated(event.data.object);
+        await handleAccountUpdated(event.data.object, event.created);
         break;
 
       case 'account.application.authorized':
@@ -146,7 +146,7 @@ router.post('/', async (req, res) => {
         break;
 
       case 'account.application.deauthorized':
-        await handleAccountDeauthorized(event.account);
+        await handleAccountDeauthorized(event.account, event.created);
         break;
 
       // ============ SETUP INTENT EVENTS ============
@@ -487,7 +487,10 @@ function isGiftCardPayment(payment) {
   return payment?.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'gift_card';
 }
 
-async function handleAccountUpdated(account) {
+/** When something happened at Stripe (`event.created`, in seconds), as our records keep it. */
+const momentOf = (created) => new Date(Number.isFinite(created) ? created * 1000 : Date.now()).toISOString();
+
+async function handleAccountUpdated(account, created) {
   logger.info('Account updated', { accountId: account.id });
 
   // Read the prior charges_enabled value so we can detect a false→true
@@ -497,10 +500,16 @@ async function handleAccountUpdated(account) {
   // created on the connected account.
   const { data: prior, error: priorError } = await supabaseAdmin
     .from('StripeAccount')
-    .select('user_id, charges_enabled')
+    .select('user_id, charges_enabled, disconnected_at:requirements->>disconnected_at')
     .eq('stripe_account_id', account.id)
     .maybeSingle();
   if (priorError) throw lookupUnavailable('Connect account lookup failed', { accountId: account.id }, priorError);
+  // Stripe's messages can come in any order: what the account was like before they disconnected says nothing about now.
+  const at = momentOf(created);
+  if (prior?.disconnected_at && at <= prior.disconnected_at) {
+    logger.info('Account update from before its disconnect, ignored', { accountId: account.id });
+    return;
+  }
 
   // Payouts and the payout screens read these flags: a lost update would show a
   // finished onboarding as unfinished until Stripe's next account event.
@@ -516,7 +525,9 @@ async function handleAccountUpdated(account) {
       last_synced_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
-    .eq('stripe_account_id', account.id), 'Connect account record failed', { accountId: account.id });
+    .eq('stripe_account_id', account.id)
+    // (Also when that message is being written at this very moment.)
+    .or(`requirements->>disconnected_at.is.null,requirements->>disconnected_at.lt."${at}"`), 'Connect account record failed', { accountId: account.id });
 
   // A claimed business whose verified legal name differs from its own goes to a reviewer (fast business onboarding).
   await require('../services/businessClaim/kyb').checkConnectLegalName(account, prior?.user_id || null)
@@ -553,13 +564,27 @@ async function handleAccountAuthorized(accountId) {
 }
 
 /** They disconnected from us, or closed their account at Stripe: nothing can be paid out to it any more. What they are owed waits in their wallet. */
-async function handleAccountDeauthorized(accountId) {
+async function handleAccountDeauthorized(accountId, created) {
   if (!accountId) { logger.error('Account deauthorized, and Stripe named no account: nothing was changed'); return; }
   logger.info('Account deauthorized', { accountId });
 
-  const { data: known, error } = await supabaseAdmin
+  const { data: known, error: readError } = await supabaseAdmin.from('StripeAccount').select('requirements, last_synced_at')
+    .eq('stripe_account_id', accountId).maybeSingle();
+  if (readError) throw lookupUnavailable('Connect account lookup failed', { accountId }, readError);
+  // No error: Stripe would send it again for days, and there is nothing of ours to change.
+  if (!known) { logger.warn('Account deauthorized that we don\'t know', { accountId }); return; }
+  const at = momentOf(created);
+  // We have heard of the account since then. This message may be a late one, and they may have connected again: Stripe knows.
+  if (known.last_synced_at && Date.parse(known.last_synced_at) > Date.parse(at) && await stripeService.reachesAccount(accountId)) {
+    logger.info('Account deauthorized earlier, and connected again since: nothing was changed', { accountId });
+    return;
+  }
+  const before = known.requirements?.disconnected_at;
+  const row = supabaseAdmin
     .from('StripeAccount')
     .update({
+      // Why it is off, and since when (services/payoutSetup.js). Whatever Stripe says of the account later takes its place.
+      requirements: { ...known.requirements, disconnected_at: before > at ? before : at },
       charges_enabled: false,
       payouts_enabled: false,
       card_payments_enabled: false,
@@ -567,11 +592,11 @@ async function handleAccountDeauthorized(accountId) {
       onboarding_completed: false,
       updated_at: new Date().toISOString(),
     })
-    .eq('stripe_account_id', accountId)
-    .select('id');
+    .eq('stripe_account_id', accountId);
+  // Only on the record as it was read. If the account was heard of meanwhile, Stripe sends this again and we look again.
+  const { data: written, error } = await (known.last_synced_at ? row.eq('last_synced_at', known.last_synced_at) : row.is('last_synced_at', null)).select('id');
   assertSupabaseOk({ error }, 'Connect account deauthorization record failed', { accountId });
-  // No error: Stripe would send it again for days, and there is nothing of ours to change.
-  if (!known?.length) logger.warn('Account deauthorized that we don\'t know', { accountId });
+  if (!written?.length) throw lookupUnavailable('Connect account changed while its disconnect was written', { accountId });
 }
 
 // ============================================================

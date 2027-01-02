@@ -10,7 +10,9 @@
 // code, a birthday, an address, the last four digits of the social security
 // number and a bank account, and pays nothing out before it knows them. It
 // may ask for more after a while (`more_needed`), or refuse somebody
-// (`refused`, and payeeRefusal in services/gigEligibility.js).
+// (`refused`, and payeeRefusal in services/gigEligibility.js). Somebody may
+// also disconnect from us, or close their account at Stripe (`disconnected`,
+// written by stripe/stripeWebhooks.js): their money stays in the wallet.
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -34,12 +36,17 @@ const REFUSED = ['Stripe can’t pay you out.', 'Write to us, and we’ll look a
 // Stripe has refused this person for good. Other reasons (something still due, being looked at) refuse nothing here.
 const isRejected = (account) => String(account?.requirements?.disabled_reason || '').startsWith('rejected');
 
-/** ready | start | unfinished | more_needed | checking | refused */
+// They disconnected from us, or closed their account at Stripe. The old account stays in our records, and a new one in its place is nothing anybody can do by themselves.
+const DISCONNECTED = ['Your account at Stripe was disconnected.', 'Write to us, and we’ll look at it with you.'];
+const isDisconnected = (account) => Boolean(account && !account.payouts_enabled && account.requirements?.disconnected_at);
+
+/** ready | start | unfinished | more_needed | checking | refused | disconnected */
 function stateOf(account) {
   if (!account?.stripe_account_id) return 'start';
   if (account.payouts_enabled) return 'ready';
   const needs = account.requirements || {};
   if (isRejected(account)) return 'refused';
+  if (isDisconnected(account)) return 'disconnected';
   if (!account.details_submitted) return 'unfinished';
   const open = [...(needs.currently_due || []), ...(needs.past_due || [])];
   return open.length > 0 ? 'more_needed' : 'checking';
@@ -56,6 +63,8 @@ function viewOf(account, { cents = 0, waiting = false, onTask = false } = {}) {
   const yours = money ? `Your ${money}` : 'Your money';
   const safe = waiting ? `${yours} waits in your wallet until then.`
     : `${onTask ? 'The work goes on as agreed, and your money' : 'What you earn'} waits in your wallet until then.`;
+  const kept = waiting ? `${yours} waits safely in your wallet, and nothing is on its way to your bank.`
+    : `${onTask ? 'The work goes on as agreed, and your money' : 'What you earn'} waits safely in your wallet. Nothing goes to your bank for now.`;
   const say = {
     start: [money ? `Add your bank account, so you can get your ${money}.` : 'Add your bank account, so you can be paid.',
       `Stripe, our payment partner, checks who you are and pays you. ${safe}`, 'Add bank account', 'setup'],
@@ -63,6 +72,7 @@ function viewOf(account, { cents = 0, waiting = false, onTask = false } = {}) {
     more_needed: ['Stripe has one more question.', `It needs the answer before it can pay you. ${safe}`, 'Answer it', 'setup'],
     checking: ['Stripe is checking your details.', `There’s nothing to do for you. ${safe}`, null, null],
     refused: [REFUSED[0], waiting ? `${REFUSED[1]} ${yours} stays in your wallet.` : REFUSED[1], 'Contact support', 'support'],
+    disconnected: [DISCONNECTED[0], `${kept} ${DISCONNECTED[1]}`, 'Contact support', 'support'],
   }[state];
   return { state, title: say[0], line: say[1], button: say[2], action: say[3], amount_cents: cents || null };
 }
@@ -107,6 +117,7 @@ async function lineAfterIncome(userId) {
   try {
     const state = stateOf(await accountOf(userId));
     if (state === 'ready' || state === 'checking') return anytime;
+    if (state === 'disconnected') return ` It waits there safely: your account at Stripe was disconnected, so nothing goes to your bank. ${DISCONNECTED[1]}`;
     return state === 'refused' ? ` ${REFUSED.join(' ')}` : ' It waits there. Add your bank account to get it.';
   } catch (err) {
     logger.warn('payoutSetup.line_not_read', { userId, error: err.message });
@@ -124,4 +135,4 @@ function returnPages(platform, web) {
   return pages.map((page) => `${site}${page}`);
 }
 
-module.exports = { stateOf, viewOf, returnPages, accountOf, forTask, forWallet, lineAfterIncome, isRejected, dollars, LEAST_PAYOUT, TASK_HELPER_PROFILE, REFUSED };
+module.exports = { stateOf, viewOf, returnPages, accountOf, forTask, forWallet, lineAfterIncome, isRejected, isDisconnected, dollars, LEAST_PAYOUT, TASK_HELPER_PROFILE, REFUSED };
