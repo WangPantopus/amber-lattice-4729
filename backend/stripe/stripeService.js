@@ -644,14 +644,14 @@ class StripeService {
    * `taken(id)`: what the bank has taken of such a payment and not given back, in cents. Nothing left of it is as good as gone; else the error carries `taken_cents`.
    * @returns {Promise<number>} how many were cancelled
    */
-  async cancelUnrecordedIntents({ customerId, invoiceId, since, taken = null }) {
+  async cancelUnrecordedIntents({ customerId, invoiceId, since, taken = null, newer = [] }) {
     const created = Math.floor(Date.parse(since) / 1000) - 60;
     const unknown = (why) => new Error(`Unrecorded payments are not known: ${why}`);
     if (!customerId || !invoiceId || !Number.isFinite(created)) throw unknown('nothing to look for');
     let cancelled = 0;
     // Asked with the customer that this one has replaced since: looked up there as well.
     const before = await this._replacedBy(customerId, created * 1000);
-    if (before) cancelled += await this.cancelUnrecordedIntents({ customerId: before, invoiceId, since });
+    if (before) cancelled += await this.cancelUnrecordedIntents({ customerId: before, invoiceId, since, taken, newer: [...newer, customerId] });
     let after;
     const cursors = new Set();
     // Every page, and only an answer that is whole and certain: a payment left out would be a hold nobody asked about.
@@ -664,8 +664,12 @@ class StripeService {
         const { data: known, error } = await supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id).maybeSingle();
         if (error) throw new Error('Could not look for the payment');
         if (known) continue;
-        if ((intent.customer?.id || intent.customer) !== customerId) throw unknown('another customer');
+        // Let go of already, whoever's it was: nothing of it stands.
         if (intent.status === 'canceled') continue;
+        const whose = intent.customer?.id || intent.customer;
+        // Stripe lists everybody's for a deleted customer (_intentsOf): one of the customer after it is looked at there.
+        if (newer.includes(whose)) continue;
+        if (whose !== customerId) throw unknown('another customer');
         if (intent.status === 'succeeded' && taken) {
           const left = await taken(intent.id);
           if (left === 0) continue;
@@ -993,6 +997,27 @@ class StripeService {
       { idempotencyKey: `guest-customer:${ref}:${require('node:crypto').createHash('sha256').update(`${email}|${name || ''}`).digest('hex').slice(0, 16)}` });
     if (!customer?.id) throw new Error('Could not create payment customer');
     return customer.id;
+  }
+
+  /**
+   * The customer to go on with after Stripe has deleted a guest's, or null when that isn't certain (as in replaceGoneCustomer: only Stripe's own `deleted: true`
+   * for this very number). Two at once, and a repeat, get the same new one. It is kept nowhere here: whoever keeps a guest's customer puts it in the place of
+   * this one, and the card that was saved to the old one is gone.
+   */
+  async replaceGoneGuestCustomer(customerId, { ref, email, name }) {
+    try {
+      const gone = await stripe.customers.retrieve(customerId);
+      if (gone?.id !== customerId || gone.deleted !== true) return null;
+      const said = createHash('sha256').update(JSON.stringify([ref, email, name || ''])).digest('hex').slice(0, 16);
+      const made = await stripe.customers.create({ email, ...(name ? { name } : {}), metadata: { guest_ref: ref, replaces: customerId } },
+        { idempotencyKey: `guest-customer-after:${customerId}:${said}` });
+      if (!made?.id || made.id === customerId) return null;
+      logger.warn("A guest's customer that Stripe had deleted was replaced", { customerId });
+      return made.id;
+    } catch (err) {
+      logger.warn("A guest's customer could not be checked or replaced; nothing changed", { customerId, error: err.message });
+      return null;
+    }
   }
 
   /** The email a guest paid with, as their own Stripe customer has it (it is kept nowhere else); null when there is none. */
@@ -1638,8 +1663,7 @@ class StripeService {
       try {
         paymentIntent = await create(idempotencyKey);
       } catch (err) {
-        if (guest) throw err;
-        const next = await this._customerAfter(err, customerId, payerId, { named: Boolean(paymentMethodId || offSession) });
+        const next = await this._customerAfter(err, customerId, payerId, { named: Boolean(paymentMethodId || offSession), guest });
         // A card that was named is never changed for another: the person chooses.
         if (paymentMethodId && refusedForCustomer(err) && (next || err.param === 'payment_method')) throw savedCardGone();
         if (!next || offSession) throw err;
@@ -1756,9 +1780,9 @@ class StripeService {
    * The customer to ask once more with after a refused payment, or null. Also where the key was used with the customer before (a stop between its refusal and
    * here): Stripe refuses a key with another customer in it. Nothing can be held under it then, as a request that names no card never holds anything by itself.
    */
-  async _customerAfter(err, customerId, userId, { named }) {
+  async _customerAfter(err, customerId, userId, { named, guest = null }) {
     if (refusedForCustomer(err)) {
-      const next = await this.replaceGoneCustomer(customerId, userId);
+      const next = guest ? await this.replaceGoneGuestCustomer(customerId, guest) : await this.replaceGoneCustomer(customerId, userId);
       return next === customerId ? null : next;
     }
     if (named || err?.type !== 'StripeIdempotencyError' || err.code === 'idempotency_key_in_use') return null;
