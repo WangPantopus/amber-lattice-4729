@@ -6,7 +6,7 @@
  * a person sees and stops what runs. Every write asks again.
  */
 
-const { isFeatureEnabled, isFeatureEnabledOrThrow, isOnForSomebody } = require('../featureFlagService');
+const { isFeatureEnabled, isFeatureEnabledOrThrow, areFeaturesEnabledNow, isOnForSomebody } = require('../featureFlagService');
 const { SWITCH: TAKEN_CARE_OF } = require('../ai/pauses');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 
@@ -56,6 +56,13 @@ const DEAL_AUTO_HIRE = 'deal_auto_hire';
 const AUTO_HIRE_NEEDS = ['deal_reserve', 'deal_auto_reserve', DEAL_AUTO_HIRE];
 const autoHireOn = async (user) => await dealsOn(user) && (await Promise.all(AUTO_HIRE_NEEDS.map((name) => isFeatureEnabled(name, user)))).every(Boolean);
 const autoHireOnOrThrow = async (user) => await dealsOnOrThrow(user) && (await Promise.all(AUTO_HIRE_NEEDS.map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
+
+/**
+ * Right before Pantopus says, offers, accepts or reserves anything by itself: whether what its instruction rests on, and `names` beside that, is on at this
+ * moment. A round can take a while, and off is off at once. Throws when it can't be read: then nothing is said now, and the next round asks again.
+ */
+const onNow = async (user, names, { item = false } = {}) => isLaunchFeatureEnabled(item ? 'marketplace' : 'open_gigs')
+  && areFeaturesEnabledNow([item ? DEAL_ITEMS : GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT, ...names], user);
 
 /**
  * What the privacy page has to speak of (GET /api/public/deals-in-use): each one that at least one person can use now, whoever that is. A page about what
@@ -108,4 +115,4 @@ const scopeRoute = (handler) => dealRoute(scopeOn, OFF.scope, handler);
 const itemsRoute = (handler) => dealRoute(itemsOn, OFF.items, handler);
 const privateRoute = (handler) => dealRoute(privateOn, OFF.private, handler);
 
-module.exports = { DEAL_AUTO_HOLD, autoHoldOn, autoHoldOnOrThrow, DEAL_AUTO_HIRE, autoHireOn, autoHireOnOrThrow, inUse, GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, gigsOpen, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute, DEAL_AUDIENCE_CHANGE, audienceChangeOn };
+module.exports = { onNow, DEAL_AUTO_HOLD, autoHoldOn, autoHoldOnOrThrow, DEAL_AUTO_HIRE, autoHireOn, autoHireOnOrThrow, inUse, GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, gigsOpen, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute, DEAL_AUDIENCE_CHANGE, audienceChangeOn };
