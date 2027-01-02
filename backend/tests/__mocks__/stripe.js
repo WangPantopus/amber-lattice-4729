@@ -128,6 +128,7 @@ const stripeMock = {
     },
   },
   subscriptions: {
+    search: jest.fn().mockResolvedValue({ data: [] }),
     create: jest.fn(),
     retrieve: jest.fn().mockImplementation((id) => Promise.resolve({
       id, metadata: {},
