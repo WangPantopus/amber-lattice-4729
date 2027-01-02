@@ -364,7 +364,7 @@ async function ask(user, sourceId, body, again = false) {
   if (done.error) throw fail(SAID[done.error] ? done.error : 'CHANGED', done.request ? { request_id: done.request.id } : undefined);
   // Sent before as one that repeats: another thing than this form asks for.
   if (!row && done.request.series_id) throw fail('ALREADY_ASKED', { request_id: done.request.id });
-  if (done.first) await tell(done.request, 'helper', 'asked');
+  if (done.first) await say(done.request);
   return { first: done.first, request: await view(done.request, user.id) };
 }
 
@@ -545,15 +545,13 @@ async function answer(user, id, body) {
     // "I'd rather not say" is no reason at all, for the poster and in the row.
     reason: ['busy', 'break'].includes(body.reason) ? body.reason : null } });
   if (done.error) {
+    // Whoever answered reads it here.
     if (done.ended) await say(done.request, [[helper ? 'poster' : 'helper', 'ended']]);
     // Which later dates are taken: the helper's own to know.
     throw fail(SAID[done.error] ? done.error : 'CHANGED', done.request ? { request: await view(done.request, user.id), ...(helper && done.dates ? { dates: done.dates } : {}) } : undefined);
   }
   if ('hold' in done) return { first: done.first, request: await view(await pay(done.request), user.id) };
-  if (done.first && moneyNews(done.request).length) await say(done.request);
-  else if (done.first) {
-    await tell(done.request, helper ? 'poster' : 'helper', { yes: helper ? 'booked' : 'booked_helper', pay: 'booked_helper', no: helper ? 'declined' : 'passed', suggest: 'suggested', take_back: 'taken_back' }[body.answer]);
-  }
+  if (done.first) await say(done.request);
   if (done.first && done.request.direct_invite_status === 'accepted') require('../liveCards').followTask(id, 'status-change');
   return { first: done.first, request: await view(done.request, user.id) };
 }
@@ -622,24 +620,39 @@ async function tell(gig, side, event) {
   }
 }
 
-/** What the two hear of a request with a price, or of a schedule that starts, once both had said yes, as it stands: [side, event] for each of them. */
-function moneyNews(gig) {
+/**
+ * What the two are to hear of a request as it stands: [side, event] for each of them. It is read from the request alone, so a later round can say what a server that
+ * stopped didn't. `last` is the last answer and the version it was given to: if something else came after it, such as the clock, the version has moved on.
+ */
+function newsOf(gig) {
   const { last, later, unpaid } = gig.direct_invite_details || {};
   const both = (poster, helper = poster) => [['poster', poster], ['helper', helper]];
   const paid = Number(gig.price) > 0;
-  const starts = gig.series_id && gig.direct_invite_status === 'accepted' && gig.status === 'assigned';
-  if (starts) return paid && !later ? both('started') : [[last?.by === 'helper' ? 'poster' : 'helper', 'started']];
-  if (!paid) return [];
-  if (gig.direct_invite_status === 'unpaid') return both('unpaid', 'unpaid_helper');
-  if (gig.direct_invite_status === 'ended' && unpaid) return both('ended');
-  if (gig.direct_invite_status === 'expired' && unpaid) return both('not_paid', 'not_paid_helper');
-  if (gig.direct_invite_status !== 'accepted' || gig.status !== 'assigned') return [];
+  const answered = last?.version === gig.direct_invite_version - 1 ? last : null;
+  const fromHelper = answered?.by === 'helper';
+  // Whose answer it waited for when it ended: the poster's, if a change was suggested that nobody took back.
+  const waitedForPoster = Boolean(gig.direct_invite_counter && !gig.direct_invite_counter.taken_back);
+  switch (gig.direct_invite_status) {
+    case 'pending': return answered ? [['poster', 'taken_back']] : gig.direct_invite_version === 1 ? [['helper', 'asked']] : [];
+    case 'countered': return [['poster', 'suggested']];
+    case 'declined': return [fromHelper ? ['poster', 'declined'] : ['helper', 'passed']];
+    case 'withdrawn': return [[fromHelper ? 'poster' : 'helper', 'taken_back']];
+    case 'unpaid': return both('unpaid', 'unpaid_helper');
+    case 'expired': return unpaid ? both('not_paid', 'not_paid_helper') : [waitedForPoster ? ['helper', 'no_answer_poster'] : ['poster', 'no_answer_helper']];
+    // These two can't have a visit any more. Whoever's turn it was read that at once. Without a helper, their account is gone.
+    case 'ended': return unpaid ? both('ended') : [[gig.preferred_helper_id && waitedForPoster ? 'helper' : 'poster', 'ended']];
+    case 'accepted': break;
+    default: return [];
+  }
+  if (gig.status !== 'assigned') return [];
   // Whoever said the last yes reads it on their screen. With the money held at once, the helper hears it with the booking itself (materialize_paid_gig_acceptance).
-  if (last?.by === 'helper') return [['poster', 'booked']];
-  return later ? [['helper', 'booked_helper']] : [['poster', 'held']];
+  const other = last?.by === 'helper' ? 'poster' : 'helper';
+  if (gig.series_id) return paid && !later ? both('started') : [[other, 'started']];
+  if (other === 'poster') return [['poster', 'booked']];
+  return paid && !later ? [['poster', 'held']] : [['helper', 'booked_helper']];
 }
 /** Tells them, and then notes on the request that they were told: a server that stops in between is followed by `sayAgain`, and the key of a notice keeps it to one. */
-async function say(gig, news = moneyNews(gig)) {
+async function say(gig, news = newsOf(gig)) {
   const heard = await Promise.all(news.map(([side, event]) => tell(gig, side, event)));
   if (!news.length || !heard.every(Boolean)) return;
   // Only if nothing has happened to it since it was read. Otherwise the next round looks again.
@@ -647,18 +660,24 @@ async function say(gig, news = moneyNews(gig)) {
     .eq('id', gig.id).eq('direct_invite_version', gig.direct_invite_version).eq('updated_at', gig.updated_at);
   if (error) logger.warn('book_again.told_not_noted', { requestId: gig.id, error: error.message });
 }
-/** Whoever was to hear about the money and wasn't told, as the server stopped right after the step. Only what still stands is said. */
+/** Whoever was to hear of a step and wasn't told, as the server stopped right after it. Only what still stands is said. */
 async function sayAgain() {
   const ago = (ms) => new Date(Date.now() - ms).toISOString();
-  const { data, error } = await db.from('Gig').select('id, user_id, status, price, direct_invite_status, direct_invite_version, direct_invite_details, series_id').gt('direct_invite_version', 0).or('price.gt.0,series_id.not.is.null')
-    .in('direct_invite_status', ['unpaid', 'accepted', 'ended', 'expired']).gt('updated_at', ago(DAY_MS)).lt('updated_at', ago(STALE_MS)).order('updated_at', { ascending: false }).limit(500);
-  if (error) throw unread('notices', error);
-  const untold = (gig) => gig.direct_invite_details?.told !== gig.direct_invite_version && moneyNews(gig).length > 0;
+  const [from, to] = [ago(DAY_MS), ago(STALE_MS)];
+  const untold = (gig) => gig.direct_invite_details?.told !== gig.direct_invite_version && newsOf(gig).length > 0;
   let told = 0;
-  for (const seen of data.filter(untold).slice(0, 50)) {
-    // Read once more right before: the poster may have paid again since.
-    const now = await load(seen.id, seen.user_id).catch(() => null);
-    if (now && now.direct_invite_version === seen.direct_invite_version && untold(now)) { await say(now); told += 1; }
+  for (let page = 0; page < 20 && told < 50; page += 1) {
+    const { data, error } = await db.from('Gig')
+      .select('id, user_id, preferred_helper_id, status, price, direct_invite_status, direct_invite_version, direct_invite_details, direct_invite_counter, series_id').gt('direct_invite_version', 0)
+      .in('direct_invite_status', ['pending', 'countered', 'unpaid', 'accepted', 'declined', 'withdrawn', 'ended', 'expired']).gt('updated_at', from).lt('updated_at', to)
+      .order('updated_at', { ascending: false }).order('id').range(page * 500, page * 500 + 499);
+    if (error) throw unread('notices', error);
+    for (const seen of data.filter(untold).slice(0, 50 - told)) {
+      // Read once more right before: somebody may have answered since.
+      const now = await load(seen.id, seen.user_id).catch(() => null);
+      if (now && now.direct_invite_version === seen.direct_invite_version && untold(now)) { await say(now); told += 1; }
+    }
+    if (data.length < 500) break;
   }
   return told;
 }
@@ -666,12 +685,7 @@ async function sayAgain() {
 /** What the clock does: a request that nobody answered in time is over, and whoever waited for the answer reads it. */
 async function sweep() {
   const rows = await rpc('end_gig_requests', { p_limit: 100 });
-  for (const { request, waited_for: waited } of rows || []) {
-    // Somebody's account is gone: whoever is left reads it.
-    if (request.direct_invite_status === 'ended') await say(request, [['poster', 'ended']]);
-    else if (waited === 'money') await say(request);
-    else await tell(request, waited === 'helper' ? 'poster' : 'helper', waited === 'helper' ? 'no_answer_helper' : 'no_answer_poster');
-  }
+  for (const { request } of rows || []) await say(request);
   // A hold that was begun and not finished: the bank's answer decides, as it does for a page that was closed.
   const { data: stuck, error } = await db.from('Gig').select('*').eq('direct_invite_status', 'holding').lt('updated_at', new Date(Date.now() - STALE_MS).toISOString()).limit(20);
   if (error) throw unread('holds', error);
