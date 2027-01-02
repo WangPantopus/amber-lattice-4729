@@ -104,7 +104,7 @@ final class ServiceBookingModel {
         guard let saved else { return true }
         return isOn == saved.on && pay == saved.pay && depositText == saved.depositCents.map(QuoteDraft.typed) ?? ""
             && requiresApproval == saved.requiresApproval && place == saved.place && cancel == saved.cancel
-            && (changedNeeds == nil || needs?.isNew != true)
+            && needs?.isNew != true
     }
 
     /// Why customers can't book it: it can't be switched on yet, or it is on and the booking page is paused or off.
@@ -199,7 +199,7 @@ final class ServiceBookingModel {
                     requiresApproval: isOn ? requiresApproval : nil,
                     place: isOn ? place : nil,
                     cancel: isOn && !cancelChoices.isEmpty ? cancel : nil,
-                    // Left out, it stays as it is.
+                    // Only what the person chose: left out, it stays as it is.
                     needs: isOn && needs?.isNew == true ? needs?.value : nil
                 )
             ))

@@ -20,9 +20,14 @@ struct NeedsChoice: Equatable {
         (changed ?? needs.needs).filter { thing($0.id) != nil }
     }
 
-    /// There is something to save: another choice, or the one that has to be made again.
+    /// The person chose something else. Of a service that moved, any choice is one, "nothing" too, and only theirs.
     var isNew: Bool {
-        needs.available && (needs.moved || Set(value) != Set(needs.needs))
+        needs.available && changed != nil && (needs.moved || Set(value) != Set(needs.needs))
+    }
+
+    /// Of a service that moved: the person said that it needs nothing at its new place.
+    var isNothing: Bool {
+        changed != nil && value.isEmpty
     }
 
     private var place: String? {
@@ -95,6 +100,7 @@ struct ServiceNeedsPicker: View {
                     )
                 }
                 ForEach(needs.resources) { row($0) }
+                if needs.moved { nothingRow }
                 words(note)
                 Button { onOpenResources() } label: {
                     Text(needs.resources.isEmpty ? "Add a room or equipment" : "Rooms & equipment")
@@ -127,26 +133,9 @@ struct ServiceNeedsPicker: View {
     private func row(_ thing: BusinessResourceDTO) -> some View {
         let count = choice.count(of: thing)
         let canChoose = isEnabled && (count != nil || !choice.isElsewhere(thing))
-        Button { choice.set(count == nil ? 1 : nil, of: thing) } label: {
-            HStack(spacing: Spacing.s3) {
-                BizCheckbox(on: count != nil)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(thing.name)
-                        .scaledFont(15)
-                        .foregroundStyle(Theme.Color.appText)
-                    if let about = about(thing) { words(about) }
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: Spacing.s0)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-            .pointerRowHover(outset: Spacing.s2)
+        checkRow(thing.name, about: about(thing), isOn: count != nil, canChoose: canChoose) {
+            choice.set(count == nil ? 1 : nil, of: thing)
         }
-        .buttonStyle(.plain)
-        .disabled(!canChoose)
-        .opacity(canChoose || count != nil ? 1 : 0.5)
-        .accessibilityAddTraits(count == nil ? [] : .isSelected)
         .accessibilityIdentifier("serviceNeeds.\(thing.id)")
         if let count, thing.count > 1 {
             LabeledStepper(
@@ -158,6 +147,42 @@ struct ServiceNeedsPicker: View {
                 .padding(.leading, Spacing.s8)
                 .accessibilityIdentifier("serviceNeeds.count.\(thing.id)")
         }
+    }
+
+    private var nothingRow: some View {
+        checkRow("Nothing at this place", about: nil, isOn: choice.isNothing, canChoose: isEnabled) {
+            choice.changed = choice.isNothing ? nil : []
+        }
+        .accessibilityIdentifier("serviceNeeds.nothing")
+    }
+
+    private func checkRow(
+        _ name: String,
+        about: String?,
+        isOn: Bool,
+        canChoose: Bool,
+        onTap: @escaping @MainActor () -> Void
+    ) -> some View {
+        Button { onTap() } label: {
+            HStack(spacing: Spacing.s3) {
+                BizCheckbox(on: isOn)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name)
+                        .scaledFont(15)
+                        .foregroundStyle(Theme.Color.appText)
+                    if let about { words(about) }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: Spacing.s0)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .pointerRowHover(outset: Spacing.s2)
+        }
+        .buttonStyle(.plain)
+        .disabled(!canChoose)
+        .opacity(canChoose || isOn ? 1 : 0.5)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     private func about(_ thing: BusinessResourceDTO) -> String? {

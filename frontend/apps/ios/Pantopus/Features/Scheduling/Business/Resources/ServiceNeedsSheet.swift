@@ -84,7 +84,7 @@ struct ServiceNeedsSheet: View {
     }
 
     private var holdsChoice: Bool {
-        model.choice.changed != nil && model.choice.isNew
+        model.choice.isNew
     }
 
     var body: some View {
