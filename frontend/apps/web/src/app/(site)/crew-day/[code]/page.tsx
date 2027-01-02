@@ -22,7 +22,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   const robots = { index: false, follow: false };
   if (!day) return { title: 'Crew Day | Pantopus', robots };
   const title = `${day.service_label} on ${day.street_label}, ${day.city}`;
-  const price = day.price_from?.price_cents ? `${day.price_from.label} homes ${(day.price_from.price_cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: day.price_from.price_cents % 100 ? 2 : 0 })}${day.tax_included ? ' including tax' : ''}. ` : '';
+  const price = day.price_from?.price_cents ? `${day.price_from.label} homes ${day.price_from.price_convention === 'tax_added' ? 'about ' : ''}${(day.price_from.price_cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: day.price_from.price_cents % 100 ? 2 : 0 })}${day.price_from.price_convention === 'tax_added' ? ' with tax' : day.tax_included ? ' including tax' : ''}. ` : '';
   const description = `${day.date_text}, ${day.window_text}. ${price}See what's included or ask about your home. You can decide later.`;
   return { title: `${title} | Pantopus`, description, robots, openGraph: { title, description, type: 'website', siteName: 'Pantopus' }, twitter: { card: 'summary', title, description } };
 }

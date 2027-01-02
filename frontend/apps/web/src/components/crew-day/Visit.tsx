@@ -34,7 +34,7 @@ import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
 import OtherDays, { MoveQuestion, otherDaysOf } from './OtherDays';
 import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, answeredTap, approvedTap, arrived, asShownForCard, askedSum, asksBank, askingAs, beforeAgain, canFinish, cardOn, cardStatusOnly, closedTap, dropTap, endOf, endedTap, isPerson, keepReadFirst, lostTap, mustReadFirst, noteTap, pendingCard, putBackTap, personOf, rereadTap, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
-import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, footBarAtRest, isPriced, longSheet, priceRows, primaryButton, quietButton, secondaryButton, toFirstMissing, useTyping, whenIn, CreditLine } from './parts';
+import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, estimateNote, footBar, footBarAtRest, isPriced, longSheet, priceRows, primaryButton, quietButton, secondaryButton, toFirstMissing, useTyping, whenIn, CreditLine } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 const CARD_STATUS = "We can't confirm this card change. Check the visit before doing anything else.";
@@ -1262,6 +1262,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
           {total !== null && !settled && (
             <Card title={work ? 'What you agreed' : agreement && !cardAsked ? 'Your visit' : 'Your price'} className="order-4">
               {work && <div className="mb-3"><Checks items={day.included} /></div>}
+              {estimateNote(visit) && <p className="mb-2 text-sm leading-5 text-app-text-strong">{estimateNote(visit)}</p>}
               <Rows rows={[...rows, ...(agreement && !held ? agreement.holds && agreement.holds.length > 1 ? agreement.holds.map((hold) => ({ label: hold.card_text ? `${hold.label}, ${hold.card_text}` : hold.label, value: `${dollars(hold.amount_cents)}, ${hold.state_text.charAt(0).toLowerCase()}${hold.state_text.slice(1)}` })) : [{ label: agreement.card_text, value: agreement.card_status }] : [])]} />
               {scope && <p className="mt-3 text-sm leading-5 text-app-text-strong">{scope}</p>}
               {visit.credit && <div className="mt-3"><CreditLine credit={visit.credit} /></div>}

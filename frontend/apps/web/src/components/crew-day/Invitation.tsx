@@ -16,7 +16,7 @@ import PublicFrame from './PublicFrame';
 import ShareSheet from './ShareSheet';
 import StreetPicture from './StreetPicture';
 import { useShown } from './newest';
-import { Busy, Card, Checks, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing, CreditLine } from './parts';
+import { Busy, Card, Checks, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing, CreditLine, aboutPrice, isEstimate } from './parts';
 import { dropDraft, keepDraft, readDraft, rememberVia, viaOf } from './visitExtras';
 
 /** On the day itself an opening is offered this long after the last answer, and no longer. */
@@ -184,7 +184,8 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const reserved = day.viewer?.role === 'household' && Boolean(day.viewer.reserved);
   const price = day.price_from;
   const several = day.price_options.length > 1;
-  const withTax = day.tax_included ? 'including tax' : '';
+  const estimate = isEstimate(price) || day.price_options.some(isEstimate);
+  const withTax = day.tax_included && !estimate ? 'including tax' : '';
   // A card that only reassures is one line beside the price; one that counts homes or says the day is over stands out.
   const calledOff = ['cancelled', 'fell_through'].includes(day.availability);
   const plain = isOpen && !lapsed && !today && day.card.tone === 'good' && !counted;
@@ -227,9 +228,10 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
               </div>
               <div className="space-y-1.5 empty:hidden">
                 {!calledOff && !reserved && price?.price_cents ? (
-                  <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span className="text-[2rem] font-bold leading-9 tracking-tight tabular-nums">{several && 'From '}{dollars(price.price_cents)}</span>
+                  <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span className="text-[2rem] font-bold leading-9 tracking-tight tabular-nums">{estimate ? aboutPrice(price.price_cents) : <>{several && 'From '}{dollars(price.price_cents)}</>}</span>
                     {withTax && <span className="text-base text-app-text-secondary">{withTax}</span>}</p>
                 ) : isOpen && !reserved && <p className="text-xl font-bold leading-8">The crew prices each home</p>}
+                {estimate && !calledOff && !reserved && <p className="text-sm leading-5 text-app-text-strong">Sales tax depends on your address. You see your exact total before you reserve.</p>}
                 {isOpen && !reserved && <BothWays price={price} of={several ? price?.label : null} />}
                 {!reserved && day.credit && <CreditLine credit={day.credit} />}
                 {plain && <p className="text-[0.9375rem] font-medium leading-6">{card.title}. {card.body}</p>}
@@ -252,7 +254,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
             <div className="order-2">{actions}</div>
             {!calledOff && !reserved && (several || day.add_ons.length > 0) && (
               <Card title={withTax ? 'Prices including tax' : 'Prices'} className="order-3">
-                <Rows rows={[...day.price_options.map((o) => ({ label: o.open === false ? `${o.label} · Full for now. You can join the waitlist.` : o.label, value: o.price_cents === null ? 'Private quote' : dollars(o.price_cents) })), ...day.add_ons.map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : `+${dollars(o.price_cents)}` }))]} />
+                <Rows rows={[...day.price_options.map((o) => ({ label: o.open === false ? `${o.label} · Full for now. You can join the waitlist.` : o.label, value: o.price_cents === null ? 'Private quote' : isEstimate(o) ? aboutPrice(o.price_cents) : dollars(o.price_cents) })), ...day.add_ons.map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : `+${dollars(o.price_cents)}` }))]} />
               </Card>
             )}
             {canPrice && <Card title={joins ? 'Canceling and paying' : 'Rain, canceling and paying'} className="order-5">

@@ -296,6 +296,17 @@ export function CreditLine({ credit }: { credit: { text: string; note: string | 
   );
 }
 
+/** A price before tax is an estimate until the home's own tax is known. */
+export const isEstimate = (price: { price_convention?: crewDays.CrewDayPriceConvention } | null | undefined) => price?.price_convention === 'tax_added';
+/** Such a price where nobody's address is known yet: never on a button. */
+export const aboutPrice = (cents: number) => `About ${dollars(cents)} with tax`;
+/** Said above an exact price that isn't the one the invitation named. */
+export const estimateNote = ({ quote, request, day }: Pick<crewDays.CrewDayVisit, 'quote' | 'request' | 'day'>) => {
+  const listed = day.price_options.find((option) => option.id === request?.option_id);
+  return quote && isPriced(quote) && isEstimate(quote) && listed && isEstimate(listed) && listed.price_cents !== null && listed.price_cents !== quote.total_cents
+    ? `Your exact total is ${dollars(quote.total_cents)}. The price on the invitation was an estimate.` : null;
+};
+
 /** "$200.00": three sums under each other, each with its cents. */
 const toTheCent = (cents: number) => '$' + (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
 

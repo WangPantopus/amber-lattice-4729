@@ -7,7 +7,7 @@ import { apiError } from '@/components/money/money';
 import CardForm from './CardForm';
 import { PackageSummary } from './PackageAnswers';
 import { APPROVE_SOON, HOLD_GOES, canReserve } from './WalkUp';
-import { Busy, Card, Checks, Rows, StateCard, Steps, Term, WhoSees, aboveFoot, besideRound, dollars, primaryButton, priceRows, quietButton } from './parts';
+import { Busy, Card, Checks, Rows, StateCard, Steps, Term, WhoSees, aboveFoot, besideRound, dollars, estimateNote, primaryButton, priceRows, quietButton } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 
@@ -95,6 +95,7 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:gap-10">
         <div className="space-y-5">
           <Card>
+            {estimateNote(visit) && <p className="mb-2 text-sm leading-5 text-app-text-strong">{estimateNote(visit)}</p>}
             <Rows rows={[{ label: 'Crew', value: crewName }, ...(address ? [{ label: 'Home', value: address }] : []), ...(walk?.arrives_text ? [{ label: 'Crew arrives', value: walk.arrives_text }, ...(walk.done_by_text ? [{ label: 'Done by', value: walk.done_by_text }] : [])] : [{ label: 'Arrives', value: visit.visit.text }]),
               ...priceRows(quote)]} />
             {walk && <p className="mt-3 text-sm leading-5 text-app-text-secondary">The times are the crew&apos;s estimate. {visit.state.deadline_line && <strong className="font-semibold text-app-text">{visit.state.deadline_line}.</strong>}</p>}
