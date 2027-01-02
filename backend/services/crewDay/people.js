@@ -33,7 +33,9 @@ const REASONS = { price: 'the home shared it for its price', planning: 'plans th
 const ROLES = { planner: 'planner', worker: 'on the route', staff: 'Pantopus' };
 const HOUR = 60 * 60 * 1000;
 const AT_ONCE = 200;
-const GAP_MS = 10 * 60 * 1000;
+// A page that stays open asks again every 30 seconds. One row stands for everything one reader was given in these ten minutes.
+const SLOT_MINUTES = 10;
+const slotOf = (ms) => Math.floor(ms / (SLOT_MINUTES * 60 * 1000));
 const MOST = 50000;
 
 function idOf(...parts) {
@@ -72,10 +74,12 @@ function handedOver(day, booking, { userId, role, reason }, given) {
     told.add(String(userId));
     setImmediate(() => require('./notices').addressNote(day, [String(userId)]).catch(() => told.delete(String(userId))));
   }
-  const at = new Date().toISOString();
+  const now = Date.now();
   for (const part of Object.keys(PARTS).filter((one) => given[one])) {
     if (!waiting.length) setImmediate(flush);
-    waiting.push({ id: crypto.randomUUID(), crew_day_id: day.id, booking_id: booking.id, actor_user_id: userId, actor_role: role === 'staff' ? 'operator' : 'crew', kind: KINDS.read, visible_to: 'operator', created_at: at, data: { part, role, reason, business_id: day.business_user_id } });
+    // Its id is its slot's, so the database keeps the first and nothing here remembers one: when a write failed, the next refresh makes it good.
+    const id = idOf(KINDS.read, booking.id, userId, role, part, reason, day.business_user_id, slotOf(now));
+    waiting.push({ id, crew_day_id: day.id, booking_id: booking.id, actor_user_id: userId, actor_role: role === 'staff' ? 'operator' : 'crew', kind: KINDS.read, visible_to: 'operator', created_at: new Date(now).toISOString(), data: { part, role, reason, business_id: day.business_user_id } });
   }
 }
 
@@ -177,7 +181,7 @@ async function forget(now = Date.now()) {
   return gone;
 }
 
-/** Every row of a kind, the newest first, however many: { rows, more }. A page that is left open reads a home again by itself, three times a minute. */
+/** Every row of a kind, the newest first, however many: { rows, more }. */
 async function everything(query) {
   const rows = [];
   for (let from = 0; from < MOST; from += 1000) {
@@ -188,20 +192,24 @@ async function everything(query) {
   }
   return { rows, more: true };
 }
-/** "Tue, Dec 29 at 4:51 PM to 5:22 PM" */
+/** "Tue, Dec 29 at 4:51 PM, until at least 5:22 PM" */
 function rangeText(from, to, timezone) {
   const [start, end] = [rules.formatDeadline(from, timezone), rules.formatDeadline(to, timezone)];
-  return start === end ? start : `${start} to ${start.split(' at ')[0] === end.split(' at ')[0] ? rules.formatTime(to, timezone) : end}`;
+  return start === end ? start : `${start}, until at least ${start.split(' at ')[0] === end.split(' at ')[0] ? rules.formatTime(to, timezone) : end}`;
 }
-/** The same person, part and reason without a gap of ten minutes is one stretch: [{ from, to, times, e }], the latest first. */
+/**
+ * The same person, role, part, reason and business in the same slot or the next is one stretch: [{ from, to, e }], the latest first. By
+ * slot and not by minutes: the first reads of two slots side by side can be almost twenty minutes apart. `to` is the first read of its
+ * last slot, so it went on at least until then. Rows from before the slots, one for every read, join by the same rule.
+ */
 function stretches(rows) {
   const open = new Map();
   const out = [];
   for (const e of [...rows].reverse()) {
     const key = [e.actor_user_id, e.data.role, e.data.part, e.data.reason, e.data.business_id].join('|');
     const last = open.get(key);
-    if (last && Date.parse(e.created_at) - Date.parse(last.to) < GAP_MS) { last.to = e.created_at; last.times += 1; continue; } // eslint-disable-line no-continue
-    const one = { from: e.created_at, to: e.created_at, times: 1, e };
+    if (last && slotOf(Date.parse(e.created_at)) - slotOf(Date.parse(last.to)) <= 1) { last.to = e.created_at; continue; } // eslint-disable-line no-continue
+    const one = { from: e.created_at, to: e.created_at, e };
     open.set(key, one);
     out.push(one);
   }
@@ -239,10 +247,10 @@ async function page(bookingId, userId) {
   const now = (day.assigned_user_ids || []).map(String);
   const gone = new Map();
   for (const e of [...team.data].reverse()) for (const id of e.data.off) gone.set(String(id), e);
-  const last = (id) => (lastBy(id) ? ` Last given something ${rules.formatDeadline(lastBy(id).created_at, day.timezone)}.` : ' Nothing is on record.');
+  const last = (id) => (lastBy(id) ? ` Last on record ${rules.formatDeadline(lastBy(id).created_at, day.timezone)}.` : ' Nothing is on record.');
   return {
-    booking_id: booking.id, case_no: require('./caseFile').numberOf(booking), who_text: owner?.name || null, day_text: `${day.title}, ${rules.formatDay(booking.service_date)}`, email_masked: masked(owner?.email) || null, note: `What the server gave. A phone without signal may show it longer. A page that stays open asks again by itself, so one look can count many times.${given.more || rest.more || changes.more ? ' There are older records that don\'t fit here.' : ''}`,
-    reads: stretches(reads).map(({ from, to, times, e }) => ({ at: from, until: to, times, at_text: rangeText(from, to, day.timezone), who: `${nameOf(e.actor_user_id)}, ${ROLES[e.data.role] || 'crew'}`, what: PARTS[e.data.part], why: REASONS[e.data.reason] || null, business_id: e.data.business_id || null })),
+    booking_id: booking.id, case_no: require('./caseFile').numberOf(booking), who_text: owner?.name || null, day_text: `${day.title}, ${rules.formatDay(booking.service_date)}`, email_masked: masked(owner?.email) || null, note: `What the server gave. A phone without signal may show it longer. It is written down once for every ${SLOT_MINUTES} minutes, so somebody may have been given it up to ${SLOT_MINUTES} minutes after the last time shown. A page that stays open asks again by itself.${given.more || rest.more || changes.more ? ' There are older records that don\'t fit here.' : ''}`,
+    reads: stretches(reads).map(({ from, to, e }) => ({ at: from, until_at_least: to, at_text: rangeText(from, to, day.timezone), who: `${nameOf(e.actor_user_id)}, ${ROLES[e.data.role] || 'crew'}`, what: PARTS[e.data.part], why: REASONS[e.data.reason] || null, business_id: e.data.business_id || null })),
     tries: of(KINDS.second).map((e) => ({ id: e.id, ...at(e), can_reveal: Boolean(e.data.who) && Boolean(booking.household_user_id || booking.contact_verified_at), text: `Another person, or the same household with another email, wanted this home ${e.data.signed_in ? 'with an account' : 'without an account'}. They read only that it couldn't be finished online.` })),
     links: { guest: !booking.household_user_id, can_turn_off: !booking.household_user_id && Boolean(booking.contact_verified_at),
       email_changed_text: moved && !booking.household_user_id ? `Somebody with the link changed the email to ${masked(moved.data.to)}, ${rules.formatDeadline(moved.created_at, day.timezone)}. A new link goes there.` : null, events: of(KINDS.off, 'link_again', 'link_sent', 'email_changed').map((e) => ({ ...at(e), text: said[e.kind](e) })) },

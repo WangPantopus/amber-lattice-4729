@@ -304,6 +304,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   }
   if (invoice.status === 'paid') throw fail(400, 'ALREADY_PAID', 'This has already been paid.');
   if (!['sent', 'viewed', 'overdue'].includes(invoice.status)) throw fail(400, 'NOT_PAYABLE', 'This is not payable.');
+  // No recipient means "whoever opens it" only for a link: whoever this one was for is gone, and nobody else pays it.
+  if (invoice.recipient_left_at) throw fail(409, 'NOT_PAYABLE', "This can't be paid through Pantopus any more.");
   if (invoice.recipient_user_id && invoice.recipient_user_id !== viewer.id) {
     throw fail(403, 'NOT_RECIPIENT', 'Only the person this was sent to can pay it.');
   }
@@ -817,8 +819,8 @@ async function markPaid(invoice, paymentId, source) {
   const { data: rows, error } = await supabaseAdmin.from('BusinessInvoice').update({
     status: 'paid',
     paid_at: stamp,
-    // A pay-link belongs to whoever paid it, only now.
-    recipient_user_id: invoice.recipient_user_id || payment.payer_id,
+    // A pay-link belongs to whoever paid it, only now. One whose person left stays without.
+    recipient_user_id: invoice.recipient_left_at ? null : invoice.recipient_user_id || payment.payer_id,
     // What was paid, from the captured payment: the subtotal and tax as sent, plus the tip chosen.
     tip_cents: payment.tip_cents || 0,
     total_cents: payment.amount_total,

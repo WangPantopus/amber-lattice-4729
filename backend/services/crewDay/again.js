@@ -67,6 +67,8 @@ const theirs = (text) => (text ? `${OPEN}${String(text).replace(/[\uFDD0-\uFDD2]
 const REST = `(?:[^.${OPEN}]|\\.(?=\\S))*?\\.(?=\\s|$)`;
 const WAS = [new RegExp(`(?<=^|[.!?${CLOSE}] )Nothing (?:was|has been|(?:is|was) held or) charged(${REST})`, 'g'), /,? and (?:that )?nothing was charged(?=[.,])/g];
 const IS = [new RegExp(`(?<=^|[.!?${CLOSE}] )(?:Nothing is charged|Until then nothing is charged|You (?:pay|owe) nothing|The charge is paused)(${REST})`, 'g'), /,? and (?:that )?(?:nothing is charged|you pay nothing|nobody was charged)(?: [^.,\uFDD0]*)?(?=[.,])/g];
+// Of an earlier hold whose bank is silent. True until its bank says that it took the money, and not after that.
+const NEVER = [new RegExp(`(?<=^|[.!?${CLOSE}] )(?:Your bank may still show a hold, but it will never be charged|If it still allows a hold, we let that go and never charge it)\\.(?=\\s|$)`, 'g')];
 const drop = (text, patterns) => (patterns.some((one) => text.search(one) >= 0) ? patterns.reduce((left, one) => left.replace(one, (_all, rest) => {
   // "Nothing was held or charged, and your card is forgotten.": what follows is still true.
   const more = typeof rest === 'string' && /^, and (your .*)$/.exec(rest);
@@ -96,7 +98,7 @@ function checked(b, text, who) {
     return open === text || /asking your bank/.test(open) ? open : `${open} ${who === 'short' ? SHORT.asks : SILENT_CASE}`.trim();
   }
   const took = bankTook(b) && !['paid', 'refunded'].includes(b.status);
-  const left = took || b.unread ? drop(text, [...WAS, ...IS]) : asksBank(b) || gaveBack(b) ? drop(text, WAS) : text;
+  const left = took || b.unread ? drop(text, [...WAS, ...IS, ...(took ? NEVER : [])]) : gaveBack(b) ? drop(text, [...WAS, ...NEVER]) : asksBank(b) ? drop(text, WAS) : text;
   if (left === text || who === 'crew') return left;
   const said = b.unread ? left.includes(UNREAD) : took ? /Your bank already took|looking into what/.test(left) : asksBank(b) ? /asking your bank|(?:hasn't|haven't) (?:answered|confirmed)|looking into/.test(left) : left.includes(backText(b));
   if (said) return left;
