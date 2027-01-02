@@ -4,7 +4,6 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import * as api from '@pantopus/api';
-import { launchFeatures } from '@/lib/featureFlags';
 
 // Trains the person is the primary organizer of that are live. When their account
 // is deleted, each one with a co-organizer passes to them and the others are removed
@@ -19,7 +18,7 @@ function organizerNotice(count: number): string {
 }
 
 // Said when the memberships can't be read: money is involved, so it isn't left out.
-const ANY_MEMBERSHIP = "A paid membership you have ends today. The rest of the time you paid for isn't paid back.";
+const MEMBERSHIPS_UNREAD = "We couldn't check whether you have a paid membership. If you do, it ends today, and the rest of the time you paid for isn't paid back.";
 
 interface AccountDeleteModalProps {
   open: boolean;
@@ -58,7 +57,7 @@ export default function AccountDeleteModal({ open, problem = null, onClose, onCo
     api.users
       .getAccountLeaving()
       .then((res) => { if (!cancelled) setEnding(res?.notices || []); })
-      .catch(() => { if (!cancelled) setEnding(launchFeatures.beacon ? [ANY_MEMBERSHIP] : []); });
+      .catch(() => { if (!cancelled) setEnding([MEMBERSHIPS_UNREAD]); });
     return () => {
       cancelled = true;
     };
