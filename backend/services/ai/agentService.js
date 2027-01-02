@@ -2274,6 +2274,8 @@ async function displayMessages(stored, { cards = [], startedAt, userId, business
         if (!shown.has('action')) continue;
         // The deal agent's card has a whole permission on it: an app that can't draw it gets the words alone, never a bare button.
         if (result.draft.card === 'deal_start' && !shown.has('deal_card')) continue;
+        // An app that doesn't know this card wouldn't send its buttons either.
+        if (result.draft.card === visitMoves.CARD && !shown.has(visitMoves.CARD)) continue;
         if (text.trim()) items.push({ role: 'assistant', text: text.trim(), at });
         text = '';
         items.push({ role: 'assistant', draft: { type: 'action', draft: result.draft }, at });

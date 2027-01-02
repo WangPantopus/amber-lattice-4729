@@ -38,6 +38,10 @@ const GOOD_FOR_MS = 30 * 60 * 1000;
 // As many as one card holds; the day's own page takes more.
 const MOST = 12;
 const WAITING_READ = 500;
+/** No new customer is asked after this long: the iPhone app stops waiting at 20 seconds, and a tap that worked mustn't look failed. */
+const ASK_WITHIN_MS = 10_000;
+/** A message that hasn't been reported sent or failed by now: the server may have stopped in between. */
+const UNSURE_AFTER_MS = 60_000;
 const ASK_ALL = 'ask_all';
 const ASK_ONE = 'ask';
 /** Asked before and not open to a second question from here: the customer has one to answer, or has said no. */
@@ -315,15 +319,30 @@ const isAsShown = (booking, kept) => booking.status === 'confirmed' && ms(bookin
   && sameId(booking.host_user_id, kept.host_user_id) && sameId(booking.event_type_id, kept.event_type_id)
   && (booking.new_time_asked?.at || null) === kept.asked_at && (booking.proposed_start_at || null) === kept.proposed_start_at;
 
+/** Whether the new time is still free, and not suggested to another customer since the plan: the plan's own search, from that time on. */
+async function stillFree(user, businessId, booking, to) {
+  const zone = await businessClock(businessId);
+  const [found] = await newTimes.suggest({
+    ownerId: businessId, actorUserId: user.id, visits: [{ id: booking.id, start_at: booking.start_at, host_user_id: booking.host_user_id }], date: inZone(to, zone).toISODate(), tz: zone, after: to,
+  });
+  // The visit is earlier that day, so the nearest time is the first one: this one, or it's gone.
+  return Boolean(found?.new_start_at) && ms(found.new_start_at) === ms(to);
+}
+
 /** Asks one customer, once. Answers { asked, name, note? } or { code, name, note } for one who wasn't asked. */
 async function askOne(user, businessId, kept) {
   const booking = await readBooking(businessId, kept.id);
   const name = nameOf(booking?.invitee_name);
   const not = (code, why) => ({ asked: false, code, name, note: `${name} wasn’t asked. ${why}` });
-  const reached = (row) => (row.new_time_asked?.told === false ? { asked: true, name, note: `${name} couldn’t be reached. Call or write to them.` } : { asked: true, name });
+  const reached = ({ new_time_asked: sent }) => {
+    if (sent?.told === false) return { asked: true, name, note: `${name} couldn’t be reached. Call or write to them.` };
+    const unsure = sent && sent.told == null && Date.now() - ms(sent.at) > UNSURE_AFTER_MS;
+    return { asked: true, name, ...(unsure ? { note: `We couldn’t tell if ${name} was reached. Call or write to them.` } : {}) };
+  };
   if (askedSince(booking, kept)) return reached(booking);
   if (!booking || !isAsShown(booking, kept)) return not('VISIT_CHANGED', 'This visit changed after the plan was made.');
   if (!(await newTime.isOnFor(booking))) return not('CANT_ANSWER', 'They can’t answer a new time on Pantopus yet. Call or write to them.');
+  if (!(await stillFree(user, businessId, booking, kept.to))) return not('TIME_NOT_FREE', 'The new time isn’t free any more.');
   let saved;
   try {
     // `updated_at`: this very version of the visit. Of two who ask at the same moment, the second finds it changed.
@@ -362,7 +381,12 @@ async function ask(user, cardId, { businessId, visitId = null }) {
   if (!visits.length) throw refuse('VISIT_NOT_FOUND', 'That visit isn’t in this plan.', 404);
 
   const answers = [];
+  const until = Date.now() + ASK_WITHIN_MS;
   for (const [i, visit] of visits.entries()) {
+    if (Date.now() > until) {
+      answers.push({ asked: false, code: 'TRY_AGAIN', note: `${counted(visits.length - i, 'customer wasn’t', 'customers weren’t')} asked yet. Ask for the plan again: it leaves out everyone who was.` });
+      break;
+    }
     try {
       // One after the other, and before every message as it is then: a place lost or a pause in the middle stops the rest.
       if (i) await allowed(user, businessId);
@@ -378,20 +402,14 @@ async function ask(user, cardId, { businessId, visitId = null }) {
   const asked = answers.filter((one) => one.asked);
   const note = answers.map((one) => one.note).filter(Boolean).join(' ') || null;
   if (!asked.length) throw refuse(answers[0].code, note);
-  await remember(user.id, cardId, { ids: visits.filter((_, i) => answers[i]?.asked).map((one) => one.id), all: !visitId, kept });
+  await remember(user.id, cardId, visitId ? { action_id: ASK_ONE, item_id: visits[0].id } : { action_id: ASK_ALL, link: kept.link });
   return { asked: asked.length, card_note: note };
 }
 
-/** The card's buttons as used, for the person's other devices. The visits say who was asked, so a failed write loses nothing. */
-async function remember(userId, cardId, { ids, all, kept }) {
-  try {
-    for (const id of ids) {
-      await cardState.reportState(userId, cardId, { status: 'done', action_id: ASK_ONE, item_id: id });
-    }
-    if (all) await cardState.reportState(userId, cardId, { status: 'done', action_id: ASK_ALL, link: kept.link });
-  } catch (err) {
-    logger.warn('business_ask.moves_state_not_kept', { cardId, error: err.message });
-  }
+/** The button as used, for the person's other devices. The visits say who was asked, so a failed write loses nothing. */
+async function remember(userId, cardId, used) {
+  await cardState.reportState(userId, cardId, { status: 'done', ...used })
+    .catch((err) => logger.warn('business_ask.moves_state_not_kept', { cardId, error: err.message }));
 }
 
 // ─── The plan afterwards ───────────────────────────────────────────────────
