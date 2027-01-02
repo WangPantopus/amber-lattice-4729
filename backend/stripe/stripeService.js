@@ -561,13 +561,18 @@ class StripeService {
     }
   }
 
+  /** Whether Stripe refused to let us reach a connected account, as opposed to not answering. */
+  refusedAccount(err) {
+    return err?.code === 'account_invalid' || err?.type === 'StripePermissionError';
+  }
+
   /** Whether Stripe still lets us reach a connected account: false once they disconnected from us or closed it. Throws when Stripe can't say. It only reads. */
   async reachesAccount(stripeAccountId) {
     try {
       await stripe.accounts.retrieve(stripeAccountId);
       return true;
     } catch (err) {
-      if (err.code === 'account_invalid' || err.type === 'StripePermissionError') return false;
+      if (this.refusedAccount(err)) return false;
       throw err;
     }
   }
