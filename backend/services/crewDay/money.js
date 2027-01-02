@@ -101,18 +101,22 @@ const rateText = (basis, pct, cardFee) => (basis === 'own' ? `Paid you before: $
  * anew for exactly this refund is what is paid out. Money that went back after the payout is owed by the crew, as the wallet
  * counts it (walletSettlementService.payeeKeeps). In the moment before the share is worked out anew, what it will be
  * (refunds.repricedShare). What a bank had taken and gave back later is the crew's again (shared.feesNow).
+ * A fee that was corrected after the payout came to the wallet beside it, and a refund takes back its part of that too (businessMoney/feeCorrection.js).
  */
 function keptOf(row) {
   const payment = require('../businessMoney/shared').feesNow(row);
   const { amount_to_payee: payee, amount_platform_fee: fee } = payment;
   const back = payment.refunded_amount || 0;
   const left = payment.amount_total - back;
-  if (!back || String(payment.metadata?.repriced_refunded_amount ?? '') === String(back)) return { left, net: Math.min(payee, left), platform: Math.min(fee || 0, left) };
+  const { toWallet, correctedCents } = require('../businessMoney/feeCorrection');
+  const corrected = toWallet(row) ? correctedCents(row) : 0;
+  if (!back || String(payment.metadata?.repriced_refunded_amount ?? '') === String(back)) return { left, net: Math.min(payee + corrected, left), platform: Math.min(fee || 0, left) };
   if (!payment.transfer_completed_at) {
     const next = require('../businessMoney/refunds').repricedShare(payment);
     return { left, net: next.toPayeeCents, platform: next.platformFeeCents };
   }
-  return { left, net: Math.min(left, require('../walletSettlementService').payeeKeeps(row)), platform: require('../businessStatement').lineOf(row).fee };
+  const keeps = require('../walletSettlementService').payeeKeeps(row) + corrected;
+  return { left, net: Math.min(left, keeps), platform: require('../businessStatement').lineOf(row).fee };
 }
 /**
  * What one home brings its crew: what is left of what was taken once it paid, and before that what will be, at the rate its
