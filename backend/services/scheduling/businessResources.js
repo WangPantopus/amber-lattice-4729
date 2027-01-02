@@ -274,4 +274,4 @@ async function heldText(booking) {
   return names.length ? listed(names) : null;
 }
 
-module.exports = { KINDS, MAX_COUNT, MAX_NEEDS, listResources, saveResource, removeResource, readNeeds, hasNeeds, setNeeds, heldText };
+module.exports = { placesOf, placeName, KINDS, MAX_COUNT, MAX_NEEDS, listResources, saveResource, removeResource, readNeeds, hasNeeds, setNeeds, heldText };
