@@ -35,7 +35,8 @@ function website(value) {
   }
 }
 
-// Keys that must never be in a tool result, whatever a row read from the database carried (M-INV-2, M-INV-3).
+// Keys that must never be in a tool result, whatever a row read from the database carried (M-INV-2, M-INV-3). The contact a
+// shop shows on its public page goes out only as business.publicContact writes it, under names of its own.
 const NEVER = /^(stock_quantity|available|sms_alert_phone_e164|sms_alert_enabled|email|public_email|phone|public_phone|lat|lon|lng|latitude|longitude|display_location|coordinates|address2?|zipcode|stripe_.*|.*_token|token|external_id|business_user_id|user_id|owner_id)$/i;
 
 /**

@@ -819,6 +819,11 @@ internal fun composeListingRoute(): String = ChildRoutes.COMPOSE_LISTING
 /** Posting a task, as Create or ask's "Post a task" opens it. */
 internal fun postTaskRoute(): String = ChildRoutes.composeGig(GigsCategory.All.key)
 
+/** The Marketplace, and the list of open tasks. */
+internal fun marketplaceRoute(): String = ChildRoutes.MARKETPLACE
+
+internal fun tasksRoute(): String = ChildRoutes.GIGS_FEED
+
 /** A seller's offers on an item. */
 internal fun listingOffersRoute(listingId: String): String = ChildRoutes.listingOffers(listingId)
 
@@ -12419,6 +12424,9 @@ private fun otherRouteForGoTo(key: String): String? =
         "marketplace" -> ChildRoutes.MARKETPLACE.takeIf { LaunchFeatures.marketplace }
         "post_task" -> ChildRoutes.quickPostGig(GigsCategory.All.key).takeIf { LaunchFeatures.openGigs }
         "my_tasks" -> ChildRoutes.MY_TASKS.takeIf { LaunchFeatures.openGigs }
+        "tasks" -> ChildRoutes.GIGS_FEED.takeIf { LaunchFeatures.openGigs }
+        "your_week" -> TakenCarePages.WEEK
+        "home_away" -> TakenCarePages.atHome()
         "messages" -> PantopusRoute.Messages.path
         "new_message" -> ChildRoutes.NEW_MESSAGE
         "new_group" -> ChildRoutes.NEW_GROUP

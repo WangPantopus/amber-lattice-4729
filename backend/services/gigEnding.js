@@ -272,6 +272,10 @@ async function passLastDays(now) {
   return passed;
 }
 
+/** Whether `decide` has something to decide about this task right now. */
+const waitsForSupport = (gig) => ['in_progress', 'completed'].includes(gig.status) && !gig.owner_confirmed_at && gig.ending?.state !== 'agreed'
+  && Boolean(gig.completion_problem_at || gig.ending?.state === 'with_support' || isOnItsLastDay(gig));
+
 /** The tasks that wait for support: a suggestion the two don't agree on, a problem with finished work, or finished work on the last day of its hold. For admins alone. */
 async function list({ id = null } = {}) {
   let query = db.from('Gig').select('*').in('status', ['in_progress', 'completed']).is('owner_confirmed_at', null)
@@ -279,7 +283,7 @@ async function list({ id = null } = {}) {
   if (id) query = query.eq('id', id);
   const { data: gigs, error } = await query;
   if (error) throw new Error(`The tasks could not be read: ${error.message}`);
-  const waiting = gigs.filter((gig) => gig.ending?.state !== 'agreed' && (gig.completion_problem_at || gig.ending?.state === 'with_support' || isOnItsLastDay(gig)));
+  const waiting = gigs.filter(waitsForSupport);
   const ids = waiting.map((gig) => gig.payment_id).filter(Boolean);
   const { data: payments, error: paymentError } = ids.length ? await db.from('Payment').select('id, payment_status, authorization_expires_at').in('id', ids) : { data: [] };
   if (paymentError) throw new Error(`The payments could not be read: ${paymentError.message}`);
@@ -346,4 +350,4 @@ async function sweep(now = Date.now()) {
   return { passed: passed?.length || 0, finished: agreed?.length || 0, reminded, lastDays };
 }
 
-module.exports = { REASONS, isOpen, hasStarted, viewFor, ask, answer, finish, decide, list, sweep };
+module.exports = { REASONS, isOpen, hasStarted, waitsForSupport, viewFor, ask, answer, finish, decide, list, sweep };

@@ -14,6 +14,7 @@
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
+const { openToAll } = require('./gigSides');
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { budgetOf } = require('../utils/wantedBudget');
 const { areaName } = require('./marketplace/locationPrivacy');
@@ -55,9 +56,9 @@ const gigIndexable = (row) => row.status === 'open' && !past(row.deadline) && ro
 const photosOf = (urls, types) => (urls || []).filter((url, i) => url && (types?.[i] || 'image') !== 'video').slice(0, PHOTOS);
 
 /** A row by its id: null when there is none. A failed read throws, so that it is never taken for "gone". */
-async function rowOf(table, columns, id) {
+async function rowOf(table, columns, id, shown = (query) => query) {
   if (!UUID.test(String(id))) return null;
-  const { data, error } = await supabaseAdmin.from(table).select(columns).eq('id', id).maybeSingle();
+  const { data, error } = await shown(supabaseAdmin.from(table).select(columns)).eq('id', id).maybeSingle();
   if (error) throw new Error(error.message);
   return data;
 }
@@ -97,7 +98,7 @@ async function listing(id) {
 /** { gig }, { gone }, or null. One that somebody took is still there, and not for a search. */
 async function gig(id) {
   if (!isLaunchFeatureEnabled('open_gigs')) return null;
-  const row = await rowOf('Gig', GIG_COLUMNS, id);
+  const row = await rowOf('Gig', GIG_COLUMNS, id, openToAll);
   if (!row) return null;
   if (OVER.includes(row.status)) return { gone: { reason: row.status === 'completed' ? 'done' : 'removed' } };
   if (row.status !== 'open' && !TAKEN.includes(row.status)) return null;
@@ -129,10 +130,10 @@ const READ = 1000;
 const MOST = 5000;
 const KEEP_MS = 10 * 60 * 1000;
 
-async function newest(table, columns, statuses, keep) {
+async function newest(table, columns, statuses, keep, shown = (query) => query) {
   const rows = [];
   for (let from = 0; from < MOST; from += READ) {
-    const { data, error } = await supabaseAdmin.from(table).select(columns).in('status', statuses)
+    const { data, error } = await shown(supabaseAdmin.from(table).select(columns)).in('status', statuses)
       .order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + READ - 1);
     if (error) throw new Error(error.message);
     rows.push(...data.filter(keep));
@@ -145,7 +146,7 @@ async function read() {
   const [listings, gigs] = await Promise.all([
     isLaunchFeatureEnabled('marketplace')
       ? newest('Listing', LISTING_COLUMNS, FOR_SALE, (row) => listingIndexable(row) && !(row.status === 'active' && past(row.expires_at))) : [],
-    isLaunchFeatureEnabled('open_gigs') ? newest('Gig', GIG_COLUMNS, ['open'], gigIndexable) : [],
+    isLaunchFeatureEnabled('open_gigs') ? newest('Gig', GIG_COLUMNS, ['open'], gigIndexable, openToAll) : [],
   ]);
   return {
     listings: listings.map((row) => ({ path: `/listing/${row.id}`, photo: photosOf(row.media_urls, row.media_types)[0] || null })),
