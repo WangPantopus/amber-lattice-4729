@@ -521,6 +521,21 @@ public enum GigsEndpoints {
     }
 }
 
+extension GigsEndpoints {
+    /// `GET /api/gigs/:gigId/home-save` — the homes a finished task can be saved to; with `homeId`, everything that would be
+    /// saved there and how many can read it. Route `backend/routes/gigs.js`, `backend/services/gigHomeSave.js`.
+    static func homeSave(gigId: String, homeId: String? = nil) -> Endpoint {
+        var query: [String: String] = [:]
+        if let homeId { query["home_id"] = homeId }
+        return Endpoint(method: .get, path: "/api/gigs/\(gigId)/home-save", query: query, cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `POST /api/gigs/:gigId/home-save` — saves what was read, once. Route `backend/routes/gigs.js`.
+    static func saveToHome(gigId: String, body: FinishedJobSaveBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/gigs/\(gigId)/home-save", body: body, timeout: 30)
+    }
+}
+
 public extension GigsEndpoints {
     /// Owner edit of an open task. Older servers strip unrecognized JSON fields,
     /// so a reviewed edit uses a path they reject without writing.
