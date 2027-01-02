@@ -257,7 +257,8 @@ private struct WhyNotDelivered: View {
                 row("Choose another home", id: "home") { model.get(by: not.way) }
             }
         case .notDeliverable where !blocked.isEmpty && !isAllBlocked, .notShippable where !blocked.isEmpty && !isAllBlocked:
-            row("Take \(blocked.count == 1 ? blocked[0].name : "these") out and get the rest delivered", id: "takeOut") {
+            let rest = not.way == .shipping ? "shipped" : "delivered"
+            row("Take \(blocked.count == 1 ? blocked[0].name : "these") out and get the rest \(rest)", id: "takeOut") {
                 model.takeOutNotBrought()
             }
         case .needsHome:
