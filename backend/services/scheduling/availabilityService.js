@@ -1050,9 +1050,10 @@ async function takenUnits(businessId, first, last, excludeBookingId) {
 
 /**
  * The times with enough free of everything the service needs (businessResources.js): one of three chairs, whoever does
- * it. A visit being moved keeps its own length and gaps, so neither is compared with the service's here.
+ * it. A visit being moved keeps its own length and gaps, so neither is compared with the service's here. `seats`: how many
+ * are in the class at each start; one that has somebody in it has its room already.
  */
-async function withFreeUnits(businessId, eventType, slots, excludeBookingId, { needs, team }) {
+async function withFreeUnits(businessId, eventType, slots, excludeBookingId, { needs, team }, seats) {
   if (!Array.isArray(needs) || !needs.length || needs.some((need) => !(need.count > 0) || !Array.isArray(need.units))) throw scheduleUnavailable();
   const collective = eventType.assignment_mode === 'collective';
   if (collective !== Array.isArray(team)) return []; // changed between the two reads
@@ -1064,6 +1065,7 @@ async function withFreeUnits(businessId, eventType, slots, excludeBookingId, { n
   return slots.filter((slot) => {
     if (collective && (slot.eligibleHosts.length !== team.length || !team.every((host) => slot.eligibleHosts.includes(host)))) return false;
     const free = (unit) => !busy.get(unit)?.some(({ start, end }) => start < slot.endMs + after && end > slot.startMs - before);
+    if (eventType.assignment_mode === 'group' && seats?.get(slot.startMs)) return true;
     return needs.every((need) => need.units.filter(free).length >= need.count);
   });
 }
@@ -1071,14 +1073,14 @@ async function withFreeUnits(businessId, eventType, slots, excludeBookingId, { n
 // Staff time alone is insufficient for a linked service. The private rules
 // return whole alternatives for each qualified host. Never mix two bundles
 // or expose unit identifiers to the booking page.
-async function withAvailableResources(businessId, eventType, slots, excludeBookingId) {
+async function withAvailableResources(businessId, eventType, slots, excludeBookingId, seats) {
   if (!eventType.id || !slots.length) return slots;
   const options = checked(await supabaseAdmin.rpc('business_booking_options', {
     p_business_id: businessId,
     p_event_type_id: eventType.id,
   }));
   if (options === null) return slots; // No resource link for this service.
-  if (options?.needs) return withFreeUnits(businessId, eventType, slots, excludeBookingId, options);
+  if (options?.needs) return withFreeUnits(businessId, eventType, slots, excludeBookingId, options, seats);
   if (!options?.bundles?.length || !Array.isArray(options.durations)
     || options.before !== (eventType.buffer_before_min || 0)
     || options.after !== (eventType.buffer_after_min || 0)) return [];
@@ -1211,7 +1213,7 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   });
 
   const available = ownerType === 'business'
-    ? await withAvailableResources(ownerId, eventType, slots, excludeBookingId)
+    ? await withAvailableResources(ownerId, eventType, slots, excludeBookingId, groupSeatCounts)
     : slots;
   const vtz = viewerTimezone || refTz;
   return available.map((s) => ({

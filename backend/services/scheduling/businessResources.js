@@ -2,7 +2,7 @@
 
 // ============================================================
 // A business's rooms, chairs and equipment, and what each of its services needs. Kept in the business's own private record
-// (BusinessPrivate.booking_resources); migration 20261231130562 says how, and decides in the database who holds what:
+// (BusinessPrivate.booking_resources); migration 20261231130622 says how, and decides in the database who holds what:
 // a booking takes its person and everything the service needs together, or nothing (BusinessResourceClaim).
 // The business's own team reads it. Customers only ever see that a time isn't offered: no name, no reason, no id.
 // ============================================================
@@ -200,14 +200,12 @@ async function removeResource({ businessId, actorUserId, thingId }) {
 
 // ── What a service needs ─────────────────────────────────────
 
-const SEATS = 'A class with several places can’t reserve a room here yet.';
-
 /**
  * What a service needs, and what it can: { needs: [{ id, count }], resources: [{ id, name, kind, count }], available,
  * why_not, moved }. `place`: where the service is done (null: wherever its things are). `moved`: it needs things of another
  * place than that, so no times are offered until the business chooses again.
  */
-async function readNeeds(businessId, { eventTypeId = null, place = null, seats = false }) {
+async function readNeeds(businessId, { eventTypeId = null, place = null }) {
   const [{ list }, places] = await Promise.all([read(businessId), placesOf(businessId)]);
   const rule = eventTypeId ? list.services[eventTypeId] : null;
   const moved = Boolean(rule && place && rule.location_id !== place);
@@ -216,7 +214,7 @@ async function readNeeds(businessId, { eventTypeId = null, place = null, seats =
     .map(([id, thing]) => ({ id, name: thing.name, kind: thing.kind, count: unitsOf(list, id).length, location_id: thing.location_id,
       place: several && !place ? placeName(places.find((one) => one.id === thing.location_id) || {}) || null : null }))
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
-  return { needs: moved ? [] : needsOf(list, eventTypeId).map((need) => ({ id: need.thing, count: need.count })), resources, available: !seats, why_not: seats ? SEATS : null, moved };
+  return { needs: moved ? [] : needsOf(list, eventTypeId).map((need) => ({ id: need.thing, count: need.count })), resources, available: true, why_not: null, moved };
 }
 
 /** True when the service needs anything. */
@@ -229,7 +227,6 @@ const hasNeeds = async (businessId, eventTypeId) => needsOf((await read(business
  * @param {Array<{ id: string, count: number }>} needs
  */
 async function setNeeds({ businessId, actorUserId, service, needs }) {
-  if (needs.length && service.assignment_mode === 'group') throw fail(422, 'SEATS', SEATS);
   if (new Set(needs.map((need) => need.id)).size !== needs.length) throw fail(422, 'NEEDS_INVALID', 'Choose each one once.');
   let changed = false;
   await change(businessId, (list) => {
@@ -255,10 +252,18 @@ async function setNeeds({ businessId, actorUserId, service, needs }) {
 // ── What a visit holds ───────────────────────────────────────
 
 /** What a visit holds, for its business: "Room 2 and Hot stones"; null for nothing. Never for a customer. */
-async function heldText(businessId, bookingId) {
-  const { data, error } = await supabaseAdmin.from('BusinessResourceClaim').select('unit_id')
-    .eq('business_id', businessId).eq('booking_id', bookingId).is('released_at', null);
-  if (error) throw error;
+async function heldText(booking) {
+  const businessId = booking.owner_id;
+  let ids = [booking.id];
+  // The seats of a class share its room, and one of them holds it for all.
+  if (booking.enforce_exclusive === false && ['pending', 'confirmed'].includes(booking.status)) {
+    const { data: seats, error } = await supabaseAdmin.from('Booking').select('id').eq('event_type_id', booking.event_type_id)
+      .eq('start_at', booking.start_at).eq('end_at', booking.end_at).in('status', ['pending', 'confirmed']).limit(500);
+    if (error) throw error;
+    ids = seats.map((seat) => seat.id);
+  }
+  const data = await readByIds(ids, (some) => supabaseAdmin.from('BusinessResourceClaim').select('unit_id')
+    .eq('business_id', businessId).in('booking_id', some).is('released_at', null));
   if (!data.length) return null;
   const { list } = await read(businessId);
   const names = data.map(({ unit_id: unitId }) => {
