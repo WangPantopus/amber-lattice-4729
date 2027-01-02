@@ -340,7 +340,7 @@ describe('P0.1 — DELETE /api/personas/:id/follow removes the PersonaMembership
       tier_id: 'paid-tier-id',
       fan_handle: 'fan_expired1',
       fan_handle_normalized: 'fan_expired1',
-      status: 'expired',
+      status: 'canceled', // on Stripe's word; any other ended row is ended there first
       relationship_type: 'subscriber',
       stripe_subscription_id: 'sub_old_123',
     }]);

@@ -420,7 +420,7 @@ describe('POST /api/personas/:id/follow — handshake (tier_rank > 1)', () => {
       tier_id: TIER_2_ID,
       fan_handle: 'old_paid_fan',
       fan_handle_normalized: 'old_paid_fan',
-      status: 'expired',
+      status: 'canceled', // on Stripe's word; any other ended row is ended there first
       relationship_type: 'subscriber',
       stripe_subscription_id: 'sub_old_paid',
     }]);
