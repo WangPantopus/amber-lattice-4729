@@ -615,6 +615,11 @@ export type {
   HomeCalendarUnionEvent,
   ValidationDetail,
   DecodedSchedulingError,
+  BusinessResource,
+  BusinessResourceList,
+  BusinessResourceInput,
+  ServiceNeeds,
+  VisitInTheWay,
 } from './scheduling';
 
 export type {

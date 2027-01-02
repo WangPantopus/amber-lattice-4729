@@ -10,7 +10,7 @@
 // outcome, never an error. Available days are solid, unavailable muted, today
 // carries a pillar ring, the selected day is a filled pillar circle.
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
   Bell,
@@ -88,6 +88,8 @@ interface SlotPickerProps {
    * when a handler is passed, so it never shows without doing anything.
    */
   onNotifyMe?: (day?: string) => void;
+  /** Said above the calendar in place of "Try a later month", when no month would have a time. */
+  noTimes?: ReactNode;
   /** A coming day with no times was tapped. With a handler such a day opens and says so; without one it can't be tapped. */
   onAskDay?: (day: string) => void;
   /**
@@ -412,6 +414,7 @@ function BookingCalendar({
   onFinishByChange,
   onNavigate,
   onNotifyMe: notify,
+  noTimes,
   onAskDay,
   dstHint,
   takenSlots,
@@ -561,6 +564,7 @@ function BookingCalendar({
   }, [cursor]);
 
   const monthHasSlots = Object.keys(slotsByDay).length > 0;
+  const whyNone = error || monthHasSlots ? null : noTimes;
   const daySlots = selectedDay ? (slotsByDay[selectedDay] ?? []) : [];
   // Compare the actual finish instant, including visits that cross midnight or a clock change.
   const byFinish = useMemo(() => {
@@ -646,6 +650,8 @@ function BookingCalendar({
           </span>
         </div>
       )}
+
+      {whyNone}
 
       {/* Month header */}
       <div className="flex items-center justify-between">
@@ -738,7 +744,7 @@ function BookingCalendar({
       </div>
 
       {/* Slots region */}
-      <div className="min-h-[120px]">
+      <div className={whyNone ? undefined : "min-h-[120px]"}>
         {error ? (
           <ErrorState
             message={error}
@@ -822,7 +828,7 @@ function BookingCalendar({
               ))}
             </div>
           </div>
-        ) : !monthHasSlots ? (
+        ) : whyNone ? null : !monthHasSlots ? (
           /* Frame 3 — No times in range: full EmptyCard with icon halo, body, CTAs */
           <div className="flex flex-col items-center rounded-xl border border-dashed border-app-border-strong bg-app-surface px-[18px] pb-[18px] pt-6 text-center">
             {/* Icon halo */}
