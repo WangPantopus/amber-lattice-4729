@@ -19,20 +19,38 @@ function walletShare(payment, refundedCents = payment.refunded_amount || 0) {
     ? Number(BigInt(refundedCents) * BigInt(payment.amount_to_payee) / BigInt(payment.amount_total)) : NaN;
   return feeCents === null ? payment.amount_to_payee - goesBack : refundedCents <= feeCents ? feeWorkerShare(payment, feeCents) - goesBack : NaN;
 }
-/** How much had gone back when the payee's share was last worked out anew (businessMoney/refunds, dispatch/payments, a Marketplace sale's payout): the share leaves that out. */
+/** How much had gone back when the payee's share was last worked out anew (businessMoney/refunds, dispatch/payments, a Marketplace sale's payout): the share leaves that out. Of a row as shared.feesNow answers it. */
 function refundedAtShare(payment) {
   const at = payment.metadata?.repriced_refunded_amount;
   return Number.isSafeInteger(at) && at > 0 ? Math.min(at, Number(payment.refunded_amount) || 0) : 0;
 }
 const partOf = (cents, part, whole) => Number((BigInt(Math.trunc(cents)) * BigInt(Math.trunc(part))) / BigInt(Math.trunc(whole)));
 /**
+ * The share for what has gone back now, which is less than when the stored one was worked out. Two ways to price a part are in use: the sale that is left, with
+ * the tip, the tax and the delivery whole (businessMoney/refunds.repricedShare), and the same part of the first share (dispatch/payments.partRefundShare). The
+ * one that gives the stored share is the one. share_after_late_win is the same in the database: what is owed is worked out by it.
+ */
+function afterLateWin(row, first) {
+  const [then, now, was] = [row.metadata.repriced_refunded_amount, row.refunded_amount || 0, row.amount_to_payee];
+  const bySale = (back) => {
+    try { return require('./businessMoney/refunds').repricedShare({ ...row, refunded_amount: back }); } catch (_) { return null; }
+  };
+  const byPart = (back) => require('./dispatch/payments').partRefundShare({ ...row, refunded_amount: back });
+  const priced = bySale(then)?.toPayeeCents === was ? bySale(now) : null;
+  const cents = priced ? priced.toPayeeCents : byPart(then) === was ? byPart(now) : first - Math.ceil((now * (first - was)) / then);
+  return { cents: Math.min(first, cents), priced };
+}
+/**
  * What the payee of a payment that was taken keeps of it, whatever went back and when: what their wallet is given for it less what it takes back
  * (settle_payment_refund_wallet), in cents. One rule for everything that says what somebody earned; payment_payee_keeps is the same in the database.
  * All of it back: nothing. Else the share, less the same part of it as of the money that was left when the share was worked out. A late or no-show fee keeps
  * its own rule, and so do a Crew Day visit with its own tax terms and a shop order whose tax Pantopus holds: theirs is priced again (`priced`). A Marketplace
  * item or a request that isn't paid out yet: what its payout gives (dispatch/payments.partRefundShare), to the nearest cent, and all that is left of a deposit.
+ * A share worked out anew for what a bank had taken, and that came back since (a dispute won late): `afterLateWin`, also while staff still have to give the
+ * payee the rest.
  */
-function keptBy(payment) {
+function keptBy(row) {
+  const payment = require('./businessMoney/shared').feesNow(row);
   const [total, share, back] = [payment.amount_total, payment.amount_to_payee, payment.refunded_amount].map((cents) => Number(cents) || 0);
   if (['refunded_full', 'refunded'].includes(payment.payment_status)) return { cents: 0, priced: null };
   const fee = capturedFeeCents(payment);
@@ -50,7 +68,7 @@ function keptBy(payment) {
       return { cents: priced.toPayeeCents, priced };
     } catch (_) { /* Its amounts don't fit together, and a person settles it: until then it is counted like any other. */ }
   }
-  return { cents: share - partOf(back - before, share, total - before), priced: null };
+  return payment === row ? { cents: share - partOf(back - before, share, total - before), priced: null } : afterLateWin(row, share);
 }
 const payeeKeeps = (payment) => keptBy(payment).cents;
 /** What `payeeKeeps` reads of a payment. */

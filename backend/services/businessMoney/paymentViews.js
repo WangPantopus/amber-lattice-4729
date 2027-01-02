@@ -104,11 +104,11 @@ async function payerNames(ids) {
   return new Map([...people].map(([id, n]) => [id, n.first]));
 }
 
-/** The rows that say which house paid (shared.withHouse), for the Crew Day payments among these: by invoice id. */
-async function crewDayRows(payments) {
+/** The rows that say which house paid (shared.withHouse), for the Crew Day payments among these: by invoice id. Without `houses`, as somebody reads them who opens no homes. */
+async function crewDayRows(payments, houses) {
   const rows = await shared.readByIds(payments.filter((p) => p.metadata?.crew_day_link_id).map((p) => p.metadata.invoice_id), (ids) => supabaseAdmin
     .from('BusinessInvoice').select('id, crew_day_link_id, customer_label, recipient_user_id, guest_name').in('id', ids));
-  return new Map(rows.map((row) => [row.id, row]));
+  return new Map(rows.map((row) => [row.id, houses ? row : shared.withoutHouse(row)]));
 }
 
 function summary(p, names, houses) {
@@ -136,14 +136,14 @@ function summary(p, names, houses) {
  * A business's payment in full: its lines, payout and what can be refunded now. `manages`: whether it is read by somebody who may also manage the
  * money, who alone can question the fee and reads what came of it (feeCases.js).
  */
-async function detail(payment, { manages = false } = {}) {
+async function detail(payment, { manages = false, opensHouses = false } = {}) {
   if (payment.metadata?.package_refund_holds) {
     // Sessions held for a refund that has since failed come back before the business sees what it can refund.
     await refunds.settlePackageHolds(payment);
     const { data: fresh } = await supabaseAdmin.from('Payment').select('*').eq('id', payment.id).maybeSingle();
     if (fresh) payment = fresh;
   }
-  const [names, houses] = await Promise.all([payerNames([payment.payer_id]), crewDayRows([payment]),
+  const [names, houses] = await Promise.all([payerNames([payment.payer_id]), crewDayRows([payment], opensHouses),
     markInWallet(refunds.businessOf(payment), [payment])]);
   const [credit, question] = await Promise.all([refunds.packageCreditOf(payment), manages ? require('./feeCases').forBusiness(payment).catch((err) => {
     // The page is worth more than this one part of it.
@@ -156,7 +156,7 @@ async function detail(payment, { manages = false } = {}) {
     payout_text: payoutText(payment, await shared.businessTimeZone(refunds.businessOf(payment))),
     method_text: payment.metadata?.method_text || 'Card',
     receipt_mail_id: payment.metadata?.receipt_mail_id || null,
-    refundable: refunds.refundableOf(payment, credit),
+    refundable: await refunds.withWhoLooks(payment, refunds.refundableOf(payment, credit)),
     tip_note: payment.tip_cents ? 'A partial refund leaves the tip with you; a full refund returns it.' : null,
     ...(question ? { fee_question: question } : {}),
   };
@@ -175,7 +175,7 @@ async function readBusinessPayment(businessId, paymentId) {
  * A page of the business's captured payments, newest first: paid to it, or for it (an invoice paid to its owner's
  * wallet before it had a payout account). Never a task's payment. `before` is the last row's captured_at.
  */
-async function list(businessId, { kind = null, before = null, limit = 30 } = {}) {
+async function list(businessId, { kind = null, before = null, limit = 30, opensHouses = false } = {}) {
   const page = Math.min(100, Math.max(1, Number(limit) || 30));
   const base = (q) => {
     let out = q.in('payment_status', CAPTURED).is('gig_id', null).not('captured_at', 'is', null)
@@ -193,7 +193,7 @@ async function list(businessId, { kind = null, before = null, limit = 30 } = {})
   if (kind) rows = rows.filter((p) => kindOf(p) === kind);
   const more = rows.length > page;
   rows = rows.slice(0, page);
-  const [names, houses] = await Promise.all([payerNames(rows.map((p) => p.payer_id)), crewDayRows(rows), markInWallet(businessId, rows)]);
+  const [names, houses] = await Promise.all([payerNames(rows.map((p) => p.payer_id)), crewDayRows(rows, opensHouses), markInWallet(businessId, rows)]);
   return { payments: rows.map((p) => summary(p, names, houses)), next_before: more ? rows[rows.length - 1].captured_at : null };
 }
 

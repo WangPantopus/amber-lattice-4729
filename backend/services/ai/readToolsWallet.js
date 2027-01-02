@@ -510,7 +510,7 @@ const RELEASED_STATUSES = new Set(['transferred', 'succeeded']);
 
 // Only the metadata the screens' rules read: the kind of order, an invoice's business, a charged fee, and the terms a share is worked out by after a refund.
 // The rest (a tip's delivery receipts, provider references) is never read.
-const SHARE_TERMS = ['repriced_refunded_amount', 'original_to_payee_cents', 'role', 'business_card_fee_cents', 'card_fee_by', 'tip_card_fee_by', 'card_fee_cents', 'card_fee_source', 'card_fee_reported_at', 'tax_collected_by', 'tax_cents',
+const SHARE_TERMS = ['repriced_refunded_amount', 'original_to_payee_cents', 'original_platform_fee_cents', 'role', 'business_card_fee_cents', 'card_fee_by', 'tip_card_fee_by', 'card_fee_cents', 'card_fee_source', 'card_fee_reported_at', 'tax_collected_by', 'tax_cents',
   'crew_day_booking_id', 'tax_rate_bp', 'pretax_cents', 'taxed_goods_cents', 'goods_tax_cents', 'taxed_fulfillment_cents', 'fulfillment_tax_cents', 'fulfillment_cents', 'item_charges_cents',
   'fulfillment_mode'];
 const PAYMENT_COLUMNS = [
@@ -624,7 +624,7 @@ function paymentForModel(payment, { userId, zone, now, names, refunds, credits, 
   const refundedCents = back.cents;
   // What a sold thing costs its seller is the seller's alone, as on the screens (payerPayment).
   // For whoever was paid, once a part went back, it is the fee that is left, as their amount is what they keep.
-  const partBack = !paid && payment.refunded_amount > 0 && payment.refunded_amount < payment.amount_total;
+  const partBack = !paid && (payment.refunded_amount > 0 || payment.metadata.repriced_refunded_amount > 0) && payment.refunded_amount < payment.amount_total;
   const platformFee = paid && isItemSale(payment.metadata) ? 0 : partBack ? lineOf(payment).fee : Number(payment.amount_platform_fee || 0);
   const wallet = paid ? null : walletWords(payment, credit, zone, now);
   return {

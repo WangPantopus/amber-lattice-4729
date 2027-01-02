@@ -37,7 +37,7 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { readAllRows, readByIds, orderFulfillment, taxHeld: taxHeldOf } = require('./businessMoney/shared');
+const { readAllRows, readByIds, orderFulfillment, taxHeld: taxHeldOf, feesNow } = require('./businessMoney/shared');
 const { capturedFeeCents, feeWorkerShare } = require('../stripe/gigPaymentProof');
 const fees = require('./businessMoney/feeCorrection');
 const { refundedAtShare, keptBy } = require('./walletSettlementService');
@@ -163,33 +163,35 @@ function bucketOfCorrection(p) {
 
 /**
  * Whether money went back that the stored share doesn't leave out, and never will: after the payout, or where the payout itself takes its part (a task, a tip, a
- * Marketplace item, a request). Any other share is worked out anew before it is paid out, and then these are its figures.
+ * Marketplace item, a request). Any other share is worked out anew before it is paid out, and then these are its figures. Of a Crew Day visit with its own tax
+ * terms it is known to the cent at once what that will be, so it is said from the refund on.
  */
 function wentBackSince(p) {
   return p.payment_status !== 'refunded_full' && capturedFeeCents(p) === null && (p.refunded_amount || 0) > refundedAtShare(p)
-    && Number.isSafeInteger(p.amount_to_payee) && Boolean(p.gig_id || p.transfer_completed_at || p.stripe_transfer_id || ['listing_offer_checkout', 'dispatch'].includes(p.metadata?.type));
+    && Number.isSafeInteger(p.amount_to_payee) && Boolean(p.gig_id || p.transfer_completed_at || p.stripe_transfer_id || ['listing_offer_checkout', 'dispatch'].includes(p.metadata?.type)
+      || require('./businessMoney/refunds').hasVisitTerms(p.metadata));
 }
 
 /**
  * The fees on what is left after such a refund, so that the share is what the wallet keeps (walletSettlementService.keptBy). Both shrink with the payment.
  * Pantopus's is rounded down, and a part cent goes to the payee; where the business pays the card fee too, that is the rest, so the line adds up.
  */
-function feesAfterRefund(p, { fee, card, taxHeld }) {
+function feesAfterRefund(p, kept, { fee, card, taxHeld }) {
   const [left, then] = [p.amount_total - p.refunded_amount, p.amount_total - refundedAtShare(p)];
-  const kept = keptBy(p);
   const both = Math.max(0, left - taxHeld - kept.cents);
   const pantopus = Math.min(both, kept.priced ? kept.priced.platformFeeCents : card ? Math.floor((fee * left) / then) : both);
   return { fee: pantopus, card: both - pantopus };
 }
 
 /** One payment's figures for the statement. Pure. */
-function lineOf(p) {
+function lineOf(payment) {
+  const p = feesNow(payment);
   const full = p.payment_status === 'refunded_full';
   const refunded = p.refunded_amount || 0;
   const stored = { fee: full ? 0 : (p.amount_platform_fee || 0), card: businessCardFee(p) };
   // Sales tax that Pantopus collects and sends in is not the business's.
   const taxHeld = taxHeldOf(p);
-  const { fee, card } = wentBackSince(p) ? feesAfterRefund(p, { ...stored, taxHeld }) : stored;
+  const { fee, card } = wentBackSince(p) ? feesAfterRefund(p, keptBy(payment), { ...stored, taxHeld }) : stored;
   const tipCard = tipCardFee(p, stored.card);
   const share = full ? 0 : (p.amount_total - refunded - fee - card - taxHeld);
   const { total: paidToSend, itemCharges } = orderFulfillment(p);
@@ -425,16 +427,19 @@ const namesOrder = (note, number) => new RegExp(`(^|(?<![a-z])p|order|#)[\\s#-]*
 /**
  * Of these orders, the ones whose money a payment through Pantopus already is: the customer paid at the counter's QR code (or by a
  * payment link), and the shop marked the order paid as well. A payment that was opened from an order names it (business_order_id,
- * businessMoney/orderPayment.js), and that decides. Nothing ties any other to an order but its note, so it has to name the order's
- * number (numbers start again each day), be for the order's exact amount before a tip, and have been taken after the order was placed
- * and no later than an hour after it was marked paid. One refunded in full is no payment. A payment is one order's: the nearest in time.
+ * businessMoney/orderPayment.js), and that decides, also once it was given back: then only money taken after that is the shop's own.
+ * Nothing ties any other to an order but its note, so it has to name the order's number (numbers start again each day), be for the
+ * order's exact amount before a tip, and have been taken after the order was placed and no later than an hour after it was marked
+ * paid. One refunded in full is no payment. A payment is one order's: the nearest in time.
  * Without the number in the note nothing says they are the same sale, and none is guessed.
  */
 async function paidThroughPantopus(businessId, orders) {
   const found = new Set();
   if (!orders.length) return found;
-  const opened = await readByIds(orders.map((o) => o.id), (ids) => supabaseAdmin.from('BusinessInvoice').select('business_order_id, payment_id')
-    .eq('business_user_id', businessId).in('business_order_id', ids).not('payment_id', 'is', null).not('paid_at', 'is', null));
+  const named = require('./businessMoney/orderPayment');
+  const own = await named.paymentsOf(orders);
+  for (const order of orders) if (named.moneyOf(own.get(order.id), order.at)) found.add(order.id);
+  const took = new Set([...own.values()].flat().map((one) => one.payment_id));
   const from = Math.min(...orders.map((o) => Date.parse(o.created_at)));
   const to = Math.max(...orders.map((o) => Date.parse(o.at))) + HOUR_MS;
   const invoices = await readAllRows((a, b) => supabaseAdmin.from('BusinessInvoice')
@@ -448,7 +453,7 @@ async function paidThroughPantopus(businessId, orders) {
       && paidAt >= Date.parse(o.created_at) && paidAt <= Date.parse(o.at) + HOUR_MS && notes.some((note) => namesOrder(note, o.order_number)))
       .map((o) => ({ order: o.id, payment: i.payment_id, apart: Math.abs(Date.parse(o.at) - paidAt) }));
   }).sort((a, b) => a.apart - b.apart);
-  const pairs = [...opened.map((i) => ({ order: i.business_order_id, payment: i.payment_id })), ...noted];
+  const pairs = noted.filter((one) => !took.has(one.payment));
   if (!pairs.length) return found;
   const payments = await readByIds([...new Set(pairs.map((one) => one.payment))], (ids) => supabaseAdmin.from('Payment')
     .select('id, amount_total, refunded_amount, payment_status').in('id', ids));

@@ -1055,10 +1055,12 @@ async function notifyPaid(invoice, payment) {
   const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
   const staff = await getTeamMembersWithPermissions(invoice.business_user_id, ['finance.view']);
   if (!staff.length) return;
-  const who = shared.withHouse(invoice, payment.payer_id ? await shared.payerShortName(payment.payer_id) : guestCheckout.guestShortName(invoice.guest_name));
+  const name = payment.payer_id ? await shared.payerShortName(payment.payer_id) : guestCheckout.guestShortName(invoice.guest_name);
+  // Which house it was is for those who open homes: with the street it is the address.
+  const open = invoice.crew_day_link_id ? new Set((await getTeamMembersWithPermissions(invoice.business_user_id, ['profile.edit'])).map(String)) : new Set();
   const tip = payment.tip_cents || 0;
   const base = payment.amount_total - tip;
-  const title = tip > 0 ? `${who} paid ${shared.money(base)} + ${shared.money(tip)} tip` : `${who} paid ${shared.money(payment.amount_total)}`;
+  const titleFor = (who) => (tip > 0 ? `${who} paid ${shared.money(base)} + ${shared.money(tip)} tip` : `${who} paid ${shared.money(payment.amount_total)}`);
   const toBusiness = payment.payee_id === invoice.business_user_id;
   // Crew Day may set or pause a payout after this payment was read. Never promise
   // a fixed delay or bank arrival from the earlier snapshot.
@@ -1076,7 +1078,7 @@ async function notifyPaid(invoice, payment) {
   await Promise.all(staff.map((userId) => createNotification({
     userId,
     type: 'invoice_paid',
-    title,
+    title: titleFor(open.has(String(userId)) ? shared.withHouse(invoice, name) : name),
     body,
     link: `/app/businesses/${invoice.business_user_id}/dashboard?tab=money`,
     metadata: { invoice_id: invoice.id, business_id: invoice.business_user_id, amount_cents: payment.amount_total, tip_cents: tip, way_in: cameBy(invoice) },

@@ -71,6 +71,32 @@ extension CrewDayFormModel {
         }
     }
 
+    /// The crew's usual terms were refused. An older server has none of them, so "not found" closes nothing.
+    func closes(after error: any Error) -> Bool {
+        switch error as? APIError {
+        case .unauthorized, .forbidden: lostTeamAccess(error)
+        default: false
+        }
+    }
+
+    /// Asked again while the form is open: whoever may not plan days here any more loses it. Nothing of the answer goes into
+    /// the form, so what is typed stays, also where no answer came.
+    func askAccess() async {
+        guard let list, busy == nil, teamRead.current else { return }
+        do {
+            let now: CrewDayListDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.list(businessId: businessId))
+            if let editing { let _: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.day(editing)) }
+            guard teamRead.current, list.canEdit, !now.canEdit else { return }
+            (teams, teamRead.denied) = (nil, true)
+            denyTeamAccess()
+        } catch {
+            if teamRead.current, CrewDayErrors.deniesAccess(error) {
+                (teams, teamRead.denied) = (nil, true)
+                denyTeamAccess()
+            }
+        }
+    }
+
     private func clearTeam() {
         clearTeamHours()
         teamRead.replacing = true

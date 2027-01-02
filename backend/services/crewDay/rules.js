@@ -223,6 +223,8 @@ function basePart(b) {
   return { ...b, price_cents: b.price_cents - sum('amount_cents'), tax_cents: b.tax_cents - sum('tax_cents'), line_items: b.line_items.filter((item) => !apart.has(item.id)) };
 }
 
+/** What was charged for extra work and had gone back before the visit was paid, in cents: a line of its own, so that the lines still add up to all that was taken (./money.js, asTaken). */
+const givenBackBefore = (b) => (b.line_items || []).reduce((total, item) => total + (item.kind === 'given_back' ? item.price_cents : 0), 0);
 /** What is still to pay of the agreed total: an extra whose own hold was already charged is not asked for again. */
 const dueCents = (b) => b.price_cents - extraHolds(b).reduce((total, h) => total + (h.paid ? h.amount_cents : 0), 0);
 
@@ -405,7 +407,7 @@ module.exports = { backTo, bankPaid,
   extraHolds,
   withoutAmounts,
   basePart,
-  dueCents,
+  dueCents, givenBackBefore,
   inLine,
   whose,
   todayIn,

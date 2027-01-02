@@ -197,23 +197,31 @@ struct GigEndSheet: View {
 }
 
 /// "Report a problem" with work marked done: nothing is confirmed or charged by itself from then on, and support answers.
+/// At any other time "Something went wrong", for either side.
 struct GigProblemSheet: View {
-    let again: Bool
-    let paid: Bool
-    let onSubmit: @MainActor (_ message: String) async -> String?
+    enum Kind: Equatable {
+        case markedDone(again: Bool, paid: Bool)
+        case anyTime(hasStops: Bool)
+    }
+
+    let kind: Kind
+    /// `leg`: the stop it is about, pickup or dropoff.
+    let onSubmit: @MainActor (_ message: String, _ leg: String?) async -> String?
     let onDismiss: @MainActor () -> Void
 
     @State private var message = ""
+    @State private var leg: String?
     @State private var isSending = false
     @State private var failure: String?
 
     var body: some View {
         GigStepSheet(
-            title: again ? "Write to support" : "Report a problem",
-            text: "Your message goes to support with the task in it, and they answer by email. Nothing is "
-                + "\(paid ? "charged" : "confirmed") by itself until it’s settled.",
+            title: title,
+            text: text,
+            height: asksForStop ? 520 : nil,
             identifier: "gigDetail.problemSheet"
         ) {
+            if asksForStop { stops }
             GigStepField(hint: "What went wrong?", text: $message, max: 3000, identifier: "gigDetail.problemSheet.message")
             GigStepButtons(
                 no: "Cancel",
@@ -230,6 +238,37 @@ struct GigProblemSheet: View {
         .closesOnEscape("Cancel", enabled: !isSending && message.isEmpty, perform: onDismiss)
     }
 
+    private var title: String {
+        switch kind {
+        case let .markedDone(again, _): again ? "Write to support" : "Report a problem"
+        case .anyTime: "Something went wrong"
+        }
+    }
+
+    private var text: String {
+        switch kind {
+        case let .markedDone(_, paid):
+            "Your message goes to support with the task in it, and they answer by email. Nothing is "
+                + "\(paid ? "charged" : "confirmed") by itself until it’s settled."
+        case .anyTime:
+            "A person at Pantopus reads this and answers. The other side doesn’t see what you write."
+        }
+    }
+
+    private var asksForStop: Bool {
+        kind == .anyTime(hasStops: true)
+    }
+
+    private var stops: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text("What is it about?").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.Color.appText)
+            RadioRow(label: "The whole task", selected: leg == nil, identifier: "gigDetail.problemSheet.whole") { leg = nil }
+            RadioRow(label: "The pickup", selected: leg == "pickup", identifier: "gigDetail.problemSheet.pickup") { leg = "pickup" }
+            RadioRow(label: "The drop-off", selected: leg == "dropoff", identifier: "gigDetail.problemSheet.dropoff") { leg = "dropoff" }
+        }
+        .disabled(isSending)
+    }
+
     private func submit() {
         guard !isSending else { return }
         let said = message.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -237,7 +276,7 @@ struct GigProblemSheet: View {
         isSending = true
         failure = nil
         Task {
-            failure = await onSubmit(said)
+            failure = await onSubmit(said, leg)
             isSending = false
         }
     }
@@ -375,9 +414,8 @@ struct GigStepSheets: ViewModifier {
             }
             .sheet(isPresented: $isReportingProblem) {
                 GigProblemSheet(
-                    again: viewModel.problemIsReported,
-                    paid: viewModel.rawGig?.paymentId != nil,
-                    onSubmit: { message in
+                    kind: .markedDone(again: viewModel.problemIsReported, paid: viewModel.rawGig?.paymentId != nil),
+                    onSubmit: { message, _ in
                         await finish(viewModel.reportProblem(message), said: "We have your message and answer by email.") {
                             isReportingProblem = false
                         }

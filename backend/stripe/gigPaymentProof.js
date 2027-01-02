@@ -52,9 +52,10 @@ function assertCapturedIntent(payment, intent) {
 }
 // This private transaction field is never part of any existing client DTO. Neither is the tip relay's state
 // (metadata.gig_tip_delivery_v1): its device receipts are the payee's push registrations, and the payer reads this row.
+// What the bank said and what staff did about a dispute (services/disputeDesk.js) is for staff.
 function publicPayment(payment) {
   if (!payment) return payment;
-  const { gig_completion_original: _original, ...visible } = payment;
+  const { gig_completion_original: _original, dispute: _dispute, ...visible } = payment;
   // That a late fee is looked at, or was waived for a private reason, is told to whoever canceled, in the answer to their own request, and to nobody by a payment.
   if (isFeeOpen(visible) || visible.metadata?.gig_fee?.reason === 'WAIVED') {
     const { gig_fee: _lateFee, ...metadata } = visible.metadata;
@@ -132,11 +133,11 @@ function publicGigFee(p) {
 }
 // The amounts a payment history row shows: a charged poster-fault fee moved only
 // the fee (payer) and later its worker share (payee), never the authorized amount. Once
-// a part went back, the payee's row shows what they keep (`keeps`: walletSettlementService.payeeKeeps).
+// a part went back, or what a bank had taken came back, the payee's row shows what they keep (`keeps`: walletSettlementService.payeeKeeps). Whoever needs only the payer's sum leaves `keeps` out.
 function paymentRowAmounts(p, keeps) {
   const fee = publicGigFee(p);
-  const part = p?.refunded_amount > 0 && p.amount_to_payee > 0 && p.refunded_amount < (fee?.fee_cents ?? p.amount_total) && p.payment_status !== 'refunded_full';
-  if (part) return { payerCents: fee?.fee_cents ?? p.amount_total, payeeCents: Math.max(0, keeps(p)) };
+  const part = (p?.refunded_amount > 0 || p?.metadata?.repriced_refunded_amount > 0) && p.amount_to_payee > 0 && p.refunded_amount < (fee?.fee_cents ?? p.amount_total) && p.payment_status !== 'refunded_full';
+  if (keeps && part) return { payerCents: fee?.fee_cents ?? p.amount_total, payeeCents: Math.max(0, keeps(p)) };
   if (fee) return { payerCents: fee.fee_cents, payeeCents: fee.worker_share_cents };
   return { payerCents: Number(p?.amount_total || 0) || 0, payeeCents: Number(p?.amount_to_payee ?? p?.amount_total ?? 0) || 0 };
 }
