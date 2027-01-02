@@ -170,7 +170,11 @@ async function notHeld(gig, helper, otherName) {
   if (!payment || !holds.NOT_HELD.includes(payment.payment_status)) return null;
   const amount = gigPriceRules.money(Number(gig.price));
   const at = Date.parse(gig.scheduled_start) - DAY_MS;
-  if (payment.payment_status !== 'ready_to_authorize' || at <= Date.now()) {
+  // Its day has come and the bank hasn't answered yet, or is asked in the next run: nobody knows that it failed.
+  if (payment.payment_status === 'ready_to_authorize' && at <= Date.now()) {
+    return { state: 'asking', hold_at: null, line: helper ? 'The money isn’t held yet. Don’t set off before it is.' : `We’re asking your bank to hold ${amount}.` };
+  }
+  if (payment.payment_status !== 'ready_to_authorize') {
     return { state: 'failed', hold_at: null, line: helper ? 'The money isn’t held. Don’t set off before it is.' : `${amount} isn’t held. Hold it on the task’s page, or the visit is called off ${Date.parse(gig.scheduled_start) - Date.now() > 2 * 60 * 60 * 1000 ? 'two hours before it starts' : 'soon'}.` };
   }
   const { card_id: cardId, brand, last4 } = gig.direct_invite_details?.permission || {};
