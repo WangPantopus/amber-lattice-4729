@@ -258,7 +258,7 @@ async function dayConfirmed(day, booking) {
   // Its hold is lost, and its bank hasn't answered: it wasn't counted. No time runs out for it, and it is asked to confirm its card once the bank has (./money.js, letGoForSure).
   const late = day.confirmed_by === 'minimum';
   if (rules.holdLost(booking)) {
-    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. ${late ? 'We couldn\'t confirm your card in time' : 'We couldn\'t confirm your card yet'}, so we can't say that your visit is held. Your bank may still show a hold. We let it go and never charge it. Once your bank has answered, we ask you to confirm your card again.`, button: 'See your visit' });
+    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. ${late ? 'We couldn\'t confirm your card in time' : 'We couldn\'t confirm your card yet'}, so your visit isn't confirmed. Your bank may still show a hold, but it will never be charged. Once your bank has answered, we'll ask you to confirm your card again.`, button: 'See your visit' });
     return;
   }
   // Its bank has said that the lost hold is gone, and it hasn't confirmed its card again.
