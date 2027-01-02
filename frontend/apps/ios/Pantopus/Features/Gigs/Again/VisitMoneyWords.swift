@@ -33,7 +33,7 @@ enum VisitMoneyWords {
     }
 
     /// "Visa ending in 4242", as the server names it.
-    static func name(of card: PaymentMethodDTO) -> String {
+    @MainActor static func name(of card: PaymentMethodDTO) -> String {
         PaymentsViewModel.uiMethod(from: card).label
             .replacingOccurrences(of: " •• ", with: " ending in ")
             .replacingOccurrences(of: "Amex ", with: "American Express ")
