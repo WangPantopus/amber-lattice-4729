@@ -130,6 +130,7 @@ async function ask(booking, day, who, body = {}) {
   await require('./paidRoutes').mustNotBeStopped('household');
   const dates = datesFrom(booking, day, body.dates);
   for (const [i, { date }] of dates.entries()) await require('./pilotWeek').mayMoveTo(day, booking, date, `dates.${i}.date`); // eslint-disable-line no-restricted-syntax, no-await-in-loop -- three at most
+  await require('./workTax').mustKnowDates(day, [booking], dates);
   const paymentYes = require('./paymentYes');
   // Asked meanwhile from another device, or nothing to ask for any more: that is said, and not that a sum changed.
   const agreed = body.yes ? await paymentYes.take('date', { booking, day, who, body }).catch((err) => { if (err.now) mustAsk(err.now, day); throw err; }) : null;

@@ -69,7 +69,7 @@ const WAYS = {
   /** Another card, or the same one confirmed: takes the place of a hold, holds now, pays finished work, or waits for its day. */
   card(b, day) {
     // While the bank is asked about an earlier hold, or hasn't said whether the new card holds, no other card is.
-    if (asksBank(b)) return null;
+    if (asksBank(b) || require('./taxAdded').hasNoTotal(b)) return null;
     if (b.status === 'payment_failed') {
       const cents = rules.dueCents(b);
       const stay = apartOn(b);
@@ -269,7 +269,7 @@ async function take(way, { booking, day, who, card = null, walletSetup = null, b
       if (unturned) throw store.unavailable('card_yes_turn', unturned);
       // The tap that is running has had its turn, and with a card of its own the visit gets that one (./tries.js).
       await require('./tries').tell(now.id, () => ({ turn: ours.hold_attempts, ...(card ? { card: card.payment_method_id } : {}) }));
-      return { total_cents: offered.total_cents, payment_method_id: asked.payment_method_id, booking: ours, ...kept };
+      return { total_cents: offered.total_cents, payment_method_id: asked.payment_method_id, booking: ours, text: offered.text, ...kept };
     }
     /* eslint-enable no-await-in-loop */
   }

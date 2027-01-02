@@ -73,7 +73,7 @@ function tries(rows, events, timezone) {
 
 /** What was taken off a price, and what went back after it was paid: [{ key, cents, homes }]. */
 function given(rows) {
-  const off = (b) => (b.line_items || []).filter((item) => item.kind === 'credit').reduce((sum, item) => sum - item.price_cents, 0);
+  const off = rules.takenOff;
   const lowered = worked(rows).filter((b) => off(b) > 0);
   // What had gone back before the visit was paid is the price that was taken off, above.
   const went = (b) => (b.refunded_cents || 0) - rules.givenBackBefore(b);

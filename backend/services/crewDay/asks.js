@@ -23,7 +23,7 @@ const open = (b, kind) => b.status === 'price_pending' && asksOf(b)[kind]?.state
 
 /** Whether the crew may ask this home for it now. */
 function may(b, kind) {
-  if (b.status !== 'price_pending' || open(b, kind) || (asksOf(b)[kind]?.count || 0) >= TIMES[kind]) return false;
+  if (b.status !== 'price_pending' || require('./taxAdded').waits(b) || open(b, kind) || (asksOf(b)[kind]?.count || 0) >= TIMES[kind]) return false;
   return kind === 'photo' || (Boolean(b.address_line) && b.proposal?.share_address !== true);
 }
 
@@ -77,7 +77,7 @@ async function ask(booking, day, userId, body = {}) {
   if (String(body.note ?? '').length > 300) throw new CrewDayError(422, 'VALIDATION', 'Keep it to 300 characters.', { field: 'note' });
   const note = kind === 'photo' && body.note ? rules.withoutContact(String(body.note)) : null;
   const asked = await change(booking, (now) => {
-    if (now.status !== 'price_pending') throw new CrewDayError(409, 'NOT_ASKABLE', "You aren't working out a price for this home now.");
+    if (now.status !== 'price_pending' || require('./taxAdded').waits(now)) throw new CrewDayError(409, 'NOT_ASKABLE', "You aren't working out a price for this home now.");
     if (!may(now, kind)) {
       throw new CrewDayError(409, 'ALREADY_ASKED', open(now, kind) ? 'You already asked, and they haven\'t answered yet.'
         : kind === 'address' ? (now.proposal?.share_address === true ? 'They already share their address.' : 'You already asked for the address. You can quote without it.') : 'You asked twice. Quote with what you have, or say that you can\'t.');

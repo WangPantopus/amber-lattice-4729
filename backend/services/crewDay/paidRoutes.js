@@ -292,11 +292,14 @@ async function mustHoldLeast(reader, day, { homes = null, sent = false, ...how }
   const least = homes ? { cents: homes.cents + (missing && missing * (alone.cents / alone.charges)), charges: homes.charges + missing } : alone;
   const known = Number.isFinite(least.cents);
   await mustBeOpen(reader, { ...(known ? least : {}), ...how });
+  // Prices before tax that have no estimate lack the tax, not the price.
+  if (!known && reader === 'crew' && require('./taxAdded').has(day.price_options)) await require('./workTax').mustKnowDay(day);
   if (!known) throw unpriced(reader, sent);
 }
 /**
  * For staff, whether the next route finds room: { needs_cents, room_cents, fits, from }. `from`: the first day on which there is room if nothing else is taken, or null
- * where nobody knows: something that counts has no end yet. `most_cents`: the whole limit, where even that is too small for it, else null.
+ * where nobody knows: something that counts has no end yet. `most_cents`: the whole limit, where even that is too small for it, else null. `missing_cents`: how
+ * much room has to come back for it, which is more than it needs itself where more is at risk already than may be.
  */
 function roomAhead(now, { cents, charges }, business = null) {
   const limit = business ? commitment.businessCeiling(now.config, business) : { own: false };
@@ -305,7 +308,9 @@ function roomAhead(now, { cents, charges }, business = null) {
   const ends = [...new Set(now.counted.map((one) => one.until).filter(Boolean))].sort((a, b) => Date.parse(a) - Date.parse(b));
   const fitsNow = fits(now.counted);
   const most = Math.min(now.ceiling_cents, limit.own ? limit.cents : Infinity);
-  return { needs_cents: cents + charges * now.config.extra_cents, most_cents: cents + charges * now.config.extra_cents > most ? most : null, fits: fitsNow, room_cents: Math.min(left(now.counted, now.ceiling_cents), limit.own ? left(ofBusiness(now, business), limit.cents) : Infinity),
+  const needs = cents + charges * now.config.extra_cents;
+  const over = (list, upTo) => Math.max(0, riskOf(list) + needs - upTo);
+  return { needs_cents: needs, missing_cents: Math.max(over(now.counted, now.ceiling_cents), limit.own ? over(ofBusiness(now, business), limit.cents) : 0), most_cents: needs > most ? most : null, fits: fitsNow, room_cents: Math.min(left(now.counted, now.ceiling_cents), limit.own ? left(ofBusiness(now, business), limit.cents) : Infinity),
     from: fitsNow ? null : ends.find((end) => fits(now.counted.filter((one) => !one.until || Date.parse(one.until) > Date.parse(end)))) || null };
 }
 

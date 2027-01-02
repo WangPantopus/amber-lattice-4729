@@ -39,6 +39,7 @@ const pilot = require('./pilot');
 const brought = require('./brought');
 const lengths = require('./lengths');
 const packages = require('./packages');
+const taxAdded = require('./taxAdded');
 const publicly = require('./publicly');
 const compare = require('./compare');
 const people = require('./people');
@@ -78,7 +79,7 @@ function rainDate(day) {
 /** `seen`: what ./compare.js read for whoever looks, for each price. Without it nothing is said of a saving. */
 function offer(day, seen = null) {
   const lowest = priceFrom(day);
-  const option = (o) => ({ id: o.id, label: o.label, needs_look: Boolean(o.needs_look), price_cents: o.needs_look ? null : o.price_cents, ...(o.package ? { package: o.package } : {}),
+  const option = (o) => ({ id: o.id, label: o.label, needs_look: Boolean(o.needs_look), price_cents: o.needs_look ? null : o.price_cents, ...taxAdded.shown(o), ...(o.package ? { package: o.package } : {}),
     ...(seen ? seen(o) : {}) });
   const plain = (o) => ({ id: o.id, label: o.label, needs_look: Boolean(o.needs_look), price_cents: o.needs_look ? null : o.price_cents });
   return {
@@ -220,7 +221,7 @@ async function inLine(booking, day, crewName) {
 /** The quote as it stands, and what accepting it means: shown together before a household reserves. */
 function quoteView(booking, day, crewName, both) {
   if (booking.status !== 'price_offered') return null;
-  return { ...packages.quoteFields(booking, day), no: booking.quote_no, total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: lengths.forHome(booking.line_items), scope: booking.quote_scope, expires_at: booking.quote_expires_at,
+  return { ...packages.quoteFields(booking, day), ...taxAdded.partsOf(booking), no: booking.quote_no, total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: lengths.forHome(booking.line_items), scope: booking.quote_scope, expires_at: booking.quote_expires_at,
     expires_text: rules.formatDeadline(booking.quote_expires_at, day.timezone),
     ...(both ? { compare: both.compare, ...(both.compare?.certain ? { usual_price_cents: both.compare.by_itself_cents } : {}) } : {}),
     consent_text: cards.consentText(day, booking.price_cents, day.timezone, booking), pay_text: cards.payText(day, booking), cancel_text: 'Cancel free any time before the crew starts the work.',
@@ -302,6 +303,7 @@ async function householdPage(booking, given = null, who = null) {
   if (booking.status === 'payment_failed' && !hidden && !bankWait && booking.problem_status !== 'open') [booking.payment_unknown, booking.payment_approved] = [openNow === null, openNow === 'approved']; // eslint-disable-line no-param-reassign
   // Paid in parts: which card paid what, as its button said it before.
   const parts = !hidden && booking.status === 'paid' && !booking.refunded_cents ? await cards.partsText(booking) : null;
+  await taxAdded.look(day, booking);
   const state = words.household(booking, day, crewName, { closing: !open, paid });
   return {
     id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email, email_text: links.masked(booking.contact_email),
@@ -326,7 +328,8 @@ async function householdPage(booking, given = null, who = null) {
     request: booking.option_id ? { option_id: booking.option_id, add_on_ids: booking.add_on_ids, label: bookings.detailsLabel(booking), note: booking.request_note, photos: requestPhotos } : null,
     steps: hidden || rules.asking(booking) ? null : steps.visit(booking, day), who_sees: reserved && !rules.workDone(booking) ? steps.whoSees(booking, day, crewName) : null,
     quote: quoteView(booking, day, crewName, both), by_itself: both.by_itself, walk_up: walking,
-    agreement: reserved && !hidden ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: lengths.forHome(booking.line_items), scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
+    price_state: hidden ? null : taxAdded.stateOf(booking),
+    agreement: reserved && !hidden && !taxAdded.hasNoTotal(booking) ? { ...taxAdded.partsOf(booking), total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: lengths.forHome(booking.line_items), scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
       consent_text: booking.consent_text, card_text: line.card_text, card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : again.asksBank(booking) || rules.betweenCards(booking) ? again.CARD_ASKED : again.asking(booking) ? 'Being checked' : line.card_status ? line.card_status : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
     extra: extra && { ...extra, hold_text: cards.extraConsent(booking, booking.extra) }, extra_last: extras.last(booking, 'household'),
     // Picking a date is also the yes to hold the card again for it.
@@ -349,7 +352,7 @@ async function householdPage(booking, given = null, who = null) {
     receipt: receipts.length ? (({ label, amount_cents: _cents, ...first }) => first)(receipts[0]) : null, receipts, refunded_cents: booking.refunded_cents, remind_next_season: booking.remind_next_season, reminder: await season.view(booking, day), hear_again: await hearAgain.view(booking, day, crewName),
     thread, unread: messages.unread(booking, 'household'), can_message: live || ['refunded', 'declined'].includes(booking.status) || booking.status === 'cancelled',
     calendar: reserved && booking.status !== 'new_dates' && !rules.workDone(booking) ? { title: `${day.title} with ${crewName}`, location: [booking.address_line, booking.address_city, booking.address_state].filter(Boolean).join(', '),
-      notes: [day.prep_note, `Total ${rules.formatMoney(booking.price_cents)}.`].filter(Boolean).join(' ') } : null,
+      notes: [day.prep_note, taxAdded.hasNoTotal(booking) ? null : `Total ${rules.formatMoney(booking.price_cents)}.`].filter(Boolean).join(' ') } : null,
     rating: await require('./guestRating').view(booking, day).catch(() => null),
     created_at: booking.created_at,
   };
@@ -370,7 +373,7 @@ function visitCard(booking, day, facts, routes) {
   const paid = pilot.within(routes, 'household', day, booking);
   const state = words.household(booking, day, facts?.name || 'The crew', { paid, closing: !bookings.isTaking(day) && !walkUp.applies(day) });
   return { id: booking.id, title: day.title, service: day.service, service_label: serviceLabel(day.service), crew_name: facts?.name || null, visit_text: words.visitText(booking, false),
-    service_date: booking.service_date, status: booking.status, state, price_cents: booking.price_cents, unread: messages.unread(booking, 'household') };
+    service_date: booking.service_date, status: booking.status, state, price_cents: taxAdded.hasNoTotal(booking) ? null : booking.price_cents, unread: messages.unread(booking, 'household') };
 }
 
 /** Open days near these points whose crews chose to be found, soonest first. */

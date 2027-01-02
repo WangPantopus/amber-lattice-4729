@@ -79,6 +79,8 @@ function mayMove(b, day, now = DateTime.now()) {
  */
 function sameWork(b, there) {
   const items = b.line_items || [];
+  // A price before tax has its own total on each day, which its home would have to agree to anew.
+  if (require('./taxAdded').itemOf(b) || require('./taxAdded').has(there.price_options)) return null;
   if (items.length && items.every((item) => item.kind === 'quote')) return { option_id: b.option_id, add_on_ids: b.add_on_ids };
   if (items.some((item) => !['option', 'add_on'].includes(item.kind)) || items.filter((item) => item.kind === 'option').length !== 1) return null;
   const like = (list, item) => (list || []).find((one) => !one.needs_look && one.label === item.label && one.price_cents === item.price_cents);

@@ -105,7 +105,7 @@ async function comparedTo(visits, records, dayOf) {
     const day = dayOf.get(v.day_id);
     const left = v.paid - v.back;
     if (!left) return 0;
-    const share = await shareOf(day, left, rules.taxInside(left, day.tax_rate_bp), records.get(v.id).would_be);
+    const share = await shareOf(day, left, rules.taxInside(left, require('./taxAdded').rateOf(day, v)), records.get(v.id).would_be);
     // Commission, less the card's fee where Pantopus bears it.
     return share.fee_cents - (v.card + v.byCrew) - (v.commission - v.card);
   }));

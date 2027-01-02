@@ -21,6 +21,8 @@ const m = rules.formatReceipt;
 const LIVE = ['pending', 'chosen'];
 const NOT_SAID = 'Not said';
 const plain = (words) => String(words || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** Before prices before tax: an estimate for the street, and each home's own total comes once its crew's day is open (./taxAdded.js). */
+const about = (offer, text) => (require('./taxAdded').has(offer.price_options) ? text.replace('$', 'about $').replace(/^a/, 'A') : text);
 const taxText = (offer) => (offer.tax_included ? ' with tax' : offer.not_taxed ? ', not taxed' : ', tax not said');
 
 /** Whether each home says for itself what works, instead of one asking a crew to confirm. */
@@ -28,7 +30,7 @@ const eachForItself = (offer) => 'price_for_me' in offer;
 /** What such an offer costs this home, as the offer below says it: the price of its own yes first. */
 function ownPrice(offer) {
   const cents = offer.works ? offer.works.price_cents : offer.price_for_me?.cents;
-  return cents ? `${m(cents)}${taxText(offer)}` : 'Private quote';
+  return cents ? about(offer, `${m(cents)}${taxText(offer)}`) : 'Private quote';
 }
 /** Whether a listed price can still be this home's: something it goes by isn't said yet, and nothing the home did say speaks against it. */
 function stillOpen(option, fit, service) {
@@ -45,9 +47,9 @@ function priceText(offer, raw, fit, service) {
   if (!mine.length) {
     // A home that didn't say all the price goes by reads where the prices begin that can still be its own; one no listed price is for gets its own.
     const open = raw.price_options.filter((option) => stillOpen(option, fit, service));
-    return open.length ? `From ${m(Math.min(...open.map((option) => option.price_cents)))}${taxText(offer)}, by kind of home` : 'Private quote';
+    return open.length ? about(offer, `From ${m(Math.min(...open.map((option) => option.price_cents)))}${taxText(offer)}, by kind of home`) : 'Private quote';
   }
-  return `${new Set(mine).size > 1 ? 'From ' : ''}${m(Math.min(...mine))}${taxText(offer)}`;
+  return about(offer, `${new Set(mine).size > 1 ? 'From ' : ''}${m(Math.min(...mine))}${taxText(offer)}`);
 }
 function crewText({ crew }) {
   const reviews = crew?.rating ? `${crew.rating.average.toFixed(1)} from ${crew.rating.count} ${crew.rating.count === 1 ? 'review' : 'reviews'}.` : 'No reviews yet.';

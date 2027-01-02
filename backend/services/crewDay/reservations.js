@@ -131,7 +131,7 @@ async function hasVisit(addressKey, service, exceptReservation = null) {
   return data.some((b) => !exceptReservation || String(b.reservation_id) !== String(exceptReservation));
 }
 
-const priceable = (offer) => (offer.price_options || []).filter((one) => !one.needs_look && one.price_cents);
+const priceable = (offer) => (offer.price_options || []).filter((one) => !one.needs_look && one.price_cents && !require('./taxAdded').isAdded(one));
 /** The prices this home's own answers don't speak against. */
 const forHome = (offer, home, service) => priceable(offer).filter((option) => !fits.against(home.fit, option, service));
 /** A date the crew may offer when it rains. The home chooses it then, or cancels free. */
@@ -156,6 +156,7 @@ function whyNot({ offer, asked }, home, { facts, paid, places, kept = new Set() 
   const taken = pilot.within(paid, 'household', { ...offers().dayOf(offer, asked), status: 'draft' });
   if (!taken.open && !pilot.onlyDuty({ ...offers().dayOf(offer, asked), status: 'draft' })) return taken.text;
   if (!facts.get(String(offer.business_user_id))?.payouts_enabled) return pool.CLOSED_TEXT;
+  if (require('./taxAdded').has(offer.price_options)) return 'You can reserve once this day is open. Then you see your exact total, with the sales tax of your address.';
   if (!forHome(offer, home, asked.service).length) return 'The crew prices your home first.';
   if (!offers().fitsNow(offer, asked.timezone)) return 'It is too late for this day: homes and the crew need time to answer.';
   return null;
@@ -531,6 +532,7 @@ const ENDED = {
   own_visit: ['You booked another visit', 'A home has one visit for this work at a time, so this reservation ended.'],
   unfinished: ['Your choice wasn\'t finished', 'Something went wrong while we saved it. Nothing was held or charged. Please pick your days again.'],
   card: ['Your card didn\'t work', 'It couldn\'t be used for your visit, so this reservation ended. Nothing was charged. You can reserve again with another card.'],
+  no_room: ['We couldn\'t confirm your visit', 'It couldn\'t be confirmed in time, so this reservation ended. Nothing was charged. You can reserve again.'],
   moved: ['That day was called off', 'You had moved your visit there. Nothing was charged. Look at your street for the days that are open.'],
   done: ['Done', 'The visit has its own page.'],
 };
@@ -899,6 +901,11 @@ async function visitEnded(booking, day) {
   // Its card wasn't mended in time, and it heard that already (./schedule.js).
   if (String(booking.cancel_reason || '').split('|')[0] === 'card_not_fixed') {
     await cardFailed(reservation, ['visit'], { tell: false });
+    return;
+  }
+  // There was no room for its new total in time, and it heard that too: not its card's fault, nor the crew's.
+  if (String(booking.cancel_reason || '').split('|')[0] === 'no_room') {
+    await finish(reservation, 'no_room', ['visit']);
     return;
   }
   // It had moved to another day by itself (./anotherDay.js): it isn't put back on the one it left. It heard that this day was called off, and picks anew.

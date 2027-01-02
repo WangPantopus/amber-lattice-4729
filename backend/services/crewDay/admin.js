@@ -170,6 +170,8 @@ async function list(tab, { userId, find = null } = {}) {
   ]);
   // Won back after a dispute, and only a person can give it to its home: its visit was paid without it.
   lost.push(...await money.wonForStaff());
+  // A higher total that there is no room for: only staff can make some.
+  lost.push(...(await money.withoutRoom()).filter((one) => !lost.some((other) => String(other.booking.id) === String(one.booking.id))));
   const over = paidMore.filter((b) => (b.status === 'cancelled' ? again.owesBack(b) : again.dueNow(b).over_cents > 0));
   unpaid.unshift(...over.filter((b) => !unpaid.some((one) => one.id === b.id)));
   // Urgent stops that arrived when their visit couldn't be stopped any more wait here too, whatever became of the visit.
@@ -198,7 +200,7 @@ async function list(tab, { userId, find = null } = {}) {
       // Money the bank took, or doesn't speak about, before all the rest; each visit once.
       const first = new Set(lost.map((one) => String(one.booking.id)));
       const rest = (b) => !first.has(String(b.id));
-      return Promise.all([...lost.map(async (one) => { const day = dayOf.get(String(one.booking.crew_day_id)); return { ...await item(one.booking, day, null), payment_waits: one.owed ? { unanswered: true, since_text: null, text: one.owed.map((owed) => disputeDesk.owedWords(owed)).join(' ') } : lostHolds.line(one, day) }; }),
+      return Promise.all([...lost.map(async (one) => { const day = dayOf.get(String(one.booking.crew_day_id)); return { ...await item(one.booking, day, null), payment_waits: one.room ? { unanswered: true, since_text: null, text: one.room } : one.owed ? { unanswered: true, since_text: null, text: one.owed.map((owed) => disputeDesk.owedWords(owed)).join(' ') } : lostHolds.line(one, day) }; }),
         ...risky.filter((one) => rest(one.booking)).map((one) => item(one.booking, one.day, one.proof)), ...unpaid.filter(rest).map((b) => item(b, dayOf.get(String(b.crew_day_id)), null))]);
     },
     requests: async () => {

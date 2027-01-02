@@ -244,7 +244,8 @@ function minutesFor(raw, day, booking) {
   if (minutes > day.minutes_per_home) throw new CrewDayError(422, 'VALIDATION', `The longest home on this day takes ${day.minutes_per_home} minutes. Say ${day.minutes_per_home} or less, or change the day's minutes first.`, { field: 'minutes' });
   return minutes === (day.price_options || []).find((o) => o.id === booking.option_id)?.minutes ? null : minutes;
 }
-/** What a home pays for, without what only its crew said. */
-const forHome = (items) => (items || []).map(({ minutes: _minutes, scope: _scope, tax_basis: _basis, ...item }) => item);
+const TAKEN_OFF = { crew: 'Taken off by the crew', support: 'Taken off by Pantopus support' };
+/** What a home pays for, without what only its crew said. `taken_off_cents`, `taken_off_text`: what is no longer in a line's price. */
+const forHome = (items) => (items || []).map(({ minutes: _minutes, scope: _scope, tax_basis: _basis, tax_ref: _ref, again: _again, taken_off: off, ...item }) => ({ ...item, ...(off ? { taken_off_cents: off.cents, taken_off_text: TAKEN_OFF[off.by] } : {}) }));
 
 module.exports = { on, ready, inDatabase, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, noMoreThan, askedFromLine, beside, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };

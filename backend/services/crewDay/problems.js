@@ -159,7 +159,7 @@ const backOf = (booking) => booking.refunded_cents || 0;
 async function mustHaveSeen(booking, day, operatorId, amount, note) {
   const list = booking.proposal?.staff_money || [];
   const last = list[list.length - 1];
-  const less = backOf(booking) > 0 || list.length > 0 || (booking.line_items || []).some((item) => item.kind === 'credit');
+  const less = backOf(booking) > 0 || list.length > 0 || (booking.line_items || []).some((item) => item.kind === 'credit' || item.taken_off);
   if (!less) return;
   const now = { price_cents: booking.price_cents, back_cents: backOf(booking) };
   const asNow = (one) => one.price_cents === now.price_cents && one.back_cents === now.back_cents;
@@ -291,14 +291,21 @@ async function act(bookingId, operatorId, body) {
     await tell(after, `We cancelled the ${rules.formatReceipt(left)} charge. You pay nothing.${again.asksBank(after) && !again.bankTook(after) ? ` ${again.nothing(after)}` : ''}`);
     return after;
   }
-  const total = booking.price_cents - amount;
+  const workTax = require('./workTax');
+  const own = workTax.hasOwn(booking);
+  // A payment that nobody knows the end of is for the old sum: first its bank answers.
+  if (own && (again.silent(booking) || again.checking(booking))) throw new CrewDayError(409, 'CHANGED', 'We\'re still finding out what its bank did with the last payment. Try again in a few minutes.');
+  const said = own && booking.price_cents - amount >= 50 ? await workTax.lowered(day, booking, booking.price_cents - amount) : null;
+  // With its own sales tax it can be one cent more than was pressed.
+  const total = said ? said.terms.total_cents : booking.price_cents - amount;
   if (total < 50) throw invalid('A card can\'t be charged less than $0.50. Take a little less off, or cancel the whole charge.', 'amount_cents');
-  const lowered = await settle(booking, day, operatorId, 'partial_refund', note, { money_off: decision, price_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), charge_due_at: nowIso(),
+  const lowered = await settle(booking, day, operatorId, 'partial_refund', note, { money_off: { ...decision, price_cents: total }, charge_due_at: nowIso(),
     // Nobody in the household said yes to this charge: it is asked, unless the hold they approved can be taken for less.
     pay: again.mark(booking, total, { by: 'support' }),
-    line_items: [...booking.line_items, { kind: 'credit', id: crypto.randomUUID(), label: 'Taken off by Pantopus support', price_cents: -amount }] });
+    ...(said ? workTax.loweredTo(day, booking, said, 'support') : { price_cents: total, tax_cents: rules.taxInside(total, require('./taxAdded').rateOf(day, booking)),
+      line_items: [...booking.line_items, { kind: 'credit', id: crypto.randomUUID(), label: 'Taken off by Pantopus support', price_cents: -amount }] }) });
   const after = await money.chargeLower(lowered);
-  await tell(after, `We took ${rules.formatReceipt(amount)} off.${after.status === 'paid' ? ` ${await cards.chargedText(after)}` : ''}`);
+  await tell(after, `We took ${rules.formatReceipt(booking.price_cents - total)} off.${after.status === 'paid' ? ` ${await cards.chargedText(after)}` : ''}`);
   return after;
 }
 

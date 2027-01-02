@@ -25,8 +25,8 @@ async function hasTables(...names) {
 }
 const NO_CREDITS = 'Payments can\'t pay a credit yet.';
 const tax = async () => {
-  const { source } = require('./workTax');
-  return { missing: when(typeof source.ask !== 'function' || typeof source.resolve !== 'function', 'The sales tax for this work can\'t be looked up yet, so no day of it can open.') };
+  const { source, canPrice } = require('./workTax');
+  return { missing: when(typeof source.ask !== 'function' || !canPrice(), 'The sales tax for this work can\'t be looked up yet, so no day of it can open.') };
 };
 
 const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words[0]);
@@ -58,6 +58,7 @@ const LACKS = {
     return {};
   },
   mixed_lengths: async () => ({ missing: when(!await require('./lengths').inDatabase(), 'The database doesn\'t count homes by their length yet.') }),
+  tax_added: async () => { const { source, canPrice } = require('./workTax'); return { missing: [...when(typeof source.ask !== 'function', 'The sales tax of a street isn\'t looked up yet, so such a day can\'t open.'), ...when(!canPrice(), 'The sales tax of a home\'s address isn\'t looked up yet, so no home would get a total.')] }; },
   package_driveways: tax,
   package_windows: tax,
   package_yards: tax,

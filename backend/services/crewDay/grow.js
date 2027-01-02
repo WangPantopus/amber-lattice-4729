@@ -39,7 +39,7 @@ function learnedFrom(days) {
   const done = sum(days.map(({ rows }) => worth.worked(rows).length));
   const failed = sum(days.map(({ day, rows, events }) => worth.tries(rows, events, day.timezone).homes));
   const paid = days.flatMap(({ rows }) => rows.filter((b) => b.paid_at));
-  const off = (b) => (b.line_items || []).filter((item) => item.kind === 'credit').reduce((total, item) => total - item.price_cents, 0);
+  const off = rules.takenOff;
   const asked = sum(paid.map((b) => b.price_cents - rules.givenBackBefore(b) + off(b)));
   return { days: days.length, since: days.map(({ day }) => day.service_date).sort()[0], day_ids: days.map(({ day }) => day.id), homes_of: Object.fromEntries(days.map(({ day, rows }) => [day.id, worth.worked(rows).length])),
     least_minutes_at: at.length >= LEARN.least ? Math.min(...at.map((one) => one.minutes / one.homes)) : null, minutes_at: at.length >= LEARN.least ? sum(at.map((one) => one.minutes)) / sum(at.map((one) => one.homes)) : null, minutes_between: ways.length >= LEARN.least ? sum(ways.map((one) => one.minutes)) / sum(ways.map((one) => one.ways)) : null,

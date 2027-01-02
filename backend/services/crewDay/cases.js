@@ -38,6 +38,8 @@ const withCase = (booking, fields) => ({ ...(booking.proposal || {}), case: { ..
 const isOpen = (booking) => booking.problem_status === 'open';
 /** What the home pays as things stand: the agreed total, less what already came back. */
 const paysNow = (booking) => (booking.price_cents || 0) - (booking.refunded_cents || 0);
+/** Its own sales tax was confirmed for it, and no card has paid yet: a lower price changes that decision in one move (./workTax.js, loweredTo). */
+const ownTax = (booking) => booking.status !== 'paid' && require('./workTax').hasOwn(booking);
 const settledWork = (booking) => ['done', 'paid', 'payment_failed'].includes(booking.status);
 const visitText = (visit) => `${rules.formatDay(visit.date, { long: true })}, ${rules.formatWindow(visit.window_start, visit.window_end)}`;
 const unchanged = (booking) => (q) => q.eq('updated_at', booking.updated_at);
@@ -150,7 +152,13 @@ async function propose(bookingId, userId, body = {}) {
     // Stopped work is never charged in full, unless the crew came back and finished it.
     if (caseOf(booking).stopped && caseOf(booking).return?.status !== 'reported' && total >= paysNow(booking)) throw invalid(`The work was stopped before it was finished, so offer less than ${rules.formatReceipt(paysNow(booking))}.`, 'total_cents');
     if (booking.status !== 'paid' && total > 0 && total < MIN_CARD_CENTS) throw invalid('A card can\'t be charged less than $0.50. Offer that or more, or nothing at all.', 'total_cents');
-    terms = { total_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), back_cents: paysNow(booking) - total };
+    terms = { total_cents: total, tax_cents: rules.taxInside(total, require('./taxAdded').rateOf(day, booking)), back_cents: paysNow(booking) - total };
+    // Its own sales tax was confirmed: the offer is what its home will pay to the cent, which can be one cent less than was typed.
+    if (ownTax(booking) && total > 0 && total < booking.price_cents) {
+      const said = await require('./workTax').lowered(day, booking, total);
+      if (said.terms.total_cents < MIN_CARD_CENTS) throw invalid('A card can\'t be charged less than $0.50. Offer a little more, or nothing at all.', 'total_cents');
+      terms = { total_cents: said.terms.total_cents, tax_cents: said.terms.tax_cents, back_cents: booking.price_cents - said.terms.total_cents };
+    }
   }
   const offer = { id: crypto.randomUUID(), kind: body.kind, status: cover ? 'checking' : 'open', ...terms, note, photo_paths: paths, sent_at: nowIso() };
   // A price for stopped work: from here on the visit counts as reported, and its case ends like any other.
@@ -324,8 +332,15 @@ async function acceptLower(day, booking, who, offer, chargeOk = null) {
     await told(same);
     return money.charge(same, { reason: 'agreed' });
   }
-  const lowered = await bookings.transition(booking, ['done', 'payment_failed'], { ...closed(booking, resolution, offer, pay), price_cents: offer.total_cents, tax_cents: offer.tax_cents, household_confirmed_at: nowIso(),
-    line_items: [...booking.line_items, { kind: 'credit', id: offer.id, label: 'Taken off by the crew', price_cents: -offer.back_cents }] }, guard);
+  let less = { price_cents: offer.total_cents, tax_cents: offer.tax_cents, line_items: [...booking.line_items, { kind: 'credit', id: offer.id, label: 'Taken off by the crew', price_cents: -offer.back_cents }] };
+  if (ownTax(booking)) {
+    const workTax = require('./workTax');
+    const said = await workTax.lowered(day, booking, offer.total_cents);
+    if (said.terms.total_cents !== offer.total_cents || said.terms.tax_cents !== offer.tax_cents) throw refuse('QUOTE_CHANGED', 'The offered total changed. Check it and accept again.');
+    less = workTax.loweredTo(day, booking, said, 'crew');
+  }
+  // The old hold is let go right after this (money.chargeLower). Until then it can't be taken: its bill is for another total than the visit has from here on.
+  const lowered = await bookings.transition(booking, ['done', 'payment_failed'], { ...closed(booking, resolution, offer, pay), ...less, household_confirmed_at: nowIso() }, guard);
   await told(lowered);
   return money.chargeLower(lowered);
 }

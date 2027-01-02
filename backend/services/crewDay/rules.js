@@ -56,6 +56,11 @@ const ENDED = ['cancelled', 'declined', 'refunded'];
 const NOT_OPENED = ['draft', 'declined', 'awaiting_crew', 'pending_review'];
 // Everything still going on, asked or committed.
 const LIVE = ['question', 'waitlisted', ...ASKING, ...COMMITTED];
+/**
+ * Whether the price a home was given stands, whatever its crew's list says now: until it runs out, and for good once the home agreed. visitTax.visitOf has the same rule. Its option has
+ * to stay on the list meanwhile (./days.js, usedIn).
+ */
+const priceStands = (b) => (b.status === 'price_offered' ? Date.parse(b.quote_expires_at) > Date.now() : COMMITTED.includes(b.status) && Boolean(b.quote_accepted_at));
 // Before the crew has started the work: what a household can still leave free.
 const LEAVABLE = ['question', 'waitlisted', ...ASKING, 'booked', 'new_dates', 'on_the_way'];
 // The work is still to do on the home's day.
@@ -244,6 +249,9 @@ function basePart(b) {
   return { ...b, price_cents: b.price_cents - sum('amount_cents'), tax_cents: b.tax_cents - sum('tax_cents'), line_items: b.line_items.filter((item) => !apart.has(item.id)) };
 }
 
+/** What was taken off a visit's price, in cents: as a line of its own, or inside the one line of a visit whose own sales tax was confirmed (./workTax.js, loweredTo). */
+const takenOff = (b) => (b.line_items || []).reduce((total, item) => total + (item.kind === 'credit' ? -item.price_cents : item.taken_off?.cents || 0), 0);
+
 /** What was charged for extra work and had gone back before the visit was paid, in cents: a line of its own, so that the lines still add up to all that was taken (./money.js, asTaken). */
 const givenBackBefore = (b) => (b.line_items || []).reduce((total, item) => total + (item.kind === 'given_back' ? item.price_cents : 0), 0);
 /** What is still to pay of the agreed total: an extra whose own hold was already charged is not asked for again. */
@@ -372,12 +380,13 @@ const bankPaid = (debit) => ['settled', 'returned'].includes(debit?.state) && !/
 /** Where money of this visit goes back to: what paid it. `bank_debit` is set by whoever read the visit (./debits.js, mark). */
 const backTo = (b) => (!bankPaid(b.bank_debit) ? 'card' : extraHolds(b).length ? 'card and bank account' : 'bank account');
 
-module.exports = { backTo, bankPaid,
+module.exports = { takenOff, backTo, bankPaid,
   asking,
   DEFAULT_TIMEZONE,
   SERVICES,
   SERVICE_KEYS,
   COMMITTED,
+  priceStands,
   ASKING,
   ENDED,
   NOT_OPENED,
