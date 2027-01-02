@@ -15,7 +15,7 @@ export default function PackageWork({ homeId, scope, board, busy, propose }: {
   homeId: string; scope: Scope; board: CrewScope; busy: boolean;
   propose?: (cents: number, minutes: number | null) => void;
 }) {
-  const { ask, current } = useCrewAccess(board.revoke, board.current);
+  const { ask, current } = useCrewAccess(board.revoke, board.current, board.offRoute);
   const [checking, setChecking] = useState(false);
   const [answers, setAnswers] = useState(() => answersOf(scope));
   const [result, setResult] = useState<crewDays.CrewDayPackageCheck | null>(null);
