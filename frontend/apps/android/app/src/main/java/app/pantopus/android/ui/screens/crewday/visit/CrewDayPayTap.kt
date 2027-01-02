@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayPayNote
+import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.tried
 
 /** The taps that take money, each with the last part of its address, by which the server says that it takes a number. */
@@ -26,7 +27,7 @@ internal enum class CrewDayPayTap(
     AskAnswer("ask-answer"),
     NewDate("new-date"),
 
-    /** The word after the bank's own page has closed. Its note is written before that page opens. */
+    /** The word after the bank's own page has closed. It can take the payment that was approved. Its note is written before that page opens. */
     Check("card-check"),
 }
 
@@ -39,9 +40,40 @@ internal fun CrewDayVisitDto.numbers(tap: CrewDayPayTap): Boolean = tries.orEmpt
 /** What the server says of the very tap in this note; null where it says nothing of it. */
 internal fun CrewDayPayNote.ofMine(answer: NetworkResult<CrewDayVisitResponse>): CrewDayTryDto? = answer.tried?.takeIf { it.id == tryId }
 
+internal const val CARD_STATUS_TEXT = "We can't confirm this card change. Check the visit before doing anything else."
+
+/** Another card that went out with a number: only what the server says of that very number ends it. Without one the older rules stay. */
+internal val CrewDayPayNote.strictCard: Boolean get() = tryId != null && kind == CrewDayPayTap.Card.name
+
+private const val REQUEST_TIMEOUT = 408
+private const val RATE_LIMITED = 429
+
+// Only the direct reply to a new, numbered consent can offer a typed replacement. Never a later lookup.
+private val CARD_STATUS_CODES = setOf("CARD_STATUS_ONLY", "TRY_ASKED", "WALLET_NOT_HERE")
+private val CARD_OUTCOMES = setOf("paid", "held", "done", "declined", "refused", "needs_bank", "void")
+
+private val CrewDayTryDto.completeCardResult: Boolean get() = known && again != null && outcome in CARD_OUTCOMES
+
+/** Nobody can say from this what became of a card: no answer, a broken one, or one from before the server looked at it. */
+internal val NetworkError.missingCardReply: Boolean
+    get() = gotNoAnswer || code == REQUEST_TIMEOUT || code == RATE_LIMITED
+
+/** Closing a duplicate doesn't settle the original change. No later payment or hold identifies that change. */
+internal fun CrewDayPayNote.onlyCardStatus(answer: NetworkResult<CrewDayVisitResponse>): Boolean {
+    if (!strictCard) return false
+    val error = (answer as? NetworkResult.Failure)?.error
+    if (error?.crewDayCode in CARD_STATUS_CODES || error?.missingCardReply == true) return true
+    val mine = ofMine(answer)
+    return mine?.completeCardResult != true || (mine.outcome == "refused" && mine.again == false)
+}
+
 /** Whether [answer] ends the tap in this note: with a number only by what it says of that number, without one by any answer. */
 internal fun CrewDayPayNote.isOver(answer: NetworkResult<CrewDayVisitResponse>): Boolean =
-    if (tryId != null) ofMine(answer)?.known == true else answer !is NetworkResult.Failure || !answer.error.gotNoAnswer
+    when {
+        strictCard -> ofMine(answer)?.completeCardResult == true
+        tryId != null -> ofMine(answer)?.known == true
+        else -> answer !is NetworkResult.Failure || !answer.error.gotNoAnswer
+    }
 
 internal val NetworkError.gotNoAnswer: Boolean get() = code.let { it == null || it >= SERVER_FAULT }
 
@@ -53,11 +85,57 @@ internal val CrewDayVisitDto.waitsForCard: Boolean get() = actions.any { it.key 
 /** It was paid, also where the money went back since: no tap from before can take any more. */
 internal val CrewDayVisitDto.isPaid: Boolean get() = status == "paid" || status == "refunded"
 
+/** Payment for completed work stays due even when new paid visits are closed. A walk-up must already have joined. */
+private val CrewDayVisitDto.canReviewCard: Boolean
+    get() =
+        when (status) {
+            "payment_failed" -> walkUp == null || walkUp?.state == "joined"
+            "booked", "on_the_way" -> paidRoutes?.open != false && walkUp == null
+            else -> false
+        }
+
+private val CrewDayVisitDto.offersReplacement: Boolean
+    get() =
+        canReviewCard && !bankWaiting && numbers(CrewDayPayTap.Card) &&
+            actions.singleOrNull { it.key == "fix_card" } != null && (cardTerms?.totalCents ?: 0) > 0 &&
+            (day.viewer == null || day.viewer?.role == "household")
+
+/** The same card action must still be offered, on the same terms, after the refusal. */
+internal fun CrewDayVisitDto.canReplaceCardFrom(before: CrewDayVisitDto): Boolean =
+    before.offersReplacement && offersReplacement && id == before.id && day.id.isNotBlank() && day.id == before.day.id &&
+        visit.startsAt == before.visit.startsAt && visit.endsAt == before.visit.endsAt && visit.off == before.visit.off &&
+        day.viewer?.role == before.day.viewer?.role && status == before.status && walkUp?.state == before.walkUp?.state &&
+        actions.singleOrNull { it.key == "fix_card" } == before.actions.singleOrNull { it.key == "fix_card" } &&
+        cardTerms == before.cardTerms &&
+        agreement == before.agreement && approvalTerms() == before.approvalTerms()
+
+/** Whether a yes to what stood on [before] may go out once more: nothing was paid, held, moved or agreed anew since. */
+internal fun CrewDayVisitDto.standsAs(before: CrewDayVisitDto): Boolean =
+    id == before.id && !isPaid && status == before.status && waitsForCard == before.waitsForCard && bankWaiting == before.bankWaiting &&
+        visit.startsAt == before.visit.startsAt && visit.endsAt == before.visit.endsAt && cardTerms == before.cardTerms &&
+        agreement == before.agreement && pay == before.pay && approvalTerms() == before.approvalTerms()
+
 /**
  * The visit still waits for the very card the bank's page was opened for, by the server's code for it ([about]). Another one may have been
  * given meanwhile, from another phone. Without a code, then or now, nobody can tell: that never counts as the same.
  */
 internal fun CrewDayVisitDto.asksFor(about: String?): Boolean = about != null && !isPaid && cardTerms?.shown == about
+
+/** It still asks for the very card and sum the bank said yes to: neither paid nor held, and no other card given since. */
+internal fun CrewDayVisitDto.waitsOn(approved: CrewDayApproved): Boolean =
+    offersPaying && asksFor(approved.about) && cardTerms?.totalCents == approved.cents
+
+/** The card is held for a visit still ahead. Else the work is done, and it is paid now. */
+internal val CrewDayVisitDto.holdsAhead: Boolean get() = status != "payment_failed"
+
+/**
+ * What finishing may hold or take now. A hold is what the bank was asked for. A payment after the work can have an extra in it that the
+ * bank's own page didn't show, so there it is the server's sum for the payment. Null: nobody can name it, and nothing offers it.
+ */
+internal fun CrewDayVisitDto.sumToFinish(approved: CrewDayApproved): Int? = if (holdsAhead) approved.cents else pay?.totalCents
+
+/** A hold whose word got no answer may stand already: then no other card is offered beside it. */
+internal fun CrewDayVisitDto.finishesAlone(approved: CrewDayApproved): Boolean = holdsAhead && !approved.answered
 
 /** Everything an approval of the bank came with: the card's code and sum, the sums agreed and waiting, and extra work. Null: never the same. */
 internal fun CrewDayVisitDto.approvalTerms(): List<Any?>? {

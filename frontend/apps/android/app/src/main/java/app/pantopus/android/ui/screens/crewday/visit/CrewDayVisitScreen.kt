@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.crewday.visit
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -108,7 +109,7 @@ private fun CrewDayVisitSheet.fits(
 ): Boolean =
     when (this) {
         CrewDayVisitSheet.Reserve -> visit.canReserve()
-        CrewDayVisitSheet.Card -> card != null || (visit.yes == null && visit.actions.any { it.key == "fix_card" })
+        CrewDayVisitSheet.Card -> !visit.bankWaiting && (card != null || (visit.yes == null && visit.actions.any { it.key == "fix_card" }))
         // While nobody knows whether a date was taken, the page says so, and not a sheet over it.
         CrewDayVisitSheet.Dates -> visit.proposal != null && !open
         CrewDayVisitSheet.NoDate -> visit.proposal != null
@@ -135,9 +136,14 @@ fun CrewDayVisitScreen(
     var sheet by rememberSaveable { mutableStateOf<CrewDayVisitSheet?>(null) }
     var reviewed by rememberSaveable { mutableStateOf(!review) }
     val payNote by viewModel.payNote.collectAsStateWithLifecycle()
-    val unknown = payNote != null
-    val visit = state.loaded?.let { if (unknown) it.withoutPaying() else it }
+    val approved by viewModel.approved.collectAsStateWithLifecycle()
+    val finishing = approved?.takeIf { payNote == null && state.loaded?.waitsOn(it) == true }
+    val unknown = payNote != null || finishing?.let { state.loaded?.finishesAlone(it) } == true
+    val visit = state.loaded?.householdPage(unknown)
     val card by viewModel.cardTerms.read.collectAsStateWithLifecycle()
+    val statusOnly by viewModel.cardTerms.statusOnly.collectAsStateWithLifecycle()
+    val strictCard = payNote?.strictCard == true
+    val cardStatus = statusOnly || (strictCard && payNote?.known == false)
 
     fun open(next: CrewDayVisitSheet?) {
         viewModel.clearProblem()
@@ -145,11 +151,13 @@ fun CrewDayVisitScreen(
         if (next == CrewDayVisitSheet.Report) viewModel.reportPhotos.clear()
         if (next == CrewDayVisitSheet.Reserve || next == CrewDayVisitSheet.Card) viewModel.forgetCard()
         if (next == CrewDayVisitSheet.Card) viewModel.cardTerms.begin(visit)
-        if (sheet == CrewDayVisitSheet.Card) viewModel.leaveCard()
+        if (sheet == CrewDayVisitSheet.Card || sheet == CrewDayVisitSheet.Reserve) viewModel.leaveCard()
         sheet = next
     }
     // What a sheet asks can go away under it (the last spot went, so there is no quote): it closes, and the page says why.
-    val showing = sheet?.takeIf { visit != null && it.fits(visit, card.takeUnless { unknown }, open = payNote?.known == false) }
+    val showing =
+        sheet?.takeUnless { it == CrewDayVisitSheet.Card && cardStatus }
+            ?.takeIf { visit != null && it.fits(visit, card.takeUnless { unknown }, open = payNote?.known == false) }
     LaunchedEffect(sheet, showing, visit == null) {
         if (visit != null && showing == null) sheet = null
     }
@@ -160,6 +168,7 @@ fun CrewDayVisitScreen(
     // A card is being asked while the crew waits on the street: every few seconds count.
     if (visit?.walkUp?.state == "asking") CrewDayRefreshing(ASKING_MS) { viewModel.refresh() }
     CrewDayCardHost(viewModel)
+    CrewDayDebitHost(viewModel.debit)
     // Booked after all, here or elsewhere: what went wrong with the card before it says nothing any more.
     LaunchedEffect(visit?.agreement != null) { if (visit?.agreement != null) viewModel.clearProblem() }
     LaunchedEffect(visit?.id) {
@@ -185,9 +194,10 @@ fun CrewDayVisitScreen(
         tag = "crewDay.visit",
         toast = toast,
     ) { read ->
-        val page = if (unknown) read.withoutPaying() else read
+        // Beside an approved hold, another card has its button there, and nowhere else on the page.
+        val page = read.householdPage(unknown || (finishing != null && read.holdsAhead))
         // Where the server offers no such tap, its own words say how the visit stands, also that the bank is being asked.
-        val doubt = payNote?.known == false && read.offersPaying
+        val doubt = !read.bankWaiting && payNote?.known == false && read.offersPaying
         val thread = remember { BringIntoViewRequester() }
         val scope = rememberCoroutineScope()
         val onStep: (String) -> Unit = { key ->
@@ -216,13 +226,25 @@ fun CrewDayVisitScreen(
         }
         val stage = page.stage()
         val foot = page.footSteps()
+        // With words not sent yet, paying is at the end of the page and not over it: no tap meant for "Send" lands there.
+        var unsent by rememberSaveable { mutableStateOf(false) }
+        val footContent: @Composable ColumnScope.() -> Unit = {
+            CrewDayProblem(problem.takeIf { showing == null })
+            if (foot.any { it.key == "looks_good" }) PayWords(page.payBeside("looks_good"))
+            foot.forEach { StepButton(it, busy, demoted = false, onStep) }
+            if (page.status == "done" && foot.any { it.key == "report" }) {
+                CrewDayQuiet("Reporting a problem pauses the charge.", Modifier.fillMaxWidth(), TextAlign.Center)
+            }
+        }
         Column(modifier = Modifier.fillMaxSize()) {
             CrewDayColumn(modifier = Modifier.weight(1f), stands = "${page.state.key}$doubt") {
+                if (cardStatus && !doubt) CrewDayQuiet(CARD_STATUS_TEXT)
                 if (doubt) {
                     val checking by viewModel.checking.collectAsStateWithLifecycle()
                     val checked by viewModel.payChecked.collectAsStateWithLifecycle()
-                    PayUnknown(checked, payNote?.kind, checking, viewModel::checkAgain)
+                    PayUnknown(checked, payNote?.kind, checking, viewModel::checkAgain, strictCard)
                 }
+                finishing?.let { ApprovedByBank(read, it, busy, viewModel::finishApproved) { open(CrewDayVisitSheet.Card) } }
                 val crew: @Composable () -> Unit = {
                     page.day.crew?.let { crew ->
                         CrewDayCard { CrewDayCrewLine(crew, onOpen = { actions.onOpenBusiness(crew.businessUserId) }) }
@@ -230,11 +252,19 @@ fun CrewDayVisitScreen(
                 }
                 val report: @Composable () -> Unit = { Report(page, busy, viewModel) { open(CrewDayVisitSheet.Appeal) } }
                 val said = problem.takeIf { showing == null && foot.isEmpty() }
+                if (!unknown) CrewDayDebitPanel(page, viewModel.debit, busy == null)
                 when (stage) {
                     CrewDayVisitStage.Finished -> {
                         FinishedWork(page, said, busy, onStep, viewModel::pay, report, doubt)
-                        Conversation(page, viewModel, thread)
+                        Conversation(page, viewModel, thread) { unsent = it }
                         crew()
+                        if (unsent && foot.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier.testTag("crewDay.foot.inPage"),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+                                content = footContent,
+                            )
+                        }
                     }
                     CrewDayVisitStage.Receipt -> {
                         Receipt(page, said, busy, onStep, actions.onOpenInvoice, { Later(page, busy, viewModel) }, report)
@@ -313,14 +343,7 @@ fun CrewDayVisitScreen(
                 }
             }
             if (foot.isNotEmpty()) {
-                CrewDayBottomBar {
-                    CrewDayProblem(problem.takeIf { showing == null })
-                    if (foot.any { it.key == "looks_good" }) PayWords(page.payBeside("looks_good"))
-                    foot.forEach { StepButton(it, busy, demoted = false, onStep) }
-                    if (page.status == "done" && foot.any { it.key == "report" }) {
-                        CrewDayQuiet("Reporting a problem pauses the charge.", Modifier.fillMaxWidth(), TextAlign.Center)
-                    }
-                }
+                CrewDayBottomBar(away = unsent, content = footContent)
             }
         }
     }
@@ -550,11 +573,19 @@ private fun Conversation(
     visit: CrewDayVisitDto,
     viewModel: CrewDayVisitViewModel,
     place: BringIntoViewRequester,
+    onUnsent: (Boolean) -> Unit = {},
 ) {
     val writing by viewModel.writing.collectAsStateWithLifecycle()
     val crew = visit.day.crew?.name ?: "the crew"
     CrewDayCard(title = "Messages with $crew", modifier = Modifier.bringIntoViewRequester(place)) {
-        CrewDayThread(visit.thread, crew, crewSide = false, writing, onSend = viewModel::send.takeIf { visit.canMessage })
+        CrewDayThread(
+            visit.thread,
+            crew,
+            crewSide = false,
+            writing,
+            onSend = viewModel::send.takeIf { visit.canMessage },
+            onUnsent = onUnsent,
+        )
         if (visit.actions.any { it.key == "access" }) {
             CrewDayQuiet("Keep gate codes out of messages. Add them as access instructions.")
         }
