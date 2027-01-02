@@ -129,6 +129,10 @@ final class VisitRequestModel {
             } else if case APIError.notFound = error {
                 self.request = nil
                 stage = .gone
+            } else if [.yes, .pay].contains(answer), refusal != DealWords.offline {
+                // The bank may have been asked, and only the answer got lost: what stands now says it.
+                await read()
+                return self.request?.version != request.version
             }
             return false
         }

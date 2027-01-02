@@ -88,7 +88,7 @@ enum VisitMoneyWords {
     /// Whether the card is still good once the visit is over and paid.
     static func lasts(_ card: VisitCard, for terms: VisitTerms) -> Bool {
         guard let last = DealTimes.date(card.goodUntil), let ends = end(of: terms) else { return true }
-        return ends <= last
+        return ends < last
     }
 
     private static func end(of terms: VisitTerms) -> Date? {
