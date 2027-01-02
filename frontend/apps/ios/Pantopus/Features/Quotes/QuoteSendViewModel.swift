@@ -61,6 +61,8 @@ final class QuoteSendViewModel: Identifiable {
     let replacing: BusinessQuoteCardDTO?
     /// A private quote request this quote answers (`POST /api/dispatch/invites/:id/respond`), instead of a customer.
     var dispatch: DispatchQuoteTarget?
+    /// A local request it answers.
+    var localRequest: LocalRequestTarget?
 
     private(set) var phase: Phase
 
@@ -302,9 +304,7 @@ final class QuoteSendViewModel: Identifiable {
             taxCents: try? QuoteDraft.amount(extras.contains(.tax) ? taxText : "", named: "sales tax").get(),
             depositCents: try? QuoteDraft.amount(extras.contains(.deposit) ? depositText : "", named: "deposit").get()
         )
-        // An answer to a "What do you need?" request is priced for that requester on the server.
-        let endpoint = dispatch?.previewEndpoint(items: items, taxCents: body.taxCents, depositCents: body.depositCents)
-            ?? BusinessQuotesEndpoints.preview(businessId: businessId, body: body)
+        let endpoint = previewEndpoint(body)
         isPreviewing = true
         previewTask = Task { [weak self, api] in
             do {
@@ -329,6 +329,11 @@ final class QuoteSendViewModel: Identifiable {
         if let previous, sendError == previous { sendError = nil }
     }
 
+    private func refuseUnpriced() -> BusinessQuoteSentResponse? {
+        sendError = previewError ?? Self.notPriced
+        return nil
+    }
+
     // MARK: - Sending
 
     /// `POST …/quotes`. The sent quote, or nil when it stays (the sentence is in `sendError`).
@@ -347,16 +352,16 @@ final class QuoteSendViewModel: Identifiable {
         guard let requestId = pending?.id else { return nil }
         var body = draft
         body.clientRequestId = requestId
+        guard let endpoint = sendEndpoint(body) else { return refuseUnpriced() }
         isSending = true
         defer { isSending = false }
         do {
-            let sent: BusinessQuoteSentResponse = try await api.request(
-                BusinessQuotesEndpoints.send(businessId: businessId, body: body)
-            )
+            let sent: BusinessQuoteSentResponse = try await api.request(endpoint)
             pending = nil
             return sent
         } catch {
             sendError = MoneyErrorBody.message(for: error, fallback: "Couldn't send this quote. Try again.")
+            heed(error)
             // A service since deleted has no field to take it out of: the next send goes without it.
             if MoneyErrorBody.from(error)?.field == "catalog_item_id" { dropServices { _ in true } }
             return nil
@@ -366,7 +371,7 @@ final class QuoteSendViewModel: Identifiable {
 
 private extension QuoteSendViewModel {
     func makeDraft() -> Result<SendBusinessQuoteRequest, DraftError> {
-        guard let customer else { return .failure(DraftError("Check this quote and try again.")) }
+        guard let customerId else { return .failure(DraftError("Check this quote and try again.")) }
         do {
             let items = try QuoteDraft.items(lines).get()
             let deposit = try QuoteDraft.amount(extras.contains(.deposit) ? depositText : "", named: "deposit").get()
@@ -374,7 +379,7 @@ private extension QuoteSendViewModel {
             if let noteProblem { return .failure(DraftError(noteProblem)) }
             let hasTime = extras.contains(.when)
             return .success(SendBusinessQuoteRequest(
-                customerUserId: customer.id,
+                customerUserId: customerId,
                 title: title,
                 lineItems: items,
                 taxCents: tax,

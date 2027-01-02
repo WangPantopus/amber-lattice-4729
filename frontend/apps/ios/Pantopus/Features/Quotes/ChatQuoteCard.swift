@@ -104,6 +104,12 @@ struct QuoteSummary: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .lineLimit(2)
                 }
+                if !isQuiet, let source = card.sourceText {
+                    Text(source)
+                        .scaledFont(12.5)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .accessibilityIdentifier("chatQuoteCard.source")
+                }
             }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {

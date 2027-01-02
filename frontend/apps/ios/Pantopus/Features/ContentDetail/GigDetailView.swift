@@ -492,6 +492,9 @@ public struct GigDetailView: View {
                 )
                 .id("yourBid")
             }
+            if viewModel.viewerIsOwner, viewModel.rawGig?.status?.lowercased() == "open" {
+                BusinessesMayAnswer(margins: EdgeInsets(top: Spacing.s4, leading: Spacing.s5, bottom: 0, trailing: Spacing.s5))
+            }
             if let note = viewModel.needNowNote {
                 GigNoteCard(title: "Need now", text: note, identifier: "gigDetail.needNow") {}
             }

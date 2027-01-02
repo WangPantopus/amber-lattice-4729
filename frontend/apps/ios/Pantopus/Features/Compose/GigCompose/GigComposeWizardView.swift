@@ -1488,6 +1488,7 @@ private struct ReviewStep: View {
         ])
         // E.1 — optional composer fields backed by the picker sheets.
         GigComposeOptionsBlock(viewModel: viewModel)
+        BusinessesMayAnswer()
     }
 
     private var condensedDescription: String {

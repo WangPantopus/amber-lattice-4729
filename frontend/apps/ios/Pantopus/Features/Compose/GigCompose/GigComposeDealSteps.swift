@@ -113,6 +113,7 @@ struct GigDealReviewStep: View {
             if viewModel.canHandle, viewModel.form.instructions != nil {
                 mine.task(id: viewModel.taskDraft) { await viewModel.readInstructionTime() }
             }
+            BusinessesMayAnswer()
             DealNote(
                 text: viewModel.form.locationMode == .virtual
                     ? "Nothing is posted until you tap Post task."

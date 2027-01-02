@@ -19,13 +19,15 @@ public struct BusinessQuotesListView: View {
         businessId: String,
         onOpenChat: @escaping @MainActor (InboxConversationDestination) -> Void,
         onOpenRequest: @escaping @MainActor @Sendable (String) -> Void = { _ in },
+        onOpenLocal: @escaping @MainActor @Sendable (LocalRequestsRoute) -> Void = { _ in },
         asked: BusinessTabRequest? = nil
     ) {
         self.asked = asked
         _viewModel = State(initialValue: BusinessQuotesListViewModel(
             businessId: businessId,
             onOpenChat: onOpenChat,
-            onOpenRequest: onOpenRequest
+            onOpenRequest: onOpenRequest,
+            onOpenLocal: onOpenLocal
         ))
     }
 
@@ -40,6 +42,11 @@ public struct BusinessQuotesListView: View {
             }
             // A quote request answered or passed on (Track A dispatch).
             .onReceive(NotificationCenter.default.publisher(for: .dispatchInvitesChanged)) { _ in
+                Task { await viewModel.refresh() }
+            }
+            // A local request answered, passed on or gone, or what the business chose changed.
+            .onReceive(NotificationCenter.default.publisher(for: LocalRequestsChanged.name)) { note in
+                if let said = note.object as? String { viewModel.toast = ToastMessage(text: said) }
                 Task { await viewModel.refresh() }
             }
             .overlay(alignment: .bottom) {
@@ -60,6 +67,8 @@ public struct BusinessQuotesListView: View {
                 AnyView(QuoteConversationBeside(card: card, viewModel: viewModel, openBeside: openBeside))
             case let .request(id):
                 openBeside(HubRoute.dispatchDetail(id: id, businessId: viewModel.businessId))
+            case let .localRequest(lead):
+                openBeside(HubRoute.localRequests(.request(businessId: viewModel.businessId, lead)))
             case nil:
                 nil
             }

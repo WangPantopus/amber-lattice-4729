@@ -160,6 +160,8 @@ public struct BusinessQuoteCardDTO: Codable, Sendable, Hashable, Identifiable {
     public let refundDeadline: String?
     /// What the quote this one replaced came to.
     public let previousTotalText: String?
+    /// Where a quote nobody asked for comes from: "They saw your task on Pantopus."
+    public let sourceText: String?
     public let depositState: String
     public let balanceState: String
     public let balanceInvoiceId: String?
@@ -191,6 +193,7 @@ public struct BusinessQuoteCardDTO: Codable, Sendable, Hashable, Identifiable {
         case visitText = "visit_text"
         case refundDeadline = "refund_deadline"
         case previousTotalText = "previous_total_text"
+        case sourceText = "source_text"
         case depositState = "deposit_state"
         case balanceState = "balance_state"
         case balanceInvoiceId = "balance_invoice_id"
@@ -235,6 +238,7 @@ public struct BusinessQuoteCardDTO: Codable, Sendable, Hashable, Identifiable {
         visitText = text(.visitText)
         refundDeadline = text(.refundDeadline)
         previousTotalText = text(.previousTotalText)
+        sourceText = text(.sourceText)
         depositState = text(.depositState) ?? "none"
         balanceState = text(.balanceState) ?? "none"
         balanceInvoiceId = text(.balanceInvoiceId)
