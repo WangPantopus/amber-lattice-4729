@@ -31,6 +31,8 @@ struct BusinessCatalogItemEditorView: View {
     var countNow: CatalogCountNow?
     /// Whose item it is: "Online booking" shows on a saved service (business Wave C, behind `public_scheduling`).
     var businessId: String?
+    /// Where what one of the service's ways lacks is mended.
+    let wayFixes: ServiceWayFixes
     let isUploadingPhoto: Bool
     let onUploadPhoto: @MainActor (Data?) async -> CatalogItemPhotoDTO?
     let onCancel: @MainActor () -> Void
@@ -53,6 +55,7 @@ struct BusinessCatalogItemEditorView: View {
         errorMessage: String? = nil,
         countNow: CatalogCountNow? = nil,
         businessId: String? = nil,
+        wayFixes: ServiceWayFixes = ServiceWayFixes(),
         offersOrdering: Bool = false,
         takesOrders: Bool = false,
         isUploadingPhoto: Bool = false,
@@ -68,6 +71,7 @@ struct BusinessCatalogItemEditorView: View {
         self.errorMessage = errorMessage
         self.countNow = countNow
         self.businessId = businessId
+        self.wayFixes = wayFixes
         self.isUploadingPhoto = isUploadingPhoto
         self.onUploadPhoto = onUploadPhoto
         self.onCancel = onCancel
@@ -138,7 +142,13 @@ struct BusinessCatalogItemEditorView: View {
         }
         .sheet(isPresented: $showsBooking) {
             if let businessId, let bookableId {
-                ServiceBookingSheet(businessId: businessId, itemId: bookableId, serviceName: original.name) { showsBooking = false }
+                ServiceBookingSheet(
+                    businessId: businessId,
+                    itemId: bookableId,
+                    serviceName: original.name,
+                    fixes: wayFixes,
+                    hasUnsavedService: draft != original
+                ) { showsBooking = false }
             }
         }
     }

@@ -31,7 +31,7 @@ struct DiscoverySlotPickerView: View {
             }
         }
         .background(Theme.Color.appBg)
-        .navigationTitle("Pick a time")
+        .navigationTitle(viewModel.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -93,6 +93,8 @@ struct DiscoverySlotPickerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .paused:
             pausedScroll
+        case let .otherWays(other):
+            OtherWaysPage(other: other)
         case .loading, .ready:
             pickerScroll
         }

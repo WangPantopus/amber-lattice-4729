@@ -103,7 +103,13 @@ public struct EditBusinessPageView: View {
             isPresented: $viewModel.showsCatalog,
             onDismiss: { Task { await viewModel.refreshServices() } },
             content: {
-                BusinessCatalogView(businessId: businessId) { viewModel.showsCatalog = false }
+                // The address, hours, phone and website are on this page, under the sheet.
+                BusinessCatalogView(
+                    businessId: businessId,
+                    onBack: { viewModel.showsCatalog = false },
+                    onOpenLocations: { viewModel.showsCatalog = false },
+                    onEditPage: { viewModel.showsCatalog = false }
+                )
                     // A whole section in a sheet: page-sized on an iPad; phones keep their sheet.
                     .presentationSizingPageOnIPad()
             }
