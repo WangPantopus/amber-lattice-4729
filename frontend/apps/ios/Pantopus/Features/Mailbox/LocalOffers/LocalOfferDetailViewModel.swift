@@ -327,8 +327,7 @@ extension LocalOfferDetailViewModel {
                 pageSlug: service.pageSlug,
                 eventTypeSlug: service.eventTypeSlug,
                 redemptionId: redemption.id,
-                deliveryId: deliveryId,
-                label: offer.creative.discountLabel ?? "Coupon"
+                deliveryId: deliveryId
             ))
             booking = .service(BusinessServiceBooking(
                 pageSlug: service.pageSlug,
