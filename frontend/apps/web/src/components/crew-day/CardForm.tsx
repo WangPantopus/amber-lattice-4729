@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
-import { loadStripe, type StripeError } from '@stripe/stripe-js';
+import { loadStripe } from '@stripe/stripe-js';
 import { crewDays } from '@pantopus/api';
 import StripeProvider from '@/components/payments/StripeProvider';
+import { stripeWords } from '@/components/payments/stripeWords';
 import { apiError } from '@/components/money/money';
-import { BankAsks, BankRefused, nobodyKnows } from './PayAgain';
+import { BankAsks, BankRefused, noAnswer, nobodyKnows } from './PayAgain';
 import { CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, askingAs, beforeAgain, isPerson, lostTap, personOf } from './lostTap';
 import { Busy, Card, Choice, Problem, besidePlus, dollars, footBar, primaryButton, secondaryButton } from './parts';
 
@@ -29,17 +30,8 @@ type Terms = crewDays.CrewDayYesTerms;
 /** The yes to the terms that were shown. Undefined where there are none. */
 const yesTo = (terms: Terms | null): crewDays.CrewDayYes | undefined => (terms ? { shown: terms.shown, total_cents: terms.total_cents } : undefined);
 
-/**
- * What a person reads of an error from Stripe's own library. Its words for a refused card and for a field are written for people; all others are for developers ("Invalid API Key provided").
- * `no`: for a bank's own no, which Stripe doesn't always call a card error.
- */
-function stripeWords(error: StripeError, no: string, what = 'card') {
-  if (['card_error', 'validation_error'].includes(error.type) && error.message) return error.message;
-  if (error.type === 'card_error' || error.code?.endsWith('_authentication_failure')) return no;
-  // It got further than this page knew, so that nothing was taken can't be said here.
-  if (error.code?.endsWith('_unexpected_state')) return "We couldn't see how this ended. Reload this page before you try again.";
-  return `Your ${what} couldn't be checked just now. Nothing was taken. Please try again.`;
-}
+/** Nobody knows yet what the bank said: our server is asked before anything is said of it. */
+class BankUnseen extends Error {}
 
 /** The bank wants the household itself to approve the hold or the payment: its own step, then what Stripe says of it. `then`: how the bank's yes is told to us, once its page has closed. `mine`: that the same person is still signed in, asked once more when Stripe's script is there, which can take a while. `check`: when the bank is asked again, what has to be so right before. */
 export async function approveWithBank(bookingId: string, approve: crewDays.CrewDayApprove, who: crewDays.CrewDayHousehold, mine: () => boolean, then: () => ReturnType<typeof crewDays.checkCard> = () => crewDays.checkCard(bookingId, who), check?: () => Promise<void>) {
@@ -47,10 +39,11 @@ export async function approveWithBank(bookingId: string, approve: crewDays.CrewD
   if (!stripe) throw new BankRefused("We couldn't open your bank's approval. Please try again.");
   await check?.();
   if (!mine()) throw new NotStarted(CHANGED_HERE);
-  const { error } = await stripe.confirmCardPayment(approve.client_secret, { payment_method: approve.payment_method_id });
-  // Its own line broke: whether the bank said yes is not known.
-  if (error && ['api_connection_error', 'api_error'].includes(error.type)) throw new Error('No answer from the bank');
-  if (error) throw new BankRefused(stripeWords(error, "Your bank didn't approve this. Try another card."));
+  const { error } = await stripe.confirmCardPayment(approve.client_secret, { payment_method: approve.payment_method_id }).catch((thrown: unknown) => ({ error: thrown ?? new Error('thrown') }));
+  if (error) {
+    const { text, known } = stripeWords(error, 'pay');
+    throw known ? new BankRefused(text) : new BankUnseen(text);
+  }
   return then();
 }
 
@@ -108,7 +101,11 @@ function Form({ onBusy, onClose, cardReady, checkTyped, setupId, payWith, onlyTy
   const mine = () => isPerson(who, person);
   /** `again`: not the first time with this approval. Then it has to be for what stands on the visit by now. */
   const approved = async (approve: crewDays.CrewDayApprove, before: crewDays.CrewDayVisit, again = false) => onDone((await (atBank ? atBank(approve, before, again)
-    : approveWithBank(bookingId, approve, who, mine, undefined, again ? () => beforeAgain(bookingId, who, before, null, () => askingAs(mine)(read ?? (() => crewDays.readVisit(bookingId, who)))) : undefined))).booking);
+    : approveWithBank(bookingId, approve, who, mine, undefined, again ? () => beforeAgain(bookingId, who, before, null, () => askingAs(mine)(read ?? (() => crewDays.readVisit(bookingId, who)))) : undefined).catch(async (error) => {
+      // A hold without a tap of its own: the server looks at Stripe, and its answer counts. Only where it can't say either does the sentence show.
+      if (!(error instanceof BankUnseen) || !mine()) throw error;
+      return askingAs(mine)(() => crewDays.checkCard(bookingId, who)).catch((failed) => { throw noAnswer(failed) && !(failed instanceof NotKnown) ? error : failed; });
+    }))).booking);
   const submit = async () => {
     if (!stripe || !elements || busy) return;
     const current = () => live.current && mine() && cardReady?.() === true;
@@ -127,9 +124,9 @@ function Form({ onBusy, onClose, cardReady, checkTyped, setupId, payWith, onlyTy
         return;
       }
       if (!saved) {
-        const { error } = await stripe.confirmSetup({ elements, redirect: 'if_required', confirmParams: { return_url: window.location.href } });
+        const { error } = await stripe.confirmSetup({ elements, redirect: 'if_required', confirmParams: { return_url: window.location.href } }).catch((thrown: unknown) => ({ error: thrown ?? new Error('thrown') }));
         if (cardReady && !current()) { if (live.current) onClose?.(); return; }
-        if (error) { setProblem(stripeWords(error, "Your card couldn't be saved. Try another card.")); return; }
+        if (error) { setProblem(stripeWords(error, 'card').text); return; }
         setSaved(true);
       }
       sent = true;
@@ -287,8 +284,9 @@ function BankAccountForm({ busy, save }: { busy: boolean; save: (confirm: () => 
   const confirm = async () => {
     if (!stripe || !elements) throw new Error('The bank form is unavailable. Reload this visit.');
     const { setupIntent, error } = await stripe.confirmSetup({ elements, redirect: 'if_required',
-      confirmParams: { return_url: window.location.origin + window.location.pathname } });
-    if (error || !setupIntent) throw new Error(error ? stripeWords(error, 'Check your bank account and try again.', 'bank account') : 'Check your bank account and try again.');
+      confirmParams: { return_url: window.location.origin + window.location.pathname } })
+      .catch((thrown: unknown) => ({ setupIntent: undefined, error: thrown ?? new Error('thrown') }));
+    if (error || !setupIntent) throw new Error(stripeWords(error, 'bank').text);
   };
   return <>
     <PaymentElement options={{ wallets: { applePay: 'never', googlePay: 'never', link: 'never' } }}
