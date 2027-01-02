@@ -61,7 +61,7 @@ PRs, screenshots and chat. Preserve unrelated local work.
   - **Side menu:** its button is on the top screen of every tab on iOS and
     Android; web keeps its sidebar and menu. A new row goes into Do, Activity,
     My places or More, never above Active now. In Do, "Marketplace" and "Tasks" follow "Order, book & shop", each while its
-    launch key is on. "Order, book & shop" with no business nearby shows the way to the Marketplace and never says that
+    launch key is on, and "Ask Pantopus" follows "Post or ask". "Order, book & shop" with no business nearby shows the way to the Marketplace and never says that
     something is for sale. To pay, My orders, Rewards,
     Orders & receipts and My bookings stay segments of Orders, bookings &
     rewards and of Pay & Wallet, not rows. A home's menu starts with `← Back to

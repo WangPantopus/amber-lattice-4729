@@ -12180,6 +12180,7 @@ private fun routeForDrawer(
         NavigationDrawerDestination.OpenTasks -> ChildRoutes.GIGS_FEED
         // The host opens the Create or ask sheet for it; this is only its fallback, the Pulse composer.
         NavigationDrawerDestination.PostOrAsk -> ChildRoutes.composePost(PulseIntent.All.key)
+        NavigationDrawerDestination.AskPantopus -> ChildRoutes.assistantThread(null, null)
         NavigationDrawerDestination.MyHomes -> ChildRoutes.MY_HOMES
         NavigationDrawerDestination.MyBusinesses -> ChildRoutes.MY_BUSINESSES
         NavigationDrawerDestination.Connections -> ChildRoutes.CONNECTIONS

@@ -49,7 +49,7 @@ final class NavigationDrawerViewModelTests: XCTestCase {
 
         let slugs = vm.sections.flatMap { $0.items.map(\.slug) }
         XCTAssertEqual(slugs, [
-            "order-book-and-shop", "marketplace", "tasks", "post-or-ask", "pay-and-wallet", "tax-appeal",
+            "order-book-and-shop", "marketplace", "tasks", "post-or-ask", "ask-pantopus", "pay-and-wallet", "tax-appeal",
             "orders-bookings-and-rewards", "crew-days",
             "my-homes", "my-businesses", "connections"
         ])
