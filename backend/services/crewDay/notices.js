@@ -968,11 +968,14 @@ async function bankWaits(day, booking, debit, { canSwitch }) {
   if (canSwitch) await household(day, booking, { type: visit('card_problem'), title: 'Your bank account can\'t pay this visit', body: `Nothing was charged. Go back to your card on your visit's page, and it pays the ${sum} for ${day.title}.`, button: 'Go back to your card', key: `bank-waits:${debit.id}` })
     .catch((err) => logger.warn('crewDay.bank_waits_home', { bookingId: booking.id, error: err.message }));
 }
-/** To whoever connected a calendar, once: it isn't counted any more. */
+/** To whoever connected a calendar, once: it isn't counted any more. Answers whether that stands now, written here or before. */
 async function calendarOver(businessUserId, userId, { id, mark, label }) {
   await people([userId], { type: visit('problem'), title: `Your ${label} calendar isn't connected any more`, link: links.crewList({ business_user_id: businessUserId }), button: 'Open your Crew Days', mail: true,
     body: `${label} doesn't let Pantopus read it now. We deleted its busy times, so new visits can land on them. Open Calendars under your Crew Days to connect it again.`,
     key: `crew-day-calendar-over:${id}:${mark}`, why: 'You got this because you connected a calendar to Pantopus.' });
+  const { count, error } = await supabaseAdmin.from('Notification').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('idempotency_key', `crew-day-calendar-over:${id}:${mark}:${userId}`);
+  if (error) throw new Error(error.message);
+  return count > 0;
 }
 /** To staff, once a day: a calendar can't be read because of something of ours. */
 async function calendarKeys(provider, label) {

@@ -120,7 +120,7 @@ async function answerCover(booking, day, operatorId, body = {}) {
 async function propose(bookingId, userId, body = {}) {
   const { booking, day } = await bookings.crewBooking(bookingId, userId);
   mustBeOpen(booking);
-  if (giveBack().pending(booking)) throw refuse('REFUND_PENDING', 'You already agreed on this, and the money is on its way back.');
+  if (giveBack().pending(booking)) throw refuse('REFUND_PENDING', giveBack().looked(booking) ? 'You already agreed on this. The money hasn\'t gone back yet, and Pantopus is looking at it.' : 'You already agreed on this, and the money is on its way back.');
   const note = bookings.text(body.note, 1000);
   if (!note) throw invalid('Say what you found, or what you will do.', 'note');
   const paths = evidence(booking, body);

@@ -308,12 +308,28 @@ async function refundUnspent(campaign, cents, reason) {
   const actualFree = refund.metadata?.free_untouched_refund != null
     ? refund.metadata.free_untouched_refund === 'true'
     : terms.free_untouched_refund;
-  await shared.writeLedger({
-    campaign_id: campaign.id, entry_type: 'unspent_refunded', amount_cents: Math.max(1, refundedAmount), direction: 'debit',
-    stripe_ref: refund.id, idempotency_key: `unspent_refunded:${campaign.id}`,
-    metadata: { reason: actualReason, cancellation_fee_cents: actualFee, free_untouched_refund: actualFree },
-  });
+  await writeRefunded(campaign.id, refund, { cents: refundedAmount, reason: actualReason, fee: actualFee, free: actualFree });
   return { refund, done: true, fee: actualFee, reason: actualReason };
+}
+
+const writeRefunded = (campaignId, refund, { cents, reason, fee, free }) => shared.writeLedger({
+  campaign_id: campaignId, entry_type: 'unspent_refunded', amount_cents: Math.max(1, cents), direction: 'debit',
+  stripe_ref: refund.id, idempotency_key: `unspent_refunded:${campaignId}`,
+  metadata: { reason, cancellation_fee_cents: fee, free_untouched_refund: free },
+});
+
+/**
+ * For a campaign whose payment is in a dispute, which settles no more: how the refund of its unspent budget stands at Stripe now. One that went
+ * through is written down. Answers { cents, fee } while it is on its way, and null when none is: then what didn't go out is owed (disputeDesk.look).
+ */
+async function refundOnWay(campaign) {
+  if (!campaign.stripe_unspent_refund_id || (await shared.ledgerRows(campaign.id, ['unspent_refunded'])).length) return null;
+  const refund = await stripe().refunds.retrieve(campaign.stripe_unspent_refund_id);
+  if (refusedByBank(refund)) return null;
+  const sent = { cents: Number(refund.amount), fee: Number(refund.metadata?.fee_cents) || 0 };
+  if (refund.status !== 'succeeded') return sent;
+  await writeRefunded(campaign.id, refund, { ...sent, reason: refund.metadata?.why || null, free: refund.metadata?.free_untouched_refund === 'true' });
+  return null;
 }
 
 /**
@@ -497,77 +513,50 @@ async function campaignForCharge({ chargeId, paymentIntentId }) {
   return null;
 }
 
+// eslint-disable-next-line global-require -- the desk reads a campaign's numbers, and needs this folder for that
+const disputeDesk = () => require('../disputeDesk');
 const idOf = (value) => (typeof value === 'string' ? value : value?.id || null);
 
-/** charge.dispute.created: the campaign freezes; pending resident rewards stay pending until the bank decides. */
-async function stripeDisputeCreated(dispute, connectedAccount) {
-  if (connectedAccount) return false;
-  const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
-  if (!campaign) return false;
-  await shared.writeLedger({
-    campaign_id: campaign.id, entry_type: 'dispute_hold', amount_cents: Math.max(1, Number(dispute.amount) || 1),
-    direction: 'debit', stripe_ref: dispute.id, idempotency_key: `dispute_hold:${dispute.id}`,
-    metadata: { previous_status: campaign.status, reason: dispute.reason || null },
-  });
-  const moved = await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');
-  logger.warn('campaignMoney.disputed', { campaignId: campaign.id, disputeId: dispute.id, cents: dispute.amount, status: campaign.status });
-  if (!moved) {
-    // Reload to distinguish a concurrent duplicate dispute webhook (already 'disputed') from a genuine post-settlement chargeback.
-    const current = await shared.loadCampaign(campaign.id);
-    if (current && current.status !== 'disputed') {
-      // eslint-disable-next-line global-require
-      const { sendAlert, SEVERITY } = require('../alertingService');
-      await sendAlert({
-        severity: SEVERITY.CRITICAL,
-        title: 'Post-settlement campaign chargeback received',
-        message: `Dispute ${dispute.id} (${shared.money(dispute.amount)}) opened on ${current.status} campaign ${campaign.id}.`,
-        metadata: { campaignId: campaign.id, disputeId: dispute.id, previousStatus: current.status, cents: dispute.amount },
-        dedup_key: `campaign-post-settlement-dispute:${dispute.id}`,
-      }).catch(() => {});
-    }
-  }
-  return true;
-}
-
 /**
- * charge.dispute.closed: won puts the campaign back where it was, and so does an inquiry that closed without becoming a
- * dispute (no money moved); lost ends it, zeroes shards, and rejects what was pending.
+ * charge.dispute.created, .updated and .closed for the charge that funded a campaign. The message only says which dispute to look at
+ * (disputeDesk.look): the database holds its amount in the books while it is open or lost, freezes the campaign meanwhile and puts it back when
+ * it is won. A lost one empties it for good: won later it stays stopped, and what wasn't spent is owed to the business, by hand. Pending resident
+ * rewards wait until the bank decides. Answers whether the charge was a campaign's.
  */
-async function stripeDisputeClosed(dispute, connectedAccount) {
+async function stripeDisputeChanged(dispute, connectedAccount, seconds) {
   if (connectedAccount) return false;
-  const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
-  if (!campaign) return false;
-  if (dispute.status === 'won' || dispute.status === 'warning_closed') {
-    const holds = await shared.ledgerRows(campaign.id, ['dispute_hold']);
-    const hold = holds.find((row) => row.stripe_ref === dispute.id) || holds[0];
-    await shared.writeLedger({
-      campaign_id: campaign.id, entry_type: 'dispute_reversed', amount_cents: Math.max(1, Number(dispute.amount) || 1),
-      direction: 'credit', stripe_ref: dispute.id, idempotency_key: `dispute_reversed:${dispute.id}`, metadata: {},
-    });
-    const before = hold?.metadata?.previous_status;
-    const ended = campaign.ends_at && new Date(campaign.ends_at).getTime() <= Date.now();
-    const back = !before || ended || !shared.HOLDING.includes(before) ? 'settling' : before;
-    await shared.moveCampaign(campaign.id, 'disputed', back);
-  } else if (dispute.status === 'lost') {
-    // Guard against out-of-order webhooks where dispute.closed arrives before dispute.created moved the campaign out of HOLDING.
-    await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');
-    // It stays `disputed`, as nothing is left to settle; why says that the bank has decided (resultsPage).
-    must(await supabaseAdmin.from('AdCampaign').update({ close_reason: shared.DISPUTE_LOST }).eq('id', campaign.id).eq('status', 'disputed'), 'dispute.lost');
-    // eslint-disable-next-line global-require
-    await require('./earn').rejectPendingForCampaign(campaign.id, 'campaign_disputed');
-    must(await supabaseAdmin.from('CampaignBudgetShard')
-      .update({ remaining_slots: 0, remaining_cents: 0, updated_at: new Date().toISOString() })
-      .eq('campaign_id', campaign.id), 'dispute.zero_shards');
-    await withdrawUnclipped(campaign.id).catch((err) => logger.warn('campaignMoney.dispute_withdraw_failed', {
-      campaignId: campaign.id, error: err.message,
-    }));
-    // eslint-disable-next-line global-require
-    const { sendAlert, SEVERITY } = require('../alertingService');
+  const found = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
+  if (!found) return false;
+  const seen = await disputeDesk().look('AdCampaign', found.id, dispute.id, seconds);
+  if (!seen) return true;
+  const { row: campaign } = seen;
+  const note = disputeDesk().focus(seen.note, dispute.id);
+  logger.warn('campaignMoney.dispute_looked_at', { campaignId: campaign.id, disputeId: note.id, bank: note.status, status: campaign.status, changed: seen.changed });
+  // The admins hear of it, once. Not waited for: one that fails goes out with the next payment check.
+  if (disputeDesk().noticeDue(seen.note)) disputeDesk().tell('AdCampaign', campaign.id);
+
+  // eslint-disable-next-line global-require
+  const { sendAlert, SEVERITY } = require('../alertingService');
+  if (campaign.status !== 'disputed') {
+    if (!seen.held) return true;
+    await sendAlert({
+      severity: SEVERITY.CRITICAL,
+      title: 'Post-settlement campaign chargeback received',
+      message: `Dispute ${dispute.id} (${shared.money(note.amount_cents)}) is on ${campaign.status} campaign ${campaign.id}.`,
+      metadata: { campaignId: campaign.id, disputeId: dispute.id, previousStatus: campaign.status, cents: note.amount_cents },
+      dedup_key: `campaign-post-settlement-dispute:${dispute.id}`,
+    }).catch(() => {});
+    return true;
+  }
+  if (![shared.DISPUTE_LOST, shared.DISPUTE_RETURNED].includes(campaign.close_reason)) return true;
+  // Emptied: its mail leaves the shelves, and the message comes again until that is done.
+  await withdrawUnclipped(campaign.id);
+  if (campaign.close_reason === shared.DISPUTE_LOST && note.status === 'lost') {
     await sendAlert({
       severity: SEVERITY.WARNING,
       title: 'Campaign funding dispute lost',
-      message: `Dispute ${dispute.id} (${shared.money(dispute.amount)}) lost for campaign ${campaign.id}; remaining shards zeroed and pending rewards rejected.`,
-      metadata: { campaignId: campaign.id, disputeId: dispute.id, cents: dispute.amount },
+      message: `Dispute ${dispute.id} (${shared.money(note.amount_cents)}) lost for campaign ${campaign.id}; remaining shards zeroed and pending rewards rejected.`,
+      metadata: { campaignId: campaign.id, disputeId: dispute.id, cents: note.amount_cents },
       dedup_key: `campaign-dispute-lost:${dispute.id}`,
     }).catch(() => {});
   }
@@ -580,7 +569,8 @@ async function tellSupport(campaign, refund) {
   const { sendAlert, SEVERITY } = require('../alertingService');
   // Turned down after it had gone through: the campaign closed on it, and nothing looks at a closed one again.
   const next = campaign.status === 'settling' ? `It is sent again a day later, up to ${MAX_REFUND_RETRIES + 1} times in all.`
-    : 'The campaign is already closed, so nothing sends it again: refund it by hand in Stripe.';
+    : campaign.status === 'disputed' ? 'Its payment is in a dispute, so nothing sends it again. What is still owed to the business stands under Disputes in the admin pages once the bank is done.'
+      : 'The campaign is already closed, so nothing sends it again: refund it by hand in Stripe.';
   await sendAlert({
     severity: SEVERITY.WARNING, title: 'A mail campaign refund failed',
     message: `Refund ${refund.id} (${shared.money(refund.amount)}) of campaign ${campaign.id} ${refund.status}: ${refund.failure_reason || 'no reason given'}. ${next}`,
@@ -606,7 +596,8 @@ async function noteReturned(campaign, { id }) {
     stripe_ref: id, idempotency_key: `${type}:${id}`, metadata: back ? { failure_reason: refund.failure_reason || null } : {},
   });
   // One that is still settling sends it again by itself: support was told so (tellSupport), and nobody should repay it as well.
-  if (!back || !first || campaign.status === 'settling') return;
+  // In a dispute, the desk asks for it, if it is still owed then.
+  if (!back || !first || ['settling', 'disputed'].includes(campaign.status)) return;
   await tellAdmins(refund, 'the unspent budget of a mail campaign', 'The campaign is closed, so nothing sends it again. Its page tells the business that their bank sent the money back, and that Pantopus has to look at it. That goes away once a refund of the same payment goes through at Stripe. If you pay them another way, it stays: tell them.', campaign.id);
 }
 
@@ -637,17 +628,26 @@ async function stripeRefundChanged(refund, eventType) {
     if (type || refund?.metadata?.payment_id || !refund?.payment_intent) return false;
     const paidFor = await campaignForCharge({ paymentIntentId: idOf(refund.payment_intent) });
     if (paidFor) await noteReturned(paidFor, refund);
+    if (paidFor) await lookAgain(paidFor);
     return Boolean(paidFor);
   }
   const campaign = await shared.loadCampaign(refund.metadata.campaign_id);
   if (campaign && refusedByBank(refund)) await tellSupport(campaign, refund);
   if (campaign) await noteReturned(campaign, refund);
+  if (campaign) await lookAgain(campaign);
   if (campaign?.status === 'settling') {
     const why = refund.metadata.why || campaign.close_reason || null;
     const cancelled = ['moderation_rejected', 'below_floor'].includes(why);
     await settleCampaign(campaign, cancelled ? { finalStatus: 'cancelled', reason: why } : {});
   }
   return true;
+}
+
+/** A refund moved while the campaign's payment is in a dispute: what is owed after it is worked out again. */
+async function lookAgain(campaign) {
+  if (campaign.status !== 'disputed' || !campaign.dispute?.id) return;
+  const seen = await disputeDesk().look('AdCampaign', campaign.id, campaign.dispute.id);
+  if (seen && disputeDesk().noticeDue(seen.note)) disputeDesk().tell('AdCampaign', campaign.id);
 }
 
 /** A closed business's campaign waiting to be paid can't be paid any more; one being paid this moment is funded, to be ended. */
@@ -686,5 +686,5 @@ async function endAllOf(businessUserId) {
 
 module.exports = {
   pause, resume, end, endAllOf, ledgerSums, balanceOf, untouchedRefundTerms, settleCampaign, sweepLifecycle, sweepSettlements, reconcile,
-  stripeDisputeCreated, stripeDisputeClosed, stripeRefundChanged,
+  stripeDisputeChanged, stripeRefundChanged, refundOnWay,
 };
