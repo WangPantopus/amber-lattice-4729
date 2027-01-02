@@ -12,8 +12,8 @@ import app.pantopus.android.data.api.models.gigs.GigsFeedNearbyTrainDto
 import app.pantopus.android.data.api.models.gigs.MagicPostBody
 import app.pantopus.android.data.api.models.gigs.MagicPostGigDto
 import app.pantopus.android.data.api.net.NetworkResult
-import app.pantopus.android.data.api.net.mayHaveArrived
 import app.pantopus.android.data.api.net.displayMessage
+import app.pantopus.android.data.api.net.mayHaveArrived
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.deals.DealRole
 import app.pantopus.android.data.deals.DealSwitches
@@ -1229,5 +1229,4 @@ class GigsFeedViewModel
 private val GigQueuedDraft.reply: GigFormReply?
     get() = GigFormReply.entries.firstOrNull { it.name == form[GigDraftQueue.REPLY] }
 
-private fun GigQueuedDraft.withReply(reply: GigFormReply?): GigQueuedDraft =
-    copy(form = form + (GigDraftQueue.REPLY to reply?.name))
+private fun GigQueuedDraft.withReply(reply: GigFormReply?): GigQueuedDraft = copy(form = form + (GigDraftQueue.REPLY to reply?.name))
