@@ -111,6 +111,7 @@ fun TasksMapScreen(
     val mapPins by viewModel.mapPins.collectAsStateWithLifecycle()
     val mapClusters by viewModel.mapClusters.collectAsStateWithLifecycle()
     val emptyAction by viewModel.emptyAction.collectAsStateWithLifecycle()
+    val isPartial by viewModel.isPartial.collectAsStateWithLifecycle()
     // P2 follow-up — criteria live in the VM so the layers sheet actually
     // filters the pins (not just the badge).
     val filterCriteria by viewModel.filterCriteria.collectAsStateWithLifecycle()
@@ -155,8 +156,6 @@ fun TasksMapScreen(
         viewModel.load()
     }
 
-    val items = (state as? TasksMapUiState.Populated)?.items.orEmpty()
-
     MapListHybridShell(
         pins = mapPins,
         clusters = mapClusters,
@@ -200,7 +199,7 @@ fun TasksMapScreen(
         },
         sheetHeader = {
             TasksMapSheetHeader(
-                count = items.size,
+                title = tasksNearbyWords(state, isPartial),
                 activeSort = activeSort,
                 onSelectSort = viewModel::selectSort,
             )
@@ -211,6 +210,7 @@ fun TasksMapScreen(
                 mode = TasksMapSheetMode.mode(detent),
                 selectedId = selectedId,
                 emptyAction = emptyAction,
+                isPartial = isPartial,
                 onTap = { id ->
                     viewModel.select(id)
                     onOpenTask(id)
@@ -567,9 +567,23 @@ internal fun TasksMapControlButton(
     }
 }
 
+/** The number of tasks on the map, "+" when there may be more of them here; no number while it isn't known. */
+internal fun tasksNearbyWords(
+    state: TasksMapUiState,
+    isPartial: Boolean,
+): String {
+    val count = (state as? TasksMapUiState.Populated)?.items?.size ?: 0
+    return when {
+        state is TasksMapUiState.Loading || state is TasksMapUiState.Error -> "Tasks nearby"
+        state is TasksMapUiState.Empty && isPartial -> "None of the newest ${TasksMapViewModel.MAX_TASKS}"
+        isPartial -> "$count+ tasks nearby"
+        else -> "$count ${if (count == 1) "task" else "tasks"} nearby"
+    }
+}
+
 @Composable
 internal fun TasksMapSheetHeader(
-    count: Int,
+    title: String,
     activeSort: GigsSort,
     onSelectSort: (GigsSort) -> Unit,
 ) {
@@ -582,7 +596,7 @@ internal fun TasksMapSheetHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "$count ${if (count == 1) "task" else "tasks"} nearby",
+            text = title,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,
@@ -644,6 +658,7 @@ internal fun TasksMapSheetBody(
     onWiden: () -> Unit,
     onJump: () -> Unit,
     onRetry: () -> Unit,
+    isPartial: Boolean = false,
 ) {
     when (state) {
         is TasksMapUiState.Loading -> TasksMapLoadingRail()
@@ -663,6 +678,7 @@ internal fun TasksMapSheetBody(
         is TasksMapUiState.Empty ->
             TasksMapEmptyHero(
                 emptyAction = emptyAction,
+                isPartial = isPartial,
                 onPost = onPost,
                 onWiden = onWiden,
                 onJump = onJump,
@@ -925,6 +941,7 @@ internal fun TasksMapEmptyHero(
     onPost: () -> Unit,
     onWiden: () -> Unit,
     onJump: () -> Unit,
+    isPartial: Boolean = false,
 ) {
     Column(
         modifier =
@@ -952,14 +969,19 @@ internal fun TasksMapEmptyHero(
         }
         Spacer(modifier = Modifier.height(Spacing.s3))
         Text(
-            text = "No tasks in this area yet",
+            text = if (isPartial) "No match among the newest tasks here" else "No tasks in this area yet",
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,
         )
         Spacer(modifier = Modifier.height(5.dp))
         Text(
-            text = "Be the first to post one — people nearby will see it.",
+            text =
+                if (isPartial) {
+                    "Zoom in and search there, or change your filters."
+                } else {
+                    "Be the first to post one — people nearby will see it."
+                },
             fontSize = 12.5.sp,
             color = PantopusColors.appTextSecondary,
             textAlign = TextAlign.Center,
@@ -1130,7 +1152,6 @@ internal fun TasksMapStaticPreview(
     emptyAction: TasksMapEmptyAction = TasksMapEmptyAction.Widen,
     modifier: Modifier = Modifier,
 ) {
-    val count = (state as? TasksMapUiState.Populated)?.items?.size ?: 0
     MapListHybridShellStaticPreview(
         detent = detent,
         topPill = {
@@ -1145,7 +1166,9 @@ internal fun TasksMapStaticPreview(
             )
         },
         mapControls = { TasksMapMapControls(onLocate = {}, onLayers = {}, onFocus = {}, onPost = {}) },
-        sheetHeader = { TasksMapSheetHeader(count = count, activeSort = activeSort, onSelectSort = {}) },
+        sheetHeader = {
+            TasksMapSheetHeader(title = tasksNearbyWords(state, isPartial = false), activeSort = activeSort, onSelectSort = {})
+        },
         sheetBody = {
             TasksMapSheetBody(
                 state = state,
