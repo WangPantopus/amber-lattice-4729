@@ -655,7 +655,7 @@ async function confirm(offerId, userId, body = {}) {
   if (late) throw tooLittle(offer, request.timezone, DateTime.now());
   // As it will open: for fewer homes than it said it comes in any case. A group asks for the homes that are in it, here and as its day opens.
   const homes = group ? await tripGroups().sumOf(offer) : null;
-  await paidRoutes.mustHoldLeast('crew', fewer ? { ...offer, commitment: 'guaranteed', min_homes: null } : offer, { homes, about: { day: request }, business: offer.business_user_id });
+  await paidRoutes.mustHoldLeast('crew', fewer ? { ...offer, commitment: 'guaranteed', min_homes: null } : offer, { homes, about: { day: request }, business: offer.business_user_id, sent: true });
   pilot.mustTake('crew', dayOf(offer, request), null, { duty: false });
   await require('./insured').must(offer.business_user_id, offer.service_date, 'offer');
   if (pilot.takesPart(offer.business_user_id)) await require('./duty').must(request, offer.service_date, 'crew', 'offer');
