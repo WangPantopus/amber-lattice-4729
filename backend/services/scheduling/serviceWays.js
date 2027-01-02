@@ -149,7 +149,8 @@ async function otherWays({ slug, eventTypeSlug, viewerId = null }) {
     const there = (rows, key) => rows.filter((row) => places.has(row[key]));
     return {
       service: item.name,
-      business: { name: business.name, username: business.username },
+      item_id: item.id,
+      business: { id: businessId, name: business.name, username: business.username },
       ways,
       locations: there(shown.locations, 'id'),
       hours: there(shown.hours, 'location_id'),
