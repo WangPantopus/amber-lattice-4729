@@ -196,7 +196,8 @@ struct CrewDayUnsure: Codable, Equatable {
         case "yes", "dates", "instead":
             "We didn't hear back, so we can't say yet whether your visit has its new date. \(please)"
         default:
-            "We didn't hear back, so we can't say yet whether you paid. \(please)"
+            isNumbered || isApproval ? "We didn't hear back, so we can't say yet whether you paid. \(please)"
+                : "We don't know yet whether your payment went through. Please don't pay again. Check again in a moment."
         }
     }
 

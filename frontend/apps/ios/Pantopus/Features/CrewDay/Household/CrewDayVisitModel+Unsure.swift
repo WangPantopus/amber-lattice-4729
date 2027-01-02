@@ -266,6 +266,12 @@ extension CrewDayVisitModel {
         let isPaid = ["paid", "refunded"].contains(visit.status)
         // The hold that the bank approved is there, or the visit has another card: nothing is left to finish.
         let isSettled = (mark.leavesOtherCard || (mark.finishes && mark.key == "hold")) && mark.canTell(visit) && !mark.isAbout(visit)
+        if !mark.isNumbered, visit.noPaymentOpen == true {
+            // That it still asks for the payment says nothing. Only this does.
+            answered(mark)
+            if !mark.isHold { problem = "That payment didn't go through. You can try again." }
+            return
+        }
         if mark.waitsForPage || isPaid || isSettled || (!mark.isNumbered && !mark.isOffered(by: visit)) { answered(mark) }
     }
 
@@ -421,7 +427,8 @@ extension CrewDayVisitModel {
             stepped += 1
         } else {
             // One that has ended says so itself (`CrewDayUnsure.words`).
-            let unknown = attempt?.known == true ? nil : "We still don't know. \(mark.please) Check again in a few minutes."
+            let saysItself = attempt?.known == true || (!mark.isNumbered && !mark.isHold)
+            let unknown = saysItself ? nil : "We still don't know. \(mark.please) Check again in a few minutes."
             pendingWords = attempt?.text ?? unknown
         }
     }

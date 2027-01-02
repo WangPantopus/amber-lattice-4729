@@ -26,6 +26,11 @@ struct CrewDayPayDTO: Decodable, Hashable {
     }
 }
 
+/// "Your first payment went through on your Visa ending 1234. The new card wasn't used."
+struct CrewDayFirstPaymentDTO: Decodable, Hashable {
+    let text: String
+}
+
 /// "This person read this sum and this card." Made only from the sentence that was on the screen, for the tap beside it.
 struct CrewDayChargeOk: Encodable, Hashable {
     let totalCents: Int

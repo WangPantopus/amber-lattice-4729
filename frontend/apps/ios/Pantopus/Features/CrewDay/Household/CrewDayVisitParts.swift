@@ -78,6 +78,8 @@ struct CrewDayAgreedPanel: View {
 /// What was paid, to whom and for what, with its receipt.
 struct CrewDayPaidPanel<Buttons: View>: View {
     let visit: CrewDayVisitDTO
+    /// Which card paid, where another one was given after it: never just "Paid" then.
+    let firstPaid: String?
     @ViewBuilder let buttons: () -> Buttons
 
     private var rows: [CrewDayRows.Row] {
@@ -111,6 +113,7 @@ struct CrewDayPaidPanel<Buttons: View>: View {
                     .scaledFont(15.5, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
                 if !isProblem { CrewDayWords(text: state.body, isQuiet: true) }
+                if let firstPaid { CrewDayWords(text: firstPaid).accessibilityIdentifier("crewDay.paid.first") }
             }
             .fixedSize(horizontal: false, vertical: true)
             CrewDayRows(rows: rows)

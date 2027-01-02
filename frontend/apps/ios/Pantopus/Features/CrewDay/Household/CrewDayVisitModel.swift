@@ -72,6 +72,8 @@ final class CrewDayVisitModel {
     @ObservationIgnored var came: CrewDayTryDTO?
     /// Counts the taps and what they brought: a visit asked for before one of them is older than it.
     @ObservationIgnored var turn = 0
+    /// The same words as `visit.firstPayment`, from the refusal of a card that came after the visit was paid.
+    var firstPaid: String?
     /// What the card sheet asks for: the terms as they were when it opened, and others only after the server refused these.
     var cardTerms = CrewDayCardTerms()
     /// The reservation opens by itself once, right after a price was asked for.
@@ -484,7 +486,6 @@ extension CrewDayVisitModel {
         cardTerms = CrewDayCardTerms()
         card.forget()
         moving.forget()
-        problem = nil
-        caseProblem = nil
+        (problem, caseProblem, firstPaid) = (nil, nil, nil)
     }
 }

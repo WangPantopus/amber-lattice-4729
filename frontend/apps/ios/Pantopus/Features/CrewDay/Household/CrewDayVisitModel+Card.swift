@@ -166,6 +166,7 @@ extension CrewDayVisitModel {
         } else if card.lastError != nil, pending != nil || Self.refused.contains(card.refusal ?? "") {
             let refusal = card.refusal ?? ""
             cardTerms.cardNow = card.lastError.flatMap(Self.cardNow)
+            firstPaid = card.lastError.flatMap(Self.firstPayment)
             // The card's own refusal says nothing against the terms. After a noted tap they count only once they are read anew.
             cardTerms.isOld = pending != nil || !["CARD_DECLINED", "PAYMENT_METHOD_INVALID"].contains(refusal)
             cardTerms.isShut = ["HOLD_CHANGING", "HOLD_STAYS"].contains(refusal) || pending?.waitsForPage == false
@@ -345,8 +346,20 @@ extension CrewDayVisitModel {
         let isOver = visit?.yes == nil ? leaves && visit?.isAskingCard != true : visit?.yes?.card == nil
         if isOver {
             sheet = nil
-            problem = card.problem
+            // The receipt says it itself.
+            problem = firstPaid != nil && visit?.status == "paid" ? nil : card.problem
         }
+    }
+
+    private static func firstPayment(_ error: any Error) -> String? {
+        struct Body: Decodable {
+            let first: CrewDayFirstPaymentDTO?
+
+            private enum CodingKeys: String, CodingKey {
+                case first = "first_payment"
+            }
+        }
+        return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }?.first?.text
     }
 
     /// The terms of a yes to a date, after a refusal whose page couldn't be read.

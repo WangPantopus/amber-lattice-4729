@@ -199,6 +199,10 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptPart var existingDamage: CrewDayDamageDTO?
     /// Nil while the hold that stands can be taken.
     @KeptPart var pay: CrewDayPayDTO?
+    /// An earlier payment paid it, and the card given after that wasn't used. Nil also where nobody can say.
+    @KeptPart var firstPayment: CrewDayFirstPaymentDTO?
+    /// True only where it is certain that no payment of this visit is open. Anything else means: not known.
+    @KeptPart var noPaymentOpen: Bool?
     /// What a card may be asked now, for each way that is offered.
     @KeptPart var yes: CrewDayYesDTO?
     /// The taps that take a number, each by the last part of its address. Nil from a server that knows of none.
@@ -238,6 +242,8 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         case existingDamage = "existing_damage"
         case whoSees = "who_sees"
         case extraLast = "extra_last"
+        case firstPayment = "first_payment"
+        case noPaymentOpen = "no_payment_open"
         case paidRoutes = "paid_routes"
         case addressShared = "address_shared"
         case canShareAddress = "can_share_address"

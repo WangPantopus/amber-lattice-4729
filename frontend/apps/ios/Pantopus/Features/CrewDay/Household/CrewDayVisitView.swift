@@ -218,7 +218,7 @@ struct CrewDayVisitView: View {
 
     @ViewBuilder
     private func receipt(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
-        CrewDayPaidPanel(visit: visit) {
+        CrewDayPaidPanel(visit: visit, firstPaid: visit.status == "paid" ? visit.firstPayment?.text ?? model.firstPaid : nil) {
             // The first agreement's receipt and each extra's own.
             let receipts = visit.receipts.filter { $0.path != nil && !$0.invoiceId.isEmpty }
             if receipts.count > 1 {
