@@ -56,7 +56,8 @@ function makeStripeMock() {
 
     // Refunds + invoices + charges (P1.13, P1.14, dispute path)
     invoices: { retrieve: jest.fn() },
-    refunds: { create: jest.fn() },
+    invoicePayments: { list: jest.fn() },
+    refunds: { list: jest.fn(), create: jest.fn() },
     charges: { retrieve: jest.fn() },
 
     // Tier price sync (P1.7)
@@ -147,6 +148,10 @@ function resetAll() {
   mock.subscriptionSchedules.update.mockImplementation((id, payload) => Promise.resolve({
     id, ...(payload || {}),
   }));
+  mock.invoicePayments.list.mockResolvedValue({
+    data: [{ invoice: 'in_e2e', payment: { type: 'payment_intent', payment_intent: 'pi_e2e' } }],
+  });
+  mock.refunds.list.mockResolvedValue({ data: [] });
   mock.refunds.create.mockResolvedValue({
     id: 're_e2e', amount: 250, status: 'succeeded',
   });

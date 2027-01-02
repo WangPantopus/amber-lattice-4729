@@ -98,6 +98,9 @@ async function workedOut(day, stretches, rows = []) {
 /** The same kinds, with room for the homes that are there and for nobody else: the day's team can't go (./teams.js). */
 const asTheyAre = (mixed, day, rows) => ({ ...mixed, fit: [countOf(mixed.kinds, here(day, rows))] });
 
+/** The same kinds, and nothing beyond what `held` says, which is from before (./places.js, `most`). Where the crew changed its kinds since, its number of homes alone holds. */
+const noMoreThan = (mixed, held) => (mixed && held && JSON.stringify(mixed.kinds.map(({ options, minutes }) => [options, minutes])) === JSON.stringify(held.kinds.map(({ options, minutes }) => [options, minutes])) ? { ...mixed, fit: mixes.both(mixed.fit, held.fit) } : mixed);
+
 /** Which of these homes were asked from the line: a Set of ids. */
 async function askedFromLine(askingIds) {
   if (!askingIds.length) return new Set();
@@ -241,4 +244,4 @@ function minutesFor(raw, day, booking) {
 /** What a home pays for, without what only its crew said. */
 const forHome = (items) => (items || []).map(({ minutes: _minutes, scope: _scope, tax_basis: _basis, ...item }) => item);
 
-module.exports = { on, ready, inDatabase, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, askedFromLine, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };
+module.exports = { on, ready, inDatabase, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, noMoreThan, askedFromLine, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };

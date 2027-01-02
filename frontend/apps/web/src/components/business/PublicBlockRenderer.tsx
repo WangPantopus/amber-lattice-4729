@@ -8,13 +8,14 @@
 
 import React from 'react';
 import Image from 'next/image';
-import { formatHoursInterval } from './public/hoursText';
+import { compareHoursRows, formatHoursInterval } from './public/hoursText';
 import HolidayHours, { type SpecialDay } from './public/HolidayHours';
 import { streetLine } from './shared/streetLine';
 import MapsButton from '@/components/map/MapsMenu';
 import type { MapsPlace } from '@/lib/mapsApps';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
-import { ServiceAction, businessBookPath } from './public/AskForQuote';
+import { businessBookPath } from './public/AskForQuote';
+import { ServiceAction } from './public/ServiceAction';
 import SaveProductButton from '@/components/saved/SaveProduct';
 import OrderButton from '@/components/storefront/OrderButton';
 import OnlyAt from './shared/OnlyAt';
@@ -313,7 +314,8 @@ function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; 
               <OnlyAt ids={item.sold_at_location_ids} locations={ctx.locations} />
               {ctx.signedIn !== undefined && <OrderButton item={item} />}
               {ctx.signedIn !== undefined && ctx.business?.id && (
-                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} confirm={ctx.confirmCanAsk} getSource={ctx.getInquirySource} />
+                <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} confirm={ctx.confirmCanAsk} getSource={ctx.getInquirySource}
+                  place={{ name: String(ctx.business.name ?? ''), locations: ctx.locations, hours: ctx.hours, specialHours: ctx.specialHours || [] }} />
               )}
             </div>
           </div>
@@ -323,21 +325,7 @@ function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; 
   );
 }
 
-export { formatHoursInterval };
-
-/** Minutes past midnight of an 'HH:MM[:SS]' opening time, or -1 for a row with none, such as a closed day. */
-function openingMinutes(time?: string | null): number {
-  const m = time ? /^(\d{1,2}):(\d{2})/.exec(time) : null;
-  return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
-}
-
-/** By day, then by opening time with a closed row first: the hours reads order by day only. */
-export function compareHoursRows(
-  a: { day_of_week: number; open_time?: string | null },
-  b: { day_of_week: number; open_time?: string | null },
-): number {
-  return a.day_of_week - b.day_of_week || openingMinutes(a.open_time) - openingMinutes(b.open_time);
-}
+export { compareHoursRows, formatHoursInterval };
 
 function PublicHours({ data, locations, hours, specialHours }: { data: Record<string, any>; locations: Record<string, any>[]; hours: Record<string, any>[]; specialHours: SpecialDay[] }) {
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
