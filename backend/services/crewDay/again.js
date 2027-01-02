@@ -39,6 +39,20 @@ const CHECKING_MS = 60 * 60 * 1000;
 
 const payOf = (b) => b.proposal?.pay || null;
 const withPay = (b, fields) => ({ ...(b.proposal || {}), pay: { ...payOf(b), ...fields } });
+/**
+ * Another card is given while an earlier payment of finished work is still open (`invoice_id`): what the visit has to remember of that one. Its bank may have said yes meanwhile. Then it is the
+ * one that is taken, and its card is the visit's again (./money.js, onInvoicePaid). Kept as `pay.first`; it counts for that very bill only.
+ */
+function firstOf(b, card) {
+  if (!b.invoice_id) return null;
+  const first = payOf(b)?.first?.invoice_id === b.invoice_id ? payOf(b).first : { invoice_id: b.invoice_id, payment_method_id: b.payment_method_id, card_brand: b.card_brand, card_last4: b.card_last4 };
+  return first.payment_method_id && first.payment_method_id !== card.payment_method_id ? first : null;
+}
+/** That earlier payment has paid the visit, and the card that was given after it wasn't used. */
+const firstPaid = (b) => b.status === 'paid' && Boolean(b.invoice_id) && payOf(b)?.first?.invoice_id === b.invoice_id;
+/** The same for the home's page: { card_brand, card_last4, text }. `b` has the card that paid. */
+const firstView = (b) => ({ card_brand: b.card_brand || null, card_last4: b.card_last4 || null,
+  text: `Your first payment went through on ${b.card_last4 ? `your ${cards.label(b)}` : 'the card you gave first'}. The new card wasn't used.` });
 /** Waiting for the household to approve its payment. */
 const waits = (b) => b.status === 'payment_failed' && Object.values(WHY).includes(b.charge_failure);
 /** Finished work whose card was never held. */
@@ -160,4 +174,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { firstOf, firstPaid, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

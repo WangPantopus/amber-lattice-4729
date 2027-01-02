@@ -26,6 +26,7 @@ const guests = require('./guests');
 const lengths = require('./lengths');
 const packages = require('./packages');
 const cards = require('./cards');
+const again = require('./again');
 const money = require('./money');
 const notices = require('./notices');
 const access = require('./access');
@@ -794,6 +795,18 @@ async function setAccess(bookingId, who, body = {}) {
   return updated;
 }
 
+/** For a card that came after the visit was paid: what the page says of the card that paid. Null where that one isn't certainly the visit's own, or is the very card that came. */
+async function paidBefore(booking, choose) {
+  try {
+    const card = await choose();
+    if (card.statusOnly || card.payment_method_id === booking.payment_method_id || !booking.invoice_id || rules.extraHolds(booking).length) return null;
+    const { data } = await supabaseAdmin.from('BusinessInvoice').select('payment:payment_id(stripe_payment_method_id)').eq('id', booking.invoice_id).maybeSingle();
+    return data?.payment?.stripe_payment_method_id && data.payment.stripe_payment_method_id === booking.payment_method_id ? again.firstView(booking) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** POST /bookings/:id/card: another card, tried now for whatever the last one failed. Answers { booking, approve }. */
 async function useCard(bookingId, who, body = {}) {
   const { booking: seen, day } = await householdBooking(bookingId, who);
@@ -811,8 +824,11 @@ async function useCard(bookingId, who, body = {}) {
     if (card?.statusOnly) return statusOnly();
     if (card && !card.walletSetup && await require('./paymentYes').doneBefore(booking, 'card', body.yes.shown, card)) return { booking, approve: null };
   }
-  // Every refusal here has the visit as it is now with it.
-  if (needsNone) throw Object.assign(new CrewDayError(409, 'NOT_EDITABLE', "This visit doesn't need a card now."), { now: booking });
+  // Every refusal here has the visit as it is now with it. Paid a moment before this card came, it also says which card paid.
+  if (needsNone) {
+    const first = body.yes && booking.status === 'paid' ? await paidBefore(booking, choose) : null;
+    throw Object.assign(new CrewDayError(409, 'NOT_EDITABLE', first?.text || "This visit doesn't need a card now.", first ? { first_payment: first } : {}), { now: booking });
+  }
   if (stays) throw Object.assign(money.holdStays(booking), { now: booking });
   const { statusOnly: seenBefore, walletSetup, ...card } = await choose();
   if (seenBefore) return statusOnly();
@@ -823,7 +839,7 @@ async function useCard(bookingId, who, body = {}) {
   if (agreed.repeated) return { booking, approve: null };
   if (rules.asking(booking)) return walkUp().anotherCard(booking, day, card, who);
   const result = await money.useCard(booking, day, card, { checked: Boolean(body.setup_intent_id), agreed });
-  await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'card_changed', visibleTo: 'both' });
+  if (!again.firstPaid(result.booking)) await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'card_changed', visibleTo: 'both' });
   return result;
 }
 

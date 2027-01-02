@@ -149,7 +149,8 @@ async function page(booking, day) {
 const idOf = (bookingId, way, shown, card) => require('../businessMoney/invoicePayments').uuidFrom(`crew-day-yes:${bookingId}:${way}:${shown}:${card.payment_method_id}`);
 /** Whether this very yes, with this card, has done its work already: the tap that came twice, also after its answer got lost and the visit is paid by now. */
 async function doneBefore(booking, way, shown, card) {
-  if (typeof shown !== 'string' || booking.payment_method_id !== card.payment_method_id) return false;
+  // A card that wasn't used, because the payment from before it went through, isn't the visit's (./again.js, firstPaid).
+  if (typeof shown !== 'string' || (booking.payment_method_id !== card.payment_method_id && !again.firstPaid(booking))) return false;
   // While its card is being asked nobody can say yet what came of it.
   const saved = [...rules.ON_ROUTE, 'new_dates'].includes(booking.status) && !booking.hold_state && !require('./money').claimLive(booking.hold_claimed_at);
   if (!(booking.hold_state === 'placed' || booking.status === 'paid' || saved)) return false;
