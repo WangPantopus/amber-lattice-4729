@@ -915,9 +915,8 @@ class PrivacySettingsViewModel
                     // the deletion is unconfirmed rather than failed or done.
                     _deletingAccount.value = false
                     _deleteSheetVisible.value = false
-                    // Forgotten before the sign-in screen opens and fills in its address.
-                    deletedUserId?.let { authRepository.removeRememberedAccount(it) }
                     authRepository.signOut(SessionEndReason(SessionEndReason.ACCOUNT_DELETION_UNCONFIRMED, isSecurity = false))
+                    deletedUserId?.let { authRepository.removeRememberedAccount(it) }
                     appLock.clearTransientState()
                 } else if (result is NetworkResult.Failure) {
                     _deletingAccount.value = false

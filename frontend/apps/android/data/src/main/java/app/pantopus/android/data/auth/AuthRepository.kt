@@ -1457,6 +1457,7 @@ class AuthRepository
                             reconcileLoginArrival(loginArrival, manual, userId)
                             DeepLinkRouter.clearPending()
                             feedModeration.clear()
+                            runCatching { forgetDeletedAccount(reason, userId) }
                             runCatching { accountHints.clearGrant() }
                             _rememberedAccounts.value = runCatching { accountHints.read() }.getOrNull()?.accounts.orEmpty()
                             _lastInteractiveSignInAt.value = null
@@ -1471,6 +1472,17 @@ class AuthRepository
                 }
             } finally {
                 if (manual) manualLogoutInProgress.set(false)
+            }
+        }
+
+        /** Before the sign-in screen can open: it fills in the address of an account it finds remembered. */
+        private suspend fun forgetDeletedAccount(
+            reason: SessionEndReason?,
+            userId: String?,
+        ) {
+            when (reason?.code) {
+                REASON_ACCOUNT_DELETED -> accountHints.delete()
+                SessionEndReason.ACCOUNT_DELETION_UNCONFIRMED -> userId?.let { accountHints.removeAccount(it) }
             }
         }
 
@@ -1520,14 +1532,12 @@ class AuthRepository
          * Account deletion / "forget this device": sign out (no server call —
          * the account is gone) and erase every local trace including the
          * remembered accounts, the Block Store entry and both Keystore keys.
-         * The remembered accounts go first: the sign-in screen opens with the
-         * sign-out and fills in the address of one it finds.
          */
         suspend fun eraseAllLocalState() {
-            runCatching { accountHints.delete() }
-            _rememberedAccounts.value = emptyList()
             signOut(reason = SessionEndReason.expired(code = REASON_ACCOUNT_DELETED))
             withContext(PendingDeepLinkStore.ioDispatcher) { PendingDeepLinkStore.clear() }
+            runCatching { accountHints.delete() }
+            _rememberedAccounts.value = emptyList()
             runCatching { deviceKeyStore.delete() }
             runCatching { stepUpKeyStore.delete() }
             deviceIdentity.markStepUpEnrolled(null)
