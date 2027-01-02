@@ -413,6 +413,15 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .post, path: "\(base)/offers/\(id)/withdraw", body: [String: String]())
     }
 
+    /// The crew's yes before the homes are there. The day may open in that very moment. Route `backend/routes/crewDays.js:277`.
+    static func sayYesAhead(offer id: String, _ body: CrewDayYesAheadBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/yes-ahead", body: body, timeout: 45)
+    }
+
+    static func takeYesBack(offer id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/yes-ahead/take-back", body: [String: String]())
+    }
+
     /// Replaces the whole template of one kind of work.
     static func saveUsual(businessId: String, service: String, _ fields: CrewDayFormBody.Fields) -> Endpoint {
         Endpoint(method: .put, path: "\(base)/business/\(businessId)/templates/\(service)", body: fields)

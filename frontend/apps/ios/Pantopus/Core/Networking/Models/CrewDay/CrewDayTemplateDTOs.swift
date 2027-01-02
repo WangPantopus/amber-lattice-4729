@@ -40,7 +40,7 @@ struct CrewDayTemplateAnswer: Decodable {
 
 /// `GET /offers/:id/calendar`: whether the crew is free for the day a street chose. Its phone jobs aren't in here.
 struct CrewDayCalendarCheckDTO: Decodable, Hashable {
-    let offer: CrewDayProposalDTO
+    var offer: CrewDayProposalDTO
     @KeptList var jobs: [CrewDayJobsDTO.Job]
     /// The job that is in the way.
     @KeptPart var clash: CrewDayJobsDTO.Job?

@@ -108,6 +108,17 @@ final class CrewDayCalendarCheckModel {
         return true
     }
 
+    /// The offer as an answer to the crew's yes brought it. Nil: what became of that one is read.
+    func take(_ offer: CrewDayProposalDTO?) async -> CrewDayProposalDTO? {
+        if let offer, isCurrent, var check = phase.value {
+            readNumber += 1
+            check.offer = offer
+            phase = .loaded(check)
+        }
+        await load()
+        return phase.value?.offer
+    }
+
     func refresh() async {
         problem = nil
         heard = nil
@@ -269,6 +280,10 @@ struct CrewDayCalendarCheckView: View {
             CrewDayGroupCard(group: group).id(CrewDayGroupCard.top).crewDaySection(.leading, 0)
         } else if isPooled {
             CrewDayPooledState(check: check).crewDaySection(.leading, 0)
+            if let yes = offer.yesAhead {
+                CrewDayYesAheadCard(businessId: businessId, offer: offer, yes: yes, isLocked: model.busy != nil, take: model.take, open: open)
+                    .crewDaySection(.leading, 0)
+            }
         } else {
             CrewDayStateCard(
                 tone: offer.status == "chosen" && !check.canConfirm && !offer.waitsForPantopus ? "warn" : "info",
