@@ -1090,7 +1090,14 @@ data class CrewDayRequestDto(
     val reservation: CrewDayReservationLineDto? = null,
     /** Why each running offer fits this home, and orders it may choose; null with fewer than two, and while it is off. */
     @Json(name = "fit_order") val fitOrder: CrewDayFitDto? = null,
-)
+) {
+    /** A request without its street has the city in that place. */
+    private val cityOnly: Boolean get() = streetLabel.isBlank() || streetLabel.equals(city, ignoreCase = true)
+
+    val where: String get() = if (cityOnly) "in $city" else "on $streetLabel"
+
+    val whereInCity: String get() = if (cityOnly) where else "$where, $city"
+}
 
 /** [text] stands under every order: no crew can pay for a place, and Pantopus recommends none. */
 @JsonClass(generateAdapter = true)
@@ -1201,6 +1208,11 @@ data class CrewDayTryDto(
     /** Whether a new tap may be offered. Null means the answer omitted this decision. */
     val again: Boolean? = null,
     val text: String? = null,
+    /**
+     * True, and sent only then: the tap hasn't ended, but its bank has said that nothing was taken for it. The crew's offer may be accepted
+     * meanwhile, in the place of that tap.
+     */
+    @Json(name = "bank_answered") val bankAnswered: Boolean? = null,
 )
 
 /** The payment the household's bank wants it to approve. */

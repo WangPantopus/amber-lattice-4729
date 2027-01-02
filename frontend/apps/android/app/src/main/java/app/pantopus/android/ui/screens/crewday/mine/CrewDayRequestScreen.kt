@@ -348,7 +348,7 @@ fun CrewDayRequestScreen(
 private fun RequestHead(request: CrewDayRequestDto) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
         CrewDayHeading(listOfNotNull(request.serviceLabel, request.monthsText).joinToString(", "), style = PantopusTextStyle.h2)
-        val where = listOf(request.streetLabel, request.city).filter(String::isNotBlank).joinToString(", ")
+        val where = listOf(request.streetLabel, request.city).filter(String::isNotBlank).distinct().joinToString(", ")
         val further = request.openDays.isNotEmpty() || request.liveReservation != null
         CrewDayQuiet(listOf(where, if (further) "" else "Interested, not booked.").filter(String::isNotBlank).joinToString(". "))
         request.homesText?.let { CrewDayQuiet("$it nearby. Each decides alone.") }

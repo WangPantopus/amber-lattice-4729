@@ -448,7 +448,7 @@ private fun Route(
             }
         }
         if (route.offRoute.isNotEmpty()) {
-            CrewDayHeading("Off the route until their card is fixed")
+            CrewDayHeading("Not on the route yet")
             route.offRoute.forEach { home -> HomeRow(home) { actions.onOpenHome(home.id, null) } }
         }
         if (route.done < route.total) {
@@ -531,7 +531,7 @@ private fun Money(
             "Paid out to you" to money.paidOutCents,
             "In review, not charged yet" to money.inReviewCents,
             "Paused with support" to money.pausedCents,
-            "Card needs attention" to money.cardProblemCents,
+            "Homes not on the route yet" to money.cardProblemCents,
             "Refunded" to money.refundedCents,
         )
     val ink = PantopusColors.appTextInverse

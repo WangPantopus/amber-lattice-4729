@@ -274,15 +274,16 @@ open class CrewDayCrewRepository
 
         open suspend fun day(dayId: String): NetworkResult<CrewDayDetailDto> = crewDayCall { api.day(dayId) }
 
-        /** Changes the day to [form], or only the [fields] of it that an open day may still change. */
+        /** Changes only the [fields] of the day, as they are in [form], and its team where that says one. [version]: the form that was read. */
         open suspend fun edit(
             dayId: String,
             form: CrewDayForm,
             fields: List<String>?,
             calendarChecked: Boolean? = null,
+            version: String? = null,
         ): NetworkResult<CrewDayStep> =
             stepOf {
-                val body = form.json(fields).also(form::teamInto).put("calendar_checked", calendarChecked)
+                val body = form.json(fields).also(form::teamInto).put("calendar_checked", calendarChecked).put("form_version", version)
                 api.edit(dayId, body.body())
             }
 

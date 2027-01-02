@@ -263,19 +263,24 @@ class CrewDayPayNotes
          * The note of a new tap, on the disk before this returns, and so before the request goes out; known to the server by its number where
          * that takes one ([numbered]). Null: it isn't there, the person is signing out, or something is noted already, by another page of the
          * same visit or in a form that can't be read. Then nothing may be sent. It counts as under way until [landed].
+         * [inPlaceOf]: the tap that this one may follow although it hasn't ended, by the server's word about its bank. One step on the disk puts
+         * this one there: a closed app finds one of the two, never none.
          */
         suspend fun keep(
             visitId: String,
             kind: String,
             numbered: Boolean,
             about: String? = null,
+            inPlaceOf: CrewDayPayNote? = null,
         ): CrewDayPayNote? {
             var noted: CrewDayPayNote? = null
             try {
                 return withContext(Dispatchers.IO) {
                     synchronized(disk) {
                         val me = account()
-                        if (me == null || of(visitId) != null) return@synchronized null
+                        val there = of(visitId)
+                        val free = there == null || (there.isSame(inPlaceOf) && !isUnderWay(there))
+                        if (me == null || !free) return@synchronized null
                         val note = CrewDayPayNote(me, kind, UUID.randomUUID().toString(), numbered, about = about)
                         // Before any page can read it.
                         noted = note

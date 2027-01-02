@@ -181,7 +181,7 @@ private fun RequestRow(
     onOpen: () -> Unit,
 ) {
     CrewDayRowCard(onOpen, Modifier.testTag("crewDays.request.${request.id}")) {
-        Text("${request.serviceLabel} on ${request.streetLabel}", style = semibold, color = PantopusColors.appText)
+        Text("${request.serviceLabel} ${request.where}", style = semibold, color = PantopusColors.appText)
         CrewDayQuiet(listOfNotNull(request.monthsText, request.homesText).joinToString(", "))
         val offers = request.offers.count { it.can.choose }
         // What this home reserved there says more than how the street is doing.
@@ -202,7 +202,7 @@ private fun RequestCard(
     val offer = request.offer
     CrewDayCard {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-            Text("${request.serviceLabel} on ${request.streetLabel}", style = semibold, color = PantopusColors.appText)
+            Text("${request.serviceLabel} ${request.where}", style = semibold, color = PantopusColors.appText)
             CrewDayQuiet(request.crew?.name ?: "Any local crew")
         }
         request.statusText?.let {

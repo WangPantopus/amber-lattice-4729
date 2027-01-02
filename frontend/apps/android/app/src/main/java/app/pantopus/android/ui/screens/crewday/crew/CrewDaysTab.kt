@@ -460,7 +460,7 @@ private fun AskingStreet(
 ) {
     CrewDayCard {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-            Text("${request.serviceLabel} on ${request.streetLabel}, ${request.city}", style = semibold, color = PantopusColors.appText)
+            Text("${request.serviceLabel} ${request.whereInCity}", style = semibold, color = PantopusColors.appText)
             CrewDayQuiet(listOfNotNull(request.months.joinToString(", ", transform = ::monthName) + ".", request.detail).joinToString(" "))
             request.note?.takeIf(
                 String::isNotBlank,

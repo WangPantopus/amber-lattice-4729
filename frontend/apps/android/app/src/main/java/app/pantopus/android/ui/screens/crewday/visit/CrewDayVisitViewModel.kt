@@ -299,6 +299,11 @@ class CrewDayVisitViewModel
          */
         val payNote: StateFlow<CrewDayPayNote?> = _payNote.asStateFlow()
 
+        private val _bankAnswered = MutableStateFlow<String?>(null)
+
+        /** The number of a tap that hasn't ended, and whose bank has said that it took nothing for it. Only the server's word about that very tap. */
+        val bankAnswered: StateFlow<String?> = _bankAnswered.asStateFlow()
+
         private val _payChecked = MutableStateFlow(false)
 
         /** The person had it checked, and it is still unknown. */
@@ -348,6 +353,8 @@ class CrewDayVisitViewModel
         ): Boolean {
             val over = note.isOver(answer)
             val now = (answer as? NetworkResult.Success)?.data?.booking
+            // An answer that says nothing of that tap changes nothing of this either.
+            note.ofMine(answer)?.let { mine -> _bankAnswered.value = mine.id.takeIf { !mine.known && mine.bankAnswered == true } }
             if (note.strictCard && !canUseCardReply(note, answer)) return false
             val free = over && (note.tryId == null || (now != null && (now.isPaid || note.ofMine(answer)?.again == true)))
             if (free) unsay(paid = now?.isPaid == true)
@@ -490,8 +497,9 @@ class CrewDayVisitViewModel
             tap: CrewDayPayTap,
             about: String? = null,
             numbered: Boolean = visit?.numbers(tap) == true,
+            inPlaceOf: CrewDayPayNote? = null,
         ): CrewDayPayNote? {
-            val note = notes.keep(id, tap.name, numbered, about)
+            val note = notes.keep(id, tap.name, numbered, about, inPlaceOf)
             if (note != null && note == notes.of(id)) return note.also { mine = it }
             note?.let(notes::landed)
             working(null)
@@ -509,14 +517,19 @@ class CrewDayVisitViewModel
             numbered: Boolean = visit?.numbers(tap) == true,
             /** The offer or the extra work it says yes to. */
             to: String? = null,
+            /** A silent tap that this one may follow. */
+            inPlaceOf: CrewDayPayNote? = null,
             call: suspend (tryId: String?) -> NetworkResult<CrewDayVisitResponse>,
         ) {
-            if (busy.value != null || _payNote.value != null) return
+            val stands = _payNote.value
+            if (busy.value != null || (stands != null && !stands.isSame(inPlaceOf))) return
             clearProblem()
             working(key)
             goesOut(CrewDayAsked(tap.name, to))
             viewModelScope.launch {
-                val note = noted(tap, about = to, numbered = numbered) ?: return@launch
+                val note = noted(tap, about = to, numbered = numbered, inPlaceOf = inPlaceOf) ?: return@launch
+                // The card change that stood there had its own words; this yes is the tap to ask about now.
+                if (inPlaceOf?.strictCard == true) cardTerms.clearStatus()
                 ended(key, note, sending(note) { call(note.tryId) }, notice)
             }
         }
@@ -1087,8 +1100,15 @@ class CrewDayVisitViewModel
             // A yes to coming back asks no card: a payment nobody knows the end of doesn't keep it waiting.
             val free = offer?.isOpen == true && offer.kind == COME_BACK && (_payNote.value != null || bank.approved.value != null)
             if (answer == ACCEPT && !free) {
+                val passed =
+                    _payNote.value?.takeIf {
+                        offer?.isOpen == true && offer.canAccept == true && it.tryId != null && it.tryId == _bankAnswered.value &&
+                            visit?.numbers(CrewDayPayTap.Settle) == true && bank.approved.value == null
+                    }
                 // A yes to a lower price or to the work put right lets the payment go on.
-                paying("$SETTLE$answer", CrewDayPayTap.Settle, to = offer?.id) { repository.settleProblem(id, body.copy(tryId = it)) }
+                paying("$SETTLE$answer", CrewDayPayTap.Settle, to = offer?.id, inPlaceOf = passed) {
+                    repository.settleProblem(id, body.copy(tryId = it))
+                }
             } else {
                 sayFree("$SETTLE$answer") { repository.settleProblem(id, body).visitAlone() }
             }

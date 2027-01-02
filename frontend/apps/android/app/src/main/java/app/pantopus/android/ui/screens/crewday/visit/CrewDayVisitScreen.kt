@@ -145,6 +145,7 @@ fun CrewDayVisitScreen(
     var sheet by rememberSaveable { mutableStateOf<CrewDayVisitSheet?>(null) }
     var reviewed by rememberSaveable { mutableStateOf(!review) }
     val payNote by viewModel.payNote.collectAsStateWithLifecycle()
+    val bankAnswered by viewModel.bankAnswered.collectAsStateWithLifecycle()
     val approved by viewModel.approved.collectAsStateWithLifecycle()
     val finishing = approved?.takeIf { payNote == null && state.loaded?.run { waitsOn(it) && sumToFinish(it) != null } == true }
     val unknown = payNote != null || finishing?.let { state.loaded?.finishesAlone(it) } == true
@@ -213,7 +214,8 @@ fun CrewDayVisitScreen(
         val silent = unknown || finishing != null
         val asked = remember(payNote, approved) { viewModel.lastAsked() }
         val page = read.pageWhile(silent, asked)
-        val answers = read.answers(silent, asked)
+        val passed = finishing == null && bankAnswered != null && bankAnswered == payNote?.tryId && read.numbers(CrewDayPayTap.Settle)
+        val answers = read.answers(silent, asked, passed)
         // Where the server offers no such tap, its own words say how the visit stands, also that the bank is being asked.
         val doubt = !read.bankWaiting && (payNote?.known == false || finishing?.seen == false) && read.offersPaying
         val thread = remember { BringIntoViewRequester() }

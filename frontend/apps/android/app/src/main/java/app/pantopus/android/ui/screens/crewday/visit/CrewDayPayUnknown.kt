@@ -60,17 +60,21 @@ internal data class CrewDayAnswers(
     val no: Boolean,
 )
 
-/** The same for an open report. What the server says of an offer counts while that is open; of a return visit it says nothing there. */
+/**
+ * The same for an open report. What the server says of an offer counts while that is open; of a return visit it says nothing there.
+ * [passed]: the silent tap took nothing, by its bank's own word, so another yes may follow it where the server takes one.
+ */
 internal fun CrewDayVisitDto.answers(
     silent: Boolean,
     asked: CrewDayAsked?,
+    passed: Boolean = false,
 ): CrewDayAnswers {
     val may = problem?.can?.answer == true && !bankWaiting
     val offer = problem?.offer
     val open = offer?.takeIf { it.isOpen }
     val ours = silent && asked?.mayBeYesTo(CrewDayPayTap.Settle, offer?.id) != false
     // Coming back asks no card, so that yes stands beside a silent payment where the server says that it can be given.
-    val free = open?.kind == COME_BACK && open.canAccept == true
+    val free = open?.canAccept == true && (open.kind == COME_BACK || passed)
     val yes = may && (if (silent) free else open?.canAccept != false)
     return CrewDayAnswers(yes, no = may && !ours && open?.canDecline != false)
 }

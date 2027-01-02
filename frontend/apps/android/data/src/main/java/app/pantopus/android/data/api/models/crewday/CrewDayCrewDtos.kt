@@ -727,6 +727,8 @@ data class CrewDayDetailDto(
     /** Whether this person works the route: named on it, or an editor while nobody is. */
     @Json(name = "on_route") val onRoute: Boolean = true,
     @Json(name = "editable_fields") val editableFields: List<String> = emptyList(),
+    /** The form as it was read, for whoever may edit: it goes back with a change. Null from an older server. */
+    @Json(name = "form_version") val formVersion: String? = null,
     @Json(name = "assigned_user_ids") val assignedUserIds: List<String>? = null,
     val money: CrewDayMoneyDto? = null,
     val groups: List<CrewDayGroupDto> = emptyList(),
