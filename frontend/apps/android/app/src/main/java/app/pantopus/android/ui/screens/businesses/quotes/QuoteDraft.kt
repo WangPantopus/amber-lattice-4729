@@ -86,13 +86,13 @@ data class QuoteVisitTerms(
 
     companion object {
         const val FIRST_VISIT = "The quoted total covers the first visit only."
-        private const val INCLUDED = "Work per visit — "
-        private const val EXCLUDED = "Excluded — "
-        private const val SETUP = "First visit only — "
-        private const val REPEATS = "Optional repeats — "
-        private const val TEAM = "Team — "
+        internal const val INCLUDED = "Work per visit — "
+        internal const val EXCLUDED = "Excluded — "
+        internal const val SETUP = "First visit only — "
+        internal const val REPEATS = "Optional repeats — "
+        internal const val TEAM = "Team — "
         private const val NO_TEAM = "To be confirmed"
-        private const val CHANGES = "Changes and cancellations — "
+        internal const val CHANGES = "Changes and cancellations — "
         private val REPEAT_TOTAL = Regex("""^\$([\d,.]+) total per visit""")
 
         /**

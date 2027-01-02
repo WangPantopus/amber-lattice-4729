@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewD
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewRequest
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuotesPageDto
 import app.pantopus.android.data.api.models.businessquotes.DeclineBusinessQuoteRequest
+import app.pantopus.android.data.api.models.businessquotes.MyBusinessQuotesPageDto
 import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequest
 import app.pantopus.android.data.api.models.businessquotes.SentBusinessQuoteDto
 import app.pantopus.android.data.api.models.businessquotes.WithdrawBusinessQuoteRequest
@@ -50,6 +51,10 @@ open class BusinessQuotesRepository
             status: String?,
             cursor: String?,
         ): NetworkResult<BusinessQuotesPageDto> = safeApiCall { api.list(businessId, status, cursor) }
+
+        /** A page of the signed-in customer's own open quotes, newest first. */
+        open suspend fun mineOpen(cursor: String?): NetworkResult<MyBusinessQuotesPageDto> =
+            safeApiCall { api.mine("open", cursor, MINE_LIMIT) }
 
         open suspend fun quote(quoteId: String): NetworkResult<BusinessQuoteDetailDto> =
             safeApiCall { api.quote(quoteId) }.sharing { it.card }
@@ -138,6 +143,7 @@ open class BusinessQuotesRepository
 
         private companion object {
             const val CARD_BUFFER = 32
+            const val MINE_LIMIT = 50
         }
     }
 

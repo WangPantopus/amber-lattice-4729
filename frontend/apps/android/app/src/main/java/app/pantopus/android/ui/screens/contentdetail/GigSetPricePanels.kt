@@ -43,6 +43,7 @@ import app.pantopus.android.ui.screens.deals.compare.EndedReservationCard
 import app.pantopus.android.ui.screens.deals.compare.ReservedForMe
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.gigs.gigMoney
+import app.pantopus.android.ui.screens.gigs.inquiry.businessHasQuoted
 import app.pantopus.android.ui.screens.gigs.pickByLabel
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -55,6 +56,19 @@ import kotlin.math.roundToInt
 // MARK: - The poster's list
 
 private val OFFERS_SHOWN = setOf("pending", "countered", "pending_payment", "accepted")
+
+/** A business's quote on the task is an offer too, and it is compared further down the same page. */
+@Composable
+private fun NoOffersYet(needNow: Boolean) {
+    QuietLine(
+        when {
+            needNow -> "The first person with a verified home who accepts gets it."
+            businessHasQuoted() -> "No helper has offered yet. We'll tell you when someone does."
+            else -> "Nobody has offered yet. We'll tell you when someone does."
+        },
+        "gigDetail.bids.empty",
+    )
+}
 
 /**
  * The poster's list on a posted price: who said yes, who suggests another price, and one tap to pick or pass. It keeps
@@ -82,16 +96,7 @@ internal fun GigOfferPicksPanel(viewModel: GigDetailViewModel) {
         pickByLabel(firstToLapse(shown))?.let { time ->
             QuietLine("Pick by $time, or the first offer lapses.", "gigDetail.offers.pickBy")
         }
-        if (shown.isEmpty() && readError == null) {
-            QuietLine(
-                if (needNow) {
-                    "The first person with a verified home who accepts gets it."
-                } else {
-                    "Nobody has offered yet. We'll tell you when someone does."
-                },
-                "gigDetail.bids.empty",
-            )
-        }
+        if (shown.isEmpty() && readError == null) NoOffersYet(needNow)
         shown.forEach { offer ->
             OfferRow(
                 offer = offer,
