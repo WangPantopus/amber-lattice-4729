@@ -63,17 +63,20 @@ async function shortlist(gigId, actorId, scopeVersion, question, access) {
   if (question && trades.regulatedTradesNamed(question).some(key =>
     key !== kind.category && !task.licences?.includes(key))) return null;
   const licensed = Boolean(task.licences?.length || trades.licenseRequiredFor(kind.category, task.work));
+  // Which of its locations each was found by, for the record alone.
+  const locations = new Map();
   // The nearest few, or exactly these by the same rules.
   const suggest = async (only = null) => {
-    const { candidates } = await poolC({
+    const { candidates, locations: found } = await poolC({
       userId: actorId, home: { lat: task.point.latitude, lon: task.point.longitude },
       category: kind.category, licenseRequired: licensed, words: [task.work], only,
       // An edited message still counts for licence checks, but cannot widen the original cleaning search.
       cleaningPrompt: [task.title, task.description].join(' '),
     });
+    for (const [id, location] of found || []) locations.set(id, location);
     return (await Promise.all(candidates.map(entry => eligibleBusiness(task, actorId, entry, licensed)))).filter(Boolean);
   };
-  return { task, service: kind.categoryLabel, businesses: await suggest(), suggest };
+  return { task, service: kind.categoryLabel, businesses: await suggest(), suggest, locations };
 }
 
 // Who has an open quote with this person, for any work. The receipts say which of them were asked about this Task.
@@ -106,11 +109,13 @@ async function businessChoices(gigId, actorId) {
 
 // Repeat the same list at send time, never the wider named rebooking search.
 // The chat service owns proof that a particular message was actually sent.
+// Answers null, or the business's own location that is near the Task: for its record, never for the person who asks.
 async function mayAskBusiness({ gigId, scopeVersion, businessUserId }, actorId, question) {
   if (!Number.isSafeInteger(scopeVersion) || !isUuid(businessUserId)
-    || typeof question !== 'string' || !question.trim()) return false;
+    || typeof question !== 'string' || !question.trim()) return null;
   const state = await shortlist(gigId, actorId, scopeVersion, question);
-  return state?.businesses.some(entry => entry.businessId === businessUserId) === true && await state.task.current();
+  const allowed = state?.businesses.some(entry => entry.businessId === businessUserId) === true && await state.task.current();
+  return allowed ? { locationId: state.locations?.get(businessUserId) || null } : null;
 }
 
 module.exports = { businessChoices, mayAskBusiness };

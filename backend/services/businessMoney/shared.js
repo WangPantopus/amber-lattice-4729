@@ -92,6 +92,17 @@ function heldOrderParts(payment) {
 }
 
 /**
+ * A payment as its sale stands now, for a statement, Insights and the payment's page. Its share was worked out again for what a bank had taken
+ * (refunds.repriceAfterPartialRefund), and that came back since: the sale has its first fees and share again. The row itself keeps those of its
+ * payout: what is owed is worked out by them (settle_payment_refund_wallet). Every other payment is answered as it is. Pure.
+ */
+function feesNow(payment) {
+  const { repriced_refunded_amount: then, original_platform_fee_cents: fee, original_to_payee_cents: share, business_card_fee_cents: card, ...rest } = payment.metadata || {};
+  if (!Number.isInteger(then) || !Number.isInteger(fee) || (payment.refunded_amount || 0) >= then) return payment;
+  return { ...payment, amount_platform_fee: fee, ...(Number.isInteger(share) ? { amount_to_payee: share } : {}), metadata: rest };
+}
+
+/**
  * The sales tax Pantopus holds of any payment, in cents: what it collects and sends in, and so in nobody's share. One rule for every reader (the
  * payment page, the statement and its file, and Insights, by payment_held_tax in the database). Only where the sale's own stored terms say that Pantopus
  * collects: a shop order (heldOrderTax) or a Crew Day visit, whose tax is what its price that is left holds (refunds.visitShare). Zero for every other
@@ -402,6 +413,7 @@ function orderTaxTerms(order, decision) {
 }
 
 module.exports = {
+  feesNow,
   orderTaxTerms,
   money, dayText, businessTimeZone, businessClock, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
   personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment, heldOrderTax, heldOrderParts, taxHeld, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,

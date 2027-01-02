@@ -644,6 +644,8 @@ function backText(refund, alsoCents = 0) {
   return known && refund.operation === 'release' ? "Your card wasn't charged." : null;
 }
 
+/** In place of "we'll keep trying", once nothing more is sent by itself (paymentRefundService.waitsForPerson). */
+const LOOKED_AT = 'Pantopus is looking at it.';
 /**
  * What a cancelled booking gives back, as the business that cancelled it reads it: "Priya's $60.00 refund hasn't gone
  * through yet. We'll keep trying, and you can try again here." Made from the answer's status, operation and amount: its
@@ -661,8 +663,8 @@ function backTextForBusiness(booking, refund) {
     case 'succeeded':
       return release ? starts(`${whose} card wasn't charged.`) : starts(`${whose} ${sum}refund was sent. Their bank can take a few days to show it.`);
     case 'pending':
-      return `${release ? `The hold on ${whose} card hasn't come off yet.` : starts(`${whose} ${sum}refund hasn't gone through yet.`)} We'll keep trying${
-        refund.can_retry ? ', and you can try again here' : ''}.`;
+      return `${release ? `The hold on ${whose} card hasn't come off yet.` : starts(`${whose} ${sum}refund hasn't gone through yet.`)} ${refund.waits_for_person ? LOOKED_AT : `We'll keep trying${
+        refund.can_retry ? ', and you can try again here' : ''}.`}`;
     case 'not_required':
       return "There's nothing to refund for this booking.";
     case 'needs_review':
@@ -747,12 +749,14 @@ async function cancellationPayment(booking, retry = false) {
       message: `${ended}, but there's a problem with its payment. ${contact} before you book another time.` };
     const release = request.operation === 'release';
     const pending = ['pending', 'requires_action'].includes(request.status);
+    const waits = refunds.waitsForPerson(request);
     const message = request.status === 'succeeded'
       ? `${ended}. ${release ? CARD_NOT_CHARGED : REFUND_SENT}`
+      : waits ? `${ended}. ${release ? "The hold on your card hasn't come off yet." : "Your refund hasn't gone through yet."} ${LOOKED_AT}`
       : pending ? `${ended}. ${release ? "We're still taking the hold off your card." : "We're still sending your refund."} We'll keep trying, and you can try again here.`
         : `${ended}, but there's a problem with its payment. ${contact}.`;
     return { status: request.status === 'succeeded' ? 'succeeded' : pending ? 'pending' : 'needs_review',
-      operation: request.operation, amount_cents: request.amount_cents, can_retry: pending, message };
+      operation: request.operation, amount_cents: request.amount_cents, can_retry: pending && !waits, message, ...(waits ? { waits_for_person: true } : {}) };
   } catch (err) {
     logger.warn('[schedulingPaymentsService] cancellation payment lookup unavailable', { bookingId: booking.id, errorCode: err.code });
     return unavailable;
@@ -787,7 +791,7 @@ module.exports = {
   cancelPaidBooking,
   cancellationPayment,
   backText,
-  backTextForBusiness,
+  LOOKED_AT, backTextForBusiness,
   supportUrl,
   wayToPay,
 };
