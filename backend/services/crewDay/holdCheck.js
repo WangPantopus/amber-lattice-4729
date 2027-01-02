@@ -15,8 +15,8 @@
 const { finder, at, real, m, sum, newest } = require('./reconcile');
 
 const DAY = 24 * 60 * 60 * 1000;
-/** Our own record says that the money was taken. 'refund_pending' is said of a hold that is being let go as well as of money that goes back: only the second has a `captured_at`. */
-const TOOK = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full', 'disputed'];
+/** Our own record says that the money was taken. */
+const TOOK = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'refunded_full', 'disputed'];
 const OVER = ['canceled', 'authorization_failed'];
 /** From here on the work is done, and money may be taken for it. */
 const WORKED = ['done', 'payment_failed', 'paid', 'refunded'];
@@ -42,7 +42,7 @@ function standOf(p, bank, leaves = false) {
   const nothing = { held: 0, moving: 0, taken: 0, not_known: 0 };
   const total = real(p.amount_total);
   if (took(p)) return { ...nothing, taken: Math.max(0, total - (p.refunded_amount || 0)) };
-  const asked = leaves || ['authorized', 'capture_pending', 'refund_pending'].includes(p.payment_status);
+  const asked = leaves || ['authorized', 'capture_pending'].includes(p.payment_status);
   if (bank === undefined) return { ...nothing, [p.payment_status === 'capture_pending' ? 'moving' : 'held']: asked ? total : 0 };
   const state = bank?.intent_status || (bank?.captured > 0 ? 'succeeded' : null);
   if (!state) return { ...nothing, not_known: asked ? total : 0 };
