@@ -675,4 +675,4 @@ async function submit({ id, version, include = [], adminId }) {
   return { sent: true, already: false, dispute: shown, disputeId: note.id };
 }
 
-module.exports = { merged, look, focus, wonLate, givenBack, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };
+module.exports = { merged, look, entriesOf, focus, wonLate, givenBack, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };

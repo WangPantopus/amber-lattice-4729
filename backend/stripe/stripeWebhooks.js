@@ -1419,10 +1419,11 @@ async function handleDispute(dispute, seconds) {
   logger.warn('Dispute looked at', { paymentId: payment.id, disputeId: dispute.id, status: note.status, changed: seen.changed });
   // Not waited for: Stripe gets its answer first, and a notice that fails goes out with the next payment check.
   if (disputeDesk.noticeDue(note)) disputeDesk.tell('Payment', payment.id);
-  // What follows is said of the dispute this message is about: the charge can have others.
+  // What follows is for the dispute this message is about. The charge can have others: what was decided is told once none of them is open, of each.
   const row = { ...seen.row, dispute: disputeDesk.focus(note, dispute.id) };
-  if (row.dispute_status === 'lost') await afterLostDispute(row);
-  else if (row.dispute_status === 'won') await afterWonDispute(row, disputeDesk.wonLate(note));
+  const decided = disputeDesk.entriesOf(note);
+  if (row.dispute_status === 'lost') await afterLostDispute(row, decided);
+  else if (row.dispute_status === 'won') await afterWonDispute(row, decided, disputeDesk.wonLate(note));
   else await afterOpenDispute(row);
 
   // Decided otherwise while that was done: this message comes again, and does it for how it stands then.
@@ -1458,6 +1459,19 @@ async function recordPendingCapture(payment) {
   return (await findPaymentByField('id', payment.id)) || payment;
 }
 
+/** How each dispute of the charge ended, told to both. `debt`: what the payee still owes after a loss, and what was collected of it. */
+async function tellDecided(payment, decided, debt = {}) {
+  const about = await disputeSubjectOf(payment);
+  const payee = await payeeNoticeTarget(payment);
+  for (const one of decided) {
+    const lost = one.status === 'lost';
+    const key = (role) => disputeKey({ ...payment, dispute: one }, lost ? 'lost' : 'won', role);
+    notifyDisputeResolved({ userId: payment.payer_id, about, won: lost, idempotencyKey: key('payer') });
+    notifyDisputeResolved({ userId: payee.userId, about, won: !lost, isProvider: true, walletLink: payee.walletLink, idempotencyKey: key('payee'),
+      ...(lost ? debt : { unpaid: payment.dispute.owed_cents > 0 && one.lost_cents ? payment.id : null }) });
+  }
+}
+
 /** One notice for each time a dispute is opened or decided, for the payer (none for a guest) and for the payee. */
 const disputeKey = (payment, stage, role) => `bank_dispute:${payment.id}:${payment.dispute.id}:${stage}:${payment.dispute.round || 0}:${role}`;
 
@@ -1467,8 +1481,8 @@ async function afterOpenDispute(payment) {
   if (payment.stripe_transfer_id) {
     logger.error('CRITICAL: Dispute on already-transferred payment. Provider may owe platform.', { paymentId: payment.id, transferId: payment.stripe_transfer_id });
   }
-  // The bank looks again at one we lost: nothing changes for them until it has decided.
-  if (payment.dispute.lost_cents) return;
+  // The bank looks again at one we lost: nothing changes for them until it has decided. And another one being open opens nothing new.
+  if (payment.dispute.lost_cents || disputeDesk.isClosed(payment.dispute.status)) return;
   const about = await disputeSubjectOf(payment);
   notifyDisputeCreated({ userId: payment.payer_id, about, role: 'requester', idempotencyKey: disputeKey(payment, 'open', 'payer') });
   const payee = await payeeNoticeTarget(payment);
@@ -1476,24 +1490,34 @@ async function afterOpenDispute(payment) {
 }
 
 /** Won, or a bank's question that ended without a dispute: nothing was taken, or it came back (`lateWin`: after we had lost one of the charge's disputes). */
-async function afterWonDispute(payment, lateWin) {
+async function afterWonDispute(payment, decided, lateWin) {
   const refunds = require('../services/paymentRefundService');
   // A refund recorded while the payment was frozen is settled on its invoice now (nothing changes when it already was).
   if (payment.refunded_amount > 0) await refunds.settleInvoiceAfterRefund(payment);
   if (lateWin) {
     await refunds.reopenInvoiceAfterLateWin(payment);
-    if (payment.metadata?.crew_day_booking_id) await require('../services/crewDay/money').onRefundRecorded(payment);
+    if (payment.metadata?.crew_day_booking_id) await reopenVisit(payment);
     await tellWhatStaysClosed(payment);
   }
   await repriceWhatIsLeft(payment);
 
-  const about = await disputeSubjectOf(payment);
-  notifyDisputeResolved({ userId: payment.payer_id, about, won: false, idempotencyKey: disputeKey(payment, 'won', 'payer') });
-  const payee = await payeeNoticeTarget(payment);
-  notifyDisputeResolved({ userId: payee.userId, about, won: true, isProvider: true, unpaid: payment.dispute.owed_cents > 0 ? payment.id : null, walletLink: payee.walletLink,
-    idempotencyKey: disputeKey(payment, 'won', 'payee') });
+  await tellDecided(payment, decided);
   // A dispatch the dispute paused goes on where it stood, and its held payout with it. Never throws.
   if (payment.metadata?.type === 'dispatch') await require('../services/dispatch/payments').onPaymentEvent(payment, 'dispute_won');
+}
+
+/**
+ * A Crew Day visit that counted as refunded whole with the loss is paid again. Once its day is over the database lets no refunded visit back into it
+ * (crew_day_booking_admit): then it stays as it is, and a person is asked to look (tellWhatStaysClosed). The money doesn't wait for that.
+ */
+async function reopenVisit(payment) {
+  try {
+    await require('../services/crewDay/money').onRefundRecorded(payment);
+  } catch (err) {
+    const { data: visit, error } = await supabaseAdmin.from('CrewDayBooking').select('status, day:CrewDay(status)').eq('id', payment.metadata.crew_day_booking_id).maybeSingle();
+    if (error || visit?.status !== 'refunded' || ['open', 'in_progress'].includes(visit.day?.status)) throw err;
+    logger.warn('Late win: the visit stays refunded, its day is over', { paymentId: payment.id, bookingId: payment.metadata.crew_day_booking_id });
+  }
 }
 
 /** A voided gift card, an ended dispatch or a visit's bill doesn't come back by itself when a lost dispute is won later: a person looks. Never throws. */
@@ -1521,7 +1545,7 @@ async function repriceWhatIsLeft(payment) {
 }
 
 /** The bank took the money: it counts as refunded, in full or in part, and the payee's share of it came out of their wallet with that. */
-async function afterLostDispute(payment) {
+async function afterLostDispute(payment, decided) {
   // What the wallet couldn't cover is owed: what is there now pays toward it, the rest comes out of the payee's
   // next income, and withdrawals wait until it's paid (founder decision 2026-10-09). A failed collection is retried
   // by the next income or withdrawal.
@@ -1555,11 +1579,7 @@ async function afterLostDispute(payment) {
     logger.error('ADMIN ACTION REQUIRED: Provider owes platform after lost dispute', { paymentId: payment.id, payeeId: payment.payee_id, transferId: payment.stripe_transfer_id });
   }
 
-  const about = await disputeSubjectOf(payment);
-  notifyDisputeResolved({ userId: payment.payer_id, about, won: true, idempotencyKey: disputeKey(payment, 'lost', 'payer') });
-  const payee = await payeeNoticeTarget(payment);
-  notifyDisputeResolved({ userId: payee.userId, about, won: false, isProvider: true, owedCents, collectedCents, walletLink: payee.walletLink,
-    idempotencyKey: disputeKey(payment, 'lost', 'payee') });
+  await tellDecided(payment, decided, { owedCents, collectedCents });
 }
 
 // ============================================================
