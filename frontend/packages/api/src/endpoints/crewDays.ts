@@ -589,7 +589,7 @@ export interface CrewDayList {
   /** The same for the form, by how the day goes ahead; only for who may set one up. */
   hold_texts?: { guaranteed: string; conditional: string } | null;
   /** Who reports and pays the sales tax, in words, for whoever may edit. Left out by an older server. */ tax_note?: string | null;
-  usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; day_title: string; included: string[] }[];
+  usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; day_title: string; included: string[]; /** Why no day of this kind can open now, in words. Left out where one can, and by an older server. */ closed_text?: string }[];
   limits: { capacity: number; horizon_days: number; decide_before_hours: number };
   paid_routes?: CrewDayPaidRoutes;
 }

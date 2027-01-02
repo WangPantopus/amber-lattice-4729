@@ -31,10 +31,22 @@ const listKey = (list: crewDays.CrewDayList, service: string, request: string | 
   list.services.find((one) => one.key === service), list.templates?.find((one) => one.service === service),
   request && list.requests.find((one) => one.id === request),
 ]);
-const dayKey = (day: crewDays.CrewDayDetail | null) => day && JSON.stringify([
-  day.id, day.business_user_id, day.status, day.can_edit, day.editable_fields, formOf(day, false),
+const dayKey = (day: crewDays.CrewDayDetail | null, movesAlone: boolean) => day && JSON.stringify([
+  day.id, day.business_user_id, day.status, day.can_edit, day.editable_fields, { ...formOf(day, false), ...(movesAlone ? { capacity: null, min_homes: null } : {}) },
   day.team, day.assigned_user_ids,
 ]);
+const takesHomes = (day: crewDays.CrewDayDetail | null) => day?.status === 'open' || day?.status === 'in_progress';
+/**
+ * Whether somebody changed the day since this form was opened. The server's own mark says it, where both answers have one: it leaves out what moves by itself.
+ * Without it the form's fields do. Once a day takes homes its number of homes follows the crew's calendar, so there it counts only if it was changed in this form too.
+ */
+const sameDay = (now: crewDays.CrewDayDetail | null, opened: crewDays.CrewDayDetail | null, homes: number | null | undefined) => {
+  if (now?.form_version && opened?.form_version) return now.id === opened.id && now.form_version === opened.form_version;
+  const movesAlone = takesHomes(opened) && homes === opened?.capacity;
+  return dayKey(now, movesAlone) === dayKey(opened, movesAlone);
+};
+const changed = (message: string) => Object.assign(new Error(message), { code: 'CHANGED' });
+const MAY_HAVE_ARRIVED = 'Your last save may have arrived. Load the new version to check.';
 
 /** New day (blank, for a request, a repeat, or what's left of a day), or a saved one to change. */
 export default function DayEditor({ businessId, dayId = null }: { businessId: string; dayId?: string | null }) {
@@ -66,6 +78,8 @@ function Editor({ businessId, dayId }: { businessId: string; dayId: string | nul
   }, []);
   // Somebody else changed the day meanwhile: what is typed stands, and the new version comes only when asked for.
   const [behind, setBehind] = useState(false);
+  // A save went out and no answer came: what is new on the day may be this very form.
+  const unheard = useRef(false);
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState('');
   const told = useRef<HTMLParagraphElement>(null);
@@ -124,13 +138,13 @@ function Editor({ businessId, dayId }: { businessId: string; dayId: string | nul
     const fresh = await read();
     if (!show(fresh)) return;
     setBehind(false);
+    unheard.current = false;
     setNotice('This is the version as it stands now. Check it before you save.');
     setVersion((n) => n + 1);
   };
-  const before = async (service: string, verify: () => Promise<void>) => {
+  const before = async (service: string, homes: number | null | undefined, verify: () => Promise<void>) => {
     const { found, saved } = await read();
-    const changed = (message: string) => Object.assign(new Error(message), { code: 'CHANGED' });
-    if (!list || dayKey(saved) !== dayKey(original)) throw changed('Somebody changed this day while you were typing. Nothing was saved.');
+    if (!list || !sameDay(saved, original, unheard.current ? null : homes)) throw changed(unheard.current ? MAY_HAVE_ARRIVED : 'Somebody changed this day while you were typing. Nothing was saved.');
     if (request && !dayId && !found.requests.some((one) => one.id === request)) throw changed('This request changed while you were typing. Nothing was sent.');
     if (listKey(found, service, request) !== listKey(list, service, request)) {
       // Only what stands around the form is new: the next press is measured against that.
@@ -140,11 +154,25 @@ function Editor({ businessId, dayId }: { businessId: string; dayId: string | nul
     }
     await verify();
   };
+  const saveDay = async (id: string, data: Parameters<typeof crewDays.editDay>[1]) => {
+    try { return await ask(() => crewDays.editDay(id, data)); }
+    catch (error) {
+      const { status, code } = apiError(error);
+      if (code === 'CHANGED' && data.form_version) {
+        const named = Array.isArray((error as { data?: { fields?: unknown } })?.data?.fields);
+        // Nobody touched the form: the day was only written in the same moment, so the same save goes through on another tap.
+        if (!named) throw new Error(`The day was just being updated. ${unheard.current ? 'What you typed is still here.' : 'Nothing was saved, and what you typed is still here.'} Press Save again.`);
+        if (unheard.current) throw changed(MAY_HAVE_ARRIVED);
+      }
+      if (status === undefined || status >= 500) unheard.current = true;
+      throw error;
+    }
+  };
   const asked = dayId ? undefined : list?.requests.find((r) => r.id === request);
   const back = dayId ? `/app/businesses/${businessId}/crew-days/d/${dayId}` : businessTabHref(businessId, 'crew-days');
   // A new day, in this tab: what was typed for this street, repeat or gap, and for no other.
   const keepAs = dayId ? null : [businessId, repeat ?? request ?? (fill ? `fill${date}` : 'new'), ...(offerTo ? ['offer'] : [])].join('.');
-  const isOpen = day?.status === 'open' || day?.status === 'in_progress';
+  const isOpen = takesHomes(day);
   return (
     <div className={`mx-auto px-4 pt-4 ${isOpen ? 'max-w-2xl pb-4' : `max-w-5xl lg:pb-8 ${besideRound}`}`}>
       <Link href={back} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />{dayId ? 'Back to the day' : 'Crew Days'}</Link>
@@ -158,7 +186,7 @@ function Editor({ businessId, dayId }: { businessId: string; dayId: string | nul
         <DayForm key={version} onDenied={revoke} onBehind={() => { setBehind(true); setNotice(''); }}
           onLoadNew={behind ? loadNew : undefined}
           onSaveTemplate={async (service, values, verify) => {
-            await before(service, verify);
+            await before(service, values.capacity, verify);
             const { template } = await ask(() => crewDays.saveTemplate(businessId, service, values));
             if (template?.service !== service) throw new Error('Check the saved template again.');
             setList({ ...list, templates: [...(list.templates ?? []).filter((item) => item.service !== service), template] });
@@ -167,7 +195,7 @@ function Editor({ businessId, dayId }: { businessId: string; dayId: string | nul
           onSubmit={async (form, open, said, verify) => {
             if (offerTo) {
               const { service: _service, street_label: _street, city: _city, state: _state, center: _center, discoverable: _found, ...terms } = form;
-              await before(form.service, verify);
+              await before(form.service, form.capacity, verify);
               const { offer } = await ask(() => crewDays.sendOffer(offerTo, { ...terms, business_id: businessId, ...(asked?.pool ? { days: said.days } : { hours: said.hours }), ...(said.note ? { note: said.note } : {}) }));
               if (keepAs) dropKept(keepAs);
               router.replace(`/app/businesses/${businessId}/crew-days/offers/${offer.id}`);
@@ -175,16 +203,18 @@ function Editor({ businessId, dayId }: { businessId: string; dayId: string | nul
             }
             if (dayId && day) {
               const keys = Object.keys(form) as (keyof crewDays.CrewDayForm)[];
-              const changes = Object.fromEntries(keys.filter((key) => day.editable_fields.includes(key) || ['team_id', 'equipment_ids', 'assigned_user_ids'].includes(key)).map((key) => [key, form[key]]));
+              // The number of homes as it was opened may have moved by itself since: sent back untouched, it would count as the crew's own wish.
+              const sent = keys.filter((key) => !(key === 'capacity' && isOpen && form.capacity === day.capacity));
+              const changes = Object.fromEntries(sent.filter((key) => day.editable_fields.includes(key) || ['team_id', 'equipment_ids', 'assigned_user_ids'].includes(key)).map((key) => [key, form[key]]));
               await calendar.check(async (checked) => {
-                await before(form.service, verify);
-                return ask(() => crewDays.editDay(dayId, { ...changes, ...checked, ...(day.form_version ? { form_version: day.form_version } : {}) }));
+                await before(form.service, form.capacity, verify);
+                return saveDay(dayId, { ...changes, ...checked, ...(day.form_version ? { form_version: day.form_version } : {}) });
               });
               router.replace(back);
               return;
             }
             const made = await calendar.check(async (checked) => {
-              await before(form.service, verify);
+              await before(form.service, form.capacity, verify);
               return ask(() => crewDays.createDay({ ...form, ...checked, business_id: businessId, open, ...(repeat ? { repeat_of: repeat } : {}), ...(request ? { request_id: request } : {}) }));
             });
             if (keepAs) dropKept(keepAs);

@@ -473,7 +473,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   // ── The parts ──
   const serviceField = can('service') && (
     <>
-          <Field label="Service" error={wrong.service}>{(p) => <select {...p} className={inputClass} value={form.service} onChange={(e) => { const next = list.services.find((s) => s.key === e.target.value);
+          <Field label="Service" hint={service?.closed_text} error={wrong.service}>{(p) => <select {...p} className={inputClass} value={form.service} onChange={(e) => { const next = list.services.find((s) => s.key === e.target.value);
             // How long a home takes was said of the other work.
             const itsMinutes = asksMinutes ? { minutes_per_home: list.templates?.find((one) => one.service === e.target.value)?.minutes_per_home ?? null } : {};
             // Another kind of work starts from its own template, as long as nothing was priced by hand yet.
