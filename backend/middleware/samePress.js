@@ -15,6 +15,7 @@
  *   back to A, the third is carried out. Taking a thing back has an address of its own: put `forgetPresses` after
  *   `samePress` on the route that makes it and on the one that takes it back, so that each ends the other's memory and
  *   made, taken back, made and taken back again is carried out four times.
+ * - Where a repeat is answered rightly once the first is done, `sameMoment` is enough: it waits and keeps nothing.
  * - Never on something a person may mean twice (a chat message, a counter).
  * - It is not what protects money. That stays with the database and with Stripe's keys.
  *
@@ -106,4 +107,12 @@ async function samePress(req, res, next) {
   return next();
 }
 
-module.exports = { samePress, forgetPresses };
+/** After `samePress`: the second still gets the answer of a first that is at work, and nothing is kept once it is ready. */
+function notAfterwards(req, res, next) {
+  if (res.locals.press) res.locals.press.overtaken = true;
+  return next();
+}
+// For a route that answers a repeat rightly by itself once the first is done, and goes wrong only at the same moment.
+const sameMoment = [samePress, notAfterwards];
+
+module.exports = { samePress, sameMoment, forgetPresses };

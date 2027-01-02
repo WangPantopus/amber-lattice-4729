@@ -22,6 +22,7 @@ const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
+const { samePress, sameMoment, forgetPresses } = require('../middleware/samePress');
 const { previewLimiter, bookingWriteLimiter } = require('../middleware/rateLimiter');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
@@ -419,6 +420,9 @@ const extrasOf = (result, host, guest, inviteeUserId) => ({
 /** A guest's checkout counts towards their network's limit on guest payments; any other booking doesn't. */
 const guestStart = (req, res, next) => (req.body?.guest_email ? guestCheckout.guestStartLimiter(req, res, next) : next());
 
+/** A signed-in customer booking a time again is answered with their first booking already; a guest isn't known again. */
+const guestPress = (req, res, next) => (req.user ? next() : samePress(req, res, next));
+
 /** The customer's address, or null when this isn't done at theirs; undefined when it was needed and the refusal is sent. */
 function addressOr422(eventType, req, res) {
   try {
@@ -609,7 +613,7 @@ async function assertBookingReview(req, eventType) {
 // req.user?.id || req.ip, so with the old order a signed-in caller was always keyed by IP —
 // one NAT'd office shared a single 20-writes/10-min bucket and one abuser could exhaust it
 // for every neighbor. (Token-manage routes have no auth and stay IP-keyed by design.)
-router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validateBooking, asyncHandler(async (req, res) => {
+router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, guestPress, validateBooking, asyncHandler(async (req, res) => {
   const ctx = await loadByOneOffToken(req.params.token, { used: true });
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' });
   const { tok, eventType } = ctx;
@@ -731,7 +735,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   }
 }));
 
-router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validateBooking, asyncHandler(async (req, res) => {
+router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, guestPress, validateBooking, asyncHandler(async (req, res) => {
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
   if (page.is_paused) return res.status(409).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting bookings right now.' });
@@ -1021,7 +1025,7 @@ router.post('/booking/:token/pay', requireSchedulingOn, optionalAuth, bookingWri
 
 const tokenRescheduleSchema = Joi.object({ start_at: Joi.string().isoDate().required() });
 
-router.post('/booking/:token/reschedule', bookingWriteLimiter, validate(tokenRescheduleSchema), asyncHandler(async (req, res) => {
+router.post('/booking/:token/reschedule', bookingWriteLimiter, sameMoment, validate(tokenRescheduleSchema), asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
   try {
@@ -1035,7 +1039,7 @@ router.post('/booking/:token/reschedule', bookingWriteLimiter, validate(tokenRes
 
 const tokenCancelSchema = Joi.object({ reason: Joi.string().max(500).allow('', null) });
 
-router.post('/booking/:token/cancel', bookingWriteLimiter, validate(tokenCancelSchema), asyncHandler(async (req, res) => {
+router.post('/booking/:token/cancel', bookingWriteLimiter, sameMoment, forgetPresses, validate(tokenCancelSchema), asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
   // A quote's visit: cancelling it alone would leave the job and its deposit as they were. Its customer asks the business.
@@ -1086,7 +1090,7 @@ const waitlistSchema = Joi.object({
   desired_from: Joi.string().isoDate().allow(null),
   desired_to: Joi.string().isoDate().allow(null),
 });
-router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optionalAuth, bookingWriteLimiter, validate(waitlistSchema), asyncHandler(async (req, res) => {
+router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optionalAuth, bookingWriteLimiter, samePress, forgetPresses, validate(waitlistSchema), asyncHandler(async (req, res) => {
   // A temporary sign-in outage must not turn an account's request into
   // an email-only entry the customer cannot manage from My bookings.
   if (req.authUnavailable) {
