@@ -189,6 +189,13 @@ private fun CrewDayResultDto.mark(): String? =
         else -> null
     }
 
+/** The tax, only where the server's own result has it taken off: one that was never in what the crew gets isn't taken off a second time. */
+private val CrewDayResultDto.taxTaken: Int?
+    get() {
+        val costs = (ownCosts.workCents ?: 0) + (ownCosts.tripCents ?: 0)
+        return taxCents.takeIf { it != 0 && netCents - it - costs == resultCents }
+    }
+
 /** What the number is made of, each part as the server has it. */
 @Composable
 private fun MadeOf(day: CrewDayResultDto) {
@@ -204,7 +211,7 @@ private fun MadeOf(day: CrewDayResultDto) {
         CrewDayRows(
             listOfNotNull(
                 CrewDayRowText(if (day.estimate) "You'd get" else "You get", exactDollars(day.netCents)),
-                day.taxCents.takeIf { it != 0 }?.let { CrewDayRowText("Sales tax you report and pay", exactDollars(-it)) },
+                day.taxTaken?.let { CrewDayRowText("Sales tax", exactDollars(-it)) },
                 costs.workCents?.let { CrewDayRowText("Your work", exactDollars(-it)) },
                 costs.tripCents?.let { CrewDayRowText("Your trip", exactDollars(-it)) },
                 CrewDayRowText(left, exactDollars(day.resultCents), strong = true),
@@ -212,6 +219,7 @@ private fun MadeOf(day: CrewDayResultDto) {
                 day.perHourCents?.let { CrewDayRowText("For each hour", exactDollars(it)) },
             ),
         )
+        day.taxNote?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it, Modifier.testTag("crewDay.results.tax")) }
         costs.note?.takeIf(String::isNotBlank)?.let {
             Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
         }

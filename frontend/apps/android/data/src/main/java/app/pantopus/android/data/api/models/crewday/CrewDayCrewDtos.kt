@@ -115,6 +115,8 @@ data class CrewDayListDto(
     @Json(name = "requests_note") val requestsNote: String? = null,
     /** For the form, when the homes' cards are held; null from an older server, and for who may not set up a day. */
     @Json(name = "hold_texts") val holdTexts: CrewDayHoldTextsDto? = null,
+    /** Who collects the sales tax, in the server's words; null while that isn't known, and then nothing is said of it. */
+    @Json(name = "tax_note") val taxNote: String? = null,
     @Json(name = "usual_prices") val usualPrices: List<CrewDayUsualPriceDto> = emptyList(),
     val services: List<CrewDayServiceDto> = emptyList(),
     val limits: CrewDayLimitsDto = CrewDayLimitsDto(),

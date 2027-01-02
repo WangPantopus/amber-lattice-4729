@@ -508,7 +508,7 @@ private fun Prices(
                 label = "Sales tax inside these prices, %",
                 value = ui.tax,
                 onValue = viewModel::typeTax,
-                hint = "You report and pay it.",
+                hint = ui.list.taxNote?.takeIf(String::isNotBlank),
                 max = 6,
                 testTag = "crewDay.editor.tax",
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),

@@ -79,6 +79,8 @@ data class CrewDayResultDto(
     val settled: Boolean = false,
     @Json(name = "net_cents") val netCents: Int = 0,
     @Json(name = "tax_cents") val taxCents: Int = 0,
+    /** Who collected the sales tax, in the server's words; null while that isn't known. */
+    @Json(name = "tax_note") val taxNote: String? = null,
     @Json(name = "own_costs") val ownCosts: CrewDayOwnCostsDto = CrewDayOwnCostsDto(),
     /** Null without costs. */
     @Json(name = "left_cents") val leftCents: Int? = null,
