@@ -166,6 +166,8 @@ struct CrewDayStatementCSV: View {
     @State private var turn = 0
     @State private var visible = false
     @State private var isExporting = false
+    @State private var isSharing = false
+    /// The copy there is, also after its share sheet was closed without sharing it: until it is shared, replaced or left.
     @State private var file: File?
     @State private var problem: String?
 
@@ -175,11 +177,7 @@ struct CrewDayStatementCSV: View {
             CrewDayIconButton(title: "Share as a spreadsheet", icon: .download, isBusy: isExporting) { Task { await export() } }
                 .disabled(isExporting)
                 .accessibilityIdentifier("crewDay.statement.csv")
-                .systemShareSheet(
-                    isPresented: Binding(get: { file != nil }, set: { if !$0 { file = nil } }),
-                    onCompleted: { [file] in if let file { Self.discard(file.url) } },
-                    items: { [file?.url].compactMap { $0 } }
-                )
+                .systemShareSheet(isPresented: $isSharing, onCompleted: discard) { [file?.url].compactMap { $0 } }
         }
         .onAppear { visible = true }
         .onDisappear(perform: clear)
@@ -190,11 +188,12 @@ struct CrewDayStatementCSV: View {
         visible = false
         turn += 1
         isExporting = false
-        if let file { Self.discard(file.url) }
-        file = nil
+        isSharing = false
+        discard()
     }
 
-    /// The file is this phone's own while it is shared, and goes after.
+    /// The file is this phone's own while it is shared, and goes after. Whatever is left of it goes with the session or at the next
+    /// launch, with the app's other private copies.
     private func export() async {
         guard !isExporting, visible, reader.isCurrentReader else { return }
         turn += 1
@@ -215,11 +214,11 @@ struct CrewDayStatementCSV: View {
                 return
             }
             let data = answer.data
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("statements-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent("crew-day-statement.csv")
+            discard()
+            let url = try HomeDocumentTemporaryFiles.makeDirectory().appendingPathComponent("crew-day-statement.csv")
             try data.write(to: url, options: [.atomic, .completeFileProtection])
             file = File(url: url)
+            isSharing = true
         } catch {
             guard turn == asked, visible, reader.isCurrentReader else { return }
             if CrewDayErrors.deniesAccess(error) { return onDenied() }
@@ -228,7 +227,8 @@ struct CrewDayStatementCSV: View {
         }
     }
 
-    private static func discard(_ url: URL) {
-        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    private func discard() {
+        if let file { try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent()) }
+        file = nil
     }
 }

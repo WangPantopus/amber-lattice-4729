@@ -32,6 +32,14 @@ enum CrewDayPhase<Value: Sendable & Equatable>: Equatable {
         if case let .loaded(value) = self { return value }
         return nil
     }
+
+    /// The server said it isn't this person's: what was open over the page goes too.
+    var isRefused: Bool {
+        switch self {
+        case .gone, .kept: true
+        case .loading, .loaded, .failed: false
+        }
+    }
 }
 
 extension View {
