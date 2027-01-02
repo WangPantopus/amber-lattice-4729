@@ -6,6 +6,7 @@ import app.pantopus.android.core.security.AppLockManager
 import app.pantopus.android.core.security.StepUpCoordinator
 import app.pantopus.android.data.account.AccountDeletionRepository
 import app.pantopus.android.data.account.AccountRepository
+import app.pantopus.android.data.api.models.settings.AccountLeavingResponse
 import app.pantopus.android.data.api.models.settings.AuthMethodsResponse
 import app.pantopus.android.data.api.models.settings.PrivacySettingsDto
 import app.pantopus.android.data.api.models.settings.PrivacySettingsResponse
@@ -62,6 +63,7 @@ class PrivacyViewModelTest {
         every { privacy.settingsSnapshot() } returns Stored()
         coEvery { privacy.settings(any()) } returns NetworkResult.Success(settingsResponse())
         coEvery { account.authMethods() } returns NetworkResult.Success(AuthMethodsResponse(hasPassword = true))
+        coEvery { accountDeletion.leaving() } returns NetworkResult.Success(AccountLeavingResponse(notices = emptyList()))
         // Mirrors the real coordinator: no host Activity → nothing can be verified.
         coEvery { stepUp.obtainToken(any(), any(), isNull(), any()) } returns
             StepUpCoordinator.Outcome.Failed(StepUpCoordinator.NO_ACTIVITY_MESSAGE)
