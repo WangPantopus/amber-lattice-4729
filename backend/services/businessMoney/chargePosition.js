@@ -28,6 +28,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('./shared');
 const refunds = require('./refunds');
 const fees = require('./feeCorrection');
+const { isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 
 const VERSION = 1;
 const UNKNOWN = { settle: 'NEEDS_RECONCILIATION', dispute: 'DISPUTE_OPEN', history: 'HISTORY_INCOMPLETE', fee: 'PROCESSING_UNKNOWN', cost: 'COST_OPEN' };
@@ -36,7 +37,7 @@ const STATES = {
   refunded_partial: 'taken', transferred: 'paid_out', refunded_full: 'refunded', disputed: 'disputed', canceled: 'void', authorization_failed: 'void', failed: 'void',
 };
 // A hold that is being let go waits in the same state as money that goes back: only the second was ever charged.
-const stateOf = (payment) => (payment.payment_status === 'refund_pending' && !payment.captured_at ? 'held' : STATES[payment.payment_status]);
+const stateOf = (payment) => (isHoldGoingBack(payment) ? 'held' : STATES[payment.payment_status]);
 const OPEN = ['pending', 'requires_action'];
 // Paid out for their part of what is left (dispatch/payments.partRefundShare).
 const PARTED = ['listing_offer_checkout', 'dispatch'];
@@ -238,7 +239,7 @@ function afterReduction(payment, workCents, { requests = [], receipts = [] } = {
   const meta = payment.metadata || {};
   if (!refunds.hasVisitTerms(meta)) return no('NO_TERMS');
   if (!cents(workCents) || !workCents) return no('INVALID');
-  if (payment.payment_status === 'refund_pending' && payment.captured_at) return no('REFUND_OPEN');
+  if (payment.payment_status === 'refund_pending' && !isHoldGoingBack(payment)) return no('REFUND_OPEN');
   if (!['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial'].includes(payment.payment_status)) return no(payment.payment_status === 'disputed' ? 'DISPUTED' : 'NOT_TAKEN');
   const now = positionOf({ payment, requests, receipts });
   if (['open', 'needs_person'].includes(now.refund.state)) return no('REFUND_OPEN');
