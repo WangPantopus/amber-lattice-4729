@@ -38,15 +38,17 @@ public struct PrivacyView: View {
             isDeleting: viewModel.isDeletingAccount,
             errorMessage: viewModel.deleteAccountError,
             organizedLiveTrainCount: viewModel.organizedLiveTrainCount,
-            onOpenWallet: viewModel.deletionWaitsForWallet ? {
-                opensWallet = true
-                viewModel.dismissDeleteSheet()
-            } : nil,
+            onOpenWallet: viewModel.deletionWaitsForWallet ? leaveForWallet : nil,
             onCancel: { viewModel.dismissDeleteSheet() },
             onConfirm: { await viewModel.confirmDeleteAccount() }
         )
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .interactiveDismissDisabled(viewModel.isDeletingAccount)
+    }
+
+    private func leaveForWallet() {
+        opensWallet = true
+        viewModel.dismissDeleteSheet()
     }
 
     public var body: some View {
