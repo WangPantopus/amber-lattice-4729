@@ -733,9 +733,14 @@ async function settleBillOnCancel(booking, { patient = true } = {}) {
         businessId: booking.owner_id, paymentId: bill.payment_id, reason: 'other', clientRequestId: cancelRequestId(booking),
         note: byBusiness ? 'The booking was cancelled' : 'The customer cancelled the booking in time',
         actorId: byBusiness ? booking.cancelled_by : booking.owner_id,
+        ...(patient ? {} : { pressed: false }), // the sweep asks every few minutes
       });
     } catch (err) {
       if (err.code === 'refunded') return;
+      // Its own refund is on record and open: it is tried again (reconcilePaymentRefunds), or a person at Pantopus looks at it. Given back by hand as
+      // well, the customer would have it twice.
+      if (err.refundRequest?.requestId === businessRefunds().requestIdFor(bill.payment_id, cancelRequestId(booking))
+        && ['pending', 'requires_action'].includes(err.refundRequest.status)) return;
       // Not made yet: Stripe or the database didn't answer, or another refund is going through.
       const notYet = !(err.statusCode < 500) || ['refund_in_progress', 'payment_changed'].includes(err.code);
       if (schedulingOn() && ((patient && notYet) || err.refundRequest?.providerRefundId)) return;

@@ -201,6 +201,7 @@ function GigDetails({ gigId }: { gigId: string }) {
 
   // Refresh offers after local mutations as well as socket bid events.
   const [offersRefreshKey, setOffersRefreshKey] = useState(0);
+  const [hasOffers, setHasOffers] = useState(false);
 
   // ---------- Loaders ----------
   useEffect(() => {
@@ -557,6 +558,7 @@ function GigDetails({ gigId }: { gigId: string }) {
                 isMyGig={isMyGig}
                 asBusiness={asBusiness}
                 iAmWorker={iAmWorker}
+                hasOffers={hasOffers}
                 myReviewAt={myReviewAt}
                 onAction={(action) => {
                   switch (action) {
@@ -964,10 +966,11 @@ function GigDetails({ gigId }: { gigId: string }) {
               <PosterCard onAsked={setAskedBid} gigId={gigId} setPrice={setPrice} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />
             </ErrorBoundary>}
             {launchFeatures.openGigs && setPrice && isMyGig && <ErrorBoundary>
-              <OfferPicks actorId={currentUserId} asked={asked} gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} compare={scope} />
+              <OfferPicks onWaiting={setHasOffers} actorId={currentUserId} asked={asked} gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} compare={scope} />
             </ErrorBoundary>}
             {launchFeatures.openGigs && !setPrice && <ErrorBoundary>
               <OffersPanel
+                onWaiting={setHasOffers}
                 asked={asked}
                 actorId={currentUserId}
                 gigId={gigId}
