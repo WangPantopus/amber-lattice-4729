@@ -1,11 +1,13 @@
 package app.pantopus.android.ui.screens.businesses.ways
 
 import app.pantopus.android.core.routing.ExternalLinks
+import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.scheduling.OtherWaysDto
 import app.pantopus.android.data.api.models.scheduling.ServiceWayDto
 import app.pantopus.android.ui.screens.business_profile.BusinessOtherLocation
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileMapper
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
+import java.time.LocalDateTime
 
 /** What one of a service's ways does in this app. */
 sealed interface ServiceWayAction {
@@ -56,6 +58,16 @@ internal fun serviceWays(
         val action = way.action(booking, places)?.takeIf { way.label.isNotBlank() } ?: return@mapNotNull null
         ServiceWay(way.key, way.label, way.detail?.takeIf { it.isNotBlank() }, action)
     }
+
+/** Where a business's services can be had by walking in, its main place too. */
+internal fun walkInPlacesOf(
+    answer: BusinessPublicResponse?,
+    now: LocalDateTime?,
+): List<BusinessOtherLocation> {
+    val named = answer?.catalog.orEmpty().flatMap { it.ways.orEmpty() }.flatMap { it.locationIds.orEmpty() }.toSet()
+    if (answer == null || named.isEmpty()) return emptyList()
+    return BusinessProfileMapper.places(answer.locations.filter { it.id in named }, answer.hours, answer.specialHours, now)
+}
 
 private fun ServiceWayDto.action(
     booking: BusinessServiceBooking?,

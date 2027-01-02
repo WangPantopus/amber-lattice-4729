@@ -38,13 +38,6 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
-/** Where a tap on [OtherWaysPage] leads outside it. */
-data class OtherWaysDoors(
-    val onOpenChat: (GigOpenChatEvent) -> Unit = {},
-    /** The business's page at this service, by its username: an estimate is asked there when the link can't say with what. */
-    val onOpenBusiness: (username: String, itemId: String?) -> Unit = { _, _ -> },
-)
-
 /**
  * A booking link that can't be used now, switched off or paused, where the business offers something else for the
  * service: walk in, an estimate, a call or its website. Opened again once booking is back, the same link books.
@@ -154,3 +147,10 @@ private fun Modifier.panel(): Modifier =
         .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
         .background(PantopusColors.appSurface)
         .padding(Spacing.s4)
+
+/** Where a tap on [OtherWaysPage] leads outside it. */
+data class OtherWaysDoors(
+    val onOpenChat: (GigOpenChatEvent) -> Unit = {},
+    /** The business's page at this service, by its username: an estimate is asked there when the link can't say with what. */
+    val onOpenBusiness: (username: String, itemId: String?) -> Unit = { _, _ -> },
+)

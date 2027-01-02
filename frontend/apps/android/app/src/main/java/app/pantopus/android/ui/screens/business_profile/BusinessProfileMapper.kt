@@ -26,6 +26,7 @@ import app.pantopus.android.ui.screens.business_profile.storefront.soldAtSome
 import app.pantopus.android.ui.screens.businesses.MyBusinessesViewModel
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory
 import app.pantopus.android.ui.screens.businesses.ways.serviceWays
+import app.pantopus.android.ui.screens.businesses.ways.walkInPlacesOf
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.time.Duration
@@ -98,7 +99,7 @@ object BusinessProfileMapper {
 
         val serviceArea = buildServiceArea(primaryLocation, profile)
         val phoneNumber = profile?.publicPhone ?: primaryLocation?.phone
-        val walkInPlaces = walkInPlaces(publicResponse, now)
+        val walkInPlaces = walkInPlacesOf(publicResponse, now)
         val walkInIds = walkInPlaces.map { it.id }.toSet()
         val services = (publicResponse?.catalog ?: emptyList()).map { buildService(it, detail, walkInIds, booksHere) }
 
@@ -359,16 +360,6 @@ object BusinessProfileMapper {
     ): List<BusinessOtherLocation> {
         if (answer == null || mainId == null) return emptyList()
         return places(answer.locations.filter { it.id != mainId }, answer.hours, answer.specialHours, now)
-    }
-
-    /** Where its services can be had by walking in, its main place too. */
-    private fun walkInPlaces(
-        answer: BusinessPublicResponse?,
-        now: LocalDateTime?,
-    ): List<BusinessOtherLocation> {
-        val named = answer?.catalog.orEmpty().flatMap { it.ways.orEmpty() }.flatMap { it.locationIds.orEmpty() }.toSet()
-        if (answer == null || named.isEmpty()) return emptyList()
-        return places(answer.locations.filter { it.id in named }, answer.hours, answer.specialHours, now)
     }
 
     /** Each place as the public page gives it, with its own hours, holidays and clock. */

@@ -36,6 +36,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
 
+private const val STATUS_PAUSED = "paused"
+
 /**
  * C5 Booking landing / booker profile — the public page an invitee lands on at
  * `/book/:slug` (and the one-off `/book/o/:token` entry, which skips straight
@@ -168,17 +170,6 @@ class BookerLandingViewModel
             _state.value = other?.let(BookerLandingUiState::CannotBook) ?: landing
         }
 
-        /** The page is off, paused or without the service the link names: its business may offer something else for it. */
-        private fun cantBeBooked(
-            wanted: String,
-            answer: NetworkResult<PublicBookingPageResponse>,
-            landing: BookerLandingUiState,
-        ): Boolean =
-            when (answer) {
-                is NetworkResult.Success -> answer.data.status == STATUS_PAUSED || answer.data.eventTypes.none { it.slug == wanted }
-                is NetworkResult.Failure -> landing is BookerLandingUiState.Terminal
-            }
-
         /** Its times were up when the service, or the page, was switched off or paused. */
         fun cannotBook(other: OtherWays) {
             _state.value = BookerLandingUiState.CannotBook(other)
@@ -237,19 +228,6 @@ class BookerLandingViewModel
             return decoded.toTerminalState()?.let { BookerLandingUiState.Terminal(it) }
                 ?: BookerLandingUiState.Error(decoded.landingMessage())
         }
-
-        /** "3 sessions · $150 · Haircut". */
-        private fun PackageDto.toRowUi(): PackageRowUi =
-            PackageRowUi(
-                id = id,
-                name = name,
-                detail =
-                    listOfNotNull(
-                        "$sessionsCount session${if (sessionsCount == 1) "" else "s"}",
-                        MoneyAndFlag.formatPrice(priceCents, currency),
-                        service?.name,
-                    ).joinToString(" · "),
-            )
 
         fun buyRoute(row: PackageRowUi): String = SchedulingRoutes.buyPackage(row.id, slug)
 
@@ -329,13 +307,36 @@ class BookerLandingViewModel
 
         private companion object {
             const val SECONDS_PER_MINUTE = 60L
-            const val STATUS_PAUSED = "paused"
             const val PAYING = "payingForBooking"
         }
     }
 
 private val DAY = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
 private const val MAX_SERVICE_DAYS = 730L
+
+/** The page is off, paused or without the service the link names: its business may offer something else for it. */
+private fun cantBeBooked(
+    wanted: String,
+    answer: NetworkResult<PublicBookingPageResponse>,
+    landing: BookerLandingUiState,
+): Boolean =
+    when (answer) {
+        is NetworkResult.Success -> answer.data.status == STATUS_PAUSED || answer.data.eventTypes.none { it.slug == wanted }
+        is NetworkResult.Failure -> landing is BookerLandingUiState.Terminal
+    }
+
+/** "3 sessions · $150 · Haircut". */
+private fun PackageDto.toRowUi(): PackageRowUi =
+    PackageRowUi(
+        id = id,
+        name = name,
+        detail =
+            listOfNotNull(
+                "$sessionsCount session${if (sessionsCount == 1) "" else "s"}",
+                MoneyAndFlag.formatPrice(priceCents, currency),
+                service?.name,
+            ).joinToString(" · "),
+    )
 
 /** A day is in the business calendar, even for work at the customer's home. No fallback to the phone's zone. */
 private fun PublicBookingPageResponse.preferredBusinessDay(raw: String?): LocalDate? {
