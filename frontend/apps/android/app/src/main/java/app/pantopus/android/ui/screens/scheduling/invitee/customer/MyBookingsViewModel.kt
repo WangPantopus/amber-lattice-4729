@@ -9,6 +9,7 @@ import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.BookingMoneyDto
 import app.pantopus.android.data.api.models.scheduling.MyWaitlistEntryDto
+import app.pantopus.android.data.api.models.scheduling.SameProviderResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection.HTTP_CONFLICT
@@ -371,10 +373,37 @@ class MyBookingsViewModel
                 }
         }
 
+        private fun isCurrent(visit: SameProviderVisit): Boolean {
+            val owner = customer ?: return false
+            if (customerId() != owner || !online.value) return false
+            val list = _state.value as? MyBookingsUiState.Loaded ?: return false
+            return list.groups.any { group -> group.rows.any { (it.footer as? BookingRowFooter.BookAgain)?.visit == visit } }
+        }
+
+        /** Runs in the visible row's scope. A second tap or a late answer cannot open a different row or account. */
+        internal suspend fun sameProvider(
+            visit: SameProviderVisit,
+            recheck: Boolean = false,
+        ): NetworkResult<SameProviderResponse>? {
+            if (!isCurrent(visit)) return null
+            if (recheck) {
+                if (openJob?.isActive == true || _openManage.value != null) return null
+                openJob = currentCoroutineContext().job
+            }
+            try {
+                val result = repo.sameProviderFor(visit.bookingId)
+                currentCoroutineContext().ensureActive()
+                return result.takeIf { isCurrent(visit) }
+            } finally {
+                if (recheck && openJob === currentCoroutineContext().job) openJob = null
+            }
+        }
+
         /** Book again, on Past: they are off to the booking page, and the read on their way back looks for what they booked. */
         fun bookingAgain() {
             // A read from before the tap can't be the one that finds it.
             readJob?.cancel()
+            openJob?.cancel()
             bookedAgain = true
         }
 
@@ -567,7 +596,7 @@ class MyBookingsViewModel
                 // page, which /my-bookings names only while the page is live.
                 footer =
                     money?.payFooter()
-                        ?: pageSlug?.takeIf { dimmed && it.isNotBlank() }?.let { BookingRowFooter.BookAgain(it) },
+                        ?: pageSlug?.takeIf { dimmed && it.isNotBlank() }?.let { BookingRowFooter.BookAgain(it, providerVisit(customer)) },
                 review = reviewable[id],
             )
         }
