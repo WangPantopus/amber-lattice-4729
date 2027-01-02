@@ -39,7 +39,7 @@ const { businessNameOf } = require('../services/scheduling/bookingNotifyService'
 const { isBlocked } = require('../services/blockService');
 const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, serviceNameOf, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
 const { money: moneyText } = require('../services/businessMoney/shared');
-const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
+const { customerZone, hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 
 // ---------- page lookup helpers ----------
@@ -908,7 +908,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       start_at: booking.start_at,
       end_at: booking.end_at,
       invitee_name: booking.invitee_name,
-      invitee_timezone: booking.invitee_timezone,
+      invitee_timezone: await customerZone(booking),
       location_mode: booking.location_mode,
       location_detail: booking.location_detail,
       previous_start_at: booking.previous_start_at,
@@ -948,7 +948,7 @@ router.get('/booking/:token/available-slots', previewLimiter, asyncHandler(async
     eventType: bookingService.eventTypeFor(booking, eventType),
     from: req.query.from,
     to: req.query.to,
-    viewerTimezone: req.query.tz || booking.invitee_timezone,
+    viewerTimezone: req.query.tz || await customerZone(booking),
     excludeBookingId: booking.id,
     hostUserId: booking.host_user_id,
   });
@@ -967,7 +967,7 @@ router.get('/booking/:token/ics', previewLimiter, asyncHandler(async (req, res) 
     summary: serviceNameOf(booking, eventType) || 'Appointment',
     description: eventType ? eventType.description || '' : '',
     location: (await placeForGuest(booking, eventType)).calendar,
-    attendeeEmail: booking.invitee_email || undefined,
+    // Not the guest's email: the link may have been passed on. The file in their own email names them.
     method: cancelled ? 'CANCEL' : 'REQUEST',
     sequence: booking.ics_sequence || 0, // monotonic iTIP revision (migration 167)
   });

@@ -176,6 +176,8 @@ async function preview(user, { role, subject = null, terms: sent = {}, repeat = 
   if (!row) await roomFor(user.id, read.terms);
   await oneVoice(user.id, read.terms);
   const atHome = role === 'buyer' ? await homeSheet(user, { home: read.home, terms: read.terms, row, shared }) : null;
+  // While a booking is allowed, "You pay to book" is only true once these words are saved: that ends what was allowed.
+  const ends = role === 'poster' && row?.config.auto && read.never && await autoHireOn(user) ? await require('./spend/taskPermission').standing(row) : null;
   const next = row ? row.revision + 1 : 1;
   const expiresAt = new Date(now.getTime() + CARD_MS).toISOString();
   const cardId = read.problems.length ? null : await storeCard(user.id, {
@@ -184,7 +186,7 @@ async function preview(user, { role, subject = null, terms: sent = {}, repeat = 
   });
   return {
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
-    terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: atHome?.choice === 'home' ? household().othersSee(read.others_see) : read.others_see, ends_line: read.ends_line, problems: read.problems,
+    terms: read.terms, summary: read.summary, allowed: read.allowed, never: ends ? read.never.map((line) => line.replace('You pay to book', 'Saving this ends the booking you allowed: then you pay to book, until you allow it again')) : read.never, others_see: atHome?.choice === 'home' ? household().othersSee(read.others_see) : read.others_see, ends_line: read.ends_line, problems: read.problems,
     levels: read.levels, ...(atHome ? { household: { choice: atHome.choice, options: atHome.options, existing: atHome.existing } } : {}), ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
     ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents, sums: read.sums } : {}), ...(read.automatic ? { automatic: read.automatic } : {}), ...(await beside(user, read, live, now, { kind: read.listing?.item_facts?.kind, said })),
     // Only for someone with private matches: that this looks there too, and what happens to a heads-up it was given.

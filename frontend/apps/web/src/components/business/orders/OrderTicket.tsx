@@ -9,6 +9,7 @@ import { toast } from '@/components/ui/toast-store';
 import { plural } from '@/components/business/insights/insightsFormat';
 import { badgeOf } from '@/components/storefront/orderWords';
 import { clockTime, orderProblem } from '@/components/storefront/storeWords';
+import ShippingSteps from './ShippingSteps';
 import DeliverySteps, { leftOf, type OpenAddresses } from './DeliverySteps';
 import HandOver from './HandOver';
 import RefundAsk from '@/components/orderHelp/RefundAsk';
@@ -49,7 +50,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, addre
   const prepaid = order.payment_mode === 'prepaid';
   // Picked up with the customer's four digits, and not with a tap.
   const coded = order.pickup_code_required === true;
-  const { delivery } = order;
+  const { delivery, shipping } = order;
   const badge = badgeOf(order, WORDS);
   // While the customer asks for it, the refund's own button is in what they ask.
   const mayRefund = may('refund') && !order.refund_ask?.actions.some(({ kind }) => kind === 'refund');
@@ -61,7 +62,8 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, addre
   const deadline = order.accept_deadline_at ? Date.parse(order.accept_deadline_at) : null;
   const minutesLeft = order.status === 'placed' && deadline !== null ? Math.max(0, Math.ceil((deadline - now) / 60_000)) : null;
   const noShowAt = order.no_show_available_at && Date.parse(order.no_show_available_at) > now ? clockTime(order.no_show_available_at, new Date(now)) : null;
-  const dueAt = (order.status === 'accepted' || order.status === 'preparing') && !order.scheduled_pickup_text ? clockTime(order.ready_by_at, new Date(now)) : null;
+  // A shipped one leaves within days: nobody waits for it at a minute.
+  const dueAt = !shipping && (order.status === 'accepted' || order.status === 'preparing') && !order.scheduled_pickup_text ? clockTime(order.ready_by_at, new Date(now)) : null;
 
   const run = async (work: () => Promise<TicketChange>, done: string) => {
     if (busy) return;
@@ -128,6 +130,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, addre
       )}
 
       {delivery && <DeliverySteps.About order={order} now={now} />}
+      {shipping && <ShippingSteps.About order={order} now={now} />}
       {delivery && <DeliverySteps.Photos businessId={businessId} order={order} />}
 
       {order.car_side && ['placed', 'accepted', 'preparing', 'ready'].includes(order.status) && (
@@ -174,13 +177,13 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, addre
       <div className="mt-auto pt-4">
         {may('accept') && (
           <>
-            <div role="radiogroup" aria-label={order.is_scheduled ? 'Time to make it' : 'Ready in'} className="mb-3 flex flex-wrap items-center gap-2">
+            {!shipping && <div role="radiogroup" aria-label={order.is_scheduled ? 'Time to make it' : 'Ready in'} className="mb-3 flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold text-app-text">{order.is_scheduled ? 'Time to make it' : 'Ready in'}</span>
               {[...new Set([...PREP, prep, defaultPrep])].sort((a, b) => a - b).map((minutes) => (
                 <button key={minutes} type="button" role="radio" aria-checked={prep === minutes} onClick={() => setPrep(minutes)} disabled={busy}
                   className={`h-10 rounded-full border px-4 text-sm font-bold ${prep === minutes ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border text-app-text hover:bg-app-hover'}`}>{minutes} min</button>
               ))}
-            </div>
+            </div>}
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={busy} data-testid="accept-order" className={`${main} bg-violet-600 hover:bg-violet-700`}
                 onClick={() => void run(async () => ({ order: (await storefrontOrders.acceptOrder(businessId, order.id, prep)).order }), prepaid && order.amount_due_cents !== 0 ? `Accepted ${order.order_number}. The card was charged.` : `Accepted ${order.order_number}.`)}>
@@ -195,8 +198,9 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, addre
             {may('ready') && <button type="button" disabled={busy} onClick={() => void move('ready', `${order.order_number} is packed.`)} data-testid="order-ready" className={`${main} bg-violet-600 hover:bg-violet-700`}>Packed</button>}
           </DeliverySteps>
         )}
+        {shipping && order.status !== 'placed' && <ShippingSteps businessId={businessId} order={order} seen={addresses} busyWith={busy} onPacked={may('ready') ? () => void move('ready', `${order.order_number} is packed.`) : undefined} onChanged={onChanged} onStale={onStale} />}
         {coded && <HandOver businessId={businessId} order={order} now={now} onChanged={onChanged} onStale={onStale} />}
-        {!delivery && (may('ready') || may('preparing') || (may('completed') && !coded) || may('no_show')) && (
+        {!delivery && !shipping && (may('ready') || may('preparing') || (may('completed') && !coded) || may('no_show')) && (
           <div className={`flex flex-wrap gap-2 ${coded && order.status === 'ready' ? 'mt-2' : ''}`}>
             {may('ready') && <button type="button" disabled={busy} onClick={() => void move('ready', `${order.customer.first_name || 'Your customer'} knows ${order.order_number} is ready.`)} data-testid="order-ready" className={`${main} bg-emerald-600 hover:bg-emerald-700`}>Ready for pickup</button>}
             {may('preparing') && <button type="button" disabled={busy} onClick={() => void move('preparing', `${order.order_number} is being made.`)} className={second}>Start making it</button>}
@@ -216,7 +220,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, addre
         {order.status === 'ready' && !prepaid && noShowAt && !may('no_show') && <p className="mt-2 text-xs text-app-text-secondary">If nobody comes, you can close it from {noShowAt}.</p>}
         {(may('cancel') || mayRefund) && (
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
-            {may('cancel') && <button type="button" disabled={busy} onClick={() => onDecline(order)} className="text-red-600 hover:underline">{delivery?.is_called_off ? 'Finish cancelling' : 'Cancel this order'}</button>}
+            {may('cancel') && <button type="button" disabled={busy} onClick={() => onDecline(order)} className="text-red-600 hover:underline">{(delivery ?? shipping)?.is_called_off ? 'Finish cancelling' : 'Cancel this order'}</button>}
             {mayRefund && <button type="button" disabled={busy} onClick={() => onRefund(order)} data-testid="refund-order" className="text-app-text hover:underline">Refund</button>}
           </div>
         )}

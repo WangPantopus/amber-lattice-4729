@@ -10,7 +10,8 @@ import { dealHolds } from '@pantopus/api';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { CouldNotLoad, PageFrame, RowsWaiting } from '@/components/takenCareOf/parts';
 import { toast } from '@/components/ui/toast-store';
-import { useItemDeals } from '@/lib/takenCareOf';
+import VerifyCard from '@/components/verify/VerifyCard';
+import { useAnyDeal } from '@/lib/takenCareOf';
 import { useDealsChanged } from '../DealControls';
 import { useDealPage } from '../guard';
 import { DEAL_KEY } from '../keys';
@@ -78,10 +79,10 @@ function Hours({ dealId, now, notice, onNotice, onAgain, onLeave }: { dealId: st
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
     </>
   );
-  if (words) return <ExactWords read={words.read} title="Change your hours" confirm="Change hours" saving={busy === 'change'} off={busy !== null || offline} onProof={(proof) => { void change(proof); }} onBack={() => { onNotice(null); setWords(null); }}>{said}</ExactWords>;
+  if (words) return <ExactWords read={words.read} heading={now.labels?.words} title="Change your hours" confirm="Change hours" saving={busy === 'change'} off={busy !== null || offline} onProof={(proof) => { void change(proof); }} onBack={() => { onNotice(null); setWords(null); }}>{said}</ExactWords>;
   return (
     <HoursFields words={now.hours} value={hours} refused={refused} blocked={!!now.blocked} save={now.save} busy={busy === 'words'} off={offline} onChange={() => { setRefused(null); onNotice(null); }} onSave={(chosen) => { void readWords(chosen); }} onBack={onLeave}>
-      {now.blocked ? <InfoCard tone="warn" title={now.blocked.line} status testId="hold.hours.blocked" /> : said}
+      {now.blocked?.needs?.length ? <VerifyCard blocked={now.blocked} back={hoursPath(dealId)} /> : now.blocked ? <InfoCard tone="warn" title={now.blocked.line} status testId="hold.hours.blocked" /> : said}
     </HoursFields>
   );
 }
@@ -91,7 +92,7 @@ export default function ChangeHours({ dealId }: { dealId: string }) {
   const inside = useSearchParams().get('back') === '1';
   const changed = useDealsChanged();
   const [notice, setNotice] = useState<string | null>(null);
-  const allowed = useDealPage(useItemDeals(), hoursPath(dealId), dealPath(dealId));
+  const allowed = useDealPage(useAnyDeal(), hoursPath(dealId), dealPath(dealId));
   const read = useQuery({ queryKey: [...DEAL_KEY, dealId, 'hold-hours'], queryFn: () => dealHolds.getHoldHours(dealId), enabled: allowed, staleTime: 0, gcTime: 0, refetchOnWindowFocus: true, retry: (count, error) => count < 1 && (statusOf(error) ?? 500) >= 500 });
   const [left, setLeft] = useState(false);
   useNotices(allowed && !left, () => { void read.refetch(); });
@@ -110,7 +111,7 @@ export default function ChangeHours({ dealId }: { dealId: string }) {
   });
   useEffect(() => { if (none) router.replace(dealPath(dealId)); }, [none, router, dealId]);
   return (
-    <PageFrame title="Change hours" back={dealPath(dealId)} onBack={leave} testId="hold.screen">
+    <PageFrame title={read.data?.labels?.hours ?? 'Change hours'} back={dealPath(dealId)} onBack={leave} testId="hold.screen">
       {read.data ? <Hours dealId={dealId} now={read.data} notice={notice} onNotice={setNotice} onAgain={async () => (await read.refetch()).data ?? null} onLeave={leave} />
         : read.isError && !missing && !left ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us. Your hours are as they were." trying={read.isFetching} onRetry={() => { void read.refetch(); }} testId="hold.error" /> : <RowsWaiting rows={4} label="Loading" />}
     </PageFrame>

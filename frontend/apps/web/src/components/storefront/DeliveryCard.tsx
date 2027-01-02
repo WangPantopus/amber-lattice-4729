@@ -24,16 +24,19 @@ const FIELDS: { key: Key; label: string; max: number; complete: string; optional
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
 
 /**
- * Where an order goes that the shop brings, for whoever ordered it: read by itself, only here, and gone from this page's memory with it. While it
+ * Where an order goes that the shop brings or ships, for whoever ordered it: read by itself, only here, and gone from this page's memory with it. While it
  * isn't on its way it can be put right here, in the same ZIP code. Below it, what the shop left out.
  */
 export default function DeliveryCard({ order, guest, onChanging, onMissing }: { order: BuyerOrder; guest: { token: string; proof?: string } | null; /** While somebody types here, the page leaves this card where it is. */ onChanging: (open: boolean) => void; /** "What was missing?", while that can be said item by item. */ onMissing?: () => void }) {
   const queryClient = useQueryClient();
   const [changing, setOpen] = useState(false);
   const setChanging = (open: boolean) => { setOpen(open); onChanging(open); };
-  const delivery = order.delivery!;
+  const ships = Boolean(order.shipping);
+  const delivery = (order.delivery ?? order.shipping)!;
+  // Only one the shop brings itself has these.
+  const { how, proof, seal } = order.delivery ?? { how: null, proof: null, seal: null };
   // Called for at the shop after all: where it was to go says nothing any more.
-  const over = ['declined', 'expired', 'cancelled'].includes(order.status) || delivery.how === 'collected';
+  const over = ['declined', 'expired', 'cancelled'].includes(order.status) || how === 'collected';
   const key = [...ORDERS_KEY, 'address', order.id];
   const read = useQuery({
     queryKey: key,
@@ -53,13 +56,13 @@ export default function DeliveryCard({ order, guest, onChanging, onMissing }: { 
         <div className="flex items-start gap-3">
           <House className="mt-0.5 h-5 w-5 shrink-0 text-app-business" aria-hidden />
           <div className="min-w-0 flex-1">
-            <h2 className="text-xs font-semibold text-app-text-secondary">{order.status === 'completed' ? 'Delivered to' : 'Goes to'}</h2>
+            <h2 className="text-xs font-semibold text-app-text-secondary">{order.status === 'completed' ? 'Delivered to' : ships ? 'Ships to' : 'Goes to'}</h2>
             <p className="break-words font-semibold text-app-text" data-testid="delivery-address" aria-busy={read.isPending}>{title}</p>
             {address && <p className="break-words text-sm text-app-text">{address.city}, {address.state} {address.zip}</p>}
             {address?.way_in && <p className="mt-2 break-words text-sm text-app-text"><span className="font-semibold">Delivery note:</span> {address.way_in}</p>}
             <p className="mt-1 text-sm text-app-text-secondary">
               {removed ? `On ${day(removed)}, as it is for every order.` : read.isError ? orderProblem(read.error).text
-                : order.status === 'completed' ? 'The shop doesn’t see it any more. It’s erased 30 days after delivery, or later while a refund is open.' : 'Only staff filling this order see it.'}
+                : order.status === 'completed' ? 'The shop doesn’t see it any more. It’s erased 30 days after delivery, or later while a refund is open.' : ships && delivery.state === 'out' ? 'The shop doesn’t see it while it’s on its way.' : 'Only staff filling this order see it.'}
             </p>
             {read.isError && <button type="button" onClick={() => void read.refetch()} className="min-h-11 text-sm font-semibold text-violet-700 hover:underline">Try again</button>}
             {address && delivery.can_change_address && (
@@ -68,10 +71,10 @@ export default function DeliveryCard({ order, guest, onChanging, onMissing }: { 
           </div>
         </div>
       )}
-      {!over && order.status === 'completed' && (delivery.proof || delivery.seal) && (
+      {!over && order.status === 'completed' && (proof || seal) && (
         <div className="mt-4 border-t border-app-border-subtle pt-2">
-          {delivery.proof && <DoorPhotoRow proof={delivery.proof} testId="delivery-door-photo" load={() => asMyself(() => storefrontOrders.getOwnDeliveryPhoto(order.id, guest?.token, guest?.proof))} />}
-          {delivery.seal && <SealRow seal={delivery.seal} testId="delivery-seal-row" load={() => asMyself(() => storefrontOrders.getOwnDeliverySeal(order.id, guest?.token, guest?.proof))} />}
+          {proof && <DoorPhotoRow proof={proof} testId="delivery-door-photo" load={() => asMyself(() => storefrontOrders.getOwnDeliveryPhoto(order.id, guest?.token, guest?.proof))} />}
+          {seal && <SealRow seal={seal} testId="delivery-seal-row" load={() => asMyself(() => storefrontOrders.getOwnDeliverySeal(order.id, guest?.token, guest?.proof))} />}
           {onMissing && <button type="button" onClick={onMissing} data-testid="report-missing" className="min-h-11 text-left text-sm font-semibold text-violet-700 hover:underline">Report something missing</button>}
         </div>
       )}
@@ -127,7 +130,7 @@ function AddressSheet({ order, address, send, onDone, onClose, onStale }: {
   const box = 'w-full rounded-xl border bg-app-surface px-3 text-base text-app-text focus:border-violet-600 focus:outline-none focus:ring-2 focus:ring-violet-600/30 sm:text-sm';
   const edge = (key: string) => (problem?.field === key ? 'border-red-600' : 'border-app-border-strong');
   return (
-    <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title="Change the address" subhead={`${order.business.name} brings order ${order.order_number} here. The price stays the same.`}
+    <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title="Change the address" subhead={`${order.business.name} ${order.shipping ? 'ships' : 'brings'} order ${order.order_number} here. The price stays the same.`}
       footer={(
         <div className="flex gap-3">
           <button type="button" disabled={busy} onClick={onClose} className="h-11 flex-1 rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">Keep it</button>

@@ -413,7 +413,7 @@ const HEADINGS = Object.freeze({ price: 'Price and delivery', confirmed: 'What t
 async function receipt(user, offerId) {
   // A task can have more than one attempt on the same bid. Its receipt follows the latest one.
   const { data, error } = await supabaseAdmin.from('AgentAttempt')
-    .select('id, user_id, spend_category, provider_ref, payment_id, dispatch_state, occurrence_start_at, occurrence_end_at, terms_snapshot, events, reserved_cents, reservation_state, provider_hold_expires_at, watch:watch_id(user_id, permission)')
+    .select('id, user_id, spend_category, provider_ref, payment_id, dispatch_state, occurrence_start_at, occurrence_end_at, terms_snapshot, events, reserved_cents, reservation_state, processor_payment_state, provider_hold_expires_at, watch:watch_id(user_id, permission)')
     .eq('user_id', user.id).eq('provider_kind', 'pantopus_native').eq('provider_ref', offerId)
     .in('spend_category', ['shopping', 'home_service']).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
   if (error) throw new Error(`Receipt read failed: ${error.message}`);
@@ -430,7 +430,7 @@ async function receipt(user, offerId) {
   const when = (value) => words.near(words.at(value, permission.zone), now);
   const held = data.events.find((one) => one.did === 'held');
   return {
-    offer_id: offerId, for: 'item', headings: HEADINGS, title, price: words.dollars(data.reserved_cents), parts: terms.delivery_cents ? `${words.dollars(terms.item_cents)} + ${words.dollars(terms.delivery_cents)}` : null, free_until: held?.free_until || null, card_until: data.provider_hold_expires_at,
+    offer_id: offerId, for: 'item', headings: HEADINGS, title, price: words.dollars(data.reserved_cents), parts: terms.delivery_cents ? `${words.dollars(terms.item_cents)} + ${words.dollars(terms.delivery_cents)}` : null, free_until: held?.free_until || null, card_until: data.processor_payment_state === 'authorized' ? data.provider_hold_expires_at : null,
     // As on the way to it (receiptsFor): none when nothing of it is held or was charged.
     month: data.reservation_state === 'reserved' ? monthView(await monthOf(user.id, permission.zone), permission) : null,
     allowed: { text: permission.text, text_version: permission.text_version, given: when(permission.given_at), verified: BODY_VERIFIED[permission.proof.by], card: `${BRANDS[String(card.brand).toLowerCase()] || 'Card'} ending in ${card.last4}` },

@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.CardHoldSheetDto
+import app.pantopus.android.data.api.models.deals.HoldLabelsDto
 import app.pantopus.android.data.api.models.deals.HoldPermissionDto
 import app.pantopus.android.data.api.models.deals.HoldSheetDto
 import app.pantopus.android.data.api.models.deals.HoldWordsDto
@@ -27,7 +28,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
-/** One yes after the other: one match (07A), one hold on one card (07B), and the exact words before they prove who they are. */
+/**
+ * One yes after the other: one match (07A), one hold on one card (07B), and the exact words before they prove who they are. For a
+ * task the first yes was "Handle everything" itself, and the page begins with the card.
+ */
 enum class HoldStep { Reserve, Card, Hours, Words }
 
 data class HoldPermissionUi(
@@ -51,11 +55,18 @@ data class HoldPermissionUi(
     /** The hours are being chosen. */
     val hoursToChoose: CardHoldSheetDto? get() = sheet?.takeIf { step == HoldStep.Hours && it.blocked == null && !gone }?.hold
 
+    val labels: HoldLabelsDto get() = sheet?.labels ?: HoldLabelsDto()
+
+    /** Back from here leaves the page. */
+    val isFirst: Boolean get() = step == sheet.first
+
     override fun toString(): String = "HoldPermissionUi($step)"
 }
 
+private val HoldSheetDto?.first: HoldStep get() = if (this != null && reserve == null) HoldStep.Card else HoldStep.Reserve
+
 /**
- * The two yeses of a buyer (docs/product/deal-agent/13-spending-rules.md, section 5; 09-commitment-contract.md, sections 10.2 and
+ * The two yeses of a buyer, and the second one of a poster (21-hiring-hold-contract.md; docs/product/deal-agent/13-spending-rules.md, section 5; 09-commitment-contract.md, sections 10.2 and
  * 10.3). Nothing is allowed before the server said so: an answer that got lost is looked up, never taken for a yes.
  */
 @HiltViewModel
@@ -68,6 +79,9 @@ class HoldPermissionViewModel
         network: NetworkMonitor,
     ) : ViewModel() {
         val dealId: String = checkNotNull(saved[DEAL_KEY])
+
+        /** The task it is for, where the page was opened from one. */
+        val gigId: String? = saved[GIG_KEY]
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(HoldPermissionUi())
         val ui: StateFlow<HoldPermissionUi> = _ui.asStateFlow()
@@ -106,11 +120,11 @@ class HoldPermissionViewModel
                 // What was ticked was for the search as it was.
                 !same ->
                     kept.copy(
-                        step = HoldStep.Reserve,
+                        step = read.first,
                         draft = HoldDraft.of(read.hold),
                         words = null,
                         asked = null,
-                        problem = CHANGED.takeIf { sheet != null },
+                        problem = read.changed.takeIf { sheet != null },
                     )
                 read.hold.cards.none { it.id == draft.cardId && it.can } ->
                     kept.copy(draft = draft.copy(cardId = HoldDraft.of(read.hold).cardId))
@@ -126,8 +140,9 @@ class HoldPermissionViewModel
         fun back(): Boolean {
             val now = _ui.value
             if (now.working) return true
+            if (now.isFirst) return false
             when (now.step) {
-                HoldStep.Reserve -> return false
+                HoldStep.Reserve -> Unit
                 HoldStep.Card -> go(HoldStep.Reserve)
                 HoldStep.Hours, HoldStep.Words -> go(HoldStep.Card)
             }
@@ -164,10 +179,11 @@ class HoldPermissionViewModel
             val now = _ui.value
             val asked = now.asked ?: return
             if (now.working) return
+            wasUsed = false
             _ui.update { it.copy(working = true, problem = null) }
             viewModelScope.launch {
                 val outcome =
-                    proof.ask({ nowStands(asked) }) { token, verifiedBy ->
+                    proof.ask({ nowStands(asked) }, now.sheet?.labels?.proof) { token, verifiedBy ->
                         holds.allow(dealId, asked.copy(verifiedBy = verifiedBy), token)
                     }
                 when (outcome) {
@@ -175,21 +191,33 @@ class HoldPermissionViewModel
                     HoldProof.Outcome.Closed -> _ui.update { it.copy(working = false) }
                     is HoldProof.Outcome.NotProven -> _ui.update { it.copy(working = false, problem = outcome.message) }
                     is HoldProof.Outcome.Refused ->
-                        if (outcome.error.dealCode == TEXT_CHANGED) {
-                            askWords(asked.copy(textKey = null), outcome.error.message)
-                        } else {
-                            refused(outcome.error)
+                        when {
+                            outcome.error.dealCode == TEXT_CHANGED -> askWords(asked.copy(textKey = null), outcome.error.message)
+                            // The page says what stands.
+                            wasUsed ->
+                                _ui.update {
+                                    it.copy(working = false, step = it.sheet.first, words = null, asked = null, problem = null)
+                                }
+                            else -> refused(outcome.error)
                         }
                 }
             }
         }
 
-        /** What stands now is what they said yes to, and it didn't before. */
-        private suspend fun nowStands(yes: HoldYes): Boolean {
+        /** The yes counted although its answer was lost, and it was used already: somebody is booked. */
+        private var wasUsed = false
+
+        /** What stands now is what they said yes to, and it didn't before. Null: it was used already, so there is nothing to ask for. */
+        private suspend fun nowStands(yes: HoldYes): Boolean? {
             val before = _ui.value.sheet?.given
             val wanted = if (yes.hold == null) HoldPermissionDto.RESERVE else HoldPermissionDto.HOLD
-            val given = (holds.sheet(dealId) as? NetworkResult.Success)?.data?.given
-            return given?.state == wanted && given != before
+            val fresh = (holds.sheet(dealId) as? NetworkResult.Success)?.data
+            if (fresh?.isTask == true && fresh.given == null && fresh.blocked != null) {
+                wasUsed = true
+                _ui.update { it.with(fresh).copy(working = true) }
+                return null
+            }
+            return fresh?.given?.state == wanted && fresh.given != before
         }
 
         /** The server's own words; what it was about is read once more, since something there changed. */
@@ -202,6 +230,8 @@ class HoldPermissionViewModel
                     now == null -> null
                     // A 404 beside a page that is there: the card.
                     error == NetworkError.NotFound -> "This card isn’t there any more. Choose another one."
+                    // It stands on the page already, with the way out.
+                    error.message == now.blocked?.line -> null
                     else -> error.message
                 }
             // It was about something that is chosen on the page before; who they are is still asked on this one.
@@ -230,6 +260,8 @@ class HoldPermissionViewModel
             const val DEAL_KEY = "dealId"
             private const val TEXT_CHANGED = "TEXT_CHANGED"
             private const val FORBIDDEN = 403
-            private const val CHANGED = "Your search has changed. Look at it again first."
+            const val GIG_KEY = "gig"
+
+            private val HoldSheetDto.changed: String get() = (labels ?: HoldLabelsDto()).changed
         }
     }

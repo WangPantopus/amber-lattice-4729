@@ -793,7 +793,16 @@ internal fun publicProfileRoute(userId: String): String = ChildRoutes.publicProf
 
 internal fun settingsPaymentsRoute(): String = ChildRoutes.SETTINGS_PAYMENTS
 
-internal fun addHomeRoute(): String = ChildRoutes.ADD_HOME
+internal fun editTaskRoute(gigId: String): String = ChildRoutes.editGig(gigId)
+
+/** [comesBack]: once the home is added, to the page it was opened from, instead of to the home. */
+internal fun addHomeRoute(comesBack: Boolean = false): String =
+    if (comesBack) "${ChildRoutes.ADD_HOME}?${ChildRoutes.COMES_BACK}=true" else ChildRoutes.ADD_HOME
+
+/** Where a document about a home stands that is being looked at. */
+internal fun homeStatusRoute(homeId: String): String = ChildRoutes.waitingRoom(homeId)
+
+internal fun editProfileRoute(): String = ChildRoutes.EDIT_PROFILE
 
 internal fun listingDetailPattern(): String = ChildRoutes.LISTING_DETAIL
 
@@ -807,6 +816,11 @@ internal fun composeListingRoute(): String = ChildRoutes.COMPOSE_LISTING
 
 /** Posting a task, as Create or ask's "Post a task" opens it. */
 internal fun postTaskRoute(): String = ChildRoutes.composeGig(GigsCategory.All.key)
+
+/** The Marketplace, and the list of open tasks. */
+internal fun marketplaceRoute(): String = ChildRoutes.MARKETPLACE
+
+internal fun tasksRoute(): String = ChildRoutes.GIGS_FEED
 
 /** A seller's offers on an item. */
 internal fun listingOffersRoute(listingId: String): String = ChildRoutes.listingOffers(listingId)
@@ -849,7 +863,8 @@ private object ChildRoutes {
     const val MY_HOMES = "homes/my-homes"
     const val MY_CLAIMS = "homes/my-claims"
     const val ADD_HOME = "homes/add"
-    const val ADD_HOME_WITH_TARGET = "$ADD_HOME?joinHome={joinHome}&address={address}"
+    const val COMES_BACK = "comesBack"
+    const val ADD_HOME_WITH_TARGET = "$ADD_HOME?joinHome={joinHome}&address={address}&$COMES_BACK={$COMES_BACK}"
 
     fun joinHome(homeId: String): String = "$ADD_HOME?joinHome=$homeId"
 
@@ -3157,7 +3172,7 @@ private fun NavHostController.navigateToRootTab(
  * A verify-sheet door opens its real flow (Wedge v2 D3); the Place dashboard and the Place detail pages share it. The
  * fast checks (FASTVERIFY) open on the per-way verify route, with [address] for their words.
  */
-private fun NavHostController.openPlaceVerify(
+internal fun NavHostController.openPlaceVerify(
     method: PlaceVerifyMethod,
     homeId: String,
     address: String = "",
@@ -9119,6 +9134,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 navController.popBackStack()
                                 navController.navigate(ChildRoutes.gigDetail(gigId))
                             },
+                            onPermission = { dealId, gigId ->
+                                // Back from there leads to the task: it is posted, and stays so.
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.gigDetail(gigId))
+                                navController.openOnce(HoldPages.permission(dealId, gigId))
+                            },
                             preselectedCategoryKey = raw,
                         )
                     }
@@ -9435,6 +9456,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             onOpenGigDetail = { gigId ->
                                 navController.popBackStack()
                                 navController.navigate(ChildRoutes.gigDetail(gigId))
+                            },
+                            onPermission = { dealId, gigId ->
+                                // Back from there leads to the task: it is posted, and stays so.
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.gigDetail(gigId))
+                                navController.openOnce(HoldPages.permission(dealId, gigId))
                             },
                             preselectedCategoryKey = null,
                         )
@@ -11356,8 +11383,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 nullable = true
                                 defaultValue = null
                             },
+                            navArgument(ChildRoutes.COMES_BACK) {
+                                type = NavType.BoolType
+                                defaultValue = false
+                            },
                         ),
                 ) { entry ->
+                    // Opened from a page that waits for a home: that page has the next step.
+                    val comesBack = entry.arguments?.getBoolean(ChildRoutes.COMES_BACK) == true
                     // Opened from the Place tab (or Today's add-home request, which lands as the Place tab does):
                     // a Home it creates is the tab's root once a fresh list says it can be opened.
                     val opensPlace =
@@ -11371,7 +11404,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenHomes = { homeId ->
                             navController.popBackStack()
                             val host = currentPlaceHost
-                            if (homeId != null && host != null) {
+                            if (comesBack) {
+                                Unit
+                            } else if (homeId != null && host != null) {
                                 host.landOnAddedHome(homeId)
                                 navController.openTabRoot(PantopusRoute.Place)
                             } else {
@@ -11386,7 +11421,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenVerify = { homeId ->
                             navController.popBackStack()
                             val host = currentPlaceHost
-                            if (host != null) {
+                            if (comesBack) {
+                                Unit
+                            } else if (host != null) {
                                 verifyHomeId = homeId
                                 host.landOnAddedHome(homeId)
                                 navController.openTabRoot(PantopusRoute.Place)
@@ -12362,6 +12399,9 @@ private fun otherRouteForGoTo(key: String): String? =
         "marketplace" -> ChildRoutes.MARKETPLACE.takeIf { LaunchFeatures.marketplace }
         "post_task" -> ChildRoutes.quickPostGig(GigsCategory.All.key).takeIf { LaunchFeatures.openGigs }
         "my_tasks" -> ChildRoutes.MY_TASKS.takeIf { LaunchFeatures.openGigs }
+        "tasks" -> ChildRoutes.GIGS_FEED.takeIf { LaunchFeatures.openGigs }
+        "your_week" -> TakenCarePages.WEEK
+        "home_away" -> TakenCarePages.atHome()
         "messages" -> PantopusRoute.Messages.path
         "new_message" -> ChildRoutes.NEW_MESSAGE
         "new_group" -> ChildRoutes.NEW_GROUP

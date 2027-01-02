@@ -66,20 +66,24 @@ import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -400,6 +404,16 @@ class GigDetailViewModel
         private val _openChatEvents = MutableSharedFlow<GigOpenChatEvent>(extraBufferCapacity = 1)
         val openChatEvents: SharedFlow<GigOpenChatEvent> = _openChatEvents.asSharedFlow()
 
+        // A new sign-in as the same person must also discard a draft. Keep the
+        // session marker inside this flow and expose only an opaque UI key.
+        internal val visitDraftSession: StateFlow<Any?> by lazy {
+            checkoutIdentities.changes
+                .map { checkoutIdentities.scopeMarker() }
+                .distinctUntilChanged()
+                .map { Any() }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        }
+
         private val _gig = MutableStateFlow<GigDto?>(null)
 
         /** The task as it was last read: a panel that reads it here is drawn again when only its words changed. */
@@ -656,6 +670,8 @@ class GigDetailViewModel
         /** True when the dock primary is "Start task": the assigned worker, before starting. */
         fun canStartTask(): Boolean {
             val gig = rawGig ?: return false
+            // Not before the time that was agreed, for somebody whom Pantopus booked: then the line says from when.
+            if (gig.automaticBooking?.startIsAhead == true) return false
             return gig.status == "assigned" && gig.acceptedBy != null && gig.acceptedBy == currentUserId()
         }
 
@@ -1107,18 +1123,7 @@ class GigDetailViewModel
             if (usesScoredOffers(gig)) {
                 val scored = gigsV2Repo.scoredOffers(gigId)
                 if (scored is NetworkResult.Success) {
-                    _offerRankings.value =
-                        scored.data.offers.associate { offer ->
-                            offer.id to
-                                GigOfferRanking(
-                                    matchScore = offer.matchScore,
-                                    matchRank = offer.matchRank,
-                                    isRecommended = offer.isRecommended == true,
-                                    averageRating = offer.trustCapsule?.averageRating,
-                                    reviewCount = offer.trustCapsule?.reviewCount,
-                                    gigsCompleted = offer.trustCapsule?.gigsCompleted,
-                                )
-                        }
+                    _offerRankings.value = scored.data.offers.offerRankings()
                     _bidsReadError.value = null
                     val offers = scored.data.offers.map { it.asBid() }
                     return if (gig.requirements.isNullOrEmpty()) offers else withBadges(offers)
@@ -1140,8 +1145,8 @@ class GigDetailViewModel
         /** Where a bid stands is only in the task's plain list (docs/product/deal-agent/18-badge-contract.md), not in the ranked one. */
         private suspend fun withBadges(offers: List<GigBidDto>): List<GigBidDto> {
             val listed = (repo.bids(gigId) as? NetworkResult.Success)?.data?.bids ?: return offers
-            val badges = listed.associate { it.id to it.badge }
-            return offers.map { it.copy(badge = badges[it.id]) }
+            val byId = listed.associateBy { it.id }
+            return offers.map { it.copy(badge = byId[it.id]?.badge, beingBooked = it.beingBooked ?: byId[it.id]?.beingBooked) }
         }
 
         // MARK: - Share live status
@@ -1327,9 +1332,9 @@ class GigDetailViewModel
             val waiting = _viewerBid.value?.takeIf { viewerCanEditBid() }
             sendOffer(done = "You said yes to ${gigMoney(price)}.") {
                 if (waiting != null) {
-                    offersRepo.updateBid(gigId, waiting.id, UpdateBidBody(bidAmount = price))
+                    offersRepo.updateBid(gigId, waiting.id, UpdateBidBody(bidAmount = price, readKey = rawGig?.readKey))
                 } else {
-                    repo.placeBid(gigId, PlaceBidBody(bidAmount = price, atPostedPrice = true))
+                    repo.placeBid(gigId, PlaceBidBody(bidAmount = price, atPostedPrice = true, readKey = rawGig?.readKey))
                 }
             }
         }
@@ -1341,7 +1346,7 @@ class GigDetailViewModel
             onFailure: (String) -> Unit,
             onResult: (Boolean) -> Unit,
         ) = sendOffer(done = "They'll see your price.", onFailure = onFailure, onResult = onResult) {
-            repo.placeBid(gigId, PlaceBidBody(bidAmount = amount, message = why))
+            repo.placeBid(gigId, PlaceBidBody(bidAmount = amount, message = why, readKey = formKey))
         }
 
         private fun sendOffer(
@@ -1404,6 +1409,38 @@ class GigDetailViewModel
             return status in ViewerBidStatus.MUTABLE
         }
 
+        /** It is being paid at this moment, and the server offers to take it back. */
+        fun viewerIsBeingBooked(): Boolean =
+            rawGig?.status?.lowercase() == "open" &&
+                _viewerBid.value?.let { it.status?.lowercase() == ViewerBidStatus.PAYING && it.isWithdrawable } == true
+
+        /** Which version of the task stood here when a sheet for an offer opened: not one that came while it was open. */
+        private var formKey: String? = null
+
+        fun formOpened() {
+            formKey = rawGig?.readKey
+        }
+
+        private var isAway = false
+
+        fun left() {
+            isAway = true
+        }
+
+        /** The app is in front again: what the room said meanwhile wasn't heard. */
+        fun returned() {
+            val wasAway = isAway
+            isAway = false
+            val isOver = rawGig?.status?.lowercase() !in listOf("open", "assigned")
+            val mayBeBooked = DealSwitches.isScopeOn && (viewerIsOwner || viewerIsWorker || _viewerBid.value != null)
+            if (wasAway && mayBeBooked && !isOver && !bidCheckout.state.value.blocksNewBidActions) silentRefetch()
+        }
+
+        /** "I booked Alex for you" stood on the poster's screen. False until the server has it: the card then says it again. */
+        suspend fun bookingSeen(): Boolean =
+            // Whoever leaves the page meanwhile has still seen it.
+            viewerIsOwner && viewModelScope.async { repo.bookingSeen(gigId) is NetworkResult.Success }.await()
+
         /**
          * True when the poster sent a counter-offer the viewer has not
          * answered yet — surfaces Accept / Decline instead of Update /
@@ -1446,7 +1483,13 @@ class GigDetailViewModel
                     offersRepo.updateBid(
                         gigId = gigId,
                         bidId = bidId,
-                        body = UpdateBidBody(bidAmount = amount, message = message, proposedTime = proposedTime),
+                        body =
+                            UpdateBidBody(
+                                bidAmount = amount,
+                                message = message,
+                                proposedTime = proposedTime,
+                                readKey = formKey,
+                            ),
                     )
                 _viewerBidActionInFlight.value = false
                 when (result) {
@@ -1471,6 +1514,8 @@ class GigDetailViewModel
          */
         fun withdrawViewerBid(reason: String? = null) {
             val bidId = _viewerBid.value?.id ?: return
+            // While they are being booked the server says what became of it.
+            val isBeingBooked = viewerIsBeingBooked()
             if (_viewerBidActionInFlight.value) return
             _viewerBidActionInFlight.value = true
             viewModelScope.launch {
@@ -1479,7 +1524,8 @@ class GigDetailViewModel
                 when (result) {
                     is NetworkResult.Success -> {
                         _viewerBid.value = null
-                        val done = if (isSetPrice()) "You took your offer back." else "${viewerOfferWord()} withdrawn."
+                        val usual = if (isSetPrice()) "You took your offer back." else "${viewerOfferWord()} withdrawn."
+                        val done = result.data.message?.takeIf { isBeingBooked && it.isNotBlank() } ?: usual
                         _lifecycleEvents.emit(GigLifecycleEvent.Toast(done))
                         load()
                     }
@@ -1501,7 +1547,7 @@ class GigDetailViewModel
             respondToViewerCounter(success = "Counter-offer accepted.") { bidId ->
                 // A yes counts for everything it asks for, exactly as it is on the screen.
                 val include = _viewerBid.value?.counterInclude?.map { it.key }?.takeIf { DealSwitches.isScopeOn && it.isNotEmpty() }
-                repo.acceptCounterOffer(gigId, bidId, include)
+                repo.acceptCounterOffer(gigId, bidId, include, readKey = rawGig?.readKey)
             }
 
         /**
@@ -1552,7 +1598,7 @@ class GigDetailViewModel
                 viewerIsWorker = isWorker,
                 showWorkerAck = isWorker && awaitingStart(gig) && gig.workerAckStatus.isNullOrEmpty(),
                 acked = isWorker && gig.workerAckStatus == "starting_now",
-                showStartTask = isWorker && status == "assigned",
+                showStartTask = isWorker && status == "assigned" && gig.automaticBooking?.startIsAhead != true,
                 showMarkDelivered = canMarkDelivered,
                 showConfirmCompletion = ownerCanConfirmCompletion(gig, uid),
                 showNoShow = noShowEligible,
@@ -1560,7 +1606,8 @@ class GigDetailViewModel
                 showRunningLate = isWorker && awaitingStart(gig) && gig.workerAckStatus != "running_late",
                 runningLate = runningLate,
                 lateEtaMinutes = if (runningLate) gig.workerAckEtaMinutes else null,
-                showCantMakeIt = workerCanRelease(gig, uid),
+                // The card of an automatic booking has it, with what it costs.
+                showCantMakeIt = workerCanRelease(gig, uid) && gig.automaticBooking?.cancel == null,
                 needNowLine = helperNeedNowLine(gig, uid),
             )
         }
@@ -2084,6 +2131,7 @@ class GigDetailViewModel
                                 bidAmount = amount,
                                 message = message,
                                 proposedTime = proposedTime,
+                                readKey = formKey,
                             ),
                     )
                 when (result) {
@@ -2954,7 +3002,8 @@ class GigDetailViewModel
         /** Overflow gate for "Replace worker" — poster, assigned, pre-start. */
         fun canReplaceWorker(): Boolean {
             val gig = rawGig ?: return false
-            return ownerCanReplaceWorker(gig, currentUserId())
+            // "Cancel this booking" is the same request.
+            return ownerCanReplaceWorker(gig, currentUserId()) && gig.automaticBooking?.cancel == null
         }
 
         /** Fetch the zone + fee preview when the cancel sheet opens. */
@@ -3565,6 +3614,8 @@ class GigDetailViewModel
                 val name = awardWinnerName(gig, bids)
                 return when {
                     viewer != null && viewer == gig.acceptedBy -> "You’re the helper"
+                    // Pantopus picked, not they: the card under it says how.
+                    viewer != null && viewer == gig.userId && gig.automaticBooking != null -> "Your helper is ${name ?: "booked"}"
                     // The name comes with the offers, a moment after the page.
                     viewer != null && viewer == gig.userId -> "You picked ${name ?: "a helper"}"
                     else -> name?.let { "Awarded to $it" } ?: "Awarded"
@@ -3576,7 +3627,9 @@ class GigDetailViewModel
                 viewer: String?,
             ): String {
                 val ago = relativeAgo(gig.acceptedAt)
-                if (viewer != null && viewer in listOf(gig.acceptedBy, gig.userId)) return ago?.let { "Picked $it" }.orEmpty()
+                if (viewer != null && viewer in listOf(gig.acceptedBy, gig.userId)) {
+                    return ago?.let { if (gig.automaticBooking != null) "Booked $it" else "Picked $it" }.orEmpty()
+                }
                 return listOfNotNull(ago, if (gig.hasPostedPrice) "no longer taking offers" else "bidding now closed").joinToString(" · ")
             }
 
@@ -3635,7 +3688,9 @@ class GigDetailViewModel
                 bid: GigBidDto,
                 acceptedBy: String? = null,
             ): ContentDetailBidRow {
-                val name = bid.bidderIdentity()?.resolvedDisplayName() ?: "Bidder"
+                val bidder = bid.bidderIdentity()
+                val name = bidder?.resolvedDisplayName() ?: "Bidder"
+                val reviewCount = bidder?.reviewCount?.takeIf { it >= 0 }
                 val initials =
                     name.split(" ").take(2).mapNotNull { it.firstOrNull()?.toString() }.joinToString("").uppercase()
                 val amount = bid.bidAmount ?: bid.amount ?: 0.0
@@ -3646,26 +3701,15 @@ class GigDetailViewModel
                     id = bid.id,
                     initials = initials.ifEmpty { "?" },
                     displayName = name,
-                    ratingLine = bidderTrustLine(bid),
+                    ratingLine = formattedBidAverage(bidder?.averageRating, reviewCount),
                     amount = amountLabel,
                     verified = bid.hasVerifiedHome(),
                     won = won,
                     dimmed = dimmed,
                     userId = bid.userId?.takeIf { it.isNotEmpty() },
+                    paidTaskCount = bid.bidder?.verifiedPaidCount(bid.bidderIsNew),
+                    reviewCount = reviewCount,
                 )
-            }
-
-            /**
-             * A bid row's trust line, from the bid payload only: "Verified home" when the bidder has one,
-             * else their rating ("4.8 · 12 jobs"), else no line.
-             */
-            internal fun bidderTrustLine(bid: GigBidDto): String? {
-                if (bid.hasVerifiedHome()) return "Verified home"
-                val bidder = bid.bidderIdentity()
-                val rating = bidder?.averageRating?.takeIf { it > 0 } ?: return null
-                val base = String.format(Locale.US, "%.1f", rating)
-                val jobs = bidder.gigsCompleted?.takeIf { it > 0 } ?: return base
-                return "$base · $jobs ${if (jobs == 1) "job" else "jobs"}"
             }
 
             private fun priceLabel(

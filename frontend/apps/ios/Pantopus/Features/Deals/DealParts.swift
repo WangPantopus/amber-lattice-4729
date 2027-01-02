@@ -347,6 +347,8 @@ struct DealQuietButton: View {
     var rests = false
     /// As wide as its words, on one line: beside another one.
     var isTight = false
+    /// As wide as its words, alone at the start of its line: they wrap at a large text size.
+    var leads = false
 
     var body: some View {
         Group {
@@ -371,11 +373,11 @@ struct DealQuietButton: View {
             Text(act.title)
                 .scaledFont(16, weight: .semibold)
                 .foregroundStyle(rests ? Theme.Color.appTextMuted : act.isDestructive ? Theme.Color.error : Theme.Color.primaryInk)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(leads ? .leading : .center)
                 .fixedSize(horizontal: isTight, vertical: true)
         }
         .padding(.horizontal, Spacing.s3)
-        .frame(maxWidth: isTight ? nil : .infinity, minHeight: 44)
+        .frame(maxWidth: isTight || leads ? nil : .infinity, minHeight: 44)
         .contentShape(Rectangle())
         .pointerHighlight(cornerRadius: Radii.md)
     }

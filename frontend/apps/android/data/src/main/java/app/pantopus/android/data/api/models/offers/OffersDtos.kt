@@ -5,6 +5,7 @@ import app.pantopus.android.data.api.models.deals.CounterIncludeDto
 import app.pantopus.android.data.api.models.deals.DealBadgeDto
 import app.pantopus.android.data.api.models.deals.EndedReservationDto
 import app.pantopus.android.data.api.models.deals.HelperReservedDto
+import app.pantopus.android.data.api.models.gigs.ViewerBidStatus
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -47,6 +48,10 @@ data class BidDto(
     val message: String? = null,
     @Json(name = "proposed_time") val proposedTime: String? = null,
     val status: String? = null,
+    /** Pantopus is booking this one for its poster, and asks their bank. [status] says something else to every version of the app. */
+    @Json(name = "being_booked") val beingBooked: Boolean? = null,
+    /** While it is being paid: Withdraw stands beside it. Where the poster pays by hand, the server then says that the payment comes first. */
+    @Json(name = "can_withdraw") val canWithdraw: Boolean? = null,
     /** On a task that says what it includes: where the bid stands, in the server's one word for it. */
     val badge: DealBadgeDto? = null,
     /** "Pantopus, for you": Pantopus wrote it, as this helper allowed. Gone once they change it themselves. */
@@ -89,7 +94,15 @@ data class BidDto(
     /** What the poster's counter also asks for. */
     @Json(name = "counter_include") val counterInclude: List<CounterIncludeDto>? = null,
     @Json(name = "counter_message") val counterMessage: String? = null,
-)
+) {
+    /** What the server still takes back from its helper. */
+    val isWithdrawable: Boolean
+        get() =
+            when (val now = status?.lowercase()) {
+                ViewerBidStatus.PAYING -> canWithdraw == true
+                else -> now in ViewerBidStatus.MUTABLE
+            }
+}
 
 /** Inlined gig summary on each bid. */
 @JsonClass(generateAdapter = true)
@@ -129,6 +142,8 @@ data class UpdateBidBody(
     @Json(name = "starts_at") val startsAt: String? = null,
     @Json(name = "ends_at") val endsAt: String? = null,
     val scope: BidScopeDto? = null,
+    /** The task as it was shown when the form opened. Left out, the offer keeps the one it has. */
+    @Json(name = "read_key") val readKey: String? = null,
 )
 
 /**

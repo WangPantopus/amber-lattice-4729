@@ -353,8 +353,8 @@ async function page(businessUserId, userId) {
   }
   return {
     on: true, teams: list,
-    equipment: all.equipment.filter((one) => !one.archived_at).map((one) => ({ id: one.id, name: one.name, kind: one.kind, out: one.out, teams: live.filter((team) => idsOf(team.equipment_ids).includes(one.id)).map((team) => team.name) })),
-    barriers: all.barriers.map(({ id, name, line, minutes }) => ({ id, name, line, minutes })),
+    equipment: all.equipment.filter((one) => !one.archived_at).map((one) => ({ id: one.id, name: one.name, kind: one.kind, out: one.out, teams: live.filter((team) => idsOf(team.equipment_ids).includes(one.id)).map((team) => team.name), updated_at: one.updated_at })),
+    barriers: all.barriers.map(({ id, name, line, minutes, updated_at }) => ({ id, name, line, minutes, updated_at })),
     people: [...all.members].map(([id, name]) => ({ id, name })), services: rules.SERVICE_KEYS.map((key) => ({ key, label: label(key) })),
     reaches: REACHES.map((one) => ({ ...one, needs_yes: one.meters === FAR_M })), without_team: live.length ? all.ahead.filter((day) => !day.team_id).map(dayRef) : [],
   };

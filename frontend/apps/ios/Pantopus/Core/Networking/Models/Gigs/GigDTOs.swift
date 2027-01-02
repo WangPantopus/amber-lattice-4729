@@ -102,6 +102,15 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     public let scopeVersion: Int?
     /// What the server says about a task under way, for its two sides.
     public let words: GigTaskWords?
+    /// Pantopus booked the helper by itself: for the two of them alone.
+    public private(set) var automaticBooking: AutomaticBooking?
+    /// Which version of the task this is, for a helper who answers it: sent back unchanged with what they answer.
+    public private(set) var readKey: String?
+
+    private enum BookingKeys: String, CodingKey {
+        case automaticBooking = "automatic_booking"
+        case readKey = "read_key"
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, title, description, price, category, status
@@ -219,6 +228,9 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         requirements = try? c.decodeIfPresent([GigRequirementRow].self, forKey: .requirements)
         scopeVersion = try? c.decodeIfPresent(Int.self, forKey: .scopeVersion)
         words = try? GigTaskWords(from: decoder)
+        let booking = try? decoder.container(keyedBy: BookingKeys.self)
+        automaticBooking = try? booking?.decodeIfPresent(AutomaticBooking.self, forKey: .automaticBooking)
+        readKey = try? booking?.decodeIfPresent(String.self, forKey: .readKey)
     }
 
     public init(
@@ -386,6 +398,8 @@ public struct GigCreator: Decodable, Sendable, Hashable {
     public let averageRating: Double?
     public let reviewCount: Int?
     public let gigsCompleted: Int?
+    /// Checked separately from the lifetime counter sent by older servers.
+    public let paidTaskCount: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, username, name, displayName, handle, badges
@@ -395,6 +409,7 @@ public struct GigCreator: Decodable, Sendable, Hashable {
         case averageRating = "average_rating"
         case reviewCount = "review_count"
         case gigsCompleted = "gigs_completed"
+        case paidTaskCount = "paid_task_count"
     }
 
     public init(
@@ -409,7 +424,8 @@ public struct GigCreator: Decodable, Sendable, Hashable {
         badges: [String]? = nil,
         averageRating: Double? = nil,
         reviewCount: Int? = nil,
-        gigsCompleted: Int? = nil
+        gigsCompleted: Int? = nil,
+        paidTaskCount: Int? = nil
     ) {
         self.id = id
         self.username = username
@@ -423,6 +439,7 @@ public struct GigCreator: Decodable, Sendable, Hashable {
         self.averageRating = averageRating
         self.reviewCount = reviewCount
         self.gigsCompleted = gigsCompleted
+        self.paidTaskCount = paidTaskCount
     }
 
     public init(from decoder: any Decoder) throws {
@@ -440,6 +457,7 @@ public struct GigCreator: Decodable, Sendable, Hashable {
         averageRating = try? c.decodeIfPresent(Double.self, forKey: .averageRating)
         reviewCount = try? c.decodeIfPresent(Int.self, forKey: .reviewCount)
         gigsCompleted = try? c.decodeIfPresent(Int.self, forKey: .gigsCompleted)
+        paidTaskCount = try? c.decodeIfPresent(Int.self, forKey: .paidTaskCount)
     }
 
     /// Best-effort public name across identity-serializer and legacy User shapes.
@@ -639,7 +657,7 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         postedPrice = try c.decodeIfPresent(Double.self, forKey: .postedPrice)
         isSuggestedPrice = try c.decodeIfPresent(Bool.self, forKey: .isSuggestedPrice)
         bidderVerifiedHome = try c.decodeIfPresent(Bool.self, forKey: .bidderVerifiedHome)
-        bidderIsNew = try c.decodeIfPresent(Bool.self, forKey: .bidderIsNew)
+        bidderIsNew = try? c.decodeIfPresent(Bool.self, forKey: .bidderIsNew)
         bidderDistanceMiles = try c.decodeIfPresent(Double.self, forKey: .bidderDistanceMiles)
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
     }

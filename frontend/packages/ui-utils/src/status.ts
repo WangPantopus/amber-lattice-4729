@@ -45,6 +45,7 @@ export const BID_STATUS_STYLES: Record<string, StatusStyle> = {
   withdrawn: { label: 'Withdrawn', bg: 'bg-gray-100',   text: 'text-gray-500',   bgHex: '#F3F4F6', textHex: '#6B7280' },
   expired:   { label: 'Expired',   bg: 'bg-gray-100',   text: 'text-gray-400',   bgHex: '#F3F4F6', textHex: '#9CA3AF' },
   countered: { label: 'Countered', bg: 'bg-purple-50',  text: 'text-purple-700', bgHex: '#FAF5FF', textHex: '#7C3AED' },
+  checking:  { label: 'Checking payment', bg: 'bg-amber-50', text: 'text-amber-700', bgHex: '#FFFBEB', textHex: '#B45309' },
 };
 
 // ─── Payment statuses ───────────────────────────────────────
