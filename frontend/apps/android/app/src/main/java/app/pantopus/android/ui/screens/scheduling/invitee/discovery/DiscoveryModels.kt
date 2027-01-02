@@ -60,6 +60,8 @@ data class SlotPickerArgs(
     val opening: LinkedOpening? = null,
     /** The start of a time a link asked for: its day comes up with it picked, while it is free. */
     val wantedStart: String? = null,
+    /** Fetch fresh slots after a terms change even if the service name and duration stayed the same. */
+    val termsRefresh: Int = 0,
     /** A day in the business calendar. It can be full and never represents a selected time. */
     val preferredDay: LocalDate? = null,
 )
