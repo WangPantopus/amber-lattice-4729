@@ -11,6 +11,7 @@ import PhoneSettingRow from '@/components/phone/PhoneSettingRow';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { dispatchPath, useDispatchGate } from '@/lib/dispatch';
+import NeedNowWindow from './NeedNowWindow';
 
 type Prefs = dispatch.HelperPreferences;
 const KEY = ['dispatch', 'helper-preferences'] as const;
@@ -189,6 +190,8 @@ function Settings({ prefs, saving, save }: { prefs: Prefs; saving: boolean; save
           )}
         />
       ) : null}
+
+      {canHelp && paid.available ? <NeedNowWindow options={paidOptions} usual={{ categories: paid.categories ?? [], radius: paid.radius_miles }} /> : null}
 
       <QuietHours prefs={prefs} disabled={off} onSave={(patch) => save(patch, 'Saved.')} />
     </div>
