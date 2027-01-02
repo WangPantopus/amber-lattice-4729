@@ -684,7 +684,7 @@ async function confirm(offerId, userId, body = {}, { ahead = null } = {}) {
 }
 /** Who reserved a pool's day before it was open has its visit now, and isn't asked to confirm anything. Then the street hears of it. */
 async function bringHomes(offer, request, day) {
-  await require('./reservations').takeAll(offer, day).catch((err) => logger.warn('crewDay.reservations_later', { offerId: offer.id, error: err.message }));
+  await require('./reservations').takeAll(offer, day, { opening: true }).catch((err) => logger.warn('crewDay.reservations_later', { offerId: offer.id, error: err.message }));
   await tellPool(offer, request, day).catch((err) => logger.warn('crewDay.pool_not_told', { offerId: offer.id, error: err.message }));
 }
 /** The pool's offer that a day came of, or null for any other day. */
@@ -693,16 +693,22 @@ async function pooledOf(day) {
   if (error) throw store.unavailable('offer_of_day', error);
   return data;
 }
+/** What a home read about the work before it said yes, the same way for an offer and for the day that came of it. */
+const linesOf = (lines) => (lines || []).map((line) => String(line).trim()).filter(Boolean);
+const wordsOf = (one) => JSON.stringify([linesOf(one.included), linesOf(one.excluded), one.outside_only ?? true, (one.prep_note || '').trim()]);
 /**
- * Whether the day that came of an offer isn't what the offer said any more: a crew may change a day that waits for Pantopus, or that Pantopus sent back. Another date or other hours, a
- * minimum that wasn't there, or another one. Without one it comes in any case, which is never less than what a home agreed to.
+ * Whether the day that came of an offer isn't what the offer said any more: a crew may change a day that waits for Pantopus, or that Pantopus sent back. Another date, other hours, another
+ * kind of work than `service`, the one the street asked for, other words about it, a minimum that wasn't there, or another one. Without a minimum it comes in any case, which is never
+ * less than what a home agreed to. `words`: false for a home that only waits for a place on a day that is open. There a crew may correct what it wrote, as for the homes it has.
  */
-const changedSince = (offer, day) => day.service_date !== offer.service_date || rules.hhmm(day.window_start) !== rules.hhmm(offer.window_start) || rules.hhmm(day.window_end) !== rules.hhmm(offer.window_end)
+const changedSince = (offer, day, service, { words = true } = {}) => day.service !== service || day.service_date !== offer.service_date || rules.hhmm(day.window_start) !== rules.hhmm(offer.window_start)
+  || rules.hhmm(day.window_end) !== rules.hhmm(offer.window_end) || (words && wordsOf(day) !== wordsOf(offer))
   || (day.commitment === 'conditional' && (offer.commitment !== 'conditional' || (day.min_homes || 1) !== (offer.min_homes || 1)));
 /** What the homes that are kept for such a day come to, as it opens (./tripGroups.js, homesOf), or null where they don't come with it: then its own least number counts. */
 async function homesKept(day) {
   const offer = await pooledOf(day);
-  return offer && !changedSince(offer, day) ? tripGroups().homesOf(day) : null;
+  const request = offer && await store.getDay(offer.request_id, { kind: 'request' });
+  return request && !changedSince(offer, day, request.service) ? tripGroups().homesOf(day) : null;
 }
 /** Pantopus approved a day that waited: the same as after the crew's yes, if it came of a pool. */
 async function approved(day) {
