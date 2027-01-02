@@ -200,7 +200,7 @@ export default function StatementView({ businessId }: { businessId: string }) {
                 <p className="text-xs text-app-text-secondary">Card fee on tips {formatCents(t.tip_card_fee_cents)}; Pantopus takes none of a tip</p>
               </div>
             )}
-            {t.tax_cents > 0 && <div className="flex justify-between py-2.5"><dt>Sales tax you collected</dt><dd className="tabular-nums">{formatCents(t.tax_cents)}</dd></div>}
+            {t.tax_cents - (t.tax_held_cents ?? 0) > 0 && <div className="flex justify-between py-2.5"><dt>Sales tax you collected</dt><dd className="tabular-nums">{formatCents(t.tax_cents - (t.tax_held_cents ?? 0))}</dd></div>}
           </dl>
         </div>
       </div>

@@ -48,8 +48,8 @@ function orderFulfillment(payment) {
 /**
  * Where Pantopus collects an order's sales tax and sends it in (the order's own tax_terms said so when it was paid, orderPayments.start), the tax is
  * nobody's income: it is held back from the shop's share. Money that goes back takes its tax along, out of what is held: first the goods
- * the card paid for, each cent with its part of the goods' tax, then what bringing or sending cost with its own, then tax that is left
- * (for goods a gift card paid for), and the tip last.
+ * the card paid for, each cent with its part of the goods' tax, then the tax of goods a gift card paid for, then what bringing or sending
+ * cost the same way, and the tip last. The database has the same steps (payment_held_tax).
  * Answers what went back of each part and the tax still held, in cents: { goodsBack, sentBack, taxBack, tipBack, heldCents }. Null for every
  * other payment, also one from before this: its tax goes through to the shop and stays whole in a part refund.
  */
@@ -73,27 +73,41 @@ function heldOrderTax(payment, refundedCents = payment.refunded_amount || 0) {
     return part;
   };
   const goodsBack = take(sale, goods, goodsTax);
+  const forGift = Math.min(left, taxLeft, Math.max(0, goodsTax - (goods > 0 ? Math.round((sale * goodsTax) / goods) : 0)));
+  left -= forGift;
+  taxLeft -= forGift;
   const sentBack = take(sent, brought, broughtTax);
   const rest = Math.min(left, taxLeft);
   return { goodsBack, sentBack, taxBack: tax - taxLeft + rest, tipBack: left - rest, heldCents: taxLeft - rest };
 }
 
+/** heldOrderTax for a screen or a sum: null too where the stored amounts don't fit together, so that one such payment never takes a whole page down. */
+function heldOrderParts(payment) {
+  try {
+    return heldOrderTax(payment);
+  } catch (err) {
+    logger.error('businessMoney.held_tax_unclear', { paymentId: payment.id, error: err.message });
+    return null;
+  }
+}
+
 /**
  * The sales tax Pantopus holds of any payment, in cents: what it collects and sends in, and so in nobody's share. One rule for every reader (the
- * payment page, the statement and its file, Insights, which counts it in SQL). Only where the sale's own stored terms say that Pantopus
+ * payment page, the statement and its file, and Insights, by payment_held_tax in the database). Only where the sale's own stored terms say that Pantopus
  * collects: a shop order (heldOrderTax) or a Crew Day visit, whose tax is what its price that is left holds (refunds.visitShare). Zero for every other
- * payment, and once all of it went back.
+ * payment, and once all of it went back. Where the stored amounts don't fit together all of the tax counts as held, never as the seller's; the payout
+ * itself stops there (refunds.repricedShare).
  */
 function taxHeld(payment) {
   const meta = payment.metadata || {};
   if (meta.tax_collected_by !== 'pantopus' || payment.payment_status === 'refunded_full') return 0;
-  if (payment.sold_type === 'catalog_order') return heldOrderTax(payment).heldCents;
+  const left = Math.max(0, payment.amount_total - (payment.refunded_amount || 0));
+  const whole = Math.min(Number.isSafeInteger(meta.tax_cents) && meta.tax_cents > 0 ? meta.tax_cents : 0, left);
+  if (payment.sold_type === 'catalog_order') return heldOrderParts(payment)?.heldCents ?? whole;
   if (!meta.crew_day_booking_id) return 0;
   const rate = meta.tax_rate_bp;
-  const left = payment.amount_total - (payment.refunded_amount || 0);
-  const pretax = Math.round((left * 10000) / (10000 + rate));
-  if (!Number.isInteger(rate) || rate < 0 || !Number.isSafeInteger(left) || left < 0) throw new Error('Inconsistent visit tax terms');
-  return left === payment.amount_total ? meta.tax_cents : Math.floor((pretax * rate + 5000) / 10000);
+  if (left === payment.amount_total || !Number.isInteger(rate) || rate < 0) return whole;
+  return left - Math.round((left * 10000) / (10000 + rate));
 }
 
 function money(cents) {
@@ -390,5 +404,5 @@ function orderTaxTerms(order, decision) {
 module.exports = {
   orderTaxTerms,
   money, dayText, businessTimeZone, businessClock, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment, heldOrderTax, taxHeld, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
+  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment, heldOrderTax, heldOrderParts, taxHeld, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
 };
