@@ -662,7 +662,7 @@ const couponGone = () => Object.assign(fail(409, 'COUPON_NO_LONGER_AVAILABLE', "
  */
 async function letGoForCoupon(paymentId) {
   const payment = await readPayment(paymentId).catch(() => null);
-  if (payment?.payment_status !== PAYMENT_STATES.CANCELED || !couponOf(payment)) return null;
+  if ((payment?.payment_status !== PAYMENT_STATES.CANCELED && !isHoldGoingBack(payment)) || !couponOf(payment)) return null;
   const coupon = await coupons().readRedemption(couponOf(payment)).catch(() => null);
   if (!coupon) return null;
   const elsewhere = (coupon.status === 'redeemed' && coupon.payment_id !== paymentId)

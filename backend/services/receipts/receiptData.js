@@ -13,6 +13,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('../businessMoney/shared');
 const returnedRefunds = require('../returnedRefunds');
+const { isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
 const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 const { validTimezone } = require('../../utils/timezone');
@@ -72,7 +73,7 @@ async function readPayment(id) {
   const returned = (await returnedRefunds.ofPayments([payment])).get(payment.id) || null;
   return returned ? { ...returnedRefunds.asReached(payment, returned), returned } : payment;
 }
-const isCaptured = (payment) => CAPTURED.has(payment?.payment_status);
+const isCaptured = (payment) => CAPTURED.has(payment?.payment_status) && !isHoldGoingBack(payment);
 
 /** The name on the paper: what they typed when they paid or booked without an account's, else their account's. */
 async function payerName(userId, typedName) {

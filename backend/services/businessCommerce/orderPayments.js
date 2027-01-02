@@ -208,12 +208,13 @@ async function capture(order, { stillPlaced }) {
   return invoicePayments.captureAndSettle(order.payment_id, { beforeCapture: gate });
 }
 
-const wasTaken = (status) => TAKEN.has(status);
+/** Whether this payment's card was charged, whatever went back since. */
+const wasTaken = (payment) => TAKEN.has(payment?.payment_status) && !isHoldGoingBack(payment);
 /** Whether the order's card is being charged at this moment, or was. `sinceSent`: a charge from before the shop had the order doesn't count. */
 async function isCharging(order, { sinceSent = false } = {}) {
   const payment = await readPayment(order.payment_id);
   if (sinceSent && Date.parse(payment?.captured_at) < Date.parse(order.placed_at)) return false;
-  return payment?.payment_status === PAYMENT_STATES.CAPTURE_PENDING || wasTaken(payment?.payment_status);
+  return payment?.payment_status === PAYMENT_STATES.CAPTURE_PENDING || wasTaken(payment);
 }
 /** Charged, and none of it gone back or in dispute: the only money that makes a checkout an order. */
 const isKept = (status) => KEPT.has(status);
@@ -224,7 +225,7 @@ const isKept = (status) => KEPT.has(status);
  */
 async function afterCaptured(order) {
   const payment = await readPayment(order.payment_id).catch(() => null);
-  if (!payment || !wasTaken(payment.payment_status)) return;
+  if (!payment || !wasTaken(payment)) return;
   await holdPayout(order, payment);
   await stripeService().settleCardFeeShare(payment.id).catch((err) => logger.warn('orderPayments.card_fee_later', { paymentId: payment.id, error: err.message }));
   if (couponOf(payment)) {
@@ -373,7 +374,7 @@ async function settleCard(order) {
     // A hold that is being let go already was never charged: there is nothing to refund, and the sweeper looks again.
     if (payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING || isHoldGoingBack(payment)) return 'pending';
     if (payment.payment_status === PAYMENT_STATES.REFUNDED_FULL) return 'refunded';
-    if (wasTaken(payment.payment_status)) return await refundAll(order, payment);
+    if (wasTaken(payment)) return await refundAll(order, payment);
     return 'none';
   } catch (err) {
     logger.error('orderPayments.closed_order_unsettled', { orderId: order.id, error: err.message });
@@ -453,10 +454,10 @@ async function onAuthorized(payment) {
  */
 async function onCaptured(payment) {
   if (!isOrderPayment(payment)) return null;
-  if (!wasTaken(payment.payment_status)) {
+  if (!wasTaken(payment)) {
     await stripeService().capturePayment(payment.id).catch(async (err) => {
       const now = await readPayment(payment.id);
-      if (!wasTaken(now?.payment_status)) throw Object.assign(new Error(`Order capture not recorded: ${err.message}`), { statusCode: 503 });
+      if (!wasTaken(now)) throw Object.assign(new Error(`Order capture not recorded: ${err.message}`), { statusCode: 503 });
     });
   }
   const order = await orderOf(payment);
@@ -563,7 +564,7 @@ async function rewardBackWords(payment) {
 
 module.exports = {
   rewardBackWords,
-  isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, isCharging, isKept,
+  isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, TAKEN, wasTaken, isCharging, isKept,
   afterCaptured, settleClosed, settleEnded, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, payoutTime, letPayoutRun,
   sweepDeliveredPayouts, PRE_CAPTURE, money: shared.money, stockCheckOf,
 };
