@@ -2102,11 +2102,12 @@ class GigDetailViewModel
                 when (val result = call()) {
                     is NetworkResult.Success -> {
                         _lifecycleEvents.emit(GigLifecycleEvent.Toast(successToast))
-                        silentRefetch()
                     }
                     is NetworkResult.Failure ->
                         _lifecycleEvents.emit(GigLifecycleEvent.Toast(result.error.message, isError = true))
                 }
+                // Refused too: it may have been answered, taken back or closed meanwhile.
+                silentRefetch()
                 _changeOrderActionInFlight.value = null
             }
         }

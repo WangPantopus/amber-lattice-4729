@@ -383,14 +383,23 @@ private fun AskedNewPrice(
     val price = gigMoney(ask.price)
     NewPriceCard("${ask.name} asks for $total") {
         ask.why?.let { Text(text = it, fontSize = 13.sp, color = PantopusColors.appTextSecondary) }
-        BidActionButton(
-            label = if (busy) "One moment…" else "Agree to $total",
-            prominent = true,
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth().testTag("gigDetail.newPrice.agree"),
-            // Once they have agreed, asking again only picks up where the release stopped.
-            onClick = { if (ask.releasing) viewModel.agreeToNewPrice(ask.orderId) else agreeing = true },
-        )
+        if (ask.keepsPrice) {
+            Text(
+                text = "Price changes aren’t available for this task. It keeps its agreed price.",
+                fontSize = 13.sp,
+                color = PantopusColors.appTextSecondary,
+                modifier = Modifier.testTag("gigDetail.newPrice.keepsPrice"),
+            )
+        } else {
+            BidActionButton(
+                label = if (busy) "One moment…" else "Agree to $total",
+                prominent = true,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().testTag("gigDetail.newPrice.agree"),
+                // Once they have agreed, asking again only picks up where the release stopped.
+                onClick = { if (ask.releasing) viewModel.agreeToNewPrice(ask.orderId) else agreeing = true },
+            )
+        }
         if (!ask.releasing) {
             BidActionButton(
                 label = "Keep $price",
