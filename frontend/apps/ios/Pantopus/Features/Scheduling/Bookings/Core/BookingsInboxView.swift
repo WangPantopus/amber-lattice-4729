@@ -95,6 +95,10 @@ struct BookingsInboxView: View {
             }
             segmentedTabs
                 .inListColumn(listColumn)
+            MoveDayLink(isOffered: viewModel.owner.businessIdValue != nil && viewModel.canManage) {
+                viewModel.open(.moveDay(owner: viewModel.owner))
+            }
+            .inListColumn(listColumn)
             if let actionError = viewModel.actionError {
                 BookingActionBanner(message: actionError) { viewModel.actionError = nil }
                     .inListColumn(listColumn)

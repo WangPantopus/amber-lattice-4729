@@ -134,6 +134,15 @@ struct BookingRowView: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
                     .padding(.top, 1)
                 footnote
+                if let asked = AskedNewTimeWords.line(for: booking) {
+                    Text(asked)
+                        .scaledFont(12)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, Spacing.s1)
+                        .accessibilityIdentifier("scheduling.bookingRow.asked")
+                }
             }
             Spacer(minLength: Spacing.s2)
             VStack(alignment: .trailing, spacing: Spacing.s2) {
