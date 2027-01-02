@@ -16,7 +16,8 @@ const { getStripeClient } = require('../stripe/getStripeClient');
 const shapes = require('../stripe/subscriptionShapes');
 
 const ACTION = 'persona_membership.checkout';
-const LOOK_BACK_MS = 7 * 24 * 60 * 60 * 1000;
+// More than the month a payment is for: who paid and comes back later than that hasn't paid twice for the same one.
+const LOOK_BACK_MS = 35 * 24 * 60 * 60 * 1000;
 // Stripe keeps an idempotency key for at least a day, and a page lives for a day.
 const SAME_PAGE_MS = 20 * 60 * 60 * 1000;
 // Longer than one request can take to make a page: what is older was left half done.
@@ -41,7 +42,10 @@ const ageOf = (row) => Date.now() - new Date(row.created_at || Date.now()).getTi
 /** What a page sells. Another level or another price is another page. */
 const soldBy = (tier) => [tier.id, tier.price_cents, tier.currency, tier.billing_interval].join(' ');
 
-/** This person's pages for this creator that may still be open or paid, oldest first. */
+/**
+ * This person's pages for this creator that may still be open or paid, oldest first. One that was looked at and is over is put aside and
+ * never asked about again, so there are hardly ever more than one or two.
+ */
 async function pagesOf(personaId, fanUserId) {
   const { data, error } = await supabaseAdmin
     .from('IdentityAuditLog')
@@ -49,12 +53,12 @@ async function pagesOf(personaId, fanUserId) {
     .eq('actor_user_id', fanUserId)
     .eq('action', ACTION)
     .eq('persona_id', personaId)
+    .is('metadata->>dropped', null)
     .gte('created_at', new Date(Date.now() - LOOK_BACK_MS).toISOString())
     .order('created_at', { ascending: false })
     .limit(50);
   if (error) throw unclear('pages could not be read', error);
-  return (data || []).filter((row) => !row.metadata?.dropped)
-    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || (a.id < b.id ? -1 : 1));
+  return (data || []).sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || (a.id < b.id ? -1 : 1));
 }
 
 /** Nothing more to find behind this one. One that has its number meanwhile is left alone, unless `numbered`. */
@@ -80,7 +84,7 @@ async function keepNumber(row, sessionId) {
 async function membershipOf(personaId, fanUserId) {
   const { data, error } = await supabaseAdmin
     .from('PersonaMembership')
-    .select('id, status, stripe_subscription_id')
+    .select('id, status, stripe_subscription_id, tier:PersonaTier!tier_id(rank)')
     .eq('persona_id', personaId)
     .eq('user_id', fanUserId)
     .maybeSingle();
@@ -111,59 +115,86 @@ async function moneyWentBack(stripe, invoice, opts) {
   return Boolean(charge?.refunded || charge?.disputed);
 }
 
+/** What Stripe answers: null for what it doesn't have, `checkout_unclear` when it can't say. */
+const reader = (opts, what) => (promise, why) => promise.catch(async (err) => {
+  if (err?.code === 'resource_missing') return null;
+  // The creator's account there is closed to us. Trying again won't help.
+  if (err?.statusCode === 403 || err?.code === 'account_invalid') {
+    await tellStaff(`membership-pages-unreadable:${opts.stripeAccount}`,
+      `Pantopus can't read the Stripe account ${opts.stripeAccount} any more. Somebody who opened a payment page there may have paid${what ? `: see page ${what}` : ''}.`);
+  }
+  throw unclear(why, err);
+});
+
 /**
  * How a page stands at Stripe: { open, url }, { over }, or { member } once the membership it paid for is here. Throws `checkout_unclear`
  * when that can't be said, and `persona_block_active` once what a blocked person paid is ended and given back.
  */
-async function look(row, { personaId, fanUserId }) {
+async function look(row, who) {
   const stripe = getStripeClient();
   const opts = optsOf(row);
-  const read = (promise, why) => promise.catch(async (err) => {
-    if (err?.code === 'resource_missing') return null;
-    // The creator's account there is closed to us. Trying again won't help.
-    if (err?.statusCode === 403 || err?.code === 'account_invalid') {
-      await tellStaff(`membership-pages-unreadable:${opts.stripeAccount}`,
-        `Pantopus can't read the Stripe account ${opts.stripeAccount} any more. Somebody who opened a payment page there may have paid: see page ${numberOf(row)}.`);
-    }
-    throw unclear(why, err);
-  });
-
+  const read = reader(opts, numberOf(row));
   const session = await read(stripe.checkout.sessions.retrieve(numberOf(row), {}, opts), 'the page could not be read');
   if (session?.status === 'open') return { open: true, url: session.url };
   const subscriptionId = session?.status === 'complete' ? session.subscription?.id || session.subscription : null;
   const subscription = subscriptionId
     ? await read(stripe.subscriptions.retrieve(subscriptionId, { expand: ['latest_invoice'] }, opts), 'the subscription could not be read')
     : null;
+  const now = subscription ? await settle(subscription, opts, who) : { over: session?.status || 'not at Stripe' };
+  // Settled for good: never asked about again. One that is recorded is found on the membership's row from now on.
+  await drop(row, now.member ? 'recorded' : now.over, { numbered: true });
+  if (now.blocked) throw Object.assign(new Error('The person is blocked'), { code: 'persona_block_active' });
+  return now;
+}
+
+/** What somebody has of a subscription they paid for: { member }, { over: why }, or { over, blocked }. Throws like `look`. */
+async function settle(subscription, opts, { personaId, fanUserId }) {
+  const stripe = getStripeClient();
+  const read = reader(opts);
   const { personaWebhookHandlers } = require('../stripe/stripeWebhooks');
-  const before = subscription && await membershipOf(personaId, fanUserId);
-  const ours = Boolean(subscription) && before?.stripe_subscription_id === subscription.id;
+  const over = OVER.includes(subscription.status);
+  const unclearToStaff = async (key, body, why) => {
+    await tellStaff(`membership-${key}:${subscription.id}`, `${body} Subscription ${subscription.id}, account ${opts.stripeAccount}.`);
+    throw unclear(why);
+  };
+
+  const before = await membershipOf(personaId, fanUserId);
+  const ours = before?.stripe_subscription_id === subscription.id;
+  if (ours && over) return { over: subscription.status };
+  // Recorded since the caller looked: by its message, or on their other phone.
+  if (ours && isPaid(before)) return { member: true };
+  if (ours) {
+    await unclearToStaff('ended-here-still-runs', "A membership has ended here, and its subscription still runs at Stripe and charges the member. End it there.",
+      'it ended here and still runs');
+  }
 
   // Blocked after they paid: the message's own way ends it and gives the payment back, once. Also when it is over already: the end may
   // have worked and the refund not.
-  if (subscription && !ours && await isBlocked(personaId, fanUserId)) {
+  if (await isBlocked(personaId, fanUserId)) {
     try {
-      await personaWebhookHandlers.handlePersonaSubscriptionCreated(subscription, opts.stripeAccount, { justRead: true });
+      await personaWebhookHandlers.handlePersonaSubscriptionCreated(subscription, opts.stripeAccount);
     } catch (err) {
       throw unclear('what a blocked person paid could not be given back', err);
     }
     const ended = await read(stripe.subscriptions.retrieve(subscription.id, {}, opts), 'the subscription could not be read again');
     if (ended && !OVER.includes(ended.status)) throw unclear(`subscription ${subscription.id} of a blocked person still runs`);
-    await drop(row, 'blocked', { numbered: true });
-    throw Object.assign(new Error('The person is blocked'), { code: 'persona_block_active' });
+    return { over: 'blocked', blocked: true };
   }
 
-  if (!subscription || OVER.includes(subscription.status)) {
-    await drop(row, session ? `${session.status}${subscription ? `, ${subscription.status}` : ''}` : 'not at Stripe', { numbered: true });
-    return { over: true };
+  if (over) {
+    await personaWebhookHandlers.tellStaffEndedUnrecorded(subscription, opts.stripeAccount)
+      .catch((err) => { throw unclear('staff could not be told', err); });
+    return { over: subscription.status };
   }
-
-  // Ours already: the membership's own row says how it stands, and nothing here changes it.
-  if (ours) return { over: true };
-  if (!RUNS.includes(subscription.status)) throw unclear(`the subscription is ${subscription.status}`);
+  // Its first payment is still on its way.
+  if (subscription.status === 'incomplete') throw unclear('the subscription is incomplete');
+  if (!RUNS.includes(subscription.status)) {
+    await unclearToStaff('unrecorded-not-running', `Somebody has a subscription without a membership, and it is ${subscription.status} at Stripe. End it there, or set it right.`,
+      `the subscription is ${subscription.status}`);
+  }
   if (await moneyWentBack(stripe, subscription.latest_invoice, opts).catch((err) => { throw unclear('the payment could not be read', err); })) {
-    await tellStaff(`membership-paid-back-still-runs:${subscription.id}`,
-      `Somebody's payment went back, or their bank is taking it back, and the subscription still runs without a membership. End it at Stripe, or set it right: subscription ${subscription.id}, account ${opts.stripeAccount}.`);
-    throw unclear(`the payment went back and subscription ${subscription.id} still runs`);
+    await unclearToStaff('paid-back-still-runs', "Somebody's payment went back, or their bank is taking it back, and the subscription still runs without a membership. End it at Stripe, or set it right.",
+      'the payment went back and it still runs');
   }
 
   // As if the lost message came now: the same checks, and the same one row and one welcome when it comes at this moment too.
@@ -171,15 +202,42 @@ async function look(row, { personaId, fanUserId }) {
   try {
     await personaWebhookHandlers.handlePersonaSubscriptionCreated(subscription, opts.stripeAccount, { justRead: true });
   } catch (err) {
-    // The message was quicker, or Stripe didn't say whether it still runs after it was recorded.
+    // Its message, or another subscription's, was quicker: once more, now that the row is there.
     logger.info('persona.checkout.recorded_elsewhere', { subscriptionId: subscription.id, error: err.message });
-    await personaWebhookHandlers.endPersonaMembershipIfOver(subscription, opts.stripeAccount)
-      .catch((again) => { throw unclear('the subscription could not be read again', again); });
+    await personaWebhookHandlers.handlePersonaSubscriptionCreated(subscription, opts.stripeAccount)
+      .catch((again) => { throw unclear('the membership could not be recorded', again); });
   }
   const after = await membershipOf(personaId, fanUserId);
-  if (after?.stripe_subscription_id !== subscription.id) throw unclear(`no membership for subscription ${subscription.id}`);
   // It can have ended between our reading and our writing: then the row says so by now.
-  return ENDED_HERE.includes(after.status) ? { over: true } : { member: true };
+  if (after?.stripe_subscription_id === subscription.id) return ENDED_HERE.includes(after.status) ? { over: 'ended since' } : { member: true };
+  const still = await read(stripe.subscriptions.retrieve(subscription.id, {}, opts), 'the subscription could not be read again');
+  // A member by another one meanwhile: this one was ended, and its payment went back.
+  if (!still || OVER.includes(still.status)) return isPaid(after) ? { member: true } : { over: 'ended since' };
+  // The level it was for is gone, or it isn't on this creator's account.
+  await unclearToStaff('not-recorded', 'Somebody paid for a membership that Pantopus can\'t record: its level is gone, or the creator has another Stripe account now. Give the payment back at Stripe and end it, or set it right.',
+    'it could not be recorded');
+  return null;
+}
+
+/**
+ * A subscription of theirs that runs and that no page here leads to: one paid before pages were written down, or longer ago than we look
+ * back. Checkout makes a new customer each time, so there is none to ask for. Stripe's search finds it by what we wrote on it. It can be a
+ * minute behind: one paid just now is found by its page.
+ */
+async function findRunning(opts, who) {
+  const found = await reader(opts)(getStripeClient().subscriptions.search({
+    query: `metadata['fan_user_id']:'${who.fanUserId}' AND metadata['persona_id']:'${who.personaId}'`, limit: 100, expand: ['data.latest_invoice'],
+  }, opts), 'their subscriptions could not be looked up');
+  for (const one of found?.data || []) {
+    // An incomplete one isn't paid yet. Should it be after all, its message finds the other one.
+    if (![...OVER, 'incomplete'].includes(one.status) && one.metadata?.fan_user_id === who.fanUserId && one.metadata?.persona_id === who.personaId) {
+      // eslint-disable-next-line no-await-in-loop -- the first that runs is the answer
+      const now = await settle(one, opts, who);
+      if (now.blocked) throw Object.assign(new Error('The person is blocked'), { code: 'persona_block_active' });
+      if (now.member) return true;
+    }
+  }
+  return false;
 }
 
 /** Closes an open page. A payment can be quicker than we are: then that one counts. */
@@ -217,6 +275,7 @@ async function pageFor({ persona, tier, fanUserId, stripeAccountId, make }) {
   const who = { personaId: persona.id, fanUserId };
   const sold = soldBy(tier);
   const looked = new Set();
+  if (await findRunning({ stripeAccount: stripeAccountId, timeout: 8000, maxNetworkRetries: 1 }, who)) return { member: true };
   /* eslint-disable no-await-in-loop -- one page after another, each look decides about the next step */
   for (let round = 0; round < ROUNDS; round += 1) {
     const pages = await pagesOf(persona.id, fanUserId);
@@ -227,6 +286,8 @@ async function pageFor({ persona, tier, fanUserId, stripeAccountId, make }) {
       if (now.member) return { member: true };
       looked.add(row.id);
     }
+    // The caller's reading is older than these looks: their message or their other phone may have recorded it since.
+    if (isPaid(await membershipOf(persona.id, fanUserId))) return { member: true };
 
     let mine = null;
     for (const row of pages.filter((one) => !numberOf(one))) {
