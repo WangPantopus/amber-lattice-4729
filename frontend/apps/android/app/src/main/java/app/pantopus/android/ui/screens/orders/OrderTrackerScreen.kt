@@ -648,6 +648,9 @@ private fun ReceiptCard(order: BuyerOrderDto) {
             ?.note
             ?.takeIf { order.help == null && order.declineReason?.contains(it.trimEnd('.')) != true }
             ?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
+        order.giftCard?.refundText?.takeIf { (order.refundedCents ?: 0) < order.totalCents }?.let {
+            Text(it, color = palette.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("orderTracker.giftRefund"))
+        }
         listOfNotNull(order.paidWith, order.receiptLine).forEach {
             Text(it, color = palette.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("orderTracker.paidLine"))
         }
@@ -698,6 +701,7 @@ private fun GiftCardShare(order: BuyerOrderDto) {
     if (order.amountDueCents != 0) {
         (order.amountDueText ?: order.amountDueCents?.let(MoneyText::money))?.let { CommerceAmountRow("By card", it) }
     }
+    if (card.refundText != null && (card.refundedCents ?: 0) > 0) card.refundedText?.let { CommerceAmountRow("Back on the gift card", it) }
 }
 
 /** Only to a place with an address or a point: a business run from a home gives neither. */

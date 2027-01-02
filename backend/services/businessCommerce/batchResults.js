@@ -28,7 +28,7 @@ const EARLIER = 5;
 const KEPT = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full']);
 const HELD = new Set(['authorize_pending', 'authorized', 'capture_pending']);
 const OPEN = ['placed', 'accepted', 'preparing', 'ready'];
-const ORDER = 'id, business_user_id, status, payment_mode, fulfillment_mode, subtotal_cents, discount_cents, tax_cents, tip_cents, fulfillment_fee_cents, item_charges_cents, total_cents, payment_id, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, '
+const ORDER = 'id, business_user_id, status, payment_mode, fulfillment_mode, subtotal_cents, discount_cents, tax_cents, tip_cents, fulfillment_fee_cents, item_charges_cents, tax_terms, total_cents, payment_id, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, '
   + 'completed_at, pickup_window_end_at, created_at, pickup_code_required, pickup_proof, handed_over_by_user_id, counter_paid_at';
 
 /** This batch and the ones before it, the newest first, each with the time its orders came in and, until the next one, its mail: { round, from, until, tz, count, start, end, next }. */

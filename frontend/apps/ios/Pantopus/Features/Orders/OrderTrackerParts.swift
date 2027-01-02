@@ -185,6 +185,13 @@ struct OrderReceiptCard: View {
             } else if order.refundedCents > 0, let text = order.refundedText {
                 amount("Refunded", text)
             }
+            if let text = order.giftCard?.refundText, order.refundedCents < order.totalCents {
+                Text(text)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("orderTracker.giftRefund")
+            }
             if let note = order.customerNote, !note.isEmpty {
                 Text("Note: \(note)")
                     .scaledFont(13)

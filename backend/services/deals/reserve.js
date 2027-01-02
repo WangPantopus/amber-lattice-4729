@@ -15,6 +15,7 @@ const { loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
 const { userTimeZone } = require('../ai/chatContext');
 const { isFeatureEnabled } = require('../featureFlagService');
 const stripeService = require('../../stripe/stripeService');
+const taskFee = require('../taskFee');
 const { DealError, scopeOn, itemsOn } = require('./switches');
 const compare = require('./compare');
 const places = require('./places');
@@ -165,9 +166,9 @@ function viewForPoster(gig, bid, claim, { now = Date.now(), why = null, poster =
 }
 
 /** What this helper receives if they are paid for it, by the sums of their own bid (takeHome.js): "$72.25". */
-async function receivesOf(claim) {
-  const feePct = await stripeService.getEffectiveFeeRate(claim.claimant_id);
-  return takeHome.sums({ totalCents: claim.reserved_cents, trip: takeHome.ZERO_TRIP, feePct }).receive;
+async function receivesOf(gig, claim) {
+  const rate = await taskFee.rateFor({ posterId: gig.user_id, helperId: claim.claimant_id, gigId: gig.id });
+  return takeHome.sums({ totalCents: claim.reserved_cents, trip: takeHome.ZERO_TRIP, rate }).receive;
 }
 
 /** The helper's: that they are waited for, until when, for how much, and not to set off. Never why, or what the poster allowed. */
@@ -200,7 +201,7 @@ async function forHelper(gig, bid, now = Date.now()) {
   const mine = (await ofGig(gig.id)).filter((claim) => claim.bid_id === bid.id);
   const live = mine.find((claim) => isLive(claim, now));
   if (!live) return { reservation: null, ended_reservation: await endedView(gig, bid, mine[0], 'helper', now) };
-  const [poster, receives] = await Promise.all([loadTaskPersonName(gig.user_id, 'The poster'), receivesOf(live)]);
+  const [poster, receives] = await Promise.all([loadTaskPersonName(gig.user_id, 'The poster'), receivesOf(gig, live)]);
   return { reservation: viewForHelper(gig, bid, live, first(poster, 'The poster'), { receives, now }), ended_reservation: null };
 }
 

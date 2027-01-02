@@ -18,6 +18,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { createHash } = require('node:crypto');
 const { REDUCED_FEE_BELOW_PCT, FOUNDING_FEE_CAP_PCT } = require('../utils/businessConstants');
 const { hasFoundingCap, reducedFeeVerified } = require('../services/businessEntityService');
+const taskFee = require('../services/taskFee');
 
 // Default platform fee: 15%
 const { isInternalBusinessEmail, businessContactEmail } = require('../services/businessClaim/internalEmail');
@@ -741,11 +742,13 @@ class StripeService {
     if (!/^\d+$/.test(platformFeeText || '')) throw conflict('Provider fee terms could not be verified');
     const platformFee = Number(platformFeeText);
     if (!Number.isSafeInteger(platformFee) || platformFee > attempt.amount) throw conflict('Provider fee terms do not match the operation');
+    // Why it is that much, as the acceptance kept it when the two agreed.
+    const kept = attempt.fee_terms?.platformFee === platformFee ? taskFee.keptOn(attempt.fee_terms) : { columns: {}, metadata: {} };
     const expected = {
       gig_id: attempt.gig_id, payer_id: attempt.payer_id, payee_id: attempt.payee_id,
       amount_total: attempt.amount, currency: attempt.currency.toUpperCase(), payment_type: 'gig_payment',
       stripe_customer_id: payer.stripe_customer_id, stripe_payment_intent_id: intent.id,
-      metadata: { acceptance_attempt_id: attempt.id },
+      metadata: { acceptance_attempt_id: attempt.id, ...kept.metadata }, ...kept.columns,
     };
     assertPaymentTerms(expected, { gigId: attempt.gig_id, payerId: attempt.payer_id, payeeId: attempt.payee_id, amount: attempt.amount });
     assertIntentBinding(expected, intent);
@@ -1076,7 +1079,7 @@ class StripeService {
    *   chargeCents: number, businessCardFeeCents: number, tipCardFeeCents: number,
    *   taxCollectedBy?: string, withheldTaxCents?: number, wholeCardFeeCents?: number }>}
    */
-  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0, fulfillmentCents = 0, itemRate = null, taxCollectedBy }) {
+  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0, fulfillmentCents = 0, itemRate = null, taxCollectedBy, orderTaxHeld = false }) {
     // Only a resolved, single-service visit quote supplies a collector. Existing
     // sales retain their original shape and pass-through treatment.
     const visit = taxCollectedBy !== undefined;
@@ -1086,6 +1089,8 @@ class StripeService {
     if (!Number.isSafeInteger(tipCents) || tipCents < 0) throw new Error('priceSale: tipCents must be whole cents');
     if (!Number.isSafeInteger(taxCents) || taxCents < 0) throw new Error('priceSale: taxCents must be whole cents');
     if (!Number.isSafeInteger(fulfillmentCents) || fulfillmentCents < 0) throw new Error('priceSale: fulfillmentCents must be whole cents');
+    // Pantopus collects this order's tax and sends it in, by the order's own stored terms: never the shop's.
+    if (orderTaxHeld && (soldType !== 'catalog_order' || itemRate || visit)) throw new Error('priceSale: only a shop order has its tax held');
     if (fulfillmentCents && (soldType !== 'catalog_order' || itemRate)) throw new Error('priceSale: only a shop order has fulfillment charges');
     const feeBasis = basis === 'own' ? 'own' : 'pantopus';
     const tipKind = ['plan_tip', 'invoice_tip', 'booking_tip'].includes(soldType);
@@ -1112,11 +1117,12 @@ class StripeService {
     const platformFeeCents = itemRate ? this.itemFee(amountCents, itemRate).fee_cents : percentOfCents(amountCents, feePct);
     const wholeCardFeeCents = this.estimateCardFeeCents(chargeCents);
     const tipCardFeeCents = tipCents > 0 && chargeCents > 0 ? Math.round((wholeCardFeeCents * tipCents) / chargeCents) : 0;
-    const businessCardFeeCents = cardFeeBorneBy === 'business' ? wholeCardFeeCents : tipCardFeeCents;
-    const withheldTaxCents = taxCollectedBy === 'pantopus' ? taxCents : 0;
+    const withheldTaxCents = taxCollectedBy === 'pantopus' || orderTaxHeld ? taxCents : 0;
+    const cardFeeShare = cardFeeBorneBy === 'business' ? wholeCardFeeCents : tipCardFeeCents;
+    const businessCardFeeCents = orderTaxHeld ? Math.min(cardFeeShare, chargeCents - platformFeeCents - withheldTaxCents) : cardFeeShare;
     return {
       feePct, feeBasis, platformFeeCents, cardFeeBorneBy, chargeCents, businessCardFeeCents, tipCardFeeCents,
-      ...(visit ? { taxCollectedBy, withheldTaxCents, wholeCardFeeCents } : {}),
+      ...(visit ? { taxCollectedBy, withheldTaxCents, wholeCardFeeCents } : orderTaxHeld ? { withheldTaxCents } : {}),
       amountToPayeeCents: chargeCents - platformFeeCents - businessCardFeeCents - withheldTaxCents,
       // The estimate stands in until the charge reports its fee, wherever the business pays any of it.
       cardFeeEstimateCents: businessCardFeeCents > 0 ? wholeCardFeeCents : null,
@@ -1149,8 +1155,11 @@ class StripeService {
     const source = reported > 0 ? 'reported' : 'standard_rate';
     const tip = payment.tip_cents || 0;
     const tipFee = tip > 0 && payment.amount_total > 0 ? Math.round((fee * tip) / payment.amount_total) : 0;
-    const businessFee = whole ? fee : tipFee;
-    const toPayee = payment.amount_total - payment.amount_platform_fee - businessFee;
+    // Tax that Pantopus holds is nobody's share, and pays no card fee.
+    const held = require('../services/businessMoney/shared').heldOrderTax(payment, 0);
+    const most = payment.amount_total - payment.amount_platform_fee - (held ? held.heldCents : 0);
+    const businessFee = held ? Math.min(whole ? fee : tipFee, most) : whole ? fee : tipFee;
+    const toPayee = most - businessFee;
     if (toPayee < 0) throw new Error('Card fee exceeds the business share');
     const { data, error } = await supabaseAdmin.from('Payment').update({
       amount_processing_fee: fee,
@@ -1219,8 +1228,9 @@ class StripeService {
     try {
       const payeeAccount = await this._getPayeeAccountOptional(payeeId);
       const customerId = await this.getOrCreateCustomer(payerId);
-      const feeRate = await this.getEffectiveFeeRate(payeeId);
-      const fees = this.calculateFees(amount, feeRate);
+      const fees = await taskFee.taskFee({ posterId: payerId, helperId: payeeId, gigId, amountCents: amount });
+      const kept = taskFee.keptOn(fees);
+      metadata = { ...metadata, ...kept.metadata };
 
       const siMetadata = {
         payer_id: payerId,
@@ -1260,6 +1270,7 @@ class StripeService {
           payment_type: 'gig_payment',
           is_escrowed: true,
           metadata: metadata,
+          ...kept.columns,
         })
         .select()
         .single();
@@ -1390,6 +1401,8 @@ class StripeService {
     // payerId. They get a Stripe customer of their own (`customerId` when they already have one,
     // with the card they saved), so a guest's payment is proven and refunded like any other.
     guest = null,
+    // A task's fee as it was decided for this agreement already (services/taskFee): it isn't worked out again.
+    fee = null,
   }) {
     try {
       // US dollars only: the wallet, every payout and every refund are in dollars, and nothing converts a currency.
@@ -1431,6 +1444,7 @@ class StripeService {
         const fulfillmentCents = sale.fulfillmentCents ?? 0;
         const priced = await this.priceSale({ businessUserId: feeRateSubjectId || payeeId, soldType: sale.soldType,
           amountCents: amount - tipCents - taxCents - fulfillmentCents, basis: sale.basis, tipCents, taxCents, fulfillmentCents, itemRate,
+          ...(sale.taxHeld ? { orderTaxHeld: true } : {}),
           ...(sale[acceptedVisit] ? { taxCollectedBy: sale[acceptedVisit].tax.tax_collected_by } : {}) });
         if (sale[acceptedVisit]) {
           visitAmounts = require('../services/businessMoney/visitTax').paymentMetadata(sale[acceptedVisit], priced);
@@ -1449,6 +1463,7 @@ class StripeService {
         else if (priced.cardFeeBorneBy === 'business') metadata = { ...metadata, card_fee_by: 'business' };
         else if (priced.tipCardFeeCents > 0) metadata = { ...metadata, card_fee_by: 'pantopus', tip_card_fee_by: 'business' };
         if (taxCents > 0) metadata = { ...metadata, tax_cents: taxCents };
+        if (sale.taxHeld) metadata = { ...metadata, tax_collected_by: 'pantopus', ...sale.taxHeld };
         // Kept at 0 as well: the big-item charges beside it are only readable with it.
         if (sale.fulfillmentCents !== undefined) metadata = { ...metadata, fulfillment_cents: fulfillmentCents };
         saleColumns = {
@@ -1459,6 +1474,12 @@ class StripeService {
           tip_cents: tipCents || null,
           payout_after: sale.payoutAfter || null,
         };
+      } else if (gigId && !itemRate && !feeRateSubjectId && paymentType === 'gig_payment') {
+        // A task: what it costs is decided in one place, and its payment keeps what was decided.
+        fees = fee || await taskFee.taskFee({ posterId: payerId, helperId: payeeId, gigId, amountCents: amount });
+        const kept = taskFee.keptOn(fees);
+        metadata = { ...metadata, ...kept.metadata };
+        saleColumns = kept.columns;
       } else {
         fees = this.calculateFees(amount, itemRate ? 0 : await this.getEffectiveFeeRate(feeRateSubjectId || payeeId));
         if (itemRate) {

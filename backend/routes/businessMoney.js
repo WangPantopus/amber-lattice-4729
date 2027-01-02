@@ -22,6 +22,7 @@
  *     GET   /:businessId/payments             its captured payments across every rail; /:paymentId one in full
  *     POST  /:businessId/payments/:paymentId/refund   all or part, until paid out (business_invoice_refunds)
  *     GET   /:businessId/statement            the month (business_statement); statement.csv the same as a spreadsheet
+ *     GET   /:businessId/statement/comparison a month that is over, by product and location (closed_month_report too)
  *     GET   /:businessId/customers            people you know (business_statement or business_insights_v2; insights.view,
  *                                             money for finance.view); /:userId/history their dealings
  *     PATCH /:businessId/customers/:userId/meta  the team's tags and private note on a customer (business_insights_v2)
@@ -860,12 +861,37 @@ router.get('/:businessId/statement', verifyToken, async (req, res) => {
     const { businessId } = req.params;
     if (!(await isFeatureEnabled('business_statement', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     if (!(await actingFor(req, res, 'finance.view'))) return;
-    const statement = await require('../services/businessStatement').statementFor(businessId, req.query.month);
+    const { statementFor, monthRange } = require('../services/businessStatement');
+    const statement = await statementFor(businessId, req.query.month);
     if (!statement) return res.status(422).json({ error: 'Choose a month as YYYY-MM.', code: 'VALIDATION', field: 'month' });
-    return res.json(statement);
+    // A month that is over can be compared, where that is on (the route below).
+    const over = Date.parse(monthRange(statement.month, statement.time_zone).to) <= Date.now();
+    const comparison = over && await isFeatureEnabled('closed_month_report', String(businessId));
+    return res.json(comparison ? { ...statement, closed_month_report: true } : statement);
   } catch (err) {
     logger.error('Statement failed', { businessId: req.params.businessId, error: err.message });
     return res.status(500).json({ error: 'Failed to load the statement' });
+  }
+});
+
+/**
+ * GET /:businessId/statement/comparison?month=YYYY-MM — a month that is over, by product and location
+ * (services/businessInsights/closedMonth). The month is all a client gives. `report` is null when it can't be shown.
+ */
+router.get('/:businessId/statement/comparison', verifyToken, async (req, res) => {
+  try {
+    const { businessId } = req.params;
+    const on = await Promise.all(['business_statement', 'closed_month_report'].map((flag) => isFeatureEnabled(flag, String(businessId))));
+    if (!on.every(Boolean)) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    if (!(await actingFor(req, res, 'finance.view'))) return;
+    const { month } = req.query;
+    if (typeof month !== 'string' || !month || !require('../services/businessStatement').monthRange(month)) {
+      return res.status(422).json({ error: 'Choose a month as YYYY-MM.', code: 'VALIDATION', field: 'month' });
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.json(await require('../services/businessInsights/closedMonth').monthReport({ businessUserId: businessId, actorUserId: req.user.id, month }));
+  } catch (err) {
+    return sendError(res, err, 'Failed to load the comparison', 'Closed month comparison failed');
   }
 });
 

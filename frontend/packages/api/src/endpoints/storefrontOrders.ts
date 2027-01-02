@@ -83,8 +83,11 @@ export interface ItemDelivery {
   next: { text: string; timezone: string; scheduled_for_at: string; order_by: string };
 }
 
+/** What an item says of being shipped, while its shop really ships it. `text`: when it leaves, where to, and the rest, in words. */
+export interface ItemShipping { fee_text: string; is_free: boolean; text: string }
+
 /** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
-export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; /** Where orders are accepted right away, one with this waits for the shop. */ looks_first?: boolean; batch?: ItemBatch; delivery?: ItemDelivery };
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; /** Where orders are accepted right away, one with this waits for the shop. */ looks_first?: boolean; batch?: ItemBatch; delivery?: ItemDelivery; shipping?: ItemShipping };
 
 // ---- The business's settings ----
 
@@ -423,6 +426,8 @@ export interface PreviewGiftCard {
   applied_text: string;
   remaining_balance_cents: number | null;
   remaining_balance_text: string | null;
+  /** Said where Pantopus collects the sales tax: that, and what, their own card pays. Also the start of `before_you_pay`. */
+  tax_text?: string;
   error: string | null;
   reason?: 'not_found' | 'no_balance' | 'prepaid_only' | 'rate_limited' | 'unavailable' | (string & {}) | null;
 }
@@ -710,7 +715,7 @@ interface OrderCore {
   amount_due_cents?: number;
   amount_due_text?: string;
   /** Only on an order a gift card helped pay. */
-  gift_card?: { last4: string; applied_cents: number; applied_text: string; refunded_cents: number; refunded_text: string | null } | null;
+  gift_card?: { last4: string; applied_cents: number; applied_text: string; refunded_cents: number; refunded_text: string | null; /** Where it isn't the gift card first: how a refund goes back. */ refund_text?: string } | null;
   /** Phase C1: an order for later, and when it is picked up ("Sun, Dec 20 · 9:00 AM – 9:15 AM", at the business). */
   is_scheduled?: boolean;
   scheduled_for_at?: string | null;

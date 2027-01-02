@@ -17,8 +17,8 @@ function forPoster(terms, { feeCents = 0 } = {}) {
 }
 
 /** What a helper is left with for an offer: the sums of the review before a bid, extras that go out again taken off. */
-function helperSums(offer, { trip, feePct, costsOf, workMinutes }) {
-  return takeHome.sums({ totalCents: offer.total_cents, costCents: costsOf(offer), workMinutes: offer.duration_minutes || workMinutes, trip, feePct });
+function helperSums(offer, { trip, rate, costsOf, workMinutes }) {
+  return takeHome.sums({ totalCents: offer.total_cents, costCents: costsOf(offer), workMinutes: offer.duration_minutes || workMinutes, trip, rate });
 }
 /** The least a helper takes for an hour: their minimum, else the lowest they'd offer themself. Never nothing. */
 const leastOf = (terms) => terms.min_net_cents_per_hour || terms.last_cents_per_hour || terms.target_cents_per_hour || Infinity;

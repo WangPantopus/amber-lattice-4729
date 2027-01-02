@@ -170,7 +170,7 @@ private fun LeavesWithin(
                 onClick = { open = true },
             )
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                (1..MOST_BUSINESS_DAYS).forEach { days ->
+                for (days in 1..MOST_BUSINESS_DAYS) {
                     DropdownMenuItem(
                         text = { Text(businessDays(days)) },
                         onClick = {

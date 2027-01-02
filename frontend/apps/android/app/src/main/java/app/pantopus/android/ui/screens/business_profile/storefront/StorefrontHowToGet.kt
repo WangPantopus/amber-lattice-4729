@@ -239,19 +239,24 @@ internal fun StorefrontHowToGet(
         ) {
             HowRow(PantopusIcon.Store, "Pickup, free", listOf(timing, address.orEmpty()))
             HorizontalDivider(color = palette.borderSubtle)
-            delivery?.let {
-                val cost = if (it.isFree) "free" else it.feeText.orEmpty()
-                HowRow(PantopusIcon.Truck, "Delivery, $cost", listOf(broughtWords(it, saysTime = inTime)))
-                HorizontalDivider(color = palette.borderSubtle)
-            }
-            item.shownShipping(commerce.isPaused)?.let {
-                val cost = if (it.isFree) "free" else it.feeText.orEmpty()
-                HowRow(PantopusIcon.Package, "Shipping, $cost", listOf(it.text.orEmpty()))
-                HorizontalDivider(color = palette.borderSubtle)
-            }
+            delivery?.let { SentRow(PantopusIcon.Truck, "Delivery", it.isFree, it.feeText, broughtWords(it, saysTime = inTime)) }
+            item.shownShipping(commerce.isPaused)?.let { SentRow(PantopusIcon.Package, "Shipping", it.isFree, it.feeText, it.text) }
             HowRow(PantopusIcon.Clock, aheadWords(commerce, later, delivery != null), listOf(cancelWords(shop, item)))
         }
     }
+}
+
+/** One way it is brought or sent, with what that costs. */
+@Composable
+private fun SentRow(
+    icon: PantopusIcon,
+    way: String,
+    isFree: Boolean,
+    fee: String?,
+    line: String?,
+) {
+    HowRow(icon, "$way, ${if (isFree) "free" else fee.orEmpty()}", listOf(line.orEmpty()))
+    HorizontalDivider(color = commercePalette.borderSubtle)
 }
 
 @Composable

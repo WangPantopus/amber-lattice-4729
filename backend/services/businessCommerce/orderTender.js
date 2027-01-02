@@ -48,6 +48,12 @@ const dueOf = (order) => order.total_cents - (order.gift_card_applied_cents || 0
 /** A card order that asks nothing of a card: a gift card (or a reward) covers all of it. */
 const nothingDue = (order) => order.payment_mode === 'prepaid' && dueOf(order) === 0;
 
+/**
+ * The tax of an order, or of a bag being priced, that only the buyer's own card can pay: where Pantopus collects it and sends it in. A gift card's money
+ * is with the shop since the day it was sold, so no tax could be held out of it.
+ */
+const cardTaxOf = (terms, taxCents) => (terms?.tax_collected_by === 'pantopus' ? taxCents || 0 : 0);
+
 const sentGiftCard = (body) => Boolean(body?.gift_card_id || body?.gift_card_code);
 
 // ── Checkout: pricing ────────────────────────────────────────
@@ -62,8 +68,9 @@ const refusedTender = (reason, error, card = null) => ({ applied: false, card, a
  * `who` counts wrong codes: the account, else the network the request came from. A miss of any kind reads the same.
  * `keepCard`: the order must still be paid in part by card (a mail coupon is held and used up by a card payment), so the
  * gift card leaves the smallest amount a card can be charged. `cardOrders`: false while the business takes no card orders.
+ * `cardTaxCents`: tax in the total that a gift card never pays (cardTaxOf).
  */
-async function tenderFor({ businessUserId, body, viewer, paymentMode, totalCents, network = null, keepCard = false, cardOrders = true }) {
+async function tenderFor({ businessUserId, body, viewer, paymentMode, totalCents, cardTaxCents = 0, network = null, keepCard = false, cardOrders = true }) {
   if (!sentGiftCard(body)) return (await giftCards.enabledFor(viewer)) ? null : undefined;
   if (!(await giftCards.enabledFor(viewer))) return undefined;
   if (body.gift_card_id && body.gift_card_code) throw invalid('gift_card_code', 'Use one gift card on an order.');
@@ -100,11 +107,14 @@ async function tenderFor({ businessUserId, body, viewer, paymentMode, totalCents
     return refusedTender('unavailable', "We couldn't check your gift card. Please try again.");
   }
   if (card.balance_cents <= 0) return refusedTender('no_balance', 'This gift card has no balance left.', card);
-  let applied = Math.min(card.balance_cents, totalCents);
+  let applied = Math.min(card.balance_cents, totalCents - cardTaxCents);
   // A card can't be charged less than fifty cents: the gift card pays a little less, so the rest can be.
   if (totalCents - applied < MIN_CARD_CENTS && (keepCard || totalCents !== applied)) applied = totalCents - MIN_CARD_CENTS;
   if (applied <= 0) return refusedTender('order_too_small', 'This order is too small to pay part of it with a gift card.', card);
-  return { applied: true, card, appliedCents: applied, own: Boolean(viewer?.id) && card.recipient_user_id === viewer.id, reason: null, error: null };
+  // Said only where the tax is why their own card pays.
+  const taxText = cardTaxCents > 0 && applied < Math.min(card.balance_cents, totalCents)
+    ? `A gift card can’t pay the sales tax on this order, so ${money(totalCents - applied)} goes on your own card.` : null;
+  return { applied: true, card, appliedCents: applied, own: Boolean(viewer?.id) && card.recipient_user_id === viewer.id, reason: null, error: null, taxText };
 }
 
 /** The `gift_card` key of an order preview (addendum L7): null when none was sent. Call only when tender is not undefined. */
@@ -120,6 +130,7 @@ function tenderPreview(tender) {
     applied_cents: tender.appliedCents, applied_text: tender.appliedCents > 0 ? `-${money(tender.appliedCents)}` : money(0),
     remaining_balance_cents: balance - tender.appliedCents, remaining_balance_text: money(balance - tender.appliedCents),
     error: tender.applied ? null : tender.error,
+    ...(tender.taxText ? { tax_text: tender.taxText } : {}),
     ...(tender.applied ? {} : { reason: tender.reason }),
   };
 }
@@ -130,6 +141,7 @@ function tenderPreview(tender) {
  * the buyer's card pays, and only on that (the business paid its rate on the gift card's money when the gift card was sold, and gets it
  * back for everything but the sale: giftCards.returnFee). Answers { saleCents, feeCents, chargesCents, taxCents, tipCents }, whose sum
  * is what the card is charged. Fee and charges are zero for every pickup.
+ * Where Pantopus collects the tax, a gift card never pays it (cardTaxOf), so the tip comes before it.
  */
 function cardShare(order) {
   let gift = order.gift_card_applied_cents || 0;
@@ -141,9 +153,42 @@ function cardShare(order) {
   const saleCents = take(order.subtotal_cents - (order.discount_cents || 0));
   const feeCents = take(order.fulfillment_fee_cents || 0);
   const chargesCents = take(order.item_charges_cents || 0);
+  const tipFirst = cardTaxOf(order.tax_terms, order.tax_cents) > 0 ? take(order.tip_cents || 0) : null;
   const taxCents = take(order.tax_cents || 0);
-  const tipCents = take(order.tip_cents || 0);
+  const tipCents = tipFirst ?? take(order.tip_cents || 0);
   return { saleCents, feeCents, chargesCents, taxCents, tipCents };
+}
+
+/** Whether an order's card payment holds tax for Pantopus beside a gift card: then a part given back goes to the card first (cardPartOf). */
+const holdsTaxBesideGift = (order, payment) => Boolean(payment) && order.gift_card_applied_cents > 0 && payment.metadata?.tax_collected_by === 'pantopus';
+
+/**
+ * How much of `cents` that go back goes to the buyer's own card, on an order whose tax Pantopus holds beside a gift card (holdsTaxBesideGift).
+ * Each part of the order goes back to the card that paid it, and its tax always to the buyer's own card, in the order shared.heldOrderTax
+ * reads the card's payment by: the goods the card paid, the goods the gift card paid, what bringing or sending cost the same way, the
+ * tip. What went back already counts, so many small parts come to the same as one. `giftLeft`: what the gift card can still take.
+ */
+function cardPartOf(order, payment, giftBack, giftLeft, cents) {
+  const share = cardShare(order);
+  const meta = payment.metadata;
+  const parts = [];
+  const add = (onCard, whole, wholeTax) => {
+    const tax = whole > 0 ? Math.round((onCard * wholeTax) / whole) : 0;
+    parts.push([0, onCard + tax], [whole - onCard, wholeTax - tax]);
+  };
+  add(share.saleCents, meta.taxed_goods_cents, meta.goods_tax_cents);
+  add(share.feeCents + share.chargesCents, meta.taxed_fulfillment_cents, meta.fulfillment_tax_cents);
+  parts.push([0, share.tipCents]);
+  const before = payment.refunded_amount || 0;
+  let gone = before + giftBack + cents;
+  let onCard = 0;
+  for (const [gift, card] of parts) {
+    const back = Math.min(gone, gift + card);
+    onCard += back - (gift + card > 0 ? Math.round((back * gift) / (gift + card)) : 0);
+    gone -= back;
+  }
+  const part = Math.min(cents, Math.max(0, onCard - before), payment.amount_total - before);
+  return Math.max(part, cents - giftLeft);
 }
 
 const PARTS = ['sale', 'fee', 'charges', 'tax', 'tip'];
@@ -157,6 +202,14 @@ function backOf(order, payment, giftBack = 0) {
   const share = cardShare(order);
   const cents = { sale: order.subtotal_cents - (order.discount_cents || 0), fee: order.fulfillment_fee_cents || 0, charges: order.item_charges_cents || 0,
     tax: order.tax_cents || 0, tip: order.tip_cents || 0 };
+  // Where Pantopus holds the tax, a part takes its own tax along.
+  const held = payment ? shared.heldOrderParts(payment) : null;
+  if (held) {
+    const { goodsBack: sale, sentBack, taxBack: tax, tipBack: tip } = held;
+    const fee = Math.min(sentBack, share.feeCents);
+    const gift = backOf(order, null, giftBack);
+    return { sale: sale + gift.sale, fee: fee + gift.fee, charges: sentBack - fee + gift.charges, tax: tax + gift.tax, tip: tip + gift.tip };
+  }
   let onCard = payment?.refunded_amount || 0;
   let onGift = giftBack;
   return Object.fromEntries(PARTS.map((part) => {
@@ -178,7 +231,8 @@ function goodsOf(order, payment, giftBack = 0) {
   const { saleCents, feeCents, chargesCents, taxCents, tipCents } = cardShare(order);
   const applied = order.gift_card_applied_cents || 0;
   const giftSale = order.subtotal_cents - (order.discount_cents || 0) - saleCents;
-  const cardLeft = !payment || payment.payment_status === 'refunded_full' ? 0
+  const held = payment && payment.payment_status !== 'refunded_full' ? shared.heldOrderParts(payment) : null;
+  const cardLeft = !payment || payment.payment_status === 'refunded_full' ? 0 : held ? saleCents - held.goodsBack
     : payment.amount_total - (payment.refunded_amount || 0) - feeCents - chargesCents - taxCents - tipCents;
   return {
     card: { paid: payment ? saleCents : 0, left: Math.max(0, Math.min(saleCents, cardLeft)) },
@@ -555,7 +609,7 @@ async function afterSomeRefund(order) {
   if (!order?.customer_user_id || !order.accepted_at || order.payment_mode !== 'prepaid') return true;
   try {
     const [payment, gift] = await Promise.all([
-      order.payment_id ? supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, metadata').eq('id', order.payment_id).maybeSingle() : { data: null },
+      order.payment_id ? supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, tip_cents, payment_status, sold_type, metadata').eq('id', order.payment_id).maybeSingle() : { data: null },
       refundedOf([order]),
     ]);
     if (payment.error) throw new Error(payment.error.message);
@@ -977,7 +1031,7 @@ function partsOf(order) {
  */
 async function statementPart(businessUserId, { from, to }) {
   const rows = await shared.readAllRows((a, b) => supabaseAdmin.from('BusinessOrder')
-    .select('id, subtotal_cents, discount_cents, tax_cents, tip_cents, fulfillment_fee_cents, item_charges_cents, gift_card_id, gift_card_applied_cents', { count: 'exact' })
+    .select('id, subtotal_cents, discount_cents, tax_cents, tip_cents, fulfillment_fee_cents, item_charges_cents, tax_terms, gift_card_id, gift_card_applied_cents', { count: 'exact' })
     .eq('business_user_id', businessUserId).gt('gift_card_applied_cents', 0).in('status', ['accepted', 'preparing', 'ready', 'completed'])
     .gte('accepted_at', from).lt('accepted_at', to).order('id').range(a, b));
   if (!rows.length) return null;
@@ -1001,6 +1055,7 @@ async function statementPart(businessUserId, { from, to }) {
 }
 
 module.exports = {
+  cardTaxOf, holdsTaxBesideGift, cardPartOf,
   MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, backOf, goodsOf, shareOut, isUnsettled, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
   settleClosed, settleClosedParts, stillHeld, afterAccepted, afterFullRefund, afterSomeRefund, sweepRefundedSales, wasPickedUp, rewardMayComeBack, WITH_REWARD, tellGiftRefund, giveRewardBack, afterRefundWithReward, takeKnownStamp, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
 };

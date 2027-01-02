@@ -422,13 +422,14 @@ private fun DeclineSheet(
     }
 }
 
-/** Where the money goes: a gift card that paid part of it gets its part back first. */
+/** Where the money goes: a gift card that paid part of it gets its part back first, or as the server says it. */
 private fun refundWords(order: BusinessOrderDto): String {
     val who = order.customer?.firstName ?: "the customer"
     val card = "the card $who paid with"
     return when {
         order.giftCard == null -> "It goes back to $card. This can't be undone."
         order.amountDueCents == 0 -> "It goes back on the gift card $who paid with. This can't be undone."
+        order.giftCard?.refundText != null -> "${order.giftCard?.refundText} This can't be undone."
         else -> "It goes back on the gift card first, then to $card. This can't be undone."
     }
 }
