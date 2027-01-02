@@ -11,7 +11,7 @@ import SwiftUI
 
 @MainActor
 struct OrderTrackerView: View {
-    @State private var model: OrderTrackerModel
+    @State var model: OrderTrackerModel
     /// "Remind me to order this again", on an order that was picked up.
     @State private var reminder: OrderReminderModel
     @State private var asksToCancel = false
@@ -77,6 +77,7 @@ struct OrderTrackerView: View {
         .decision(helpDecision, text: helpText) { _, tap in
             if let order = model.order { model.help.tapped(tap, on: order) }
         }
+        .asksAboutReturns(model.returns, in: model.order)
         .navigationBarHiddenUnlessBesideList()
         .accessibilityIdentifier("orderTracker")
     }
@@ -158,10 +159,11 @@ struct OrderTrackerView: View {
                     }
                     // How a request stands comes before anything else there is to do.
                     if let help = order.help, !help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
+                    returnCard(order)
                     finished(order)
                     buttons(order)
                     if order.status == .completed { OrderReminderCard(model: reminder) }
-                    if let help = order.help, help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
+                    wrongOrBack(order)
                     if !order.isPickup, comesLine(order) != nil { OrderDeliveryCard(order: order, model: model) }
                 }
                 .placeColumn(.leading, order: 0)

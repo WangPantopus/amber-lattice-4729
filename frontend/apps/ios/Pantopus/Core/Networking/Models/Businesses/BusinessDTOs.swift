@@ -788,6 +788,8 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     public let pendingOrders: Int?
     /// Refunds customers asked for and nobody answered yet (`order_help`); nil while there are none.
     public let refundAsks: RefundAsks?
+    /// "1 return to answer", the same shape.
+    public let returnAsks: RefundAsks?
     /// Tables people asked for and nobody answered yet (`table_requests`); nil while there are none.
     public let tableRequests: TableRequests?
     /// Streets that want a Crew Day it could run (`crew_day_requests`); nil while there are none.
@@ -832,6 +834,7 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case profile, onboarding, access, features
         case refundAsks = "refund_asks"
+        case returnAsks = "return_asks"
         case tableRequests = "table_requests"
         case crewDayRequests = "crew_day_requests"
         case pickupWaiting = "pickup_waiting"
@@ -848,6 +851,7 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
         commerceSettings = container.lenient(CommerceSettingsDTO.self, forKey: .commerceSettings)
         pendingOrders = container.lenientCount(forKey: .pendingOrders)
         refundAsks = container.lenient(RefundAsks.self, forKey: .refundAsks)
+        returnAsks = container.lenient(RefundAsks.self, forKey: .returnAsks)
         tableRequests = container.lenient(TableRequests.self, forKey: .tableRequests)
         crewDayRequests = container.lenient(CrewDayRequests.self, forKey: .crewDayRequests)
         pickupWaiting = container.lenient(PickupWaiting.self, forKey: .pickupWaiting)

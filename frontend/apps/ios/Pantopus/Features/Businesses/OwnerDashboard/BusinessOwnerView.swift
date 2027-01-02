@@ -644,6 +644,7 @@ struct OwnerEditFrame: View {
                                 pendingOrders: content.pendingOrders ?? 0,
                                 pickupLine: content.allows("orders.manage") ? content.pickupLine : nil,
                                 refundAsks: content.refundAsks,
+                                returnAsks: content.returnAsks,
                                 tableRequests: content.tableRequests,
                                 crewDayRequests: content.crewDayRequests,
                                 actions: home,

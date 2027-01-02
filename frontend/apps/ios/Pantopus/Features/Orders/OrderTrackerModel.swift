@@ -34,6 +34,8 @@ final class OrderTrackerModel {
     var review: BusinessReviewModel?
     /// "Something was wrong".
     let help: OrderHelpModel
+    /// Sending something back.
+    let returns: OrderReturnModel
     /// Where it goes, for one the shop brings or ships.
     let address: OrderAddressModel
     /// It was reviewed here: the question isn't asked again.
@@ -47,10 +49,13 @@ final class OrderTrackerModel {
         self.orderId = orderId
         self.api = api
         help = OrderHelpModel(api: api)
+        returns = OrderReturnModel(api: api)
         address = OrderAddressModel(orderId: orderId, api: api)
         state = seed.map(State.loaded) ?? .loading
         help.onOrder = { [weak self] in self?.answered($0) }
         help.onRead = { [weak self] in await self?.readForTap() }
+        returns.onOrder = { [weak self] in self?.answered($0) }
+        returns.onRead = { [weak self] in await self?.readForTap() }
     }
 
     var order: StorefrontOrderDTO? {
@@ -86,6 +91,7 @@ final class OrderTrackerModel {
             // Picked up long ago, and a refund may still be waiting for the business or for Stripe.
             // Or it ended, and its card is still being settled.
             let waits = order?.help?.state == .asked || order?.help?.state == .agreed || order.map(OrderMoneyWords.isSettling) == true
+                || [.asked, .accepted, .sent, .refunding].contains(order?.returns?.state)
             if !isHidden, isMoving || waits { await read() }
         }
     }
@@ -259,6 +265,10 @@ final class OrderTrackerModel {
 
     func numberCopied() {
         toast = ToastMessage(text: "Tracking number copied.", kind: .success)
+    }
+
+    func addressCopied() {
+        toast = ToastMessage(text: "Address copied.", kind: .success)
     }
 
     func addressSaved() {

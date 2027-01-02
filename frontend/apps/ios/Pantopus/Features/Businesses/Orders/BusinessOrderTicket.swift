@@ -19,6 +19,7 @@ struct BusinessOrderTicket: View {
         let onRefund: @MainActor () -> Void
         /// "We can't refund this", to a customer who asked.
         let onDeclineRefund: @MainActor () -> Void
+        let returns: BusinessReturnActions
         /// An order with a pickup code: the counter's money and the code.
         let handOver: BusinessOrderHandOver.Actions
         /// One the shop brings or ships.
@@ -67,6 +68,7 @@ struct BusinessOrderTicket: View {
                     .accessibilityIdentifier("businessOrders.returnedNote")
             }
             if let ask = order.refundAsk { BusinessRefundAsk(ask: ask, isBusy: isBusy, actions: actions) }
+            if let sentBack = order.orderReturn { BusinessOrderReturnCard(sentBack: sentBack, isBusy: isBusy, actions: actions.returns) }
             // The register may have it all the same: the server says whether to look there first.
             if let words = order.externalSync?.todo ?? order.externalSync?.error {
                 Text(words)

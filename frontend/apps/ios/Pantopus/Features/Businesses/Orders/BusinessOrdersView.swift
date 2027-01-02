@@ -104,6 +104,8 @@ struct BusinessOrdersView: View {
             BusinessOrderRefundSheet(opened: order, viewModel: viewModel)
         case let .declineRefund(order):
             BusinessRefundDeclineSheet(order: order, viewModel: viewModel)
+        case .declineReturn, .returnCameBack:
+            BusinessReturnSheet(sheet: sheet, viewModel: viewModel)
         case .deliveryPeople, .leaveOut, .doorPhoto, .seal, .ship, .trackingNumber, .cameBack:
             BusinessDeliverySheet(sheet: sheet, viewModel: viewModel)
         case .stock:
@@ -429,9 +431,9 @@ private extension BusinessOrdersView {
             } else {
                 ForEach(0..<3, id: \.self) { _ in Shimmer(height: 110, cornerRadius: Radii.lg) }
             }
-        } else if tab == .refundAsks, viewModel.refundAsks == nil {
-            if viewModel.refundAsksFailed {
-                GhostButton(title: "Couldn't load them. Try again") { await viewModel.loadRefundAsks() }
+        } else if viewModel.asksUnread(tab) {
+            if viewModel.asksFailed(tab) {
+                GhostButton(title: "Couldn't load them. Try again") { await viewModel.loadAsks(tab) }
             } else {
                 Shimmer(height: 160, cornerRadius: Radii.lg)
             }
@@ -479,6 +481,7 @@ private extension BusinessOrdersView {
             onMissed: { missed = order },
             onRefund: { sheet = .refund(order) },
             onDeclineRefund: { sheet = .declineRefund(order) },
+            returns: viewModel.returnActions(for: order) { sheet = $0 },
             handOver: viewModel.handOverActions(for: order),
             delivery: viewModel.deliveryActions(for: order) { sheet = $0 },
             missedQuestion: missedQuestion

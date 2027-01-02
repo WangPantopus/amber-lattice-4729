@@ -56,6 +56,7 @@ struct BusinessCommandCenter: View {
     var pickupLine: String?
     /// "1 refund asked for", and the order that has to be answered first.
     var refundAsks: BusinessDashboardResponse.RefundAsks?
+    var returnAsks: BusinessDashboardResponse.RefundAsks?
     var tableRequests: BusinessDashboardResponse.TableRequests?
     var crewDayRequests: BusinessDashboardResponse.CrewDayRequests?
     let actions: BusinessHomeActions
@@ -114,6 +115,16 @@ struct BusinessCommandCenter: View {
             rows.append(Waiting(words: refundAsks.line, isUrgent: false, identifier: "urgent.refunds") {
                 guard let order = refundAsks.orderId else {
                     BusinessRefundAsksWanted.shared.businessId = businessId.lowercased()
+                    return openOrders()
+                }
+                DeepLinkRouter.shared.handle(path: "/business/\(businessId)/orders/\(order)")
+            })
+        }
+        if let returnAsks, let openOrders = actions.openOrders {
+            rows.append(Waiting(words: returnAsks.line, isUrgent: false, identifier: "urgent.returns") {
+                guard let order = returnAsks.orderId else {
+                    let wanted = BusinessRefundAsksWanted.shared
+                    (wanted.tab, wanted.businessId) = (.returnAsks, businessId.lowercased())
                     return openOrders()
                 }
                 DeepLinkRouter.shared.handle(path: "/business/\(businessId)/orders/\(order)")

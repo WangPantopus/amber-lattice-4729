@@ -88,13 +88,16 @@ extension BusinessOrdersViewModel {
 
     /// A line on Business Home or on Today about several of them opened the orders.
     func showWantedAsks() {
-        guard BusinessRefundAsksWanted.shared.businessId == businessId.lowercased(), state == .loaded else { return }
-        BusinessRefundAsksWanted.shared.businessId = nil
-        tab = .refundAsks
+        let wanted = BusinessRefundAsksWanted.shared
+        guard wanted.businessId == businessId.lowercased(), state == .loaded else { return }
+        let list = wanted.tab
+        wanted.tab = .refundAsks
+        wanted.businessId = nil
+        tab = list
     }
 }
 
-/// Whose "Refunds asked for" was asked to open: `pantopus://businesses/:id/orders?status=refund_asks`. The orders take it as
+/// Whose "Refunds asked for" (or "Returns") was asked to open: `pantopus://businesses/:id/orders?status=refund_asks`. The orders take it as
 /// soon as they are there, or at once where they are open already.
 @Observable
 @MainActor
@@ -102,6 +105,8 @@ final class BusinessRefundAsksWanted {
     static let shared = BusinessRefundAsksWanted()
 
     var businessId: String?
+    /// Which of the lists read apart.
+    var tab: BusinessOrdersTab = .refundAsks
 
     private init() {}
 }
