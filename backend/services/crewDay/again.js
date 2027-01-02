@@ -49,13 +49,13 @@ const gaveBack = (b) => Boolean(b?.proposal?.gave_back);
 /** No money of this visit was ever taken, and nothing of it is unknown: only of such visits anybody may read that nobody was charged. */
 const untouched = (b) => !['paid', 'refunded'].includes(b.status) && !unfinished(b) && !bankTook(b) && !gaveBack(b) && !rules.extraHolds(b).some((hold) => hold.paid);
 const BACK = 'The money that your bank took for this visit went back. Your bank can take a few days to show it.';
-/** What was paid for extra work and is back, in cents: `gave_back.extras`, by its bill (./money.js, toldBack). */
-const extrasBack = (b) => Object.values(b?.proposal?.gave_back?.extras || {}).reduce((sum, cents) => sum + cents, 0);
+/** What was paid for extra work and is back, in cents: `gave_back.extras`, by its bill (./money.js, toldBack). Nothing where its bank took money too early as well (`early`): that has words for all of it. */
+const extrasBack = (b) => (b?.proposal?.gave_back?.early ? 0 : Object.values(b?.proposal?.gave_back?.extras || {}).reduce((sum, cents) => sum + cents, 0));
 const backText = (b) => (extrasBack(b) ? `${m(extrasBack(b))} was charged for extra work and went back to you. Your bank can take a few days to show it.` : BACK);
 /** The visit couldn't be read again after its hold was let go (./bookings.js, readAfter). */
 const UNREAD = 'We couldn\'t see yet what your bank did with the hold on your card. Your visit\'s page shows it as soon as we know.';
 /** What a visit that ended says of money. */
-const owes = (b) => (b.unread ? UNREAD : tookEarly(b) ? tookText(b) : gaveBack(b) ? `You owe nothing. ${backText(b)}` : 'You owe nothing.');
+const owes = (b) => (b.unread ? UNREAD : tookEarly(b) ? tookText(b) : apart(b) && !asksBank(b) ? `You owe nothing. ${nothing(b)}` : gaveBack(b) ? `You owe nothing. ${backText(b)}` : 'You owe nothing.');
 
 // Words that say that no money moved, or that none will: a sentence of their own up to its full stop, or the end of another one.
 /**

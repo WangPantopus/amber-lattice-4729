@@ -23,6 +23,8 @@ final class ReassignViewModel {
     private(set) var team: [AssignmentMember] = []
     private(set) var isSaving = false
     private(set) var error: String?
+    /// The booking changed before this was sent: it is for the one shown here only, so the sheet closes.
+    private(set) var changed: String?
     var pickedId: String? {
         didSet { error = nil }
     }
@@ -85,12 +87,13 @@ final class ReassignViewModel {
         error = nil
         defer { isSaving = false }
         do {
-            _ = try await actions.reassign(id: booking.id, hostUserId: pickedId)
+            _ = try await actions.reassign(id: booking.id, hostUserId: pickedId, reviewed: ReviewedBooking(booking))
             return true
         } catch SchedulingError.conflict("HOST_BUSY", _) {
             error = "They already have something at that time."
         } catch {
-            self.error = (error as? SchedulingError)?.userMessage ?? "Couldn't reassign it. Try again."
+            changed = (error as? SchedulingError)?.bookingChanged
+            if changed == nil { self.error = (error as? SchedulingError)?.userMessage ?? "Couldn't reassign it. Try again." }
         }
         return false
     }
@@ -99,10 +102,16 @@ final class ReassignViewModel {
 struct ReassignSheet: View {
     @State private var viewModel: ReassignViewModel
     private let onCompleted: () async -> Void
+    private let onSaid: (String) async -> Void
 
-    init(viewModel: ReassignViewModel, onCompleted: @escaping () async -> Void) {
+    init(
+        viewModel: ReassignViewModel,
+        onCompleted: @escaping () async -> Void,
+        onSaid: @escaping (String) async -> Void
+    ) {
         _viewModel = State(wrappedValue: viewModel)
         self.onCompleted = onCompleted
+        self.onSaid = onSaid
     }
 
     var body: some View {
@@ -208,7 +217,11 @@ struct ReassignSheet: View {
                 isLoading: viewModel.isSaving,
                 isEnabled: viewModel.pickedId != nil
             ) {
-                if await viewModel.save() { await onCompleted() }
+                if await viewModel.save() {
+                    await onCompleted()
+                } else if let changed = viewModel.changed {
+                    await onSaid(changed)
+                }
             }
             .accessibilityIdentifier("scheduling.reassign.save")
         }
