@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { LayoutDashboard } from 'lucide-react';
+import { PantopusLockup } from '@/components/brand/PantopusMark';
 
 type PantopusBadgeProps = {
   href?: string;
@@ -21,19 +21,11 @@ export default function PantopusBadge({
   return (
     <Link
       href={href}
-      className={`inline-flex flex-col ${alignClasses} gap-1 select-none ${className}`}
+      className={`inline-flex flex-col ${alignClasses} gap-1.5 select-none ${className}`}
       aria-label="Go to Pantopus home"
     >
-      <div className="flex items-center gap-2">
-        <LayoutDashboard className="w-6 h-6 text-primary-600 dark:text-primary-400" />
-
-        <span className="text-3xl font-bold tracking-tight text-primary-700 dark:text-primary-400">
-          Pantopus
-        </span>
-
-        {/* tiny brand accent */}
-        <span className="ml-1 hidden sm:inline-block h-2 w-2 rounded-full bg-primary-300/70 dark:bg-primary-500/40" />
-      </div>
+      {/* Red on White in light mode, White on Black in dark mode */}
+      <PantopusLockup size={32} variant="auto" />
 
       {showTagline && (
         <span className="text-xs font-medium text-app-text-secondary dark:text-app-text-muted">

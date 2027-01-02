@@ -144,9 +144,14 @@ public extension Theme.Color {
     static let personalBg = SwiftUI.Color("Identity/PersonalBg", bundle: Theme.bundle)
     /// Home identity pillar — `#16A34A`.
     static let home = SwiftUI.Color("Identity/Home", bundle: Theme.bundle)
-    /// The verification check inside the brand mark's window — `#16A34A` in
-    /// both appearances. Deliberately NOT `home`: that token moves per scheme
-    /// for text contrast, and the mark must stay on-brand.
+    /// Pantopus Red — `#F0323B`. Primary brand identity colour (logo, app icon,
+    /// light launch screen and distinctive brand moments). Use sparingly inside
+    /// the product UI so it never competes with semantic errors or destructive actions.
+    static let brandRed = SwiftUI.Color("Identity/BrandRed", bundle: Theme.bundle)
+    /// Pantopus Blue — `#1555FF`. Secondary brand accent and interactive product blue.
+    static let brandBlue = SwiftUI.Color("Identity/BrandBlue", bundle: Theme.bundle)
+    /// The verification check inside the legacy brand mark — `#16A34A` in both
+    /// appearances, retained for existing colour tokens.
     static let brandCheck = SwiftUI.Color("Identity/BrandCheck", bundle: Theme.bundle)
 
     /// Fill counterpart of `home`. The saturated hue, identical in both

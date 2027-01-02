@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import QueryProvider from '@/lib/query-provider';
 import ToastContainer from '@/components/ui/ToastContainer';
 import SendInChatHost from '@/components/chat/send/SendInChatHost';
@@ -23,12 +23,12 @@ export const metadata: Metadata = {
   // Search, browsers and link unfurlers always find a crisp mark.
   icons: {
     icon: [
-      { url: '/favicon.ico', sizes: '32x32' },
+      { url: '/favicon.ico', sizes: '16x16 24x24 32x32 48x48 64x64 128x128 256x256' },
       { url: '/favicon.svg', type: 'image/svg+xml' },
       { url: '/icon-192.png', type: 'image/png', sizes: '192x192' },
       { url: '/icon-512.png', type: 'image/png', sizes: '512x512' },
     ],
-    apple: '/apple-touch-icon.png',
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180' }],
   },
   alternates: {
     types: {
@@ -39,6 +39,10 @@ export const metadata: Metadata = {
     },
   },
   manifest: '/manifest.webmanifest',
+};
+
+export const viewport: Viewport = {
+  themeColor: '#F0323B',
 };
 
 export default function RootLayout({

@@ -315,12 +315,14 @@
      themed surface, so both schemes use the same yellow. */
   --color-live-badge: #FFD60A;
 
-  /* ── Brand mark ──────────────────────────────────────────── */
-  /* The verification check inside the mark's window. Pinned to the brand
-     green and deliberately NOT the identity-home label token: that token
-     darkens for text contrast, and the mark must stay on-brand in both
-     schemes. As a meaningful graphic the bar is 3:1, and #16A34A on the
-     white window reads 3.35:1. */
+  /* ── Brand identity (Pantopus C / Curl) ──────────────────── */
+  /* Pantopus Red owns the brand mark & distinctive brand moments;
+     Pantopus Blue serves interactive controls and product actions;
+     --color-brand-mark flips from Pantopus Red on light surfaces
+     (Red on White) to pure white on dark surfaces (White on Black). */
+  --color-brand-red: #F0323B;
+  --color-brand-blue: #1555FF;
+  --color-brand-mark: #F0323B;
   --color-brand-check: #16A34A;
 
   /* ── Identity / pillars ──────────────────────────────────── */
@@ -423,6 +425,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --color-brand-mark: #FFFFFF;
     --app-bg: 2 6 23;
     /* Accent text flips to light steps (see "Accent utilities"); fills stay.
        On #020617 to #1E293B: primary 6.83+ / 8.77+ / 11.02+, emerald 7.61+ / 9.60+. */

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pantopus_brand_red">#F0323B</color>
+    <color name="pantopus_brand_blue">#1555FF</color>
+    <!-- Light mode launch screen: White on Red -->
+    <color name="pantopus_launch_background">#F0323B</color>
+    <color name="pantopus_logo_foreground">#FFFFFF</color>
+</resources>

@@ -1,0 +1,133 @@
+PANTOPUS     /     C · CURL
+Logo kit     /     Five color combinations
+
+Open 00-Start-Here.html in a browser. Keep it beside the five folders.
+The first color names the octopus and lettering. The second names the background.
+
+01  White on Red      #FFFFFF    #F0323B
+02  Red on White      #F0323B    #FFFFFF
+03  White on Blue     #FFFFFF    #1555FF
+04  Blue on White     #1555FF    #FFFFFF
+05  White on Black    #FFFFFF    #000000
+
+Each folder has the same structure. Choose one color folder per platform build.
+The assets are standalone. This kit has not changed the Pantopus project.
+
+
+PICK A FILE
+
+App icon             Artwork/App-Icon-1024.png
+Original vector      Artwork/App-Icon.svg
+Website header       Web/Header/Horizontal.svg
+Small website icon   Web/Header/Tile.svg
+Octopus alone        Artwork/Transparent/Octopus.svg
+Logo on its color    Artwork/With-Background/Horizontal.svg
+Social preview       Social-and-Email/Link-preview-1200x630.png
+Profile photo        Social-and-Email/Avatars/Profile-1080.png
+Email header         Social-and-Email/Email-header-1200x300.png
+Apple App Store      Apple/App-Store-1024.png
+Google Play          Android/Google-Play/Play-Icon-512.png
+Mac or Windows       Desktop/Pantopus.icns or Pantopus.ico
+Print                Print/Pantopus-Horizontal.pdf
+
+The SVG artwork scales to any size. The letters are outlines and require no font.
+Horizontal combines the octopus and the name. Stacked puts the octopus above it.
+Wordmark contains the name alone. In PNG names, w2048 means 2,048 pixels wide.
+For a transparent white mark, pick a dark or colored surface. The eye openings
+show the underlying surface. Keep the art proportional and the background plain.
+The PDFs contain vector paths in RGB. Agree on a color proof with the printer
+before a large print run. No ink profile, bleed or trim marks have been assumed.
+
+
+LAUNCH ARTWORK
+
+Launch/ has 100 full-screen PNGs per color, plus two scalable SVGs. Open
+Launch-sizes.csv for model and size matches. The iPhone, Duo and iPad sizes
+come from local Xcode display profiles, with additional reference viewports.
+The Duo has a closed image, both open orientations and an 867 × 669 pt content
+window. Android covers phone, tablet, foldable cover and open display sizes.
+
+The background fills the display. The octopus spans about 63% of its shorter
+edge, preserving the approved icon spacing. Keep Launch/Launch-symbol.svg
+square, center it with aspect fit, and set the background to the second color.
+Launch/Responsive.svg can also fill a browser viewport as an inline SVG.
+Use the PNGs for fixed sizes or design previews. For a resizable window, use
+the native assets below. The phone frames in the overview are mockups only.
+
+
+APPLE     /     iPhone, iPhone Duo and iPad
+
+The universal AppIcon set matches the asset layout in
+frontend/apps/ios/Pantopus/Resources/Assets.xcassets. Copy just the sets you
+want from Apple/Assets.xcassets into the existing catalog. Preserve the other
+sets. The store icon has no alpha or rounded corners. Individual-PNGs has
+smaller reference exports.
+
+For launch, include PantopusLaunch.imageset and LaunchBackground.colorset.
+Add Apple/LaunchScreen.storyboard to the app target's resources. In
+frontend/apps/ios/project.yml, replace the target's UILaunchScreen dictionary
+with the UILaunchStoryboardName property in Apple/LaunchScreen.xcodegen.yml,
+then regenerate the project. The storyboard fits the logo to the whole window.
+
+The app also shows SplashView in Pantopus/App/PantopusApp.swift as it loads
+the session. Match its background and use the same PantopusLaunch image,
+retaining the app's fold-aware positioning, loading indicator and accessibility.
+For the compact existing layout, PantopusTile fits the 64 pt slot. The shared
+in-app component is Pantopus/Core/Design/Components/PantopusMark.swift.
+The catalog includes the octopus, tile, horizontal logo, stacked logo and name.
+
+
+ANDROID     /     Phone, tablet and foldable
+
+Merge the chosen Android/res files into frontend/apps/android/app/src/main/res.
+They use the current Theme.Pantopus parent and launcher resource names.
+Keep the rest of the app's resources. The adaptive icons have separate layers
+and a monochrome version. Android can tint that version to the user's theme.
+Density folders cover mdpi to xxxhdpi. The notification drawable is a white
+silhouette in every set. The density PNGs in Notification-PNGs are alternatives.
+
+For a branded system launch, apply Theme.Pantopus.LogoLaunch to the launcher
+activity and restore Theme.Pantopus before super.onCreate. Android 12 and later
+control the first icon's size and mask. The included splash vector fits that
+area. The older launch drawable uses the same background and centered symbol.
+
+For an existing in-app loading phase, use layout/pantopus_launch.xml or the
+Compose equivalent with drawable/pantopus_launch_mark, ContentScale.Fit and
+color/pantopus_launch_background. Do not add a delay just to display the art.
+The shared Compose mark lives in ui/theme/PantopusMark.kt. The drawable folder
+also contains the tile, mark, wordmark, horizontal logo and stacked logo.
+
+
+WEB     /     Website, installable web app and sharing
+
+Web/public matches the favicon, touch icon, 192 and 512 px PNGs and manifest in
+frontend/apps/web/public. Review the two color entries when merging the manifest.
+Web/Head.html shows the matching metadata. Web/Header includes 1x, 2x and 3x
+sizes, including the 22 and 26 px navigation tiles. On the smallest browser and
+desktop icons, the same curl fills more of the tile to keep the eyes legible.
+
+The live header uses src/components/brand/PantopusMark.tsx. Share images also
+use src/app/api/og/_mark.ts. Both have their own drawn shapes. Updating only
+the favicon leaves those shapes unchanged. Use the transparent outlines on a
+matching surface or choose the full tile. For email, display the 1200 px header
+at 600 px wide. Choose one of the precomposed link previews for social cards.
+
+
+CHECKS AND REFERENCES
+
+The five sets compiled with Xcode's asset and storyboard tools and Android's
+resource compiler and linker using the Pantopus parent theme. The PNGs, original
+artwork, dimensions and vector PDF renders were checked separately. These are
+file checks. An integrated build still needs device review after installation.
+
+Apple app icons
+https://developer.apple.com/documentation/xcode/configuring-your-app-icon
+Apple launch screens
+https://developer.apple.com/documentation/xcode/specifying-your-apps-launch-screen
+Android adaptive icons
+https://developer.android.com/develop/ui/compose/system/icon_design_adaptive
+Android splash screens
+https://developer.android.com/develop/ui/views/launch/splash-screen
+Google Play icon artwork
+https://developer.android.com/distribute/google-play/resources/icon-design-specifications
+

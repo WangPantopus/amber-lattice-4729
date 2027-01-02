@@ -70,11 +70,13 @@ object PantopusColors {
     val infoBg = Color(0xFFF0F9FF)
 
     // Identity pillars
-    // The verification check inside the brand mark's window. Pinned to the
-    // brand green and deliberately NOT `home`: that token darkened to
-    // #15803D so labels clear AA on the homeBg chip (3.00:1 before), and
-    // the mark must stay on-brand. As a meaningful graphic the bar is 3:1,
-    // and #16A34A on the white window reads 3.35:1.
+    /** Pantopus Red — `#F0323B`. Primary brand identity (logo, app icon, light launch screen). */
+    val brandRed = Color(0xFFF0323B)
+
+    /** Pantopus Blue — `#1555FF`. Secondary brand identity and interactive product accent. */
+    val brandBlue = Color(0xFF1555FF)
+
+    // Retained for existing identity token references.
     val brandCheck = Color(0xFF16A34A)
 
     // Identity labels darkened from #0284C7 / #16A34A, which read 3.36:1

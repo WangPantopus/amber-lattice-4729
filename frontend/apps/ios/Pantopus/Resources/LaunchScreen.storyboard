@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="23094" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="PPc-01-A01">
+    <device id="retina6_12" orientation="portrait" appearance="light"/>
+    <dependencies><deployment identifier="iOS"/><plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="23084"/><capability name="Named colors" minToolsVersion="9.0"/><capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/></dependencies>
+    <scenes><scene sceneID="PPc-01-A02"><objects>
+        <viewController id="PPc-01-A01" sceneMemberID="viewController">
+            <view key="view" contentMode="scaleToFill" id="PPc-01-A03">
+                <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                <subviews><imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="PantopusLaunch" translatesAutoresizingMaskIntoConstraints="NO" id="PPc-01-A04"><rect key="frame" x="0.0" y="0.0" width="393" height="852"/></imageView></subviews>
+                <color key="backgroundColor" name="LaunchBackground"/>
+                <constraints>
+                    <constraint firstItem="PPc-01-A04" firstAttribute="top" secondItem="PPc-01-A03" secondAttribute="top" id="PPc-02-B00"/>
+                    <constraint firstItem="PPc-01-A04" firstAttribute="bottom" secondItem="PPc-01-A03" secondAttribute="bottom" id="PPc-02-B01"/>
+                    <constraint firstItem="PPc-01-A04" firstAttribute="leading" secondItem="PPc-01-A03" secondAttribute="leading" id="PPc-02-B02"/>
+                    <constraint firstItem="PPc-01-A04" firstAttribute="trailing" secondItem="PPc-01-A03" secondAttribute="trailing" id="PPc-02-B03"/>
+                </constraints>
+            </view>
+        </viewController>
+        <placeholder placeholderIdentifier="IBFirstResponder" id="PPc-01-A05" userLabel="First Responder" sceneMemberID="firstResponder"/>
+    </objects></scene></scenes>
+    <resources><image name="PantopusLaunch" width="1024" height="1024"/><namedColor name="LaunchBackground"><color red="0.941176471" green="0.196078431" blue="0.231372549" alpha="1" colorSpace="custom" customColorSpace="sRGB"/></namedColor></resources>
+</document>

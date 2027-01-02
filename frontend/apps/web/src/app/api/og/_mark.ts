@@ -1,54 +1,39 @@
 // ============================================================
-// The perforation mark, built for Satori (the /api/og image routes).
+// Pantopus C / Curl waving-octopus mark for Satori (the /api/og image routes).
 //
-// The DOM component draws the knockouts with an SVG <mask>. Satori
-// supports no <mask>, so here the eight perforations and the window
-// are holes in ONE even-odd path: whatever sits behind the mark still
-// shows through them, which is the whole point of the window.
+// Canonical path copied verbatim from Pantopus C Logo Kit:
+//   brand    Primary identity tile — white octopus on Pantopus Red (#F0323B)
+//            rounded square (rx=225 on 1024x1024), matching Tile.svg.
+//   reverse  White octopus silhouette for coloured/dark surfaces.
 //
-// Emitted as a string and handed to <img src={markDataUri(size)} />
-// rather than as inline SVG JSX, so the attribute names reaching the
-// rasterizer are the kebab-case ones it actually reads.
+// Emitted as a base64 SVG data URI for <img src={markDataUri(size)} /> so Satori
+// receives standard SVG attributes cleanly.
 // ============================================================
 
-/** Literals, not tokens: Satori resolves no CSS variables. */
-const BODY = '#0284C7'; // --color-primary-600
-const CHECK = '#16A34A'; // --color-brand-check
-const REVERSE = '#ffffff'; // body and check together, on a coloured ground
+const BRAND_RED = '#F0323B';
+const WHITE = '#FFFFFF';
 
-// The stamp body (x4 y4 w56 h56 rx13) traced clockwise. Each perforation
-// circle is centred ON an edge, so its inner half is a clean semicircular
-// bite taken out of the outline — cut here rather than laid down as its own
-// subpath, because an even-odd subpath would paint the half that falls
-// outside the body instead of removing anything. Every bite arc is
-// sweep-flag 0: concave against a clockwise outline.
-const OUTLINE = [
-  'M17 4H19A4.5 4.5 0 0 0 28 4H36A4.5 4.5 0 0 0 45 4H47',
-  'A13 13 0 0 1 60 17V19A4.5 4.5 0 0 0 60 28V36A4.5 4.5 0 0 0 60 45V47',
-  'A13 13 0 0 1 47 60H45A4.5 4.5 0 0 0 36 60H28A4.5 4.5 0 0 0 19 60H17',
-  'A13 13 0 0 1 4 47V45A4.5 4.5 0 0 0 4 36V28A4.5 4.5 0 0 0 4 19V17',
-  'A13 13 0 0 1 17 4Z',
-].join('');
-
-/** The window (x20 y20 w24 h24 rx4), fully enclosed, so even-odd punches it out. */
-const WINDOW = 'M24 20H40A4 4 0 0 1 44 24V40A4 4 0 0 1 40 44H24A4 4 0 0 1 20 40V24A4 4 0 0 1 24 20Z';
-
-const BODY_PATH = OUTLINE + WINDOW;
+const OCTOPUS_PATH =
+  'M23.5 64C12.5 29 33 1 61.5 1C91 1 109 30 95.5 58C110 53 123 47 123 36C123 29.5 116.5 28.7 114.5 34.5C112.5 40.3 105 39 105 32C105 23 112.4 16.5 121 16.5C132.5 16.5 139.5 25.5 139.5 38C139.5 55 127 68.64 109 78.5C100 83.43 100.5 98 84.5 98C77.4 98 71.6 93.7 69.5 87.3C64.5 103 44.5 104 38 88.5C19 98.5 -2.5 84.5 0.5 64C2.5 50 19 51.5 23.5 64ZM49.078 41.9C48.656 38.892 50.751 36.111 53.759 35.688C56.767 35.265 59.549 37.361 59.971 40.369L60.945 47.301C61.368 50.309 59.272 53.09 56.264 53.513C53.256 53.936 50.475 51.84 50.053 48.832ZM71.855 38.699C71.432 35.691 73.528 32.91 76.536 32.487C79.544 32.064 82.325 34.16 82.747 37.168L83.722 44.1C84.144 47.108 82.049 49.889 79.041 50.312C76.033 50.735 73.251 48.639 72.829 45.631Z';
 
 export type MarkVariant = 'brand' | 'reverse';
 
-/** The mark as an SVG string at `size` px. Minimum size is 16. */
+/** The mark as an SVG string at `size` px. */
 export function markSvg(size: number, variant: MarkVariant = 'brand'): string {
-  const body = variant === 'reverse' ? REVERSE : BODY;
-  const check = variant === 'reverse' ? REVERSE : CHECK;
-  // At 20px and below the check is illegible, so a solid plug stands in for it.
-  const glyph =
-    size <= 20
-      ? `<rect x="26" y="26" width="12" height="12" rx="3" fill="${body}"/>`
-      : `<path d="M26 32.4 30.2 36.6 38.2 26.8" fill="none" stroke="${check}" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+  if (variant === 'reverse') {
+    return (
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="${size}" height="${size}">` +
+      `<g transform="translate(63.1102671 186.4961886) scale(6.6040843)">` +
+      `<path fill-rule="evenodd" d="${OCTOPUS_PATH}" fill="${WHITE}"/>` +
+      `</g></svg>`
+    );
+  }
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${size}" height="${size}">` +
-    `<path d="${BODY_PATH}" fill="${body}" fill-rule="evenodd"/>${glyph}</svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="${size}" height="${size}">` +
+    `<rect x="0" y="0" width="1024" height="1024" rx="225" fill="${BRAND_RED}"/>` +
+    `<g transform="translate(197.777187 284.147332) scale(4.622859)">` +
+    `<path fill-rule="evenodd" d="${OCTOPUS_PATH}" fill="${WHITE}"/>` +
+    `</g></svg>`
   );
 }
 
