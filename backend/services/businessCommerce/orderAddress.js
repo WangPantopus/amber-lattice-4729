@@ -149,7 +149,7 @@ async function correct(order, body) {
 /** The order's address row, read now: never from a list or an earlier answer. */
 async function fresh(orderId) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder')
-    .select(`id, business_user_id, customer_user_id, status, payment_id, ${COLUMNS.join(', ')}`).eq('id', orderId).maybeSingle();
+    .select(`id, business_user_id, customer_user_id, status, payment_id, fulfillment_mode, delivery, ${COLUMNS.join(', ')}`).eq('id', orderId).maybeSingle();
   if (error) throw unavailable();
   return data;
 }
@@ -193,7 +193,8 @@ async function forShop(orderId, { businessUserId, userId }) {
   if (!row || row.business_user_id !== businessUserId) throw fail(404, 'NOT_FOUND', 'Not found');
   const may = await checkBusinessPermission(businessUserId, userId, 'orders.manage', { throwOnError: true }).catch(() => { throw unavailable(); });
   if (!may?.hasAccess) throw fail(403, 'NOT_ALLOWED', "You can't see this order's address.");
-  if (!row.address_sealed || !BRINGING.has(row.status)) return { ...outline(row), address: null };
+  // A parcel on its way needs it no more; one that came back or was lost does, until it is shipped again.
+  if (!row.address_sealed || !BRINGING.has(row.status) || (row.fulfillment_mode === 'shipping' && row.delivery?.state === 'out')) return { ...outline(row), address: null };
   const address = opened(row);
   await noteLook(row, { userId });
   return { ...outline(row), address };

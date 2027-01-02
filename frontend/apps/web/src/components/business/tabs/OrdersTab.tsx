@@ -14,6 +14,7 @@ import DeclineSheet from '../orders/DeclineSheet';
 import DayCount from '../orders/DayCount';
 import type { OpenAddresses } from '../orders/DeliverySteps';
 import DeliverySettings from '../orders/DeliverySettings';
+import ShippingSettings from '../orders/ShippingSettings';
 import OrderingSettings from '../orders/OrderingSettings';
 import OrderTicket, { type TicketChange } from '../orders/OrderTicket';
 import PauseMenu from '../orders/PauseMenu';
@@ -30,16 +31,16 @@ const VIEWS: { key: View; label: string; empty: [string, string] }[] = [
   { key: 'scheduled', label: 'Scheduled', empty: ['No orders for later', 'Orders with a pickup time still to come wait here, the next one first.'] },
   { key: 'progress', label: 'In progress', empty: ['Nothing being made', 'Orders you accept move here.'] },
   { key: 'ready', label: 'Ready', empty: ['Nothing waiting for pickup', 'Orders you mark ready wait here for their customer.'] },
-  { key: 'out', label: 'On its way', empty: ['Nothing is on its way', 'Orders you deliver show here from when they leave until they arrive.'] },
+  { key: 'out', label: 'On its way', empty: ['Nothing is on its way', 'Orders you deliver or ship show here from when they leave until they arrive.'] },
   { key: 'completed', label: 'Completed', empty: ['No finished orders yet', 'Orders that were picked up, declined or cancelled are kept here.'] },
 ];
 // One that left the shop, or came back, isn't waiting at the counter for its customer.
-const isOut = (order: QueueOrder) => order.status === 'ready' && ['out', 'back'].includes(order.delivery?.state ?? '');
+const isOut = (order: QueueOrder) => order.status === 'ready' && ['out', 'back', 'lost'].includes((order.delivery ?? order.shipping)?.state ?? '');
 // An order for later that was accepted waits under Scheduled until it is nearly time to make it.
 const viewOf = (order: QueueOrder): View => (order.status === 'placed' ? 'new' : isOut(order) ? 'out' : order.status === 'ready' ? 'ready' : order.scheduled_hold ? 'scheduled' : order.status === 'accepted' || order.status === 'preparing' ? 'progress' : 'completed');
 
 /** Of those that left: one that came back or is late waits for somebody to decide. */
-const needs = (order: QueueOrder) => Number(order.delivery?.state === 'back' || order.delivery?.is_late || order.delivery?.is_called_off);
+const needs = (order: QueueOrder) => { const sent = order.delivery ?? order.shipping; return Number(['back', 'lost'].includes(sent?.state ?? '') || sent?.is_late || sent?.is_called_off); };
 
 /** The counter: every order as it comes in, and what to do with it next (orders.manage). */
 export default function OrdersTab({ businessId, username, settings: seen, onSettings, live, isOwner, canEditItems, payoutsHref, openOrderId, openRefunds = false, openSettings = false, onOrderClosed }: {
@@ -63,8 +64,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   onOrderClosed?: () => void;
 }) {
   const queue = useActiveQueue(businessId, live.live);
-  // The shop's own delivery: a page of its own within Orders.
-  const onDelivery = useSearchParams().get('panel') === 'delivery';
+  // The shop's own delivery, and what it ships: a page of its own each within Orders.
+  const ownPage = useSearchParams().get('panel');
   const [view, setView] = useState<View | null>(openRefunds ? 'refunds' : null);
   const closed = useClosedQueue(businessId, view === 'completed');
   // Nothing on a server that takes no orders for later, nor for a business that doesn't and has none.
@@ -138,7 +139,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     if (offer && isOwner) setOfferCards(true);
     if (['completed', 'cancelled'].includes(order.status)) addresses.current.delete(order.id);
     // It left from here, or never did after all: its ticket is followed to the list it is in now, and is there before that is read again.
-    if (order.delivery) {
+    if (order.delivery || order.shipping) {
       queryClient.setQueryData([...queueKey(businessId), 'active'], (was: typeof queue.data) => was && { ...was, orders: was.orders.map((row) => (row.id === order.id ? order : row)) });
       const next = viewOf(order);
       if (shownView !== 'refunds' && (next === 'out' || (next === 'ready' && shownView === 'out'))) setView(next);
@@ -155,7 +156,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     enabled: Boolean(openOrderId),
     staleTime: 0,
     // One that is being brought moves on without this screen; with an address open on it, that has to be seen here as on the lists.
-    refetchInterval: (query) => (query.state.data?.delivery ? (live.live ? 60_000 : 10_000) : false),
+    refetchInterval: (query) => (query.state.data?.delivery || query.state.data?.shipping ? (live.live ? 60_000 : 10_000) : false),
     retry: false,
   });
 
@@ -177,7 +178,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   // Ordering is on and nothing on the page can be ordered: that is not taking orders.
   const nothingToOrder = settings?.ordering_enabled === true && settings.orderable_items === 0;
 
-  if (onDelivery) return <DeliverySettings businessId={businessId} />;
+  if (ownPage === 'delivery') return <DeliverySettings businessId={businessId} />;
+  if (ownPage === 'shipping') return <ShippingSettings businessId={businessId} />;
 
   return (
     <div className="space-y-4" data-testid="orders-tab">
