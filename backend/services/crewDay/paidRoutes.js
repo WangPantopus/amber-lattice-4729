@@ -266,16 +266,19 @@ const unpriced = (reader) => (reader === 'crew' ? new CrewDayError(422, 'VALIDAT
 function mustHavePrice(offer) {
   if (!Number.isFinite(leastOf(offer).cents)) throw unpriced('crew');
 }
-/** Refuses a day, or an offer of one, whose least number of homes finds no room now. It keeps no room: each home asks for its own when it reserves. */
-async function mustHoldLeast(reader, day, how) {
-  const least = leastOf(day, day.commitment === 'conditional' ? 1 : await require('./trials').visitsToHold());
+/**
+ * Refuses a day, or an offer of one, whose least number of homes finds no room now. It keeps no room: each home asks for its own when it reserves. `homes`: { cents, charges } of a
+ * group whose homes and prices are known already (./tripGroups.js), instead of the least number at the dearest price.
+ */
+async function mustHoldLeast(reader, day, { homes = null, ...how } = {}) {
+  const least = homes || leastOf(day, day.commitment === 'conditional' ? 1 : await require('./trials').visitsToHold());
   const known = Number.isFinite(least.cents);
   await mustBeOpen(reader, { ...(known ? least : {}), ...how });
   if (!known) throw unpriced(reader);
 }
 /**
  * For staff, whether the next route finds room: { needs_cents, room_cents, fits, from }. `from`: the first day on which there is room if nothing else is taken, or null
- * where nobody knows: something that counts has no end yet, or the limit itself is too small.
+ * where nobody knows: something that counts has no end yet. `most_cents`: the whole limit, where even that is too small for it, else null.
  */
 function roomAhead(now, { cents, charges }, business = null) {
   const limit = business ? commitment.businessCeiling(now.config, business) : { own: false };
@@ -283,7 +286,8 @@ function roomAhead(now, { cents, charges }, business = null) {
   const fits = (counted) => roomFor({ ...now, counted }, null, cents, charges, business);
   const ends = [...new Set(now.counted.map((one) => one.until).filter(Boolean))].sort((a, b) => Date.parse(a) - Date.parse(b));
   const fitsNow = fits(now.counted);
-  return { needs_cents: cents + charges * now.config.extra_cents, fits: fitsNow, room_cents: Math.min(left(now.counted, now.ceiling_cents), limit.own ? left(ofBusiness(now, business), limit.cents) : Infinity),
+  const most = Math.min(now.ceiling_cents, limit.own ? limit.cents : Infinity);
+  return { needs_cents: cents + charges * now.config.extra_cents, most_cents: cents + charges * now.config.extra_cents > most ? most : null, fits: fitsNow, room_cents: Math.min(left(now.counted, now.ceiling_cents), limit.own ? left(ofBusiness(now, business), limit.cents) : Infinity),
     from: fitsNow ? null : ends.find((end) => fits(now.counted.filter((one) => !one.until || Date.parse(one.until) > Date.parse(end)))) || null };
 }
 
