@@ -123,4 +123,26 @@ function listFor(gig, { partOfIt, poster }) {
   return { answers: all.filter((one) => !one.helper_only), answers_note: more ? 'The helper who is picked reads more here.' : null };
 }
 
-module.exports = { hidePrivateAnswers, listFor };
+/**
+ * For two people who aren't booked yet (services/gig/bookAgain.js): what anybody reads of a task, and never what only the picked
+ * helper does, such as the addresses and how to get in. The things to buy or carry aren't a line here: they come as `items`.
+ */
+const openAnswers = (gig) => answersOf(gig).filter((one) => !one.helper_only && one.key !== 'items');
+
+// `Gig.items` is jsonb. Older writers stored it as a JSON string ('[]' or '[{…}]'), which clients
+// reading an array can't decode. Serve the array: a string that holds one is parsed, and any other
+// value is served as no items. A missing or null value is left as it is.
+function normalizeGigItems(items) {
+  if (items == null || Array.isArray(items)) return items;
+  if (typeof items === 'string') {
+    try {
+      const parsed = JSON.parse(items);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+module.exports = { hidePrivateAnswers, listFor, openAnswers, normalizeGigItems };

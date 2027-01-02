@@ -27,6 +27,7 @@ const { GIG_LIST } = require('../utils/columns');
 const { addOnce, idFrom } = require('../utils/sentTwice');
 const { postedOnce, wasPosted } = require('../services/gig/postedOnce');
 const gigAnswers = require('../services/gigAnswers');
+const { normalizeGigItems } = gigAnswers;
 const {
   careDetailsSchema,
   logisticsDetailsSchema,
@@ -399,22 +400,6 @@ async function topBiddersByGig(bidRows) {
   const initialsById = new Map(bidders.map((b) => [b.user_id, bidderInitials(serializeTaskPerson(b.creator)?.displayName)]));
   for (const bidder of Object.values(byGigId).flat()) bidder.initials = initialsById.get(bidder.id) || '?';
   return byGigId;
-}
-
-// `Gig.items` is jsonb. Older writers stored it as a JSON string ('[]' or '[{…}]'), which clients
-// reading an array can't decode. Serve the array: a string that holds one is parsed, and any other
-// value is served as no items. A missing or null value is left as it is.
-function normalizeGigItems(items) {
-  if (items == null || Array.isArray(items)) return items;
-  if (typeof items === 'string') {
-    try {
-      const parsed = JSON.parse(items);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-  return [];
 }
 
 function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
