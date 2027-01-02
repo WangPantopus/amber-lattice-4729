@@ -296,7 +296,7 @@ final class PayoutsEarningsViewModel {
         return EarningRow(
             id: tx.id,
             day: WalletViewModel.dayLabel(date, calendar: calendar, now: now),
-            description: tx.description ?? Self.fallbackDescription(for: tx.type),
+            description: tx.description ?? tx.incomeLabel ?? Self.fallbackDescription(for: tx.type),
             time: WalletViewModel.timeLabel(date, calendar: calendar),
             amount: WalletViewModel.centsToPlain(tx.amount),
             direction: direction,

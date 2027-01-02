@@ -494,16 +494,7 @@ async function captureFor(dispatch, options = {}) {
 async function complete({ user, dispatchId }) {
   let dispatch = await quoteLink.reconcile(await requests.own(dispatchId, user.id));
   if (dispatch.dispatch_kind !== 'service') throw notAvailable();
-  if (['confirmed', 'recorded'].includes(dispatch.status)) {
-    // Confirmed already: what a first try left undone is done now (a payout still held, a capture that didn't
-    // finish, the customer record). Nothing is ever taken or released twice.
-    await releaseAfterConfirm(dispatch);
-    if (onRail(dispatch)) {
-      await payments().unfreeze(dispatch.id);
-      await captureFor(dispatch);
-    }
-    return { dispatchId: (await record(dispatch)).id };
-  }
+  if (['confirmed', 'recorded'].includes(dispatch.status)) return confirmedAlready(dispatch);
   const held = dispatch.status === 'needs_attention';
   if (held && dispatch.completion_proof?.decision?.begun) throw invalidState(dispatch.id, 'Support has decided about this already.');
   const from = held ? ['needs_attention'] : ['scheduled', 'in_motion', 'reported_done'];
@@ -520,7 +511,12 @@ async function complete({ user, dispatchId }) {
   } catch (err) {
     // Taken, and the dispatch was called off in the same moment: nothing of a closed dispatch stays taken.
     if (onRail(dispatch)) await voidIfClosed(dispatch.id);
-    throw err;
+    // Confirmed all the same: a second press at the same moment got here first and is at the customer record already,
+    // or only the answer to this move was lost. Whoever did the work hears it once (the notice's key).
+    const now = await store.readDispatch(dispatch.id).catch(() => null);
+    if (!['confirmed', 'recorded'].includes(now?.status)) throw err;
+    await tellConfirmed(now);
+    return confirmedAlready(now);
   }
   dispatch = moved.dispatch;
   // The status first, then the release: the other order would let money move while the dispatch still says paused.
@@ -529,6 +525,19 @@ async function complete({ user, dispatchId }) {
   if (!moved.replayed) await tellConfirmed(dispatch);
   await record(dispatch);
   return { dispatchId: dispatch.id };
+}
+
+/**
+ * Confirmed already: what a first try left undone is done now (a payout still held, a capture that didn't finish, the
+ * customer record). Nothing is ever taken or released twice.
+ */
+async function confirmedAlready(dispatch) {
+  await releaseAfterConfirm(dispatch);
+  if (onRail(dispatch)) {
+    await payments().unfreeze(dispatch.id);
+    await captureFor(dispatch);
+  }
+  return { dispatchId: (await record(dispatch)).id };
 }
 
 /** Whoever did the work hears that it is confirmed: by its requester, or because nobody answered in time. */
@@ -838,8 +847,8 @@ async function voidIfClosed(dispatchId) {
 
 /**
  * The money of a booked dispatch was taken by a confirm and the dispatch was never marked (the process stopped, or
- * the move timed out): it is marked now, by the system, and recorded. Money taken only to keep a hold from lapsing
- * is not a confirm. Safe to repeat; answers whether it confirmed.
+ * the move timed out): it is marked now, by the system, and recorded, and whoever did the work hears it. Money taken
+ * only to keep a hold from lapsing is not a confirm. Safe to repeat; answers whether it confirmed.
  */
 async function landConfirm(dispatch) {
   if (!onRail(dispatch) || !['scheduled', 'in_motion', 'reported_done'].includes(dispatch.status)) return false;
@@ -847,6 +856,8 @@ async function landConfirm(dispatch) {
   if (!taken.length || taken.some((payment) => payment.metadata?.captured_to_hold)) return false;
   const moved = await store.transition(dispatch.id, ['scheduled', 'in_motion', 'reported_done'], 'confirmed', { actor: 'system' });
   await payments().unfreeze(dispatch.id);
+  // The confirm that took the money finds the dispatch confirmed and says nothing: whoever marks it tells.
+  if (!moved.replayed) await tellConfirmed(moved.dispatch);
   await record(moved.dispatch);
   return true;
 }
