@@ -77,7 +77,7 @@ struct QuoteSendSheet: View {
             if isLoading {
                 loading
             } else {
-                Text(viewModel.dispatch?.forText ?? "For \(viewModel.customer?.name ?? "your customer")")
+                Text(viewModel.forText)
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .accessibilityIdentifier("quoteSheet.customer")
@@ -126,12 +126,30 @@ struct QuoteSendSheet: View {
                 hasHeading: false,
                 photoSize: [1: 150, 2: 118][job.photos.count] ?? 104
             )
+        } else if let lead = viewModel.localRequest?.lead {
+            LivePreviewHeading(text: "What they asked for")
+            LocalRequestPanel(lead: lead)
+            localWords
         }
     }
 
     @ViewBuilder private var jobWords: some View {
         if let job = viewModel.dispatch?.job, job.summary?.isEmpty == false || !job.photos.isEmpty {
             DispatchJobPanel(scope: job, isMine: false, isBrief: true)
+        } else {
+            localWords
+        }
+    }
+
+    /// A local request's own words.
+    @ViewBuilder private var localWords: some View {
+        if let words = viewModel.localRequest?.lead.description, !words.isEmpty {
+            DispatchPanel(identifier: "quoteSheet.localRequest") {
+                Text(words)
+                    .scaledFont(14.5)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -308,6 +326,9 @@ extension QuoteSendSheet {
 
     private var when: some View {
         section(.when) {
+            if let asked = viewModel.localRequest?.lead.whenText {
+                DispatchNote(text: "They asked for: \(asked)", icon: .calendar)
+            }
             QuoteWhenPickers(
                 startAt: $viewModel.startAt,
                 duration: $viewModel.duration,

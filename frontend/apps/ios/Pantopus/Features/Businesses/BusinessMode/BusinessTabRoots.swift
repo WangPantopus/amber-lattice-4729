@@ -44,6 +44,7 @@ struct BusinessOrdersTabRoot: View {
                     businessId: context.businessId,
                     onOpenChat: { context.push(.chatConversation($0)) },
                     onOpenRequest: { id in context.push(.dispatchDetail(id: id, businessId: context.businessId)) },
+                    onOpenLocal: { context.push(.localRequests($0)) },
                     asked: context.asked
                 )
             case .inbox:
@@ -136,6 +137,9 @@ struct BusinessCatalogTabRoot: View {
             BusinessHoursTabRow(icon: .calendarClock, title: "Booking setup", identifier: "business.catalog.bookingSetup") {
                 context.push(.scheduling(.hub(owner: .business(id: context.businessId))))
             }
+        }
+        if context.access?.business("quotes.manage") == true {
+            LocalRequestsRow { context.push(.localRequests(.settings(businessId: context.businessId))) }
         }
         StorefrontSettingsRow(businessId: context.businessId) {
             context.push(.businessPaymentsOwner(businessId: context.businessId))

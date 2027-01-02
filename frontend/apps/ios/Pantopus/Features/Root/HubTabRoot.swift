@@ -593,6 +593,8 @@ public enum HubRoute: Hashable {
     /// A "What do you need?" request (Track A dispatch): the requester's, or a business's quote request or job when
     /// `businessId` is set. `pantopus://dispatch/:id`, `/app/businesses/:businessId/dispatch/:id`.
     case dispatchDetail(id: String, businessId: String?)
+    /// A business's local requests: what it chose, or one of them.
+    case localRequests(LocalRequestsRoute)
     /// The poster's bids side by side (`pantopus://gigs/:id/bids`), a deal's own page (`pantopus://deals/:id`) and "Find
     /// work for me".
     case compareBids(gigId: String, bidId: String?)
@@ -1562,7 +1564,7 @@ public struct HubTabRoot: View {
              .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet, .walletAt, .settingsAt,
              .walletActivityList, .insights, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
-             .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables, .crewDay,
+             .businessOrders, .order, .businessPunchCard, .dispatchDetail, .localRequests, .table, .businessTables, .crewDay,
              .compareBids, .gigTalk, .deal, .homeSearch, .dealRecap, .findWork, .dealStart, .selling, .findItem, .listingPart,
              .visitRequest, .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
@@ -5014,7 +5016,8 @@ public struct HubTabRoot: View {
             BusinessQuotesListView(
                 businessId: businessId,
                 onOpenChat: { push(.chatConversation($0)) },
-                onOpenRequest: { push(.dispatchDetail(id: $0, businessId: businessId)) }
+                onOpenRequest: { push(.dispatchDetail(id: $0, businessId: businessId)) },
+                onOpenLocal: { push(.localRequests($0)) }
             )
         case let .businessCatalog(businessId, itemId):
             BusinessCatalogView(
@@ -5038,6 +5041,19 @@ public struct HubTabRoot: View {
             requestPage(id: id, businessId: businessId, push: push)
                 .id("\(id)|\(businessId ?? "")")
                 .pushedPage("\(id)|\(businessId ?? "")")
+        case let .localRequests(.settings(businessId)):
+            LocalRequestSettingsView(businessId: businessId, onBack: { pop() }, onOpen: { push($0) })
+                .id(businessId)
+                .pushedPage(businessId)
+        case let .localRequests(.request(businessId, lead)):
+            LocalRequestView(
+                businessId: businessId,
+                lead: lead,
+                onBack: { pop() },
+                onOpenTask: { push(.gigDetail(gigId: lead.id)) }
+            )
+            .id(lead.id)
+            .pushedPage(lead.id)
         case let .compareBids(gigId, bidId):
             CompareBidsScreen(gigId: gigId, opensBid: bidId, onBack: { pop() }, onOpenProfile: { push(.publicProfile(userId: $0)) })
                 .id("\(gigId)|\(bidId ?? "")")

@@ -119,9 +119,12 @@ public struct BusinessQuotePreviewResponse: Decodable, Sendable, Hashable {
     public let depositChoices: [BusinessQuoteDepositChoiceDTO]
     /// Where the business is: "9:00 AM" in the sheet is its 9:00 AM.
     public let timeZone: String?
+    /// On a local request: who brought the customer, which the fee above is for. It goes back with the quote.
+    public let feeBasis: String?
 
     private enum CodingKeys: String, CodingKey {
         case quote
+        case feeBasis = "fee_basis"
         case payoutsReady = "payouts_ready"
         case payoutsText = "payouts_text"
         case depositError = "deposit_error"
@@ -153,6 +156,7 @@ public struct BusinessQuotePreviewResponse: Decodable, Sendable, Hashable {
         depositError = try? c.decodeIfPresent(String.self, forKey: .depositError)
         depositChoices = (try? c.decodeIfPresent([BusinessQuoteDepositChoiceDTO].self, forKey: .depositChoices)) ?? []
         timeZone = try? c.decodeIfPresent(String.self, forKey: .timeZone)
+        feeBasis = try? c.decodeIfPresent(String.self, forKey: .feeBasis)
     }
 }
 

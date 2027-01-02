@@ -234,6 +234,7 @@ public struct PostGigV1View: View {
             )
         }
 
+        if !viewModel.isEditMode { BusinessesMayAnswer(margins: EdgeInsets(top: 0, leading: Spacing.s4, bottom: 0, trailing: Spacing.s4)) }
         PostGigV1LegacyStamp()
     }
 
