@@ -469,7 +469,7 @@ async function toldUntil(bookingId) {
   const ends = (since < 0 ? data : data.slice(0, since)).map((e) => e.data?.expires_at).filter(Boolean);
   return ends.sort((x, y) => Date.parse(x) - Date.parse(y))[0] || null;
 }
-async function applyDetails(day, booking, who, details) {
+async function applyDetails(day, booking, who, details, turns = 4) {
   mustBeTaking(day);
   // What the crew asked goes on: only the sharing is said anew here, for this address.
   const asked = details.proposal === undefined ? {} : { proposal: asks.carried(booking, details.proposal?.share_address === true, !details.address_key || details.address_key === booking.address_key) };
@@ -481,7 +481,13 @@ async function applyDetails(day, booking, who, details) {
     if (place.reply_due_at) place.reply_due_at = sooner(place.reply_due_at, booking.reply_due_at);
   }
   const placed = await transition(booking, [booking.status], { ...details, ...asked, ...place },
-    q => packages.applies(booking, day) ? q.eq('updated_at', booking.updated_at) : q);
+    q => packages.applies(booking, day) || asked.proposal !== undefined ? q.eq('updated_at', booking.updated_at) : q).catch(async (err) => {
+    // The crew asked something at the same moment: its question stays, and these details are written beside it.
+    const now = err.code === 'CHANGED' && turns > 1 && !packages.applies(booking, day) ? await loadBooking(booking.id) : null;
+    if (!now || now.status !== booking.status || now.quote_no !== booking.quote_no || now.address_key !== booking.address_key) throw err;
+    return { again: now };
+  });
+  if (placed.again) return applyDetails(day, placed.again, who, details, turns - 1);
   await afterPlaced(day, placed, { actorUserId: who.userId || null });
   return placed;
 }
@@ -554,11 +560,16 @@ async function sendQuote(bookingId, userId, body = {}) {
   if (!scope) throw invalid('Say what the price includes.', 'scope');
   await lengths.mustFitNow(day, booking, minutes);
   const asked = (booking.line_items || []).filter((item) => item.kind !== 'quote' || item.asked);
-  const quoted = await transition(booking, rules.ASKING, {
-    status: 'price_offered', price_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), quote_scope: scope, quote_no: booking.quote_no + 1,
-    line_items: [{ kind: 'quote', id: 'quote', label: detailsLabel({ line_items: asked }).slice(0, 200), price_cents: total, ...(minutes ? { minutes } : {}), ...(packages.scopeOf(booking) ? { scope: packages.scopeOf(booking) } : {}) }],
-    quote_expires_at: answerBy(day, 72), reply_due_at: null, reply_late_at: null, crew_read_at: nowIso(), proposal: asks.ended(booking),
-  }, (q) => (packages.applies(booking, day) ? q.eq('updated_at', booking.updated_at) : q).eq('quote_no', booking.quote_no));
+  // Its price is for what was read. A word between the two meanwhile, or whether the address is shared, stays; another kind of work is priced anew.
+  const meant = (b) => JSON.stringify([b.status, b.quote_no, b.option_id, b.address_key, b.line_items]);
+  const quoted = await asks.change(booking, (now) => {
+    if (meant(now) !== meant(booking)) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+    return {
+      status: 'price_offered', price_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), quote_scope: scope, quote_no: booking.quote_no + 1,
+      line_items: [{ kind: 'quote', id: 'quote', label: detailsLabel({ line_items: asked }).slice(0, 200), price_cents: total, ...(minutes ? { minutes } : {}), ...(packages.scopeOf(booking) ? { scope: packages.scopeOf(booking) } : {}) }],
+      quote_expires_at: answerBy(day, 72), reply_due_at: null, reply_late_at: null, crew_read_at: nowIso(), proposal: asks.ended(now),
+    };
+  }, { once: packages.applies(booking, day) });
   await store.addEvent({ day, booking: quoted, actorUserId: userId, actorRole: 'crew', kind: 'quote_sent', visibleTo: 'both',
     data: { quote_no: quoted.quote_no, total_cents: total, tax_cents: quoted.tax_cents, items: lengths.forHome(quoted.line_items), scope, expires_at: quoted.quote_expires_at } });
   await notices.priceReady(day, quoted, { own: true }).catch(() => {});
@@ -631,8 +642,8 @@ async function place(booking, day, { card: savedCard, body = {}, who, walking = 
   try {
     // Another job may have come onto the crew's calendar since the price was given.
     if (!walking && !require('./places').leftOf(await require('./places').keep(await store.getDay(day.id)), await committedCount(day.id))) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
-    const fresh = checked !== booking ? await packages.current(checked, day, { claimed: true }) : booking;
-    reserved = await transition(fresh, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : booking.proposal?.walk_unsure ? { walk_unsure: booking.proposal.walk_unsure } : null, consent_at: agreed?.consent_at || nowIso(),
+    const fresh = checked !== booking ? await packages.current(checked, day, { claimed: true }) : await loadBooking(booking.id);
+    reserved = await transition(fresh, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(fresh) : fresh.proposal?.walk_unsure ? { walk_unsure: fresh.proposal.walk_unsure } : null, consent_at: agreed?.consent_at || nowIso(),
       consent_text: agreed ? agreed.consent_text : walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => claims().stands('home', mark)((checked !== booking ? q.eq('updated_at', fresh.updated_at) : q).eq('quote_no', booking.quote_no)));
   } catch (err) {
     if (err.code !== 'DAY_FULL' || agreed) {

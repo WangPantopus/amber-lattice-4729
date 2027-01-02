@@ -1012,7 +1012,15 @@ async function holdExtra(booking, day, { hold, card, fields, guard }) {
   const holds = [...rules.extraHolds(claimed), { ...wanted, invoice_id: asked.invoice.id, expires_at: asked.payment.authorization_expires_at }];
   // Beside the very hold it was agreed beside: the visit let go of that one meanwhile, or is letting go, and this one is nobody's and is closed.
   const asAgreed = (q) => (claimed.invoice_id ? q.eq('invoice_id', claimed.invoice_id) : q.is('invoice_id', null)).is('proposal->letting_go', null);
-  const held = await patch(booking.id, { ...fields, extra: { ...fields.extra, holds }, hold_claimed_at: null }, (q) => asAgreed(own(claimed)(guard(q.in('status', rules.ON_ROUTE).eq('price_cents', booking.price_cents)))));
+  // A note the crew wrote while the bank was asked stays.
+  let held = null;
+  for (let attempt = 0; attempt < 5 && !held; attempt += 1) {
+    /* eslint-disable no-await-in-loop -- the next try only when something else was written on the visit in between */
+    const now = await readBooking(booking.id);
+    if (!now || now.hold_claimed_at !== claimed.hold_claimed_at || now.extra?.id !== hold.id || now.extra.status !== 'open') break;
+    held = await patch(booking.id, { ...fields, extra: { ...fields.extra, ...(now.extra.note ? { note: now.extra.note } : {}), holds }, hold_claimed_at: null }, (q) => asAgreed(own(claimed)(guard(q.in('status', rules.ON_ROUTE).eq('price_cents', booking.price_cents).eq('updated_at', now.updated_at)))));
+    /* eslint-enable no-await-in-loop */
+  }
   if (held) {
     await store.addEvent({ day, booking: held, actorRole: 'system', kind: 'extra_held', data: { id: hold.id, amount_cents: hold.amount_cents }, visibleTo: 'both' });
     return held;
