@@ -299,7 +299,9 @@ function core(order, items, payment, { timeZone = null, gift = null, giftCards =
     loyalty_reward_applied: order.loyalty_reward_applied === true,
     amount_due_cents: due, amount_due_text: money(due),
     ...(giftCards && gift ? { gift_card: { last4: gift.last4, applied_cents: gift.paidCents, applied_text: money(gift.paidCents),
-      refunded_cents: gift.backCents, refunded_text: gift.backCents > 0 ? money(gift.backCents) : null } } : {}),
+      refunded_cents: gift.backCents, refunded_text: gift.backCents > 0 ? money(gift.backCents) : null,
+      // Said only where it isn't the gift card first, as everywhere else.
+      ...(tender().holdsTaxBesideGift(order, payment) ? { refund_text: 'What is refunded goes to the card first, then to the gift card. The sales tax always goes to the card.' } : {}) } } : {}),
     prep_minutes: order.prep_minutes || null,
     ready_by_at: iso(order.ready_by_at),
     accept_deadline_at: iso(order.accept_deadline_at),
@@ -570,7 +572,7 @@ async function itemsOf(orderIds) {
 async function paymentsOf(orders) {
   const ids = orders.map((o) => o.payment_id).filter(Boolean);
   const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('Payment')
-    .select('id, payer_id, payment_status, amount_total, refunded_amount, tip_cents, captured_at, transfer_completed_at, dispute_id, stripe_payment_intent_id, stripe_customer_id, is_guest, metadata')
+    .select('id, payer_id, payment_status, sold_type, amount_total, refunded_amount, tip_cents, captured_at, transfer_completed_at, dispute_id, stripe_payment_intent_id, stripe_customer_id, is_guest, metadata')
     .in('id', some));
   const returned = await returnedRefunds.ofPayments(rows);
   return new Map(rows.map((row) => [row.id, { ...row, returned: returned.get(row.id) || null }]));

@@ -4591,7 +4591,33 @@ const saveReply = (editing) => async (req, res) => {
     res.status(500).json({ error: 'Failed to save response' });
   }
 };
-router.post('/:businessId/reviews/:reviewId/respond', verifyToken, saveReply(false));
+/** The yes to a reply Ask got ready (`card_id`, services/ai/reviewReply.js): posts what that card holds, once. */
+async function postReplyCard(req, res) {
+  try {
+    const { businessId, reviewId } = req.params;
+    const review = await reviewToAnswer(req, res);
+    if (!review) return;
+    const done = await require('../services/ai/reviewReply').post({
+      user: { id: req.user.id, role: req.user.role || null }, cardId: req.body.card_id, businessId, reviewId,
+    });
+    if (done.refused) {
+      const [status, code, error] = done.refused;
+      return res.status(status).json({ error, code });
+    }
+    const { state, ...saved } = done;
+    if (state === 'posted') {
+      await writeAuditLog(businessId, req.user.id, 'review.responded', 'review', reviewId, { response_preview: saved.owner_response.substring(0, 100), from: 'ask' });
+      logger.info('Review response saved', { businessId, reviewId, responderId: req.user.id });
+    }
+    res.json({ message: 'Response saved successfully', ...saved });
+    if (state === 'posted') businessReviews.notifyReplied({ reviewId, reviewerId: review.reviewer_id, businessUserId: businessId });
+  } catch (err) {
+    if (err.code && err.status) return res.status(err.status).json({ error: err.message, code: err.code });
+    logger.error('Review reply card error', { error: err.message });
+    res.status(500).json({ error: 'We couldn’t tell whether the reply was posted. Look at the review on the Reviews page.' });
+  }
+}
+router.post('/:businessId/reviews/:reviewId/respond', verifyToken, (req, res) => (req.body?.card_id ? postReplyCard : saveReply(false))(req, res));
 router.patch('/:businessId/reviews/:reviewId/respond', verifyToken, saveReply(true));
 
 router.delete('/:businessId/reviews/:reviewId/respond', verifyToken, async (req, res) => {

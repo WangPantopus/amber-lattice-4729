@@ -59,6 +59,9 @@ struct BusinessCommandCenter: View {
     var crewDayRequests: BusinessDashboardResponse.CrewDayRequests?
     let actions: BusinessHomeActions
     let onPostMoment: (@MainActor () -> Void)?
+    /// Ask Pantopus about this business: shown once the server says that it keeps such questions apart.
+    var onAsk: (@MainActor () -> Void)?
+    @State private var canAsk = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 0
@@ -199,6 +202,14 @@ struct BusinessCommandCenter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
+            if canAsk, let onAsk {
+                AskPantopusBox(
+                    title: "Ask about this business",
+                    spokenLabel: "Ask Pantopus about this business",
+                    identifier: "business.home.ask",
+                    action: onAsk
+                )
+            }
             let rows = waiting
             if !rows.isEmpty {
                 let across = columns(for: rows.count, phone: 1, minimum: 280)
@@ -216,6 +227,11 @@ struct BusinessCommandCenter: View {
         .readsPlaceHinge($hinge)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("business.home.commandCenter")
+        .task {
+            guard onAsk != nil, !canAsk else { return }
+            let health: AIHealthResponse? = try? await APIClient.shared.request(AIEndpoints.health)
+            canAsk = (health?.businessAsk ?? 0) >= 1
+        }
         // What else waits: read once this is on screen, and again on every return.
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }

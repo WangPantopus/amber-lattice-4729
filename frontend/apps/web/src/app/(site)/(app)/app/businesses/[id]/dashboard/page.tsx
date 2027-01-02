@@ -38,7 +38,8 @@ import MailOffersTab from '@/components/business/mail/MailOffersTab';
 import ScanCouponPanel from '@/components/business/mail/ScanCouponPanel';
 import { useFeatureFlag, useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useInsightsV2 } from '@/components/business/insights/useBusinessInsights';
-import { BUSINESS_TABS, businessSectionOf, businessSectionsFor, businessTabHref, businessTabsFor, catalogTitle, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
+import { AskBar } from '@/components/hub/TodayAskBar';
+import { BUSINESS_TABS, businessAskPath, businessSectionOf, businessSectionsFor, businessTabHref, businessTabsFor, catalogTitle, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { safeRedirectPath } from '@/lib/auth-utils';
 import { schedulingHref } from '@/components/scheduling/schedulingOwner';
@@ -421,6 +422,9 @@ export default function BusinessDashboardPage() {
           <p className="text-sm text-app-secondary">Your role can&apos;t open {blockedTabLabel}. Ask the business owner for access.</p>
         )}
         {!tabAllowed && tab === 'payments' && can('finance.view') && <PayoutHelpForTeam />}
+        {tabAllowed && tab === 'overview' && business && (
+          <div className="mb-4"><AskBar href={businessAskPath(businessId)} words={`Ask about ${business.name || 'your business'}`} testId="business.askBar" /></div>
+        )}
         {tabAllowed && tab === 'overview' && business && (
           <BusinessCommandCenter businessId={businessId} businessName={business.name || 'your business'} waiting={waiting} needs={needs} opens={opens} can={can} isOwner={access.isOwner}
             hub={moneyHub.data ?? null} moneyOn={money} moneyKnown={!moneyHub.isPending} />

@@ -19,12 +19,16 @@ import app.pantopus.android.data.files.FilesRepository
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.ui.screens.compose.gig.GigEngagementMode
 import app.pantopus.android.ui.screens.gigs.GigsCategory
+import app.pantopus.android.ui.screens.gigs.checkout.GigCheckoutIdentity
+import app.pantopus.android.ui.screens.gigs.checkout.GigPaymentIdentitySource
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -50,10 +54,14 @@ class PostGigV1ViewModelTest {
     private val repo: GigsRepository = mockk()
     private val filesRepo: FilesRepository = mockk(relaxed = true)
     private val geoApi: GeoApi = mockk()
+    private val identities: GigPaymentIdentitySource = mockk()
 
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        every { identities.scopeMarker() } returns "poster"
+        every { identities.changes } returns emptyFlow()
+        coEvery { identities.paymentIdentity() } returns GigCheckoutIdentity("poster", null, "test")
     }
 
     @After
@@ -84,7 +92,7 @@ class PostGigV1ViewModelTest {
                     longitude = place.longitude,
                 ),
             )
-        val vm = PostGigV1ViewModel(repo, filesRepo, geoApi, SavedStateHandle())
+        val vm = PostGigV1ViewModel(repo, filesRepo, geoApi, SavedStateHandle(), identities)
         vm.updateCategory(form.category)
         vm.updateTitle(form.title)
         vm.updateDescription(form.description)
@@ -122,7 +130,7 @@ class PostGigV1ViewModelTest {
     @Test
     fun submit_invalid_form_surfaces_validation_and_skips_network() =
         runTest {
-            val vm = PostGigV1ViewModel(repo, filesRepo, geoApi, SavedStateHandle()) // empty default form
+            val vm = PostGigV1ViewModel(repo, filesRepo, geoApi, SavedStateHandle(), identities) // empty default form
             vm.submit(now = PostGigV1SampleData.referenceNow)
             val content = vm.state.value as PostGigV1UiState.Content
             assertTrue(content.validationErrors.isNotEmpty())
@@ -257,11 +265,14 @@ class PostGigV1ViewModelTest {
             filesRepo,
             geoApi,
             SavedStateHandle(mapOf(PostGigV1ViewModel.EDIT_GIG_ID_KEY to gigId)),
+            identities,
         )
 
     private fun loadedGig() =
         GigDto(
             id = "gig-9",
+            status = "open",
+            userId = "poster",
             title = "Help moving a sofa up 3 flights",
             description = PostGigV1SampleData.filledForm.description,
             price = 80.0,
