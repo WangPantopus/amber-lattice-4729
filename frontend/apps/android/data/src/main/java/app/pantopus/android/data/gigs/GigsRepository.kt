@@ -57,6 +57,10 @@ import app.pantopus.android.data.api.models.gigs.WorkerAckResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GigsApi
+import com.squareup.moshi.Moshi
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -411,5 +415,29 @@ class GigsRepository
         suspend fun update(
             id: String,
             body: CreateGigBody,
-        ): NetworkResult<CreateGigResponse> = safeApiCall { api.updateGig(id, body) }
+        ): NetworkResult<CreateGigResponse> =
+            safeApiCall {
+                if (body.expectedUpdatedAt == null) api.updateGig(id, body) else api.updateReviewedGig(id, body)
+            }
+
+        suspend fun updateQuiet(
+            id: String,
+            before: CreateGigBody,
+            body: CreateGigBody,
+        ): NetworkResult<CreateGigResponse> = safeApiCall { api.updateQuietGig(id, body.changesSince(before)) }
     }
+
+/** Keep the generated wire names and omit unset properties, including those inside lists and locations. */
+private fun CreateGigBody.changesSince(before: CreateGigBody): RequestBody {
+    require(quietEdit == true && !expectedUpdatedAt.isNullOrBlank())
+    val moshi = Moshi.Builder().build()
+    val adapter = moshi.adapter(CreateGigBody::class.java)
+    val original = adapter.toJsonValue(before) as Map<*, *>
+
+    @Suppress("UNCHECKED_CAST")
+    val current = adapter.toJsonValue(this) as Map<String, Any?>
+    val fields = current.filter { (key, value) -> value != null && value != original[key] }.toMutableMap()
+    if (before.deadline != null && deadline == null) fields["deadline"] = null
+    if (before.estimatedDuration != null && estimatedDuration == null) fields["estimated_duration"] = null
+    return moshi.adapter(Any::class.java).serializeNulls().toJson(fields).toRequestBody("application/json".toMediaType())
+}

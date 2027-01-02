@@ -689,7 +689,7 @@ private struct NearbyEntityRow: View {
                                 .foregroundStyle(Theme.Color.primaryInk)
                         }
                         if entity.bidCount > 0 {
-                            Text("\(entity.bidCount) bids")
+                            Text("\(entity.bidCount) \(entity.bidCount == 1 ? "bid" : "bids")")
                                 .font(.system(size: 9.5, weight: .bold))
                                 .foregroundStyle(Theme.Color.warning)
                                 .padding(.horizontal, 7)

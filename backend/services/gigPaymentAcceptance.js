@@ -1,5 +1,6 @@
 const { createHash } = require('node:crypto');
 const db = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
 const stripeService = require('../stripe/stripeService');
 const { agreedFee, rateFor } = require('./taskFee');
 const { getStripeClient } = require('../stripe/getStripeClient');
@@ -180,4 +181,21 @@ async function letGoOpenCheckout(gigId, actorId) {
   if (open) await abort({ id: open.gig_id, user_id: open.payer_id }, { id: open.bid_id }, actorId);
   return Boolean(open);
 }
-module.exports = { begin, finalize, abort, openCheckout, letGoOpenCheckout, terms, rpc, completionReview, completionExpected };
+/**
+ * Stripe says that a hold stands which no payment of ours knows. When its checkout was closed without one (close_task_checkout), nobody looks for it any more, and
+ * it is let go. While the checkout is open its own steps find it in Stripe's list: nothing closes an ordinary task's by time, and a private visit's is closed only
+ * after another look, so just its last moments need the message again. Throws for that, and while the hold isn't let go: Stripe sends it again.
+ */
+async function turnedUp(intent) {
+  const again = (why) => Object.assign(new Error(why), { statusCode: 503 });
+  const { data: checkout, error } = await db.from('GigPaymentAcceptance').select('id, gig_id, state, payment_id, created_at').eq('id', intent.metadata.acceptance_attempt_id).maybeSingle();
+  if (error) throw again('The checkout of this hold could not be read');
+  if (!checkout || checkout.payment_id || checkout.state === 'accepted') return;
+  if (checkout.state !== 'canceled') {
+    if (await require('./gig/bookAgain').closesSoon(checkout)) throw again('The checkout of this hold is about to be closed');
+    return;
+  }
+  logger.error('gig_acceptance.hold_turned_up_late', { gigId: checkout.gig_id, acceptanceId: checkout.id });
+  await require('../stripe/itemHold').cancel(intent.id);
+}
+module.exports = { begin, finalize, abort, turnedUp, openCheckout, letGoOpenCheckout, terms, rpc, completionReview, completionExpected };
