@@ -81,5 +81,7 @@ EXCEPTION WHEN OTHERS THEN
  RAISE WARNING 'What became of a payment was not noted on its sale: %', SQLERRM;
  RETURN NULL;
 END $$;
+REVOKE ALL ON FUNCTION public.note_listing_sale_reversal() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.note_listing_sale_reversal() TO service_role;
 
 COMMIT;
