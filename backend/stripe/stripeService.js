@@ -561,6 +561,22 @@ class StripeService {
     }
   }
 
+  /** Whether Stripe refused to let us reach a connected account, as opposed to not answering. */
+  refusedAccount(err) {
+    return err?.code === 'account_invalid' || err?.type === 'StripePermissionError';
+  }
+
+  /** Whether Stripe still lets us reach a connected account: false once they disconnected from us or closed it. Throws when Stripe can't say. It only reads. */
+  async reachesAccount(stripeAccountId) {
+    try {
+      await stripe.accounts.retrieve(stripeAccountId);
+      return true;
+    } catch (err) {
+      if (this.refusedAccount(err)) return false;
+      throw err;
+    }
+  }
+
   /**
    * Get Connect account details
    */
@@ -582,7 +598,7 @@ class StripeService {
 
       const stripeAccount = await stripe.accounts.retrieve(account.stripe_account_id);
 
-      await supabaseAdmin
+      const row = supabaseAdmin
         .from('StripeAccount')
         .update({
           charges_enabled: stripeAccount.charges_enabled,
@@ -594,6 +610,13 @@ class StripeService {
           last_synced_at: new Date().toISOString()
         })
         .eq('user_id', userId);
+      // Only on the record as it was read: Stripe's own message, a disconnect above all, may have been written while Stripe was asked.
+      const { data: written, error: writeError } = await (account.last_synced_at ? row.eq('last_synced_at', account.last_synced_at) : row.is('last_synced_at', null)).select('id');
+      if (!writeError && !written.length) {
+        const { data: now, error: nowError } = await supabaseAdmin.from('StripeAccount').select('*').eq('user_id', userId).maybeSingle();
+        if (nowError) throw new Error('Stripe account lookup failed');
+        return now ? { success: true, account: now } : { success: false, error: 'No Stripe account found' };
+      }
 
       return {
         success: true,
@@ -1929,10 +1952,20 @@ class StripeService {
     }
     if (payment.payment_status !== PAYMENT_STATES.CAPTURED_HOLD) {
       const now = new Date();
-      await transitionPaymentStatus(payment.id, PAYMENT_STATES.CAPTURED_HOLD, {
+      // Only a payment that still waits for its charge becomes "paid, waiting". A capture that comes second may find that the first
+      // one was recorded, and that the card's bank disputes it since: it changes nothing, and the dispute keeps the payment.
+      const { data: recorded, error } = await supabaseAdmin.from('Payment').update({
+        payment_status: PAYMENT_STATES.CAPTURED_HOLD, updated_at: now.toISOString(),
         captured_at: now.toISOString(), cooling_off_ends_at: new Date(now.getTime() + COOLING_OFF_MS).toISOString(),
         stripe_charge_id: chargeId, payment_succeeded_at: now.toISOString(),
-      });
+      }).eq('id', payment.id).in('payment_status', [PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING]).select('id').maybeSingle();
+      if (error) throw Object.assign(new Error('Capture is awaiting local confirmation. Please retry.'), { statusCode: 503 });
+      if (!recorded) {
+        const standing = await this._readPayment(payment.id);
+        if (!standing.captured_at) throw conflict(`Captured charge needs reconciliation: payment is in ${standing.payment_status} state`);
+        return { success: true, alreadyCaptured: true, chargeId };
+      }
+      logger.info('Payment status transitioned', { paymentId: payment.id, from: payment.payment_status, to: PAYMENT_STATES.CAPTURED_HOLD });
     }
     return { success: true, chargeId };
   }

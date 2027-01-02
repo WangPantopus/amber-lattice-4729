@@ -67,6 +67,8 @@ const theirs = (text) => (text ? `${OPEN}${String(text).replace(/[\uFDD0-\uFDD2]
 const REST = `(?:[^.${OPEN}]|\\.(?=\\S))*?\\.(?=\\s|$)`;
 const WAS = [new RegExp(`(?<=^|[.!?${CLOSE}] )Nothing (?:was|has been|(?:is|was) held or) charged(${REST})`, 'g'), /,? and (?:that )?nothing was charged(?=[.,])/g];
 const IS = [new RegExp(`(?<=^|[.!?${CLOSE}] )(?:Nothing is charged|Until then nothing is charged|You (?:pay|owe) nothing|The charge is paused)(${REST})`, 'g'), /,? and (?:that )?(?:nothing is charged|you pay nothing|nobody was charged)(?: [^.,\uFDD0]*)?(?=[.,])/g];
+// Of an earlier hold whose bank is silent. True until its bank says that it took the money, and not after that.
+const NEVER = [new RegExp(`(?<=^|[.!?${CLOSE}] )(?:Your bank may still show a hold, but it will never be charged|If it still allows a hold, we let that go and never charge it)\\.(?=\\s|$)`, 'g')];
 const drop = (text, patterns) => (patterns.some((one) => text.search(one) >= 0) ? patterns.reduce((left, one) => left.replace(one, (_all, rest) => {
   // "Nothing was held or charged, and your card is forgotten.": what follows is still true.
   const more = typeof rest === 'string' && /^, and (your .*)$/.exec(rest);
@@ -96,7 +98,7 @@ function checked(b, text, who) {
     return open === text || /asking your bank/.test(open) ? open : `${open} ${who === 'short' ? SHORT.asks : SILENT_CASE}`.trim();
   }
   const took = bankTook(b) && !['paid', 'refunded'].includes(b.status);
-  const left = took || b.unread ? drop(text, [...WAS, ...IS]) : asksBank(b) || gaveBack(b) ? drop(text, WAS) : text;
+  const left = took || b.unread ? drop(text, [...WAS, ...IS, ...(took ? NEVER : [])]) : gaveBack(b) ? drop(text, [...WAS, ...NEVER]) : asksBank(b) ? drop(text, WAS) : text;
   if (left === text || who === 'crew') return left;
   const said = b.unread ? left.includes(UNREAD) : took ? /Your bank already took|looking into what/.test(left) : asksBank(b) ? /asking your bank|(?:hasn't|haven't) (?:answered|confirmed)|looking into/.test(left) : left.includes(backText(b));
   if (said) return left;
@@ -231,6 +233,9 @@ const checking = (b) => (['done', 'payment_failed'].includes(b.status) && b.prob
 /** Finished work that is charged by itself when its household's time is over: its hold stands until then, or was never needed. */
 const chargesItself = (b) => b.status === 'done' && !asks(b) && (neverHeld(b) || Date.parse(endsAt(b)) > Date.parse(b.charge_due_at || new Date().toISOString()));
 
+/** What its household reads of finished work that isn't: nothing is taken before it says yes. */
+const LOOK = 'Look at the work, then approve your payment. If something\'s wrong, tell us.';
+
 /** What is written with a new price, or with a yes, when the card has to be asked anew for it. Null when the hold that stands is taken. A lower price says which paid extra work it gives back, whoever lowers it: made anew each time, of what is still paid. */
 function mark(b, total, { by, said = null }) {
   const why = asks(b, total);
@@ -341,4 +346,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { LEAST, dueNow, dueFor, goesBack, backFirst, owesBack, yesTo, OFFER_WAITS, RIGHT_WAITS, answered, silent, SILENT_CASE, SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { LEAST, LOOK, dueNow, dueFor, goesBack, backFirst, owesBack, yesTo, OFFER_WAITS, RIGHT_WAITS, answered, silent, SILENT_CASE, SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

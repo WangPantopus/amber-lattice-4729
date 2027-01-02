@@ -27,6 +27,10 @@
  * group of its own with no fee, and in none of the figures above. `by_location` (only for a business that has had more than one
  * location) parts every figure by the location each sale's own record names; what names none is "No location", never guessed.
  *
+ * A fee that Pantopus corrected since ("This was already my customer", businessMoney/feeCorrection.js) changes no month that is over: the sale stays in its
+ * month at the fee it was sold at, and what came back is an amount of its own in the month it was decided (`fee_corrections`, and `fee_corrected_cents`
+ * in the totals, both only in a month that has any). In such a month the identity above has it on the left, added.
+ *
  * What the business paid for its mail campaigns is a section of its own (`marketing_spend`): it is money the business
  * spent, never part of a sale, so it is in none of the figures above.
  */
@@ -35,6 +39,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { readAllRows, readByIds, orderFulfillment, taxHeld: taxHeldOf, feesNow } = require('./businessMoney/shared');
 const { capturedFeeCents, feeWorkerShare } = require('../stripe/gigPaymentProof');
+const fees = require('./businessMoney/feeCorrection');
 const { refundedAtShare, keptBy } = require('./walletSettlementService');
 
 const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full',
@@ -125,17 +130,21 @@ async function markInWallet(businessId, payments) {
   if (error) throw new Error(`Failed to read the business's wallet: ${error.message}`);
   let left = Number(wallet?.balance || 0);
   if (left <= 0) return payments;
-  const { data: credits, error: creditsError } = await supabaseAdmin.from('WalletTransaction').select('payment_id, amount')
-    .eq('user_id', businessId).eq('direction', 'credit').in('type', ['gig_income', 'tip_income'])
+  const { data: credits, error: creditsError } = await supabaseAdmin.from('WalletTransaction').select('payment_id, amount, type')
+    .eq('user_id', businessId).eq('direction', 'credit').or('type.in.(gig_income,tip_income),and(type.eq.adjustment,metadata->>fee_correction.eq.true)')
     .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1000);
   if (creditsError) throw new Error(`Failed to read the business's wallet: ${creditsError.message}`);
   const held = new Set();
   for (const credit of credits || []) {
     if (left <= 0) break;
-    held.add(credit.payment_id);
+    held.add(credit.type === 'adjustment' ? `fee:${credit.payment_id}` : credit.payment_id);
     left -= Number(credit.amount);
   }
-  for (const p of released) if (held.has(p.id)) p.in_wallet = true;
+  for (const p of released) {
+    if (held.has(p.id)) p.in_wallet = true;
+    // What a corrected fee gave back, which came with an entry of its own.
+    if (held.has(`fee:${p.id}`)) p.correction_in_wallet = true;
+  }
   return payments;
 }
 
@@ -144,6 +153,12 @@ function bucketOf(p) {
   if ((p.payment_status === 'transferred' || p.transfer_completed_at) && !p.in_wallet) return 'paid_out';
   if (disputeHolds(p)) return 'disputed_held';
   return 'waiting';
+}
+
+/** The same for what a corrected fee gave back: with the payment's own share, or for a payment that was paid out before, by its own entry in the wallet. */
+function bucketOfCorrection(p) {
+  if (!fees.toWallet(p)) return bucketOf(p);
+  return p.correction_in_wallet ? 'waiting' : 'paid_out';
 }
 
 /**
@@ -205,7 +220,7 @@ function asCaptured(p) {
   return { ...p, amount_total: taken, amount_to_payee: share, amount_platform_fee: (taken - refunded) - (share - back) };
 }
 
-/** The month's payments to and for the business (deduplicated), each by what was really taken (asCaptured). */
+/** The month's payments to and for the business (deduplicated), each by what was really taken (asCaptured) and at the fee it was sold at (feeCorrection.asSold). */
 async function monthPayments(businessId, range) {
   // Every payment of the month, however many: read in ranges (the database's API answers at most 1,000 rows at a
   // time), so a busy month is never cut short and still said to add up.
@@ -224,8 +239,21 @@ async function monthPayments(businessId, range) {
   } catch (err) {
     throw new Error(`Failed to read the month's sales: ${err.message}`);
   }
-  const byId = new Map([...toBusiness, ...forBusiness].map((p) => [p.id, asCaptured(p)]));
+  const byId = new Map([...toBusiness, ...forBusiness].map((p) => [p.id, fees.asSold(asCaptured(p))]));
   return [...byId.values()].sort((a, b) => String(a.captured_at).localeCompare(String(b.captured_at)));
+}
+
+/** The payments whose fee was corrected in this time, whenever they were made, oldest decision first: rows as they are now, for feeCorrection.correctedCents. */
+async function corrections(businessId, range, read = PAYMENT_COLUMNS) {
+  let found;
+  try {
+    found = await readAllRows((from, to) => supabaseAdmin.from('Payment').select(read, { count: 'exact' })
+      .or(`payee_id.eq.${businessId},metadata->>business_user_id.eq.${businessId}`)
+      .gte('metadata->fee_correction->>at', range.from).lt('metadata->fee_correction->>at', range.to).order('id').range(from, to));
+  } catch (err) {
+    throw new Error(`Failed to read the corrected fees: ${err.message}`);
+  }
+  return found.filter((p) => fees.correctedCents(p)).sort((a, b) => fees.correctionOf(a).at.localeCompare(fees.correctionOf(b).at));
 }
 
 // What business_insights_payments answers for each payment of the window: the fields lineOf reads, then the metadata
@@ -237,7 +265,8 @@ const LINE_METADATA = ['business_card_fee_cents', 'card_fee_cents', 'card_fee_by
 /**
  * For summing lineOf over a window, and comparing its paid total with the window before (Insights revenue): prefers
  * the SQL-aggregated business_insights_payments_summary RPC (O(1) payload) and falls back to business_insights_payments
- * only while the migration has not yet been applied. Answers { current, summary, previousPaidCents }.
+ * only while the migration has not yet been applied. Answers { current, summary, previousPaidCents, corrected }. `corrected`: what to add where a fee was
+ * corrected, so that the window says what the statement says: a sale of it stands at the fee it was sold at, and what was corrected in it is income of it.
  */
 async function linePayments(businessId, { from, to, prevFrom, prevTo }) {
   const insightsDb = require('./businessInsights/db');
@@ -268,7 +297,28 @@ async function linePayments(businessId, { from, to, prevFrom, prevTo }) {
     });
     return p;
   });
-  return { current, summary, previousPaidCents: Number(data?.previous_paid_cents) || 0 };
+  return { current, summary, previousPaidCents: Number(data?.previous_paid_cents) || 0, corrected: await correctedIn(businessId, { from, to }) };
+}
+
+async function correctedIn(businessId, range) {
+  const out = { fees: 0, net: 0, pantopus: 0, own: 0 };
+  // Of this business alone, and few: every one since the first of them that could touch the window.
+  const list = await corrections(businessId, { from: range.from, to: '9999' });
+  for (const p of list) {
+    const taken = Date.parse(p.captured_at);
+    if (!fees.toWallet(p) && taken >= Date.parse(range.from) && taken < Date.parse(range.to)) {
+      const [now, sold] = [lineOf(p), lineOf(fees.asSold(p))];
+      out.fees += sold.fee + sold.card - now.fee - now.card;
+      out.net += sold.share - now.share;
+      out.pantopus += p.amount_total;
+      out.own -= p.amount_total;
+    }
+    if (Date.parse(fees.correctionOf(p).at) < Date.parse(range.to)) {
+      out.fees -= fees.correctedCents(p);
+      out.net += fees.correctedCents(p);
+    }
+  }
+  return out;
 }
 
 /**
@@ -448,11 +498,11 @@ async function recordedSales(businessId, range) {
  * The month by location: { rows, nameOf(sale) }, or null for a business that never had a second one. Each payment and each recorded
  * sale is in exactly one row, so every column adds up to the statement's own total.
  */
-async function byLocation(businessId, payments, lines, recorded) {
+async function byLocation(businessId, payments, lines, recorded, corrected = []) {
   const places = require('./businessPlans/comparison');
   const locations = await places.locationsOf(businessId);
   if (locations.length < 2) return null;
-  const origin = await places.origins(businessId, payments, null);
+  const origin = await places.origins(businessId, [...payments, ...corrected.filter((p) => !lines.has(p.id))], null);
   const known = new Map(locations.map((l) => [l.id, l]));
   const placeOf = (sale) => {
     const id = origin.has(sale.id) ? origin.get(sale.id).location_id : sale.location_id;
@@ -460,7 +510,7 @@ async function byLocation(businessId, payments, lines, recorded) {
   };
   const rows = new Map([...known.keys(), null].map((id) => [id, { location_id: id, name: id ? places.nameOf(known.get(id)) : NO_LOCATION,
     closed: id ? known.get(id).is_active !== true : false, sales: 0, paid_cents: 0, refunded_cents: 0, pantopus_fee_cents: 0, card_fee_cents: 0,
-    yours_cents: 0, paid_out_cents: 0, waiting_cents: 0, disputed_held_cents: 0, recorded_sales: 0, recorded_cents: 0 }]));
+    yours_cents: 0, paid_out_cents: 0, waiting_cents: 0, disputed_held_cents: 0, recorded_sales: 0, recorded_cents: 0, ...(corrected.length ? { fee_corrected_cents: 0 } : {}) }]));
   for (const p of payments) {
     const [row, l] = [rows.get(placeOf(p)), lines.get(p.id)];
     row.sales += 1;
@@ -472,12 +522,18 @@ async function byLocation(businessId, payments, lines, recorded) {
     row.yours_cents += l.share;
     row[`${l.bucket}_cents`] += l.share;
   }
+  for (const p of corrected) {
+    const [row, cents] = [rows.get(placeOf(p)), fees.correctedCents(p)];
+    row.fee_corrected_cents += cents;
+    row.yours_cents += cents;
+    row[`${bucketOfCorrection(p)}_cents`] += cents;
+  }
   for (const o of recorded) {
     const row = rows.get(placeOf(o));
     row.recorded_sales += 1;
     row.recorded_cents += o.total_cents;
   }
-  return { rows: [...rows.values()].filter((row) => row.sales || row.recorded_sales), nameOf: (sale) => rows.get(placeOf(sale)).name };
+  return { rows: [...rows.values()].filter((row) => row.sales || row.recorded_sales || row.fee_corrected_cents), nameOf: (sale) => rows.get(placeOf(sale)).name };
 }
 
 async function alertOff(businessId, month, totals, gap, drift = []) {
@@ -499,7 +555,9 @@ async function statementFor(businessId, monthParam) {
   // the wrong hour would look right and not be.
   const range = monthRange(monthParam, await require('./businessInsights').timezoneOf(businessId));
   if (!range) return null;
-  const payments = await markInWallet(businessId, await monthPayments(businessId, range));
+  const [sold, corrected] = await Promise.all([monthPayments(businessId, range), corrections(businessId, range)]);
+  await markInWallet(businessId, [...sold, ...corrected]);
+  const payments = sold;
 
   // What deals took off: a check's discount, a spot's saving or money back.
   const billIds = payments.filter((p) => p.sold_type === 'plan_bill' && p.sold_id).map((p) => p.sold_id);
@@ -560,9 +618,15 @@ async function statementFor(businessId, monthParam) {
     channels.set(channelKey, channel);
   }
   totals.customers = payers.size + guests;
+  for (const p of corrected) {
+    const cents = fees.correctedCents(p);
+    totals.fee_corrected_cents = (totals.fee_corrected_cents || 0) + cents;
+    totals.yours_cents += cents;
+    totals[`${bucketOfCorrection(p)}_cents`] += cents;
+  }
 
   // The accounting identity, checked before answering, and each settled share against what is paid out for it.
-  const left = totals.paid_cents - totals.refunded_cents - totals.pantopus_fee_cents - totals.card_fee_cents - (totals.tax_held_cents || 0);
+  const left = totals.paid_cents - totals.refunded_cents - totals.pantopus_fee_cents - totals.card_fee_cents - (totals.tax_held_cents || 0) + (totals.fee_corrected_cents || 0);
   const right = totals.paid_out_cents + totals.waiting_cents + totals.disputed_held_cents;
   const drift = payments.map((p) => shareDrift(p, lines.get(p.id))).filter(Boolean);
   if (left !== right || drift.length) await alertOff(businessId, range.month, totals, left - right, drift);
@@ -589,9 +653,9 @@ async function statementFor(businessId, monthParam) {
   const pantopusPayers = new Set(payments.filter((p) => (p.payer_id ? p.fee_basis || customerOf.get(p.payer_id)?.first_basis : p.fee_basis || 'pantopus') === 'pantopus').map(payerKey));
   const newIds = [...pantopusPayers].filter((id) => isNew(customerOf.get(id)));
   const recorded = await recordedSales(businessId, range);
-  const split = await byLocation(businessId, payments, lines, recorded);
+  const split = await byLocation(businessId, payments, lines, recorded, corrected);
   const names = await require('./businessMoney/shared').personNames([...payers, ...recorded.map((o) => o.customer_user_id)]);
-  const planIds = [...new Set(payments.map((p) => p.metadata?.plan_id).filter(Boolean))];
+  const planIds = [...new Set([...payments, ...corrected].map((p) => p.metadata?.plan_id).filter(Boolean))];
   const posts = await readByIds(planIds, (ids) => supabaseAdmin.from('Post').select('id, title').in('id', ids));
   const titleOf = new Map(posts.map((x) => [x.id, x.title]));
   const whatOf = (p) => titleOf.get(p?.metadata?.plan_id)
@@ -636,6 +700,9 @@ async function statementFor(businessId, monthParam) {
     // What the business paid for its own mail campaigns: beside its sales, in none of their totals.
     marketing_spend: marketing,
     net_after_marketing_cents: totals.yours_cents - marketing.net_cents,
+    // Fees that Pantopus corrected in this month, of sales of any month: in `yours_cents`, and no customer's name. Absent when there were none.
+    ...(corrected.length ? { fee_corrections: corrected.map((p) => ({ payment_id: p.id, on: dayIn(fees.correctionOf(p).at, range.time_zone), sold_on: dayIn(p.captured_at, range.time_zone),
+      what: whatOf(p), cents: fees.correctedCents(p), payout: bucketOfCorrection(p), ...(split ? { location: split.nameOf(p) } : {}) })) } : {}),
     // What gift cards paid of its orders (Phase C1): money it was paid when the gift cards were sold, so in none of the
     // totals above; the sales tax in it is the business's to report. Absent when there were none.
     ...(giftCardOrders ? { gift_card_orders: giftCardOrders } : {}),
@@ -695,9 +762,15 @@ function statementCsv(statement) {
   rows.push([]);
   rows.push(['Totals', statement.month, `Days in ${statement.time_zone}`]);
   for (const [label, cents] of [['Paid by customers', t.paid_cents], ['Refunded', t.refunded_cents], ['Pantopus fee', t.pantopus_fee_cents],
-    ['Card fees', t.card_fee_cents], ...(t.tax_held_cents ? [['Sales tax Pantopus sends in', t.tax_held_cents]] : []), ['Yours', t.yours_cents], ['Paid out', t.paid_out_cents], ['On its way', t.waiting_cents],
+    ['Card fees', t.card_fee_cents], ...(t.tax_held_cents ? [['Sales tax Pantopus sends in', t.tax_held_cents]] : []), ...(t.fee_corrected_cents ? [['Fees corrected', t.fee_corrected_cents]] : []), ['Yours', t.yours_cents], ['Paid out', t.paid_out_cents], ['On its way', t.waiting_cents],
     ['Held in disputes', t.disputed_held_cents], ['Tips', t.tips_cents], ['Card fee on tips', t.tip_card_fee_cents],
     ['Sales tax collected', t.tax_cents], ...(sent ? [['Delivery and shipping fees', sent - charges], ['Big item charges', charges]] : []), ['Deals', t.deal_cents]]) rows.push([label, dollars(cents)]);
+  if (statement.fee_corrections) {
+    rows.push([]);
+    rows.push(['Fees corrected (in Yours above)']);
+    rows.push(['Date', 'What', 'Sold on', 'Yours', 'Payout', ...(places ? ['Location'] : [])]);
+    for (const c of statement.fee_corrections) rows.push([c.on, c.what, c.sold_on, dollars(c.cents), { paid_out: 'Paid out', waiting: 'On its way', disputed_held: 'Held (dispute)' }[c.payout], ...(places ? [c.location] : [])]);
+  }
   if (statement.gift_card_orders) {
     const g = statement.gift_card_orders;
     rows.push(['Orders paid with gift cards (not in the totals above)', dollars(g.paid_cents)]);
@@ -715,7 +788,7 @@ function statementCsv(statement) {
   }
   if (places?.length) {
     const columns = [['Sales', 'sales'], ['Paid by customers', 'paid_cents'], ['Refunded', 'refunded_cents'], ['Pantopus fee', 'pantopus_fee_cents'],
-      ['Card fees', 'card_fee_cents'], ...(t.tax_held_cents ? [['Sales tax Pantopus sends in', 'tax_held_cents']] : []), ['Yours', 'yours_cents'], ['Paid out', 'paid_out_cents'], ['On its way', 'waiting_cents'],
+      ['Card fees', 'card_fee_cents'], ...(t.tax_held_cents ? [['Sales tax Pantopus sends in', 'tax_held_cents']] : []), ...(statement.fee_corrections ? [['Fees corrected', 'fee_corrected_cents']] : []), ['Yours', 'yours_cents'], ['Paid out', 'paid_out_cents'], ['On its way', 'waiting_cents'],
       ['Held in disputes', 'disputed_held_cents'], [RECORDED_LABEL, 'recorded_cents']];
     const cell = (key, n) => (key === 'sales' ? n : dollars(n));
     rows.push([]);
@@ -741,4 +814,4 @@ function statementCsv(statement) {
 // Insights revenue (services/businessInsights/revenue.js) adds up the same lines in SQL (linePayments), a task's late-cancel or no-show fee
 // included (asCaptured), so the two agree to the cent.
 module.exports = { statementFor, statementCsv, monthRange, marketingSpend, monthPayments, markInWallet, linePayments, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, disputeHolds,
-  csvCell, FEATURE_LABELS, CAPTURED, PAYMENT_COLUMNS, asCaptured, recordedSales };
+  csvCell, FEATURE_LABELS, CAPTURED, PAYMENT_COLUMNS, asCaptured, recordedSales, corrections };

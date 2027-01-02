@@ -22,6 +22,8 @@ const store = require('./store');
 
 const { CrewDayError } = rules;
 const KIND = 'pilot_week';
+const FIRST = 'The very first Crew Day of the pilot is on a Wednesday. Pick one.';
+const FIRST_ASK = 'The very first Crew Day is on a Wednesday. Ask for other dates.';
 // A day that took its place and isn't open yet belongs to an opening under way, or to one that died.
 const OPENING_MS = 2 * 60 * 1000;
 // A day opens within 30 days, and its rain date comes soon after.
@@ -137,14 +139,30 @@ async function takeForRain(day) {
   if (rain && pilot.calledOff(day) && await takeOne(day, weekOf(rain.date)) === false) throw full(weekOf(rain.date), true);
 }
 
-/** The pilot's very first day is on a Wednesday. Answers why this date can't be it, or null. */
+/**
+ * The pilot's very first day is on a Wednesday. Answers why this date can't be it, or null. Only a day on this date or before it counts as the first: once a Wednesday is open, an earlier
+ * Thursday would still be the pilot's first visit. Asked when a date is picked and when a day opens, never of one that is open already.
+ */
 async function whyNotFirst(date, except = null) {
-  if (pilot.setting.ended() || !pilot.RULES.first_weekday || DateTime.fromISO(date).weekday === pilot.RULES.first_weekday) return null;
-  let query = supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').eq('pilot->>payout_rules', '1').is('pilot->>no_limits', null).in('status', ['open', 'in_progress', 'done']).limit(1);
+  if (pilot.setting.ended() || !pilot.RULES.first_weekday || pilot.isFirstWeekday(date)) return null;
+  let query = supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').eq('pilot->>payout_rules', '1').is('pilot->>no_limits', null).in('status', ['open', 'in_progress', 'done']).lte('service_date', date).limit(1);
   if (except) query = query.neq('id', except);
   const { data, error } = await query;
   if (error) throw store.unavailable('pilot_first', error);
-  return data.length ? null : 'The very first Crew Day of the pilot is on a Wednesday. Pick one.';
+  return data.length ? null : FIRST;
+}
+
+/**
+ * The same for another date that a home or its crew picks or proposes for one visit of `day`: refused where that would be the pilot's first visit and no Wednesday. Of its own day only work
+ * that is done counts as an earlier one: another home that is still to be visited may leave too. So until then a visit of that day moves to a Wednesday, or its home leaves free.
+ * Not asked when rain moves a day, nor of a visit whose date Pantopus called off or that its crew missed: these homes lost their day through no fault of their own.
+ * `offered`: whether only other days stand to be picked, so that the home reads what it can do.
+ */
+async function mayMoveTo(day, booking, date, field, { offered = false } = {}) {
+  if (!pilot.binds(day) || day.pilot.no_limits || booking.missed_at || pilot.calledOff(day, booking.service_date) || !await whyNotFirst(date, day.id)) return;
+  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)) || [];
+  if (homes.some((b) => String(b.id) !== String(booking.id) && b.service_date <= date && rules.workDone(b))) return;
+  throw new CrewDayError(409, 'PILOT_FIRST', offered ? FIRST_ASK : FIRST, { field });
 }
 
 /**
@@ -163,4 +181,4 @@ async function forDate(date, { day = null, rainFor = null, zone = rules.DEFAULT_
   return { ok: !why, ...hours, why, note: !why && pilot.needsDuty(date, day) && !(rainFor ? pilot.mayMoveTo(day ?? { timezone: zone }, date) : pilot.dutyStands(day, date)) ? pilot.dutyText(rainFor ? 'rain' : day?.pilot?.duty?.[date] ? 'looking' : 'day', date) : null };
 }
 
-module.exports = { weekOf, isFree, takenWeeks, take, takeForRain, whyNotFirst, forDate };
+module.exports = { weekOf, isFree, takenWeeks, take, takeForRain, whyNotFirst, mayMoveTo, forDate };

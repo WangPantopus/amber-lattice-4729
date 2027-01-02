@@ -3,13 +3,15 @@
 /**
  * Server-only Crew Day quotes, payment terms and adjustments. No tax resolver
  * is configured here. Never pass client fields as a determination.
- * Existing tax-inclusive prices keep their meaning. A reviewed pretax amount
- * must independently reconcile to the total the home saw.
+ * Existing tax-inclusive prices keep their meaning. A price before tax
+ * (`price_convention: 'tax_added'`) gets its tax on top.
  */
 const { isDeepStrictEqual } = require('node:util');
+const { createHash } = require('node:crypto');
 const { DateTime } = require('luxon');
 const { isUuid, isIsoTime } = require('../../utils/pagingValues');
-const { SERVICE_KEYS } = require('../crewDay/rules');
+const logger = require('../../utils/logger');
+const { SERVICE_KEYS, COMMITTED } = require('../crewDay/rules');
 const { splitVisit, visitShare } = require('./refunds');
 
 const money = n => Number.isSafeInteger(n) && n >= 0 && n <= 99999999;
@@ -18,77 +20,158 @@ const text = s => typeof s === 'string' && s.length <= 100 && Boolean(s.trim());
 const tax = (base, bp) => Math.floor((base * bp + 5000) / 10000);
 const collector = value => value === 'pantopus' || value === 'crew';
 
-// One listed service at one destination. The provider must resolve the exact point,
-// service, date, exemption status and collector. A day-wide rate, a ZIP or the fee
-// basis cannot fill a gap. A move or revised scope needs a new determination.
-async function lookupVisitTax({ day, booking }, resolve) {
+// Where an approved lookup is connected (./waTax.js is made for Washington). Until then it is null and every answer is NOT_SET_UP.
+const source = { resolve: null };
+// Why a tax isn't known, and when it makes sense to ask again. Without a tax nothing is paid: it is never 0 and never "the crew collects".
+const RETRY = {
+  NOT_SET_UP: 'no', SERVICE_UNDECIDED: 'no', ADDRESS_INEXACT: 'no', ADDRESS_CORRECTED: 'confirm', DATE_NOT_COVERED: 'later',
+  COLLECTOR_UNDECIDED: 'no', SCOPE_UNSUPPORTED: 'no', CHANGED: 'read_again', UNAVAILABLE: 'now', PRICE_TOO_LOW: 'no',
+};
+const FIELD = {
+  SERVICE_UNDECIDED: 'service', ADDRESS_INEXACT: 'address', ADDRESS_CORRECTED: 'address', DATE_NOT_COVERED: 'service_date', SCOPE_UNSUPPORTED: 'price', PRICE_TOO_LOW: 'price',
+};
+// What a lookup may say itself. Everything else it can't answer is UNAVAILABLE.
+const SAID = ['SERVICE_UNDECIDED', 'ADDRESS_INEXACT', 'ADDRESS_CORRECTED', 'DATE_NOT_COVERED', 'COLLECTOR_UNDECIDED', 'SCOPE_UNSUPPORTED', 'UNAVAILABLE'];
+const DAY_MS = 24 * 3600 * 1000;
+const no = (code, field = FIELD[code] || null, corrected = null) => ({ ok: false, code, retry: RETRY[code], field, corrected_address: corrected });
+const sha = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+
+/** What a home agrees to, and nothing else. A new version or check of the same tax keeps it. */
+const termsRef = t => createHash('sha256').update(JSON.stringify(['crew-visit-terms:1', t.total_cents, t.pretax_cents, t.tax_cents, t.tax_rate_bp,
+  t.treatment, t.tax_collected_by, t.jurisdiction_code, t.service_date])).digest('hex');
+
+/** An address the lookup corrected, to be shown once. Null unless all of it is there. */
+function correctedAddress(said) {
+  const one = { line: said?.line, city: said?.city, state: said?.state, zip: said?.zip };
+  return text(one.line) && text(one.city) && one.state === 'WA' && /^\d{5}(?:-\d{4})?$/.test(one.zip || '') ? one : null;
+}
+
+// What is asked about, and its price: { request, place, price } or why not. One listed service at one destination.
+function visitOf({ day, booking, pretaxCents, stage }) {
   const item = booking?.line_items?.[0];
   const option = day?.price_options?.find(o => o.id === booking?.option_id);
-  if (!text(option?.id) || typeof resolve !== 'function' || !isUuid(day?.id) || !isUuid(day.business_user_id)
-    || !isUuid(booking?.id) || booking.crew_day_id !== day.id
-    || !isIsoTime(booking.updated_at) || !isIsoTime(day.updated_at)
-    || day.timezone !== 'America/Los_Angeles' || !date(booking.service_date)
-    || !SERVICE_KEYS.includes(day.service) || day.service === 'other'
-    || !Number.isFinite(booking.latitude) || Math.abs(booking.latitude) > 90
-    || !Number.isFinite(booking.longitude) || Math.abs(booking.longitude) > 180
-    || !option || option.needs_look || booking.quote_scope || booking.extra
-    || booking.add_on_ids?.length || !Array.isArray(booking.line_items) || booking.line_items.length !== 1
-    || item?.kind !== 'option' || item.id !== option.id || item.price_cents !== option.price_cents
-    || !money(booking.price_cents) || !booking.price_cents || booking.price_cents !== item.price_cents) return null;
+  if (!isUuid(day?.id) || !isUuid(day.business_user_id) || !isUuid(booking?.id) || booking.crew_day_id !== day.id
+    || !isIsoTime(booking.updated_at) || !isIsoTime(day.updated_at) || !date(booking.service_date)) return no('CHANGED');
+  if (!SERVICE_KEYS.includes(day.service) || day.service === 'other') return no('SERVICE_UNDECIDED');
+  if (booking.quote_scope || booking.extra || booking.add_on_ids?.length || option?.needs_look
+    || !Array.isArray(booking.line_items) || booking.line_items.length !== 1 || item?.kind !== 'option') return no('SCOPE_UNSUPPORTED');
+  if (day.timezone !== 'America/Los_Angeles') return no('SCOPE_UNSUPPORTED', 'address');
+  if (!text(option?.id) || item.id !== option.id) return no('CHANGED', 'price');
+  // A price that was given to this home stands until it runs out, and once agreed for good, also when the crew's list changes meanwhile. A new one is the list's.
+  const stands = pretaxCents == null && stage !== 'price' && (booking.status === 'price_offered' ? Date.parse(booking.quote_expires_at) > Date.now() : COMMITTED.includes(booking.status) && Boolean(booking.quote_accepted_at));
+  // A price without the word is tax_inside, for good.
+  const added = (stands ? item : option).price_convention === 'tax_added';
+  const key = added ? 'pretax_cents' : 'price_cents';
+  if (!money(item[key]) || !item[key] || (!stands && (item[key] !== option[key] || (item.price_convention === 'tax_added') !== added))
+    || (pretaxCents != null && (!added || pretaxCents !== item.pretax_cents))) return no('CHANGED', 'price');
+  // A total that is being made for the first time needs none yet. One that stands is the line's.
+  if (pretaxCents == null && (!money(booking.price_cents) || booking.price_cents !== item.price_cents || (added && item.price_cents < item.pretax_cents))) return no('CHANGED', 'price');
+  if (!Number.isFinite(booking.latitude) || Math.abs(booking.latitude) > 90
+    || !Number.isFinite(booking.longitude) || Math.abs(booking.longitude) > 180) return no('ADDRESS_INEXACT');
+  return {
+    price: added ? { pretax: item.pretax_cents } : { total: booking.price_cents }, convention: added ? 'tax_added' : 'tax_inside',
+    request: {
+      business_id: day.business_user_id, day_id: day.id, day_version: day.updated_at,
+      booking_id: booking.id, booking_version: booking.updated_at, service_date: booking.service_date,
+      service: day.service, package: option.package || null, option_id: option.id, latitude: booking.latitude, longitude: booking.longitude,
+    },
+    place: { line: booking.address_line, city: booking.address_city, state: booking.address_state, zip: booking.address_zip },
+  };
+}
 
-  const request = Object.freeze({
-    business_id: day.business_user_id, day_id: day.id, day_version: day.updated_at,
-    booking_id: booking.id, booking_version: booking.updated_at, service_date: booking.service_date,
-    service: day.service, option_id: option.id, total_cents: booking.price_cents,
-    latitude: booking.latitude, longitude: booking.longitude,
-  });
+// The lookup has to resolve the exact point, service, date, exemption status and
+// collector. A day-wide rate, a ZIP or the fee basis cannot fill a gap. It gets no
+// price: the amounts are worked out here. A move or revised scope asks anew.
+async function decide(input, resolve) {
+  if (typeof resolve !== 'function') return no('NOT_SET_UP');
+  const visit = visitOf(input);
+  if (!visit.request) return visit;
+  const request = Object.freeze({ ...visit.request, ...input.binding });
   let decision;
   try {
-    decision = await resolve(request);
-  } catch {
-    return null;
+    decision = await resolve(request, Object.freeze(visit.place));
+  } catch (err) {
+    // Its message can hold the address.
+    logger.warn('visitTax.lookup_failed', { kind: err?.name || 'unknown' });
+    return no('UNAVAILABLE');
   }
-  if (!decision || !Object.entries(request).every(([k, v]) => decision[k] === v)
-    || decision.state !== 'WA' || decision.exact !== true || !text(decision.version)
-    || !text(decision.jurisdiction_code) || !text(decision.jurisdiction_name)
-    || !collector(decision.tax_collected_by) || !['taxable', 'exempt'].includes(decision.treatment)
-    || !isIsoTime(decision.checked_at) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(decision.checked_at)
-    || Date.parse(decision.checked_at) > Date.now()
-    || !date(decision.effective_from) || !date(decision.effective_through)
-    || decision.effective_from > request.service_date || decision.effective_through < request.service_date) return null;
+  if (decision?.failed) {
+    const code = SAID.includes(decision.failed) ? decision.failed : 'UNAVAILABLE';
+    return no(code, undefined, code === 'ADDRESS_CORRECTED' ? correctedAddress(decision.corrected_address) : null);
+  }
+  const checked = isIsoTime(decision?.checked_at) && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(decision.checked_at) ? Date.parse(decision.checked_at) : NaN;
+  if (!decision || !Object.entries(request).every(([k, v]) => decision[k] === v) || !text(decision.version)
+    || !(checked <= Date.now() && checked > Date.now() - DAY_MS)) return no('UNAVAILABLE');
+  if (decision.state !== 'WA') return no('SCOPE_UNSUPPORTED', 'address');
+  if (decision.exact !== true) return no('ADDRESS_INEXACT');
+  if (!['taxable', 'exempt'].includes(decision.treatment)) return no('SERVICE_UNDECIDED');
+  if (!collector(decision.tax_collected_by)) return no('COLLECTOR_UNDECIDED');
   const rate = decision.tax_rate_bp;
-  const base = decision.pretax_cents;
-  if (!Number.isInteger(rate) || rate < 0 || rate > 10000 || (rate === 0) !== (decision.treatment === 'exempt')
-    || !money(base) || base !== splitVisit(request.total_cents, rate).work) return null;
+  if (!/^\d{4}$/.test(typeof decision.jurisdiction_code === 'string' ? decision.jurisdiction_code : '') || !text(decision.jurisdiction_name)
+    || !date(decision.effective_from) || !date(decision.effective_through)
+    || !Number.isInteger(rate) || rate < 0 || rate > 10000 || (rate === 0) !== (decision.treatment === 'exempt')) return no('UNAVAILABLE');
+  if (decision.effective_from > request.service_date || decision.effective_through < request.service_date) return no('DATE_NOT_COVERED');
 
+  const pretax = visit.price.pretax ?? splitVisit(visit.price.total, rate).work;
+  const total = visit.price.total ?? pretax + tax(pretax, rate);
+  if (!money(total) || !pretax) return no('PRICE_TOO_LOW');
   // Keep the accepted terms even after address removal. Never copy a point,
   // address, customer or raw provider response into the invoice.
-  return Object.freeze({
+  const terms = Object.freeze({
     version: decision.version, service: request.service, service_date: request.service_date,
     jurisdiction_code: decision.jurisdiction_code, jurisdiction_name: decision.jurisdiction_name,
     checked_at: decision.checked_at, effective_from: decision.effective_from, effective_through: decision.effective_through,
     tax_collected_by: decision.tax_collected_by, treatment: decision.treatment, tax_rate_bp: rate,
-    pretax_cents: base, tax_cents: request.total_cents - base, total_cents: request.total_cents,
+    pretax_cents: pretax, tax_cents: total - pretax, total_cents: total,
   });
+  return { ok: true, terms, terms_ref: termsRef(terms), convention: visit.convention };
 }
 
-// Reuse the invoice rate, including any lower negotiated or founding terms.
-// The resolver must confirm who collects before any price is calculated.
-async function quoteVisit(input, resolve) {
-  const { day, basis } = input;
-  const businessUserId = day?.business_user_id;
-  if (!['own', 'pantopus'].includes(basis)) return null;
-  const terms = await lookupVisitTax(input, resolve);
-  if (!terms) return null;
+/** As Crew Day asks today: the terms, or null for every failure. It goes once Crew Day calls determineVisit. */
+async function lookupVisitTax({ day, booking }, resolve) {
+  return (await decide({ day, booking }, resolve)).terms || null;
+}
+
+// What the price is bound to. Without a fingerprint of the package only while the price is being made.
+function bound({ booking, day, binding, stage }) {
+  const option = day?.price_options?.find(o => o.id === booking?.option_id);
+  return binding && Object.keys(binding).length === 4 && binding.quote_no === booking?.quote_no && sha(binding.location_revision)
+    && binding.package === (option?.package || null) && (sha(binding.package_revision) || (stage === 'price' && binding.package_revision === null));
+}
+
+/**
+ * The tax of one home: { ok: true, terms, terms_ref, binding } or { ok: false, code, retry, field, corrected_address, binding }. `binding` =
+ * { quote_no, package, package_revision, location_revision } comes back unchanged. `stage: 'price'` while a price is being made; else it is for a yes
+ * or a hold. The home agrees to `terms_ref`: another one means to show the price and ask again. A `tax_added` price keeps its sum before tax, so at
+ * a new rate terms.total_cents isn't the total that stands in the booking.
+ */
+async function determineVisit(input, resolve = source.resolve) {
+  const { binding } = input;
+  const { convention: _convention, ...said } = typeof resolve === 'function' && !bound(input) ? no('CHANGED', 'quote') : await decide(input, resolve);
+  return { ...said, binding };
+}
+
+/**
+ * The price of one home with its tax and every share of it: { ok: true, position, terms, terms_ref, binding, price_convention }, `position` as
+ * chargePosition.ofQuote has it, or what determineVisit says without a tax. `pretaxCents` makes a new price before tax; without it the price that stands
+ * is read. Reuses the invoice rate, including any lower negotiated or founding terms. Who collects is known before any price is calculated.
+ */
+async function quoteVisit(input, resolve = source.resolve) {
+  const { day, basis, binding } = input;
+  if (!['own', 'pantopus'].includes(basis)) throw new TypeError('quoteVisit needs the basis of the fee');
+  if (typeof resolve === 'function' && !bound(input)) return { ...no('CHANGED', 'quote'), binding };
+  const said = await decide(input, resolve);
+  if (!said.ok) return { ...said, binding };
+  const { terms } = said;
   const stripe = require('../../stripe/stripeService');
   const priced = await stripe.priceSale({
-    businessUserId, soldType: 'invoice', amountCents: terms.pretax_cents,
+    businessUserId: day.business_user_id, soldType: 'invoice', amountCents: terms.pretax_cents,
     taxCents: terms.tax_cents, basis, taxCollectedBy: terms.tax_collected_by,
   });
-  if (priced.amountToPayeeCents < 0) return null;
-  return {
-    terms, ...priced, retainedCents: priced.platformFeeCents - priced.wholeCardFeeCents + priced.businessCardFeeCents,
-  };
+  if (priced.amountToPayeeCents < 0) return { ...no('PRICE_TOO_LOW'), binding };
+  const position = require('./chargePosition').ofQuote({ terms, ...priced });
+  if (!position) throw new Error('The shares of this price don\'t add up');
+  return { ok: true, position, terms, terms_ref: said.terms_ref, binding, price_convention: said.convention };
 }
 
 // Cumulative remaining service, in cents. Use the accepted terms and the original
@@ -215,6 +298,10 @@ async function mayCapturePayment(payment) {
   return await crew.mayCaptureVisit(invoice) === true;
 }
 
+// No dispute, or one that is over and leaves the crew something: the same ones the payout takes (processPendingTransfers, NO_OPEN_DISPUTE).
+const noOpenDispute = p => !p.dispute_id || p.dispute_status === 'won'
+  || (p.dispute_status === 'lost' && p.payment_status === 'refunded_partial');
+
 // A visit cannot substitute a processing estimate. Even when Pantopus pays
 // the card cost, a later partial refund needs that original reported amount.
 async function settleVisit(payment, charges) {
@@ -224,14 +311,16 @@ async function settleVisit(payment, charges) {
   const { matchPaymentSnapshot } = require('../../stripe/paymentStateMachine');
   if (payment.sold_type !== 'invoice' || payment.sold_id !== meta.invoice_id || payment.tip_cents
     || !payment.stripe_charge_id || !payment.stripe_payment_intent_id || !payment.stripe_customer_id
-    || payment.transfer_completed_at || payment.stripe_transfer_id || payment.dispute_id
+    || payment.transfer_completed_at || payment.stripe_transfer_id || !noOpenDispute(payment)
     || !['captured_hold', 'refunded_partial'].includes(payment.payment_status)) return null;
   const { data: invoice, error } = await admin.from('BusinessInvoice')
     .select('crew_visit_terms, fee_cents').eq('id', payment.sold_id).eq('payment_id', payment.id)
     .eq('business_user_id', meta.business_user_id).eq('stripe_payment_intent_id', payment.stripe_payment_intent_id).maybeSingle();
   const t = invoice?.crew_visit_terms;
-  if (error || t?.v !== 1 || t.booking_id !== meta.crew_day_booking_id || t.fee_pct !== payment.fee_pct
-    || t.fee_basis !== payment.fee_basis || t.card_fee_by !== meta.card_fee_by || t.tax.total_cents !== payment.amount_total
+  // What was agreed stays on the invoice when Pantopus corrects the fee afterwards (./feeCorrection.js).
+  const sold = require('./feeCorrection').asSold(payment);
+  if (error || t?.v !== 1 || t.booking_id !== meta.crew_day_booking_id || t.fee_pct !== sold.fee_pct
+    || t.fee_basis !== sold.fee_basis || t.card_fee_by !== sold.metadata.card_fee_by || t.tax.total_cents !== payment.amount_total
     || ['pretax_cents', 'tax_cents', 'tax_rate_bp', 'tax_collected_by'].some(k => meta[k] !== t.tax[k])) return null;
   if (meta.card_fee_reported_at) {
     return meta.card_fee_source === 'reported' && money(meta.card_fee_cents)
@@ -251,16 +340,18 @@ async function settleVisit(payment, charges) {
   });
   if (!share || share.platformFeeCents !== invoice.fee_cents || payment.amount_platform_fee !== invoice.fee_cents
     || meta.repriced_refunded_amount != null) return null;
-  const write = admin.from('Payment').update({
+  let write = admin.from('Payment').update({
     amount_processing_fee: fee, amount_to_payee: share.toPayeeCents,
     metadata: { ...meta, card_fee_cents: fee, business_card_fee_cents: share.businessCardFeeCents,
       tip_card_fee_cents: 0, card_fee_source: 'reported', card_fee_reported_at: new Date().toISOString() },
   }).eq('updated_at', payment.updated_at).eq('sold_id', payment.sold_id).eq('stripe_charge_id', charge.id)
-    .is('metadata->>card_fee_reported_at', null).is('transfer_completed_at', null).is('stripe_transfer_id', null).is('dispute_id', null);
+    .is('metadata->>card_fee_reported_at', null).is('transfer_completed_at', null).is('stripe_transfer_id', null);
+  // A dispute that opens or is decided otherwise meanwhile wins.
+  for (const field of ['dispute_id', 'dispute_status']) write = payment[field] == null ? write.is(field, null) : write.eq(field, payment[field]);
   const saved = await matchPaymentSnapshot(write, payment).select().maybeSingle();
   if (saved.error) throw saved.error;
   // A competing writer won. Require a fresh read before deciding what remains.
   return saved.data;
 }
 
-module.exports = { lookupVisitTax, quoteVisit, remainingVisit, paymentTerms, paymentMetadata, mayCapturePayment, settleVisit };
+module.exports = { source, RETRY, lookupVisitTax, determineVisit, quoteVisit, remainingVisit, paymentTerms, paymentMetadata, mayCapturePayment, noOpenDispute, settleVisit };

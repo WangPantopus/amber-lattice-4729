@@ -113,11 +113,15 @@ const ENDED_WORDS = {
   price_dropped: 'The crew took the whole price off.',
 };
 
+/** Reasons whose note only Pantopus's clock writes: about a hold, and so again.truly looks at it like at any sentence of ours. */
+const OUR_NOTES = ['minimum_not_met', 'card_not_fixed'];
+/** Whether what ended a visit says something of its home's card: that is for the home and for Pantopus's staff, never for the crew. */
+const ofItsCard = (reason, note) => reason === 'card_not_fixed' || (Boolean(note) && OUR_NOTES.includes(reason));
 /** Why a home's visit ended, for its household. */
 /** `mark`: what stands around a reason that a person wrote, for a text that passes again.truly. */
 function endedText(b, mark = (said) => said) {
   const [reason, ...rest] = String(b.cancel_reason || '').split('|');
-  return [ENDED_WORDS[reason] || 'This visit was cancelled.', mark(rest.join('|'))].filter(Boolean).join(' ');
+  return [ENDED_WORDS[reason] || 'This visit was cancelled.', OUR_NOTES.includes(reason) ? rest.join('|') : mark(rest.join('|'))].filter(Boolean).join(' ');
 }
 
 /** Where a household stands on its own page. */
@@ -191,7 +195,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (require('./debits').busy(b.bank_debit)) return state('bank_pays', 'info', 'Your bank payment is on its way', `${m(b.bank_debit.cents)} from ${cards.label({ card_brand: b.bank_debit.bank_name, card_last4: b.bank_debit.bank_last4 })}. That can take until ${rules.formatDay(b.bank_debit.expected_on)}. Your card isn't charged meanwhile.`, null);
       if (again.checking(b)) { const said = again.household(b, crewName); return state('review', 'info', said.title, said.body, null); }
       if (!b.charge_due_at) return state('review', 'info', `${crewName} reported the work done`, 'Take a look at the photos. Nothing is charged before you had 24 hours for it. If something\'s wrong, tell us.', 'you');
-      if (!again.chargesItself(b)) return state('review', 'info', `${crewName} reported the work done`, 'Look at the work, then approve your payment. If something\'s wrong, tell us.', 'you');
+      if (!again.chargesItself(b)) return state('review', 'info', `${crewName} reported the work done`, again.LOOK, 'you');
       return state('review', 'info', `${crewName} reported the work done`, `Take a look. If it's right, you don't have to do anything. If something's wrong, tell us before the ${m(b.price_cents)} charge.`, 'you', b.charge_due_at, `${m(b.price_cents)} will be charged`);
     case 'payment_failed':
       if (b.problem_status === 'open') return problemState(b, day, state, pausedText(b));
@@ -352,6 +356,8 @@ function cardForStaff(b, day, state) {
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
   const checked = (looked) => state('waiting', 'Card is being checked', 'warn', `${looked ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
   if (b.proposal?.letting_go?.lost) return checked(again.lookedInto(b));
+  // A new card was asked after the one that was refused, and nobody knows how that ended.
+  if (rules.unknownCard(b)) return checked(again.lookedInto(b));
   if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', b.status === 'booked' ? `Off the route. Fixes its card by ${at(b.hold_fix_by)}` : 'Off the route until it is fixed.', b.hold_fix_by);
   return b.status === 'booked' && (rules.changingCard(b) || (rules.betweenCards(b) && !again.asking(b))) ? checked(again.bankTook(b)) : null;
 }
@@ -361,8 +367,8 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true, st
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
   const state = (group, label, tone, line = null, deadline = null) => ({ group, label, tone, line: again.truly(b, line, 'crew', [day.title]), deadline_at: deadline });
   const asked = needsReply ? 'Wrote to you' : null;
-  const { NOT_YET, backText, backUntil } = require('./sure');
-  const off = !rules.ON_ROUTE.includes(b.status) ? null : staff ? cardForStaff(b, day, state) : rules.offRoute(b) ? state('reserved', NOT_YET, 'warn', ...(canEdit ? [backText(b, day), backUntil(b, day)] : [])) : null;
+  const { NOT_YET, keepsText } = require('./sure');
+  const off = !rules.ON_ROUTE.includes(b.status) ? null : staff ? cardForStaff(b, day, state) : rules.offRoute(b) ? state('reserved', NOT_YET, 'warn', canEdit ? keepsText(b, day) : null) : null;
   switch (b.status) {
     case 'question': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : 'Answered', needsReply ? 'warn' : 'neutral', needsReply ? 'Asked a question. No price or spot yet.' : 'Hasn\'t asked for a price.');
     case 'waitlisted': return state('waitlist', 'Waitlist', 'neutral', 'Gets a price if a spot opens.');
@@ -442,7 +448,7 @@ function crewActions(b, day, { canEdit, today }) {
     if (!b.started_at && day.confirmed_at && b.service_date < rules.todayIn(day.timezone)) out.push(act('done', 'Send a late report', 'secondary'));
     if (rules.extraOpen(b)) out.push(act('withdraw_extra', 'Take back the extra work'));
     // From when the card holds the total. Whoever may not set a price tells someone who does.
-    else if (holds && b.hold_state === 'placed' && !canEdit) out.push(act('extra_note', 'Tell a manager about extra work'));
+    else if (holds && (b.hold_state === 'placed' || b.started_at) && !canEdit) out.push(act('extra_note', 'Tell a manager about extra work'));
     else if (holds && b.hold_state === 'placed' && pilot.setting.extras() && pilot.binds(day)) out.push(act('extra', 'Propose extra work'));
     if (!b.started_at) { out.push(act('new_time', 'Offer another time', b.missed_at ? 'primary' : 'secondary')); edit(act('release', 'Release this home', 'quiet')); }
   }
@@ -535,7 +541,7 @@ function crewDay(day, rows, { onRoute = false, opens = true, canEdit = false, se
     const bar = fixing ? { progress: { done: Math.min(sure, day.min_homes), of: day.min_homes } } : {};
     if (pilot.takesNone(day) && more) return { ...state('forming', 'Forming', 'warn', `${sure} of ${day.min_homes} homes committed`, `${beside}It takes no new homes. Go anyway at the same prices by ${at(day.decide_by)}, or it ends and nobody pays.`), ...bar };
     if (rules.byHeldCards(day)) {
-      const held = rows.filter((b) => b.status === 'booked' && b.hold_state === 'placed' && !rules.changingCard(b)).length;
+      const held = rows.filter((b) => b.status === 'booked' && b.hold_state === 'placed' && !rules.notHeld(b)).length;
       const near = rules.hoursUntil(day.service_date, day.window_start, day.timezone) <= rules.holdHours(day);
       // What the bar under it counts: the same as its title.
       const progress = { done: Math.min(near && cards ? held : sure, day.min_homes), of: day.min_homes };
@@ -632,4 +638,4 @@ function threadLine(event, day, side, { money = true } = {}) {
   }
 }
 
-module.exports = { extraCard, extraCardText, ranOut, timeOver, OVER, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
+module.exports = { ofItsCard, extraCard, extraCardText, ranOut, timeOver, OVER, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };

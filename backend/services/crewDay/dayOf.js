@@ -53,6 +53,12 @@ async function order(dayId, userId, body = {}) {
   return homes[0].service_date;
 }
 
+/** The payment company refused a step in the crew's own tap: the crew reads what it reads of every card that doesn't hold, and the log keeps the rest. */
+const atStripe = (booking) => (err) => {
+  if (!/^Stripe/.test(err?.type || '')) throw err;
+  logger.error('crewDay.stripe_refused', { where: 'on_its_day', bookingId: booking.id, error: err.message, type: err.type, code: err.code });
+  throw notOnRouteYet(booking);
+};
 /**
  * The home, on its own day, with its card holding: what every step of a visit needs first. `late`: work that was started can
  * be reported after midnight too.
@@ -71,17 +77,22 @@ async function onItsDay(bookingId, userId, { late = false } = {}) {
   // A hold that is being let go is none: the bank is asked once more, and then the card that takes its place. Work that began goes on.
   if (booking.proposal?.letting_go && !booking.started_at) {
     const free = booking.proposal.date_ask?.state === 'moving' ? null : await money.letGoForSure(booking);
-    if (!free?.gone) throw notOnRouteYet();
+    if (!free?.gone) throw notOnRouteYet(free?.booking || booking);
     ({ booking } = free);
   }
   // Our own word for the hold is looked at once more beside its payment, before a crew drives there. No bank is asked for it.
   if (!booking.started_at && (await money.heldByNothing([booking])).length) booking = await money.correctHold(booking);
-  if (booking.proposal?.letting_go && !booking.started_at) throw notOnRouteYet();
-  const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day);
+  if (booking.proposal?.letting_go && !booking.started_at) throw notOnRouteYet(booking);
+  const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day).catch((err) => {
+    // Work that began is reported all the same when nobody can say anything about its card right now.
+    if (!booking.started_at) return atStripe(booking)(err);
+    logger.warn('crewDay.hold_unread_at_work', { bookingId: booking.id, error: err.message });
+    return booking;
+  });
   // It ran out, which only this very tap found, and the bank hasn't answered yet.
-  if (held.proposal?.letting_go && !held.started_at) throw notOnRouteYet();
-  // One answer, whatever is missing: that stays between the home and Pantopus.
-  if (held.hold_state !== 'placed') throw notOnRouteYet(held);
+  if (held.proposal?.letting_go && !held.started_at) throw notOnRouteYet(held);
+  // One answer, whatever is missing: that stays between the home and Pantopus. Work that began is finished and reported, and only its payment waits (./money.js, placeHold).
+  if (held.hold_state !== 'placed' && !held.started_at) throw notOnRouteYet(held);
   return { booking: held, day };
 }
 
@@ -216,13 +227,14 @@ async function runningLate(dayId, userId, body = {}) {
     .eq('service_date', date).in('status', ON_ROUTE).is('started_at', null);
   if (error) throw store.unavailable('running_late', error);
   const press = store.pressOf(body);
-  if (require('./pilot').binds(day)) return require('./late').runningLate(day, rows || [], { userId, minutes, date, press });
-  const move = (mark = null, since = null) => moveBack(day, (rows || []).filter((b) => !since || Date.parse(b.created_at) <= since), { userId, minutes, date, mark });
+  const planner = (await days.crewAccess(day.business_user_id, userId, 'profile.edit')).hasAccess;
+  if (require('./pilot').binds(day)) return require('./late').runningLate(day, rows || [], { userId, minutes, date, press, planner });
+  const move = (mark = null, since = null) => moveBack(day, (rows || []).filter((b) => !since || Date.parse(b.created_at) <= since), { userId, minutes, date, mark, planner });
   return press ? require('./late').once(day, date, minutes, userId, move, { press, near: false }) : move();
 }
 
 /** `mark`: the press, when the app gave it a number. It is written on the visit with the new time, so the same press never moves a home twice and its repeat finishes what a stopped server left. */
-async function moveBack(day, rows, { userId, minutes, date, mark }) {
+async function moveBack(day, rows, { userId, minutes, date, mark, planner }) {
   const did = (b) => Boolean(mark) && b.proposal?.late_press?.id === mark;
   const tell = async (b) => {
     const first = await store.addEvent({ id: mark && store.idOfPress(mark, b.id), day, booking: b, actorUserId: userId, actorRole: 'crew', kind: 'eta_changed', data: { minutes, window_start: b.window_start, window_end: b.window_end }, visibleTo: 'both' });
@@ -261,7 +273,7 @@ async function moveBack(day, rows, { userId, minutes, date, mark }) {
     }
     if (!updated && !over) missed += 1;
     if (!updated) continue;
-    moved.push(updated.id);
+    if (planner || !rules.offRoute(updated)) moved.push(updated.id);
     await tell(updated); // eslint-disable-line no-await-in-loop -- one home after the other
   }
   if (mark && missed) throw require('./late').NOT_ALL();

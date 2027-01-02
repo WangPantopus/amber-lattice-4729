@@ -13,6 +13,7 @@ const again = require('./again');
 const store = require('./store');
 const words = require('./words');
 const debits = require('./debits');
+const disputeDesk = require('../disputeDesk');
 const statement = require('../businessStatement');
 const money = require('./money');
 const reads = require('./reads');
@@ -41,27 +42,51 @@ function holdEnds(b, day, now = Date.now()) {
   return { at, ended, before_due: Boolean(b.problem_due_at) && Date.parse(at) < Date.parse(b.problem_due_at), text: ended ? `The hold ended ${rules.formatDeadline(at, day.timezone)}` : `The hold ends ${rules.formatDeadline(at, day.timezone)}` };
 }
 /**
- * What was paid for extra work and had a dispute, beside what of it isn't back: no refund of ours goes out for it by itself (../paymentRefundService.js), so somebody here looks at Stripe. Won and lost are
- * Stripe's words, for Pantopus: won, the money is still with us. { missing_cents } or { unread }, null where there was none.
+ * What was paid for extra work and had a dispute, beside what of it isn't back: once we won, its refund goes out by itself (money.backAfterWin, and the clock), or waits for somebody. Won and lost
+ * are Stripe's words, for Pantopus: won, the money is still with us. { missing_cents, state, send_cents }: CALLED_OFF. Or { unread }, null where there was none.
  */
 async function extraDispute(b) {
   if (!again.owesBack(b) || again.dueNow(b).state === 'back' && b.status !== 'cancelled') return null;
   try {
     const bills = new Set(rules.extraHolds(b).filter((hold) => hold.paid).map((hold) => hold.invoice_id));
     const left = ((await money.paymentsOf([b])).get(String(b.id)) || []).filter((p) => bills.has(p.metadata?.invoice_id) && (p.refunded_amount || 0) < p.amount_total);
-    return left.some((p) => p.dispute_id) ? { missing_cents: left.reduce((sum, p) => sum + p.amount_total - (p.refunded_amount || 0), 0) } : null;
+    const missing = (payments) => payments.reduce((sum, p) => sum + p.amount_total - (p.refunded_amount || 0), 0);
+    return left.some((p) => p.dispute_id) ? { missing_cents: missing(left), ...await disputeState(b, left.filter((p) => p.dispute_id), missing) } : null;
   } catch (err) {
     logger.warn('crewDay.extra_dispute_unread', { bookingId: b.id, error: err.message });
     return { unread: true };
   }
 }
+const AN_HOUR = 60 * 60 * 1000;
+/** How that stands, the most careful first where there are several payments: { state, send_cents }. */
+async function disputeState(b, payments, missing) {
+  const refunds = require('../paymentRefundService');
+  if (payments.some(refunds.inDispute)) return { state: 'open' };
+  const won = payments.filter((p) => p.dispute_status === 'won');
+  if (!won.length) return { state: 'lost' };
+  const asked = await read(supabaseAdmin.from('PaymentRefundRequest').select('payment_id, status, provider_status').eq('operation', 'refund').in('payment_id', won.map((p) => p.id)), 'admin_extra_refunds');
+  if (asked.some(refunds.waitsForPerson)) return { state: 'person' };
+  // One with no refund on record yet is asked for by itself, at the win and then by the clock. That is soon: after an hour it has failed, and somebody does it.
+  const since = (p) => Math.max(Date.parse(b.cancelled_at) || 0, ...disputeDesk.entriesOf(p.dispute).map((one) => Date.parse(one.closed_at) || 0));
+  const goesOut = (p) => { const own = asked.filter((r) => r.payment_id === p.id); return own.length ? own.some((r) => ['pending', 'requires_action'].includes(r.status)) : Date.now() - since(p) < AN_HOUR; };
+  const stopped = won.filter((p) => !goesOut(p));
+  return stopped.length ? { state: 'stopped', send_cents: missing(stopped) } : { state: 'goes_out' };
+}
+/** What staff read about a visit that was called off, by that state. */
+const CALLED_OFF = {
+  open: () => 'The home\'s bank has an open dispute about it. Wait until it is over, and refund nothing.',
+  goes_out: () => 'We won the dispute. The refund goes out by itself, usually within minutes. Don\'t refund it at Stripe, or the home may get it twice.',
+  person: () => 'We won the dispute. The refund waits for somebody: open it in the money cases and do what it says there.',
+  stopped: (dispute) => `We won the dispute, so this money is still owed and nothing goes out by itself. Give ${rules.formatReceipt(dispute.send_cents)} back once at Stripe, on that payment, never as a new payment.`,
+  lost: () => 'The bank gave the home its money. Refund nothing. If the amounts differ, ask for help.',
+};
 const DISPUTED = 'There was a dispute about it. Open the payment at Stripe. Only if the dispute says Won, and the payment doesn\'t show a refund yet, give back the amount that Pantopus shows, once. If it says Lost, the bank has already given the home its money: refund nothing, and ask for help if the amounts differ. If it is still open, wait. Refund that payment itself, never as a new payment to the home, or the visit never leaves this list.';
 const disputeText = (dispute) => (!dispute ? '' : dispute.unread ? ' We can\'t see right now whether there was a dispute about it. Refresh before you refund anything.' : ` ${DISPUTED}`);
 /** A payment that waits for its household: { text, since_text, unanswered }. `dispute`: extraDispute. */
 function paymentWaits(b, day, dispute = null, now = Date.now()) {
   if (b.problem_status === 'open') return null;
   const state = again.dueNow(b);
-  if (b.status === 'cancelled' && again.owesBack(b)) return { unanswered: false, since_text: null, text: `The visit was called off, and ${rules.formatReceipt(dispute?.missing_cents ?? rules.extraHolds(b).reduce((sum, hold) => sum + (hold.paid ? hold.amount_cents : 0), 0))} paid for extra work isn't back yet.${disputeText(dispute)}` };
+  if (b.status === 'cancelled' && again.owesBack(b)) return { unanswered: false, since_text: null, text: `The visit was called off, and ${rules.formatReceipt(dispute?.missing_cents ?? rules.extraHolds(b).reduce((sum, hold) => sum + (hold.paid ? hold.amount_cents : 0), 0))} paid for extra work isn't back yet.${dispute?.state ? ` ${CALLED_OFF[dispute.state](dispute)}` : disputeText(dispute)}` };
   if (['done', 'payment_failed'].includes(b.status) && ['back', 'nothing'].includes(state.state)) {
     return { unanswered: Boolean(state.over_cents), since_text: null, text: state.over_cents ? `The household paid ${rules.formatReceipt(state.paid_cents)} for extra work, and ${rules.formatReceipt(b.price_cents)} is the price now. ${rules.formatReceipt(state.over_cents)} is too much and didn't go back. The crew's share waits.${disputeText(dispute)}` : again.line(b, 'operator') };
   }
@@ -228,7 +253,10 @@ async function detail(dayId, operatorId) {
   const gates = ['draft', 'pending_review', 'open', 'in_progress'].includes(day.status) ? await require('./paidRoutes').gatesFor(day).catch(() => null) : [];
   // Null when it can't be read: the rest of the day's page comes all the same.
   const line = await require('./line').forStaff(day).catch((err) => { logger.warn('crewDay.line_unread', { crewDayId: day.id, error: err.message }); return null; });
-  return { duty: await require('./duty').forDay(day), gates, line, day: { ...reads.offer(day), ...reads.dayCard(day, rows, { staff: true }), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: pilotNotesForStaff(day.pilot) }, money: totals, visits, staff };
+  const card = reads.dayCard(day, rows, { staff: true });
+  const short = day.status === 'cancelled' && day.cancel_reason === 'minimum_not_met' ? (await store.eventsFor(day.id, 'operator', { limit: 300 })).find((e) => e.kind === 'short_by_lost_hold') : null;
+  if (short) card.state = { ...card.state, body: `${card.state.body} It fell short only because we couldn't confirm the card of ${short.data.homes === 1 ? 'one home' : `${short.data.homes} homes`} in time: a hold was lost, and a new one didn't stand before the decision.` };
+  return { duty: await require('./duty').forDay(day), gates, line, day: { ...reads.offer(day), ...card, crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: pilotNotesForStaff(day.pilot) }, money: totals, visits, staff };
 }
 
 /** PATCH /:id/pilot: the minutes a person has to write down. */

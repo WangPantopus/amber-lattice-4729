@@ -129,6 +129,7 @@ async function ask(booking, day, who, body = {}) {
   // Nobody could agree to it now.
   await require('./paidRoutes').mustNotBeStopped('household');
   const dates = datesFrom(booking, day, body.dates);
+  for (const [i, { date }] of dates.entries()) await require('./pilotWeek').mayMoveTo(day, booking, date, `dates.${i}.date`); // eslint-disable-line no-restricted-syntax, no-await-in-loop -- three at most
   const paymentYes = require('./paymentYes');
   // Asked meanwhile from another device, or nothing to ask for any more: that is said, and not that a sum changed.
   const agreed = body.yes ? await paymentYes.take('date', { booking, day, who, body }).catch((err) => { if (err.now) mustAsk(err.now, day); throw err; }) : null;
@@ -199,7 +200,7 @@ async function moveNow(booking, day, to, side, { note = askOf(booking).crew_note
   }
 }
 /** What became of it where another tap or the clock is at it this moment: the visit once it has moved or only its bank is waited for, or null when it stays. */
-async function outcome(bookingId, id) {
+async function outcome(bookingId, id, { crew = false } = {}) {
   for (let looks = 20; ; looks -= 1) {
     /* eslint-disable no-await-in-loop -- a few seconds at most */
     const now = await bookings().loadBooking(bookingId);
@@ -209,7 +210,8 @@ async function outcome(bookingId, id) {
       if (sameTime().looks(now)) throw changedMeanwhile();
       return now;
     }
-    if (!looks) throw money.busyNow();
+    // The crew never reads that it was the card.
+    if (!looks) throw crew ? changedMeanwhile() : money.busyNow();
     await new Promise((resolve) => { setTimeout(resolve, 150); });
     /* eslint-enable no-await-in-loop */
   }
@@ -231,7 +233,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   if (!asked || asked.id !== body.id) throw over();
   // The same tap twice.
   if (['answered', 'moving'].includes(asked.state) && asked.offer?.date === body.date && !body.no) {
-    const done = await outcome(booking.id, asked.id);
+    const done = await outcome(booking.id, asked.id, { crew: true });
     if (done) return done;
     throw changedMeanwhile();
   }
@@ -251,6 +253,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   const to = { date, window_start: start, window_end: end };
   if (!await require('./moved').hasPlace(day, booking, date)) throw new CrewDayError(409, 'TIME_TAKEN', `${dayText(date)} is full by now. Pick another day.`, { field: 'date' });
   pilot.mustFit(day, to, { field: 'date' });
+  await require('./pilotWeek').mayMoveTo(day, booking, to.date, 'date');
   if (!await lengths.hasRoom(day, booking, to)) throw new CrewDayError(409, 'TIME_TAKEN', `There is no room left for this home on ${dayText(date)}. Pick another time.`, { field: 'window_start' });
   await require('./insured').mustToMove(day, to.date);
   await require('./calendars').mustRead(day, { checked: body.calendar_checked, userId });
@@ -265,12 +268,16 @@ async function answerCrew(booking, day, userId, body = {}) {
   if (Date.parse(asked.due_at) <= Date.now()) throw over();
   if (why) return offer(booking, day, to, { why, note });
   // The crew never reads that it was the card, also not when the bank gave no answer.
-  const { moved, failure, job } = await moveNow(booking, day, to, 'crew', { note }).catch((err) => { throw err.code === 'UNAVAILABLE' ? new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t finish this just now, so nothing changed. Please try again in a few minutes.') : err; });
+  const { moved, failure, job } = await moveNow(booking, day, to, 'crew', { note }).catch((err) => {
+    const atStripe = /^Stripe/.test(err.type || '');
+    if (atStripe) logger.error('crewDay.stripe_refused', { where: 'crew_agrees_to_date', bookingId: booking.id, error: err.message, type: err.type, code: err.code });
+    throw atStripe || err.code === 'UNAVAILABLE' ? new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t finish this just now, so nothing changed. Please try again in a few minutes.') : err;
+  });
   if (moved) return moved;
   // Another visit got that time in the same moment.
   if (failure === 'taken') throw taken(job);
   // Read again: another tap may have finished it meanwhile, or the home taken it back. Only a card that was refused is a question.
-  const done = await outcome(booking.id, asked.id);
+  const done = await outcome(booking.id, asked.id, { crew: true });
   if (done) return done;
   if (failure === 'others') throw othersAtIt();
   const now = await bookings().loadBooking(booking.id);
@@ -298,6 +305,7 @@ async function answerHome(booking, day, who, body = {}) {
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'Answer the extra work first. Then you can move your visit.');
   if (!await require('./moved').hasPlace(day, booking, asked.offer.date)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   pilot.mustFit(day, asked.offer);
+  await require('./pilotWeek').mayMoveTo(day, booking, asked.offer.date, 'answer', { offered: true });
   if (!await lengths.hasRoom(day, booking, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   if (pilot.binds(day)) await require('./duty').mayMove(day, asked.offer.date, 'household');
   const taken = () => new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');

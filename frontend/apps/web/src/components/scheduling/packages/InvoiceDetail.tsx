@@ -147,8 +147,9 @@ export default function InvoiceDetail({
   // Only what the server sends again (POST /invoices/:id/send): an invoice sent by name that is still owed. One paid
   // from a link or at the counter is shared by its link, and nothing is ever a draft there.
   const way = invoice ? str(invoice.way_in) : null;
+  const unpayable = invoice?.unpayable === true;
   const canSend =
-    maySend && (!way || way === "invoice") && (status === "sent" || status === "overdue");
+    maySend && !unpayable && (!way || way === "invoice") && (status === "sent" || status === "overdue");
   // Design: paid → Share + Download PDF; void → Share; refunded → Share + Download PDF.
   // There is no PDF route yet, so Download PDF is omitted, like mark-paid and refund.
   const canShare = status === "paid" || status === "void" || status === "refunded" || status === "partly_refunded";
@@ -215,6 +216,11 @@ export default function InvoiceDetail({
 
         {phase === "ready" && invoice && (
           <>
+            {unpayable && !["paid", "void"].includes(String(invoice.status)) && (
+              <p className="mb-3 text-[12.5px] text-app-text-secondary">
+                This bill can&apos;t be paid through Pantopus any more.
+              </p>
+            )}
             <Body invoice={invoice} pillar={pillar} />
             <div className="sticky bottom-0 mt-4 flex gap-2 border-t border-app-border bg-app-surface/95 py-3 backdrop-blur">
               {canSend && (
