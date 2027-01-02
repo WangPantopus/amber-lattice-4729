@@ -38,5 +38,7 @@
     <exclude domain="sharedpref" path="secure_calendarly_manage_tokens.xml" />
     <!-- The code a buyer gives at a door without a connection (HandoverCodeStore.kt). -->
     <exclude domain="sharedpref" path="secure_handover_codes.xml" />
+    <!-- Questions to businesses about a task, not known to have arrived (TaskInquiryStore.kt). -->
+    <exclude domain="sharedpref" path="secure_task_inquiries.xml" />
     <exclude domain="file" path="datastore/calendarly_manage_tokens.preferences_pb" />
 </full-backup-content>

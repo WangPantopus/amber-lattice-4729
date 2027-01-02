@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewD
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewRequest
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuotesPageDto
 import app.pantopus.android.data.api.models.businessquotes.DeclineBusinessQuoteRequest
+import app.pantopus.android.data.api.models.businessquotes.MyBusinessQuotesPageDto
 import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequest
 import app.pantopus.android.data.api.models.businessquotes.SentBusinessQuoteDto
 import app.pantopus.android.data.api.models.businessquotes.WithdrawBusinessQuoteRequest
@@ -31,6 +32,15 @@ import retrofit2.http.Query
  * shared disk cache never shows an old state.
  */
 interface BusinessQuotesApi {
+    /** `GET api/quotes/mine` (backend/routes/quotes.js:193): the customer's own quotes, newest first, without replaced ones. */
+    @Headers("Cache-Control: no-store")
+    @GET("api/quotes/mine")
+    suspend fun mine(
+        @Query("status") status: String,
+        @Query("cursor") cursor: String?,
+        @Query("limit") limit: Int,
+    ): MyBusinessQuotesPageDto
+
     /** `GET api/quotes/{quoteId}`: the card and every line, for either side. 404 otherwise. */
     @Headers("Cache-Control: no-store")
     @GET("api/quotes/{quoteId}")

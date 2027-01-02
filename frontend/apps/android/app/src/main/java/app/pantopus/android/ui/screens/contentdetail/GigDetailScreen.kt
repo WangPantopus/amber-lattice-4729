@@ -67,6 +67,8 @@ import app.pantopus.android.ui.screens.deals.compare.Covering
 import app.pantopus.android.ui.screens.deals.compare.LocalCovering
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
 import app.pantopus.android.ui.screens.gigs.gigMoney
+import app.pantopus.android.ui.screens.gigs.inquiry.TaskInquiryPanel
+import app.pantopus.android.ui.screens.gigs.inquiry.TaskInquirySource
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.insights.OwnInsights
@@ -86,10 +88,12 @@ import com.stripe.android.paymentsheet.rememberPaymentSheet
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-@Suppress("CyclomaticComplexMethod")
+@Suppress("CyclomaticComplexMethod", "LongParameterList")
 @Composable
 fun GigDetailScreen(
     onBack: () -> Unit = {},
+    /** The conversation a quote came in, at its message. */
+    onOpenQuote: (roomId: String, messageId: String?, businessName: String) -> Unit = { _, _, _ -> },
     onOpenChat: (
         roomId: String,
         displayName: String,
@@ -471,6 +475,8 @@ fun GigDetailScreen(
             scrollFooter = {
                 if (state is ContentDetailUiState.Loaded) {
                     GigLifecycleSections(viewModel, deals, onSuggestNewTime = { showRescheduleSheet = true })
+                    val task by viewModel.gig.collectAsStateWithLifecycle()
+                    TaskInquiryPanel(TaskInquirySource.of(task, viewModel.viewerIsOwner()), onOpenQuote)
                     if (viewModel.isCompletedWorker()) {
                         app.pantopus.android.ui.components.GigWorkerBusinessPromptCard(
                             onCreateBusiness = onCreateBusiness,

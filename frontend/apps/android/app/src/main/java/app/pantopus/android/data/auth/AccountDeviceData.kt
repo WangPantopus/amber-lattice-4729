@@ -13,6 +13,7 @@ import app.pantopus.android.data.deals.BidDraftStore
 import app.pantopus.android.data.deals.HandoverCodeStore
 import app.pantopus.android.data.gigs.GigCameraPhotos
 import app.pantopus.android.data.gigs.GigDraftQueue
+import app.pantopus.android.data.gigs.TaskInquiryStore
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.mailbox.MailEnclosureFiles
 import app.pantopus.android.data.mailbox.MailboxRepository
@@ -135,6 +136,8 @@ class AccountDeviceData
                 // And the bids it put aside.
                 runCatching { BidDraftStore.forgetAccounts(context) }
                     .onFailure { Timber.w(it, "Sign-out could not remove the unsent bids") }
+                runCatching { TaskInquiryStore.forgetAccounts(context) }
+                    .onFailure { Timber.w(it, "Sign-out could not remove the unsent questions to businesses") }
                 // And the codes for a door without a connection.
                 HandoverCodeStore.forgetAccounts(context)
                 // And what it searched for lately, in Pulse and on the business map.
