@@ -42,8 +42,6 @@ const ANSWER_HOURS = 72;
 const TELLING_MS = 3 * 60 * 1000;
 const ROLES = ['primary', 'backup'];
 const dutyOf = (day, date) => day.pilot?.duty?.[date] || null;
-/** 6 PM of the next day, and after a Saturday Monday noon, where the day is. */
-const leastUntil = (date, timezone) => { const at = DateTime.fromISO(date, { zone: timezone }); return at.weekday === 6 ? at.plus({ days: 2 }).set({ hour: 12 }) : at.plus({ days: 1 }).set({ hour: 18 }); };
 const decideBy = pilot.decidedAt;
 const standing = (one) => Boolean(one?.accepted_at) && !one.withdrawn_at;
 
@@ -80,7 +78,7 @@ async function want(day, date) {
   const { day: now, changed } = await write(day.id, date, (duty) => (duty ? null : { wanted_at: nowIso() }));
   if (changed) {
     await event(now, null, 'system', 'duty_wanted', { date });
-    await notices().dutyWanted(now, date, leastUntil(date, now.timezone).toUTC().toISO()).catch((err) => logger.warn('crewDay.duty_untold', { crewDayId: day.id, error: err.message }));
+    await notices().dutyWanted(now, date, pilot.dutyUntil(date, now).toUTC().toISO()).catch((err) => logger.warn('crewDay.duty_untold', { crewDayId: day.id, error: err.message }));
   }
   return now;
 }
@@ -185,7 +183,7 @@ async function act(dayId, userId, body = {}) {
 async function name(day, date, role, userId, body) {
   const to = (await require('./caseFile').staff()).find((one) => String(one.id) === String(body.user_id || ''));
   if (!to) throw invalid('Pick somebody on staff.', 'user_id');
-  const least = leastUntil(date, day.timezone);
+  const least = pilot.dutyUntil(date, day);
   const until = body.until ? DateTime.fromISO(String(body.until), { zone: day.timezone }) : least;
   if (!until.isValid || until < least) throw invalid(`On duty until ${rules.formatDeadline(least.toUTC().toISO(), day.timezone)} at least.`, 'until');
   if (until > DateTime.fromISO(date, { zone: day.timezone }).plus({ days: LONGEST_DAYS })) throw invalid('Pick a time in the week after.', 'until');
@@ -331,11 +329,13 @@ function view(day, date, reserved) {
   const last = rules.formatDeadline(decideBy(date, day.timezone).toUTC().toISO(), day.timezone);
   const falls = reserved ? ` ${homes}. If not both have accepted by ${last}, the day doesn't take place.` : '';
   const goesOn = there.length ? `The day goes on with ${there[0].name}. Name somebody else now.` : 'Nobody is on duty. No visit that hasn\'t begun may begin. Name somebody now, or call the rest off.';
+  const until = rules.formatDeadline(pilot.dutyUntil(date, day).toUTC().toISO(), day.timezone);
+  const short = state === 'both' && !pilot.dutyStands(day, date);
   const each = (one, role) => (!one ? (role === 'backup' ? 'No backup is named.' : 'Nobody is named to be first.') : { accepted: `${one.name} is ${NAMES[role]} until ${one.until_text}.`, asked: `${one.name} hasn't accepted yet to be ${NAMES[role]}.`, withdrawn: `${one.name} can't be ${NAMES[role]}.` }[one.state] + (one.next ? ` ${one.next.name} was asked to take over.` : ''));
   const text = state === 'called_off' ? `This day doesn't take place.${duty.off_note ? ` ${duty.off_note}` : ''}` : state === 'wanted' ? 'A crew wants this day. Name who is on duty, and a backup.'
-    : [each(first, 'primary'), each(backup, 'backup'), ...(state === 'both' ? [] : [`Nothing new is taken for this day.${duty.decided_at ? ` ${goesOn}` : falls}`])].join(' ');
-  return { crew_day_id: day.id, title: day.title, date, date_text: rules.formatDay(date, { long: true }), state, primary: first, backup, stands: state === 'both', decided: Boolean(duty.decided_at), reserved, on_request: day.kind === 'request', note: duty.off_note || first?.note || backup?.note || null,
-    decide_by: decideBy(date, day.timezone).toUTC().toISO(), decide_by_text: last, least_until_text: rules.formatDeadline(leastUntil(date, day.timezone).toUTC().toISO(), day.timezone), text };
+    : [each(first, 'primary'), each(backup, 'backup'), ...(short ? [`This day needs both until ${until}. Name them again until then.`] : state === 'both' ? [] : [`Nothing new is taken for this day.${duty.decided_at ? ` ${goesOn}` : falls}`])].join(' ');
+  return { crew_day_id: day.id, title: day.title, date, date_text: rules.formatDay(date, { long: true }), state, primary: first, backup, stands: state === 'both' && !short, decided: Boolean(duty.decided_at), reserved, on_request: day.kind === 'request', note: duty.off_note || first?.note || backup?.note || null,
+    decide_by: decideBy(date, day.timezone).toUTC().toISO(), decide_by_text: last, least_until_text: until, text };
 }
 /** Every date that is wanted, asked for, stands or was given up, the ones without anybody first. For staff. */
 async function list() {

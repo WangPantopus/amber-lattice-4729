@@ -90,8 +90,18 @@ const DUTY_TEXT = {
 const dutyText = (kind, date) => DUTY_TEXT[kind](date);
 const accepted = (one) => Boolean(one?.accepted_at) && !one.withdrawn_at;
 const dutyOn = (day, date) => day?.pilot?.duty?.[date] || null;
-/** Whether something new may be taken for this date as far as duty goes: both people have accepted. */
-const dutyStands = (day, date) => !needsDuty(date, day) || (accepted(dutyOn(day, date)) && accepted(dutyOn(day, date).backup));
+/**
+ * Until when both are on duty at least, where the day is: a home has 24 hours after its work. 6 PM of the next day; 9 PM without the pilot's limits, where a visit
+ * may end at 8 PM. After a Saturday Monday noon.
+ */
+function dutyUntil(date, day) {
+  const at = DateTime.fromISO(String(date), { zone: day.timezone });
+  return at.weekday === 6 ? at.plus({ days: 2 }).set({ hour: 12 }) : at.plus({ days: 1 }).set({ hour: limitsOf(day) === FULL ? 21 : 18 });
+}
+/** Accepted for too short: that was before the founder ended the limits. */
+const tooShort = (day, date, one) => limitsOf(day) === FULL && accepted(one) && DateTime.fromISO(one.until) < dutyUntil(date, day);
+/** Whether something new may be taken for this date as far as duty goes: both people have accepted, for long enough. */
+const dutyStands = (day, date) => !needsDuty(date, day) || [dutyOn(day, date), dutyOn(day, date)?.backup].every((one) => accepted(one) && !tooShort(day, date, one));
 /** Noon of the day before, where the day is: then it is decided whether the date goes ahead. */
 const decidedAt = (date, timezone) => DateTime.fromISO(String(date), { zone: timezone }).minus({ days: 1 }).set({ hour: 12 });
 /**
@@ -198,9 +208,12 @@ const view = (businessUserId, day = null) => ({ on: true, binds_day: day ? !OPEN
 /** Homes of this day that are still being worked on after the pilot's hours, for whoever is on duty until the last one is done. */
 function stillWorking(day, rows, now = DateTime.now()) {
   const at = now.setZone(day.timezone);
-  if (!['open', 'in_progress'].includes(day.status) || at.toFormat('HH:mm') < lastHour(at.toISODate(), day)) return null;
+  const last = lastHour(at.toISODate(), day);
+  // Without the pilot's limits that hour is only a frame: the day's own hours are over before.
+  const end = limitsOf(day) === FULL && at.toISODate() === day.service_date && rules.hhmm(day.window_end) < last ? rules.hhmm(day.window_end) : last;
+  if (!['open', 'in_progress'].includes(day.status) || at.toFormat('HH:mm') < end) return null;
   const homes = rows.filter((b) => b.service_date === at.toISODate() && rules.ON_ROUTE.includes(b.status) && !b.missed_at && !b.cant_get_in_at && !rules.asking(b)).length;
-  return homes ? { homes, text: `Still working after ${clock(lastHour(at.toISODate(), day))}: ${homes === 1 ? '1 home' : `${homes} homes`} to go.` } : null;
+  return homes ? { homes, text: `Still working after ${clock(end)}: ${homes === 1 ? '1 home' : `${homes} homes`} to go.` } : null;
 }
 /** The hours a free return visit begins with, and whether another time needs somebody at Pantopus to say that they are there. */
 const returnHours = (date, day) => ({ window_start: limitsOf(day).from, window_end: lastHour(date, day) });
@@ -212,4 +225,4 @@ function configured() {
   return { crews, services, extras: setting.extras(), missing: [...(crews.length ? [] : ['No crew is named.']), ...(services.length ? [] : ['No kind of work is named.'])] };
 }
 
-module.exports = { RULES, FULL, setting, binds, mark, limitsOf, daysText, withinHours, dayEnds, whyNot, mustTake, within, mayOpen, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyStands, mayMoveTo, decidedAt, mayBegin, somebodyThere, calledOff, onlyDuty, unsure, unsureTitle, unsureText, noonBefore, weekday, dutyText, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured, TAKES_NONE, takesNone };
+module.exports = { RULES, FULL, setting, binds, mark, limitsOf, daysText, withinHours, dayEnds, whyNot, mustTake, within, mayOpen, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyUntil, tooShort, dutyStands, mayMoveTo, decidedAt, mayBegin, somebodyThere, calledOff, onlyDuty, unsure, unsureTitle, unsureText, noonBefore, weekday, dutyText, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured, TAKES_NONE, takesNone };

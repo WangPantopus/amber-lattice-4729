@@ -140,7 +140,7 @@ async function takeForRain(day) {
 /** The pilot's very first day is on a Wednesday. Answers why this date can't be it, or null. */
 async function whyNotFirst(date, except = null) {
   if (pilot.setting.ended() || !pilot.RULES.first_weekday || DateTime.fromISO(date).weekday === pilot.RULES.first_weekday) return null;
-  let query = supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').eq('pilot->>payout_rules', '1').in('status', ['open', 'in_progress', 'done']).limit(1);
+  let query = supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').eq('pilot->>payout_rules', '1').is('pilot->>no_limits', null).in('status', ['open', 'in_progress', 'done']).limit(1);
   if (except) query = query.neq('id', except);
   const { data, error } = await query;
   if (error) throw store.unavailable('pilot_first', error);
