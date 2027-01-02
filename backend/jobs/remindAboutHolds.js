@@ -52,6 +52,13 @@ async function comingUp(now) {
   return data.map((gig) => gig.payment_id);
 }
 
+/** Whether the poster's side has heard this about this hold. */
+async function told(payment, stage) {
+  const { data, error } = await supabaseAdmin.from('Notification').select('id').like('idempotency_key', `gig-hold:${payment.id}:${payment.stripe_payment_intent_id}:${stage}:%`.replace(/_/g, '\\_')).limit(1);
+  if (error) throw new Error(`The notices could not be read: ${error.message}`);
+  return data.length > 0;
+}
+
 /** The poster hears once for this hold: before its end, when it is gone, and on the day it can be placed again. */
 async function tellPoster(gig, payment, stage, words) {
   for (const userId of await posters(gig.user_id, gig.accepted_by)) {
@@ -84,7 +91,9 @@ async function isGone(gig, payment, now) {
   const does = gig.status === 'completed' ? `${helper} marked it done and hasn’t been paid. Open the task to hold ${amount} again, then confirm the work.`
     : gig.status === 'in_progress' ? `The work isn’t confirmed yet. Open the task to hold ${amount} again, so ${helper} can be paid.`
       : `The work is planned for ${hold.dayOf(hold.start(gig))}. Open the task to hold ${amount} again, so it can start.`;
-  await tellPoster(gig, payment, opens ? 'gone_early' : 'gone', opens
+  // Told "we remind you" before: that day has its own reminder, also when they had heard "gone" for an earlier day of the work.
+  const promised = !opens && gig.status === 'assigned' && await told(payment, 'gone_early');
+  await tellPoster(gig, payment, opens ? 'gone_early' : promised ? `gone_for_${gig.scheduled_start.slice(0, 10)}` : 'gone', opens
     ? { title: `The hold for ${title} has ended`, body: `The work is planned for ${hold.dayOf(hold.start(gig))}, and a hold lasts about a week. You can hold ${amount} again from ${hold.dayOf(opens)}; we remind you.` }
     : { title: `Hold the money for ${title} again`, body: does });
   const poster = await loadTaskPersonName(gig.user_id, 'the poster', gig.accepted_by);

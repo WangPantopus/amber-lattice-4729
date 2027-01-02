@@ -266,7 +266,7 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
     }
   };
   const publicResult = () => ({ ...response(data, intent), actorId: scheduler ? null : actorId, paymentChanged,
-    // For the hourly job alone: Stripe refused it in this very call, and it isn't the silence of an earlier one.
+    // For the hourly job: Stripe refused it in this very call, and it isn't the silence of an earlier one.
     ...(scheduler && refusedNow ? { refused: true } : {}) });
   if (isEnded(data.attempt) && intent) { await letGoLate(intent, data.attempt); intent = null; }
   if (!intent && !isEnded(data.attempt) && Date.now() - Date.parse(data.attempt.requested_at) > SILENCE_MS) await endAttempt();
