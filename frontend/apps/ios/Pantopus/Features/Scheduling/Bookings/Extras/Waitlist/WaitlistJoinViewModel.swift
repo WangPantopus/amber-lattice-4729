@@ -345,6 +345,9 @@ final class WaitlistJoinViewModel: Identifiable {
         case .server(503, "AUTH_UNAVAILABLE", _):
             // This exact refusal occurs before insertion. Only a new tap may retry.
             errorMessage = "We couldn’t check your sign-in. Your request wasn’t saved. Please try again in a moment."
+        case let .unknown("PER_BOOKER_CAP_REACHED", message):
+            // They already have every booking this service allows them: nothing was saved, and no other time helps.
+            errorMessage = message ?? "You already have as many bookings as this service allows at a time. See them in My bookings."
         case .validation, .notFound, .forbidden, .unknown("INVALID_WAITLIST_WINDOW", _), .unknown("PAGE_PAUSED", _):
             errorMessage = error?.userMessage ?? "Couldn’t join this waitlist. Check your details."
         default:
