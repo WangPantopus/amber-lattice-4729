@@ -334,8 +334,14 @@ async function tellActor({ request: r, gig }) {
   const { financialStatus: money, feeStatus, feeCents, releasedCents } = r.receipt;
   const helper = r.actor_id === r.receipt.workerId;
   const title = `“${gig?.title || 'Your task'}”`;
-  // The old hold went so that a new one at the agreed price can be made (gigNewPrice.js).
+  // The old hold went so that a new one at the agreed price can be made (gigNewPrice.js: the request has the number of the agreed change). Any other
+  // booking that is undone this way has its own words (deals/spend/taskWatchman.js).
   const newPrice = r.rollback_mode === 'payment_setup_aborted';
+  if (newPrice) {
+    const { data: agreedPrice, error } = await db.from('GigChangeOrder').select('id').eq('id', r.id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!agreedPrice) return;
+  }
   const review = await lateFee.reviewOf(r);
   const what = newPrice ? 'The old hold is released, and nothing was charged. Accept their offer at the new price, and the new amount is held on your card.'
     : review ? review.line
@@ -354,6 +360,20 @@ const AT_IT_MS = 2 * 60 * 1000;
 const atIt = request => Date.now() - Date.parse(request.created_at) < AT_IT_MS || Date.parse(request.lease_until) > Date.now();
 /** For so long their yes to the fee is good without them. Later the round only records what it finds, and we hear of it. */
 const YES_MS = 24 * 60 * 60 * 1000;
+/** A day has passed without the bank's answer: whoever pressed is asked to do it again, and we hear of it. Once: the request notes it. */
+async function tellTooLate(one) {
+  const { data: first, error } = await db.from('GigStopRequest').update({ last_error: 'STOP_FEE_TOO_LATE' }).eq('id', one.id).eq('state', 'pending')
+    .or('last_error.is.null,last_error.neq.STOP_FEE_TOO_LATE').select('id').maybeSingle();
+  if (error || !first) return;
+  await quietly((async () => {
+    const { data: gig } = await db.from('Gig').select('title').eq('id', one.gig_id).maybeSingle();
+    await createNotification({ userId: one.actor_id, type: 'gig_cancelled', icon: 'ℹ️', link: `/gigs/${one.gig_id}`, metadata: { gig_id: one.gig_id }, title: `“${gig?.title || 'Your task'}” isn’t called off yet`,
+      body: 'The bank didn’t answer when you called it off, and nothing was charged. Open the task and call it off once more to finish.', idempotencyKey: `gig-stop:${one.id}:again` });
+  })(), one);
+  await sendAlert({ severity: SEVERITY.WARNING, title: 'A cancellation fee was never charged',
+    message: 'Somebody called a task off more than a day ago, and the bank never answered. The fee isn’t charged any more without them. The task stays booked until they press again or the hold ends.',
+    metadata: { requestId: one.id, gigId: one.gig_id }, dedup_key: `gig-stop-late:${one.id}` }).catch(() => {});
+}
 async function reconcilePending(limit = 100) {
   const requests = await rpc('claim_gig_stop_reconciliation', { p_limit: limit });
   let completed = 0;
@@ -379,9 +399,7 @@ async function reconcilePending(limit = 100) {
       require('./liveCards').followTask(candidate.gig_id, 'status-change');
       await quietly(tellActor(finished), candidate);
     } catch (error) { // Fair next scan retains unresolved original operations.
-      if (error.code === 'STOP_FEE_TOO_LATE') await sendAlert({ severity: SEVERITY.WARNING, title: 'A cancellation fee was never charged',
-        message: 'Somebody called a task off more than a day ago, and the bank never answered. The fee isn’t charged any more without them. The task stays booked until they press again or the hold ends.',
-        metadata: { requestId: candidate.id, gigId: candidate.gig_id }, dedup_key: `gig-stop-late:${candidate.id}` }).catch(() => {});
+      if (error.code === 'STOP_FEE_TOO_LATE') await tellTooLate(candidate);
       if (leaseId) await rpc('release_gig_stop_lease', { p_request_id: candidate.id, p_lease_id: leaseId, p_error: error.code || 'PROVIDER_UNKNOWN' }).catch(() => null);
     }
   }
