@@ -45,6 +45,7 @@ const sameOpen = (id) => (q) => q.eq('extra->>id', id).eq('extra->>status', 'ope
 /** Open, and no card is being asked for it: only then may it end (./claims.js). */
 const unasked = (id) => (q) => sameOpen(id)(q).is('extra->claim', null);
 const beingAsked = () => new CrewDayError(409, 'CHANGED', 'The card for this is being checked right now. Try again in a moment.');
+const saidYes = () => new CrewDayError(409, 'BANK_SILENT', 'You said yes to this, and we\'re still finding out what your bank did with it. You can\'t decline it now. Refresh in a moment.');
 
 // ── Whether it fits ────────────────────────────────────────────
 
@@ -92,6 +93,7 @@ async function open(booking, day, { withPhotos = true } = {}) {
   const expiresAt = rules.extraExpiresAt(booking.extra);
   return { id, status, description, amount_cents: amount, total_cents: total, sent_at: sentAt, minutes, ...(withPhotos ? { photos: await photos.signedUrls(paths) } : {}),
     additional_cents: amount, additional_tax_cents: rules.taxInside(total, day.tax_rate_bp) - booking.tax_cents, remind_at: remindAt, expires_at: expiresAt,
+    can_decline: !claims.of(booking, 'extra'), // Its own yes may be with the bank right now: that can't be taken back before the bank has answered.
     expires_text: `Answer by ${rules.formatTime(expiresAt, day.timezone)}`, server_now: nowIso() };
 }
 
@@ -224,7 +226,7 @@ async function answer(bookingId, who, body = {}) {
   }
   if (!rules.extraOpen(booking)) throw closed();
   if (!body.approve) {
-    if (claims.of(booking, 'extra')) throw beingAsked();
+    if (claims.of(booking, 'extra')) throw saidYes();
     const declined = await bookings.transition(booking, ON_ROUTE, { extra: { ...extra, status: 'declined', answered_at: nowIso() } }, unasked(extra.id));
     return answered(day, declined, who, 'extra_declined');
   }

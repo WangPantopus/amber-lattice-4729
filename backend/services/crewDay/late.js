@@ -31,6 +31,8 @@ const BEFORE_MINUTES = 30;
 const LEAST_MINUTES = 10;
 const WINDOW_MINUTES = 60;
 const SAME_TAP_MS = 2 * 60 * 1000;
+// Without an answer after this long, the server that told the homes has stopped: the same press goes on where it was.
+const STOPPED_MS = 60 * 1000;
 const RECORD = 'running_late';
 
 const bookings = () => require('./bookings');
@@ -95,33 +97,42 @@ function kindOf(b, day, minutes, now = Date.now()) {
 // ── What is written and said ───────────────────────────────────
 
 const unchanged = (b) => (q) => q.eq('updated_at', b.updated_at).is('started_at', null);
-const event = (day, booking, userId, kind, data) => store.addEvent({ day, booking, actorUserId: userId, actorRole: 'crew', kind, data, visibleTo: 'both' });
+/** `mark`: the id of the press (once). It is written on the visit together with what it changed there, so a press that goes on after its server stopped passes that home. */
+const marked = (mark, kind, more = {}) => (mark ? { late_press: { id: mark, kind, ...more } } : {});
+/** False when the same press wrote it before: then its home has heard it too. */
+const event = (day, booking, userId, kind, data, mark = null) => store.addEvent({ id: mark && store.idOfPress(mark, booking.id), day, booking, actorUserId: userId, actorRole: 'crew', kind, data, visibleTo: 'both' });
 
-async function ask(b, day, userId, { offer, n, due_at: due }) {
+/** Its home hears it. Called again for a home that was changed and may not have heard it yet. */
+const SAY = {
+  asked: async (b, day, userId, minutes, mark) => { const { offer, due_at: due, state } = askOf(b) || {}; if (state === 'offered' && await event(day, b, userId, 'late_asked', { offer, due_at: due }, mark)) await notices().lateAsked(day, b).catch(() => {}); },
+  cannot: async (b, day, userId, minutes, mark) => { if (await event(day, b, userId, 'eta_changed', { outside: true }, mark)) await notices().lateCannot(day, b).catch(() => {}); },
+  told: async (b, day, userId, minutes, mark) => {
+    if (await event(day, b, userId, 'eta_changed', { minutes, window_start: b.window_start, window_end: b.window_end }, mark)) await (b.eta_start ? notices().etaChanged(day, b) : notices().runningLate(day, b, minutes)).catch(() => {});
+  },
+};
+
+async function ask(b, day, userId, { offer, n, due_at: due }, mark = null) {
   const { state: _state, ...was } = askOf(b) || {};
-  const asked = await bookings().transition(b, ON_ROUTE, { proposal: { ...without(b.proposal, 'late_ask', 'cant_reach'), late_ask: { id: crypto.randomUUID(), state: 'offered', offer, from: { window_start: rules.hhmm(b.window_start), window_end: rules.hhmm(b.window_end) }, date: b.service_date, n, asked_at: nowIso(), due_at: due, ...(was.id ? { before: was.id } : {}) } } }, unchanged(b));
-  await event(day, asked, userId, 'late_asked', { offer, due_at: due });
-  await notices().lateAsked(day, asked).catch(() => {});
+  const asked = await bookings().transition(b, ON_ROUTE, { proposal: { ...without(b.proposal, 'late_ask', 'cant_reach'), ...marked(mark, 'asked'), late_ask: { id: crypto.randomUUID(), state: 'offered', offer, from: { window_start: rules.hhmm(b.window_start), window_end: rules.hhmm(b.window_end) }, date: b.service_date, n, asked_at: nowIso(), due_at: due, ...(was.id ? { before: was.id } : {}) } } }, unchanged(b));
+  await SAY.asked(asked, day, userId, null, mark);
   return asked;
 }
-async function cannot(b, day, userId) {
+async function cannot(b, day, userId, mark = null) {
   const known = Boolean(b.proposal?.cant_reach);
   const { late_ask: open } = b.proposal || {};
   // A question that is still open can't be kept any more either.
-  const proposal = { ...without(b.proposal, 'late_ask', 'cant_reach'), ...(open ? { late_ask: { ...open, state: open.state === 'offered' ? 'ended' : open.state } } : {}), cant_reach: b.proposal?.cant_reach || { at: nowIso() } };
+  const proposal = { ...without(b.proposal, 'late_ask', 'cant_reach'), ...marked(mark, 'cannot', known ? { quiet: true } : {}), ...(open ? { late_ask: { ...open, state: open.state === 'offered' ? 'ended' : open.state } } : {}), cant_reach: b.proposal?.cant_reach || { at: nowIso() } };
   const said = await bookings().transition(b, ON_ROUTE, { proposal }, unchanged(b));
   if (known) return said;
-  await event(day, said, userId, 'eta_changed', { outside: true });
-  await notices().lateCannot(day, said).catch(() => {});
+  await SAY.cannot(said, day, userId, null, mark);
   return said;
 }
-async function told(b, day, userId, minutes, { eta }) {
+async function told(b, day, userId, minutes, { eta }, mark = null) {
   const { walk_up: walk } = b.proposal || {};
   // What a home at the truck was told when it joined isn't true any more, nor that it can't be reached. A question is answered by this.
-  const rest = { ...inTime(b), ...(walk ? { walk_up: { ...walk, arrives_text: null, done_by_text: null } } : {}) };
+  const rest = { ...inTime(b), ...marked(mark, 'told'), ...(walk ? { walk_up: { ...walk, arrives_text: null, done_by_text: null } } : {}) };
   const updated = await bookings().transition(b, ON_ROUTE, { proposal: Object.keys(rest).length ? rest : null, ...(eta ? { eta_start: eta.start.toUTC().toISO(), eta_end: eta.end.toUTC().toISO(), eta_updated_at: nowIso() } : {}) }, unchanged(b));
-  await event(day, updated, userId, 'eta_changed', { minutes, window_start: updated.window_start, window_end: updated.window_end });
-  await (eta ? notices().etaChanged(day, updated) : notices().runningLate(day, updated, minutes)).catch(() => {});
+  await SAY.told(updated, day, userId, minutes, mark);
   return updated;
 }
 
@@ -137,7 +148,7 @@ const KIND_TEXT = { told: 'Heard it', asked: 'Asked whether later is fine', cann
 
 /**
  * The same tap by somebody within two minutes, with no other in between: written once, and whoever comes second reads its answer. `press`, the app's own number, says so at any time later too.
- * `near: false`: only the number counts.
+ * `near: false`: only the number counts. `run(mark)` passes the homes that this press changed already: a press whose server stopped halfway is finished by its repeat, each home once.
  */
 async function once(day, date, minutes, userId, run, { press = null, near = true } = {}) {
   const said = { date, minutes, ...(press ? { press } : {}) };
@@ -148,19 +159,27 @@ async function once(day, date, minutes, userId, run, { press = null, near = true
   // 60, then 90, then 60 again is a new 60: what the first one asked is over.
   const last = same || (near && newest?.data?.minutes === minutes ? newest : null);
   const id = last?.id || store.idOfPress(RECORD, day.id, date, minutes, near ? newest?.id || Math.floor(Date.now() / SAME_TAP_MS) : press);
+  const about = last?.data || said;
+  const began = nowIso();
+  const go = async () => {
+    // It fails only before it comes to the homes, and what was told stays marked: the same press may go on at once.
+    const result = await run(id).catch(async (err) => {
+      await supabaseAdmin.from('CrewDayEvent').update({ data: { ...about, at: null } }).eq('id', id);
+      throw err;
+    });
+    const { error: lost } = await supabaseAdmin.from('CrewDayEvent').update({ data: { ...about, at: began, result } }).eq('id', id);
+    if (lost) logger.warn('crewDay.late_answer_unsaved', { crewDayId: day.id, error: lost.message });
+    return result;
+  };
+  if (last && !last.data.result && !(Date.parse(last.data.at) > Date.now() - STOPPED_MS)) {
+    const { data: mine, error: taken } = await (last.data.at ? (q) => q.eq('data->>at', last.data.at) : (q) => q.is('data->>at', null))(supabaseAdmin.from('CrewDayEvent').update({ data: { ...about, at: began } }).eq('id', id).is('data->result', null)).select('id');
+    if (taken) throw store.unavailable('late_go_on', taken);
+    if (mine.length) return go();
+  }
   if (!last) {
-    const { data: mine, error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert({ id, crew_day_id: day.id, actor_user_id: userId, actor_role: 'crew', kind: RECORD, visible_to: 'operator', data: said }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
+    const { data: mine, error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert({ id, crew_day_id: day.id, actor_user_id: userId, actor_role: 'crew', kind: RECORD, visible_to: 'operator', data: { ...said, at: began } }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
     if (unsaved) throw store.unavailable('late_once', unsaved);
-    if (mine.length) {
-      // It fails only before the first home is told: nothing was said then, and the same press may try again.
-      const result = await run().catch(async (err) => {
-        await supabaseAdmin.from('CrewDayEvent').delete().eq('id', id).eq('kind', RECORD);
-        throw err;
-      });
-      const { error: lost } = await supabaseAdmin.from('CrewDayEvent').update({ data: { ...said, result } }).eq('id', id);
-      if (lost) logger.warn('crewDay.late_answer_unsaved', { crewDayId: day.id, error: lost.message });
-      return result;
-    }
+    if (mine.length) return go();
   }
   for (let i = 0; i < 20; i += 1) {
     /* eslint-disable no-await-in-loop -- the first tap is still telling the homes */
@@ -174,7 +193,7 @@ async function once(day, date, minutes, userId, run, { press = null, near = true
 
 /** POST /:id/running-late { minutes } on a pilot day: { date, moved, told, asked, cannot, text, homes: [{ id, label, kind, text, window_text }] }. */
 async function runningLate(day, rows, { userId, minutes, date, press = null }) {
-  return once(day, date, minutes, userId, async () => {
+  return once(day, date, minutes, userId, async (mark) => {
     const labels = await require('./reads').labelsOf(day);
     const homes = [];
     for (const row of rows) {
@@ -182,9 +201,15 @@ async function runningLate(day, rows, { userId, minutes, date, press = null }) {
         /* eslint-disable no-await-in-loop -- a few homes; again only when a home changed in between */
         const b = left === 4 ? row : await bookings().loadBooking(row.id);
         if (!waits(b) || b.service_date !== date) break;
+        const { late_press: before } = b.proposal || {};
+        if (before?.id === mark) {
+          if (!before.quiet) await SAY[before.kind](b, day, userId, minutes, mark);
+          homes.push({ id: b.id, label: labels.get(String(b.id)) || 'Home', kind: before.kind, window_text: agreedText(b), text: before.kind === 'asked' && askOf(b) ? `Asked about ${hoursOf(askOf(b).offer)}` : KIND_TEXT[before.kind] });
+          break;
+        }
         const found = kindOf(b, day, minutes);
         try {
-          const after = found.kind === 'told' ? await told(b, day, userId, minutes, found) : found.kind === 'cannot' ? await cannot(b, day, userId) : found.same ? b : await ask(b, day, userId, found);
+          const after = found.kind === 'told' ? await told(b, day, userId, minutes, found, mark) : found.kind === 'cannot' ? await cannot(b, day, userId, mark) : found.same ? b : await ask(b, day, userId, found, mark);
           homes.push({ id: b.id, label: labels.get(String(b.id)) || 'Home', kind: found.kind, window_text: agreedText(after), text: found.kind === 'asked' ? `Asked about ${hoursOf(found.offer)}` : KIND_TEXT[found.kind] });
           break;
         } catch (err) {
@@ -288,4 +313,4 @@ function view(b, day, side, { crewName = 'The crew' } = {}) {
   return { ...base, title: home ? `Your crew asked to come ${laterOr(asked)}` : `You asked to come ${laterOr(asked)}`, answer_text: answers[state] };
 }
 
-module.exports = { earlyOnTheWay, laterOr, lateOr, CHOICES, askOf, live, kindOf, runningLate, preview, outsideOnTheWay, answerHome, endUnanswered, view, inTime };
+module.exports = { once, earlyOnTheWay, laterOr, lateOr, CHOICES, askOf, live, kindOf, runningLate, preview, outsideOnTheWay, answerHome, endUnanswered, view, inTime };

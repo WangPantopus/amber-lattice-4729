@@ -213,6 +213,10 @@ async function answerAsRead(bookingId, who, body) {
   const { offer, return: visit } = caseOf(booking);
   const wanted = { accept: 'accepted', decline: 'declined' }[body.answer];
   if (wanted && offer && offer.id === body.offer_id && offer.status === wanted && visit?.status !== 'reported') return giveBack().pending(booking) ? giveBack().goOn(booking.id) : booking;
+  // Its yes is the payment whose bank hasn't answered: it can't be taken back before we know.
+  if (body.answer === 'decline' && offer && offer.id === body.offer_id && offer.status === 'accepted' && (again.checking(booking) || again.silent(booking))) {
+    throw refuse('BANK_SILENT', `You accepted this offer, and we're still finding out what your bank did with that payment. You can't decline it now. Nothing more is charged meanwhile.`);
+  }
   mustBeOpen(booking);
   if (body.answer === 'help') return askHelp(day, booking, who);
   if (!offer || offer.id !== body.offer_id) throw refuse('OFFER_CLOSED', 'The crew changed its offer. Refresh to see where it stands.');
@@ -300,7 +304,7 @@ async function acceptLower(day, booking, who, offer, chargeOk = null) {
     return giveBack().goOn(taken.id);
   }
   // A lower sum is a new yes. While a bank is silent about the last one nobody knows what has to be paid, so this waits, and the offer stays open.
-  if (again.unanswered(booking)) throw refuse('BANK_SILENT', `${again.SILENT} You can accept this offer once we know. It stays open until then.`);
+  if (again.silent(booking)) throw refuse('BANK_SILENT', `${again.SILENT} You can accept this offer once we know. It stays open until then.`);
   // Not while its bank account is paying, and not where a charge began since this visit was read.
   await require('./debits').mustBeFree(booking);
   const guard = (q) => money.unclaimed('charge_claimed_at')(sameOffer(booking, offer)(q)).eq('price_cents', booking.price_cents).eq('charge_attempts', booking.charge_attempts || 0);
@@ -461,7 +465,7 @@ function returnDays(day) {
 /** Before a lower price is accepted while its payment isn't clear, and no words of a tap that pays stand there (again.words): what accepting leads to, or why it waits. */
 function beforeAccepting(booking, offer) {
   if (offer.kind !== 'lower_price' || !offer.total_cents || booking.status === 'paid') return null;
-  if (again.unanswered(booking)) return `${again.SILENT} You can accept this offer once we know.`;
+  if (again.silent(booking)) return `${again.SILENT} You can accept this offer once we know.`;
   return again.checking(booking) ? `If you accept, nothing is charged yet. We ask you to pay ${rules.formatReceipt(offer.total_cents)} once your bank has answered.` : null;
 }
 
@@ -483,7 +487,9 @@ async function view(booking, day, side, events, reader = {}) {
   return {
     ...require('./caseFile').facts(booking, day, side),
     offer: offer ? {
-      id: offer.id, kind: offer.kind, status: offer.status, note: offer.note, photos: await signed(offer.photo_paths), visit_text: offer.date ? visitText(offer) : null,
+      id: offer.id, kind: offer.kind, status: offer.status, note: offer.note,
+      // Whether its home can say yes, or no, this very moment: a lower price waits for a bank that is silent, a no doesn't. What was accepted can't be declined.
+      ...(side === 'household' ? { can_accept: open && offer.status === 'open' && !(offer.kind === 'lower_price' && booking.status !== 'paid' && again.silent(booking)), can_decline: open && offer.status === 'open' } : {}), photos: await signed(offer.photo_paths), visit_text: offer.date ? visitText(offer) : null,
       total_cents: showMoney ? offer.total_cents ?? null : null, tax_cents: showMoney ? offer.tax_cents ?? null : null, back_cents: showMoney ? offer.back_cents ?? null : null,
       answer_by_text: open && offer.status === 'open' ? [side === 'household' ? beforeAccepting(booking, offer) : null, answerBy].filter(Boolean).join(' ') || null : null,
       // What the tap that accepts has to say when it also pays: the sum, the card and what becomes of the hold.

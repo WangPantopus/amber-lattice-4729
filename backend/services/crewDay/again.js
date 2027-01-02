@@ -87,6 +87,11 @@ function truly(b, text, who = 'household', names = []) {
   return (b?.proposal || b?.unread ? checked(b, ours, who) : ours).replace(new RegExp(`(${NAME}+)${CLOSE}`, 'g'), (_all, signs) => known[signs.length - 1]).replace(new RegExp(`${OPEN}(\\d+)${CLOSE}`, 'g'), (_all, at) => kept[at]);
 }
 function checked(b, text, who) {
+  // A payment was pressed before its report, and its bank may have taken the money. That it was asked about earlier, and that an extra is paid, has its own words.
+  if (who !== 'crew' && b.problem_status === 'open' && silent(b) && !bankTook(b) && !asksBank(b)) {
+    const open = drop(text, [...WAS, ...IS]);
+    return open === text || /asking your bank/.test(open) ? open : `${open} ${who === 'short' ? SHORT.asks : SILENT_CASE}`.trim();
+  }
   const took = bankTook(b) && !['paid', 'refunded'].includes(b.status);
   const left = took || b.unread ? drop(text, [...WAS, ...IS]) : asksBank(b) || gaveBack(b) ? drop(text, WAS) : text;
   if (left === text || who === 'crew') return left;
@@ -174,6 +179,10 @@ const asking = (b) => rules.ON_ROUTE.includes(b.status) && !b.started_at && b.ho
  * bank's answer: money.runCharges goes on asking.
  * Whoever refuses a card or ends a hold takes the yes off. So it counts while it is written, also where less is due by now: extra work may have been paid from its own hold since. */
 const unanswered = (b) => b.status === 'payment_failed' && (Boolean(payOf(b)?.approved) || firstOpen(b));
+/** The same, or a charge of finished work that began before its report: neither paid nor refused, and the report stops only what comes after it. */
+const silent = (b) => unanswered(b) || (b.status === 'done' && b.problem_status === 'open' && (Boolean(b.charge_claimed_at) || (Boolean(payOf(b)?.approved) && triesSince(b) > 0) || (b.charge_attempts > 0 && Boolean(b.household_confirmed_at))));
+/** What its home reads of that while its report is open: no promise that nothing was charged, and no new charge either. */
+const SILENT_CASE = 'We\'re still asking your bank whether your last payment went through. We don\'t charge your card again until your report is settled.';
 /** Its charge was begun after the home's "Looks good", or after its time to look, and it is neither paid nor refused: that tap's answer is missing too. Not while a report is open: then nothing is asked. */
 const begun = (b) => b.status === 'done' && b.problem_status !== 'open' && (Boolean(b.charge_claimed_at) || Boolean(payOf(b)?.approved)
   || (b.charge_attempts > 0 && (Boolean(b.household_confirmed_at) || Date.parse(b.charge_due_at) <= Date.now())));
@@ -279,4 +288,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { silent, SILENT_CASE, SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
