@@ -59,14 +59,17 @@ data class CrewDayReserveOfferDto(
     val why: String? = null,
 )
 
-/** A price for this home, tax included; [suggested] is the one that fits what it said. */
+/** A price for this home, with tax, and an estimate with [taxAdded]; [suggested] is the one that fits what it said. */
 @JsonClass(generateAdapter = true)
 data class CrewDayReserveOptionDto(
     @Json(name = "option_id") val optionId: String = "",
     val label: String = "",
     @Json(name = "price_cents") val priceCents: Int = 0,
+    @Json(name = "price_convention") val priceConvention: String? = null,
     val suggested: Boolean = false,
-)
+) {
+    val taxAdded: Boolean get() = priceConvention == TAX_ADDED
+}
 
 @JsonClass(generateAdapter = true)
 data class CrewDayReserveAddOnDto(
@@ -121,13 +124,24 @@ data class CrewDayAgreedDayDto(
     /** Which of the offer's prices and extras it is, to change it later; null where the server doesn't say. */
     @Json(name = "option_id") val optionId: String? = null,
     @Json(name = "add_on_ids") val addOnIds: List<String>? = null,
-    @Json(name = "price_cents") val priceCents: Int = 0,
+    /** The total where the tax is in the price; with [taxAdded] it is never read, only [totalCents]. */
+    @Json(name = "price_cents") val priceCents: Int? = null,
+    @Json(name = "price_before_tax_cents") val priceBeforeTaxCents: Int? = null,
+    @Json(name = "tax_cents") val taxCents: Int? = null,
+    @Json(name = "total_cents") val totalCents: Int? = null,
+    @Json(name = "price_convention") val priceConvention: String? = null,
     val first: Boolean = false,
     /** `possible`, `chosen`, `kept` or `over`. */
     val state: String? = null,
     @Json(name = "state_text") val stateText: String? = null,
     @Json(name = "consent_text") val consentText: String = "",
-)
+) {
+    val taxAdded: Boolean get() = priceConvention == TAX_ADDED
+
+    /** Every sum of this day is known: only then is it shown, and only then can it be agreed to. */
+    val priced: Boolean
+        get() = if (taxAdded) totalCents != null && taxCents != null && priceBeforeTaxCents != null else priceCents != null
+}
 
 @JsonClass(generateAdapter = true)
 data class CrewDayReservePreviewResponse(
@@ -141,7 +155,10 @@ data class CrewDayReservePreviewDto(
     val version: String = "",
     @Json(name = "consent_text") val consentText: String = "",
     val alternatives: List<CrewDayAgreedDayDto> = emptyList(),
-)
+) {
+    /** There is a total for each of its days: without one there is nothing to say yes to. */
+    val priced: Boolean get() = alternatives.all { it.priced }
+}
 
 /** On the request's own page, and in the list. */
 @JsonClass(generateAdapter = true)

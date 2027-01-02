@@ -55,6 +55,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayPair
 import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
+import app.pantopus.android.ui.screens.crewday.CrewDayPriceTrouble
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayProgress
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
@@ -62,7 +63,6 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
-import app.pantopus.android.ui.screens.crewday.CrewDayTaxLine
 import app.pantopus.android.ui.screens.crewday.CrewDayThread
 import app.pantopus.android.ui.screens.crewday.CrewDayTimeline
 import app.pantopus.android.ui.screens.crewday.CrewDayWhenClosed
@@ -70,7 +70,6 @@ import app.pantopus.android.ui.screens.crewday.STACK_TEXT
 import app.pantopus.android.ui.screens.crewday.addCrewDayToCalendar
 import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.crewDayTyping
-import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.invite.AskCrew
 import app.pantopus.android.ui.screens.crewday.invite.BothWays
 import app.pantopus.android.ui.screens.crewday.invite.ByItself
@@ -149,7 +148,9 @@ fun CrewDayVisitScreen(
     val approved by viewModel.approved.collectAsStateWithLifecycle()
     val finishing = approved?.takeIf { payNote == null && state.loaded?.run { waitsOn(it) && sumToFinish(it) != null } == true }
     val unknown = payNote != null || finishing?.let { state.loaded?.finishesAlone(it) } == true
-    val visit = state.loaded?.householdPage(unknown)
+    val refusedPrice by viewModel.priceTrouble.collectAsStateWithLifecycle()
+    val trouble = state.loaded?.troubleNow(refusedPrice)
+    val visit = state.loaded?.householdPage(unknown)?.without(trouble)
     val card by viewModel.cardTerms.read.collectAsStateWithLifecycle()
     val statusOnly by viewModel.cardTerms.statusOnly.collectAsStateWithLifecycle()
     val homeSave by viewModel.homeSave.collectAsStateWithLifecycle()
@@ -211,7 +212,8 @@ fun CrewDayVisitScreen(
         onRetry = viewModel::load,
         tag = "crewDay.visit",
         toast = toast,
-    ) { read ->
+    ) { whole ->
+        val read = whole.without(trouble)
         // Beside what the bank approved, paying and another card have their buttons there, and nowhere else on the page.
         val silent = unknown || finishing != null
         val asked = remember(payNote, approved) { viewModel.lastAsked() }
@@ -311,6 +313,17 @@ fun CrewDayVisitScreen(
                     }
                     CrewDayVisitStage.Before -> {
                         VisitHead(page)
+                        if (trouble != null) {
+                            val mayFix = page.actions.any { it.key == "edit_details" || it.key == "check_price" }
+                            PriceTrouble(trouble, mayFix) { way ->
+                                when (way) {
+                                    CrewDayPriceTrouble.Way.Message -> scope.launch { thread.bringIntoView() }
+                                    CrewDayPriceTrouble.Way.FixAddress -> open(CrewDayVisitSheet.Details)
+                                    CrewDayPriceTrouble.Way.TryAgain -> viewModel.totalAgain()
+                                    CrewDayPriceTrouble.Way.SeeTotal -> open(CrewDayVisitSheet.Reserve)
+                                }
+                            }
+                        }
                         page.stop?.holdText?.let { CrewDayQuiet(it) }
                         CrewDayDamageNoted(page.existingDamage)
                         Share(page)
@@ -555,6 +568,7 @@ private fun PriceCard(visit: CrewDayVisitDto) {
     val agreement = visit.agreement
     val terms = visit.quote ?: agreement ?: return
     CrewDayCard(title = priceTitle(visit), modifier = Modifier.testTag("crewDay.price")) {
+        ExactTotal(visit)
         CrewDayRows(visitRows(visit) + priceRows(terms) + cardRows(agreement), lined = true)
         TaxInside(terms)
         terms.scope?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
@@ -573,31 +587,6 @@ internal fun visitRows(visit: CrewDayVisitDto): List<CrewDayRowText> =
 
 internal fun cardRows(terms: CrewDayTermsDto?): List<CrewDayRowText> =
     listOfNotNull(terms?.cardText?.let { CrewDayRowText(it.replaceFirstChar(Char::uppercase), terms.cardStatus.orEmpty()) })
-
-/** One line of work whose price holds the whole tax: the tax can stand on its own line, to the cent. */
-private val CrewDayTermsDto.taxApart: Boolean get() = taxCents > 0 && items.singleOrNull()?.priceCents == totalCents
-
-internal fun priceRows(
-    terms: CrewDayTermsDto,
-    total: String = "Total",
-): List<CrewDayRowText> {
-    val lines =
-        if (terms.taxApart) {
-            listOf(
-                CrewDayRowText(terms.items.single().label, crewDollars(terms.totalCents - terms.taxCents)),
-                CrewDayRowText("Sales tax", crewDollars(terms.taxCents)),
-            )
-        } else {
-            terms.items.map { CrewDayRowText(it.label, crewDollars(it.priceCents)) }
-        }
-    return lines + CrewDayRowText(total, crewDollars(terms.totalCents), strong = true)
-}
-
-/** "Includes $14.09 sales tax", where the tax has no line of its own. */
-@Composable
-internal fun TaxInside(terms: CrewDayTermsDto) {
-    if (!terms.taxApart) CrewDayTaxLine(terms.taxCents)
-}
 
 @Composable
 private fun Included(visit: CrewDayVisitDto) {

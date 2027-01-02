@@ -29,8 +29,8 @@ import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayUnsentReports
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayWithoutSignal
-import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.endsReading
+import app.pantopus.android.ui.screens.crewday.priceWords
 import app.pantopus.android.ui.screens.crewday.semibold
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
@@ -198,7 +198,8 @@ fun BusinessCrewDays(
         days.forEach { day ->
             CrewDayRowCard({ onOpenInvitation(day.code) }) {
                 Text("${day.title}, ${day.city}", style = semibold, color = PantopusColors.appText)
-                CrewDayQuiet(day.dateText + day.priceFrom?.priceCents?.let { ", from ${crewDollars(it)}" }.orEmpty())
+                val price = day.priceFrom?.let { from -> from.priceWords?.let { if (from.taxAdded) ". $it" else ", from $it" } }
+                CrewDayQuiet(day.dateText + price.orEmpty())
             }
         }
         onAsk?.let {

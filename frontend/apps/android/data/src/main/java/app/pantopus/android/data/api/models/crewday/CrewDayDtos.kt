@@ -59,13 +59,19 @@ data class CrewDayCrewDto(
     val rating: CrewDayRatingDto? = null,
 )
 
+/** The crew typed its price before tax, and each home's own tax comes on top; missing or anything else: the tax is in the price. */
+internal const val TAX_ADDED = "tax_added"
+
 /** A kind of home or an extra, with its price; [priceCents] is null where the crew looks at each one. */
 @JsonClass(generateAdapter = true)
 data class CrewDayOptionDto(
     val id: String? = null,
     val label: String = "",
     @Json(name = "needs_look") val needsLook: Boolean = false,
+    /** What a home pays. With [taxAdded] it is an estimate, and the home reads its exact total before its yes. */
     @Json(name = "price_cents") val priceCents: Int? = null,
+    @Json(name = "pretax_cents") val pretaxCents: Int? = null,
+    @Json(name = "price_convention") val priceConvention: String? = null,
     /** The crew's own catalog price for the same work, and what this saves. */
     @Json(name = "usual_price_cents") val usualPriceCents: Int? = null,
     @Json(name = "save_cents") val saveCents: Int? = null,
@@ -91,7 +97,9 @@ data class CrewDayOptionDto(
     val minutes: Int? = null,
     /** False where a day of mixed lengths has no room left for this kind: it can still be picked, to wait. */
     val open: Boolean? = null,
-)
+) {
+    val taxAdded: Boolean get() = priceConvention == TAX_ADDED
+}
 
 @JsonClass(generateAdapter = true)
 data class CrewDayProgressDto(
@@ -339,8 +347,11 @@ data class CrewDayTermsDto(
     /** Both ways' totals beside a price that isn't accepted yet; null: nothing is said of a saving. */
     val compare: CrewDayBothWaysDto? = null,
     val no: Int = 0,
-    @Json(name = "total_cents") val totalCents: Int = 0,
-    @Json(name = "tax_cents") val taxCents: Int = 0,
+    /** Null: not known, and then nothing says $0; see [priced]. */
+    @Json(name = "total_cents") val total: Int? = null,
+    @Json(name = "tax_cents") val tax: Int? = null,
+    @Json(name = "price_before_tax_cents") val priceBeforeTaxCents: Int? = null,
+    @Json(name = "price_convention") val priceConvention: String? = null,
     val items: List<CrewDayLineDto> = emptyList(),
     val scope: String? = null,
     @Json(name = "consent_text") val consentText: String? = null,
@@ -356,11 +367,20 @@ data class CrewDayTermsDto(
     /** "When your card is used", step by step. */
     @Json(name = "card_steps") val cardSteps: List<CrewDayStepDto>? = null,
     @Json(name = "who_sees") val whoSees: List<CrewDayWhoSeesDto>? = null,
-    /** Only the household's current package price has a revision. Echo it verbatim when reserving. */
+    /** A package's price has a revision, and every price with its tax on top. Echo it verbatim when reserving. */
     @Json(name = "package_revision") val packageRevision: String? = null,
     /** Beside the tick that this person may arrange the work. */
     @Json(name = "permission_text") val permissionText: String? = null,
-)
+) {
+    val totalCents: Int get() = total ?: 0
+    val taxCents: Int get() = tax ?: 0
+    val taxAdded: Boolean get() = priceConvention == TAX_ADDED
+
+    /** Every sum of this price is known: only then is it shown, and only then can it be agreed to. */
+    val priced: Boolean get() = total != null && (!taxAdded || (tax != null && priceBeforeTaxCents != null))
+
+    val knownTotalCents: Int? get() = total.takeIf { priced }
+}
 
 @JsonClass(generateAdapter = true)
 data class CrewDayDateDto(
@@ -1187,11 +1207,16 @@ data class CrewDayPublicResponse(
 data class CrewDayQuoteResponse(
     @Json(name = "in_area") val inArea: Boolean = false,
     @Json(name = "price_cents") val priceCents: Int? = null,
-    @Json(name = "tax_cents") val taxCents: Int = 0,
+    @Json(name = "tax_cents") val tax: Int? = null,
+    /** With the tax on top nobody has looked up the address yet: [priceCents] is an estimate. */
+    @Json(name = "price_convention") val priceConvention: String? = null,
     val message: String? = null,
     /** Where the home answered questions: what that comes to. */
     val fit: CrewDayPackageFitDto? = null,
-)
+) {
+    val taxCents: Int get() = tax ?: 0
+    val taxAdded: Boolean get() = priceConvention == TAX_ADDED
+}
 
 /** Every household step answers its page; with [approve] when the bank wants the household to approve the payment itself. */
 @JsonClass(generateAdapter = true)

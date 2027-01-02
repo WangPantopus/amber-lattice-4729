@@ -37,6 +37,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetails
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDraft
 import app.pantopus.android.ui.screens.crewday.CrewDayOnce
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
+import app.pantopus.android.ui.screens.crewday.CrewDayPriceTrouble
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
@@ -81,9 +82,12 @@ sealed interface CrewDayCardResult {
     ) : CrewDayCardResult
 }
 
-/** A package from an older server may have a quote but no binding revision yet. */
+/** A package from an older server may have a quote but no binding revision yet. A price with its tax on top has one too, and is no package. */
 internal val CrewDayVisitDto.packagePrice: Boolean
-    get() = quote?.packageRevision != null || pack != null || day.priceOptions.any { it.pack != null }
+    get() = (quote?.packageRevision != null && quote?.taxAdded != true) || pack != null || day.priceOptions.any { it.pack != null }
+
+/** The yes goes out with the revision of exactly the price that was read. */
+internal val CrewDayVisitDto.revised: Boolean get() = packagePrice || quote?.taxAdded == true
 
 /**
  * One household's visit: the agreement as it stands, what happens next, and the private conversation. A card is saved with
@@ -1515,6 +1519,16 @@ class CrewDayVisitViewModel
         /** The same words as the visit's own `first_payment`, from the refusal of a card that came after it was paid. */
         val firstPaid: StateFlow<String?> = _firstPaid.asStateFlow()
 
+        private val _priceTrouble = MutableStateFlow<CrewDayPriceTrouble?>(null)
+
+        /** Why the last yes to a price was refused, where its total isn't known or became another one. */
+        val priceTrouble: StateFlow<CrewDayPriceTrouble?> = _priceTrouble.asStateFlow()
+
+        fun totalAgain() {
+            _priceTrouble.value = null
+            viewModelScope.launch { refresh() }
+        }
+
         // ── The card ──
 
         /** Use exactly the household's review. Another card without a reservation has no quote. */
@@ -1529,7 +1543,7 @@ class CrewDayVisitViewModel
             if (review?.quote == null && refusedWallet != null) return
             val quote = review?.quote
             val revision = quote?.packageRevision
-            if (review?.packagePrice == true) {
+            if (review?.revised == true) {
                 val current = visit
                 val hold = review.walkUp?.takeIf { it.state == "price" }?.consentText ?: quote?.consentText
                 if (hold.isNullOrBlank()) return reviewPackage()
@@ -1537,6 +1551,7 @@ class CrewDayVisitViewModel
                 if (revision.isNullOrBlank() || changed || current?.canReserve() != true) return reviewPackage()
                 if (kept.get<String>(PACKAGE_REVISION) != revision) forgetCard()
             }
+            _priceTrouble.value = null
             kept[PACKAGE_REVISION] = revision
             kept[MAY_ARRANGE] = mayArrange
             kept[QUOTE_NO] = quote?.no
@@ -1547,7 +1562,8 @@ class CrewDayVisitViewModel
         private fun reviewPackage() {
             forgetCard()
             working(null)
-            say("Check the package and its price again before reserving.")
+            val what = if (visit?.packagePrice == false) "price" else "package and its price"
+            say("Check the $what again before reserving.")
             finish(CARD)
             load()
         }
@@ -1703,7 +1719,7 @@ class CrewDayVisitViewModel
             revision: String?,
         ): Boolean {
             val current = visit
-            if (revision == null && current?.packagePrice != true) return true
+            if (revision == null && current?.revised != true) return true
             val price = current?.quote ?: return false
             val same = price.no == quoteNo && price.totalCents == kept.get<Int>(TOTAL)
             return same && current.canReserve() && !revision.isNullOrBlank() && price.packageRevision == revision
@@ -1741,6 +1757,7 @@ class CrewDayVisitViewModel
                     askBank(result.data.approve)
                 }
                 is NetworkResult.Failure -> {
+                    val agreed = kept.get<Int>(TOTAL)
                     if (revision != null && result.error.crewDayCode == QUOTE_CHANGED) {
                         // Clear both ticks, even if the quote number and total stayed the same.
                         forgetCard()
@@ -1749,7 +1766,7 @@ class CrewDayVisitViewModel
                     // Silence, 408, 429 or a fault of the server is no refusal: the card that is saved goes out again on the next press.
                     if (!result.error.missingCardReply && result.error.crewDayCode != QUOTE_CHANGED) forgetCard()
                     working(null)
-                    reservationRefused(result.error)
+                    reservationRefused(result.error, agreed)
                 }
             }
         }
@@ -1800,13 +1817,25 @@ class CrewDayVisitViewModel
         }
 
         /** Says why and reads the visit again, whatever went wrong: the server may have booked it before the answer was lost. */
-        private suspend fun reservationRefused(error: NetworkError) {
+        private suspend fun reservationRefused(
+            error: NetworkError,
+            /** The total they said yes to. */
+            agreed: Int?,
+        ) {
             wallet.refused(error.crewDayCode)
             val gone = error.crewDayCode == TIME_TAKEN
             say(error.crewDayMessage + if (gone) " If your bank still shows a hold, it's being let go." else "")
             refresh()
             val lost = error.missingCardReply
             val now = visit ?: return
+            now.priceTrouble(error, agreed)?.let { trouble ->
+                forgetCard()
+                clearProblem()
+                _priceTrouble.value = trouble
+                // With another price the sheet has closed already.
+                if (error.crewDayCode != QUOTE_CHANGED) finish(CARD)
+                return
+            }
             // On the day itself the last opening can go while the card is asked: nothing is left to hold, and the page says so.
             if (now.agreement == null && !now.canReserve()) return finish(CARD)
             if (lost && now.agreement != null) {

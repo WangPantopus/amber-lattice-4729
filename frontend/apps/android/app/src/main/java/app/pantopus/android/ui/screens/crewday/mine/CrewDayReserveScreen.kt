@@ -40,11 +40,15 @@ import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
+import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.CrewDayTotalUnknown
 import app.pantopus.android.ui.screens.crewday.CrewDayWhenClosed
 import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.exactRows
 import app.pantopus.android.ui.screens.crewday.loaded
+import app.pantopus.android.ui.screens.crewday.priceWords
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayCardHost
 import app.pantopus.android.ui.theme.PantopusColors
@@ -257,12 +261,13 @@ private fun DayToPick(
                         option.optionId == day.optionId,
                         { viewModel.changeDay(day.copy(optionId = option.optionId)) },
                         option.label,
-                        aside = crewDollars(option.priceCents),
+                        detail = option.priceWords.takeIf { option.taxAdded },
+                        aside = option.priceWords.takeUnless { option.taxAdded },
                     )
                 }
             }
         } else {
-            offer.options.firstOrNull()?.let { CrewDayQuiet("${it.label}, ${crewDollars(it.priceCents)}") }
+            offer.options.firstOrNull()?.let { CrewDayQuiet("${it.label}${if (it.taxAdded) ". " else ", "}${it.priceWords}") }
         }
         if (offer.addOns.isNotEmpty()) {
             Text("Anything else?", style = smallBold, color = PantopusColors.appText)
@@ -325,8 +330,11 @@ private fun ReadAndAgree(
                     color = PantopusColors.appText,
                 )
                 words.alternatives.forEach { day ->
-                    AgreedDay(day) { Text(day.consentText, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+                    AgreedDay(day, asked = true) {
+                        Text(day.consentText, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+                    }
                 }
+                if (!words.priced) return@CrewDayColumn
                 Text(words.consentText, style = PantopusTextStyle.body, color = PantopusColors.appText)
                 Column(Modifier.bringIntoViewRequester(tick), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                     CrewDayChoice(
@@ -359,7 +367,7 @@ private fun ReadAndAgree(
             val unsure by viewModel.unsure.collectAsStateWithLifecycle()
             if (unsure) {
                 CheckAgain(busy, viewModel)
-            } else {
+            } else if (words.priced) {
                 CrewDayButton(
                     "Reserve",
                     {
@@ -391,13 +399,22 @@ private fun CheckAgain(
 @Composable
 private fun AgreedDay(
     day: CrewDayAgreedDayDto,
+    /** Before the yes: without a total there is none, and the card says why. */
+    asked: Boolean = false,
     words: @Composable () -> Unit,
 ) {
     CrewDayCard(title = day.crewName) {
         day.stateText?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
         CrewDayQuiet(day.whenText)
         val work = day.workText ?: day.lineItems.joinToString(", ") { it.label }
-        Text("$work, ${crewDollars(day.priceCents)} including tax", style = smallBold, color = PantopusColors.appText)
+        val total = day.priceCents.takeUnless { day.taxAdded }
+        val rows = if (day.taxAdded) day.exactRows(work) else emptyList()
+        if (rows.isEmpty()) {
+            Text(work + total?.let { ", ${crewDollars(it)} including tax" }.orEmpty(), style = smallBold, color = PantopusColors.appText)
+        } else {
+            CrewDayRows(rows, lined = true)
+        }
+        if (asked && !day.priced) CrewDayTotalUnknown()
         if (day.first) CrewDayQuiet("My first choice")
         day.rainText?.let { CrewDayQuiet(it) }
         words()

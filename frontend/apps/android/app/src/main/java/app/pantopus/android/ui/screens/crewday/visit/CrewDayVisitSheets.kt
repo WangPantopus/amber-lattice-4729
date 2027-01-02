@@ -74,7 +74,7 @@ internal fun CrewDayVisitSheets(
         null -> Unit
         CrewDayVisitSheet.Reserve ->
             if (quote != null) {
-                if (visit.packagePrice) {
+                if (visit.revised) {
                     key(visit.address, visit.pack, quote) { ReserveSheet(visit, quote, viewModel, busy, problem, onClose) }
                 } else {
                     ReserveSheet(visit, quote, viewModel, busy, problem, onClose)
@@ -151,6 +151,7 @@ private fun ReserveSheet(
         },
     ) {
         CrewDayCard {
+            ExactTotal(visit)
             CrewDayRows(
                 listOfNotNull(
                     day.crew?.let { CrewDayRowText("Crew", it.name) },
@@ -211,7 +212,7 @@ private fun CardSheet(
 ) {
     val read by viewModel.cardTerms.read.collectAsStateWithLifecycle()
     read?.let { return CardYesSheet(visit, it, viewModel, busy == CrewDayVisitViewModel.CARD, problem, onClose) }
-    val total = (visit.pay?.totalCents ?: visit.agreement?.totalCents ?: visit.walkUp?.totalCents)?.let(::crewDollars).orEmpty()
+    val total = (visit.pay?.totalCents ?: visit.agreement?.knownTotalCents ?: visit.walkUp?.totalCents)?.let(::crewDollars).orEmpty()
     val owed = visit.status == "payment_failed"
     val button = if (owed) "Pay $total" else "Use this card"
     CrewDaySheet(title = visit.cardTitle(owed), onDismiss = onClose, tag = "crewDay.card", subhead = visit.agreement?.cardChangeText) {
@@ -383,7 +384,7 @@ private fun DatesSheet(
     onClose: () -> Unit,
 ) {
     var picked by rememberSaveable(proposal.id) { mutableStateOf(proposal.dates.firstOrNull()?.date.orEmpty()) }
-    val price = visit.agreement?.let { "Same ${crewDollars(it.totalCents)}. " }.orEmpty()
+    val price = visit.agreement?.knownTotalCents?.let { "Same ${crewDollars(it)}. " }.orEmpty()
     val terms = visit.yes?.newDate?.get(picked)?.takeIf { it.isWhole }
     val old by viewModel.termsOld.collectAsStateWithLifecycle()
     val checking by viewModel.checking.collectAsStateWithLifecycle()

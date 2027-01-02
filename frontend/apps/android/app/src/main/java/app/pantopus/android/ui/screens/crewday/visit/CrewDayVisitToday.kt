@@ -28,7 +28,7 @@ internal val CrewDayVisitDto.today: CrewDayWalkUpDto?
 
 /** There is a price to say yes to: the ordinary way, or on the day itself while a visit still fits. */
 internal fun CrewDayVisitDto.canReserve(): Boolean =
-    quote != null && paidRoutes?.open != false && walkUp.let { it == null || it.state == "price" }
+    quote?.priced == true && paidRoutes?.open != false && walkUp.let { it == null || it.state == "price" }
 
 /** The steps of the day itself: the page's own way to the hold, and nothing that needs a visit while the card is asked. */
 internal fun CrewDayVisitDto.stepsToday(steps: List<CrewDayActionDto>): List<CrewDayActionDto> {
@@ -58,7 +58,7 @@ internal fun TodayState(
             "price" ->
                 CrewDaySaid(
                     "good",
-                    visit.quote?.let { "A visit fits today for ${crewDollars(it.totalCents)}" } ?: visit.state.title,
+                    visit.quote?.knownTotalCents?.let { "A visit fits today for ${crewDollars(it)}" } ?: visit.state.title,
                     listOfNotNull(visit.arrives(now), "There's no visit until your card is held."),
                     visit.state.deadlineLine,
                 )

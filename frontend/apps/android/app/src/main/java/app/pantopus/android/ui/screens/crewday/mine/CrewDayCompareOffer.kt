@@ -25,7 +25,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
-import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.priceWords
 import app.pantopus.android.ui.screens.crewday.sentences
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
@@ -60,7 +60,7 @@ private fun CrewDayCompareOfferDto.listed(each: Boolean): List<CrewDayRowText> {
     val one = priceOptions.singleOrNull()
     val said = one != null && (if (each) priceText != null && myOption == one.label else priceText?.startsWith("$") == true)
     val options = if (said) emptyList() else priceOptions
-    return (options + addOns).map { CrewDayRowText(it.label, it.priceCents?.let(::crewDollars) ?: "Private quote") }
+    return (options + addOns).map { CrewDayRowText(it.label, it.priceWords ?: "Private quote") }
 }
 
 /** Whether its day is open, and that it suits others too: about the day, never praise for the crew. */
@@ -116,7 +116,7 @@ internal fun OfferToCompare(
                 ),
             lined = true,
         )
-        if (offer.taxIncluded && listed.isNotEmpty()) CrewDayQuiet("Tax included.")
+        if (offer.taxIncluded && listed.isNotEmpty() && offer.priceOptions.none { it.taxAdded }) CrewDayQuiet("Tax included.")
         CrewDayChecks(offer.included)
         if (offer.excluded.isNotEmpty()) CrewDayNamed("Not included", offer.excluded.sentences())
         offer.prepNote?.takeIf(String::isNotBlank)?.let { CrewDayNamed("Before the visit", it) }

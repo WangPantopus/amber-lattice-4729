@@ -418,6 +418,10 @@ private fun NetworkError.crewDayBody(): JSONObject? =
 val NetworkError.crewDayCode: String?
     get() = crewDayBody()?.optString("code")?.takeIf { it.isNotBlank() }
 
+/** Why, where a code has several reasons: `ADDRESS_INEXACT` with `TAX_NOT_KNOWN`. Null from an older server. */
+val NetworkError.crewDayReason: String?
+    get() = crewDayBody()?.takeUnless { it.isNull("reason") }?.optString("reason")?.takeIf { it.isNotBlank() }
+
 /**
  * A refused step that takes a home or a day away: off its route, or a visit or day that isn't there for this person. Any other no is
  * about the step alone, and a 404 without a code is a server that doesn't know the step yet.

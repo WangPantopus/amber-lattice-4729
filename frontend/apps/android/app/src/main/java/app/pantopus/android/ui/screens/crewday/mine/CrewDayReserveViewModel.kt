@@ -20,6 +20,7 @@ import app.pantopus.android.data.crewday.reservationTry
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.loaded
+import app.pantopus.android.ui.screens.crewday.taxWords
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayCardAsk
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayCardResult
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -309,6 +310,7 @@ class CrewDayReserveViewModel
                 is NetworkResult.Failure -> {
                     _preview.value = null
                     refused(words.error)
+                    words.error.taxWords?.let(::say)
                 }
             }
         }
@@ -333,7 +335,7 @@ class CrewDayReserveViewModel
 
         /** The yes: with a new card, or, for a change, with the one that is there. */
         fun reserve(newCard: Boolean) {
-            if (busy.value != null || _unsure.value || _preview.value == null) return
+            if (busy.value != null || _unsure.value || _preview.value?.priced != true) return
             if (!_agreed.value) return say(TICK_FIRST)
             clearProblem()
             working(YES)
@@ -449,7 +451,7 @@ class CrewDayReserveViewModel
                         backToChoosing()
                         dropEnded()
                     }
-                    say(error.crewDayMessage)
+                    say(error.taxWords ?: error.crewDayMessage)
                 }
             }
         }
