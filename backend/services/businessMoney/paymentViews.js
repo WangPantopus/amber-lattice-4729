@@ -19,6 +19,7 @@ const { lineOf, disputeHolds, markInWallet } = require('../businessStatement');
 const shared = require('./shared');
 const refunds = require('./refunds');
 const fees = require('./feeCorrection');
+const { isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 
 const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full', 'refund_pending', 'disputed'];
 const KIND_LABEL = { invoice: 'Invoice', pay_link: 'Pay-link', counter_qr: 'Counter QR', booking: 'Booking', package: 'Package',
@@ -167,7 +168,7 @@ async function readBusinessPayment(businessId, paymentId) {
   const { data, error } = await supabaseAdmin.from('Payment').select('*').eq('id', paymentId).maybeSingle();
   if (error) throw Object.assign(new Error("We couldn't load this payment. Please try again."), { statusCode: 503, code: 'PAYMENT_UNAVAILABLE' });
   if (!data || data.gig_id || String(refunds.businessOf(data)).toLowerCase() !== String(businessId).toLowerCase()) return null;
-  if (!CAPTURED.includes(data.payment_status)) return null;
+  if (!CAPTURED.includes(data.payment_status) || isHoldGoingBack(data)) return null;
   return data;
 }
 

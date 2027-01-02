@@ -32,6 +32,7 @@ const { isDisconnected, viewOf } = require('../payoutSetup');
 const { lineOf } = require('../businessStatement');
 const { withOrigins } = require('../walletOrigins');
 const { publicGigFee, capturedFeeCents, paymentRowAmounts, isItemSale, statusForPayee } = require('../../stripe/gigPaymentProof');
+const { isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 const { loadChatPeople } = require('../chatPeople');
 const {
   OTHERS_WORDS, isUuid, clip, zoneOr, whenLabel, dayLabel, firstNameOf,
@@ -521,7 +522,7 @@ const SHARE_TERMS = ['repriced_refunded_amount', 'original_to_payee_cents', 'ori
 const PAYMENT_COLUMNS = [
   'id', 'payer_id', 'payee_id', 'gig_id', 'amount_total', 'amount_to_payee', 'amount_platform_fee', 'tip_amount',
   'payment_status', 'payment_type', 'transfer_status', 'description', 'refunded_amount', 'dispute_id', 'dispute_status',
-  'cooling_off_ends_at', 'created_at', 'sold_type', 'tip_cents', 'fee_pct', 'amount_processing_fee', 'transfer_completed_at', 'stripe_transfer_id', ...SHARE_TERMS.map((key) => `term_${key}:metadata->${key}`),
+  'cooling_off_ends_at', 'created_at', 'captured_at', 'sold_type', 'tip_cents', 'fee_pct', 'amount_processing_fee', 'transfer_completed_at', 'stripe_transfer_id', ...SHARE_TERMS.map((key) => `term_${key}:metadata->${key}`),
   'meta_type:metadata->>type', 'meta_item_sale:metadata->>item_sale', 'meta_business:metadata->>business_user_id', 'gig_fee:metadata->gig_fee',
   'gig:gig_id(title)',
 ].join(', ');
@@ -656,7 +657,7 @@ function totalsOf(rows, userId, direction, returned) {
   const paid = { payments: 0, spent: 0, refunded: 0, net: 0 };
   const received = { payments: 0, earned: 0, released: 0 };
   for (const row of rows) {
-    if (!COUNTED_STATUSES.has(String(row.payment_status || ''))) continue;
+    if (!COUNTED_STATUSES.has(String(row.payment_status || '')) || isHoldGoingBack(row)) continue;
     const refunded = Number(row.refunded_amount || 0) || 0;
     if (String(row.payer_id) === String(userId)) {
       // Without what their bank sent back: that isn't with them.
