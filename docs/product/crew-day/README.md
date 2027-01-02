@@ -21,7 +21,17 @@ street arranged by hand (`backend/services/businessMoney/crewDayLinks.js`).
 | Android | `frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/crewday/` |
 | Search | "crew days" in the app's own search: `crew_days` and `biz_crew_days` in `backend/services/goTo/destinations.js` |
 
-There is no switch: once merged and released it is available, and it does nothing until a crew opens a day.
+Asking, questions and prices need no switch. Everything that is paid, and every advanced part, has a setting of its own in
+`backend/services/crewDay/switches.js`, all off, and staff read all of them on one page. Two more settings stand above the parts. Only
+the founder sets them, and neither does the other's:
+
+| Setting | On | Stays |
+|---|---|---|
+| `CREW_DAY_MORE_PARTS` | the parts outside the pilot may be switched on, each by its own setting | every limit of the pilot, and the order of its trials |
+| `CREW_DAY_NO_PILOT_LIMITS` | the pilot's limits end (`pilot.js`): named crews, the one kind of work, 400 meters (then 1,600), Wednesday to Saturday and the pilot's hours (then any day, 7 AM to 8 PM), one day a week, the order of the trials with the founder's stage and the written "every transaction was reconciled" | the three gates with the daily comparison of the money, the limit on what is outstanding, the stops at the loss limit and at a dispute, tax (for everything but gutter cleaning by the lookup, never by the crew's word alone), seven-day payouts, insurance (driveways and windows open only with the packages, where the crew confirms that it covers them; roof moss, holiday lights and yard work stay closed, since nothing asks the crew that yet, and so does "Something else", which names no work), two people on duty (then on every weekday, until 9 PM of the next day), Washington, rain to the day's own rain date alone, and a day that never takes more homes than fit by the minutes |
+
+A day keeps what it was opened with for its homes, whatever the settings say later. Somebody new gets a place only where today's settings
+allow it too.
 
 ## The rules
 
@@ -171,12 +181,17 @@ There is no switch: once merged and released it is available, and it does nothin
 26. **A calendar outside Pantopus says only when somebody is busy.** Off (`calendar_sync`), and only together with teams. A person
     connects their own Google or Outlook calendar, an owner or editor one for a team. Kept is from when to when, never what, where or
     with whom, and nothing is written there. Those hours take no new visit and no new date; they cancel nothing. Before a day opens, an
-    offer is confirmed, another date is offered or somebody comes onto an open day, it is read again. When that fails, the last known
-    hours still count, and the crew says that it looked itself, which stays on record. A busy time of exactly the day's hours is asked
+    offer is confirmed, another date is offered or somebody comes onto an open day, it is read again. When it
+    can't be read for now, the last known hours still count, and the crew says that it looked itself, which stays on record. A busy time of exactly the day's hours is asked
     about too, until the day is open: it may be the crew's own note of it. On an open day it is. A home from the waitlist whose offer doesn't fit
     any more goes back to its place in the line without a price, and is asked again when a spot is there; only after a whole, fresh
-    reading. Homes never hear whose calendar it was. Whoever leaves the business takes the calendar along. There is no account and no
-    key at Google or Microsoft: it speaks to a stand-in on the same machine alone (`calendars.js`, `calendarProviders.js`).
+    reading. Homes never hear whose calendar it was. When the person's yes is over, here or at Google or Microsoft, when they leave, when
+    their team ends or with their account, keys and hours go at once, also while the switch is off; taken back over there, they
+    hear it once. An open day keeps only numbers of it, never hours, a name or an id, and takes no more homes than before until
+    its crew sets the number again. Google and
+    Outlook are each closed until the founder has registered Pantopus there and set its keys
+    ([what to register](calendars-setup.md)). For tests it speaks to a stand-in on the same machine alone
+    (`calendars.js`, `calendarProviders.js`).
 
 ## Packages
 
@@ -194,6 +209,7 @@ switch of its own, all off (`packages.js`; questions and bounds in `scopes.js`, 
   For gutters a report from an app that names none counts with all its photos. The other three open only once every app in use can name them.
 - For driveways, windows and yard work the sales tax has to be looked up for the day and again for each home (`workTax.js`). No lookup is connected
   yet, so no such day opens. A crew also says that its insurance covers driveways and windows.
+  Without the pilot's limits that holds for every kind but gutter cleaning, and a kind whose insurance nobody asks about stays closed (`packages.js`, `closedKinds`).
 - The answers stand beside the price, and no invoice carries them.
 
 ## What every app must do

@@ -69,7 +69,7 @@ async function viewerExclusions(userId) {
   return new Set([...blocked, ...own].map(String));
 }
 
-// The directory only knows the main location. The item search includes other storefronts
+// The directory says each business's nearest place, which may sell nothing. The item search takes the storefronts
 // in the same radius, grouping each shop once before the limit. No private point comes back.
 async function nearbyLocations(lat, lon, radius, excluded) {
   const { data, error } = await supabaseAdmin.rpc('item_search_locations', {
@@ -206,7 +206,8 @@ async function searchItems({
   // What is sold out, or sold nowhere any more, is listed, but it is no answer to somebody who wants one.
   const few = ranked.filter((item) => inStock(item) && !placeOf(item)?.nowhere).length < nearbyShops.FEW;
   const shown = ranked.slice((page - 1) * pageSize, page * pageSize);
-  const needsHours = (item) => placeFor(item)?.id && (!placeFor(item).main || !main.has(item.business_user_id));
+  // The directory's hours are those of the shop's nearest place.
+  const needsHours = (item) => placeFor(item)?.id && main.get(item.business_user_id)?.location_id !== placeFor(item).id;
   const [bookable, open, near] = await Promise.all([
     storefrontItems.bookableIds(shown.map((item) => item.id)),
     itemPlaces.openAt(shown.filter(needsHours).map(placeFor)),

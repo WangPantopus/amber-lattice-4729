@@ -188,7 +188,7 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
       // It never got there: what was read stands here still, to be agreed to once more.
       else if (became === 'not' && !stands) { if (said?.outcome !== 'void') { show(null); load(); } toast.info("It didn't go through, so you're not reserved. You can reserve again.", 10_000); }
       else if (became || lost.raw !== undefined) { show(null); load(); toast.info(became === 'over' ? 'Your reservation moved on meanwhile, so it couldn\'t be changed. This is how it stands.' : !became ? 'This is how your reservation stands.' : became === 'not' ? 'It didn\'t go through. This is how your reservation stands.' : `It went through, and your reservation has ${stands ? 'changed' : 'ended'} since. This is how it stands.`, 10_000); }
-      else setLookedFor(said ? 'It\'s still on its way. Check again in a moment. You can\'t be reserved twice, and nothing is charged now.' : 'Nothing of it has arrived yet. It can still be on its way, so please don\'t reserve again. Check again in a moment. You can\'t be reserved twice, and nothing is charged now.');
+      else setLookedFor(said ? 'It\'s still on its way. Check again in a moment. You can\'t be reserved twice.' : 'Nothing of it has arrived yet. It can still be on its way, so please don\'t reserve again. Check again in a moment. You can\'t be reserved twice.');
     } catch { setLookedFor("We couldn't look just now. Check your connection, then check again."); }
     setBusy(false);
   };

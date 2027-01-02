@@ -244,6 +244,12 @@ data class BusinessStatementDto(
     @Json(name = "net_after_marketing_cents") val netAfterMailCents: Int? = null,
     /** The month's orders gift cards paid for, in none of the totals: the cards were counted when they were sold. */
     @Json(name = "gift_card_orders") val giftCardOrders: StatementGiftCardOrdersDto? = null,
+    /** Paid to the business directly and recorded by it: no fee, and in none of the totals. Null with none. */
+    @Json(name = "recorded_by_you") val recordedByYou: StatementRecordedDto? = null,
+    /** The month's money at each location; empty for a business that never had a second one. */
+    @Json(name = "by_location") val byLocation: List<StatementLocationDto> = emptyList(),
+    /** The month is over and its comparison can be asked for ([ClosedMonthDto]). */
+    @Json(name = "closed_month_report") val closedMonthReport: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
@@ -294,6 +300,8 @@ data class StatementTotalsDto(
     @Json(name = "refunded_cents") val refundedCents: Int = 0,
     @Json(name = "pantopus_fee_cents") val pantopusFeeCents: Int = 0,
     @Json(name = "card_fee_cents") val cardFeeCents: Int = 0,
+    /** Sales tax Pantopus collects and sends in: in [taxCents], not in [yoursCents]. */
+    @Json(name = "tax_held_cents") val taxHeldCents: Int = 0,
     @Json(name = "yours_cents") val yoursCents: Int = 0,
     @Json(name = "paid_out_cents") val paidOutCents: Int = 0,
     @Json(name = "waiting_cents") val waitingCents: Int = 0,
