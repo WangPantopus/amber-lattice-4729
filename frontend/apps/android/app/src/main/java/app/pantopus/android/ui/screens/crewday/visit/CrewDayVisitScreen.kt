@@ -65,6 +65,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.CrewDayTaxLine
 import app.pantopus.android.ui.screens.crewday.CrewDayThread
 import app.pantopus.android.ui.screens.crewday.CrewDayTimeline
+import app.pantopus.android.ui.screens.crewday.CrewDayWhenClosed
 import app.pantopus.android.ui.screens.crewday.STACK_TEXT
 import app.pantopus.android.ui.screens.crewday.addCrewDayToCalendar
 import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
@@ -121,6 +122,8 @@ private fun CrewDayVisitSheet.fits(
         CrewDayVisitSheet.NoDate -> visit.proposal != null
         CrewDayVisitSheet.AskPhoto -> visit.photoAsk() != null
         CrewDayVisitSheet.AskDate -> visit.canAskDate != null
+        // Canceled by now, here or elsewhere: nothing is left to ask.
+        CrewDayVisitSheet.Leave -> visit.actions.any { it.key == "leave" }
         else -> true
     }
 
@@ -148,6 +151,7 @@ fun CrewDayVisitScreen(
     val visit = state.loaded?.householdPage(unknown)
     val card by viewModel.cardTerms.read.collectAsStateWithLifecycle()
     val statusOnly by viewModel.cardTerms.statusOnly.collectAsStateWithLifecycle()
+    val homeSave by viewModel.homeSave.collectAsStateWithLifecycle()
     val strictCard = payNote?.strictCard == true
     val cardStatus = statusOnly || (strictCard && payNote?.known == false)
 
@@ -163,6 +167,8 @@ fun CrewDayVisitScreen(
     // What a sheet asks can go away under it (the last spot went, so there is no quote): it closes, and the page says why.
     val showing =
         sheet?.takeUnless { it == CrewDayVisitSheet.Card && cardStatus }
+            // Not theirs to save any more: the sheet goes with the names in it, and doesn't come up again by itself.
+            ?.takeUnless { it == CrewDayVisitSheet.HomeSave && homeSave?.canSave != true }
             ?.takeIf { visit != null && it.fits(visit, card.takeUnless { unknown }, open = payNote?.known == false) }
     LaunchedEffect(sheet, showing, visit == null) {
         if (visit != null && showing == null) sheet = null
@@ -173,6 +179,7 @@ fun CrewDayVisitScreen(
     }
     // A card is being asked while the crew waits on the street: every few seconds count.
     if (visit?.walkUp?.state == "asking") CrewDayRefreshing(ASKING_MS) { viewModel.refresh() }
+    CrewDayWhenClosed(state) { sheet = null }
     CrewDayCardHost(viewModel)
     CrewDayDebitHost(viewModel.debit)
     val otherDays = remember { BringIntoViewRequester() }

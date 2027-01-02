@@ -43,6 +43,11 @@ sealed interface CrewDayUiState<out T> {
 
 val <T> CrewDayUiState<T>.loaded: T? get() = (this as? CrewDayUiState.Loaded)?.data
 
+private const val SIGNED_OUT = 401
+
+/** What was read isn't for this person any more, or not until they sign in again: names, addresses, messages and sums go with such an answer. */
+internal val NetworkError.endsReading: Boolean get() = code == SIGNED_OUT || CrewDayUiState.Error(this).closed
+
 /** What a finished step tells its screen: [key] closes the sheet it came from, [notice] is said at the bottom. */
 data class CrewDayDone(
     val key: String,
@@ -155,7 +160,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
                 _unread.value = result.error.code.let { it == null || it > REFUSALS.last }
                 val refused = CrewDayUiState.Error(result.error)
                 // Asked before what the page shows now: a later answer has let this person in since.
-                val leaves = leavesWhenClosed && refused.closed && turn > shown
+                val leaves = result.error.endsReading && (leavesWhenClosed || !refused.closed) && turn > shown
                 if (_state.value !is CrewDayUiState.Loaded || leaves) _state.value = refused
                 if (leaves) {
                     // A read that began before this one can't bring it back either.

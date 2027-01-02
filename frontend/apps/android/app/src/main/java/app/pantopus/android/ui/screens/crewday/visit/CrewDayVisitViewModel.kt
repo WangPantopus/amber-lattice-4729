@@ -39,6 +39,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
+import app.pantopus.android.ui.screens.crewday.endsReading
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -137,7 +138,6 @@ class CrewDayVisitViewModel
         internal fun showDebit(fresh: CrewDayVisitDto) = show(fresh)
 
         internal fun checkDebitAgain(message: String?) {
-            lostAccess = true
             say(message)
             load()
         }
@@ -158,10 +158,16 @@ class CrewDayVisitViewModel
         private var late: CrewDayBankPage.Ask? = null
         private var ready: CrewDayBankPage.Ask? = null
 
-        /** This home isn't this person's any more: the page says so instead of showing what stood there. */
-        private var lostAccess = false
+        /** This visit isn't this person's any more: the page says so instead of showing what stood there. */
+        override val leavesWhenClosed: Boolean get() = true
 
-        override val leavesWhenClosed: Boolean get() = lostAccess
+        override fun hasLeft() {
+            homeSaveRead++
+            _homeSave.value = null
+            unsureLeft = false
+            leaveCard()
+            discardChange()
+        }
 
         override suspend fun read(): NetworkResult<CrewDayVisitDto> {
             val payer = notes.person()
@@ -188,6 +194,10 @@ class CrewDayVisitViewModel
                 val ended = endedByVisit(result.data, note, wasOut)
                 if (refusals == datesRefused && mayRefresh) _termsOld.value = false
                 if (result.data.isPaid) unsay(paid = true)
+                if (unsureLeft && result.data.status == CANCELLED) {
+                    unsureLeft = false
+                    clearProblem()
+                }
                 // Nothing was noted any more when this read began: another page of this visit has seen the end of it.
                 if (note == null && mayRefresh) _payNote.value = notes.of(id)
                 if (_payNote.value == null && cardTerms.follow(result.data, began)) clearProblem()
@@ -652,7 +662,18 @@ class CrewDayVisitViewModel
 
         // ── Steps ──
 
-        fun leave() = step(LEAVE) { repository.leave(id) }
+        fun leave() = step(LEAVE) { asLeft(repository.leave(id)) }
+
+        /** Canceling went out and got no answer: once a read shows it, nothing says any more that it didn't work. */
+        private var unsureLeft = false
+
+        /** Where only the answer got lost the visit says so at once. One that still stands keeps the question open, with why. */
+        private suspend fun asLeft(answer: NetworkResult<CrewDayVisitDto>): NetworkResult<CrewDayVisitDto> {
+            unsureLeft = (answer as? NetworkResult.Failure)?.error?.missingCardReply == true
+            if (!unsureLeft) return answer
+            val now = repository.visit(id) as? NetworkResult.Success
+            return now?.takeIf { it.data.status == CANCELLED }?.also { unsureLeft = false } ?: answer
+        }
 
         fun setAccess(note: String) =
             step(ACCESS, if (note.isBlank()) "Removed." else "Saved for the crew.") {
@@ -707,7 +728,7 @@ class CrewDayVisitViewModel
 
         fun cancelDates() {
             val proposal = visit?.proposal ?: return
-            step(NO_DATE) { repository.pickDate(id, CrewDayNewDateBody(proposal.id, "cancel")).visitAlone() }
+            step(NO_DATE) { asLeft(repository.pickDate(id, CrewDayNewDateBody(proposal.id, "cancel")).visitAlone()) }
         }
 
         // ── What was asked as a step of its own ──
@@ -922,10 +943,7 @@ class CrewDayVisitViewModel
                 val closed = (answer as? NetworkResult.Failure)?.let { CrewDayUiState.Error(it.error).closed } == true
                 when {
                     !bank.isCurrent(ask) -> _payNote.value = notes.of(id)
-                    closed -> {
-                        lostAccess = true
-                        refresh(quiet = false)
-                    }
+                    closed -> refresh(quiet = false)
                     now == null -> {
                         hold(ask)
                         say(NOT_ASKED)
@@ -963,7 +981,7 @@ class CrewDayVisitViewModel
 
         /** Only the server's yes is a pause: without one the form says so, unless the visit shows it went through after all. */
         private suspend fun notPaused(error: NetworkError) {
-            val refused = error.code?.let { it < SERVER_FAULT } == true
+            val refused = !error.missingCardReply
             say(if (refused) error.crewDayMessage else "We couldn't confirm that the payment is paused. Sending this pauses it.")
             refresh()
             if (visit?.problem?.isOpen == true) clearProblem()
@@ -1000,8 +1018,19 @@ class CrewDayVisitViewModel
         /** What saving this visit to the home would keep; null until read, and from a server that can't. */
         val homeSave: StateFlow<CrewDayHomeSaveDto?> = _homeSave.asStateFlow()
 
+        private var homeSaveRead = 0
+
+        /** Without an answer it stays. A refusal takes it away, and with it the names of who lives there. */
         fun readHomeSave() {
-            viewModelScope.launch { (repository.homeSave(id) as? NetworkResult.Success)?.let { _homeSave.value = it.data } }
+            val turn = ++homeSaveRead
+            viewModelScope.launch {
+                val answer = repository.homeSave(id)
+                if (turn != homeSaveRead) return@launch
+                when (answer) {
+                    is NetworkResult.Success -> _homeSave.value = answer.data
+                    is NetworkResult.Failure -> if (answer.error.endsReading) _homeSave.value = null
+                }
+            }
         }
 
         /** [read]: what stood on the sheet. When somebody else can read it by now, or the price changed, it is read again first. */
@@ -1011,10 +1040,16 @@ class CrewDayVisitViewModel
         ) = step(HOME_SAVE, "Saved to your home.") {
             when (val saved = repository.saveToHome(id, showPrice, read.shown)) {
                 is NetworkResult.Success -> {
+                    homeSaveRead++
                     _homeSave.value = saved.data
                     repository.visit(id)
                 }
-                is NetworkResult.Failure -> saved.also { readHomeSave() }
+                is NetworkResult.Failure -> {
+                    // Not theirs to save any more: the names go now, whether or not the next read gets an answer.
+                    if (saved.error.endsReading) _homeSave.value = null
+                    readHomeSave()
+                    saved
+                }
             }
         }
 
@@ -1330,7 +1365,7 @@ class CrewDayVisitViewModel
             waited: Boolean = false,
         ) {
             val code = error.crewDayCode
-            val lost = error.gotNoAnswer
+            val lost = error.missingCardReply
             if (wallet.refused(code) || code in CARD_REFUSED) cardTerms.drop()
             if (!lost) cardTerms.refused(code)
             working(null)
@@ -1625,7 +1660,7 @@ class CrewDayVisitViewModel
                     say(result.error.crewDayMessage)
                     refresh()
                     val wentThrough = visit?.let { now -> now.actions.none { it.key == "fix_card" } } == true
-                    if (result.error.gotNoAnswer && wentThrough) {
+                    if (result.error.missingCardReply && wentThrough) {
                         forgetCard()
                         clearProblem()
                         finish(CARD)
@@ -1640,7 +1675,7 @@ class CrewDayVisitViewModel
             val gone = error.crewDayCode == TIME_TAKEN
             say(error.crewDayMessage + if (gone) " If your bank still shows a hold, it's being let go." else "")
             refresh()
-            val lost = error.gotNoAnswer
+            val lost = error.missingCardReply
             val now = visit ?: return
             // On the day itself the last opening can go while the card is asked: nothing is left to hold, and the page says so.
             if (now.agreement == null && !now.canReserve()) return finish(CARD)
@@ -1837,6 +1872,7 @@ class CrewDayVisitViewModel
             const val DATES = "dates"
             const val REPORT = "report"
             const val LEAVE = "leave"
+            private const val CANCELLED = "cancelled"
             const val NO_DATE = "cancel_dates"
             const val APPEAL = "appeal"
             const val UNPAUSE = "unpause"

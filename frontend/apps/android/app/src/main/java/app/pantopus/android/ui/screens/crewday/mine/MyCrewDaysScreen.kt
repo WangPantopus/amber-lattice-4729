@@ -54,6 +54,8 @@ class MyCrewDaysViewModel
     ) : CrewDayStepsViewModel<MyCrewDaysResponse>() {
         override suspend fun read(): NetworkResult<MyCrewDaysResponse> = repository.mine()
 
+        override val leavesWhenClosed: Boolean get() = true
+
         fun withdraw(request: CrewDayRequestDto) =
             step(request.id, if (request.isWaiting) "Taken back." else "Removed.") {
                 when (val result = repository.withdrawRequest(request.id)) {
