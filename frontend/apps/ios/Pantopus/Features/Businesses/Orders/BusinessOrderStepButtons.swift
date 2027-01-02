@@ -8,6 +8,7 @@
 import SwiftUI
 
 /// What to do next, the width of the ticket.
+@MainActor
 struct BusinessStepButton: View {
     let title: String
     let identifier: String
@@ -41,6 +42,7 @@ struct BusinessStepButton: View {
 }
 
 /// Words that do something less often needed.
+@MainActor
 struct BusinessStepLink: View {
     let title: String
     let identifier: String
