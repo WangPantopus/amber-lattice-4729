@@ -204,7 +204,7 @@ private fun AcceptSheet(
         when {
             pay != null -> "${pay.text} The case closes." to pay.button
             total == 0 && paid -> "Everything you paid, $back, goes back to your card, and the case closes." to "Accept and get $back back"
-            total == 0 -> "You pay nothing for this visit, and the case closes." to "Accept and pay nothing"
+            total == 0 -> "The total is ${crewDollars(0)} now, and the case closes." to "Agree to ${crewDollars(0)} in all"
             paid -> "$back goes back to your card, and the case closes." to "Accept and get $back back"
             else ->
                 "Your card is charged ${crewDollars(total)} now instead of the first total, and the case closes." to

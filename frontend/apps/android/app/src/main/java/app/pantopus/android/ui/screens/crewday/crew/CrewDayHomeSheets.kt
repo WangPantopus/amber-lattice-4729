@@ -76,7 +76,8 @@ internal fun CrewDayHomeSheet(
         "release" ->
             NoteSheet(
                 "Release ${home.label}?",
-                "They pay nothing, their card hold is let go, and the spot opens for the next home. Other prices stay the same.",
+                "It's free for them. Any hold still on their card is let go, and the spot opens for the next home. " +
+                    "Other prices stay the same.",
                 "Release at no charge",
                 "",
                 working,

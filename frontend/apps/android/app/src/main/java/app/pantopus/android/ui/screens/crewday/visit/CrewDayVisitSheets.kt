@@ -128,7 +128,7 @@ private fun ReserveSheet(
         "crewDay.reserve",
         foot = {
             if (today != null) TodayHold(today) else quote.payText?.let { CrewDayQuiet(it, Modifier.fillMaxWidth(), TextAlign.Center) }
-            CrewDayProblem(problem ?: missing.takeIf { asked })
+            CrewDayProblem(missing.takeIf { asked } ?: problem)
             CrewDayButton(
                 button,
                 {
@@ -510,9 +510,9 @@ private fun LeaveSheet(
     CrewDaySheet(if (booked) "Cancel your visit?" else "Close your request?", onClose, "crewDay.leave") {
         Text(
             if (booked) {
-                "You pay nothing. Your spot is released, any card hold is let go, and nobody else's price changes."
+                "Canceling is free. Your spot is released, any hold still on your card is let go, and nobody else's price changes."
             } else {
-                "You pay nothing. You can ask again while booking is open."
+                "Closing it is free. You can ask again while booking is open."
             },
             style = PantopusTextStyle.body,
             color = PantopusColors.appTextStrong,
