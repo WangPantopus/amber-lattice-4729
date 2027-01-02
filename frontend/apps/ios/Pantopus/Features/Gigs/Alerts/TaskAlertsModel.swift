@@ -177,7 +177,7 @@ final class TaskAlertsModel {
         !isBusy && center != nil && (isAny || !kinds.isEmpty)
     }
 
-    static func distance(_ miles: Double) -> String {
+    nonisolated static func distance(_ miles: Double) -> String {
         "\(miles.formatted(.number.precision(.fractionLength(0...1)))) mi"
     }
 
