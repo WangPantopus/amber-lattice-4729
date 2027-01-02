@@ -505,6 +505,7 @@ export interface CrewDayHome {
   problem: ({ status: string; kind_label: string; note: string | null } & CrewDayCase) | null;
 }
 export interface CrewDayHomePage extends CrewDayHome {
+  /** Who collects the sales tax of this very home, in words. Left out by an older server. */ tax_note?: string | null;
   /** Given to whoever may take a photo out of the report: which ones, and which need another in their place. */ photo_out?: CrewDayPhotoOut | null;
   day: { id: string; title: string; timezone: string; window_start: string; window_end: string; tax_included: boolean };
   proof?: CrewDayProof['proof'];
