@@ -186,7 +186,7 @@ data class StorefrontCheckoutUi(
     val nothingDue: Boolean get() = isPrepaid && preview?.amountDueCents == 0
 
     val tipWrong: Boolean
-        get() = isPrepaid && tip is TipChoice.Custom && tip.text.isNotBlank() && MoneyText.centsFromDollars(tip.text) == null
+        get() = isPrepaid && !delivery.isShipped && tip is TipChoice.Custom && tip.text.isNotBlank() && MoneyText.centsFromDollars(tip.text) == null
 
     /** What a card would be asked for now. */
     val dueCents: Int? get() = preview?.let { it.amountDueCents ?: it.totalCents }
@@ -284,8 +284,9 @@ private fun StorefrontCheckoutUi.previewWith(tipCents: Int): OrderPreviewRequest
         address = delivery.address.takeIf { delivery.isOn },
     )
 
+// Nobody hands a parcel over: no tip is asked for one.
 private fun StorefrontCheckoutUi.tipFor(preview: OrderPreviewDto?): Int {
-    if (!isPrepaid) return 0
+    if (!isPrepaid || delivery.isShipped) return 0
     return when (tip) {
         TipChoice.None -> 0
         is TipChoice.Share -> {

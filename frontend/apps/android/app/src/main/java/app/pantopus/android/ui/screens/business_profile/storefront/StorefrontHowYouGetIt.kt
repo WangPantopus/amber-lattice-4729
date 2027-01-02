@@ -204,7 +204,7 @@ private fun WhyNotDelivered(
         }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             // One that can't be shipped may still be brought.
-            ui.delivery.way(BY_DELIVERY)?.takeIf { not.how == BY_SHIPPING && it.reason == null }?.let {
+            ui.delivery.way(BY_DELIVERY)?.takeIf { not.how == BY_SHIPPING && not.reason != NotBroughtFor.NeedsHome && it.reason == null }?.let {
                 val total = if (it.taxKnown) it.totalText else "${it.totalText} + tax"
                 WayRow("Get it delivered", enabled = !ui.placing, tag = "deliver", end = total) { delivery.getBy(BY_DELIVERY) }
             }
