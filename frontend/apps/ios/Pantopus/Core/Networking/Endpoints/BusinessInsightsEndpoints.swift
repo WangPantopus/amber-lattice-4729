@@ -50,6 +50,17 @@ public enum BusinessInsightsEndpoints {
         Endpoint(method: .patch, path: "/api/businesses/\(businessId)/owner-letter", body: ["owner_letter": choice])
     }
 
+    /// `GET /api/businesses/:businessId/assistant-pause` — whether what Pantopus does for the business by itself is paused, in
+    /// the server's words (`profile.edit`). Route `backend/routes/businesses.js` (`/:businessId/assistant-pause`).
+    public static func assistantPause(businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/businesses/\(businessId)/assistant-pause", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `PATCH /api/businesses/:businessId/assistant-pause` — pauses or resumes it for the whole team. Same route file.
+    public static func setAssistantPause(businessId: String, paused: Bool) -> Endpoint {
+        Endpoint(method: .patch, path: "/api/businesses/\(businessId)/assistant-pause", body: ["paused": paused])
+    }
+
     /// `PATCH /api/businesses/:businessId/customers/:userId/meta` — the team's private tags (at most five) and note
     /// (at most 500 characters) on one customer. A nil field is left as it is; an empty note clears it. 404 once the
     /// person hid themselves or a block stands. Route `backend/routes/businessMoney.js`

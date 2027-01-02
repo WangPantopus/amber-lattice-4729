@@ -215,6 +215,8 @@ data class DispatchActionsDto(
     val pay: Boolean? = null,
     /** 2B: the one who was paid may give it all back before payout. */
     val refund: Boolean? = null,
+    /** The requester of a finished job: look at what "Save to my home" would keep. */
+    @Json(name = "review_home_save") val reviewHomeSave: Boolean? = null,
 )
 
 /** A business's own invite, as it reads it. Its own declined invite is simply gone. */
@@ -420,11 +422,26 @@ data class DispatchAccessRequest(
     val revoke: Boolean? = null,
 )
 
-/** `POST /api/dispatch/:id/attention` and `/cancel`: the business acted for (nothing typed is taken). */
+/**
+ * `POST /api/dispatch/:id/attention` and `/cancel`: the business acted for (nothing typed is taken), and on a cancel the
+ * requester's own reason, if they gave one ([DispatchCancelReason]).
+ */
 @JsonClass(generateAdapter = true)
 data class DispatchNoteRequest(
     @Json(name = "business_id") val businessId: String? = null,
+    val reason: String? = null,
 )
+
+/** Why somebody calls off their own request, in the words tasks use. Only they read it again. */
+enum class DispatchCancelReason(
+    val wireValue: String,
+    val label: String,
+) {
+    ChangedPlans("changed_plans", "Changed plans"),
+    FoundSomeoneElse("found_someone_else", "Found someone else"),
+    TooExpensive("too_expensive", "Too expensive"),
+    Other("other", "Other reason"),
+}
 
 // ─── A business's private invites (its Quotes) ──────────────────────
 

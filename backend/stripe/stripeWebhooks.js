@@ -325,6 +325,9 @@ router.post('/', async (req, res) => {
       default:
         logger.info('Unhandled webhook event type', { type: event.type });
     }
+    // Money at Stripe that no payment of ours knows goes on the staff's list, and leaves it once Stripe lets it go. Neither throws.
+    if (['payment_intent.succeeded', 'payment_intent.amount_capturable_updated'].includes(event.type)) await require('../services/moneyCases').noteUnknown(event.data.object);
+    if (event.type === 'payment_intent.canceled') await require('../services/moneyCases').noteGone(event.data.object);
 
     // Mark event as processed and release the concurrency lease
     const { error: processedError } = await supabaseAdmin
@@ -1123,6 +1126,8 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
     if (held?.paymentChanged) req?.app.get('io')?.to(`gig:${held.gigId}`).emit('gig:payment-update', { gigId: held.gigId, eventType: 'payment-update', timestamp: Date.now() });
     return;
   }
+  // The bank said yes only after the checkout was closed.
+  if (!payment && paymentIntent.metadata?.acceptance_attempt_id) return require('../services/gigPaymentAcceptance').turnedUp(paymentIntent);
   if (!payment) return;
   if (await reconcileLegacyAuthorization(payment, req)) return;
   if (payment.payment_type === 'gig_payment' && payment.gig_id) {

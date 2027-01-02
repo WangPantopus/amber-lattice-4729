@@ -307,7 +307,7 @@ interface PlansApi {
         @Body body: PlanSendCheckBody,
     ): PlanCheckResponse
 
-    /** `POST /api/plans/:id/checks/:checkId/refund` (B5, staff): all (`{}`) or `{ amount_cents }`; answers C3's list. */
+    /** `POST /api/plans/:id/checks/:checkId/refund` (B5, staff): all (`{}`) or `{ amount_cents, already_refunded_cents }`; C3's list. */
     @POST("api/plans/{id}/checks/{checkId}/refund")
     suspend fun refundCheck(
         @Path("id") id: String,
