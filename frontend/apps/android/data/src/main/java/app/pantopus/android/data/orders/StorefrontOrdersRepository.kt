@@ -2,17 +2,23 @@ package app.pantopus.android.data.orders
 
 import app.pantopus.android.data.api.models.businessdiscovery.ItemElsewhereResponse
 import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
+import app.pantopus.android.data.api.models.orders.BroughtItemsRequest
+import app.pantopus.android.data.api.models.orders.BroughtItemsResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderEventDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.models.orders.CarSideWordRequest
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
 import app.pantopus.android.data.api.models.orders.CounterPaymentRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderResponse
 import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
 import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
+import app.pantopus.android.data.api.models.orders.DeliveryExampleDto
+import app.pantopus.android.data.api.models.orders.DeliveryHoursDto
+import app.pantopus.android.data.api.models.orders.DeliverySettingsOwnerDto
 import app.pantopus.android.data.api.models.orders.HandOverRequest
 import app.pantopus.android.data.api.models.orders.ItemBatchRequest
 import app.pantopus.android.data.api.models.orders.ItemBatchResponse
@@ -25,6 +31,10 @@ import app.pantopus.android.data.api.models.orders.MyOrdersResponse
 import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
+import app.pantopus.android.data.api.models.orders.OrderReminderAnswerDto
+import app.pantopus.android.data.api.models.orders.OrderReminderListDto
+import app.pantopus.android.data.api.models.orders.OrderReminderRequest
+import app.pantopus.android.data.api.models.orders.OrderReminderSkipRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
 import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
@@ -51,6 +61,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -82,6 +93,7 @@ open class StorefrontOrdersRepository
         private val eventAdapter = moshi.adapter(BusinessOrderEventDto::class.java)
         private val buyerAdapter = moshi.adapter(BuyerOrderDto::class.java)
         private val businessAdapter = moshi.adapter(BusinessOrderDto::class.java)
+        private val reminderAdapter = moshi.adapter(OrderReminderAnswerDto::class.java)
 
         // ---- the buyer ----
 
@@ -131,6 +143,15 @@ open class StorefrontOrdersRepository
         open suspend fun newPickupCode(orderId: String): NetworkResult<BuyerOrderDto> =
             buyers({ listOf(it) }) { api.newPickupCode(orderId).order }
 
+        /** "I'm here", at the car, with what they should look for; null: not there yet. */
+        open suspend fun sayHere(
+            orderId: String,
+            word: String?,
+        ): NetworkResult<BuyerOrderDto> =
+            buyers({ listOf(it) }) {
+                (if (word == null) api.takeBackHere(orderId) else api.sayHere(orderId, CarSideWordRequest(word))).order
+            }
+
         open suspend fun order(orderId: String): NetworkResult<BuyerOrderDto> = buyers({ listOf(it) }) { api.order(orderId).order }
 
         /** "Something was wrong" (contract 14, section 7.1). */
@@ -161,6 +182,49 @@ open class StorefrontOrdersRepository
                     OrderAnswer(order.getOrNull(), error)
                 }
             }
+
+        /** "Remind me to order this again" (docs/product/order-again-reminder/api.md): each answer is the whole state. */
+        open suspend fun reorderReminder(orderId: String): NetworkResult<OrderReminderAnswerDto> =
+            safeApiCall { api.reorderReminder(orderId) }
+
+        open suspend fun setReorderReminder(
+            orderId: String,
+            request: OrderReminderRequest,
+        ): NetworkResult<OrderReminderAnswerDto> {
+            // The version goes back as the server wrote it: every answer's `+00:00` is read as `Z` (UtcTimestampInterceptor), and
+            // the server compares the text.
+            val version = request.version?.let { if (it.endsWith("Z")) it.dropLast(1) + "+00:00" else it }
+            return safeApiCall { api.setReorderReminder(orderId, request.copy(version = version)) }
+        }
+
+        open suspend fun skipReorderReminder(
+            orderId: String,
+            nextOn: String,
+        ): NetworkResult<OrderReminderAnswerDto> = safeApiCall { api.skipReorderReminder(orderId, OrderReminderSkipRequest(nextOn)) }
+
+        open suspend fun pauseReorderReminder(orderId: String): NetworkResult<OrderReminderAnswerDto> =
+            safeApiCall { api.pauseReorderReminder(orderId) }
+
+        open suspend fun resumeReorderReminder(orderId: String): NetworkResult<OrderReminderAnswerDto> =
+            safeApiCall { api.resumeReorderReminder(orderId) }
+
+        open suspend fun endReorderReminder(orderId: String): NetworkResult<OrderReminderAnswerDto> =
+            safeApiCall { api.endReorderReminder(orderId) }
+
+        open suspend fun reorderReminders(): NetworkResult<OrderReminderListDto> = safeApiCall { api.reorderReminders() }
+
+        /** A refusal's code and, when the reminder was changed somewhere else, how it stands now. */
+        open fun reminderRefusal(error: NetworkError): Pair<String?, OrderReminderAnswerDto?> {
+            val body =
+                when (error) {
+                    is NetworkError.ClientError -> error.body
+                    is NetworkError.Forbidden -> error.body
+                    else -> null
+                }
+            val json = runCatching { JSONObject(body.orEmpty()) }.getOrNull()
+            val now = runCatching { json?.optJSONObject("details")?.let { reminderAdapter.fromJson(it.toString()) } }.getOrNull()
+            return json?.optString("code")?.takeIf { it.isNotBlank() } to now
+        }
 
         /** [status]: `active` or `past`. */
         open suspend fun mine(
@@ -297,7 +361,14 @@ open class StorefrontOrdersRepository
             itemId: String,
             inStock: Boolean,
             option: ItemOptionRef? = null,
-        ): NetworkResult<ItemStockDto> = safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock, option = option)).item }
+            /** With [option]: how many of that size there are now, and how many it showed. */
+            count: Int? = null,
+            seen: Int? = null,
+        ): NetworkResult<ItemStockDto> =
+            safeApiCall {
+                val body = ItemStockRequest(inStock, stockQuantity = count, option = option, seenQuantity = seen)
+                api.setStock(businessId, itemId, body).item
+            }
 
         /** How many there are, only if the count is still the number they [seen]. */
         open suspend fun keepCount(
@@ -342,6 +413,14 @@ open class StorefrontOrdersRepository
         /** By business id, as the server answered a change made on this phone: the side menu's line follows at once. */
         open val savedSettings: SharedFlow<Pair<String, CommerceSettingsDto>> = _savedSettings.asSharedFlow()
 
+        /** A map within a change as an object of its own: put() alone writes it as text. */
+        private fun asJson(value: Any?): Any =
+            when (value) {
+                null -> JSONObject.NULL
+                is Map<*, *> -> JSONObject().also { into -> value.forEach { (key, one) -> into.put(key.toString(), asJson(one)) } }
+                else -> value
+            }
+
         /** Sends only the keys in [changes]; a null value goes as an explicit null, which clears it. */
         open suspend fun updateSettings(
             businessId: String,
@@ -350,12 +429,59 @@ open class StorefrontOrdersRepository
             val result =
                 safeApiCall {
                     val json = JSONObject()
-                    changes.forEach { (key, value) -> json.put(key, value ?: JSONObject.NULL) }
+                    changes.forEach { (key, value) -> json.put(key, asJson(value)) }
                     api.updateSettings(businessId, json.toString().toRequestBody(JSON)).commerceSettings
                 }
             (result as? NetworkResult.Success)?.let { _savedSettings.tryEmit(businessId to it.data) }
             return result
         }
+
+        // ---- the shop's own delivery ----
+
+        open suspend fun deliverySettings(businessId: String): NetworkResult<DeliverySettingsOwnerDto> =
+            safeApiCall { api.deliverySettings(businessId).commerceSettings }
+
+        /** Sends only the keys in [changes], by the server's names; a null value goes as an explicit null, which is "none". */
+        open suspend fun updateDeliverySettings(
+            businessId: String,
+            changes: Map<String, Any?>,
+        ): NetworkResult<DeliverySettingsOwnerDto> =
+            safeApiCall {
+                val delivery = JSONObject()
+                changes.forEach { (key, value) ->
+                    val sent =
+                        when (value) {
+                            null -> JSONObject.NULL
+                            is List<*> -> JSONArray(value.filterIsInstance<DeliveryHoursDto>().map(::hours))
+                            else -> value
+                        }
+                    delivery.put(key, sent)
+                }
+                val body = JSONObject().put("delivery", delivery).toString().toRequestBody(JSON)
+                api.updateDeliverySettings(businessId, body).commerceSettings
+            }
+
+        private fun hours(one: DeliveryHoursDto) = JSONObject().put("day", one.day).put("from", one.from).put("to", one.to)
+
+        /** Null for [freeFromCents]: never free; for [minOrderCents]: no smallest order. */
+        open suspend fun deliveryExample(
+            businessId: String,
+            feeCents: Int,
+            freeFromCents: Int?,
+            minOrderCents: Int?,
+            withOffer: Boolean,
+        ): NetworkResult<DeliveryExampleDto> =
+            safeApiCall {
+                val (line, least) = listOf(freeFromCents, minOrderCents).map { it?.toString() ?: "none" }
+                api.deliveryExample(businessId, feeCents, line, least, if (withOffer) 1 else 0).example
+            }
+
+        /** The items the shop brings from now on, and those it doesn't any more; answers how many it brings then. */
+        open suspend fun chooseBrought(
+            businessId: String,
+            add: List<String>,
+            remove: List<String>,
+        ): NetworkResult<BroughtItemsResponse> = safeApiCall { api.chooseBrought(businessId, BroughtItemsRequest(add, remove)) }
 
         // ---- the business's live room ----
 

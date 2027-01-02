@@ -70,6 +70,9 @@ struct OffersOnItem: ViewModifier {
     let onMessage: () -> Void
     let onPay: () -> Void
     let onSaid: (String, ToastKind) -> Void
+    /// The item, where it is open to trades, and what follows one that was offered.
+    var tradeFor: ListingDTO?
+    var onTraded: () -> Void = {}
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     @State private var steps: MyItemOfferModel?
     @Environment(\.scenePhase) private var phase
@@ -92,7 +95,13 @@ struct OffersOnItem: ViewModifier {
                         offering.making = nil
                         rootTabs?.openHomeToVerify()
                     },
-                    onClose: { offering.making = nil }
+                    onClose: { offering.making = nil },
+                    tradeFor: tradeFor,
+                    // swiftlint:disable:next trailing_closure
+                    onTraded: { words in
+                        ends(words, .success)
+                        onTraded()
+                    }
                 )
             }
             .modifier(BeginsItemTalk(
@@ -161,6 +170,7 @@ struct OffersOnItem: ViewModifier {
         return MyItemOfferSheet(
             title: listing.rawListing?.title ?? "",
             offer: offer,
+            isOnSale: listing.rawListing.map { $0.status == "active" } ?? true,
             zone: offer.view?.terms?.window?.zone ?? listing.rawListing?.item?.handoff?.zone,
             model: model,
             pay: listing.canPay ? DealAct(

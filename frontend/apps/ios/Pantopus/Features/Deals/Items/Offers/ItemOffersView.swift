@@ -7,6 +7,9 @@
 //  stands beside the list; on a phone it is pushed.
 //
 
+// swiftlint:disable file_length
+// The list, what stands beside it and the pieces only they use.
+
 import SwiftUI
 
 /// Where the offers lead, given by whichever tab shows them.
@@ -29,9 +32,13 @@ struct ItemOffersView: View {
         case talk(String)
         /// How it changes hands with this offer's buyer.
         case handover(String)
+        /// A trade offered for it.
+        case trade(String)
     }
 
     @State private var model: ItemOffersModel
+    /// An agreed trade comes before offers that can only be declined.
+    @State private var trades: ListingTradesModel
     /// Beside the list, or in its place on a narrow big screen.
     @State private var opened: Opened?
     @State private var pushed: Opened?
@@ -51,6 +58,7 @@ struct ItemOffersView: View {
 
     init(listingId: String, opens: String? = nil, places: ItemOffersPlaces) {
         _model = State(initialValue: ItemOffersModel(listingId: listingId))
+        _trades = State(initialValue: ListingTradesModel(listingId: listingId))
         self.opens = opens
         self.places = places
     }
@@ -64,7 +72,15 @@ struct ItemOffersView: View {
     }
 
     private var isEmpty: Bool {
-        offers.isEmpty && talks.isEmpty && ended == nil
+        offers.isEmpty && talks.isEmpty && ended == nil && trades.rows.isEmpty
+    }
+
+    /// With trades beside them, all of them are counted.
+    private var heading: String {
+        let others = trades.rows.count
+        guard others > 0, model.taken == nil else { return model.heading }
+        let count = offers.count + others
+        return "\(count) offer\(count == 1 ? "" : "s")"
     }
 
     /// What became of a handover whose offer has left the list.
@@ -99,7 +115,8 @@ struct ItemOffersView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await model.read() }
         .task { await model.follow() }
-        .onChange(of: phase) { _, now in if now == .active { Task { await model.read() } } }
+        .task { await readTrades() }
+        .onChange(of: phase) { _, now in if now == .active { Task { await readAll() } } }
         .onChange(of: offers.map(\.id), initial: true) { openAsked() }
         // It is said once: opened again from its row, nothing was just sent.
         .onChange(of: opened) { before, _ in if before != nil { begun = nil } }
@@ -144,6 +161,8 @@ struct ItemOffersView: View {
                 onSuggest: { suggest($0) },
                 onOpenTalk: { open(.talk($0)) }
             )
+        case let .trade(id):
+            TradeWholeView(model: trades, tradeId: id, onBack: onClose)
         case let .handover(id):
             HandoverView(
                 model: HandoverModel(listingId: model.listingId, offerId: id, title: model.page?.title),
@@ -173,6 +192,19 @@ struct ItemOffersView: View {
     private var isHandingOver: Bool {
         if case .handover = pushed ?? opened { return true }
         return false
+    }
+
+    private func readTrades() async {
+        trades.onSaid = { words, isError in
+            model.toast = ToastMessage(text: words, kind: isError ? .error : .success)
+        }
+        trades.onChanged = { await model.read() }
+        await trades.read()
+    }
+
+    private func readAll() async {
+        await model.read()
+        await trades.read()
     }
 
     private func open(_ page: Opened) {
@@ -218,8 +250,8 @@ struct ItemOffersView: View {
     private func list(isBeside: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
             DealTopBar(title: "Offers", onBack: places.onBack) {
-                if isBeside, model.page != nil, model.heading != "Offers" {
-                    Text(model.heading)
+                if isBeside, model.page != nil, heading != "Offers" {
+                    Text(heading)
                         .scaledFont(14, weight: .semibold)
                         .foregroundStyle(Theme.Color.primaryInk)
                         .accessibilityIdentifier("itemOffers.count")
@@ -232,7 +264,7 @@ struct ItemOffersView: View {
                         .padding(.top, Spacing.s1)
                         .padding(.bottom, Spacing.s8)
                 }
-                .refreshable { await model.read() }
+                .refreshable { await readAll() }
                 .arrowKeysMove(
                     selection: $highlighted, through: offers.map { .offer($0.id) } + talks.map { .talk($0.id) }, scrollingWith: proxy
                 ) { open($0) }
@@ -252,19 +284,20 @@ struct ItemOffersView: View {
         case .ready:
             if let page = model.page {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
-                    if !isBeside { DealHeading(text: model.heading) }
+                    if !isBeside { DealHeading(text: heading) }
                     DealNote(text: [page.title, page.askingLine].compactMap(\.self).joined(separator: " \u{00B7} "))
+                    if let trade = trades.accepted { TradeKeptFor(trade: trade) }
                     if let ended, let now = ended.reservation?.now {
                         HandoverCard(now: now, kept: ended.reservation, badge: ended.badge, isSeller: true) { open(.handover(ended.id)) }
                     }
-                    if let empty = page.empty {
+                    if let empty = page.empty, trades.rows.isEmpty {
                         EmptyState(icon: .handCoins, headline: empty.title, subcopy: empty.line ?? "")
                             .padding(.top, Spacing.s10)
                             .frame(maxWidth: .infinity)
                             .accessibilityIdentifier("itemOffers.empty")
                     }
                     if let words = page.noPick { DealCard(title: words, tone: .warning, identifier: "itemOffers.noPick") }
-                    rows(page, isBeside: isBeside)
+                    offersAndTrades(page, isBeside: isBeside)
                     discussed(isBeside: isBeside)
                     if model.offersToSell {
                         SellCard(
@@ -286,6 +319,11 @@ struct ItemOffersView: View {
         }
     }
 
+    private func openedTrade(isBeside: Bool) -> String? {
+        if isBeside, case let .trade(id) = opened { return id }
+        return nil
+    }
+
     /// Its own page stands beside the list, or its discussion.
     private func isOpen(_ offer: ItemInboxOffer) -> Bool {
         [.offer(offer.id), .handover(offer.id)].contains(opened) || offer.talk.map { opened == .talk($0.id) } == true
@@ -303,8 +341,23 @@ struct ItemOffersView: View {
             }
         }
     }
+}
 
-    private func rows(_ page: ItemInbox, isBeside: Bool) -> some View {
+private extension ItemOffersView {
+    @ViewBuilder
+    func offersAndTrades(_ page: ItemInbox, isBeside: Bool) -> some View {
+        if trades.accepted == nil { rows(page, isBeside: isBeside) }
+        TradeRows(model: trades, openedId: openedTrade(isBeside: isBeside)) { open(.trade($0)) }
+        if trades.accepted != nil {
+            if trades.rows.count == 1, trades.rows.first?.status == "accepted",
+               !page.offers.isEmpty, page.offers.allSatisfy(\.isLive) {
+                DealOverline(text: "Still waiting for your answer")
+            }
+            rows(page, isBeside: isBeside)
+        }
+    }
+
+    func rows(_ page: ItemInbox, isBeside: Bool) -> some View {
         ForEach(page.offers) { offer in
             let isPicked = page.recommendation?.offerId == offer.id
             let why = isPicked ? page.recommendation?.line : nil

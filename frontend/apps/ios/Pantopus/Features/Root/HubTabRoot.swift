@@ -4027,7 +4027,9 @@ public struct HubTabRoot: View {
                             push(.marketplace)
                         }
                     }
-                }
+                },
+                onOpenChat: { chat in push(.chatConversation(chat)) },
+                onOpenItem: { push(.listingDetail(listingId: $0)) }
             )
             .pushedPage(listingId)
         case let .listingOffers(listingId, titleHint):

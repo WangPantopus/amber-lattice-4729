@@ -315,9 +315,19 @@ async function isOnSale(listingId) {
   return !data || data.status === 'active';
 }
 
+/**
+ * An item that is attached to a Home has a place in its inventory cap while it is on sale or held (routes/listings.js). It goes back with the one ending that took
+ * the item off: `from` on the offer says what it was just before, so an item that its seller had marked sold already isn't counted off twice.
+ */
+async function givePlaceBack(offer, context) {
+  if (['active', 'pending_pickup'].includes(offer?.ending_note?.from)) await require('./tradeService').givePlacesBack([offer.listing_id], context);
+}
+
 /** Asks the one row. `by`: buyer, seller, block, clock or pantopus. Answers what end_item_offer does; throws when the database can't say. */
 async function end(offerId, what, { by, actor = null, why = null, more = {} }) {
   const { data, error } = await supabaseAdmin.rpc('end_item_offer', { p_offer_id: offerId, p_what: what, p_by: by, p_actor_id: actor, p_why: why, p_more: more });
+  // Let go, and not on sale again: its seller sold it elsewhere, or it is put away.
+  if (!error && data?.won && data.back === false && !['charge', 'sell'].includes(what)) await givePlaceBack(data.offer, 'offer_let_go');
   if (!error) return data?.back ? { ...data, back: await isOnSale(data.offer.listing_id) } : data;
   logger.error('A sale could not be decided', { offerId, what, by, error: error.message });
   if (/^(40|55P03|57014)/.test(error.code || '')) throw refusal(503, 'TRY_AGAIN', 'Something else was happening with this sale. Try again.');
@@ -938,7 +948,7 @@ async function tellAcceptedIfUntold(offer, title) {
 /**
  * The seller puts an item back on sale, or away, marks it sold themself, or is about to delete it: `to` is active, archived, draft, sold or gone. An
  * offer that was accepted for it ends in the same step (take_listing_back), so nobody can pay for an item that someone else can have. Its buyer is
- * told, and what they had begun to pay is let go. Answers { listing }, or null when the item isn't `from` any more. Throws PAYMENT_PENDING while a
+ * told, and what they had begun to pay is let go. An accepted trade that it is part of ends in that step too, and its other side is told. Answers { listing }, or null when the item isn't `from` any more. Throws PAYMENT_PENDING while a
  * buyer's card is being charged for it: that comes first.
  */
 async function takeListingBack({ listingId, sellerId, from, to }) {
@@ -956,6 +966,7 @@ async function takeListingBack({ listingId, sellerId, from, to }) {
     await tellAbout({ id: one.id, listing_id: listingId }, one.buyer_id, to === 'sold' ? { type: 'listing_offer_declined', icon: '↩️', title: `${title} was marked sold`, body: 'Your card isn’t charged for it. If it was held, we’ve released that hold. Your bank may take a few days to show it.' }
       : { type: 'listing_offer_declined', icon: '↩️', title: to === 'active' ? `${title} is back on sale` : `${title} isn’t for sale any more`, body: 'The seller took it back, so your accepted offer has ended. If your card was held for it, we’ve released that hold. Your bank may take a few days to show it.' });
   }
+  for (const trade of done.trades || []) await require('./tradeService').tellCalledOff(trade, sellerId, to === 'sold' ? title : null);
   return { listing: done.listing };
 }
 
@@ -1627,12 +1638,15 @@ async function recordSale(offer, payment) {
 async function afterSale(offer, payment, at, { late = false } = {}) {
   const offerId = offer.id;
   await recordSale(offer, payment);
+  let noted = null;
   if (payment) {
-    const noted = await noteSaleOnPayment(payment.id, at) || await noteSaleOnPayment(payment.id, at);
+    noted = await noteSaleOnPayment(payment.id, at) || await noteSaleOnPayment(payment.id, at);
     if (noted === 'done') return;
   }
   // Anyone else who was paying for it isn't buying it any more.
   await releaseCheckouts(offer.listing_id);
+  // Once per sale: a card sale that couldn't be noted comes by here again (settleUnfinishedSales). (An offer that was let go before, and is only said to be this sale now, took nothing off.)
+  if ((!payment || noted) && ['charge', 'sell'].includes(offer.ending_note?.what)) await givePlaceBack(offer, 'offer_sold');
 
   // Notify both parties to review
   const [buyerName, sellerName] = await Promise.all([
@@ -1917,6 +1931,7 @@ async function endUnsettled(now) {
       if (error) throw new Error(error.message);
       if (done.error) continue;
       ended += 1;
+      if (!done.back) await givePlaceBack(done.offer, 'offer_expired');
       const back = done.back && await isOnSale(offer.listing_id);
       const title = done.title || 'your item';
       await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_expired', icon: '⏰', title: `Your hold on ${title} has ended`, body: 'It wasn’t settled in time, so the seller can sell it to someone else. Nothing was charged.' });

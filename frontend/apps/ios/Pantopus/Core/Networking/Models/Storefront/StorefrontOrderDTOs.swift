@@ -158,6 +158,9 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let needsPickupCode: Bool
     /// Nobody typed its code or marked it for a day, so the clock closed it: no word on whether it was picked up.
     public let isUnconfirmed: Bool
+    /// The shop brings it, and where it is; nil for one that is picked up.
+    public let delivery: OrderDeliveryDTO?
+    public let fulfillment: OrderFulfillmentDTO?
 
     /// Nothing of it is on the buyer's own card: a gift card, or a reward, covers it.
     public var needsNoCard: Bool {
@@ -169,7 +172,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, items
+        case id, status, items, delivery, fulfillment
         case scheduledForAt = "scheduled_for_at"
         case scheduledPickupText = "scheduled_pickup_text"
         case pickupTimezone = "pickup_timezone"
@@ -251,6 +254,8 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         amountDueText = c.lenient(String.self, forKey: .amountDueText)
         needsPickupCode = c.lenient(Bool.self, forKey: .needsPickupCode) ?? false
         isUnconfirmed = c.lenient(String.self, forKey: .pickupProof) == "unconfirmed"
+        delivery = c.lenient(OrderDeliveryDTO.self, forKey: .delivery)
+        fulfillment = c.lenient(OrderFulfillmentDTO.self, forKey: .fulfillment)
     }
 }
 
@@ -274,6 +279,8 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let refund: ReturnedRefundDTO?
     /// The four digits to say at the counter, once it is ready. Only on the order's own read: never kept, logged or put in a notice.
     public let pickupCode: String?
+    /// The shop brings it out to the car, and whether they said they are there. Only while it is open.
+    public let carSide: OrderCarSideDTO?
 
     public var id: String {
         core.id
@@ -315,6 +322,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case business, review, card, help, refund
+        case carSide = "car_side"
         case pickupCode = "pickup_code"
         case paidWith = "paid_with"
         case receiptLine = "receipt_line"
@@ -333,6 +341,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         paidWith = c.lenient(String.self, forKey: .paidWith)
         receiptLine = c.lenient(String.self, forKey: .receiptLine)
         refund = c.lenient(ReturnedRefundDTO.self, forKey: .refund)
+        carSide = c.lenient(OrderCarSideDTO.self, forKey: .carSide)
         pickupCode = c.lenient(String.self, forKey: .pickupCode)
     }
 }

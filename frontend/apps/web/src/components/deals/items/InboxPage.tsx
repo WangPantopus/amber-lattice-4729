@@ -4,6 +4,7 @@
 // (05B). From 1,024 px the two stand side by side; below that the offer opens on its own page. No list has a yes in it. The
 // order, the reasons and what they are left with are the seller's own: none of it is ever kept or sent anywhere.
 
+import { Lock } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
@@ -33,6 +34,9 @@ import { useHandover } from './useHandover';
 import YouReceive, { Receives } from './YouReceive';
 import { INBOX_KEY, useInbox } from './useItems';
 import { useItemTalkStep } from './useItemTalk';
+import { rowsOf, TradeRows, TradeWhole } from '@/components/trades/TradeWhole';
+import { firstOf as firstOfTrade } from '@/components/trades/words';
+import { useListingTrades } from '@/components/trades/useTrades';
 
 const LIVE = ['pending', 'countered'];
 const talkName = (state: string) => (['open', 'agreed'].includes(state) ? 'For discussion' : 'Discussion ended');
@@ -222,7 +226,7 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
           {decline ? (
             <div className="flex flex-wrap gap-2.5">
               {offer.propose?.form ? <button type="button" onClick={onPropose} disabled={off} className={`flex-1 basis-40 ${QUIET_BUTTON}`} data-testid="inbox.propose">{offer.propose.label}</button>
-                : offer.total_cents && !(offer.talk && ['open', 'agreed'].includes(offer.talk.state)) ? <button type="button" onClick={() => setCountering(true)} disabled={off} className={`flex-1 basis-40 ${QUIET_BUTTON}`} data-testid="inbox.ask">Ask for another price</button> : null}
+                : accept && offer.total_cents && !(offer.talk && ['open', 'agreed'].includes(offer.talk.state)) ? <button type="button" onClick={() => setCountering(true)} disabled={off} className={`flex-1 basis-40 ${QUIET_BUTTON}`} data-testid="inbox.ask">Ask for another price</button> : null}
               <button type="button" onClick={() => { void no(); }} disabled={off} className={`flex-1 basis-32 ${QUIET_BUTTON}`} data-testid="inbox.pass">{busy === 'decline' ? 'Saving…' : decline.label}</button>
             </div>
           ) : null}
@@ -318,21 +322,32 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
   ) : <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={read.isFetching} onRetry={() => { void read.refetch(); }} testId="inbox.error" />;
 
   const offers = page?.offers ?? [];
+  // Trades offered for this item stand below the offers of money; one opened from here takes the place beside the list.
+  const tradeRead = useListingTrades(listingId, allowed);
+  const trades = rowsOf(tradeRead.data, listingId);
+  // An agreed trade keeps it, whether they asked for it or get it for something of theirs: none of the offers can be accepted until it ends.
+  const keptBy = tradeRead.data?.find((one) => one.status === 'accepted');
+  const [openTrade, setOpenTrade] = useState<string | null>(null);
+  const trade = named ? null : trades.find((one) => one.id === openTrade) ?? null;
+  const lookAt = (id: string) => { if (named) router.replace(offersPath(listingId)); setOpenTrade(id); if (!wide) window.scrollTo(0, 0); };
   const open = named ? offers.find((offer) => offer.id === named) ?? null : null;
   const pick = offers.find((offer) => offer.id === page?.recommendation?.offer_id) ?? null;
   const taken = offers.find((offer) => ['accepted', 'completed'].includes(offer.status)) ?? null;
-  const heading = taken ? (taken.total_cents ? `${taken.accepted_by === 'pantopus' ? 'I' : 'You'} accepted ${priceOf(taken)}` : `You gave it to ${firstOf(taken.buyer)}`) : page?.count_line ?? 'Offers';
+  const heading = taken ? (taken.total_cents ? `${taken.accepted_by === 'pantopus' ? 'I' : 'You'} accepted ${priceOf(taken)}` : `You gave it to ${firstOf(taken.buyer)}`)
+    // The server's count is of offers of money: with trades beside them, all of them are counted.
+    : trades.length ? `${offers.length + trades.length} offer${offers.length + trades.length === 1 ? '' : 's'}` : page?.count_line ?? 'Offers';
   // Its buttons went with it: the keyboard goes to what stands there now.
   const isGone = !!page && !!named && !open;
   const wasHere = useRef(false);
   useEffect(() => { if (isGone && wasHere.current && (!document.activeElement || document.activeElement === document.body)) document.getElementById('inbox-gone')?.focus({ preventScroll: true }); wasHere.current = !!open; }, [isGone, open]);
   const theList = !page ? null : (
-    <div ref={list} onKeyDown={arrows} className="space-y-3.5" data-testid="inbox.list">
+    <div ref={list} onKeyDown={arrows} onClickCapture={(event) => { if ((event.target as HTMLElement).closest('[data-offer]')) setOpenTrade(null); }} className="space-y-3.5" data-testid="inbox.list">
       <div className="px-1">
         {wide ? null : <h2 className="text-[21px] font-bold leading-7 text-app-text" data-testid="inbox.count">{heading}</h2>}
         <p className="break-words text-[15px] leading-6 text-app-text-secondary"><Link href={listing} className="font-semibold text-primary-600 hover:underline">{page.title}</Link>{page.asking_line ? ` · ${page.asking_line}` : ''}</p>
+        {keptBy ? <p className="mt-1 flex gap-2 text-[15px] leading-6 text-app-text-secondary" data-testid="inbox.keptFor"><Lock aria-hidden className="mt-1 h-4 w-4 shrink-0" />Kept for {firstOfTrade(keptBy)}.</p> : null}
       </div>
-      {page.empty ? <InfoCard tone="plain" title={page.empty.title} line={page.empty.line} testId="inbox.empty" /> : null}
+      {page.empty && !trades.length ? <InfoCard tone="plain" title={page.empty.title} line={page.empty.line} testId="inbox.empty" /> : null}
       {ended ? <HandoverCard listingId={listingId} offer={ended} seller marked /> : null}
       {page.no_pick ? <InfoCard tone="warn" title={page.no_pick} testId="inbox.noPick" /> : null}
       {offers.length ? (
@@ -346,6 +361,7 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
           ))}
         </ul>
       ) : null}
+      <TradeRows trades={trades} openId={openTrade} onOpen={(one) => lookAt(one.id)} onChanged={() => { void changed(); }} />
       {page.talks.length ? (
         <section aria-label="For discussion" className="space-y-2.5" data-testid="inbox.talks">
           <Caption>For discussion</Caption>
@@ -372,22 +388,22 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
       {!wide && pick ? <Link href={offerPath(listingId, pick.id)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="inbox.review">Review {priceOf(pick)} offer</Link> : null}
     </div>
   );
-  const detail = beside ? beside.body : open ? <OfferDetail key={open.id} listingId={listingId} offer={open} kept={handing.query.data?.offers.find((one) => one.id === open.id) ?? null} others={offers.some((one) => one.id !== open.id && LIVE.includes(one.status)) || !!page?.talks.some((one) => one.state === 'open')} onChanged={changed} onPropose={() => { if (open.propose?.form) setProposing({ offer: open, start: { form: open.propose.form, about: { offer_id: open.id }, title: `Suggest a change to ${firstOf(open.buyer)}`, buyer: false, table: { label: `${firstOf(open.buyer)}’s offer`, value: open.title } } }); }} />
+  const detail = trade ? <TradeWhole trade={trade} headingId="inbox-trade" titled={!wide} onChanged={() => { void changed(); }} /> : beside ? beside.body : open ? <OfferDetail key={open.id} listingId={listingId} offer={open} kept={handing.query.data?.offers.find((one) => one.id === open.id) ?? null} others={offers.some((one) => one.id !== open.id && LIVE.includes(one.status)) || !!page?.talks.some((one) => one.state === 'open')} onChanged={changed} onPropose={() => { if (open.propose?.form) setProposing({ offer: open, start: { form: open.propose.form, about: { offer_id: open.id }, title: `Suggest a change to ${firstOf(open.buyer)}`, buyer: false, table: { label: `${firstOf(open.buyer)}’s offer`, value: open.title } } }); }} />
     : page && named ? <div id="inbox-gone" tabIndex={-1} className="outline-none"><InfoCard tone="plain" title="This offer isn’t here any more." line={taken ? `${taken.accepted_by === 'pantopus' ? 'I' : 'You'} accepted ${firstOf(taken.buyer)}’s.` : 'It ran out, or one of you said no to it.'} status testId="inbox.gone"><button type="button" onClick={() => router.replace(offersPath(listingId))} className={`${TEXT_BUTTON} lg:hidden`}>See the others</button></InfoCard></div>
       : <p className="px-2 py-16 text-center text-[16px] text-app-text-secondary" data-testid="inbox.choose">Choose an offer to see everything it says.</p>;
-  const sideBySide = offers.length > 0 || !!page?.talks.length || (!!beside && !!page);
+  const sideBySide = offers.length > 0 || trades.length > 0 || !!page?.talks.length || (!!beside && !!page);
   return (
     <div onKeyDown={escape} className={sideBySide ? 'lg:mx-auto lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]' : ''}>
-      <div className={shown && !failed ? 'hidden lg:block' : ''}>
+      <div className={(shown || trade) && !failed ? 'hidden lg:block' : ''}>
         <PageFrame title="Offers" back={listing} testId="inbox.screen" action={wide && page ? <span className="text-[15px] font-semibold text-primary-700" data-testid="inbox.count">{heading === 'Offers' ? '' : heading}</span> : null}>
           {page ? <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} /> : null}
           {problem ?? (page ? theList : <RowsWaiting rows={3} label="Loading the offers" />)}
         </PageFrame>
       </div>
       {(sideBySide || (shown && !failed)) ? (
-        <div className={`${shown ? '' : 'hidden lg:block'} lg:sticky lg:top-14 lg:max-h-[calc(100dvh-3.5rem)] lg:min-h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto lg:border-l lg:border-app-border`}>
+        <div className={`${shown || trade ? '' : 'hidden lg:block'} lg:sticky lg:top-14 lg:max-h-[calc(100dvh-3.5rem)] lg:min-h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto lg:border-l lg:border-app-border`}>
           {wide ? <div className="mx-auto max-w-2xl px-6 py-8" data-testid="inbox.pane">{page ? detail : <RowsWaiting rows={3} label="Loading" />}</div>
-            : <PageFrame title={page?.title ?? 'Offers'} back={offersPath(listingId)} onBack={toList} testId="inbox.pane">{page ? <><AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} />{detail}</> : <RowsWaiting rows={3} label="Loading" />}</PageFrame>}
+            : <PageFrame title={trade ? 'Trade offer' : page?.title ?? 'Offers'} back={offersPath(listingId)} onBack={trade ? () => setOpenTrade(null) : toList} testId="inbox.pane">{page ? <><AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} />{detail}</> : <RowsWaiting rows={3} label="Loading" />}</PageFrame>}
         </div>
       ) : null}
       <ItemTermsSheet listingId={listingId} start={proposing?.start ?? null} onClose={() => setProposing(null)} onStale={(words) => { setProposing(null); toast.error(words); void changed(); }} onSend={begin} />
