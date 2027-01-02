@@ -271,6 +271,12 @@ interface CrewDaysApi {
         @Path("id") bookingId: String,
     ): CrewDayVisitResponse
 
+    /** Looks once more for the sales tax of the home's address. It answers the visit, with its total or still without. */
+    @POST("api/crew-days/visits/{id}/price-again")
+    suspend fun priceAgain(
+        @Path("id") bookingId: String,
+    ): CrewDayVisitResponse
+
     /** Moves the visit to another open day of the same crew, or does nothing. */
     @POST("api/crew-days/visits/{id}/instead")
     suspend fun moveVisit(

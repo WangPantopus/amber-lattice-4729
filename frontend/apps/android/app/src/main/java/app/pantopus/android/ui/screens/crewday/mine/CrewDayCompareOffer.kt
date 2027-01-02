@@ -104,9 +104,12 @@ internal fun OfferToCompare(
         if (each) Standing(offer)
         MyPrice(offer)
         val listed = offer.listed(each)
+        // Such an offer says "tax included" as well: its estimates have the tax in them.
+        val taxOnTop = offer.priceOptions.any { it.taxAdded }
         CrewDayRows(
             listed +
                 listOfNotNull(
+                    CrewDayRowText("Tax", "Depends on your address").takeIf { taxOnTop },
                     offer.needsText?.let { CrewDayRowText("Needs", it) },
                     offer.rainDate?.let { CrewDayRowText("Rain date", it.dateText) },
                     // A day that opened stays open until its booking closes.
@@ -116,7 +119,7 @@ internal fun OfferToCompare(
                 ),
             lined = true,
         )
-        if (offer.taxIncluded && listed.isNotEmpty() && offer.priceOptions.none { it.taxAdded }) CrewDayQuiet("Tax included.")
+        if (offer.taxIncluded && listed.isNotEmpty() && !taxOnTop) CrewDayQuiet("Tax included.")
         CrewDayChecks(offer.included)
         if (offer.excluded.isNotEmpty()) CrewDayNamed("Not included", offer.excluded.sentences())
         offer.prepNote?.takeIf(String::isNotBlank)?.let { CrewDayNamed("Before the visit", it) }

@@ -739,6 +739,8 @@ class CrewDayVisitViewModel
 
         fun gateReady() = step("gate_ready", "We told the crew.") { repository.gateReady(id) }
 
+        fun priceAgain() = step("price_again") { repository.priceAgain(id) }
+
         /** One of the crew's dates, for exactly the [terms] that stood beside it. */
         fun pickDate(
             date: String,

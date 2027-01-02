@@ -243,6 +243,7 @@ fun CrewDayVisitScreen(
                 "leave" -> open(CrewDayVisitSheet.Leave)
                 "cancel_dates" -> open(CrewDayVisitSheet.NoDate)
                 "gate_ready" -> viewModel.gateReady()
+                "price_again" -> viewModel.priceAgain()
                 "looks_good" -> viewModel.looksGood(page.payBeside("looks_good"))
                 "approve_extra" -> viewModel.answerExtra(approve = true)
                 "decline_extra" -> viewModel.answerExtra(approve = false)
@@ -553,6 +554,7 @@ private val KNOWN =
     setOf(
         "check_price", "edit_details", "reserve", "fix_card", "access", "pick_date", "report", "add_to_report", "leave",
         "cancel_dates", "gate_ready", "looks_good", "approve_extra", "decline_extra", "receipt", "ask_another_day",
+        "price_again",
     )
 
 private fun priceTitle(visit: CrewDayVisitDto): String =

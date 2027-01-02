@@ -261,6 +261,8 @@ open class CrewDaysRepository
 
         open suspend fun gateReady(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.gateReady(id) }
 
+        open suspend fun priceAgain(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.priceAgain(id) }
+
         /** One of the dates offered, or `cancel`. */
         open suspend fun pickDate(
             id: String,
