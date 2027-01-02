@@ -139,6 +139,8 @@ export interface CommerceSettings {
   pay_at_pickup_needs?: 'home' | 'phone_or_home';
   /** `getCommerceSettings`, and a change of it. Absent from an older server. */
   delivery?: DeliverySettings;
+  /** The same of what it sends by a carrier. Absent from an older server. */
+  shipping?: ShippingSettings;
   /** catalog.manage, finance.manage, and orders.manage or catalog.manage: what this person may change. */
   can_edit: boolean;
   can_edit_money: boolean;
@@ -178,7 +180,29 @@ export interface DeliverySettings {
 
 export type DeliverySettingsPatch = Partial<Pick<DeliverySettings, 'enabled' | 'fee_cents' | 'free_from_cents' | 'min_order_cents' | 'max_miles' | 'times' | 'notice_minutes' | 'seal'>>;
 
-/** One example order with delivery settings that aren't saved yet: every amount is the server's, in words. */
+/** What the business sends by a carrier, within its own state, as it sets it. Null for a stored value that isn't right (then its key is in `wrong`). */
+export interface ShippingSettings {
+  enabled: boolean;
+  fee_cents: number | null;
+  /** Null: never free. */
+  free_from_cents: number | null;
+  /** 1 to 10 business days from accepting an order. */
+  leaves_within_days: number | null;
+  /** "WA": where it ships from, and to. Null while the business has no state. */
+  state: string | null;
+  items?: { shipped: number; orderable: number };
+  can_choose_items: boolean;
+  unset: string[];
+  wrong: string[];
+  /** Whether customers can have something shipped now. */
+  ships: boolean;
+  can_turn_on: boolean;
+  why_not: string | null;
+}
+
+export type ShippingSettingsPatch = Partial<Pick<ShippingSettings, 'enabled' | 'fee_cents' | 'free_from_cents' | 'leaves_within_days'>>;
+
+/** One example order with delivery or shipping settings that aren't saved yet: every amount is the server's, in words. */
 export interface DeliveryExample {
   offer_text: string;
   with_offer: boolean;
@@ -188,9 +212,9 @@ export interface DeliveryExample {
   free: boolean;
   verdict: string;
   note: string | null;
-  rows: { items_text: string; offer_text: string | null; delivery_text: string; customer_pays_text: string } | null;
+  rows: { items_text: string; offer_text: string | null; delivery_text?: string; shipping_text?: string; customer_pays_text: string } | null;
   /** Only for someone who may see the business's money. */
-  keeps?: { pantopus_label: string; pantopus_text: string; card_text: string; you_keep_text: string; delivery_note: string; brought_note: string };
+  keeps?: { pantopus_label: string; pantopus_text: string; card_text: string; you_keep_text: string; delivery_note?: string; shipping_note?: string; brought_note: string };
 }
 
 export type PauseLength = 30 | 60 | 'rest_of_day' | 0;
@@ -204,6 +228,7 @@ export type CommerceSettingsPatch = Partial<Pick<CommerceSettings,
   pause_minutes?: PauseLength;
   /** Only the keys that change. What decides a charge needs finance.manage. */
   delivery?: DeliverySettingsPatch;
+  shipping?: ShippingSettingsPatch;
   /** By location: only the texts that change; null, and the shop's counts there again. */
   location_words?: Record<string, { pickup_instructions?: string | null; car_side_instructions?: string | null }>;
 };
@@ -239,12 +264,14 @@ export interface DeliveryAddress {
 }
 
 /** Why a bag can't be delivered as it is. */
-export type DeliveryReason = 'closed' | 'below_minimum' | 'item_not_deliverable' | 'too_far' | 'distance_unknown' | 'tax_undecided' | 'time';
+export type DeliveryReason = 'closed' | 'below_minimum' | 'item_not_deliverable' | 'too_far' | 'distance_unknown' | 'tax_undecided' | 'time'
+  /** Of one that is shipped. */
+  | 'item_not_shippable' | 'other_state' | 'state_unknown';
 
 /** A time the shop brings orders. `scheduled_for_at` and `pickup_window_end_at` go back unchanged with the order. */
 export interface DeliverySlot { scheduled_for_at: string; pickup_window_end_at: string; timezone: string; text: string; order_by: string; order_by_text: string }
 
-/** Delivery for this bag, in the preview of a bag that is brought. */
+/** Delivery or shipping for this bag, in the preview of a bag that is brought or sent. */
 export interface PreviewFulfillment {
   mode: FulfillmentMode;
   available: boolean;
@@ -262,7 +289,12 @@ export interface PreviewFulfillment {
   blocked_item_ids: string[];
   /** False: the tax is not in the total yet, and `tax_cents` is null. */
   tax_known: boolean;
-  times: DeliverySlot[];
+  /** Of a delivery. */
+  times?: DeliverySlot[];
+  /** Of shipping: "Leaves within 2 business days". When it arrives is never said. */
+  leaves_text?: string;
+  /** What each big item costs more to ship, also when shipping is free. */
+  big_items?: { catalog_item_id: string | null; name: string; label?: string; charge_cents: number; charge_text: string }[];
 }
 
 /** What this same bag costs each way the shop offers. */
@@ -277,6 +309,8 @@ export interface FulfillmentOption {
   to_minimum_cents?: number;
   min_order_cents?: number | null;
   blocked_item_ids?: string[];
+  /** Of shipping. */
+  leaves_text?: string;
 }
 
 export interface OrderInput {
@@ -284,7 +318,7 @@ export interface OrderInput {
   fulfillment_mode: FulfillmentMode;
   payment_mode: OrderPaymentMode;
   items: OrderLineInput[];
-  /** With `local_delivery` alone: needed for the order, left out of a preview until there is one. */
+  /** With `local_delivery` and `shipping`: needed for the order, left out of a preview until there is one. */
   address?: DeliveryAddress;
   /** Prepaid only. */
   tip_cents?: number;
@@ -570,6 +604,50 @@ export interface QueueDelivery extends DeliveryCore {
   address_removed_at: string | null;
 }
 
+export type Carrier = 'usps' | 'ups' | 'fedex' | 'dhl' | 'other';
+export type ShippingWhy = 'undeliverable' | 'refused' | 'wrong_address' | 'damaged' | 'not_sent' | 'other';
+
+/** Where an order stands that the shop sends by a carrier. Nobody looks it up at the carrier: it is what the shop and the customer say. */
+interface ShippingCore {
+  /** `here`: at the shop. `out`: with the carrier. `back`: it came back. `lost`. `done`: the customer, or Pantopus's staff, said that it arrived. */
+  state: 'here' | 'out' | 'back' | 'lost' | 'done' | (string & {});
+  leaves_by: string | null;
+  /** "Leaves by Tue, Jan 5" */
+  leaves_by_text: string | null;
+  is_late: boolean;
+  shipped_at: string | null;
+  carrier: Carrier | (string & {}) | null;
+  carrier_name: string | null;
+  tracking_number: string | null;
+  /** The carrier's own page for it. */
+  tracking_url: string | null;
+  /** The shop says that the carrier says so: the customer is asked. */
+  said_delivered_at: string | null;
+  back_at: string | null;
+  why: ShippingWhy | (string & {}) | null;
+  why_text: string | null;
+  lost_at: string | null;
+  delivered_at: string | null;
+  is_called_off?: boolean;
+  left_out: DeliveryCore['left_out'];
+}
+export interface BuyerShipping extends ShippingCore {
+  line: string | null;
+  /** "Yes, it arrived" (`confirmArrived`). */
+  can_confirm: boolean;
+  can_change_address: boolean;
+}
+export interface QueueShipping extends ShippingCore {
+  rev: number;
+  trips: number;
+  how: string | null;
+  has_address: boolean;
+  address_changed?: boolean;
+  address_removed_at: string | null;
+  /** The money goes out 48 hours after the customer says that it arrived. */
+  waits_for_buyer?: boolean;
+}
+
 /** Where an order goes. Only in the one answer that was asked for it: never kept, logged or put in an address bar. */
 export interface OrderAddress {
   recipient: string;
@@ -674,6 +752,8 @@ export interface OrderHelp {
 export interface BuyerOrder extends OrderCore {
   /** Only for one the shop brings. */
   delivery?: BuyerDelivery;
+  /** Only for one the shop sends by a carrier; never both. */
+  shipping?: BuyerShipping;
   /** With `order_help` on: "Paid with Visa ending 4242", "Picked up at 7:42 AM · $6.25", and what can be done when something was wrong. */
   paid_with?: string | null;
   receipt_line?: string | null;
@@ -710,7 +790,9 @@ export type QueueAction = 'accept' | 'decline' | 'preparing' | 'ready' | 'comple
   /** For an order with a pickup code: the counter's money, and the handover itself. */
   | 'record_payment' | 'remove_payment' | 'hand_over'
   /** For one the shop brings. */
-  | 'delivery_leave' | 'delivery_done' | 'delivery_back' | 'delivery_hand_on' | 'delivery_collected' | 'delivery_leave_out';
+  | 'delivery_leave' | 'delivery_done' | 'delivery_back' | 'delivery_hand_on' | 'delivery_collected' | 'delivery_leave_out'
+  /** For one it sends by a carrier. */
+  | 'shipping_ship' | 'shipping_number' | 'shipping_said' | 'shipping_back' | 'shipping_lost';
 
 /** With 409 REFUND_STATE_CHANGED: what was refunded since the sheet opened ("Ben refunded $2.00 a moment ago."). `by`: null where it isn't known. */
 export interface RefundedSince { cents: number; text: string; by: string | null; line: string }
@@ -719,6 +801,8 @@ export interface RefundedSince { cents: number; text: string; by: string | null;
 export interface QueueOrder extends OrderCore {
   /** Only for one the shop brings. */
   delivery?: QueueDelivery;
+  /** Only for one the shop sends by a carrier; never both. */
+  shipping?: QueueShipping;
   customer: {
     first_name: string | null;
     is_guest: boolean;
@@ -828,6 +912,7 @@ export interface GuestOrderOutline {
   business: { id: string; name: string; username: string | null; logo_url: string | null };
   /** Only for one the shop brings. */
   delivery?: { state: DeliveryCore['state']; is_called_off: boolean; collected: boolean };
+  shipping?: { state: ShippingCore['state']; is_called_off: boolean };
   is_guest: boolean;
 }
 export type GuestOrderAnswer =
@@ -915,6 +1000,10 @@ export const getOrderAddress = (orderId: string, guestReceiptToken?: string | nu
 /** Puts it right while it isn't on its way. 422 VALIDATION (with the `field`) or ANOTHER_PLACE (another building can be another tax), 409 ON_ITS_WAY | ORDER_MOVED_ON | CHANGED_MEANWHILE. */
 export const changeOrderAddress = (orderId: string, address: OrderAddress, guestReceiptToken?: string | null, guestProof?: string | null) =>
   put<OrderAddressAnswer>(`${order(orderId)}/address`, address, { ...PUBLIC_PAGE, ...guestHeaders(guestReceiptToken, guestProof) });
+
+/** "Yes, it arrived", of one that was shipped. 409 SHIPPING_MOVED_ON when it stands otherwise by now. */
+export const confirmArrived = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  post<{ order: BuyerOrder }>(`${order(orderId)}/arrived`, {}, { ...PUBLIC_PAGE, ...guestHeaders(guestReceiptToken, guestProof) });
 
 /** Asks the shop for the money back, or with `ask: false` only tells it. The same request twice is one. Refusals carry the order as it stands. */
 export const askOrderHelp = (orderId: string, data: { reason: string; words: string | null; /** What was missing, where the reason says `choose_items`. */ items?: { id: string; quantity: number }[]; ask: boolean }) =>
@@ -1017,6 +1106,13 @@ export const recordCounterPayment = (businessId: string, orderId: string, paid: 
  */
 export const moveDelivery = (businessId: string, orderId: string, data: { step: 'leave' | 'hand_on' | 'back' | 'done'; seen: number; by?: string; why?: DeliveryWhy; how?: DeliveryHow; /** How the seal is at the door, for one that has one. */ seal?: 'unbroken' | 'broken' }) =>
   post<{ order: QueueOrder }>(act(businessId, orderId, 'delivery'), data);
+
+/**
+ * One step of an order the shop sends by a carrier: it is shipped, gets another number, the carrier says it was delivered, it came back, or it was
+ * lost. `seen`: the `rev` this screen shows. 409 SHIPPING_MOVED_ON | ORDER_ALREADY_CLOSED, with the `order` as it stands.
+ */
+export const moveShipping = (businessId: string, orderId: string, data: { step: 'ship' | 'number' | 'said' | 'back' | 'lost'; seen: number; carrier?: Carrier; number?: string; why?: ShippingWhy }) =>
+  post<{ order: QueueOrder }>(act(businessId, orderId, 'shipping'), data);
 
 const sendPhoto = (url: string, photo: File, fields: Record<string, string>) => {
   const form = new FormData();
@@ -1195,6 +1291,18 @@ export const updateCommerceSettings = (businessId: string, data: CommerceSetting
 /** Which items the business brings itself: `add` from now on, `remove` not any more (up to 500 each). */
 export const chooseBroughtItems = (businessId: string, change: { add: string[]; remove: string[] }) =>
   post<{ updated: number; items: DeliverySettings['items'] | null }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/brought`, change);
+
+/** The same for what it sends by a carrier. */
+export const chooseShippedItems = (businessId: string, change: { add: string[]; remove: string[] }) =>
+  post<{ updated: number; items: ShippingSettings['items'] | null }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/shipped`, change);
+/** What this item costs more to ship, always charged; null: nothing. */
+export const setBigItem = (businessId: string, itemId: string, cents: number | null) =>
+  patch<{ big_item_cents: number | null }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/big-item`, { big_item_cents: cents });
+
+export const getShippingExample = (businessId: string, data: Pick<ShippingSettings, 'fee_cents' | 'free_from_cents'> & { with_offer: boolean }) =>
+  get<{ example: DeliveryExample }>(`/api/businesses/${encodeURIComponent(businessId)}/commerce-settings/shipping-example`, {
+    fee_cents: data.fee_cents, free_from_cents: data.free_from_cents ?? 'none', with_offer: data.with_offer ? 1 : 0,
+  });
 
 /** Writes nothing. 400 VALIDATION with `field` ("delivery.fee_cents") for an amount that can't be. */
 export const getDeliveryExample = (businessId: string, data: Pick<DeliverySettings, 'fee_cents' | 'free_from_cents' | 'min_order_cents'> & { with_offer: boolean }) =>

@@ -39,7 +39,7 @@ type Step = { at: 'why' } | { at: 'words'; reason: string } | { at: 'items'; rea
 /** What was missing can be chosen from its items now. */
 export const reportsItems = (order: BuyerOrder) => (order.help && CHOOSING.has(order.help.state) ? order.help.reasons.find((reason) => reason.choose_items) : undefined);
 
-export default function OrderHelp({ order, onOrder, onAgain, reporting = 0 }: { order: BuyerOrder; onOrder: (order: BuyerOrder) => void; onAgain: () => Promise<BuyerOrder | undefined>; /** Counts the taps on "Report something missing" elsewhere on the page. */ reporting?: number }) {
+export default function OrderHelp({ order, onOrder, onAgain, reporting = 0, asking = 0 }: { order: BuyerOrder; onOrder: (order: BuyerOrder) => void; onAgain: () => Promise<BuyerOrder | undefined>; /** Counts the taps on "Report something missing" elsewhere on the page. */ reporting?: number; /** Counts the taps on "It didn’t arrive". */ asking?: number }) {
   const { isOnline } = useOnlineStatus();
   const { help } = order;
   const shop = order.business.name;
@@ -69,6 +69,10 @@ export default function OrderHelp({ order, onOrder, onAgain, reporting = 0 }: { 
     if (reason) { setProblem(null); setStep({ at: 'items', reason: reason.key }); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reporting]);
+  useEffect(() => {
+    if (asking && order.help && CHOOSING.has(order.help.state) && order.help.reasons.length) { setProblem(null); setStep({ at: 'why' }); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asking]);
   if (!help) return null;
 
   const can = (kind: string) => help.actions.find((action) => action.kind === kind);
@@ -153,7 +157,7 @@ export default function OrderHelp({ order, onOrder, onAgain, reporting = 0 }: { 
     // It has a sheet of its own.
     if (step.at === 'items') return null;
     if (step.at === 'why') return { kind: 'decision', view: {
-      look: LOOKS.money, title: thing, line: [pickedUp ? `${(order.delivery && order.status_text) || 'Picked up'} at ${pickedUp}` : `${shop}, order ${order.order_number}`, order.total_text].join(' · '),
+      look: LOOKS.money, title: thing, line: [pickedUp ? `${((order.delivery || order.shipping) && order.status_text) || 'Picked up'} at ${pickedUp}` : `${shop}, order ${order.order_number}`, order.total_text].join(' · '),
       steps: { title: 'Was something wrong?', list: help.reasons.map(({ key, label, choose_items: byItem }) => ({ label, onPress: () => setStep({ at: byItem ? 'items' : 'words', reason: key }) })) },
       others: [...(letterTo ? [{ label: letterTo.label, disabled: busy !== null, onPress: () => toTeam(step) }] : []), back(null)],
     } };
