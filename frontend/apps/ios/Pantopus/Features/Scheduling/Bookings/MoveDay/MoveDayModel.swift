@@ -136,7 +136,7 @@ final class MoveDayModel {
         if phase != .loaded { phase = .loading }
         do {
             let answer: BookingDayResponse = try await client.request(
-                SchedulingEndpoints.bookingDay(owner: owner, date: VisitTime.key(day), tz: BookingsTime.displayTimeZone)
+                SchedulingEndpoints.bookingDay(owner: owner, date: MoveDayTime.key(day), tz: BookingsTime.displayTimeZone)
             )
             guard mine == generation else { return }
             visits = answer.visits
@@ -151,7 +151,7 @@ final class MoveDayModel {
     // MARK: - Picking
 
     func show(_ next: Date) {
-        guard !isBusy, VisitTime.key(next) != VisitTime.key(day) else { return }
+        guard !isBusy, MoveDayTime.key(next) != MoveDayTime.key(day) else { return }
         day = next
         visits = []
         picked = []
@@ -188,7 +188,7 @@ final class MoveDayModel {
         refused = [:]
         defer { isFinding = false }
         let request = NewTimesRequest(
-            date: VisitTime.key(day),
+            date: MoveDayTime.key(day),
             tz: BookingsTime.displayTimeZone,
             visits: chosen.map { ShownVisit(id: $0.id, startAt: $0.startAt, hostUserId: $0.hostUserId) }
         )

@@ -37,8 +37,8 @@ struct AskedNewTimeWords {
 
     /// Nil for a state this app doesn't know.
     init?(_ asked: AskedNewTimeDTO, startAt: String) {
-        let from = VisitTime.dayTime(asked.from)
-        let to = VisitTime.dayTime(asked.to)
+        let from = MoveDayTime.dayTime(asked.from)
+        let to = MoveDayTime.dayTime(asked.to)
         switch asked.state {
         case "asked":
             self.init("Waiting", .waiting, "Asked about \(to). No answer yet, so it stays \(from).")
@@ -47,7 +47,7 @@ struct AskedNewTimeWords {
         case "agreed":
             self.init("Moved", .good, "Said yes to \(to). It was \(from).")
         case "moved":
-            self.init("Moved", .good, "Moved to another time, \(VisitTime.dayTime(startAt)). It was \(from).")
+            self.init("Moved", .good, "Moved to another time, \(MoveDayTime.dayTime(startAt)). It was \(from).")
         case "kept":
             self.init("Said no", .quiet, "Said no to \(to). It stays \(from).")
         case "taken":
@@ -76,7 +76,7 @@ struct AskedNewTimeWords {
 }
 
 /// A visit's times as a sentence says them, on the phone's clock.
-enum VisitTime {
+enum MoveDayTime {
     /// "Mon, Jan 11, 1:00 PM"
     static func dayTime(_ iso: String) -> String {
         text(iso, "EEE, MMM d, h:mm a")

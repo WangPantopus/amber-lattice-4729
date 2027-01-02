@@ -71,7 +71,7 @@ struct MoveDayTimeSheet: View {
         } else {
             ScrollView {
                 WideColumns {
-                    Text("\(visit.customer), now \(VisitTime.dayTime(visit.startAt))")
+                    Text("\(visit.customer), now \(MoveDayTime.dayTime(visit.startAt))")
                         .scaledFont(14)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)

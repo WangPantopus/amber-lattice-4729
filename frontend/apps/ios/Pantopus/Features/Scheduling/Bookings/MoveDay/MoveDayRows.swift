@@ -175,7 +175,7 @@ struct DayVisitRow: View {
     }
 
     private var title: some View {
-        Text("\(VisitTime.time(visit.dayStartAt)), \(visit.customer)")
+        Text("\(MoveDayTime.time(visit.dayStartAt)), \(visit.customer)")
             .scaledFont(15, weight: .semibold)
             .foregroundStyle(Theme.Color.appText)
             .multilineTextAlignment(.leading)
@@ -259,12 +259,12 @@ struct NewTimeRow: View {
                 .foregroundStyle(Theme.Color.appText)
             Group {
                 if !visit.what.isEmpty { Text(visit.what) }
-                Text("Now \(VisitTime.dayTime(visit.startAt))")
+                Text("Now \(MoveDayTime.dayTime(visit.startAt))")
             }
             .scaledFont(14)
             .foregroundStyle(Theme.Color.appTextSecondary)
             if let start = time?.newStartAt {
-                Text("New \(VisitTime.dayTime(start))")
+                Text("New \(MoveDayTime.dayTime(start))")
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
             } else if let reason = time?.reason {
