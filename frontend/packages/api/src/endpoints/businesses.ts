@@ -191,6 +191,8 @@ export interface CatalogItem {
   // ── Ordering (Wave D): absent from an older server. ──
   is_orderable?: boolean;
   fulfillment_modes?: FulfillmentMode[];
+  /** What it costs more to ship. */
+  big_item_cents?: number | null;
   modifiers?: ModifierGroup[] | null;
   track_inventory?: boolean;
   /** The business's own reads only: a public page says `in_stock` and `low_stock`. */
@@ -425,6 +427,36 @@ export async function getBusiness(businessId: string): Promise<{
  */
 export async function getBusinessDashboard(businessId: string): Promise<BusinessDashboardResponse> {
   return get(`/api/businesses/${businessId}/dashboard`);
+}
+
+/** One thing that waits at a business, in the server's words. */
+export interface BusinessNeed {
+  id: string;
+  /** "order", "pickups", "refund_ask", "table", "crew_day_request", "quote_request", "booking_request", "visit_without_worker", "payout_failed", "dispute", "refund_returned"; more may come. */
+  type: string;
+  title: string;
+  line: string | null;
+  /** "you", or "pantopus" for what the business only has to know. */
+  turn: string;
+  turn_text: string;
+  deadline: string | null;
+  late: boolean;
+  /** A page of the web app. */
+  link: string;
+}
+
+export interface BusinessNeedsYou {
+  as_of: string;
+  time_zone: string;
+  /** The nearest deadline first. Only what this member may act on. */
+  items: BusinessNeed[];
+  /** What couldn't be read, a line each: never the same as nothing. */
+  unread: { key: string; line: string }[];
+}
+
+/** What needs this member at this business. A server from before it answers "Route not found". */
+export async function getBusinessNeedsYou(businessId: string): Promise<BusinessNeedsYou> {
+  return get<BusinessNeedsYou>(`/api/businesses/${businessId}/needs-you`);
 }
 
 /**

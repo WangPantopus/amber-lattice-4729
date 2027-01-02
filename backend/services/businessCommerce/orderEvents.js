@@ -219,8 +219,10 @@ async function placed(order, { autoAccepted = false, asksFirst = false } = {}) {
   const pickup = pickupText(order, business.timezone);
   // Which shop it is for, when the business has several.
   const at = places.get(order.location_id);
-  const brought = delivery().isBrought(order);
+  const brought = delivery().isSent(order);
+  const ships = brought && !delivery().isBrought(order);
   const said = pickup ? (autoAccepted ? `Accepted automatically. ${brought ? 'Delivery' : 'Pickup'} ${pickup}.` : `${brought ? 'Delivery' : 'Pickup'} ${pickup}. Tap to accept`)
+    : ships ? (autoAccepted ? 'Accepted automatically. Pack it to ship.' : `To be shipped. Accept by ${momentWords(order.accept_deadline_at, business.timezone)}`)
     : brought && !autoAccepted ? 'To be delivered. Tap to accept'
     : autoAccepted ? 'Accepted automatically. Start preparing it.' : 'Tap to accept';
   const why = asksFirst ? ". It wasn't accepted automatically: check you still have it, because its count is old." : '';
@@ -266,7 +268,7 @@ async function scheduledPrep(order) {
   const [first, business] = await Promise.all([customerFirstName(order), businessOf(order)]);
   const start = require('./pickupSlots').prepStartMs(order);
   await toTeam(order, { type: 'business_order_scheduled_prep', key: 'order-scheduled-prep',
-    title: `Order ${order.order_number} for ${first}: ${delivery().isBrought(order) ? 'delivery from' : 'pickup at'} ${views.clock(order.scheduled_for_at, business.timezone)}`,
+    title: `Order ${order.order_number} for ${first}: ${delivery().isSent(order) ? 'delivery from' : 'pickup at'} ${views.clock(order.scheduled_for_at, business.timezone)}`,
     body: start > Date.now() ? `Start preparing by ${views.clock(start, business.timezone)}` : 'Time to start preparing it',
     extra: { scheduled_for_at: views.iso(order.scheduled_for_at) } })
     .catch((err) => logger.warn('businessCommerce.team_notice_skipped', { orderId: order.id, error: err.message }));
@@ -311,9 +313,9 @@ async function accepted(order) {
   await toQueue(order);
   toBuyerSockets(order, business.name);
   const pickup = pickupText(order, business.timezone);
-  const brought = delivery().isBrought(order);
+  const brought = delivery().isSent(order);
   // When it is ready says nothing about when it comes, so no time is said that the shop didn't promise.
-  const later = "We'll tell you when it is on its way.";
+  const later = delivery().isBrought(order) || !brought ? "We'll tell you when it is on its way." : "We'll tell you when it ships.";
   await toBuyer(order, { type: 'order_accepted', title: `${business.name} accepted ${order.order_number}`,
     body: brought ? (pickup ? `Delivery ${pickup}` : later) : pickup ? `Pickup ${pickup}` : order.ready_by_at ? `Ready around ${views.clock(order.ready_by_at, business.timezone)}` : null });
   const ready = brought ? `${pickup ? ` They will bring it ${pickup}.` : ''} ${later}` : pickup ? ` Pick it up ${pickup}.`
@@ -367,7 +369,7 @@ async function moved(order, { quiet = false } = {}) {
   toBuyerSockets(order, business.name);
   if (order.closed_at) await settleHere(order, order.status === 'completed' ? 'handed over' : 'closed');
   // Packed isn't news to somebody it is brought to: they hear when it leaves (deliveryStep).
-  if (quiet || delivery().isBrought(order)) return;
+  if (quiet || delivery().isSent(order)) return;
   if (order.status === 'ready') {
     // Brought out to the car (carSide.js).
     const toCar = require('./carSide').isCarSide(order);
@@ -394,6 +396,7 @@ const NOT_BROUGHT = ['Message them about another time, or ask for your money bac
  * be: never where to, and no time nobody promised. Whoever is to bring it hears that it is theirs, or theirs no longer.
  */
 async function deliveryStep(order) {
+  if (!delivery().isBrought(order)) return shippingStep(order);
   const business = await businessOf(order);
   const { last: { step, actor, on }, rev, by, from, trips, how, why, state } = order.delivery;
   await toQueue(order);
@@ -440,6 +443,60 @@ async function deliveryStep(order) {
     // They heard that it was on its way, and it isn't.
     await tell({ type: 'order_not_delivered', title: `Order ${order.order_number} hasn't left yet`, body: "We'll tell you when it is on its way.", email: `Your order ${order.order_number} hasn't left ${business.name} yet. We'll tell you when it is on its way.` });
   }
+}
+
+/**
+ * The step a shipped order has just taken: once for each. The buyer hears that it shipped, that the shop says it was delivered, that it came back or
+ * was lost, and that it is there. Never the tracking number: that is on the order, for whoever may open it.
+ */
+async function shippingStep(order) {
+  const business = await businessOf(order);
+  const { last: { step }, rev, trips, how, why } = order.delivery;
+  const number = order.order_number;
+  await toQueue(order);
+  toBuyerSockets(order, business.name);
+  const tell = async ({ type, title, body, email }) => {
+    await toBuyer(order, { type, title, body, key: String(rev) });
+    await emailGuest(order, { subject: title, words: email });
+  };
+  const ask = order.customer_user_id ? 'Message them, or ask for your money back.' : 'Ask the shop, or ask for your money back.';
+  if (step === 'address') {
+    if (order.status !== 'placed') await toTeam(order, { type: 'business_order_address', key: `order-address:${rev}`, title: `Order ${number}: the address changed`, body: 'Open the order before you make the label.' });
+  } else if (step === 'ship') {
+    const again = trips > 1 ? ' again' : '';
+    const see = order.delivery.number ? ' Open your order to track it.' : '';
+    await tell({ type: 'order_on_its_way', title: `Order ${number} shipped${again}`, body: `From ${business.name}.${see}`, email: `${business.name} shipped your order ${number}${again}.${see}` });
+  } else if (step === 'said') {
+    await tell({ type: 'order_on_its_way', title: `Did order ${number} arrive?`, body: `${business.name} says it was delivered. Open your order to say so.`,
+      email: `${business.name} says your order ${number} was delivered. Did it arrive? Open your order to say so, or to get help.` });
+  } else if (step === 'lost') {
+    await tell({ type: 'order_not_delivered', title: `Order ${number} was lost on the way`, body: ask, email: `${business.name} says your order ${number} was lost on the way. ${ask}` });
+  } else if (step === 'back' && order.delivery.called_off_at) {
+    // It is being called off: they hear of that when it is.
+  } else if (step === 'back' && why === 'not_sent') {
+    await tell({ type: 'order_not_delivered', title: `Order ${number} hasn't shipped yet`, body: "We'll tell you when it does.", email: `Your order ${number} hasn't shipped yet. We'll tell you when it does.` });
+  } else if (step === 'back') {
+    const words = why === 'wrong_address' ? 'The address wasn’t right. Check it on your order.' : ask;
+    await tell({ type: 'order_not_delivered', title: `Order ${number} came back to ${business.name}`, body: words, email: `Your order ${number} came back to ${business.name}. ${words}` });
+  } else if (step === 'arrived') {
+    // Whoever said it themselves needs no notice; what staff read is news to both.
+    if (how === 'staff') await tell({ type: 'order_delivered', title: `Order ${number} was delivered`, body: 'The carrier says so. Is something wrong? Open your order.', email: `The carrier says your order ${number} was delivered. Is something wrong? Open your order.` });
+    await toTeam(order, { type: 'business_order_address', key: `order-arrived:${rev}`, title: `Order ${number} arrived`, body: how === 'staff' ? 'The carrier says so.' : 'Your customer says so.' });
+  }
+}
+
+/** It should have left by now. `day`: which day of being late. */
+async function shippingLate(order, day) {
+  await toTeam(order, { type: 'business_delivery_late', key: `shipping-late:${day}`, title: `Order ${order.order_number} should have shipped by now`, body: 'Ship it, tell your customer, or cancel it.' });
+}
+
+/** A parcel nobody has said anything of for a week: its buyer is asked, once for each time it shipped. */
+async function askArrived(order) {
+  const business = await businessOf(order);
+  const title = `Did order ${order.order_number} arrive?`;
+  const key = `ask:${order.delivery.trips || 1}`;
+  const told = await toBuyer(order, { type: 'order_on_its_way', title, body: `${business.name} shipped it a week ago. Open your order to say so, or to get help.`, key });
+  return told;
 }
 
 /** A notice to the one person who has an order with them, or had. */
