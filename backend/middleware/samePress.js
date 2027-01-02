@@ -8,9 +8,11 @@
  * address counts instead of the person, and the content, which names their email, counts as always.
  *
  * - A request with a `client_request_id` passes: its key decides, as before.
- * - Only a success is kept. After a refusal or a fault the second runs by itself.
+ * - So does anything but JSON (or no content at all): the files of an upload aren't compared, so two are never taken for one.
+ * - Only a success is kept, with its own status (200, 201). After a refusal or a fault the second runs by itself.
  * - The answer is kept when the first caller is gone: a lost connection is the usual reason for the second request.
- * - Never on something a person may mean twice (a chat message, a counter).
+ * - Never on something a person may mean twice (a chat message, a counter). Changing a thing, changing it again and
+ *   changing it back to the first within 3 seconds gives the first answer for the third.
  * - It is not what protects money. That stays with the database and with Stripe's keys.
  *
  * It lives in this process's memory: right for one API container, as we run now (scripts/deploy/backend.sh). It doesn't
@@ -49,7 +51,8 @@ function waitFor(entry) {
 }
 
 async function samePress(req, res, next) {
-  if (req.body?.client_request_id) return next();
+  const hasContent = Number(req.get('content-length')) > 0 || req.get('transfer-encoding') !== undefined;
+  if (req.body?.client_request_id || (hasContent && !req.is('json'))) return next();
   const key = keyOf(req);
   const first = presses.get(key);
   if (first) {
