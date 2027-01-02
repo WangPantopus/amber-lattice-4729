@@ -21,7 +21,9 @@ extension CrewDayPageModel {
     /// The minutes of a "Running late" for the route on screen that went out and was never answered. Some homes may not know of it,
     /// and nobody finishes it but the same press again.
     var lateUnheard: Int? {
-        guard busy != "late", let said = unanswered["late"]?.said.split(separator: " "), said.count == 2,
+        guard busy != "late", let press = unanswered["late"], !press.isOver else { return nil }
+        let said = press.said.split(separator: " ")
+        guard said.count == 2,
               String(said[1]) == route?.date ?? day?.offer.serviceDate else { return nil }
         return Int(said[0])
     }

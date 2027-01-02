@@ -16,10 +16,14 @@ enum CrewDayArrived {
         case "leave": now.status == "cancelled"
         case "access": before.access?.note != now.access?.note
         case "share": before.addressShared != now.addressShared
-        case "details": before.status != now.status || request(before) != request(now)
+        // The crew's price changes the status too, and the home's new details would be lost without a word.
+        case "details": request(before) != request(now) || (before.status != "price_pending" && now.status == "price_pending")
         case "photos": request(before) != request(now)
         case "dates": before.proposal != nil && now.proposal == nil
-        case "ask_date", "yes", "no", "end": asks(before.asks) != asks(now.asks)
+        case "ask_date": isAsked("date", by: "household", before.asks, now.asks)
+        case "yes": became(["answered", "moving"], before.asks, now.asks)
+        case "no": became(["refused"], before.asks, now.asks)
+        case "end": became(["taken_back"], before.asks, now.asks)
         case "gate_ready", "decline_extra": isGone(key, before.actions, now.actions)
         default: report(key, before.problem, now.problem)
         }
@@ -28,11 +32,10 @@ enum CrewDayArrived {
     /// A crew's step at one home.
     static func home(_ key: String, _ before: CrewDayHomePageDTO, _ now: CrewDayHomePageDTO) -> Bool {
         let (old, new) = (before.home, now.home)
+        if let asked = question(key, before, now) { return asked }
         if isGone(key, old.actions, new.actions) { return true }
         return switch key {
         case "quote": old.priceCents != new.priceCents
-        case "new_time", "ask_photo", "ask_address", "agree_date", "keep_date", "ask_end":
-            asks(before.asks) != asks(now.asks) || old.visitText != new.visitText
         case "damage":
             old.existingDamage?.note != new.existingDamage?.note
                 || old.existingDamage?.photos.count != new.existingDamage?.photos.count
@@ -44,10 +47,27 @@ enum CrewDayArrived {
         }
     }
 
+    /// The crew's questions, answers and new dates; nil for any other step. Their buttons go away as well when the home answers,
+    /// moves or leaves, so only the crew's own question or dates count.
+    private static func question(_ key: String, _ before: CrewDayHomePageDTO, _ now: CrewDayHomePageDTO) -> Bool? {
+        let (old, new) = (before.home, now.home)
+        return switch key {
+        case "ask_photo": isAsked("photo", by: "crew", before.asks, now.asks)
+        case "ask_address": isAsked("address", by: "crew", before.asks, now.asks)
+        case "agree_date": became(["offered", "answered", "moving"], before.asks, now.asks)
+        case "keep_date": became(["refused"], before.asks, now.asks)
+        case "ask_end": became(["taken_back"], before.asks, now.asks)
+        case "new_time": new.status == "new_dates" && (old.status != new.status || old.state.line != new.state.line)
+        default: nil
+        }
+    }
+
     /// A crew's step about its whole day. Nothing on the page says that a message to all its homes went out.
     static func day(_ key: String, _ before: CrewDayDetailDTO, _ now: CrewDayDetailDTO) -> Bool {
         switch key {
-        case "open", "cancel": before.status != now.status
+        case "open": before.status != now.status
+        // A worker who starts the day changes its status too.
+        case "cancel": before.status != now.status && now.status == "cancelled"
         case "move": before.can.move && !now.can.move
         case "team": before.assignedUserIds != now.assignedUserIds
         default: false
@@ -59,7 +79,25 @@ enum CrewDayArrived {
         switch key {
         case "change": before.months != now.months || before.fit != now.fit
         case "neighbors": before.neighbors != now.neighbors
-        default: before.status != now.status || offers(before) != offers(now)
+        case "still_right": before.can?.stillRight == true && now.can?.stillRight == false
+        case "renew": before.can?.renew == true && now.can?.renew == false
+        case "ask_others": before.can?.askOthers == true && now.can?.askOthers == false
+        default: offer(key, before.offers, now.offers)
+        }
+    }
+
+    /// Only the offer that was pressed: another crew's new one says nothing about it. The key is its id, alone for "choose".
+    private static func offer(_ key: String, _ before: [CrewDayProposalDTO], _ now: [CrewDayProposalDTO]) -> Bool {
+        let parts = key.split(separator: " ").map(String.init)
+        let chosen = before.first { $0.can?.changeMind == true }?.id
+        guard let id = key == "mind" ? chosen : parts.last,
+              let old = before.first(where: { $0.id == id }), let new = now.first(where: { $0.id == id }) else { return false }
+        return switch parts.count > 1 ? parts[0] : key {
+        case "works": (old.works == nil) != (new.works == nil) || old.works?.isFirst != new.works?.isFirst
+        case "recommend": old.recommendedByMe != new.recommendedByMe
+        case "again": !old.askedAgain && new.askedAgain
+        case "mind": new.status == "pending"
+        default: old.status != "chosen" && new.status == "chosen" && new.can?.changeMind == true
         }
     }
 
@@ -73,7 +111,12 @@ enum CrewDayArrived {
         switch key {
         case "report": words(before) != words(now)
         case "appeal": before?.can?.appeal == true && now?.can?.appeal != true
-        case _ where key.hasPrefix("case_"): offer(before) != offer(now)
+        // The report stays open, and its help can't be asked for twice.
+        case "case_help": before?.can?.help == true && now?.status == "open" && now?.can?.help == false
+        case "case_accept": isSameOffer(before, now) && now?.offer?.status == "accepted" && offer(before) != offer(now)
+        case "case_decline": isSameOffer(before, now) && now?.offer?.status == "declined" && offer(before) != offer(now)
+        // A new offer of the crew doesn't take the report back.
+        case "case_withdraw": before?.status == "open" && now?.status != "open"
         default: false
         }
     }
@@ -93,12 +136,19 @@ enum CrewDayArrived {
         return [problem.status, problem.offer?.id ?? "", problem.offer?.status ?? "", "\(problem.can?.appeal == true)"]
     }
 
-    private static func asks(_ asks: [CrewDayAskDTO]) -> [String] {
-        asks.map { "\($0.id) \($0.state)" }
+    private static func isSameOffer(_ before: CrewDayProblemDTO?, _ now: CrewDayProblemDTO?) -> Bool {
+        before?.offer != nil && before?.offer?.id == now?.offer?.id
     }
 
-    private static func offers(_ request: CrewDayRequestDTO) -> [String] {
-        request.offers.map { "\($0.id) \($0.status) \($0.works != nil) \($0.recommendedByMe)" }
+    /// A new question of the reader's own side, whatever became of older ones.
+    private static func isAsked(_ kind: String, by side: String, _ before: [CrewDayAskDTO], _ now: [CrewDayAskDTO]) -> Bool {
+        let known = Set(before.map(\.id))
+        return now.contains { $0.kind == kind && $0.by == side && !known.contains($0.id) }
+    }
+
+    /// A question that stood there already has one of these ends now.
+    private static func became(_ ends: Set<String>, _ before: [CrewDayAskDTO], _ now: [CrewDayAskDTO]) -> Bool {
+        before.contains { old in !ends.contains(old.state) && now.contains { $0.id == old.id && ends.contains($0.state) } }
     }
 }
 
@@ -108,11 +158,20 @@ struct CrewDayPress {
     let number = UUID().uuidString.lowercased()
     /// The words, or the minutes and the date: anything else is another press.
     let said: String
+    var at = Date()
+
+    /// After half an hour without an answer the same words are meant anew.
+    var isOver: Bool {
+        Date().timeIntervalSince(at) > 30 * 60
+    }
 }
 
 extension CrewDayPageModel {
     func number(of key: String, saying said: String) -> String {
-        if let press = unanswered[key], press.said == said { return press.number }
+        if let press = unanswered[key], press.said == said, !press.isOver {
+            unanswered[key]?.at = Date()
+            return press.number
+        }
         let press = CrewDayPress(said: said)
         unanswered[key] = press
         return press.number

@@ -69,12 +69,22 @@ struct CrewDayHomeSave: View {
         do {
             let now: CrewDayHomeSaveDTO = try await APIClient.shared.request(CrewDayEndpoints.homeSave(visit: visitId))
             // The sheet opened meanwhile, and what it shows is its own.
-            guard !isOpen else { return }
+            guard !isOpen else {
+                if !now.canSave, !now.saved { closed(now.why) }
+                return
+            }
             record = now
             if now.canSave || now.saved { refusal = nil }
         } catch {
-            if !isOpen, CrewDayErrors.deniesAccess(error) { record = nil }
+            guard CrewDayErrors.deniesAccess(error) else { return }
+            if isOpen { closed(CrewDayErrors.message(error)) } else { record = nil }
         }
+    }
+
+    /// Refused just after the sheet opened: the names of the home's people go at once, and the page says why.
+    private func closed(_ why: String?) {
+        (record, refusal) = (nil, why)
+        isOpen = false
     }
 }
 
