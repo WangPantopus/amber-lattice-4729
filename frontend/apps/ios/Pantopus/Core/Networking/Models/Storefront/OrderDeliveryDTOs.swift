@@ -130,11 +130,6 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
         isToBringBack = c.lenient(Bool.self, forKey: .isToBringBack) ?? false
         needsSeal = c.lenient(Bool.self, forKey: .needsSeal) ?? false
     }
-
-    /// How many of a line are still to be brought.
-    func left(of line: StorefrontOrderLineDTO) -> Int {
-        max(0, line.quantity - leftOut.flatMap(\.items).filter { $0.lineId == line.id }.reduce(0) { $0 + $1.quantity })
-    }
 }
 
 /// What is said of the photo at the door without asking for it: never where it was taken.
@@ -203,7 +198,7 @@ public struct OrderDeliveryPhotoDTO: Decodable, Sendable, Hashable, CustomString
 
 /// What bringing an order cost, as it was placed; each amount and word is the server's.
 public struct OrderFulfillmentDTO: Decodable, Sendable, Hashable {
-    /// "Delivery"; nil for an order that is picked up, which costs nothing extra and says nothing of it.
+    /// "Delivery" or "Shipping"; nil for an order that is picked up, which costs nothing extra and says nothing of it.
     public let label: String?
     /// "$5.00", or "Free".
     public let feeText: String?
@@ -234,8 +229,9 @@ public struct OrderFulfillmentDTO: Decodable, Sendable, Hashable {
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let isPickup = c.lenient(String.self, forKey: .mode) == FulfillmentWay.pickup.rawValue
-        label = isPickup ? nil : c.lenient(String.self, forKey: .label) ?? "Delivery"
+        let mode = c.lenient(String.self, forKey: .mode)
+        let way = mode == FulfillmentWay.shipping.rawValue ? "Shipping" : "Delivery"
+        label = mode == FulfillmentWay.pickup.rawValue ? nil : c.lenient(String.self, forKey: .label) ?? way
         feeText = c.lenient(String.self, forKey: .feeText)
         bigItems = c.lossyList(BigItem.self, forKey: .bigItems)
     }

@@ -5,13 +5,16 @@
  *
  * publication.js decides whether the task is an ordinary public one. The database decides, under locks, who is written
  * down and how many (reserve_task_leads): at most 12 businesses for a task and 3 tasks a day for a business. Nobody is
- * told by this: the task is in the business's own list when its team looks. Never throws, and never holds up a post.
+ * told by this: the task is in the business's own list when its team looks. A business that paused Pantopus's help
+ * (ai/businessPause.js) is shown nothing new, and nothing is made up for afterwards. Never throws, and never holds up a post.
  */
 
 const { setTimeout: delay } = require('node:timers/promises');
 const db = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const local = require('./localRequests');
+const { distanceOf } = require('../dispatch/candidates');
+const { businessPaused } = require('../ai/businessPause');
 
 const MOST = 12;
 const LOOKED_AT = 60;
@@ -22,7 +25,7 @@ async function fits({ business_user_id: id, rev, on_by: onBy }, task, work, post
   const profile = await local.profileOf(id);
   const choice = local.choiceOf(profile);
   return choice.on && choice.rev === rev && !local.pausedNow(choice) && local.wants(choice, work, task)
-    && await local.isOn(onBy) && await local.stillAllowed(id, choice)
+    && await local.isOn(onBy) && !(await businessPaused(id)) && await local.stillAllowed(id, choice)
     && local.mayHave(id, profile, task, work, posterId);
 }
 
@@ -49,6 +52,11 @@ async function matchTask(gigId, posterId) {
   const { data, error: unwritten } = await db.rpc('reserve_task_leads', {
     p_gig_id: gigId, p_scope_version: task.scopeVersion, p_updated_at: task.updatedAt,
     p_businesses: chosen.map((one) => one.business_user_id), p_revs: chosen.map((one) => one.rev),
+    // Kept together on the line: the location the distance was measured from, and the distance as it is said. A database
+    // that doesn't name the location yet (before 20261231130736) doesn't take them either.
+    ...(chosen.every((one) => one.location_id) && {
+      p_locations: chosen.map((one) => one.location_id), p_miles: chosen.map((one) => distanceOf(one.distance_m).miles),
+    }),
   });
   if (unwritten) throw unwritten;
   return data || [];

@@ -32,6 +32,7 @@ const { checkedTipsAndTax } = require('./invoices');
 const payLinks = require('./payLinks');
 const { senderQuote } = require('./senderQuote');
 const shared = require('./shared');
+const { PAYMENT_COLUMNS, lineOf } = require('../businessStatement');
 
 const { PAY_LINK_MIN, PAY_LINK_MAX } = payLinks;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -40,7 +41,8 @@ const WORDS_MAX = 120;
 const MAX_DAYS = 366;
 const MAX_LISTED = 20;
 // Money the crew was paid and still holds some of, as recount_business_customer counts it.
-const HELD = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial'];
+// With a refund on its way it was still paid; a hold being let go has the same status, and was never charged.
+const HELD = 'payment_status.in.(captured_hold,transfer_scheduled,transfer_pending,transferred,refunded_partial),and(payment_status.eq.refund_pending,captured_at.not.is.null)';
 
 const { fail } = guestCheckout;
 const invalid = (message, field) => fail(422, 'VALIDATION', message, { field });
@@ -199,7 +201,7 @@ async function paidBefore(row, viewer) {
   const crewId = row.business_user_id;
   const before = (payer) => {
     const query = payer(supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }))
-      .in('payment_status', HELD).or(`payee_id.eq.${crewId},metadata->>business_user_id.eq.${crewId}`)
+      .or(HELD).or(`payee_id.eq.${crewId},metadata->>business_user_id.eq.${crewId}`)
       .or(`metadata->>crew_day_link_id.is.null,metadata->>crew_day_link_id.neq.${row.crew_day_link_id}`);
     // A second part of this visit cannot turn the first into prior business.
     return row.crew_day_booking_id
@@ -355,7 +357,7 @@ async function linksOf(crewId) {
   if (!links.length) return { links: [], missing };
   const rows = await shared.readByIds(links.map((link) => link.id), (ids) => supabaseAdmin.from('BusinessInvoice')
     .select('id, crew_day_link_id, customer_label, recipient_user_id, guest_name, status, total_cents, fee_basis, paid_at, '
-      + 'payment:payment_id(amount_total, refunded_amount, amount_platform_fee, payment_status)')
+      + `payment:payment_id(${PAYMENT_COLUMNS})`)
     .in('crew_day_link_id', ids).not('paid_at', 'is', null).order('paid_at'));
   const names = await shared.personNames(rows.map((row) => row.recipient_user_id));
   const views = await Promise.all(links.map(async (link) => {
@@ -374,7 +376,7 @@ async function linksOf(crewId) {
       state_text: { stopped: 'Stopped', ended: `Closed after ${until}`, crew: 'Not taking payments', paused: 'Paused with all paid Crew Days' }[why] || (until ? `Open through ${until}` : 'Open'),
       keeps_text: `Pantopus keeps ${quote.pantopus_fee_text} of each house's payment (${quote.fee_pct}%), card processing included. The crew gets ${quote.you_get_text}${link.tax_cents ? ', its sales tax included' : ''}.`,
       paid_text: paid.length ? `${paid.length} paid, ${shared.money(sum((payment) => payment.amount_total))}${back ? `, ${shared.money(back)} refunded` : ''}. `
-        + `Pantopus kept ${shared.money(sum((payment) => (payment.payment_status === 'refunded_full' ? 0 : payment.amount_platform_fee)))}.` : 'Nobody has paid yet.',
+        + `Pantopus kept ${shared.money(sum((payment) => lineOf(payment).fee))}.` : 'Nobody has paid yet.',
       paid: paid.map((row) => ({
         ...row,
         who: shared.withHouse(row, row.recipient_user_id ? names.get(String(row.recipient_user_id))?.short || 'A customer' : guestCheckout.guestShortName(row.guest_name)),

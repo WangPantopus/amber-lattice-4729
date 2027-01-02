@@ -59,7 +59,7 @@ function needs(day, week, rows, now = Date.now()) {
 async function placesIn(weeks) {
   const out = new Map(weeks.map((week) => [week, { ids: Array.from({ length: limit() }, (_, i) => idOf(week, i + 1)), taken: [] }]));
   const weekById = new Map([...out].flatMap(([week, { ids }]) => ids.map((id) => [id, week])));
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id, crew_day_id, created_at').in('id', [...weekById.keys()]);
+  const { data, error } = await store.inParts([...weekById.keys()], 100, (some) => supabaseAdmin.from('CrewDayEvent').select('id, crew_day_id, created_at').in('id', some));
   if (error) throw store.unavailable(KIND, error);
   if (!data.length) return out;
   const dayIds = [...new Set(data.map((e) => e.crew_day_id))];
@@ -137,10 +137,13 @@ async function takeForRain(day) {
   if (rain && pilot.calledOff(day) && await takeOne(day, weekOf(rain.date)) === false) throw full(weekOf(rain.date), true);
 }
 
-/** The pilot's very first day is on a Wednesday. Answers why this date can't be it, or null. */
+/**
+ * The pilot's very first day is on a Wednesday. Answers why this date can't be it, or null. Only a day on this date or before it counts as the first: once a Wednesday is open, an earlier
+ * Thursday would still be the pilot's first visit. Asked when a date is picked and when a day opens, never of one that is open already.
+ */
 async function whyNotFirst(date, except = null) {
   if (pilot.setting.ended() || !pilot.RULES.first_weekday || DateTime.fromISO(date).weekday === pilot.RULES.first_weekday) return null;
-  let query = supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').eq('pilot->>payout_rules', '1').is('pilot->>no_limits', null).in('status', ['open', 'in_progress', 'done']).limit(1);
+  let query = supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').eq('pilot->>payout_rules', '1').is('pilot->>no_limits', null).in('status', ['open', 'in_progress', 'done']).lte('service_date', date).limit(1);
   if (except) query = query.neq('id', except);
   const { data, error } = await query;
   if (error) throw store.unavailable('pilot_first', error);

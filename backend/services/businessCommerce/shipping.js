@@ -133,4 +133,4 @@ async function mayStand(businessUserId, stored, change) {
   if (open) throw invalid(open, `Choose ${names[open]} first.`);
 }
 
-module.exports = { stands, resolve, check, moneyKey, merged, mayStand, homeState, teamView };
+module.exports = { stands, resolve, check, moneyKey, merged, mayStand, homeState, stillMissing, teamView };

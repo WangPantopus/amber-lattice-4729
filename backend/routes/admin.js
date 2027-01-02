@@ -132,6 +132,18 @@ router.get('/deals/measure', async (req, res, next) => {
   }
 });
 
+/** GET /api/admin/assistant/scorecard: how useful, safe and costly Pantopus AI is, by product and week (services/ai/scorecard.js). Counts only; small groups aren't shown. */
+router.get('/assistant/scorecard', async (_req, res) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await require('../services/ai/scorecard').read());
+  } catch (err) {
+    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('admin.assistant.scorecard.error', { error: err.message });
+    res.status(503).json({ error: "We couldn't read this right now. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
 // ── GET /property-records/report?days=7 — county records: what was asked for, who answered ──
 // Per county: lookups answered and unanswered, what to build next, what's ready to go live,
 // and calls to each vendor (ATTOM's must be zero). Counts only.

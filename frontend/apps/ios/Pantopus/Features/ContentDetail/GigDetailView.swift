@@ -499,6 +499,7 @@ public struct GigDetailView: View {
             // While one waits for its answer it stands at the top of the page.
             if !newTimeIsAsked { newTimeCard }
             endingCard
+            GigCasesSection(viewModel: viewModel, toast: $toast)
             if let stage = viewModel.newPriceStage {
                 GigNewPriceCard(
                     viewModel: viewModel,

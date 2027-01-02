@@ -175,9 +175,9 @@ async function mustHaveSeen(booking, day, operatorId, amount, note) {
   const what = last ? `${name} ${last.refund_id ? `gave back ${sum}` : `took ${sum} off`} at ${at}.` : 'This visit got cheaper, or money went back, since it was booked.';
   // A refund that the household's bank sent back stays counted as given back, and is made again from the list of those (../returnedRefunds.js), never by a second decision here.
   const owed = now.back_cents ? await giveBack().notArrived(booking) : 0;
-  const stands = `It costs ${rules.formatReceipt(now.price_cents)} now${now.back_cents ? `, and ${rules.formatReceipt(now.back_cents)} was given back` : ''}.${owed ? ` Their bank sent ${rules.formatReceipt(owed)} of it back to us. Make that refund again in Stripe.` : ''}`;
+  const stands = booking.status === 'cancelled' ? 'The charge was canceled, so there is nothing to take off or give back.' : `It costs ${rules.formatReceipt(now.price_cents)} now${now.back_cents ? `, and ${rules.formatReceipt(now.back_cents)} was given back` : ''}.${owed ? ` Their bank sent ${rules.formatReceipt(owed)} of it back to us. Make that refund again in Stripe.` : ''}`;
   await money.patch(booking.id, { proposal: { ...(booking.proposal || {}), staff_told: [...(booking.proposal?.staff_told || []), { by: operatorId, amount_cents: amount, note: note || null, ...now, at: nowIso() }].slice(-10) } }, asRead(booking));
-  throw Object.assign(new CrewDayError(409, 'CHANGED', `Nothing was done now. ${what} ${stands} To do more, write a different note.`), { now: booking.id });
+  throw Object.assign(new CrewDayError(409, 'CHANGED', `Nothing was done now. ${what} ${stands}${booking.status === 'cancelled' ? '' : ' To do more, write a different note.'}`), { now: booking.id });
 }
 /** The visit as it is now, and that nothing was done a second time: never silent, since somebody may really have meant it twice. */
 function saidAlready(booking, day, was) {
@@ -242,7 +242,7 @@ async function act(bookingId, operatorId, body) {
       if (giveBack().pending(after)) throw new CrewDayError(409, 'REFUND_PENDING', `You already decided this at ${rules.formatTime(at, day.timezone)}. ${giveBack().text(after, 'operator')}`);
       return saidAlready(after, day, { amount_cents: to - from, at, refund_id: true });
     }
-    throw new CrewDayError(409, 'REFUND_PENDING', `A refund is still on its way. ${giveBack().text(booking, 'operator')}`);
+    throw new CrewDayError(409, 'REFUND_PENDING', `${giveBack().looked(booking) ? '' : 'A refund is still on its way. '}${giveBack().text(booking, 'operator')}`);
   }
   if (body.action === 'release' || body.action === 'resolve') {
     if (!note) throw invalid('Write a note for the household and the crew.', 'note');
@@ -252,7 +252,7 @@ async function act(bookingId, operatorId, body) {
       body.action === 'release' && booking.status === 'done' && !looking ? { charge_due_at: nowIso() } : {});
     if (settled.status === 'paid') await money.resumePayout(settled);
     const after = body.action === 'release' && settled.status === 'done' && !looking ? await money.charge(settled, { reason: 'released' }) : settled;
-    await tell(after, after.status === 'paid' && settled.status === 'done' ? await cards.chargedText(after) : looking ? `We checked the crew's late report. We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : 'Your case is closed.');
+    await tell(after, after.status === 'paid' && settled.status === 'done' ? await cards.chargedText(after) : looking ? `We checked the crew's late report. ${again.chargesItself(after) ? `We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : again.LOOK}` : 'Your case is closed.');
     return after;
   }
   if (body.action !== 'refund') throw invalid('Pick note, clear, release, refund or resolve.', 'action');

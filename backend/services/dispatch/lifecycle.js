@@ -493,7 +493,7 @@ async function captureFor(dispatch, options = {}) {
     state = 'released';
   }
   // Taken (also when part or all of it has since gone back, or a dispute is open on it): nothing more to take.
-  if (['captured', 'refunded_part', 'refunded', 'disputed'].includes(state) || (options.frozen && state === 'frozen')) return;
+  if (['captured', 'refund_pending', 'refunded_part', 'refunded', 'disputed'].includes(state) || (options.frozen && state === 'frozen')) return;
   if (state === 'capture_pending') throw fail(503, 'UNAVAILABLE', 'The payment is still going through. Try again in a moment.');
   throw fail(409, 'PAYMENT_NOT_AUTHORIZED', "The card hold for this isn't there any more. Pay again to finish.", { dispatchId: dispatch.id });
 }
@@ -657,8 +657,9 @@ async function attention({ user, dispatchId, businessId = null }) {
  *  - The requester, once scheduled: free while no deposit is paid. With one paid, the deposit is the business's to
  *    refund (Wave C's rule): 409 DEPOSIT_PAID with the two ways on (message the business; report a problem).
  *  - The accepted business, while scheduled or on the way: Wave C's own call-off, the deposit refunded in full first.
+ * `reason` is the requester's, if they chose one (store.CANCEL_REASONS); from whoever does the job none is kept.
  */
-async function cancel({ user, dispatchId, businessId = null }) {
+async function cancel({ user, dispatchId, businessId = null, reason = null }) {
   const party = await partyOf(user, dispatchId, businessId).catch(async (err) => {
     // A dispatch with nobody accepted has only its requester.
     if (err.code !== 'NOT_FOUND') throw err;
@@ -668,7 +669,7 @@ async function cancel({ user, dispatchId, businessId = null }) {
   if (dispatch.status === 'cancelled') return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
   // With no Wave C quote behind it (a favor, paid help, a Crew Day): called off freely by either side until the work
   // is reported done, and any card hold is let go in full.
-  if (!dispatch.linked_quote_id && ['favor', 'individual_paid', 'crew_day'].includes(dispatch.route_mode)) return cancelOnRail(dispatch, party, user);
+  if (!dispatch.linked_quote_id && ['favor', 'individual_paid', 'crew_day'].includes(dispatch.route_mode)) return cancelOnRail(dispatch, party, user, reason);
   const quote = dispatch.linked_quote_id ? (await quoteLink.readQuotes([dispatch.linked_quote_id])).get(String(dispatch.linked_quote_id).toLowerCase()) : null;
 
   if (party.side === 'business') {
@@ -702,7 +703,7 @@ async function cancel({ user, dispatchId, businessId = null }) {
       }
     }
     if (['drafting', 'routing', 'offers_ready'].includes(dispatch.status)) {
-      await store.transition(dispatch.id, ['drafting', 'routing', 'offers_ready'], 'cancelled', { actor: 'origin', actor_id: user.id });
+      await store.cancelAs(dispatch.id, ['drafting', 'routing', 'offers_ready'], { actor: 'origin', actor_id: user.id }, reason);
       return { dispatchId: dispatch.id };
     }
   }
@@ -729,7 +730,7 @@ async function cancel({ user, dispatchId, businessId = null }) {
         { dispatchId: dispatch.id, room_id: job.room_id || null, paid_text: money(paid), doors: ['message_business', 'attention'] });
     }
   }
-  const moved = await store.transition(dispatch.id, ['scheduled', 'changed', 'in_motion'], 'cancelled', { actor: 'origin', actor_id: user.id });
+  const moved = await store.cancelAs(dispatch.id, ['scheduled', 'changed', 'in_motion'], { actor: 'origin', actor_id: user.id }, reason);
   if (!moved.replayed && !job) await quoteLink.cancelledNotices(moved.dispatch, { by: 'requester' });
   return { dispatchId: dispatch.id };
 }
@@ -769,7 +770,7 @@ async function completeBySystem(dispatch) {
  * Cancel for a dispatch on the dispatch rail or with no money at all. The status moves first; the hold is let go
  * right after, and again by the sweep if that fails (a hold on a cancelled dispatch is never taken).
  */
-async function cancelOnRail(dispatch, party, user) {
+async function cancelOnRail(dispatch, party, user, reason) {
   const before = ['drafting', 'routing', 'offers_ready'];
   const during = ['scheduled', 'changed', 'in_motion'];
   if (party.side === 'business' && !during.includes(dispatch.status)) throw invalidState(dispatch.id);
@@ -784,7 +785,7 @@ async function cancelOnRail(dispatch, party, user) {
       throw invalidState(dispatch.id);
     }
   }
-  const moved = await store.transition(dispatch.id, before.includes(dispatch.status) ? before : during, 'cancelled', actor);
+  const moved = await store.cancelAs(dispatch.id, before.includes(dispatch.status) ? before : during, actor, party.side === 'requester' ? reason : null);
   await releaseHolds(moved.dispatch);
   if (!moved.replayed && dispatch.accepted_fulfiller_id) {
     if (party.side === 'requester' && dispatch.accepted_fulfiller_type === 'person') {
@@ -799,26 +800,52 @@ async function cancelOnRail(dispatch, party, user) {
 /**
  * POST /api/dispatch/:id/refund. The one who was paid gives all of it back by their own tap, while it has not been
  * paid out yet: a person themself, or for a business whoever handles its money. The same request never refunds twice.
- * The dispatch then reads `refunded`. Part refunds, and anything after a payout, are the Pantopus team's.
+ * The dispatch reads `refunded` once the money is back (afterGiveBack), not while Stripe says pending. Part refunds, and anything after a payout, are the Pantopus team's.
  */
 async function refund({ user, dispatchId, businessId = null }) {
   const dispatch = await asFulfiller(user, dispatchId, businessId, 'finance.manage');
   if (dispatch.status === 'refunded') return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
   if (!onRail(dispatch) || !dispatch.payment_id || !['confirmed', 'recorded'].includes(dispatch.status)) throw invalidState(dispatch.id);
+  let back;
   try {
-    await payments().refund(dispatch.payment_id, {
-      actor: 'payee', reason: 'requested_by_customer', requestId: invoicePayments().uuidFrom(`dispatch-refund:${dispatch.id}`),
-    });
+    back = await payments().giveBack(dispatch.payment_id, { requestId: invoicePayments().uuidFrom(`dispatch-refund:${dispatch.id}`) });
   } catch (err) {
+    if (['REFUND_ACTIVE', 'REFUND_NOT_TAKEN'].includes(err.code)) throw err;
     if (err.statusCode && err.statusCode < 500) throw fail(409, 'INVALID_STATE', "This can't be given back here any more. Write to Pantopus support.", { dispatchId: dispatch.id });
     throw err;
   }
+  if (back === 'refused') throw payments().refundRefused(dispatch.id);
+  if (back === 'returned') await endRefunded(dispatch);
+  return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
+}
+
+/** What was given back has arrived: the dispatch ends as refunded, and who paid hears it, once. */
+async function endRefunded(dispatch) {
   const moved = await store.transition(dispatch.id, ['confirmed', 'recorded'], 'refunded', { actor: 'system' });
   if (!moved.replayed) {
     await notices.toRequester(moved.dispatch, { type: 'dispatch_payment', title: `Refunded: ${money(dispatch.price_cents)}`,
       body: `${notices.what(dispatch)}: your payment was given back in full.`, idempotencyKey: `dispatch-refunded:${dispatch.id}` });
   }
-  return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
+}
+
+/**
+ * Stripe said how the refund (`asked`) stands that the payee gave: the money is back, or it was refused. Then the dispatch is as
+ * it was and can be given back again; whoever gave it back hears it, and who paid, as both could read that it was on its way.
+ */
+async function afterGiveBack(dispatch, asked, refused) {
+  if (!refused) return endRefunded(dispatch);
+  const title = "A refund didn't go through";
+  const key = `dispatch-refund-refused:${asked.id}`;
+  const body = `${notices.what(dispatch)}: the bank didn't accept it, so the ${money(dispatch.price_cents)} hasn't gone back. It is held and isn't paid out to you. Open it to give it back again, or write to the Pantopus team.`;
+  const payee = dispatch.accepted_fulfiller_id;
+  if (dispatch.accepted_fulfiller_type === 'business') {
+    await notices.toTeam(payee, { type: 'dispatch_payment', permissions: ['finance.manage'], title, body, link: notices.businessLink(payee, dispatch.id),
+      metadata: { dispatch_id: dispatch.id, business_id: payee }, idempotencyKeyPrefix: key });
+  } else {
+    await notices.toPerson(payee, dispatch, { type: 'dispatch_payment', title, body, idempotencyKey: key });
+  }
+  await notices.toRequester(dispatch, { type: 'dispatch_payment', title,
+    body: `${notices.what(dispatch)}: your bank didn't accept it, so nothing has come back to your card. The money is held. They can send it again, and the Pantopus team knows.`, idempotencyKey: `${key}:payer` });
 }
 
 /**
@@ -898,7 +925,11 @@ async function captureConfirmed(dispatch) {
   if (!onRail(dispatch) || !['confirmed', 'recorded'].includes(dispatch.status)) return false;
   const list = await payments().paymentsOf(dispatch);
   const waiting = list.filter((payment) => payment.payment_status === 'authorized' && (payment.metadata?.role || 'price') !== 'deposit');
-  const frozen = list.some((payment) => payment.payout_after === 'infinity' && !payment.transfer_completed_at && payment.payment_status !== 'disputed');
+  let frozen = false;
+  for (const payment of list) {
+    // Held because its refund was refused: that isn't a hold that somebody forgot.
+    if (payment.payout_after === 'infinity' && !payment.transfer_completed_at && payment.payment_status !== 'disputed' && !(await payments().waitsForRefund(payment, dispatch))) frozen = true;
+  }
   const untold = dispatch.status === 'confirmed' && dispatch.dispatch_kind === 'service';
   if (!waiting.length && !frozen && !untold) return false;
   if (waiting.length) await captureFor(dispatch);
@@ -968,7 +999,7 @@ async function payConfirm({ user, dispatchId }) {
 }
 
 module.exports = {
-  decline, quote, preview, approve, setAccess, status, complete, completeBySystem, record, releaseAfterConfirm, attention, cancel, endBetween, endForBlock, pauseForSupport, refund, pay, payConfirm, releaseHolds,
+  decline, quote, preview, approve, setAccess, status, complete, completeBySystem, record, releaseAfterConfirm, attention, cancel, endBetween, endForBlock, pauseForSupport, refund, afterGiveBack, pay, payConfirm, releaseHolds,
   captureFor, onRail, landConfirm, captureConfirmed, tellUnrecorded, RAIL_MODES,
   ACCESS_KINDS, trades,
 };

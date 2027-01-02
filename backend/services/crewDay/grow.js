@@ -40,10 +40,10 @@ function learnedFrom(days) {
   const failed = sum(days.map(({ day, rows, events }) => worth.tries(rows, events, day.timezone).homes));
   const paid = days.flatMap(({ rows }) => rows.filter((b) => b.paid_at));
   const off = (b) => (b.line_items || []).filter((item) => item.kind === 'credit').reduce((total, item) => total - item.price_cents, 0);
-  const asked = sum(paid.map((b) => b.price_cents + off(b)));
+  const asked = sum(paid.map((b) => b.price_cents - rules.givenBackBefore(b) + off(b)));
   return { days: days.length, since: days.map(({ day }) => day.service_date).sort()[0], day_ids: days.map(({ day }) => day.id), homes_of: Object.fromEntries(days.map(({ day, rows }) => [day.id, worth.worked(rows).length])),
     least_minutes_at: at.length >= LEARN.least ? Math.min(...at.map((one) => one.minutes / one.homes)) : null, minutes_at: at.length >= LEARN.least ? sum(at.map((one) => one.minutes)) / sum(at.map((one) => one.homes)) : null, minutes_between: ways.length >= LEARN.least ? sum(ways.map((one) => one.minutes)) / sum(ways.map((one) => one.ways)) : null,
-    failed: done + failed ? failed / (done + failed) : 0, back: asked ? sum(paid.map((b) => off(b) + (b.refunded_cents || 0))) / asked : null };
+    failed: done + failed ? failed / (done + failed) : 0, back: asked ? sum(paid.map((b) => off(b) + (b.refunded_cents || 0) - rules.givenBackBefore(b))) / asked : null };
 }
 
 /** The same for a crew's newest finished days of this work, or null under three of them. */
@@ -134,10 +134,12 @@ async function wanting(day, room) {
 
 async function dayOf(day, rows, reader, learnedOf) {
   const reads = require('./reads');
-  const card = reads.dayCard(day, rows.filter((b) => !rules.asking(b)));
+  const onRoute = (day.assigned_user_ids || []).map(String).includes(String(reader.userId));
+  const card = reads.dayCard(day, rows.filter((b) => !rules.asking(b)), { opens: reader.canEdit || onRoute, canEdit: reader.canEdit, seesMoney: reader.seesMoney });
   const places = require('./lengths').leftOn(day, rows) ?? require('./places').leftOf(day, card.committed);
   const least = require('./dayTime').shortest(day);
-  const { free, longest } = reads.freeOn(day, rows);
+  // Whoever only looks would tell from it that somebody is busy, and for how long (./reads.js, crewDay).
+  const { free, longest } = reads.freeOn(reader.canEdit ? await require('./places').withOutside(day) : day, rows);
   const enough = day.minutes_per_home ? longest >= least : null;
   const fits = places > 0 && enough !== false;
   const waiting = rows.filter((b) => b.status === 'waitlisted').length;
@@ -162,11 +164,11 @@ async function dayOf(day, rows, reader, learnedOf) {
   };
 }
 
-/** What this person may see and do at this crew: { canEdit, seesMoney }. */
+/** What this person may see and do at this crew: { userId, canEdit, seesMoney }. */
 async function readerOf(businessId, userId) {
   const { crewAccess } = require('./days');
   const [canEdit, finance] = await Promise.all([crewAccess(businessId, userId, 'profile.edit'), crewAccess(businessId, userId, 'finance.view')]);
-  return { canEdit: canEdit.hasAccess, seesMoney: canEdit.hasAccess || finance.hasAccess };
+  return { userId, canEdit: canEdit.hasAccess, seesMoney: canEdit.hasAccess || finance.hasAccess };
 }
 
 /** One coming day as its card on that page, for somebody of its crew, or null when it takes no homes now (./namedReads.js). `day` and `rows` were read, and whose they are was asked. */

@@ -269,7 +269,7 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
     // For the hourly job: Stripe refused it in this very call, and it isn't the silence of an earlier one.
     ...(scheduler && refusedNow ? { refused: true } : {}) });
   if (isEnded(data.attempt) && intent) { await letGoLate(intent, data.attempt); intent = null; }
-  if (!intent && !isEnded(data.attempt) && Date.now() - Date.parse(data.attempt.requested_at) > SILENCE_MS) await endAttempt();
+  if (!intent && !isEnded(data.attempt) && Date.now() - Date.parse(data.attempt.requested_at) > SILENCE_MS) await endAttempt({ tell: mode !== 'cancel' }); // (Called off next, both hear only that.)
   // Its day has passed and Stripe hasn't ended it yet: it can't be charged any more, and it stands in the way of the next.
   if (mode === 'resume' && intent?.status === 'requires_capture' && Date.parse(data.payment.authorization_expires_at) <= Date.now()) {
     await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `gig-hold-over:${data.attempt.id}` });
@@ -373,4 +373,4 @@ async function turnedUp(intent) {
   }
 }
 
-module.exports = { turnedUp, tellRefused, tellDeclined, tellHelperNotHeld, declinedKey, recover, discover, proof, response };
+module.exports = { SILENCE_MS, turnedUp, tellRefused, tellDeclined, tellHelperNotHeld, declinedKey, recover, discover, proof, response };

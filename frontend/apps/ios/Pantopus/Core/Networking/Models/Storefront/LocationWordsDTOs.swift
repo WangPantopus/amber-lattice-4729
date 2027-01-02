@@ -60,3 +60,9 @@ public struct LocationWordsChange: Encodable, Sendable, Hashable {
         try changes.encode(to: encoder)
     }
 }
+
+/// `delivery` or `shipping`, and what it costs there: "Shipping, $6.99 \u{00B7} Free from $50.00".
+public struct ShopWayDTO: Decodable, Sendable, Hashable {
+    public let kind: String
+    public let text: String
+}

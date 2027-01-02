@@ -67,6 +67,8 @@ data class PublicEventTypeView(
     @Json(name = "address_needed") val addressNeeded: Boolean? = null,
     /** Opaque revision of the terms shown for a business service, when provided. */
     @Json(name = "terms_revision") val termsRevision: String? = null,
+    @Json(name = "allow_invitee_cancel") val allowInviteeCancel: Boolean? = null,
+    @Json(name = "allow_invitee_reschedule") val allowInviteeReschedule: Boolean? = null,
 )
 
 /** `GET /api/public/book/:slug` — page + status + bookable event types. */
@@ -142,6 +144,8 @@ data class PublicBookingCreatedResponse(
     @Json(name = "host_name") val hostName: String? = null,
     /** The package session that paid for it; null when none was used. */
     val credit: UsedCreditDto? = null,
+    /** Present only for the original coupon reservation returned by a new checkout. */
+    @Json(name = "coupon_reservation_version") val couponReservationVersion: String? = null,
 )
 
 /** One session of a package, used on a booking, and how many are left. */
@@ -267,6 +271,9 @@ data class PublicCreateBookingRequest(
     @Json(name = "credit_id") val creditId: String? = null,
     /** Who they want to do it, from [PublicSlotsResponse.hosts]; left out for anyone. */
     @Json(name = "requested_host_id") val requestedHostId: String? = null,
+    /** The review applies to the same account and terms, including on a one-use invitation. */
+    @Json(name = "terms_revision") val termsRevision: String? = null,
+    @Json(name = "expected_actor_id") val expectedActorId: String? = null,
 )
 
 /** Body for `POST /api/public/booking/:token/reschedule`. */

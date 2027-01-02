@@ -98,6 +98,9 @@ async function workedOut(day, stretches, rows = []) {
 /** The same kinds, with room for the homes that are there and for nobody else: the day's team can't go (./teams.js). */
 const asTheyAre = (mixed, day, rows) => ({ ...mixed, fit: [countOf(mixed.kinds, here(day, rows))] });
 
+/** The same kinds, and nothing beyond what `held` says, which is from before (./places.js, `most`). Where the crew changed its kinds since, its number of homes alone holds. */
+const noMoreThan = (mixed, held) => (mixed && held && JSON.stringify(mixed.kinds.map(({ options, minutes }) => [options, minutes])) === JSON.stringify(held.kinds.map(({ options, minutes }) => [options, minutes])) ? { ...mixed, fit: mixes.both(mixed.fit, held.fit) } : mixed);
+
 /** Which of these homes were asked from the line: a Set of ids. */
 async function askedFromLine(askingIds) {
   if (!askingIds.length) return new Set();
@@ -116,6 +119,9 @@ function more(day, rows, homes = here(day, rows)) {
 }
 /** The most homes that still fit, or null where the day counts homes alone. */
 const leftOn = (day, rows) => (kept(day) ? mixes.mostOf(more(day, rows)) : null);
+
+/** Whether this home fits beside these, by the mixes worked out for the day just now. Where there are none, homes are counted alone (./places.js). */
+const beside = (mixed, day, homes, home) => !mixed || mixes.fits(countOf(mixed.kinds, here(day, [...homes, home])), mixed.fit);
 
 /** Which of these homes, one after the other, fit on a day that mixes lengths beside those that reserved: a Set of ids. */
 function fitting(day, rows, homes) {
@@ -241,4 +247,4 @@ function minutesFor(raw, day, booking) {
 /** What a home pays for, without what only its crew said. */
 const forHome = (items) => (items || []).map(({ minutes: _minutes, scope: _scope, tax_basis: _basis, ...item }) => item);
 
-module.exports = { on, ready, inDatabase, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, askedFromLine, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };
+module.exports = { on, ready, inDatabase, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, noMoreThan, askedFromLine, beside, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };

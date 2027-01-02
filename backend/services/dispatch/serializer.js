@@ -304,6 +304,9 @@ const crewDayOf = (dispatch) => require('./crewDays').viewFor(dispatch);
 
 const NO_ACTIONS = { route: false, approve: false, cancel: false, confirm: false, attention: false, mark_in_motion: false, report_done: false, quote: false, accept: false, decline: false, pay: false, refund: false };
 
+// As they said it (store.CANCEL_REASONS); "other" says nothing more.
+const CANCELLED_BECAUSE = { changed_plans: ': your plans changed', found_someone_else: ': you found someone else', too_expensive: ': too expensive' };
+
 function requesterText(dispatch, quotes, approved) {
   const when = dispatch.scheduled_start_at ? ` for ${scope.dayLabel(dispatch.scheduled_start_at, zoneFor(dispatch))}` : '';
   switch (dispatch.status) {
@@ -320,7 +323,8 @@ function requesterText(dispatch, quotes, approved) {
     case 'recorded': return 'Done';
     case 'needs_attention': return 'Paused: the Pantopus team has been told';
     case 'unfilled': return ['favor', 'individual_paid'].includes(dispatch.route_mode) ? 'Nobody could take this one' : 'No quotes came in';
-    case 'cancelled': return 'Cancelled';
+    // Why is the requester's own: whoever was asked or does it reads the plain word.
+    case 'cancelled': return `Cancelled${CANCELLED_BECAUSE[dispatch.cancellation_reason] || ''}`;
     case 'refunded': return 'Refunded';
     default: return '';
   }
@@ -524,7 +528,7 @@ function forFulfiller(dispatch, invite, context, { distance = null, supportUrl =
       mark_in_motion: status === 'scheduled',
       report_done: ['scheduled', 'in_motion'].includes(status),
       // Their own money, given back in full while it hasn't been paid out (the dispatch rail only).
-      refund: Array.isArray(payment) && ['confirmed', 'recorded'].includes(status) && payment.some((one) => one.state === 'captured' && one.paid_out === false),
+      refund: Array.isArray(payment) && ['confirmed', 'recorded'].includes(status) && payment.some((one) => ['captured', 'frozen'].includes(one.state) && one.paid_out === false),
     },
   };
 }
@@ -580,7 +584,7 @@ async function distancesFor(pairs) {
   try {
     const [homes, places] = await Promise.all([
       supabaseAdmin.from('Home').select('id, location, map_center_lat, map_center_lng').in('id', homeIds),
-      supabaseAdmin.from('BusinessLocation').select('business_user_id, location, is_primary').in('business_user_id', businessIds).eq('is_active', true),
+      supabaseAdmin.from('BusinessLocation').select('business_user_id, location, location_type, is_primary, is_customer_facing, show_exact_location').in('business_user_id', businessIds).eq('is_active', true),
     ]);
     if (homes.error || places.error) throw homes.error || places.error;
     const pointOf = (row) => {
@@ -592,22 +596,24 @@ async function distancesFor(pairs) {
       const point = pointOf(row);
       return [key(row.id), point ? coarsePoint(point) : null];
     }));
-    const placePoints = new Map();
-    for (const row of places.data) if (row.is_primary || !placePoints.has(key(row.business_user_id))) placePoints.set(key(row.business_user_id), pointOf(row));
+    // A business is measured from its nearest place, as the search that found it did: the places that count there (SQL business_branch_shown).
+    const counts = (row) => row.is_primary || (row.location_type === 'mailing_only' ? row.show_exact_location === true : row.location_type !== 'warehouse' || row.is_customer_facing === true);
+    const placePoints = new Map(businessIds.filter((id) => places.data.some((row) => key(row.business_user_id) === key(id))).map((id) => [key(id), []]));
+    for (const row of places.data) if (counts(row)) placePoints.get(key(row.business_user_id)).push(pointOf(row));
     // A person who was asked (a favor, paid help) is measured from their own home, as a business is from its place.
     const people = businessIds.filter((id) => !placePoints.has(key(id)));
     if (people.length) {
       const lived = await supabaseAdmin.from('HomeOccupancy').select('user_id, home:home_id(location, map_center_lat, map_center_lng)').in('user_id', people).eq('is_active', true).or(notEndedYet());
       if (lived.error) throw lived.error;
-      for (const row of lived.data) if (row.home && !placePoints.has(key(row.user_id))) placePoints.set(key(row.user_id), pointOf(row.home));
+      for (const row of lived.data) if (row.home && !placePoints.has(key(row.user_id))) placePoints.set(key(row.user_id), [pointOf(row.home)]);
     }
     for (const { dispatch, businessId } of pairs) {
       const a = homePoints.get(key(dispatch.home_id));
-      const b = placePoints.get(key(businessId));
-      if (!a || !b) continue;
+      const points = (placePoints.get(key(businessId)) || []).filter(Boolean);
+      if (!a || !points.length) continue;
       const rad = (deg) => (deg * Math.PI) / 180;
-      const h = Math.sin(rad(b.latitude - a.latitude) / 2) ** 2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(rad(b.longitude - a.longitude) / 2) ** 2;
-      out.set(`${key(dispatch.id)}|${key(businessId)}`, candidates.distanceOf(2 * 6371000 * Math.asin(Math.sqrt(h))));
+      const far = (b) => Math.sin(rad(b.latitude - a.latitude) / 2) ** 2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(rad(b.longitude - a.longitude) / 2) ** 2;
+      out.set(`${key(dispatch.id)}|${key(businessId)}`, candidates.distanceOf(2 * 6371000 * Math.asin(Math.sqrt(Math.min(...points.map(far))))));
     }
   } catch (err) {
     logger.warn('dispatch.distance_unread', { error: err.message });

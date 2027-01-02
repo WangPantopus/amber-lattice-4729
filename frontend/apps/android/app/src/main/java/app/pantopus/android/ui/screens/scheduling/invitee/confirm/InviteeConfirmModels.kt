@@ -93,6 +93,10 @@ data class InviteeConfirmArgs(
     val prefill: InviteePrefill? = null,
     /** Who they asked for, when several people share the service; null: anyone. */
     val host: BookableHostDto? = null,
+    /** A fresh choice after changed terms starts a new review, even for the same time. */
+    val termsRefresh: Int = 0,
+    /** The signed-in reviewer, even when booking for someone else. */
+    val reviewerId: String? = null,
 ) {
     /** "Maria, Juniper Home Care" when someone was asked for, else just whose service it is. */
     val withWhom: String get() = host?.let { "${it.name}, $hostName" } ?: hostName
@@ -184,6 +188,10 @@ data class ConfirmFlowState(
      * so this stays false today (deferred backend signal).
      */
     val existingAccount: Boolean = false,
+    /** The old review cannot be submitted again. The customer must choose from the refreshed page. */
+    val changedTerms: String? = null,
+    /** Close this review without releasing or repeating work that may have reached the server. */
+    val accountChanged: Boolean = false,
 )
 
 // ─── D4 manage state ─────────────────────────────────────────────────────────

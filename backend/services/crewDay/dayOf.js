@@ -15,6 +15,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
+const { notOnRouteYet } = require('./sure');
 const store = require('./store');
 const days = require('./days');
 const bookings = require('./bookings');
@@ -56,8 +57,6 @@ async function order(dayId, userId, body = {}) {
  * The home, on its own day, with its card holding: what every step of a visit needs first. `late`: work that was started can
  * be reported after midnight too.
  */
-const changing = (b) => new CrewDayError(409, 'HOLD_CHANGING', require('./again').lookedInto(b) ? 'Pantopus is looking into this home\'s payment. Go on to the next home.' : b.proposal.letting_go.lost ? 'This home\'s bank hasn\'t answered yet. Go on to the next home, or try again in a minute.'
-  : 'This home\'s card or date is being changed, and its bank hasn\'t answered yet. Please try again in a minute.');
 async function onItsDay(bookingId, userId, { late = false } = {}) {
   const read = await bookings.crewBooking(bookingId, userId);
   const { day } = read;
@@ -72,16 +71,22 @@ async function onItsDay(bookingId, userId, { late = false } = {}) {
   // A hold that is being let go is none: the bank is asked once more, and then the card that takes its place. Work that began goes on.
   if (booking.proposal?.letting_go && !booking.started_at) {
     const free = booking.proposal.date_ask?.state === 'moving' ? null : await money.letGoForSure(booking);
-    if (!free?.gone) throw changing(booking);
+    if (!free?.gone) throw notOnRouteYet(free?.booking || booking);
     ({ booking } = free);
   }
   // Our own word for the hold is looked at once more beside its payment, before a crew drives there. No bank is asked for it.
   if (!booking.started_at && (await money.heldByNothing([booking])).length) booking = await money.correctHold(booking);
-  if (booking.proposal?.letting_go && !booking.started_at) throw changing(booking);
-  const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day);
+  if (booking.proposal?.letting_go && !booking.started_at) throw notOnRouteYet(booking);
+  const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day).catch((err) => {
+    // Work that began is reported all the same when nobody can say anything about its card right now.
+    if (!booking.started_at) throw err;
+    logger.warn('crewDay.hold_unread_at_work', { bookingId: booking.id, error: err.message });
+    return booking;
+  });
   // It ran out, which only this very tap found, and the bank hasn't answered yet.
-  if (held.proposal?.letting_go && !held.started_at) throw changing(held);
-  if (held.hold_state !== 'placed') throw new CrewDayError(409, 'CARD_NEEDS_ATTENTION', "This home's card needs attention, so it's off the route. We've asked the household to fix it.");
+  if (held.proposal?.letting_go && !held.started_at) throw notOnRouteYet(held);
+  // One answer, whatever is missing: that stays between the home and Pantopus. Work that began is finished and reported, and only its payment waits (./money.js, placeHold).
+  if (held.hold_state !== 'placed' && !held.started_at) throw notOnRouteYet(held);
   return { booking: held, day };
 }
 
@@ -205,7 +210,7 @@ async function startWork(bookingId, userId) {
   return updated;
 }
 
-/** POST /:id/running-late { minutes, date }: every home still waiting that date moves back and is told. */
+/** POST /:id/running-late { minutes, date, client_request_id? }: every home still waiting that date moves back and is told. With the app's own number, once however often it's sent. */
 async function runningLate(dayId, userId, body = {}) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await days.requireRoute(day, userId);
@@ -215,14 +220,28 @@ async function runningLate(dayId, userId, body = {}) {
   const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id)
     .eq('service_date', date).in('status', ON_ROUTE).is('started_at', null);
   if (error) throw store.unavailable('running_late', error);
-  if (require('./pilot').binds(day)) return require('./late').runningLate(day, rows || [], { userId, minutes, date });
+  const press = store.pressOf(body);
+  const planner = (await days.crewAccess(day.business_user_id, userId, 'profile.edit')).hasAccess;
+  if (require('./pilot').binds(day)) return require('./late').runningLate(day, rows || [], { userId, minutes, date, press, planner });
+  const move = (mark = null, since = null) => moveBack(day, (rows || []).filter((b) => !since || Date.parse(b.created_at) <= since), { userId, minutes, date, mark, planner });
+  return press ? require('./late').once(day, date, minutes, userId, move, { press, near: false }) : move();
+}
+
+/** `mark`: the press, when the app gave it a number. It is written on the visit with the new time, so the same press never moves a home twice and its repeat finishes what a stopped server left. */
+async function moveBack(day, rows, { userId, minutes, date, mark, planner }) {
+  const did = (b) => Boolean(mark) && b.proposal?.late_press?.id === mark;
+  const tell = async (b) => {
+    const first = await store.addEvent({ id: mark && store.idOfPress(mark, b.id), day, booking: b, actorUserId: userId, actorRole: 'crew', kind: 'eta_changed', data: { minutes, window_start: b.window_start, window_end: b.window_end }, visibleTo: 'both' });
+    if (first) await notices.etaChanged(day, b).catch(() => {});
+  };
   const shift = (time) => DateTime.fromISO(`${date}T${rules.hhmm(time)}`).plus({ minutes });
-  if ((rows || []).some((b) => shift(b.window_end).toISODate() !== date)) {
+  if (rows.some((b) => !did(b) && shift(b.window_end).toISODate() !== date)) {
     throw new CrewDayError(409, 'TOO_LATE', 'That would run past midnight. Message the households instead.');
   }
   const moved = [];
-  for (const b of rows || []) {
-    const fields = { window_start: shift(b.window_start).toFormat('HH:mm'), window_end: shift(b.window_end).toFormat('HH:mm') };
+  let missed = 0;
+  const moveOne = async (b) => {
+    const fields = { ...(mark ? { proposal: { ...b.proposal, late_press: { id: mark, kind: 'told' } } } : {}), window_start: shift(b.window_start).toFormat('HH:mm'), window_end: shift(b.window_end).toFormat('HH:mm') };
     if (b.eta_start) {
       Object.assign(fields, {
         eta_start: DateTime.fromISO(b.eta_start).plus({ minutes }).toUTC().toISO(),
@@ -230,13 +249,28 @@ async function runningLate(dayId, userId, body = {}) {
         eta_updated_at: new Date().toISOString(),
       });
     }
-    const updated = await bookings.transition(b, ON_ROUTE, fields).catch(() => null);
+    return bookings.transition(b, ON_ROUTE, fields, mark ? asRead(b) : undefined);
+  };
+  for (const row of rows) {
+    let [b, updated, over] = [row, null, false];
+    for (let left = 4; left > 0 && !updated; left -= 1) {
+      /* eslint-disable no-await-in-loop -- a few homes; again only when a home changed in between */
+      try {
+        if (left < 4) b = await bookings.loadBooking(row.id);
+        if (left < 4 && (!ON_ROUTE.includes(b.status) || b.started_at || b.service_date !== date)) { over = true; break; }
+        updated = did(b) ? b : await moveOne(b);
+      } catch (err) {
+        over = err.code !== 'CHANGED' && err.status < 500;
+        if (!mark || err.code !== 'CHANGED') break;
+      }
+      /* eslint-enable no-await-in-loop */
+    }
+    if (!updated && !over) missed += 1;
     if (!updated) continue;
-    moved.push(updated.id);
-    await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'eta_changed',
-      data: { minutes, window_start: updated.window_start, window_end: updated.window_end }, visibleTo: 'both' });
-    await notices.etaChanged(day, updated).catch(() => {});
+    if (planner || !rules.offRoute(updated)) moved.push(updated.id);
+    await tell(updated); // eslint-disable-line no-await-in-loop -- one home after the other
   }
+  if (mark && missed) throw require('./late').NOT_ALL();
   return { date, moved: moved.length };
 }
 

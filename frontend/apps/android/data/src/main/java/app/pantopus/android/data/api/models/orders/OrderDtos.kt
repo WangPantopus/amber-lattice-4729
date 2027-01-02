@@ -151,8 +151,16 @@ data class BuyerOrderDto(
     /** The shop brings it, and where it is; null for one that is picked up. */
     val delivery: OrderDeliveryDto? = null,
     val fulfillment: OrderFulfillmentDto? = null,
+    /** The shop ships it, and where it is; never beside [delivery]. */
+    val shipping: OrderShippingDto? = null,
 ) {
     val isUnconfirmed: Boolean get() = pickupProof == PICKUP_UNCONFIRMED
+
+    /** The shop brings or ships it: it goes to its customer and is never called a pickup. */
+    val isSent: Boolean get() = delivery != null || shipping != null
+
+    /** How many of a line are still in it. */
+    fun left(item: OrderItemDto): Int = delivery?.left(item) ?: shipping?.left(item) ?: item.quantity
 
     val isOpen: Boolean get() = status !in OrderStatus.CLOSED
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
@@ -275,10 +283,18 @@ data class BusinessOrderDto(
     /** The shop brings it, and where it is; null for one that is picked up. */
     val delivery: OrderDeliveryDto? = null,
     val fulfillment: OrderFulfillmentDto? = null,
+    /** The shop ships it, and where it is; never beside [delivery]. */
+    val shipping: OrderShippingDto? = null,
 ) {
     val isUnconfirmed: Boolean get() = pickupProof == PICKUP_UNCONFIRMED
 
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
+
+    /** The shop brings or ships it: it goes to its customer and is never called a pickup. */
+    val isSent: Boolean get() = delivery != null || shipping != null
+
+    /** How many of a line are still in it. */
+    fun left(item: OrderItemDto): Int = delivery?.left(item) ?: shipping?.left(item) ?: item.quantity
 }
 
 /** "Give their $5 reward back too", and what that means: for a refund of all that can still go back. */

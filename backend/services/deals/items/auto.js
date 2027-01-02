@@ -14,7 +14,7 @@ const standing = require('../../ai/rules');
 const { isFeatureEnabledOrThrow, isFeatureEnabled } = require('../../featureFlagService');
 const dealStore = require('../store');
 const words = require('../words');
-const { itemDealsOn, itemDealsOnOrThrow } = require('../switches');
+const { itemDealsOn, itemDealsOnOrThrow, onNow } = require('../switches');
 const facts = require('./facts');
 const handoff = require('./handoff');
 const inbox = require('./inbox');
@@ -61,6 +61,8 @@ async function consider(row, now = Date.now()) {
   const listingOfferService = require('../../marketplace/listingOfferService');
   const [all, tried] = await Promise.all([inbox.measured(listing, config), triedOn(listing.id)]);
   for (const one of covered(listing, all, config, { now, tried })) {
+    // Off since this round began: nothing is accepted any more, and the next round says so.
+    if (!(await onNow(owner, [AUTO], { item: true }))) return null;
     const done = await listingOfferService.acceptByRule({ offer: one.offer, rule: row, factsVersion: listing.facts_version });
     // Taken, changed or stopped in the same moment: whatever came first stands. One that isn't covered after all leaves the next one.
     if (done.error === 'OUTSIDE') continue;

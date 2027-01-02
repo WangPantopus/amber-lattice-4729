@@ -92,7 +92,7 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
     if (!(await confirmStore.open({
       title: 'Give it all back?', description: `${them} gets the whole payment back.`, confirmLabel: 'Refund in full', cancelLabel: 'Back', variant: 'destructive',
     }))) return;
-    await run('refund', () => api.dispatch.refund(value.id, businessId), 'Refunded in full.');
+    await run('refund', () => api.dispatch.refund(value.id, businessId), 'The refund was sent to the bank.');
   };
 
   if (actions.refund && !actions.mark_in_motion && !actions.report_done && !actions.attention && !actions.cancel) {

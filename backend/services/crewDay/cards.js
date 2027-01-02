@@ -25,17 +25,22 @@ async function customerOf(booking) {
 /** POST /bookings/:id/card-setup: what the card form opens with. */
 async function setup(booking) {
   const about = { crew_day_booking_id: booking.id };
-  return paysAsGuest(booking) ? setupFor({ customer: await customerOf(booking) }, about) : openFor(booking.household_user_id, about);
+  return paysAsGuest(booking) ? setupFor({ customer: await customerOf(booking), after: () => guests.customerAfter(booking) }, about) : openFor(booking.household_user_id, about);
 }
-/** `about`: whom the card is for. Stripe keeps it with the form, and only a card saved for the same is taken. */
-async function setupFor({ customer, userId }, about) {
+/** `after`: the customer to go on with when Stripe refuses a guest's. `about`: whom the card is for. Stripe keeps it with the form, and only a card saved for the same is taken. */
+async function setupFor({ customer, userId, after = null }, about) {
   let intent;
   const open = (id) => {
     customer = id;
     return stripe().setupIntents.create({ customer, usage: 'off_session', payment_method_types: ['card'], metadata: { type: 'crew_day_card', ...about } });
   };
   try {
-    intent = userId ? await stripeService().withCustomer(userId, open) : await open(customer);
+    intent = userId ? await stripeService().withCustomer(userId, open) : await open(customer).catch(async (err) => {
+      const was = customer;
+      const next = after && err?.type === 'StripeInvalidRequestError' ? await after() : null;
+      if (!next || next === was) throw err;
+      return open(next);
+    });
   } catch (err) {
     require('../../utils/logger').error('crewDay.card_setup_failed', { ...about, error: err.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't open the card form. Please try again in a moment.");
@@ -120,7 +125,7 @@ async function paidParts(booking) {
   booking = await require('./debits').payerOf(booking); // eslint-disable-line no-param-reassign -- a bank account that paid stands for the card
   if (!booking) return [];
   const extras = rules.extraHolds(booking);
-  const all = [{ id: booking.invoice_id, what: 'the agreed visit', cents: rules.basePart(booking).price_cents }, ...extras.map((hold) => ({ id: hold.invoice_id, what: 'extra work', cents: hold.amount_cents }))];
+  const all = [{ id: booking.invoice_id, what: 'the agreed visit', cents: rules.basePart(booking).price_cents }, ...extras.map((hold) => ({ id: hold.invoice_id, what: 'extra work', cents: hold.amount_cents }))].filter((one) => one.cents > 0);
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(stripe_payment_method_id, payment_method_brand, payment_method_last4)').in('id', all.map((one) => one.id).filter(Boolean));
   if (error) throw store.unavailable('paid_cards', error);
   const known = [booking, ...extras.flatMap((hold) => [hold.on, hold.card])].filter((one) => one?.payment_method_id && one.card_last4);
@@ -154,17 +159,21 @@ async function partsText(booking) {
   const extras = rules.extraHolds(booking);
   if (!extras.length) return null;
   const parts = await paidParts(booking).catch(() => []);
-  const visit = `${rules.formatReceipt(rules.basePart(booking).price_cents)} for the visit`;
-  if (parts.length === 1) return `${visit} and ${rules.formatReceipt(extras.reduce((sum, hold) => sum + hold.amount_cents, 0))} for the extra work${parts[0].label ? ` with ${parts[0].label}` : ''}.`;
+  // Extra work that stays paid can be all of a lower price: nothing was charged for the visit beside it then.
+  const own = rules.basePart(booking).price_cents;
+  const visit = own > 0 ? `${rules.formatReceipt(own)} for the visit and ` : '';
+  if (parts.length === 1) return `${visit}${rules.formatReceipt(extras.reduce((sum, hold) => sum + hold.amount_cents, 0))} for the extra work${parts[0].label ? ` with ${parts[0].label}` : ''}.`;
   const all = parts.map((one) => `${rules.formatReceipt(one.cents)} for ${one.what.replace('the agreed visit', 'the visit').replace(/^extra work/, 'the extra work')}${one.label ? ` with ${one.label}` : ''}`);
-  return all.length ? `${all.slice(0, -1).join(', ')}, and ${all[all.length - 1]}.` : null;
+  return all.length > 1 ? `${all.slice(0, -1).join(', ')}, and ${all[all.length - 1]}.` : null;
 }
+/** Beside what a visit was charged, where a part of it is back already: what its home paid in the end. Null otherwise. */
+const wentBack = (b) => (b.refunded_cents > 0 ? `${rules.formatReceipt(b.refunded_cents)} of it went back, so you paid ${rules.formatReceipt(b.price_cents - b.refunded_cents)}.` : null);
 /** "We charged $217.60 to Visa ending 4242 and $30.00 to Visa ending 1881.", for whoever reads it after the charge: a card that can't be read never stands in its way. */
 async function chargedText(booking) {
   const parts = await paidParts(booking).catch(() => []);
   const sums = parts.map((one) => `${rules.formatReceipt(one.cents)} ${one.label ? `to ${one.label}` : `for ${one.what}`}`);
   const last = sums.pop();
-  return `We charged ${last ? [sums.join(', '), last].filter(Boolean).join(' and ') : rules.formatReceipt(booking.price_cents)}.`;
+  return `We charged ${last ? [sums.join(', '), last].filter(Boolean).join(' and ') : rules.formatReceipt(booking.price_cents)}.${wentBack(booking) ? ` ${wentBack(booking)}` : ''}`;
 }
 /** Where a refund goes: to the card, or, of a visit that two cards paid, each part to its own. */
 async function refundedText(booking, cents) {
@@ -207,6 +216,9 @@ function lineOfHold(day, booking) {
   // Its bank is being asked at this moment: no word about what was before.
   if (require('./again').asking(booking)) return `Your card is being ${booking.hold_state === 'failed' ? 'changed' : 'checked'}. This takes a moment. You don't have to do anything.`;
   if (require('./again').tookEarly(booking)) return require('./again').tookText(booking);
+  if (rules.unknownCard(booking)) {
+    return `We don't know yet whether ${sum} is held on ${label(booking)}. We're asking your bank what it did. Please don't try again yet. Your spot waits for your bank until ${rules.formatDeadline(rules.bankUntil(booking, day), day.timezone)}.`;
+  }
   if (rules.waitsForBank(booking)) {
     return `${rules.betweenCards(booking) ? `We don't know yet whether ${sum} is held on ${label(booking)}, so we're asking your bank.` : `Your bank hasn't confirmed yet that the earlier hold on ${label(booking)} is gone, so no other card is held. We go on asking.`} `
       + `Your spot waits for your bank until ${rules.formatDeadline(rules.bankUntil(booking, day), day.timezone)}. Nothing was charged.`;
@@ -268,7 +280,7 @@ async function check(booking, card) {
   } catch (err) {
     // Or the card went with a customer that Stripe has deleted.
     const gone = customer && err.type === 'StripeInvalidRequestError'
-      && (err.param === 'payment_method' || await stripeService().replaceGoneCustomer(customer, paysAsGuest(booking) ? null : booking.household_user_id));
+      && (err.param === 'payment_method' || (paysAsGuest(booking) ? await guests.customerAfter(booking) : await stripeService().replaceGoneCustomer(customer, booking.household_user_id)));
     if (gone || (err.type === 'StripeCardError' && err.code !== 'authentication_required')) throw new CrewDayError(402, 'CARD_DECLINED', `${label(card)} didn't go through, so ${label(booking)} still holds your spot. Try another card.`);
     if (err.code !== 'authentication_required') {
       require('../../utils/logger').warn('crewDay.card_check_failed', { bookingId: booking.id, error: err.message });

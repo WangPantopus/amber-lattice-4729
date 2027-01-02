@@ -55,6 +55,8 @@ const isOn = () => switches.on('groups') && switches.on('reserve_first');
 const isGroup = (offer) => offer.pooled === true && offers().standing(offer) === 'chosen';
 const needsOf = (offer) => (offer.commitment === 'conditional' ? offer.min_homes || 1 : 1);
 const membersOf = async (offer) => (await reservations().waitingFor(offer.id)).filter(({ reservation }) => reservation.status === 'assigned');
+/** What the homes of this group come to, at their own prices: { cents, charges }, as the group was asked for (send). */
+const sumOf = async (offer) => { const members = await membersOf(offer); return { cents: sum(members, ({ option }) => option.price_cents), charges: members.length }; };
 const isStaffed = (now, timezone) => { const { hour } = DateTime.fromJSDate(now).setZone(timezone); return hour >= ASKED.from && hour < ASKED.to; };
 
 /** What the crew read, in a few letters: another home, another work or another sum is another group. */
@@ -355,4 +357,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { stillTogether, isOn, isGroup, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };
+module.exports = { stillTogether, isOn, isGroup, sumOf, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };

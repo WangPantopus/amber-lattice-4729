@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.PayInvoiceResponse
 import app.pantopus.android.data.api.models.dispatch.ApproveDispatchRequest
+import app.pantopus.android.data.api.models.dispatch.DispatchCancelReason
 import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.data.api.models.dispatch.DispatchQuoteDto
 import app.pantopus.android.data.api.models.dispatch.PaymentSheetDto
@@ -391,9 +392,9 @@ class DispatchViewModel
                 repo.attention(dispatchId, actingBusinessId.takeIf { isBusiness })
             }
 
-        fun cancel() {
+        fun cancel(reason: DispatchCancelReason? = null) {
             act(BUSY_CANCEL) {
-                when (val result = repo.cancel(dispatchId, actingBusinessId.takeIf { isBusiness })) {
+                when (val result = repo.cancel(dispatchId, actingBusinessId.takeIf { isBusiness }, reason)) {
                     is NetworkResult.Success -> {
                         result.data?.let { shown -> _ui.update { it.copy(dispatch = shown) } }
                         notice("Request cancelled.")
@@ -480,7 +481,7 @@ class DispatchViewModel
 
         /** The one who was paid gives it all back before payout. */
         fun refund() =
-            simple(BUSY_REFUND, "Couldn't refund it. Try again.", "Refunded in full.") {
+            simple(BUSY_REFUND, "Couldn't refund it. Try again.", "The refund was sent to the bank.") {
                 repo.refund(dispatchId, actingBusinessId.takeIf { isBusiness && _ui.value.dispatch?.fulfillerPerson == null })
             }
 
