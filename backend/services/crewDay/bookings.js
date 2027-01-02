@@ -706,7 +706,10 @@ async function place(given, day, { card: savedCard, body = {}, who, walking = fa
   const mark = await paidRoutes.take({ kind: 'home', visit: checked, cents: booking.price_cents, about: { day, booking }, same: (now) => sameOffer(now, booking) });
   try {
     // Read again: whoever was on duty may have withdrawn since this page was opened.
-    pilot.mustTake('household', await store.getDay(day.id), booking);
+    const now = await store.getDay(day.id);
+    pilot.mustTake('household', now, booking);
+    // And the crew may have saved another list.
+    packages.mustBeListed(booking, now);
   } catch (err) {
     await letGo(mark);
     if (err.gate) require('./checks').refused({ day, booking, gate: err.gate });

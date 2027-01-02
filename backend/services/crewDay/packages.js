@@ -252,10 +252,19 @@ const locationRevision = b => digest([b.home_id, b.address_key, b.address_line, 
 const applies = (booking, day) => Boolean(scopeOf(booking) || has(day.price_options) || booking.line_items?.[0]?.tax_basis || require('./taxAdded').itemOf(booking));
 const changed = () => new CrewDayError(409, 'QUOTE_CHANGED', 'This price or visit changed. Check your address and price, then agree again.');
 
+// What of the crew's list a home's agreement goes by. A price that was given stands by itself: of the list only the home's own option counts then, and not what it costs others now.
+function listFor(b, day) {
+  // One that ran out is refused as that (./bookings.js, reserve).
+  if (b.status !== 'price_offered' && !rules.priceStands(b)) return [day.tax_rate_bp, day.price_options];
+  const { price_cents: _price, pretax_cents: _pretax, ...own } = day.price_options?.find(o => o.id === b.option_id) || {};
+  // The day's rate beside prices before tax is an estimate. This home's own stands in its terms.
+  return [require('./taxAdded').itemOf(b) ? null : day.tax_rate_bp, own];
+}
+
 // The agreement survives our own writes (tax decision, claim and consent). The revision
 // on the private screen also covers both row versions at the time the price was read.
 function agreement(b, day) {
-  return digest([day.id, day.business_user_id, day.service, day.timezone, day.tax_rate_bp, day.price_options,
+  return digest([day.id, day.business_user_id, day.service, day.timezone, ...listFor(b, day),
     b.id, b.crew_day_id, b.household_user_id, b.contact_email, b.link_version, locationRevision(b),
     b.service_date, b.window_start, b.window_end, b.option_id, b.add_on_ids, b.quote_no, b.quote_scope, b.quote_expires_at,
     b.price_cents, b.tax_cents, b.line_items?.map(({ tax_basis: _tax, again: _again, ...item }) => item)]);
@@ -280,8 +289,16 @@ function checkOption(b, day) {
   if (!line?.scope || !option || option.package !== line.scope.package || !crewOf(day.price_options)) throw changed();
   if (line.kind === 'quote') return; // The shared lookup refuses private prices.
   const fit = fitOf(day, line.scope.answers);
-  if (fit.package !== option.package || fit.option_id !== option.id || line.id !== option.id ||
-      line.price_cents !== option.price_cents || (!b.add_on_ids?.length && b.price_cents !== option.price_cents)) throw changed();
+  if (fit.package !== option.package || fit.option_id !== option.id || line.id !== option.id || (!b.add_on_ids?.length && b.price_cents !== line.price_cents) ||
+      (!rules.priceStands(b) && line.price_cents !== option.price_cents)) throw changed();
+}
+
+/** What a home says yes to has to be on its crew's list still, as what it was (./days.js, usedIn): asked before its card, and again once its claim stands. */
+function mustBeListed(b, day) {
+  const option = day.price_options?.find(o => o.id === b.option_id);
+  const line = b.line_items?.find(item => item.kind === 'option');
+  if (option && !(option.needs_look && line) && (!line?.scope || line.scope.package === option.package) && (b.add_on_ids || []).every(id => day.add_ons?.some(one => one.id === id))) return;
+  throw new CrewDayError(409, 'QUOTE_CHANGED', 'The crew just changed this on its list. Nothing was charged. Pick something else, or write to the crew.');
 }
 
 // A claim changes updated_at. Check the actual terms and the recorded decision again
@@ -299,14 +316,13 @@ async function mustStillStand(b, day, body) {
   const free = day.pilot?.no_limits === true;
   // What keeps such a day from opening keeps its homes from paying too.
   if (free && (closedKinds().includes(day.service) || !confirmed(day))) throw new CrewDayError(409, 'PAID_ROUTES_PAUSED', require('./pilot').NOT_THIS_CREW);
+  mustBeListed(b, day);
   if (!applies(b, day) && !looksUpTax(day, free)) return b;
   checkRevision(b, day, body);
   if (scopeOf(b) || has(day.price_options)) checkOption(b, day);
-  const tax = require('./taxAdded').itemOf(b) ? await require('./taxAdded').mustStillBe(day, b) : await require('./workTax').mustKnowHome(day, b, {
-    package: scopeOf(b)?.package || null, quote_no: b.quote_no, location_revision: require('./guests').placeMark(b), package_revision: revision(b, day),
-  });
+  const priced = require('./taxAdded').itemOf(b) ? await require('./taxAdded').mustStillBe(day, b) : await require('./workTax').mustKnowHome(day, b);
   await current(b, day);
-  const taxBasis = { ...tax, package_revision: revision(b, day), agreement: agreement(b, day) };
+  const taxBasis = { ...require('./workTax').basisOf(priced), agreement: agreement(b, day) };
   // That its total had changed is over with this yes.
   const lineItems = b.line_items.map(({ again: _again, ...item }, i) => (i ? item : { ...item, tax_basis: taxBasis }));
   const written = await require('./bookings').transition(b, ['price_offered'], { line_items: lineItems },

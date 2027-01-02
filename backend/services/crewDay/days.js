@@ -622,6 +622,51 @@ async function edit(dayId, userId, body = {}) {
   });
 }
 
+const listOf = (day) => [...(day.price_options || []), ...(day.add_ons || [])];
+/**
+ * What a list of prices may not lose: { asked, given }, whether a home still asks for something that it drops, and whether one has something at a price that it drops or makes another kind of
+ * (a price to be looked at, another package). A given price stands only while its option is on the list (./rules.js, priceStands): without it the home could not be charged. And its time on
+ * the route goes by it (./dayTime.js, ownMinutes). What it costs others and how long it takes stay free.
+ */
+function usedIn(before, after, rows) {
+  const { gone, other } = lostFrom(before, after);
+  const has = (b, ids) => [b.option_id, ...(b.add_on_ids || [])].some((id) => ids.has(id));
+  return { given: rows.some((b) => (rules.COMMITTED.includes(b.status) || rules.priceStands(b)) && has(b, other)), asked: rows.some((b) => ['waitlisted', ...rules.ASKING].includes(b.status) && has(b, gone)) };
+}
+/** The ids that a new list drops (`gone`), and with those the ones it makes another kind of (`other`). */
+function lostFrom(before, after) {
+  const now = new Map(listOf(after).map((o) => [o.id, o]));
+  const kindOf = (o) => JSON.stringify([Boolean(o.needs_look), o.package || null]);
+  const gone = listOf(before).filter((o) => !now.has(o.id));
+  return { gone: new Set(gone.map((o) => o.id)), other: new Set([...gone, ...listOf(before).filter((o) => now.has(o.id) && kindOf(o) !== kindOf(now.get(o.id)))].map((o) => o.id)) };
+}
+function mustKeepUsed(before, after, rows) {
+  const { asked, given } = usedIn(before, after, rows);
+  if (given) throw new CrewDayError(409, 'OPTION_IN_USE', 'A home has this at the price it was given. Keep it, and change its price for others if you need to.');
+  if (asked) throw new CrewDayError(409, 'OPTION_IN_USE', 'A home is asking about that option. Change its price instead of removing it.');
+}
+/**
+ * The same once more when the new list stands: a home can have got its price since it was asked. Whoever says yes looks at the list after its claim (./bookings.js, place), and here the
+ * homes are read after the list: one of the two sees the other. Where a home was first, all of this save is taken back.
+ */
+async function stillKept(before, saved, keys) {
+  if (!lostFrom(before, saved).other.size) return;
+  const rows = (await store.bookingsByDay([saved.id])).get(String(saved.id));
+  try {
+    mustKeepUsed(before, saved, rows);
+  } catch (err) {
+    if (err.code !== 'OPTION_IN_USE') throw err;
+    const back = (names) => Object.fromEntries(names.map((key) => [key, before[key]]));
+    await update(saved, back(keys), [saved.status], { asRead: true }).catch(async (again) => {
+      if (again.code !== 'CHANGED') throw again;
+      // Somebody else wrote to the day in between: theirs stays, and the list alone goes back.
+      const now = await store.getDay(saved.id);
+      await update(now, back(['price_options', 'add_ons']), [now.status], { asRead: true });
+    }).catch((lost) => logger.error('crewDay.list_not_put_back', { crewDayId: saved.id, error: lost.message }));
+    throw err;
+  }
+}
+
 async function saveForm(dayId, userId, body) {
   const day = await store.getDay(dayId);
   await requireCrew(day, userId, 'profile.edit');
@@ -650,16 +695,9 @@ async function saveForm(dayId, userId, body) {
     if (form.capacity < there) {
       throw new CrewDayError(409, 'CAPACITY_BELOW_BOOKED', `${there} homes have reserved, so the day needs room for at least ${there}.`);
     }
-    // A home still asking for something the list drops would have nothing left to price.
-    const kept = new Set([...form.price_options, ...form.add_ons].map((o) => o.id));
-    if (rows.some((b) => ['waitlisted', ...rules.ASKING].includes(b.status) && [b.option_id, ...(b.add_on_ids || [])].some((id) => id && !kept.has(id)))) {
-      throw new CrewDayError(409, 'OPTION_IN_USE', 'A home is asking about that option. Change its price instead of removing it.');
-    }
-    // Its time on the route goes by its kind (./dayTime.js, ownMinutes): without it a long visit would count as a short one, and the day take more homes than fit.
+    mustKeepUsed(day, form, rows);
+    const kept = new Set(form.price_options.map((o) => o.id));
     const byKind = form.price_options.some((o) => o.minutes);
-    if (day.price_options.some((o) => (o.minutes || byKind) && !kept.has(o.id) && committed.some((b) => b.option_id === o.id))) {
-      throw new CrewDayError(409, 'OPTION_IN_USE', 'A home reserved that option, and its time on your route goes by it. Keep it, and change its price or minutes if you need to.');
-    }
     // A home whose kind went before anybody said minutes for one counts with the day's number, so that never goes down while it is there.
     if (byKind && ['open', 'in_progress'].includes(day.status) && committed.some((b) => !kept.has(b.option_id))) form.minutes_per_home = Math.max(form.minutes_per_home, day.minutes_per_home || 0);
     // The same for one with a private price that its crew said minutes for.
@@ -710,6 +748,7 @@ async function saveForm(dayId, userId, body) {
   const marked = its && live && its.team_id !== day.team_id ? await teams.mark(after) : null;
   if (marked?.barriers) changes = { ...changes, pilot: { ...(changes.pilot || day.pilot || {}), ...marked } };
   const updated = await require('./oneRoute').taking(its ? after : day, comesOn, () => update(day, { ...changes, ...team }, [day.status], body.form_version == null ? {} : { asRead: true }), things);
+  await stillKept(day, updated, [...Object.keys(changes), ...Object.keys(team)]);
   if (team.assigned_user_ids) await require('./people').teamChanged(updated, day.assigned_user_ids, updated.assigned_user_ids, userId).catch((err) => logger.warn('crewDay.team_unsaved', { crewDayId: day.id, error: err.message }));
   await store.addEvent({ day: updated, actorUserId: userId, actorRole: 'crew', kind: 'day_edited', data: { fields: [...asked, ...Object.keys(team)] }, visibleTo: 'crew' });
   if (changes.capacity > day.capacity || freed || (lengths.kept(updated) && changes.price_options)) await require('./bookings').offerSpots(day.id).catch(() => {});
