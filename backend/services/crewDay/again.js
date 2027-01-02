@@ -210,6 +210,8 @@ function household(b, crewName, gone) {
   const hold = !pay?.held_cents ? '' : gone ? ` The earlier hold of ${m(pay.held_cents)} is gone.` : ` The earlier hold of ${m(pay.held_cents)} is being let go.`;
   if (checking(b) && asksBank(b)) return { title: lookedInto(b) ? 'We\'re looking into your payment' : 'We\'re checking your payment', body: `${nothing(b)} Your card isn't asked meanwhile, so please don't pay in another way. This page says how it goes on.` };
   if (checking(b)) return { title: 'We\'re still checking with your bank', body: `We find out what happened before any card is asked again, so please don't pay a second time. We'll tell you how it went. Questions? Write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'}.` };
+  // Its title, button and terms stay as they were before the bank's page: an app compares them before it sends its check. That the bank said yes is said here.
+  if (bankAsks(b) && b.payment_approved) return { title: 'Your bank wants your approval', body: `Your bank approved this payment of ${due} to ${crewName}. It isn't taken yet. Pay with ${cards.label(b)} to finish it now. If you don't, it's taken by itself, usually within ten minutes.` };
   if (bankAsks(b)) return { title: 'Your bank wants your approval', body: `${due} is due to ${crewName}. Your bank only lets this payment through once you approve it with them. ${nothing(b)} Pay with ${cards.label(b)}, or use another card.` };
   if (!waits(b)) return { title: 'Your card didn\'t go through', body: `${cards.label(b).replace(/^y/, 'Y')} was refused. ${nothing(b)}${hold} ${due} is still due to ${crewName}. Use another card to pay.` };
   const how = b.card_last4 ? `Pay with ${cards.label(b)}, or use another card.` : 'Add a card to pay.';
