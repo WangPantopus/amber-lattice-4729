@@ -138,7 +138,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       return state('waitlisted', 'neutral', 'You\'re on the waitlist', 'Every spot is taken right now. If one opens, we\'ll email you your price. No card needed.', null);
     case 'price_pending': {
       const why = require('./taxAdded').stateOf(b);
-      if (why) return state('price_pending', 'info', why.title, why.body, ['edit_details', 'price_again'].includes(why.action) ? 'you' : null);
+      if (why) return state('price_pending', 'info', why.title, why.body, ['edit_details', 'price_again', 'use_address'].includes(why.action) ? 'you' : null);
       return b.reply_late_at
         ? state('reply_late', 'warn', `${crewName} is late with your price`, 'You can keep waiting, ask about another day, or close your request. You haven\'t reserved a spot and no card was used.', 'crew')
         : state('price_pending', 'info', 'Price requested', 'You haven\'t reserved a spot or added a card.', 'crew', b.reply_due_at, `${crewName} answers by`);
@@ -326,7 +326,9 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
   if (b.status === 'price_pending') {
     const why = require('./taxAdded').stateOf(b);
     if (why?.action === 'price_again') out.push(act('price_again', 'Try again', 'primary'));
-    out.push(...(taking ? [act('edit_details', 'Change my details')] : []), ...(b.reply_late_at ? [act('ask_another_day', 'Ask about another day')] : []), act('leave', 'Withdraw request', 'quiet'));
+    if (why?.key === 'address_corrected' && taking) out.push(act('use_address', 'Use this address', 'primary'));
+    const edit = { address_corrected: ['Fix it myself'], address_unclear: ['Fix my address', 'primary'] }[why?.key] || ['Change my details'];
+    out.push(...(taking ? [act('edit_details', ...edit)] : []), ...(b.reply_late_at ? [act('ask_another_day', 'Ask about another day')] : []), act('leave', 'Withdraw request', 'quiet'));
   }
   if (b.status === 'price_offered') out.push(...(taking ? [...(reserving ? [act('reserve', `Review and reserve for ${m(b.price_cents)}`, 'primary')] : []), act('edit_details', 'Change my details')] : []), act('leave', 'Decline', 'quiet'));
   if (b.status === 'new_dates') out.push(...(b.proposal?.dates?.length ? [act('pick_date', 'Pick a date', 'primary'), act('cancel_dates', 'None of these, cancel free', 'quiet')] : [act('cancel_dates', 'End it free', 'quiet')]));

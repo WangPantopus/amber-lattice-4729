@@ -15,7 +15,7 @@ const rules = require('./rules');
 
 const { CrewDayError } = rules;
 // ({ service, package, date, latitude, longitude, state, total_cents }) → { rate_bp, basis, as_of } or null.
-// `price`: ({ day, booking, basis, pretaxCents, binding }) → { ok: true, terms, terms_ref } or { ok: false, code }, the exact tax of one home on a price before tax (./taxAdded.js).
+// `price`: ({ day, booking, basis, pretaxCents, binding }) → { ok: true, terms, terms_ref } or { ok: false, code, corrected_address? }, the exact tax of one home on a price before tax (./taxAdded.js).
 const source = { ask: null, resolve: null, price: null };
 
 /** What the lookup says, or null: no lookup, no answer, or one that can't be used. */
@@ -69,7 +69,7 @@ async function mustKnowHome(day, booking, binding) {
 
 const CODES = ['NOT_SET_UP', 'SERVICE_UNDECIDED', 'ADDRESS_INEXACT', 'ADDRESS_CORRECTED', 'DATE_NOT_COVERED', 'COLLECTOR_UNDECIDED', 'SCOPE_UNSUPPORTED', 'CHANGED', 'UNAVAILABLE'];
 /**
- * The exact tax of a home whose price is before tax: { ok: true, total_cents, tax_cents, terms, terms_ref, location_revision } or { ok: false, code }. What doesn't add up, or is about
+ * The exact tax of a home whose price is before tax: { ok: true, total_cents, tax_cents, terms, terms_ref, location_revision } or { ok: false, code }, with ADDRESS_CORRECTED also `corrected_address` { line, city, state, zip }, which is only for its home's page. What doesn't add up, or is about
  * something else than this visit, counts as no answer. No address leaves with it, only its sign (./guests.js, placeMark).
  */
 async function forHome(day, booking) {
@@ -86,7 +86,7 @@ async function forHome(day, booking) {
     logger.warn('crewDay.home_tax_unread', { bookingId: booking.id });
     return { ok: false, code: 'UNAVAILABLE' };
   }
-  if (said?.ok !== true) return { ok: false, code: CODES.includes(said?.code) ? said.code : 'UNAVAILABLE' };
+  if (said?.ok !== true) return { ok: false, code: CODES.includes(said?.code) ? said.code : 'UNAVAILABLE', ...(said?.code === 'ADDRESS_CORRECTED' ? { corrected_address: said.corrected_address || null } : {}) };
   const { terms } = said;
   const tax = Number.isInteger(terms?.tax_rate_bp) && terms.tax_rate_bp >= 0 && terms.tax_rate_bp <= 1500 ? require('./taxAdded').taxOn(option.pretax_cents, terms.tax_rate_bp) : null;
   const good = tax !== null && terms.pretax_cents === option.pretax_cents && terms.tax_cents === tax && terms.total_cents === option.pretax_cents + tax

@@ -258,7 +258,7 @@ function agreement(b, day) {
   return digest([day.id, day.business_user_id, day.service, day.timezone, day.tax_rate_bp, day.price_options,
     b.id, b.crew_day_id, b.household_user_id, b.contact_email, b.link_version, locationRevision(b),
     b.service_date, b.window_start, b.window_end, b.option_id, b.add_on_ids, b.quote_no, b.quote_scope, b.quote_expires_at,
-    b.price_cents, b.tax_cents, b.line_items?.map(({ tax_basis: _tax, ...item }) => item)]);
+    b.price_cents, b.tax_cents, b.line_items?.map(({ tax_basis: _tax, again: _again, ...item }) => item)]);
 }
 const revision = (b, day) => digest([agreement(b, day), b.updated_at, day.updated_at]);
 const quoteFields = (b, day) => (applies(b, day) ? { package_revision: revision(b, day) } : {});
@@ -307,7 +307,8 @@ async function mustStillStand(b, day, body) {
   });
   await current(b, day);
   const taxBasis = { ...tax, package_revision: revision(b, day), agreement: agreement(b, day) };
-  const lineItems = b.line_items.map((item, i) => (i ? item : { ...item, tax_basis: taxBasis }));
+  // That its total had changed is over with this yes.
+  const lineItems = b.line_items.map(({ again: _again, ...item }, i) => (i ? item : { ...item, tax_basis: taxBasis }));
   const written = await require('./bookings').transition(b, ['price_offered'], { line_items: lineItems },
     q => q.eq('quote_no', b.quote_no).eq('updated_at', b.updated_at)).catch(err => {
     if (err.code === 'CHANGED') throw changed();

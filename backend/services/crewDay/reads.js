@@ -303,6 +303,7 @@ async function householdPage(booking, given = null, who = null) {
   if (booking.status === 'payment_failed' && !hidden && !bankWait && booking.problem_status !== 'open') [booking.payment_unknown, booking.payment_approved] = [openNow === null, openNow === 'approved']; // eslint-disable-line no-param-reassign
   // Paid in parts: which card paid what, as its button said it before.
   const parts = !hidden && booking.status === 'paid' && !booking.refunded_cents ? await cards.partsText(booking) : null;
+  await taxAdded.look(day, booking);
   const state = words.household(booking, day, crewName, { closing: !open, paid });
   return {
     id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email, email_text: links.masked(booking.contact_email),

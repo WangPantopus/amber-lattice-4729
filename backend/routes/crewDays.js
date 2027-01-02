@@ -153,6 +153,7 @@ router.get('/visits/:id', answer('visit', async (req) => {
 }));
 router.post('/visits/:id/details', onceHome, visit('details', (id, who, body) => bookings.details(id, who, body)));
 router.post('/visits/:id/price-again', onceHome, visit('price_again', (id, who) => bookings.priceAgain(id, who)));
+router.post('/visits/:id/use-address', onceHome, visit('use_address', (id, who, body) => bookings.useAddress(id, who, body)));
 router.post('/visits/:id/share-address', visit('share_address', (id, who, body) => bookings.shareAddress(id, who, body)));
 // What the crew asked while it works out the price: a photo, the address, or a plain no.
 tap('ask-answer', 'ask_answer', async (id, who, body) => { const { booking, day } = await own(id, who); const by = !body.id ? asks.answer : late.askOf(booking)?.id === body.id ? late.answerHome : askDate.askOf(booking)?.id === body.id ? askDate.answerHome : asks.answer; return by(booking, day, who, body); });

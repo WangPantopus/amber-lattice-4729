@@ -514,6 +514,24 @@ async function priceAgain(bookingId, who) {
   return priced;
 }
 
+/** POST /visits/:id/use-address { version }: the home says that its address is the one the lookup wrote, as its page showed it (`price_state.version`). Then its total is looked up. */
+async function useAddress(bookingId, who, body = {}) {
+  const { booking, day } = await householdBooking(bookingId, who);
+  if (typeof body.version !== 'string' || !body.version) throw invalid('Refresh and look at the address again.', 'version');
+  // The same tap twice: it has that address, once.
+  if (taxAdded.itemOf(booking) && body.version === require('./guests').placeMark(booking)) return priceAgain(bookingId, who);
+  const gone = () => new CrewDayError(409, 'CHANGED', 'This address just changed. Refresh and look at it again.');
+  if (!taxAdded.waits(booking)) throw gone();
+  mustBeTaking(day);
+  const seen = await taxAdded.look(day, booking);
+  if (!seen?.fields || seen.version !== body.version) throw gone();
+  const { tax_state: _state, ...item } = taxAdded.itemOf(booking);
+  const placed = await transition(booking, ['price_pending'], { ...seen.fields, line_items: [item] }, (q) => q.eq('updated_at', booking.updated_at));
+  const priced = await taxAdded.price(day, placed);
+  if (priced.status === 'price_offered') await afterPlaced(day, priced, { actorUserId: who.userId || null });
+  return priced;
+}
+
 /** POST /bookings/:id/details: what a home needs, added to a question or corrected before it reserves. Priced again. */
 async function details(bookingId, who, sent = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
@@ -951,6 +969,6 @@ async function dismiss(dayId, userId) {
 
 module.exports = {
   readAfter, place, detailsFrom, loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, mustBeTaking, offeredFromLine, answerBy, start, resend, verify, details,
-  requestPhotos, priceAgain, afterPlaced, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
+  requestPhotos, priceAgain, useAddress, afterPlaced, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
   dismiss, detailsLabel, text,
 };
