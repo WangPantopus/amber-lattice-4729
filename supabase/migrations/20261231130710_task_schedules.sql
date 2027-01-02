@@ -11,8 +11,8 @@
 -- an hour ahead, can so reach its start with nothing held. One whose start has passed isn't made at all.
 --
 -- The work and the place are those of the first visit, as both agreed to them, and they can't change afterwards. A task is edited only while it is `open`
--- (PATCH /gigs/:id, edit_quiet_gig). The first visit is that only while the bank is asked, and no task route answers for it then (bookAgain.guard). Once booked it
--- never opens again (keep_private_visit_private), and nothing edits a finished or a canceled task.
+-- (PATCH /gigs/:id, edit_quiet_gig), and a private visit never is: a draft until it is booked, and never open after that (keep_private_visit_private). Nothing edits a
+-- finished or a canceled task.
 --
 -- generate_gig_series_visit (20261229400900, 20261231130270) has no caller and is left as it is: it makes no visit with a price, and takes no place or card along.
 BEGIN;
