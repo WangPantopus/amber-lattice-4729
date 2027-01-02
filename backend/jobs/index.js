@@ -148,6 +148,7 @@ const confirmByTime = require('./confirmByTime');
 const { sweep: gigEndings } = require('../services/gigEnding');
 const { sweep: gigNewTimes } = require('../services/gigNewTime');
 const { sweep: gigRequests } = require('../services/gig/bookAgain');
+const { sweep: gigSchedules } = require('../services/gig/scheduleRounds');
 const { sweep: gigCases } = require('../services/gigCases');
 const settleHoldRenewals = require('./settleHoldRenewals');
 // Payment bid expiry
@@ -1051,6 +1052,13 @@ function startJobs(options = {}) {
   // ─── Private requests ───
   // Every 5 minutes. A helper who was asked again has a day to answer; whoever waited for the answer reads that none came.
   scheduleCron('*/5 * * * *', wrapJob('gigRequests', () => gigRequests()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Standing schedules ───
+  // Every hour at :50. Visits that are five days ahead become tasks, before the holds of :05 are asked for.
+  scheduleCron('50 * * * *', wrapJob('gigSchedules', () => gigSchedules()), {
     scheduled: true,
     timezone: 'UTC',
   });

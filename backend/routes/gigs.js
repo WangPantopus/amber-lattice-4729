@@ -1185,12 +1185,18 @@ const parsePostGISPoint = (point) => {
 
 // ============ ROUTES ============
 
+/** What one of the two reads of a schedule beside its visit (services/gig/schedules.js), or null. Without it the page still opens, only without this line. */
+const scheduleBeside = (gigId, readerId) => require('../services/gig/schedules').besideVisit({ id: gigId }, readerId)
+  .catch((err) => { logger.warn('A visit is shown without its schedule', { gigId, error: err.message }); return null; });
+
 router.get('/:gigId/stop-preview', verifyToken, async (req, res) => {
   if (!stopActions.includes(req.query.action)) return res.status(400).json({ code: 'STOP_ACTION_REQUIRED', error: 'Choose the stop action to preview.' });
   try {
     const scope = getRequestSessionScope(req);
     const result = await gigStop.preview({ gigId: req.params.gigId, actorId: scope.actor_id, action: req.query.action, reason: req.query.reason, user: req.user });
-    return res.json({ ...result, actorId: scope.actor_id, sessionScope: scope.session_scope });
+    // One visit of a schedule: the others stay, and where all of it ends.
+    const schedule = await scheduleBeside(req.params.gigId, scope.actor_id);
+    return res.json({ ...result, ...(schedule ? { schedule } : {}), actorId: scope.actor_id, sessionScope: scope.session_scope });
   } catch (error) { return stopError(res, error); }
 });
 router.get('/:gigId/stop-requests/:requestId', verifyToken, async (req, res) => {
@@ -3958,6 +3964,11 @@ router.get('/:id', optionalAuth, async (req, res) => {
       const setup = await require('../services/payoutSetup').forTask(gig, currentUserId)
         .catch((err) => { logger.warn('A task is shown without the payout setup', { gigId: gig.id, error: err.message }); return null; });
       if (setup) shown.payout_setup = setup;
+    }
+    // One visit of a schedule, ahead or called off: whether the others stay.
+    if (canViewPrivateWork && gig.series_id) {
+      const schedule = await scheduleBeside(gig.id, currentUserId);
+      if (schedule) shown.schedule = schedule;
     }
     // Whoever blocked the other side of the task reads their way out of it; nobody else learns of the block.
     if (canViewPrivateWork && gig.accepted_by && ['assigned', 'in_progress', 'completed'].includes(gig.status) && !gig.owner_confirmed_at) {

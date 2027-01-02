@@ -6338,6 +6338,11 @@ const ACCOUNT_DELETE_UNAVAILABLE_REPLY = {
   error: 'Account deletion is temporarily unavailable. Please try again.',
   code: 'ACCOUNT_DELETE_UNAVAILABLE',
 };
+// A visit of a standing schedule was booked while the account was being deleted (unlink_gig_series_visits refuses it then).
+const ACCOUNT_DELETE_VISIT_BOOKED_REPLY = {
+  error: 'A visit of one of your schedules is booked. End the schedule first, and call that visit off or finish it. Then you can delete your account.',
+  code: 'SCHEDULE_VISIT_BOOKED',
+};
 const AUTH_USER_DELETE_RETRY_WINDOW_MS = 5 * 60 * 1000;
 const AUTH_USER_DELETE_RETRY_MAX_DELAY_MS = 30 * 1000;
 
@@ -6584,6 +6589,10 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       if (dryRun.constraint === 'account_deletion_business_ownership') {
         return res.status(409).json(businessOwnershipRequired);
       }
+      // (The dry run has no words of it. That trigger names no constraint, and such a visit is there.)
+      if (dryRun.sqlstate === '23503' && !dryRun.constraint && await require('../services/gig/schedules').visitBooked(userId).catch(() => false)) {
+        return res.status(409).json(ACCOUNT_DELETE_VISIT_BOOKED_REPLY);
+      }
       // Constraint, check and guard failures mean records that must stay;
       // anything else (a lock timeout, say) is worth a retry.
       if (!/^(23|P0)/.test(String(dryRun.sqlstate || ''))) {
@@ -6593,6 +6602,15 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
         error: "Your account has records we need to keep, so it can't be deleted in the app yet. Contact support to close it.",
         code: 'ACCOUNT_RECORDS_RETAINED',
       });
+    }
+
+    // Whoever counted on visits agreed to for the coming weeks hears it at the end (4). Read here, while a failure changes nothing yet.
+    let theirSchedules;
+    try {
+      theirSchedules = await require('../services/gig/schedules').ofLeaving(userId);
+    } catch (err) {
+      logger.warn('Account deletion refused: schedules could not be read', { userId, error: err.message });
+      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 
     const stopDeletion = (step, table, error) => {
@@ -6844,6 +6862,10 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     if (cameSince) return stopDeletion('bookings', cameSince.table || null, cameSince);
     const running = await leavingMemberships.anyRunning(userId).catch((error) => error);
     if (running) return stopDeletion('memberships', 'PersonaMembership', running === true ? { code: 'MEMBERSHIP_BEGUN' } : running);
+    // So does a visit of a schedule that was booked meanwhile, also one without a price: the delete in step 4 is refused for it.
+    const visit = await require('../services/gig/schedules').visitBooked(userId).catch((error) => error);
+    if (visit === true) return res.status(409).json(ACCOUNT_DELETE_VISIT_BOOKED_REPLY);
+    if (visit) return stopDeletion('schedules', 'Gig', visit);
     const restores = [];
     let theirQuotes = null;
     let theirBills = null;
@@ -6856,6 +6878,11 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       const leavingCustomer = require('../services/scheduling/leavingCustomer');
       const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
       theirQuotes = await require('../services/quotes/quoteNotices').ofLeaving(userId);
+      // Once more, as one can have started or ended meanwhile. What was read before is good enough not to stop here.
+      theirSchedules = await require('../services/gig/schedules').ofLeaving(userId).catch((err) => {
+        logger.warn('Account deletion: schedules not read again', { userId, error: err.message });
+        return theirSchedules;
+      });
       const ended = await leavingCustomer.endComing(userId);
       restores.push((await require('../services/scheduling/bookingPlace').forgetAddresses(userId)).restore);
       const forgotten = await leavingCustomer.forgetCustomer(userId, email);
@@ -6888,6 +6915,9 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.error('User row deletion failed', { userId, error: deleteError.message, errorCode: deleteError.code || null });
       // The account stays, so what its bookings had (3f) goes back: a business still has to know who came, and where.
       await restoreBookings();
+      if (deleteError.code === '23503' && /A visit of this schedule is still booked/.test(deleteError.message)) {
+        return res.status(409).json(ACCOUNT_DELETE_VISIT_BOOKED_REPLY);
+      }
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 
@@ -6917,6 +6947,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // way. Their unpaid bills stayed with whoever sent them, who hears once of each that it can't be paid any more.
     const told = await theirQuotes.finish(theirBills.ids).catch((err) => logger.warn('Account deletion: quote notices not cleared', { userId, error: err.message }));
     await theirBills.finish(told || undefined).catch((err) => logger.warn('Account deletion: bill notices not sent', { userId, error: err.message }));
+    // Visits agreed to for the coming weeks went too: whoever counted on them hears it.
+    await theirSchedules.finish();
 
     // ── 4c. The last email: the account was deleted ──────────────
     // For whoever didn't do this themselves. The answer doesn't wait for it, and it never fails the deletion.

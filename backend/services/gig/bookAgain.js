@@ -40,6 +40,10 @@ const { isBlocked } = require('../blockService');
 const { checkHomePermission } = require('../../utils/homePermissions');
 const { hydrateListingCreatorIdentities, serializeTaskPerson, loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
 
+// Read when asked: it asks here too.
+const plans = () => require('./schedulePlan');
+const schedules = () => require('./schedules');
+
 const FLAG = 'book_again';
 const RULES = { answer_hours: 24, furthest_days: 180, shortest_minutes: 15, longest_minutes: 1440, changes: 1 };
 // The list of past helpers looks back as far (GET /gigs/rebookable).
@@ -71,6 +75,7 @@ const SAID = {
   OVER: [409, 'This request has ended.'],
   NOT_YOURS: [409, 'The other person answers next.'],
   BUSY: [409, 'That time is taken in the helper’s calendar. Nothing was booked.'],
+  PLAN_CHANGED: [409, 'The plan isn’t the one you saw. Look at it again.'],
 };
 const fail = (code, more) => new DealError(SAID[code][0], code, SAID[code][1], more);
 const unread = (what, error) => {
@@ -196,6 +201,8 @@ const WANTS_PERSON = 'authentication_required';
 const OTHER_CARD = [WANTS_PERSON, 'CARD_REQUIRED', 'CARD_EXPIRED'];
 /** Why nothing was held, for the poster alone, in words to show as they are. `another_card`: the same one can't do it. */
 function unpaidView(why, helper) {
+  // Only for one that repeats. Which date it is is the helper's own (repeat.dates).
+  if (why === 'busy') return { why, line: helper ? 'Your calendar has something on one of the later dates now.' : 'Not every later date can be booked at that time any more. Nothing was held. Try again later, or ask with another time.', another_card: false };
   if (helper) return { why: null, line: null, another_card: null };
   const line = { [WANTS_PERSON]: SAID.CARD_NEEDS_YOU[1], CARD_REQUIRED: 'That card is gone. Choose another card.', CARD_EXPIRED: SAID.CARD_EXPIRED[1], CARD_CHANGED: SAID.CARD_CHANGED[1],
     declined: 'Your bank said no. Try again, or choose another card.' }[why] || 'The money couldn’t be held. Try again, or choose another card.';
@@ -243,6 +250,7 @@ async function view(gig, readerId) {
     !helper && Number(price) > 0 && (live || state === 'holding') ? cardsOf(readerId) : [],
   ]);
   const card = cards.find((one) => one.id === gig.hold_payment_method_id);
+  const { repeat, plan, schedule_id: scheduleId } = gig.series_id ? await plans().forRequest(gig, readerId, ['asked', 'suggested', 'unpaid'].includes(state)) : { repeat: null, plan: null, schedule_id: null };
   const asked = details.asked || { start: gig.scheduled_start, minutes: minutesOf(gig), price: Number(gig.price) };
   // Across a block the other's own words stay away, as on a task.
   const words = (text, mine) => (text && (mine || !blocked) ? text : null);
@@ -251,7 +259,10 @@ async function view(gig, readerId) {
     title: gig.title, description: gig.description, category: gig.category, includes: includes(gig), ...carried(gig),
     asked: { start: asked.start, minutes: asked.minutes, price: Number(asked.price) }, time_zone: places.gigZone(gig),
     answer_by: live ? gig.direct_invite_expires_at : null, ended_at: live || state === 'booked' ? null : gig.direct_invite_expires_at,
-    change: change ? { start: change.start, minutes: change.minutes, price: Number(change.price), note: words(change.note, helper) } : null,
+    change: change ? { start: change.start, minutes: change.minutes, price: Number(change.price), note: words(change.note, helper),
+      ...(repeat ? { for: change.for === 'all' ? 'all' : 'first', plan } : {}) } : null,
+    // For one that repeats: what both agree to, and the schedule once it has started.
+    repeat, schedule_id: scheduleId,
     change_used: Boolean(gig.direct_invite_counter),
     note: words(details.note, !helper),
     answer: state === 'declined' ? { reason: details.reason || null, note: words(details.answer_note, helper) } : null,
@@ -323,8 +334,15 @@ async function page(user, sourceId, price = null) {
     helper, source: sourceCard(source),
     start_from: { title: source.title, description: source.description, category: source.category, includes: includes(source), ...takenAlong(source), minutes: minutesOf(source), price: Number(source.price) },
     left_out: leftOut(source), same_place: true, time_zone: places.gigZone(source), cancellation_policy: source.cancellation_policy || 'standard',
-    sums: money, paid: cards, rules: RULES,
+    sums: money, paid: cards, rules: RULES, repeat: await plans().offer(user, source),
   };
+}
+
+/** What a form that repeats comes to. It changes nothing. */
+async function plan(user, sourceId, form) {
+  const source = await ownFinished(user, sourceId);
+  if (!(await plans().isOn(user))) throw fail('NOT_FOUND');
+  return { plan: (await plans().preview({ source, zone: places.gigZone(source), form })).plan };
 }
 
 async function ask(user, sourceId, body, again = false) {
@@ -337,15 +355,20 @@ async function ask(user, sourceId, body, again = false) {
     const grown = await eligibility.adultRefusal(user.id, 'ask for help');
     if (grown) throw new DealError(grown.status, grown.body.code, grown.body.error);
     if (!(await stands(source, work))) throw fail('UNAVAILABLE');
+    if (body.repeat && !(await plans().isOn(user))) throw plans().fail('CANT_REPEAT');
   }
+  const start = body.repeat ? plans().toMinute(body.start) : body.start;
+  const row = body.repeat ? await plans().agreed({ source, zone: places.gigZone(source), form: { ...body.repeat, start, minutes: body.minutes, price: body.price }, shown: body.repeat }) : null;
   const requirements = body.requirements !== undefined && await scopeOn(user) ? jobScope.cleanRequirements(body.requirements, source.category) : source.requirements;
   // The rate that the helper is shown is theirs to keep (GigBid.fee_terms), once there is a price.
   const rate = body.price > 0 && !sent ? await taskFee.rateFor({ posterId: user.id, helperId: source.accepted_by }) : null;
-  const done = await rpc('send_gig_request', { p_id: body.request_id, p_source_id: source.id, p_poster_id: user.id, p_terms: {
-    title: work.title, description: work.description, requirements: requirements ?? null, start: body.start, minutes: body.minutes, price: body.price, note: body.note || null,
+  const done = await rpc(row ? 'send_gig_schedule_request' : 'send_gig_request', { p_id: body.request_id, p_source_id: source.id, p_poster_id: user.id, ...(row ? { p_plan: row } : {}), p_terms: {
+    title: work.title, description: work.description, requirements: requirements ?? null, start, minutes: body.minutes, price: body.price, note: body.note || null,
     card_id: body.card_id || null, fee: rate?.version ? rate : null } });
   if (done.error === 'JUST_ENDED' && !again) { await sweep(); return ask(user, sourceId, body, true); }
   if (done.error) throw fail(SAID[done.error] ? done.error : 'CHANGED', done.request ? { request_id: done.request.id } : undefined);
+  // Sent before as one that repeats: another thing than this form asks for.
+  if (!row && done.request.series_id) throw fail('ALREADY_ASKED', { request_id: done.request.id });
   if (done.first) await tell(done.request, 'helper', 'asked');
   return { first: done.first, request: await view(done.request, user.id) };
 }
@@ -384,13 +407,15 @@ async function closesSoon(checkout) {
 }
 /** That this yes came to nothing, and why, as the first server that knew it wrote it down (refuse_gig_request_hold); null while nobody has. */
 const refusalOf = (gig) => (gig.direct_invite_details?.refused?.version === gig.direct_invite_version ? gig.direct_invite_details.refused : null);
-/** Why these two can't be booked any more, whatever the bank says: its time has come, one blocked the other, an account or the home changed. Null: they can. */
+/** Why these two can't be booked any more, whatever the bank says: its time has come, one blocked the other, an account or the home changed, or a later date of a
+ * schedule was taken (`busy`). Null: they can. */
 async function overFor(gig) {
   if (!(Date.parse(gig.scheduled_start) > Date.now())) return 'passed';
   const people = { p_poster_id: gig.user_id, p_helper_id: gig.preferred_helper_id };
   const fine = gig.preferred_helper_id && await rpc('gig_request_allowed', { p_source_id: gig.direct_invite_source_id, ...people }) === true
     && await rpc('gig_visit_home_stands', { p_poster_id: gig.user_id, p_home_id: gig.origin_home_id }) === true;
-  return fine ? null : 'ended';
+  if (!fine) return 'ended';
+  return gig.series_id && await plans().taken(gig) ? 'busy' : null;
 }
 /**
  * Asks the bank, and books when it holds the money. Each step is one that a payment by hand has too, and can be taken again: a
@@ -512,13 +537,22 @@ async function answer(user, id, body) {
   const fee = await feeFor(before, body, helper);
   // The first price of a request that was free: from here on its helper keeps the rate they are shown, as when one is asked with a price.
   const rate = body.answer === 'suggest' && helper && Number(body.price) > 0 && !before.direct_invite_details?.fee ? await taskFee.rateFor({ posterId: before.user_id, helperId: user.id }) : null;
-  const done = await rpc('answer_gig_request', { p_id: id, p_actor_id: user.id, p_version: body.version, p_answer: body.answer, p_details: {
-    start: body.start ?? null, minutes: body.minutes ?? null, price: body.price ?? null, note: body.note || null, card_id: body.card_id || null, fee, rate: rate?.version ? rate : null,
+  const repeats = Boolean(before.series_id);
+  const start = repeats && body.start ? plans().toMinute(body.start) : body.start;
+  const which = repeats && body.answer === 'suggest' ? body.for || 'first' : null;
+  // (Only while it is theirs to suggest: anything else is answered by the database.)
+  if (which && helper && before.direct_invite_status === 'pending' && before.direct_invite_version === body.version) {
+    const taken = await plans().suggestion(before, { start, minutes: body.minutes, price: body.price, for: which });
+    if (taken.length) throw fail('BUSY', { dates: taken, request: await view(before, user.id) });
+  }
+  const done = await rpc(repeats ? 'answer_gig_schedule_request' : 'answer_gig_request', { p_id: id, p_actor_id: user.id, p_version: body.version, p_answer: body.answer, ...(repeats ? { p_plan_version: body.plan_version ?? null } : {}), p_details: {
+    start: start ?? null, ...(which ? { for: which } : {}), minutes: body.minutes ?? null, price: body.price ?? null, note: body.note || null, card_id: body.card_id || null, fee, rate: rate?.version ? rate : null,
     // "I'd rather not say" is no reason at all, for the poster and in the row.
     reason: ['busy', 'break'].includes(body.reason) ? body.reason : null } });
   if (done.error) {
     if (done.ended) await say(done.request, [[helper ? 'poster' : 'helper', 'ended']]);
-    throw fail(SAID[done.error] ? done.error : 'CHANGED', done.request ? { request: await view(done.request, user.id) } : undefined);
+    // Which later dates are taken: the helper's own to know.
+    throw fail(SAID[done.error] ? done.error : 'CHANGED', done.request ? { request: await view(done.request, user.id), ...(helper && done.dates ? { dates: done.dates } : {}) } : undefined);
   }
   if ('hold' in done) return { first: done.first, request: await view(await pay(done.request), user.id) };
   if (done.first && moneyNews(done.request).length) await say(done.request);
@@ -536,7 +570,7 @@ function at(value, timeZone) {
   return new Date(value).toLocaleString('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(':00', '').replace(/\u202f/g, ' ');
 }
 /** What the other one reads. Neither what somebody wrote, nor a place, nor why it ended stands in a notice. */
-function noticeFor(gig, event, name) {
+function noticeFor(gig, event, name, visits = 0) {
   const zone = places.gigZone(gig);
   const title = `“${gig.title}”`;
   const when = at(gig.scheduled_start, zone);
@@ -545,9 +579,12 @@ function noticeFor(gig, event, name) {
   const money = !gig.direct_invite_details?.later ? `${held} is held on your card, and you haven’t been charged.`
     : event === 'booked_helper' ? `Nothing is held yet: ${held} is held on their card the day before.` : `Nothing is held yet. We hold ${held} on your card the day before.`;
   const change = gig.direct_invite_counter && at(gig.direct_invite_counter.start, zone);
+  if (gig.direct_invite_details?.unpaid === 'busy' && ['unpaid', 'unpaid_helper'].includes(event)) {
+    return [`Nobody is booked: ${title}`, event === 'unpaid' ? 'Not every later date can be booked at that time any more. Nothing was held. Open it to see what you can do.' : 'Your calendar has something on one of the later dates now. Free that time, or take it back.'];
+  }
   return {
-    asked: [`${name} asks you again`, `${title} on ${when}. Only you were asked. Answer by ${until}.`],
-    suggested: [`${name} suggests a change: ${title}`, `They can do ${change}. Nothing is booked until you say yes. Answer by ${until}.`],
+    asked: [`${name} asks you again`, `${title} ${visits ? `for ${visits} visits, the first ` : ''}on ${when}. Only you were asked. Answer by ${until}.`],
+    suggested: [`${name} suggests a change: ${title}`, `They can do ${change}${visits && gig.direct_invite_counter?.for === 'all' ? ', and each later visit at that time' : visits ? ' for the first visit' : ''}. Nothing is booked until you say yes. Answer by ${until}.`],
     booked: [`${name} said yes: ${title}`, `You two agreed on ${when}.${Number(gig.price) > 0 ? ` ${money}` : ''}`],
     booked_helper: [`${name} said yes: ${title}`, `You two agreed on ${when}.${Number(gig.price) > 0 ? ` ${money}` : ''}`],
     declined: [`${name} can’t make it: ${title}`, `Nobody is booked for ${when}. You can ask for another date, or look for somebody else.`],
@@ -565,12 +602,21 @@ function noticeFor(gig, event, name) {
     ended: [`A request has ended: ${title}`, 'Nothing was booked.'],
   }[event];
 }
+/** Both agreed to a schedule, and its first visit is booked. Answers whether they were told. */
+async function started(gig, side) {
+  const series = await plans().seriesOf(gig);
+  const dates = await plans().datesOf(series);
+  const money = !(Number(gig.price) > 0) ? '' : !gig.direct_invite_details?.later ? ` ${gigPriceRules.money(Number(gig.price))} is held for it. The money for each later visit is held the day before.` : ' Nothing is held yet: each visit’s money is held the day before.';
+  return schedules().tell(series, side, 'started', { date: gig.scheduled_start, left: dates.length, last: dates[dates.length - 1].starts_at, money });
+}
 async function tell(gig, side, event) {
   try {
+    if (event === 'started') return await started(gig, side);
     const [userId, otherId] = side === 'helper' ? [gig.preferred_helper_id, gig.user_id] : [gig.user_id, gig.preferred_helper_id];
     if (!userId || (otherId && await isBlocked(userId, otherId))) return true;
     const name = otherId ? await loadTaskPersonName(otherId, side === 'helper' ? 'The poster' : 'Your helper', userId) : 'Your helper';
-    const [title, body] = noticeFor(gig, event, name);
+    const visits = gig.series_id && ['asked', 'suggested'].includes(event) ? (await plans().datesOf(await plans().seriesOf(gig))).length : 0;
+    const [title, body] = noticeFor(gig, event, name, visits);
     await require('../notificationService').createNotification({ userId, type: 'gig_request', icon: '🗓️', title, body,
       link: ['booked', 'booked_helper', 'held'].includes(event) ? `/gigs/${gig.id}` : `/gigs/requests/${gig.id}`, metadata: { gig_request_id: gig.id, event },
       idempotencyKey: `gig-request:${gig.id}:${gig.direct_invite_version}:${userId}`, orThrow: true });
@@ -581,11 +627,14 @@ async function tell(gig, side, event) {
   }
 }
 
-/** What the two hear of a request with a price once both had said yes, as it stands: [side, event] for each of them. */
+/** What the two hear of a request with a price, or of a schedule that starts, once both had said yes, as it stands: [side, event] for each of them. */
 function moneyNews(gig) {
   const { last, later, unpaid } = gig.direct_invite_details || {};
   const both = (poster, helper = poster) => [['poster', poster], ['helper', helper]];
-  if (!(Number(gig.price) > 0)) return [];
+  const paid = Number(gig.price) > 0;
+  const starts = gig.series_id && gig.direct_invite_status === 'accepted' && gig.status === 'assigned';
+  if (starts) return paid && !later ? both('started') : [[last?.by === 'helper' ? 'poster' : 'helper', 'started']];
+  if (!paid) return [];
   if (gig.direct_invite_status === 'unpaid') return both('unpaid', 'unpaid_helper');
   if (gig.direct_invite_status === 'ended' && unpaid) return both('ended');
   if (gig.direct_invite_status === 'expired' && unpaid) return both('not_paid', 'not_paid_helper');
@@ -606,7 +655,7 @@ async function say(gig, news = moneyNews(gig)) {
 /** Whoever was to hear about the money and wasn't told, as the server stopped right after the step. Only what still stands is said. */
 async function sayAgain() {
   const ago = (ms) => new Date(Date.now() - ms).toISOString();
-  const { data, error } = await db.from('Gig').select('id, user_id, status, price, direct_invite_status, direct_invite_version, direct_invite_details').gt('direct_invite_version', 0).gt('price', 0)
+  const { data, error } = await db.from('Gig').select('id, user_id, status, price, direct_invite_status, direct_invite_version, direct_invite_details, series_id').gt('direct_invite_version', 0).or('price.gt.0,series_id.not.is.null')
     .in('direct_invite_status', ['unpaid', 'accepted', 'ended', 'expired']).gt('updated_at', ago(DAY_MS)).lt('updated_at', ago(STALE_MS)).order('updated_at', { ascending: false }).limit(500);
   if (error) throw unread('notices', error);
   const untold = (gig) => gig.direct_invite_details?.told !== gig.direct_invite_version && moneyNews(gig).length > 0;
@@ -682,4 +731,6 @@ async function guard(req, res, next) {
   } catch (err) { return next(err); }
 }
 
-module.exports = { FLAG, RULES, isOn, page, ask, read, list, answer, holdMoved, closesSoon, sweep, guard };
+module.exports = { FLAG, RULES, isOn, page, plan, ask, read, list, answer, holdMoved, closesSoon, sweep, guard,
+  // For a standing schedule of the same two (schedulePlan.js, schedules.js), which says these things in the same words.
+  shared: { rpc, unread, same, sums, personOf, cardsOf, cardView, notHeld } };
