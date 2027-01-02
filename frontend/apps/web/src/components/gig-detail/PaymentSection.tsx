@@ -21,13 +21,20 @@ interface PaymentSectionProps {
   onChanged?: () => void;
   /** Whether the payer's bank has sent a refund of it back: "Refunded" isn't the whole of it then. */
   onRefundReturned?: (returned: boolean) => void;
+  /** What is said about money that isn't held. A page that takes it shows it under the task's state on a phone, where this section stands far down. */
+  onHoldNote?: (note: string | null) => void;
+}
+
+/** What both people read about money that isn't held. */
+export function HoldNote({ note, className = '' }: { note: string; className?: string }) {
+  return <p className={`rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 ${className}`}>{note}</p>;
 }
 
 export default function PaymentSection(props: PaymentSectionProps) {
   return <ScopedPaymentSection key={`${props.actorId ?? ''}:${props.gigId}`} {...props} />;
 }
 
-function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, gigStatus, actorId, onChanged, onRefundReturned }: PaymentSectionProps) {
+function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, gigStatus, actorId, onChanged, onRefundReturned, onHoldNote }: PaymentSectionProps) {
   const search = useSearchParams();
   const paymentReturn = search.get('payment');
   const [gigPayment, setGigPayment] = useState<Payment | null>(null);
@@ -64,6 +71,8 @@ function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, 
     return () => clearTimeout(timer);
   }, [ends, gigPayment, onChanged]);
   useEffect(() => { onRefundReturned?.(returned); }, [returned, onRefundReturned]);
+  const holdNote = (actorId && (isOwner || isWorker) && gigPayment?.hold_note) || null;
+  useEffect(() => { onHoldNote?.(holdNote); }, [holdNote, onHoldNote]);
 
   return (
     <>
@@ -82,9 +91,7 @@ function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, 
       {actorId && gigPayment && (isOwner || isWorker) && (
         <PaymentBreakdown payment={gigPayment} perspective={isOwner ? 'payer' : 'payee'} />
       )}
-      {actorId && gigPayment?.hold_note && (isOwner || isWorker) && (
-        <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{gigPayment.hold_note}</p>
-      )}
+      {holdNote && <HoldNote note={holdNote} className={onHoldNote ? 'hidden lg:block' : ''} />}
       {actorId && isOwner && gigPayment && toHold && (
         <AssignedGigAuthorization actorId={actorId} gigId={gigId} payeeId={gigPayment.payee_id} again={gigPayment.hold_again ?? undefined} done={gigStatus === 'completed'}
           onAuthorized={() => { setRefresh((value) => value + 1); onChanged?.(); }} />

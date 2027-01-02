@@ -476,6 +476,31 @@ export const putHelperPreferences = (data: HelperPreferencesPatch) => put<{ pref
 /** "I'm 18 or older", once (the confirmation Pulse and Moments already use). 403 AGE_NOT_ELIGIBLE. */
 export const confirmAdult = () => post<{ attested_at: string }>('/api/pulse/adult-attestation', {});
 
+/**
+ * A short time a helper chose to be asked about tasks needed right away, apart from every other choice (T06). Details
+ * are there only while it is active. `eligibility_unknown`: it is on, and the server couldn't check whether it still holds.
+ */
+export interface UrgentWindow {
+  revision: number;
+  /** "Ways I Can Help" was saved once: without it nothing can be turned on. */
+  configured: boolean;
+  paused: boolean;
+  enabled: boolean;
+  active: boolean;
+  eligibility_unknown?: boolean;
+  home_id?: string;
+  until?: string;
+  radius_miles?: number;
+  categories?: string[];
+  channels?: ('in_app' | 'push')[];
+}
+export const getUrgentWindow = () => get<UrgentWindow>(`${base}/urgent-window`);
+/** Start or stop it at the revision that was read. 409 URGENT_WINDOW_CHANGED, 403 URGENT_NOT_ELIGIBLE, 503 when it can't be confirmed. */
+export const putUrgentWindow = (data: { expected_account_id: string; expected_revision: number } & (
+  | { enabled: false }
+  | { enabled: true; home_id: string; until: string; radius_miles: number; categories: string[]; channels: ('in_app' | 'push')[] }
+)) => put<{ revision: number }>(`${base}/urgent-window`, data);
+
 /** First accept wins (a person's free favor or paid help). 409 INVITE_CLOSED ("Someone else already took this one."), MONTHLY_CAP_REACHED. */
 export const acceptInvite = (inviteId: string) =>
   post<{ dispatch: DispatchDTO; invite: DispatchInvite }>(`${base}/invites/${encodeURIComponent(inviteId)}/respond`, { action: 'accept' });

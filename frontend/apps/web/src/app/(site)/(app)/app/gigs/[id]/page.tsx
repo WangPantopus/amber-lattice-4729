@@ -49,7 +49,7 @@ import { addressComes, whenText } from '@/components/deals/times';
 import { NobodyTook, untilText, useReadAt } from '@/components/gig-detail/NeedNowEnd';
 import { bidGigOf } from '@/components/deals/bid';
 import { bidsPath } from '@/components/deals/paths';
-import PaymentSection from '@/components/gig-detail/PaymentSection';
+import PaymentSection, { HoldNote } from '@/components/gig-detail/PaymentSection';
 import TaskAnswers from '@/components/gig-detail/TaskAnswers';
 import { launchFeatures } from '@/lib/featureFlags';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
@@ -188,6 +188,7 @@ function GigDetails({ gigId }: { gigId: string }) {
   // Undefined until the latest initial read settles. Null is an authoritative absence or error.
   const [gig, setGig] = useState<GigFullRecord | null>();
   const [refundReturned, setRefundReturned] = useState(false);
+  const [holdNote, setHoldNote] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   // A load that failed for any reason but "not found": the page can't say the task is gone.
@@ -576,6 +577,7 @@ function GigDetails({ gigId }: { gigId: string }) {
                 }}
               />
             </ErrorBoundary>
+            {holdNote && <HoldNote note={holdNote} className="lg:hidden" />}
 
             <div>
               <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 sm:flex-nowrap">
@@ -957,6 +959,7 @@ function GigDetails({ gigId }: { gigId: string }) {
                 paymentStatusFromGig={paymentStatusFromGig}
                 gigStatus={gigStatus}
                 onRefundReturned={setRefundReturned}
+                onHoldNote={setHoldNote}
               />
             </ErrorBoundary>
 

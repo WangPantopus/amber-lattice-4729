@@ -11,6 +11,7 @@ import PhoneSettingRow from '@/components/phone/PhoneSettingRow';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { dispatchPath, useDispatchGate } from '@/lib/dispatch';
+import NeedNowWindow from './NeedNowWindow';
 
 type Prefs = dispatch.HelperPreferences;
 const KEY = ['dispatch', 'helper-preferences'] as const;
@@ -66,6 +67,8 @@ export default function WaysICanHelp() {
     try {
       const answer = await api.dispatch.putHelperPreferences(patch);
       queryClient.setQueryData(KEY, answer);
+      // The card below asks for a first choice, and a pause stops it.
+      void queryClient.invalidateQueries({ queryKey: ['dispatch', 'urgent-window'] });
       if (done) toast.success(done);
     } catch (error) {
       const e = apiError(error);
@@ -189,6 +192,8 @@ function Settings({ prefs, saving, save }: { prefs: Prefs; saving: boolean; save
           )}
         />
       ) : null}
+
+      {canHelp && paid.available ? <NeedNowWindow options={paidOptions} usual={{ categories: paid.categories ?? [], radius: paid.radius_miles }} /> : null}
 
       <QuietHours prefs={prefs} disabled={off} onSave={(patch) => save(patch, 'Saved.')} />
     </div>

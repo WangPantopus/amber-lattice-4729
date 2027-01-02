@@ -28,7 +28,7 @@ import BidPanel from '@/components/gig-detail/BidPanel';
 import OffersPanel from '@/components/gig-detail/OffersPanel';
 import CompletionFlow, { type CompletionFlowHandle } from '@/components/gig-detail/CompletionFlow';
 import GigStopRecoveryEntry from '@/components/gig-detail/GigStopRecoveryEntry';
-import PaymentSection from '@/components/gig-detail/PaymentSection';
+import PaymentSection, { HoldNote } from '@/components/gig-detail/PaymentSection';
 import QASection from '@/components/gig-detail/QASection';
 import ChangeOrdersSection from '@/components/gig-detail/ChangeOrdersSection';
 import SetPriceOffer from '@/components/gigs/SetPriceOffer';
@@ -458,6 +458,7 @@ function GigDetailV2Content() {
   // Counts reads of the task, so the price panels read their own part again with it.
   const [gigReads, setGigReads] = useState(0);
   const [offersLoading, setOffersLoading] = useState(false);
+  const [holdNote, setHoldNote] = useState<string | null>(null);
   const [offersUnavailable, setOffersUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [gigPayment, setGigPayment] = useState<any>(null);
@@ -713,6 +714,7 @@ function GigDetailV2Content() {
             currentUserId={currentUserId}
             initialSaved={Boolean(gig?.viewer_has_saved)}
           />
+          {holdNote && <HoldNote note={holdNote} className="lg:hidden" />}
 
           {/* Booked by Pantopus itself: at the top at every size, so that whoever opens the notice about it reads it. */}
           {(isMyGig || iAmWorker) && gig.automatic_booking && gigStatus !== 'cancelled' ? <AutomaticBooking gigId={gigId!} booking={gig.automatic_booking} isPoster={isMyGig} actorId={currentUserId} onChanged={handleStatusChange} /> : null}
@@ -931,6 +933,7 @@ function GigDetailV2Content() {
             isOwner={isMyGig}
             isWorker={iAmWorker}
             paymentStatusFromGig={paymentStatus || 'none'}
+            onHoldNote={setHoldNote}
           />
         </div>
       </div>

@@ -273,6 +273,10 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
 
   // ── The same task again, for later: one of their own that nobody took in time ──
   const again = isEditMode ? null : searchParams.get('again');
+  // Their earlier task is filled in. When it should be is the one thing that isn't, so the form asks for it, and starts there.
+  const [later, setLater] = useState(false);
+  const whenField = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (later) whenField.current?.focus(); }, [later]);
   useEffect(() => {
     if (!again || !stopId(again)) return;
     let active = true;
@@ -291,6 +295,7 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
           mode: (g.origin_mode as SelectedLocation['mode']) || 'address', homeId: g.origin_home_id || null, place_id: g.origin_place_id || null, label: g.exact_address,
         });
       }
+      setLater(true);
     }).catch(() => { if (active) setError('Your earlier task couldn’t be read. You can still fill in a new one here.'); });
     return () => { active = false; };
   }, [again]);
@@ -398,8 +403,9 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
   }, [estimatedDur]);
 
   // ── What the task says, and what only the poster sees ──
-  const showWhen = (scope || isEditMode) && choice.way !== 'need_now';
-  const startsAt = scope || isEditMode ? fromField(from, zone) : null;
+  const asksWhen = scope || isEditMode || later;
+  const showWhen = asksWhen && choice.way !== 'need_now';
+  const startsAt = asksWhen ? fromField(from, zone) : null;
   const endsAt = isEditMode ? fromField(until, zone) : endOf(startsAt, until);
   const scopeChanged = isEditMode && saved.taps !== JSON.stringify(taps);
   const changedTime = isEditMode && showWhen && saved.when !== `${from}|${until}`;
@@ -525,7 +531,7 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
       setError('Please fix the highlighted fields.');
       return;
     }
-    if ((isEditMode ? changedTime : scope) && from && (!startsAt || startsAt <= new Date() || (isEditMode && toField(startsAt, zone) !== from))) {
+    if ((isEditMode ? changedTime : scope || (later && showWhen)) && from && (!startsAt || startsAt <= new Date() || (isEditMode && toField(startsAt, zone) !== from))) {
       setFieldErrors({ when: 'Choose a day and time that hasn’t passed.' });
       setError('Please fix the highlighted fields.');
       return;
@@ -1036,7 +1042,7 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
                 </p>
               )}
               <div role="group" aria-labelledby="gig-when" className="flex flex-wrap items-center gap-2">
-                <input type="datetime-local" aria-label="Day and time" autoFocus={isEditMode && quiet} value={from} onChange={(e) => changeBound('from', e.target.value)} className={`${inputClass('when')} !w-auto max-w-full bg-app-surface text-app-text`} data-testid="gig.from" />
+                <input ref={whenField} type="datetime-local" aria-label="Day and time" autoFocus={isEditMode && quiet} value={from} onChange={(e) => changeBound('from', e.target.value)} className={`${inputClass('when')} !w-auto max-w-full bg-app-surface text-app-text`} data-testid="gig.from" />
                 <label className="inline-flex max-w-full flex-wrap items-center gap-2 text-sm text-app-text-secondary">until
                   <input type={isEditMode ? 'datetime-local' : 'time'} aria-label={isEditMode ? 'End day and time' : undefined} value={until} disabled={!from && !isEditMode} onChange={(e) => changeBound('until', e.target.value)} className={`${inputClass('when')} !w-auto max-w-full bg-app-surface text-app-text disabled:opacity-60`} data-testid="gig.until" /></label>
               </div>
