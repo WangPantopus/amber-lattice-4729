@@ -168,7 +168,8 @@ function row(cells) {
 /** Notices over weeks, as `row`: a number, { few }, or null for a week they weren't counted in. */
 function noticeRow(weeks) {
   const open = weeks.filter((one) => Number.isFinite(one));
-  return { total: open.length ? addKnown(open) : weeks.some((one) => one?.few) ? FEW : null, total_of: open.length, weeks };
+  const sum = addKnown(open);
+  return { total: !sum && weeks.some((one) => one?.few) ? FEW : sum, total_of: open.length, weeks };
 }
 
 /** What nothing that is kept can answer, and what would be needed for it. */

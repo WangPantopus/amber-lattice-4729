@@ -41,12 +41,12 @@ function plain(value) {
 }
 
 const same = (a, b) => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
-/** The end that is filled in for who names none moves with the clock while the sheet is open. */
-const sameEnd = (a, b) => same(a, b) || Math.abs(Date.parse(a) - Date.parse(b)) < HOUR_MS;
+/** The end that is filled in for who names none moves with the clock while the sheet is open. A search for work ends with a day, by the phone's own clock. */
+const sameEnd = (role) => (a, b) => same(a, b) || Math.abs(Date.parse(a) - Date.parse(b)) < (role === 'helper' ? 12 : 1) * HOUR_MS;
 
 /** Whether a deal says something else than the card did. `fields`: what a person can say in the sheet. */
 const differs = (before, after, fields) => Boolean(after.repeat) !== Boolean(before.repeat) || Boolean(after.share_home) !== Boolean(before.share_home)
-  || fields.some((field) => field !== 'learned' && !(field === 'until' ? sameEnd : same)(before.terms[field], after.terms[field]));
+  || fields.some((field) => field !== 'learned' && !(field === 'until' ? sameEnd(before.terms.role) : same)(before.terms[field], after.terms[field]));
 
 /**
  * After a yes: notes it with the card in the chat that it came from, if there is one. `card`: the preview that was said yes to, as it was read. `read`:
