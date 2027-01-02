@@ -1428,6 +1428,8 @@ async function handleDispute(dispute, seconds) {
   if (row.dispute_status === 'lost') await afterLostDispute(row, decided);
   else if (row.dispute_status === 'won') await afterWonDispute(row, decided, disputeDesk.wonLate(note));
   else await afterOpenDispute(row);
+  // With all its disputes: of two, one can be lost and the other won since.
+  if (['won', 'lost'].includes(row.dispute_status) && (disputeDesk.wonLate(note) || note.late_win)) await tellLateWin(seen.row);
 
   // Decided otherwise while that was done: this message comes again, and does it for how it stands then.
   const now = await findPaymentByField('id', payment.id);
@@ -1496,11 +1498,10 @@ async function afterOpenDispute(payment) {
 async function afterWonDispute(payment, decided, lateWin) {
   const refunds = require('../services/paymentRefundService');
   // A refund recorded while the payment was frozen is settled on its invoice now (nothing changes when it already was).
-  if (payment.refunded_amount > 0) await refunds.settleInvoiceAfterRefund(payment);
+  if (payment.refunded_amount > 0) await refunds.settleInvoiceAfterRefund(payment, { strict: true });
   if (lateWin) {
     await refunds.reopenInvoiceAfterLateWin(payment);
     if (payment.metadata?.crew_day_booking_id) await reopenVisit(payment);
-    await tellWhatStaysClosed(payment);
   }
   await repriceWhatIsLeft(payment);
 
@@ -1511,7 +1512,7 @@ async function afterWonDispute(payment, decided, lateWin) {
 
 /**
  * A Crew Day visit that counted as refunded whole with the loss is paid again. Once its day is over the database lets no refunded visit back into it
- * (crew_day_booking_admit): then it stays as it is, and a person is asked to look (tellWhatStaysClosed). The money doesn't wait for that.
+ * (crew_day_booking_admit): then it stays as it is, and a person is asked to look (tellLateWin). The money doesn't wait for that.
  */
 async function reopenVisit(payment) {
   try {
@@ -1523,17 +1524,15 @@ async function reopenVisit(payment) {
   }
 }
 
-/** A voided gift card, an ended dispatch or a visit's bill doesn't come back by itself when a lost dispute is won later: a person looks. Never throws. */
-async function tellWhatStaysClosed(payment) {
-  const kind = { gift_card: 'gift card', dispatch: 'dispatch' }[payment.metadata?.type] || (payment.metadata?.crew_day_booking_id && 'street day visit')
-    || (payment.metadata?.type === 'invoice_payment' && 'invoice');
-  if (!kind) return;
-  const { sendAlert, SEVERITY } = require('../services/alertingService');
-  await sendAlert({
-    severity: SEVERITY.WARNING, title: 'A dispute was won after a loss: look at what was closed with the loss',
-    message: `The ${kind} of payment ${payment.id} was closed or changed when the bank took the money. The money is back now. Look if it has to be opened again.`,
-    metadata: { paymentId: payment.id, disputeId: payment.dispute.id }, dedup_key: `dispute-late-win:${payment.dispute.id}:${payment.dispute.round || 0}`,
-  }).catch((err) => logger.warn('Late win was not told of', { paymentId: payment.id, error: err.message }));
+/**
+ * Won after a loss: what doesn't come back by itself, for a person to look at. A refund that the loss ended, of any kind of payment, and a voided gift
+ * card, an ended dispatch or a visit's bill. One that another dispute of the same charge still takes money from stays closed.
+ */
+async function tellLateWin(payment) {
+  const closed = payment.dispute_status === 'won' && ({ gift_card: 'gift card', dispatch: 'dispatch' }[payment.metadata?.type] || (payment.metadata?.crew_day_booking_id && 'street day visit')
+    || (payment.metadata?.type === 'invoice_payment' && 'invoice'));
+  const refunds = await require('../services/paymentRefundService').missingAfterWin(payment);
+  await disputeDesk.noteLateWin(payment.id, closed || refunds.length ? { closed: closed || null, refunds } : null);
 }
 
 /**
@@ -1567,7 +1566,7 @@ async function afterLostDispute(payment, decided) {
   }
 
   // The bank took the money back, so an invoice that was paid is not (or is paid less what was taken).
-  await require('../services/paymentRefundService').settleInvoiceAfterRefund(payment);
+  await require('../services/paymentRefundService').settleInvoiceAfterRefund(payment, { strict: true });
   // A street day's home says so too, as after any refund.
   if (payment.metadata?.crew_day_booking_id) await require('../services/crewDay/money').onRefundRecorded(payment);
   // A gift card whose whole purchase the bank took back is voided now, not at the next hourly run (Phase C1; never

@@ -164,8 +164,10 @@ CREATE OR REPLACE FUNCTION public.settle_payment_dispute(p_payment_id uuid, p_re
  RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' SET lock_timeout TO '5s'
 AS $function$
-DECLARE p public."Payment"; was public."Payment"; n jsonb:=p_note; given_back bigint; by_bank bigint:=0; gone bigint;
+DECLARE p public."Payment"; was public."Payment"; n jsonb:=p_note; given_back bigint; by_bank bigint:=0;
 BEGIN
+ -- A task before its payment, as everywhere else.
+ PERFORM 1 FROM public."Gig" WHERE id=(SELECT gig_id FROM public."Payment" WHERE id=p_payment_id) FOR UPDATE;
  SELECT * INTO p FROM public."Payment" WHERE id=p_payment_id FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
  IF coalesce((p.dispute->>'rev')::integer,0) IS DISTINCT FROM p_rev THEN RETURN jsonb_build_object('error','CHANGED'); END IF;
@@ -188,16 +190,20 @@ BEGIN
    dispute_evidence_submitted_at=CASE WHEN p.dispute IS NOT NULL AND (n->>'id' IS DISTINCT FROM p.dispute->>'id' OR n->>'grown_at' IS DISTINCT FROM p.dispute->>'grown_at')
     THEN (n->'sent'->>'at')::timestamptz ELSE dispute_evidence_submitted_at END
    WHERE id=p.id;
-  -- Lost, with a refund of ours still open and less left than it is for: the customer has the money from the bank, so it ends here. Stripe never
-  -- took it on, and it isn't sent anymore (claim_payment_refund). Should Stripe have made it after all, its receipt says so, and counts. One that
-  -- is part of calling off a task ends with the task (finish_gig_stop).
-  SELECT coalesce(sum(d.amount_cents) FILTER(WHERE d.status='lost'),0)+greatest((n->>'refunded_before')::bigint,(SELECT coalesce(sum(r.amount_cents),0)
-    FROM public."PaymentRefundReceipt" r WHERE r.payment_id=p.id AND r.status='succeeded'))
-   INTO gone FROM public.bank_disputes_in(n) d HAVING bool_and(public.bank_dispute_over(d.status)) AND bool_or(d.status='lost');
-  UPDATE public."PaymentRefundRequest" r SET status='canceled',provider_status='the bank took the money in a dispute',lease_token=NULL,lease_until=NULL,
-   updated_at=clock_timestamp() WHERE r.payment_id=p.id AND r.operation='refund' AND r.status='pending' AND r.provider_refund_id IS NULL
-   AND r.amount_cents>public.payment_captured_amount(p)-gone AND NOT EXISTS(SELECT FROM public."GigStopRequest" g WHERE g.id=r.id);
  END IF;
+ -- A refund of ours that is still open, and what the bank took since it was asked for: so much of it the customer has. All of it: it ends here.
+ -- A part: it stays open for a person, who gives the rest back at Stripe and closes it (paymentRefundService.closeByHand), and it is never sent by
+ -- itself again, also when the bank gives the money back. Other code reads both marks in provider_status: their words don't change. One that is part
+ -- of calling off a task ends with the task (finish_gig_stop). Should Stripe have made one after all, its receipt says so, and counts.
+ UPDATE public."PaymentRefundRequest" r SET status=CASE WHEN t.took>=r.amount_cents THEN 'canceled' ELSE r.status END,
+  provider_status=CASE WHEN t.took>=r.amount_cents THEN 'the bank took the money in a dispute'
+   ELSE concat_ws(' ',nullif(regexp_replace(r.provider_status,'(^| )person$',''),''),'the bank took a part in a dispute, person') END,
+  lease_token=NULL,lease_until=NULL,updated_at=clock_timestamp()
+  FROM (SELECT o.id,(SELECT coalesce(sum(d.amount_cents),0) FROM public.bank_disputes_in(n) d WHERE d.status='lost'
+     AND coalesce(d.closed_at::timestamptz,'infinity')>=date_trunc('second',o.created_at)) took
+    FROM public."PaymentRefundRequest" o WHERE o.payment_id=p.id AND o.operation='refund' AND o.status='pending' AND o.provider_refund_id IS NULL
+     AND NOT EXISTS(SELECT FROM public."GigStopRequest" g WHERE g.id=o.id)) t
+  WHERE r.id=t.id AND t.took>0 AND (t.took>=r.amount_cents OR coalesce(r.provider_status,'') NOT LIKE '%the bank took a part in a dispute, person');
  p:=public.apply_payment_dispute(p.id);
  RETURN jsonb_build_object('row',to_jsonb(p),'changed',p IS DISTINCT FROM was);
 END $function$;
@@ -247,17 +253,22 @@ BEGIN
    WHERE campaign_id=c.id AND status=ANY(waiting);
   UPDATE public."CampaignBudgetShard" SET remaining_slots=0,remaining_cents=0,updated_at=clock_timestamp()
    WHERE campaign_id=c.id AND (remaining_slots<>0 OR remaining_cents<>0);
- ELSIF c.status='disputed' AND NOT is_open THEN
-  IF c.close_reason IN ('dispute_lost','dispute_returned') THEN
-   c.close_reason:='dispute_returned';
+ END IF;
+ -- Lost and won since, all of it or one of its disputes: what wasn't spent is owed, less what the bank still has.
+ IF c.status='disputed' AND NOT is_open THEN
+  IF taken>0 OR c.close_reason IN ('dispute_lost','dispute_returned') THEN
+   IF taken=0 THEN c.close_reason:='dispute_returned'; END IF;
+   IF taken=0 OR (n ? 'lost_cents' AND n->>'status'<>'lost')
+     OR EXISTS(SELECT FROM jsonb_each(coalesce(n->'earlier','{}'::jsonb)) e WHERE e.value ? 'lost_cents' AND e.value->>'status'<>'lost') THEN
    SELECT coalesce(sum(CASE entry_type WHEN 'funded' THEN amount_cents WHEN 'read_released_fraud' THEN amount_cents
      WHEN 'read_reserved' THEN -amount_cents
      -- Only what went out, with what was kept of it. That it was to go ('unspent_refund_pending') is no money in anybody's hands.
      WHEN 'unspent_refunded' THEN -amount_cents-coalesce((metadata->>'cancellation_fee_cents')::bigint,0)
      WHEN 'refund_returned' THEN amount_cents WHEN 'refund_repaid' THEN -amount_cents ELSE 0 END),0)
     -coalesce((n->'on_way'->>'cents')::bigint,0)-coalesce((n->'on_way'->>'fee')::bigint,0)
-    -coalesce((SELECT sum((g->>'cents')::bigint) FROM jsonb_array_elements(coalesce(n->'paid_back','[]'::jsonb)) g),0)
+    -coalesce((SELECT sum((g->>'cents')::bigint) FROM jsonb_array_elements(coalesce(n->'paid_back','[]'::jsonb)) g),0)-taken
     INTO unspent FROM public."CampaignLedgerEntry" WHERE campaign_id=c.id;
+   END IF;
   ELSE
    -- Back to where it was when it was frozen: it may have been paused since the bank's first question.
    back:=coalesce(n->>'frozen_from',(SELECT metadata->>'previous_status' FROM public."CampaignLedgerEntry"
@@ -401,9 +412,10 @@ BEGIN
   IF s.frozen_payment IS DISTINCT FROM public.refund_payment_snapshot(p) THEN RAISE EXCEPTION 'Settlement terms changed' USING ERRCODE='PT409'; END IF;
   basis:=s.refund_basis_cents;
   IF s.status='no_earnings' THEN
-   -- Nothing was paid, as all of it had gone back. Won since: that part is owed.
+   -- Nothing was paid, as all of it had gone back. Won since: that part is owed, less what an admin gave back.
    PERFORM public.note_dispute_owed(p.id,(floor(basis::numeric*p.amount_to_payee/p.amount_total)
-    -floor(coalesce(p.refunded_amount,0)::numeric*p.amount_to_payee/p.amount_total))::integer);
+    -floor(coalesce(p.refunded_amount,0)::numeric*p.amount_to_payee/p.amount_total))::integer
+    -(SELECT coalesce(sum((g->>'cents')::integer),0)::integer FROM jsonb_array_elements(coalesce(p.dispute->'paid_back','[]'::jsonb)) g));
    RETURN jsonb_build_object('required',false); END IF;
   SELECT * INTO credit FROM public."WalletTransaction" WHERE id=s.wallet_transaction_id AND payment_id=p.id
    AND user_id=p.payee_id AND counterparty_id=p.payer_id AND gig_id=p.gig_id
@@ -443,6 +455,11 @@ BEGIN
   basis:=left_out;
   -- The share was of what was left, so each later refund takes its part of that. Never less than was already recovered.
   target:=greatest(CASE WHEN p.dispute IS NULL THEN paid END,floor((coalesce(p.refunded_amount,0)-left_out)::numeric*p.amount_to_payee/(p.amount_total-left_out)));
+  -- Less has gone back than at the payout, as the bank's take came back: the share is between its first one, of the whole sale, and the one that
+  -- was paid. The part that was left is no measure for it: a tip, a delivery or the shop's own tax stays whole while the sale gets smaller.
+  IF coalesce(p.refunded_amount,0)<left_out AND jsonb_typeof(p.metadata->'original_to_payee_cents')='number' THEN
+   target:=p.amount_to_payee-floor((p.metadata->>'original_to_payee_cents')::numeric
+     -coalesce(p.refunded_amount,0)::numeric*((p.metadata->>'original_to_payee_cents')::numeric-p.amount_to_payee)/left_out); END IF;
  END IF;
  -- Destination-priced visits keep the whole reported card cost on a
  -- nonzero balance. Proportional recovery changes the crew's take depending
