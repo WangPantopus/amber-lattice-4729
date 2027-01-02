@@ -473,7 +473,7 @@ const ORDER_NOTES = { placed: 'Waiting for the business', accepted: 'Accepted', 
 const order = {
   kind: 'order', label: 'Order', plural: 'Orders', noun: 'an order', icon: 'receipt', action: 'See the order', ownLink: true,
   async read(ids, viewer) {
-    const rows = await rowsBy('BusinessOrder', 'id, order_number, business_user_id, customer_user_id, status, total_cents', ids);
+    const rows = await rowsBy('BusinessOrder', 'id, order_number, business_user_id, customer_user_id, status, total_cents, fulfillment_mode, fulfillment_terms, delivery', ids);
     const [teams, accounts] = await Promise.all([
       teamOf(viewer, [...rows.values()].map((row) => row.business_user_id)),
       rowsBy('User', 'id, name', [...rows.values()].map((row) => row.business_user_id)),
@@ -482,11 +482,14 @@ const order = {
     for (const [id, row] of rows) {
       const works = teams.has(String(row.business_user_id)) || String(row.business_user_id) === viewer.id;
       if (!works && String(row.customer_user_id) !== viewer.id) continue;
+      const delivery = require('../businessCommerce/deliverySteps');
+      const needsAttention = delivery.isBrought(row) && delivery.OPEN.includes(row.status)
+        && (delivery.isCalledOff(row) || delivery.stateOf(row) === 'back');
       open.set(id, card({
         title: `Order #${row.order_number}`,
         detail: join(accounts.get(String(row.business_user_id))?.name, cents(row.total_cents)),
-        note: ORDER_NOTES[row.status] || words(row.status),
-        tone: ['ready', 'completed', 'accepted'].includes(row.status) ? 'good' : 'neutral',
+        note: delivery.statusText(row) || ORDER_NOTES[row.status] || words(row.status),
+        tone: needsAttention ? 'warn' : ['ready', 'completed', 'accepted'].includes(row.status) ? 'good' : 'neutral',
         href: works ? `/app/businesses/${row.business_user_id}/orders/${id}` : `/orders/${id}`,
       }));
     }
