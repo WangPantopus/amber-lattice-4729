@@ -1195,7 +1195,7 @@ private fun GigActiveTaskPanel(
                     onClick = onCantMakeIt,
                 )
                 Text(
-                    text = "Takes you off the task and releases the poster’s payment hold.",
+                    text = "Takes you off the task. If the poster’s money is held for it, that hold is released.",
                     fontSize = 11.sp,
                     color = PantopusColors.appTextSecondary,
                 )
