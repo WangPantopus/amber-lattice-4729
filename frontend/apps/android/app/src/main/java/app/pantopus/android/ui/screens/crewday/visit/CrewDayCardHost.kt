@@ -12,7 +12,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.BuildConfig
 import app.pantopus.android.data.api.models.crewday.CrewDayApproveDto
-import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import com.stripe.android.Stripe
 import com.stripe.android.model.ConfirmPaymentIntentParams
 import com.stripe.android.model.StripeIntent
@@ -58,9 +57,6 @@ private suspend fun CrewDayApproveDto.isCanceled(context: Context): Boolean =
         Stripe(context, stripeKey).retrievePaymentIntent(clientSecret).status == StripeIntent.Status.Canceled
     }.getOrDefault(false)
 
-/** The form only ever saves a card here; nothing is paid with it yet. */
-private const val NOT_SAVED = "Your card couldn't be saved. Please try again."
-
 /**
  * The same for a card that isn't a visit's yet; [ask] is what Stripe is asked for next. What the server says of the ways to pay counts here
  * too: its explanation stands first, and without a [guard] no wallet it lists can be offered, so the form takes a typed card only.
@@ -97,7 +93,7 @@ internal fun CrewDayCardHost(
                 when (result) {
                     is PaymentSheetResult.Completed -> CrewDayCardResult.Done
                     is PaymentSheetResult.Canceled -> CrewDayCardResult.Left
-                    is PaymentSheetResult.Failed -> CrewDayCardResult.Refused(StripePaymentSheets.said(result.error, NOT_SAVED))
+                    is PaymentSheetResult.Failed -> CrewDayStripeErrors.atForm(result.error)
                 },
             )
         }
@@ -138,7 +134,7 @@ private fun rememberBank(
                 when (result) {
                     is PaymentResult.Completed -> CrewDayCardResult.Done
                     is PaymentResult.Canceled -> CrewDayCardResult.Left
-                    is PaymentResult.Failed -> CrewDayCardResult.Refused(result.throwable.localizedMessage)
+                    is PaymentResult.Failed -> CrewDayStripeErrors.atBank(result.throwable)
                 },
             )
         }

@@ -22,6 +22,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayCardAsk
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayCardResult
+import app.pantopus.android.ui.screens.crewday.visit.CrewDayStripeErrors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -372,7 +373,7 @@ class CrewDayReserveViewModel
                 is CrewDayCardResult.Refused -> {
                     forgetCard()
                     working(null)
-                    say(result.message ?: "Your card couldn't be saved. Try another card.")
+                    say(result.message ?: CrewDayStripeErrors.CARD_NOT_SAVED)
                 }
             }
         }

@@ -63,7 +63,7 @@ internal fun CrewDayDebitHost(debit: CrewDayDebit) {
     debit.review?.let { ReviewDebit(it, debit) }
     val sheet =
         rememberPaymentSheet { result ->
-            val error = (result as? PaymentSheetResult.Failed)?.let { StripePaymentSheets.said(it.error) }
+            val error = (result as? PaymentSheetResult.Failed)?.let { CrewDayStripeErrors.bankNotLinked(it.error) }
             debit.bankClosed(result is PaymentSheetResult.Completed, error)
         }
     val present = debit.present
@@ -79,7 +79,7 @@ internal fun CrewDayDebitHost(debit: CrewDayDebit) {
                 setupIntentClientSecret = setup.clientSecret,
                 configuration = PaymentSheet.Configuration.Builder("Pantopus").allowsDelayedPaymentMethods(true).build(),
             )
-        }.onFailure { debit.bankClosed(false, "Your bank account couldn't be opened. Your card stays as it was.") }
+        }.onFailure { debit.bankClosed(false, CrewDayStripeErrors.BANK_NOT_CHECKED) }
     }
 }
 

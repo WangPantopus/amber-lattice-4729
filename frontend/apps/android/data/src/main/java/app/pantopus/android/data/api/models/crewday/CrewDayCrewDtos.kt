@@ -656,6 +656,14 @@ data class CrewDayMoneyDto(
     val moved: CrewDayMovedMoneyDto? = null,
     /** Homes whose share nobody can say yet: in none of these sums, which its text says. */
     val working: CrewDayWorkingDto? = null,
+    /** Money that a bank still decides about: in none of these sums, but its homes are in [homes]. */
+    val waiting: CrewDayWaitingDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayWaitingDto(
+    val homes: Int = 0,
+    val text: String = "",
 )
 
 @JsonClass(generateAdapter = true)

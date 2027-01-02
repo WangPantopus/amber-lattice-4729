@@ -542,7 +542,8 @@ private fun Money(
         )
     val ink = PantopusColors.appTextInverse
     // No "$0" for what nobody can say yet.
-    val known = money.working?.all != true
+    val counted = money.homes - money.stoppedHomes - (money.waiting?.homes ?: 0)
+    val known = money.working?.all != true && (money.waiting == null || counted > 0)
     Column(
         modifier =
             Modifier
@@ -557,7 +558,7 @@ private fun Money(
             Text("Projected for you", style = PantopusTextStyle.small, color = ink)
             if (known) Text(crewDollars(money.projectedNetCents), style = PantopusTextStyle.h1, color = ink)
             Text(
-                "${homes(money.homes - money.stoppedHomes)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
+                "${homes(counted)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
                 style = PantopusTextStyle.small,
                 color = ink,
             )
@@ -582,6 +583,7 @@ private fun Money(
         money.rates.filter { it.text.isNotBlank() }.forEach { Text(it.text, style = PantopusTextStyle.small, color = ink) }
         money.moved?.text?.let { Text(it, style = PantopusTextStyle.small, color = ink) }
         money.working?.text?.let { Text(it, style = PantopusTextStyle.small, color = ink) }
+        money.waiting?.text?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = ink) }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         if (real.any { it.second > 0 }) {
             CrewDayRows(
