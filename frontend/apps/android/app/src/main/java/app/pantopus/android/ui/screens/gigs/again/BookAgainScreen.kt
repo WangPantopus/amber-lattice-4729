@@ -70,16 +70,7 @@ internal fun BookAgainScreen(
                 else -> null
             },
     ) { Body(ui, viewModel) { if (ui.hasPriceOrNote) asksToPost = true else onPost(ui.publicTask) } }
-    if (ui.choosesCard) {
-        val ask =
-            VisitCardAsk(
-                why = ui.expiredCard?.let { "${it.name} has expired" },
-                refusal = ui.refusal,
-                chosen = ui.card?.id,
-                known = page?.paid?.cards.orEmpty(),
-            )
-        VisitCardSheet(ask, online, onUse = viewModel::choose, onClose = { viewModel.chooseCard(false) })
-    }
+    if (ui.choosesCard) ChoosesCard(ui, online, viewModel)
     if (asksToPost) {
         AsksToPost(
             ui.name,
@@ -101,6 +92,22 @@ internal fun BookAgainScreen(
             destructive = true,
         )
     }
+}
+
+@Composable
+private fun ChoosesCard(
+    ui: BookAgainUi,
+    online: Boolean,
+    viewModel: BookAgainViewModel,
+) {
+    val ask =
+        VisitCardAsk(
+            why = ui.expiredCard?.let { "${it.name} has expired" },
+            refusal = ui.refusal,
+            chosen = ui.card?.id,
+            known = ui.page?.paid?.cards.orEmpty(),
+        )
+    VisitCardSheet(ask, online, onUse = viewModel::choose, onClose = { viewModel.chooseCard(false) })
 }
 
 @Composable
