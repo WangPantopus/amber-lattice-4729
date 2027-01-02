@@ -214,7 +214,8 @@ function workOf(task) {
 /** The choice covers this task's kind and price. A task without a set price is never too small. */
 function wants(choice, work, task) {
   if (!choice.kinds.includes(work.key)) return false;
-  const cents = task.shown.pay_type === 'fixed' ? Math.round(Number(task.shown.price) * 100) : 0;
+  // The older way to post a task leaves its pay type empty; its price is then a set one, as priceText shows it.
+  const cents = ['hourly', 'offers'].includes(task.shown.pay_type) ? 0 : Math.round(Number(task.shown.price) * 100);
   return !(choice.min_job_cents && cents > 0 && cents < choice.min_job_cents);
 }
 
