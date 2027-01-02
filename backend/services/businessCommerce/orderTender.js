@@ -157,6 +157,14 @@ function backOf(order, payment, giftBack = 0) {
   const share = cardShare(order);
   const cents = { sale: order.subtotal_cents - (order.discount_cents || 0), fee: order.fulfillment_fee_cents || 0, charges: order.item_charges_cents || 0,
     tax: order.tax_cents || 0, tip: order.tip_cents || 0 };
+  // Where Pantopus holds the tax, a part takes its own tax along.
+  const held = payment ? shared.heldOrderParts(payment) : null;
+  if (held) {
+    const { goodsBack: sale, sentBack, taxBack: tax, tipBack: tip } = held;
+    const fee = Math.min(sentBack, share.feeCents);
+    const gift = backOf(order, null, giftBack);
+    return { sale: sale + gift.sale, fee: fee + gift.fee, charges: sentBack - fee + gift.charges, tax: tax + gift.tax, tip: tip + gift.tip };
+  }
   let onCard = payment?.refunded_amount || 0;
   let onGift = giftBack;
   return Object.fromEntries(PARTS.map((part) => {
@@ -178,7 +186,8 @@ function goodsOf(order, payment, giftBack = 0) {
   const { saleCents, feeCents, chargesCents, taxCents, tipCents } = cardShare(order);
   const applied = order.gift_card_applied_cents || 0;
   const giftSale = order.subtotal_cents - (order.discount_cents || 0) - saleCents;
-  const cardLeft = !payment || payment.payment_status === 'refunded_full' ? 0
+  const held = payment && payment.payment_status !== 'refunded_full' ? shared.heldOrderParts(payment) : null;
+  const cardLeft = !payment || payment.payment_status === 'refunded_full' ? 0 : held ? saleCents - held.goodsBack
     : payment.amount_total - (payment.refunded_amount || 0) - feeCents - chargesCents - taxCents - tipCents;
   return {
     card: { paid: payment ? saleCents : 0, left: Math.max(0, Math.min(saleCents, cardLeft)) },
@@ -555,7 +564,7 @@ async function afterSomeRefund(order) {
   if (!order?.customer_user_id || !order.accepted_at || order.payment_mode !== 'prepaid') return true;
   try {
     const [payment, gift] = await Promise.all([
-      order.payment_id ? supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, metadata').eq('id', order.payment_id).maybeSingle() : { data: null },
+      order.payment_id ? supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, tip_cents, payment_status, sold_type, metadata').eq('id', order.payment_id).maybeSingle() : { data: null },
       refundedOf([order]),
     ]);
     if (payment.error) throw new Error(payment.error.message);
