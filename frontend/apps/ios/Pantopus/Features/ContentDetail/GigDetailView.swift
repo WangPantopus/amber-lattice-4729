@@ -126,8 +126,10 @@ public struct GigDetailView: View {
                 payoutSetupCard
             }
         }
-        // The task is right under it, with its offers and its Edit.
-        .opensInsights($insights, own: ["see_offers": { _ in }, "edit_task": { _ in }])
+        // Offers are on this page. Editing needs the poster’s form.
+        .modifier(TaskInsights(path: $insights, own: ["see_offers": { _ in }]) {
+            await viewModel.refreshSilently()
+        })
         .safeAreaInset(edge: .bottom) {
             if viewModel.stopRecovery.available {
                 Button("Task action status") { presentSavedStop() }
@@ -451,6 +453,9 @@ public struct GigDetailView: View {
                     comparesBids: viewModel.comparesBids,
                     compared: deals.compared
                 )
+            }
+            if LaunchFeatures.openGigs, viewModel.viewerIsOwner {
+                GigTaskInquiry(detail: viewModel)
             }
             // Urgent / starts-asap live stepper (RN `ActiveTaskPanel`).
             if viewModel.showFulfillmentPanel {
