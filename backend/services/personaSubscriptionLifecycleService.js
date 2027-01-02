@@ -390,6 +390,20 @@ async function periodInvoice(stripe, subscription, opts) {
   return (invoices || []).find((inv) => PERIOD_INVOICE_REASONS.has(inv.billing_reason)) || null;
 }
 
+// What an invoice was paid with: { charge } or { payment_intent }, or null.
+// Since Stripe's 2025 API (the SDK's own version) an invoice has no `charge`
+// any more; its payments are a list of their own.
+async function paidWith(stripe, invoice, opts) {
+  if (!invoice) return null;
+  if (invoice.charge) return { charge: typeof invoice.charge === 'string' ? invoice.charge : invoice.charge.id };
+  if (!(invoice.amount_paid > 0)) return null;
+  const { data } = await stripe.invoicePayments.list({ invoice: invoice.id, status: 'paid', limit: 10 }, opts);
+  const paid = (data || []).map((one) => one.payment).find((one) => one?.payment_intent || one?.charge);
+  if (!paid) throw new Error('A paid invoice has no payment to refund');
+  const key = paid.payment_intent ? 'payment_intent' : 'charge';
+  return { [key]: typeof paid[key] === 'string' ? paid[key] : paid[key].id };
+}
+
 // Issue a refund against the current period's invoice charge. amountCents is
 // optional — Stripe defaults to a full refund if not provided.
 // Returns the Stripe refund object or null when there's no chargeable
@@ -414,10 +428,11 @@ async function issueRefund(membership, { amountCents, reason } = {}) {
   if (!subscription?.latest_invoice) return null;
 
   const invoice = await periodInvoice(stripe, subscription, opts);
-  if (!invoice?.charge) return null;
+  const source = await paidWith(stripe, invoice, opts);
+  if (!source) return null;
 
   const refundPayload = {
-    charge: invoice.charge,
+    ...source,
     reason: 'requested_by_customer',
     metadata: { pantopus_reason: reason || 'fan_request' },
   };
@@ -432,7 +447,7 @@ async function issueRefund(membership, { amountCents, reason } = {}) {
   // key: it shrinks as the period runs, so two requests a moment apart ask for
   // different amounts, and Stripe answers the second with the first refund or
   // an idempotency error, never a second refund.
-  const idempotencyKey = `persona-sub-refund:${membership.id}:${invoice.charge}:${refundPayload.metadata.pantopus_reason}`;
+  const idempotencyKey = `persona-sub-refund:${membership.id}:${source.charge || source.payment_intent}:${refundPayload.metadata.pantopus_reason}`;
   const refund = await stripe.refunds.create(refundPayload, { ...opts, idempotencyKey });
 
   logger.info('persona_lifecycle.refund_issued', {
