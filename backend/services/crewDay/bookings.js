@@ -65,7 +65,8 @@ async function readAfter(row) {
     const now = await loadBooking(row.id).catch((err) => { logger.warn('crewDay.read_after', { bookingId: row.id, error: err.message }); return null; }); // eslint-disable-line no-await-in-loop -- once more, when the first one failed
     if (now) return now;
   }
-  return row;
+  // Something was held, so its bank may have taken it while this was written: nobody is told that they owe nothing (./again.js, owes).
+  return { ...row, unread: Boolean(row.invoice_id || row.hold_state || rules.extraHolds(row).length || row.proposal?.letting_go || row.proposal?.late_holds) };
 }
 
 /** The booking and its day, for its own household only. */

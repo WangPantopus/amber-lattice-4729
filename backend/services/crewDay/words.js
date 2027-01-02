@@ -481,8 +481,8 @@ function crewDay(day, rows, { onRoute = false } = {}) {
   // Pantopus had nobody: never the crew's doing, and it reads so at once.
   const off = pilot.calledOff(day);
   const another = 'You can open another day, also in the same week if it\'s free.';
-  // Not while a bank has taken the money of one of them too early: that is for Pantopus to settle, and the crew isn't told of it here.
-  const took = rows.some(again.bankTook);
+  // Not where money of a home whose work wasn't done was taken, went back or is still being asked about: that is for Pantopus to settle, and the crew isn't told of it here.
+  const took = !rows.every((b) => again.untouched(b) || (rules.workDone(b) && !rules.doneFree(b)));
   const nobody = took ? '' : 'Nobody was charged. ';
   if (day.status === 'cancelled' && off && !worked(rows)) return state('cancelled', 'Cancelled', 'neutral', 'Pantopus had nobody for this day', `It couldn't take place. ${nobody}${another}`);
   if (day.status === 'cancelled') return day.cancel_reason === 'minimum_not_met'

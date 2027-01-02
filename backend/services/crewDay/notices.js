@@ -477,6 +477,10 @@ async function chargeFailed(day, booking, gone = false) {
 async function refundStuck(day, booking, line) {
   await team('A Crew Day refund keeps failing', day, { type: visit('problem_opened'), body: `${line} Look at the payment, and tell the household when it will be there.` });
 }
+/** Money that its bank took too early is back, and the bank says so: once for each payment, with the sum that went back (./money.js, finishLost). */
+async function gaveBack(booking, { invoice_id: id, taken_cents: cents }) {
+  await household(await store.getDay(booking.crew_day_id), booking, { type: visit('problem_update'), title: 'Your money is on its way back', body: `We gave back the ${rules.formatReceipt(cents)} for this visit. Your bank can take a few days to show it.`, key: `crew-day-gave-back:${id}` });
+}
 async function problemUpdate(day, booking, body) {
   await household(day, booking, { type: visit('problem_update'), title: 'Update from Pantopus support', body });
 }
@@ -636,8 +640,8 @@ async function dayConfirmedForCrew(day, homes) {
 async function demandShort(day, homes) {
   await crew(day, { type: visit('demand_short'), title: `${homes} of ${day.min_homes} homes so far`, body: `${day.title}: nothing is held yet. It's decided ${by(day.decide_by, day)}, by cards that hold. Share your link, or go anyway.`, mail: true, key: `crew-day-demand:${day.id}` });
 }
-/** Whether a crew may read that nobody was charged: not once a bank has taken the money of one home too early, nor while that can't be looked up. */
-const nobodyCharged = async (day) => !((await store.bookingsByDay([day.id]).catch(() => null))?.get(String(day.id)) || [{ proposal: { letting_go: { taken_cents: 1 } } }]).some(again.bankTook);
+/** Whether a crew may read that nobody was charged: only where no money of any home was taken, went back or is still being asked about, and not while that can't be looked up. */
+const nobodyCharged = async (day) => ((await store.bookingsByDay([day.id]).catch(() => null))?.get(String(day.id)) || [{ proposal: { letting_go: { taken_cents: 1 } } }]).every(again.untouched);
 async function dayFellThrough(day) {
   await crew(day, { type: visit('fell_through'), title: `${day.title} isn't going ahead`, body: `The minimum wasn't reached. We told every home${await nobodyCharged(day) ? ', and nobody was charged' : ''}.`, mail: true });
 }
@@ -908,7 +912,7 @@ async function requestNew(request, told) {
 async function holdUnknown(day, booking, taken, key, { first = false } = {}) {
   const where = `The visit on ${onDate(booking.service_date)}, ${day.title}, for ${rules.formatReceipt(booking.price_cents)} (visit ${booking.id})`;
   const subject = taken ? 'A Crew Day card was charged, and our record says it wasn\'t' : 'A bank doesn\'t answer about a Crew Day hold';
-  const body = taken ? `${where}: the bank has taken ${rules.formatReceipt(taken)}. Our own record says that the hold ended. Nothing goes back by itself, and no other card is asked. Look at the payment and decide.${again.offItsDay(booking) ? ` ${require('./lostHolds').GIVES_BACK}` : ''}`
+  const body = taken ? `${where}: the bank has taken ${rules.formatReceipt(taken)}. Our own record says that the hold ended. Nothing goes back by itself, and no other card is asked. Look at the payment and decide. ${require('./lostHolds').PROMISED}${again.offItsDay(booking) ? ` ${require('./lostHolds').GIVES_BACK}` : ''}`
     : `${where}: its hold is lost, and for half an hour the bank hasn't said whether anything of it stands. No crew sets off to it. It is asked again every ten minutes.`;
   const { data, error } = await supabaseAdmin.from('User').select('id').eq('role', 'admin');
   if (error) throw error;
@@ -936,7 +940,7 @@ module.exports = {
   yesOpened, yesEnding, holdUnknown, dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
   extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,
   walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, payoutRefused, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
-  backInLine, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
+  backInLine, refundStuck, gaveBack, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
   dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn,
   dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck,
   problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion, demandShort, cardStill,

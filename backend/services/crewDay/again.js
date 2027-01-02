@@ -44,9 +44,13 @@ function tookInCase(b) {
 }
 /** What its bank took too early went back to it, all of it. Kept for as long as the visit is: from then on nobody says that nothing was ever charged. */
 const gaveBack = (b) => Boolean(b?.proposal?.gave_back);
+/** No money of this visit was ever taken, and nothing of it is unknown: only of such visits anybody may read that nobody was charged. */
+const untouched = (b) => !['paid', 'refunded'].includes(b.status) && !unfinished(b) && !bankTook(b) && !gaveBack(b) && !rules.extraHolds(b).some((hold) => hold.paid);
 const BACK = 'The money that your bank took for this visit went back. Your bank can take a few days to show it.';
+/** The visit couldn't be read again after its hold was let go (./bookings.js, readAfter). */
+const UNREAD = 'We couldn\'t see yet what your bank did with the hold on your card. Your visit\'s page shows it as soon as we know.';
 /** What a visit that ended says of money. */
-const owes = (b) => (tookEarly(b) ? tookText(b) : gaveBack(b) ? `You owe nothing. ${BACK}` : 'You owe nothing.');
+const owes = (b) => (b.unread ? UNREAD : tookEarly(b) ? tookText(b) : gaveBack(b) ? `You owe nothing. ${BACK}` : 'You owe nothing.');
 
 // Words that say that no money moved, or that none will: a sentence of their own up to its full stop, or the end of another one.
 /**
@@ -78,17 +82,17 @@ function truly(b, text, who = 'household', names = []) {
   let ours = text.replace(new RegExp(`${OPEN}([^${CLOSE}]*)${CLOSE}`, 'g'), (_all, words) => `${OPEN}${kept.push(words) - 1}${CLOSE}`);
   // Only a name with a dot or with words about money in it can be taken for a sentence of ours. It isn't marked where it stands: the same text names it in a title too. It may stand within a sentence of ours, and goes with it. Another sign than for what somebody wrote, and a sign
   // for each, no number: a name that is a number is no part of the marks.
-  const known = b?.proposal ? [...new Set(names.filter((name) => name && /\.|nothing |nobody |you (?:pay|owe) |charge is /i.test(name) && ours.includes(name)))].sort((a, z) => z.length - a.length) : [];
+  const known = b?.proposal || b?.unread ? [...new Set(names.filter((name) => name && /\.|nothing |nobody |you (?:pay|owe) |charge is /i.test(name) && ours.includes(name)))].sort((a, z) => z.length - a.length) : [];
   known.forEach((name, at) => { ours = ours.split(new RegExp(`(${OPEN}\\d+${CLOSE}|${NAME}+${CLOSE})`)).map((part) => (part.startsWith(OPEN) || part.startsWith(NAME) ? part : part.split(name).join(`${NAME.repeat(at + 1)}${CLOSE}`))).join(''); });
-  return (b?.proposal ? checked(b, ours, who) : ours).replace(new RegExp(`(${NAME}+)${CLOSE}`, 'g'), (_all, signs) => known[signs.length - 1]).replace(new RegExp(`${OPEN}(\\d+)${CLOSE}`, 'g'), (_all, at) => kept[at]);
+  return (b?.proposal || b?.unread ? checked(b, ours, who) : ours).replace(new RegExp(`(${NAME}+)${CLOSE}`, 'g'), (_all, signs) => known[signs.length - 1]).replace(new RegExp(`${OPEN}(\\d+)${CLOSE}`, 'g'), (_all, at) => kept[at]);
 }
 function checked(b, text, who) {
   const took = bankTook(b) && !['paid', 'refunded'].includes(b.status);
-  const left = took ? drop(text, [...WAS, ...IS]) : asksBank(b) || gaveBack(b) ? drop(text, WAS) : text;
+  const left = took || b.unread ? drop(text, [...WAS, ...IS]) : asksBank(b) || gaveBack(b) ? drop(text, WAS) : text;
   if (left === text || who === 'crew') return left;
-  const said = took ? /Your bank already took|looking into what/.test(left) : asksBank(b) ? /asking your bank|(?:hasn't|haven't) (?:answered|confirmed)|looking into/.test(left) : left.includes(BACK);
+  const said = b.unread ? left.includes(UNREAD) : took ? /Your bank already took|looking into what/.test(left) : asksBank(b) ? /asking your bank|(?:hasn't|haven't) (?:answered|confirmed)|looking into/.test(left) : left.includes(BACK);
   if (said) return left;
-  const fact = who === 'short' ? SHORT[took ? 'took' : asksBank(b) ? 'asks' : 'back'] : took ? (tookEarly(b) ? tookText(b) : tookInCase(b)) : asksBank(b) ? nothing(b) : BACK;
+  const fact = who === 'short' ? SHORT[took ? 'took' : asksBank(b) || b.unread ? 'asks' : 'back'] : b.unread ? UNREAD : took ? (tookEarly(b) ? tookText(b) : tookInCase(b)) : asksBank(b) ? nothing(b) : BACK;
   return `${left} ${fact}`.trim();
 }
 const WHY = { ended: 'hold_ended', lower: 'price_lowered', changed: 'total_changed' };
@@ -272,4 +276,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

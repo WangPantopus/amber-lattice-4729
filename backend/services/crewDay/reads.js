@@ -119,10 +119,10 @@ const CLOSED_WORDS = {
   done: ['This day is finished', 'Ask the crew when they\'re coming back.'],
 };
 
-/** [title, text] of a day that takes nobody. Called off while a bank still has the money of one of its homes, it doesn't say that nobody was charged, to anybody, until that went back: then the mark is gone (./money.js, finishLost). */
+/** [title, text] of a day that takes nobody. It says that nobody was charged only where no money of any of its homes was taken, went back or is still being asked about (./again.js, untouched). */
 function closedWords(status, rows) {
   const [title, body] = CLOSED_WORDS[status] || [];
-  return [title, ['cancelled', 'fell_through'].includes(status) && rows.some(again.bankTook) ? body.replace(/ ?Nobody was charged\.$/, '') || CLOSED_WORDS.closed[1] : body];
+  return [title, ['cancelled', 'fell_through'].includes(status) && !rows.every(again.untouched) ? body.replace(/ ?Nobody was charged\.$/, '') || CLOSED_WORDS.closed[1] : body];
 }
 
 /** What whoever isn't on the day yet reads of it: on the invitation, and in the crew's preview of it. */
@@ -622,7 +622,7 @@ async function crewList(businessUserId, userId) {
   return {
     my_stops: myStops, can_edit: canEdit, paid_routes: pilot.forCrew(await paidRoutes.view('crew'), businessUserId), pilot: { ...pilot.view(businessUserId), ...(canEdit ? { weeks_taken: await weeksTaken(businessUserId), next_route: await nextRoute(businessUserId) } : {}) }, readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified, can_offer: ready.can_offer, offer_missing: ready.offer_missing, offer_text: ready.offer_text }, fee_pct: fee.fee_pct,
     needs_you: [...cardsIn(['awaiting_crew', 'declined']), ...active.filter((d) => d.needs_reply > 0), ...cardsIn(['done']).filter(require('./reported').waits)], active: active.filter((d) => !d.needs_reply), drafts: cardsIn(['draft']), past: cardsIn(['done', 'cancelled']).filter((d) => !require('./reported').waits(d)).slice(0, 50),
-    requests, requests_note: canEdit && !requests.length ? await asks.noneWaitingText(businessUserId) : null, usual_prices: prices, templates, hold_texts: canEdit ? cards.heldWhenTexts() : null,
+    requests, requests_note: canEdit && !requests.length ? await asks.noneWaitingText(businessUserId) : null, usual_prices: prices, templates, hold_texts: canEdit ? cards.heldWhenTexts() : null, tax_note: canEdit ? require('./workTax').NOTES.open : null,
     services: rules.SERVICE_KEYS.map((key) => ({ key, label: rules.SERVICES[key].label, day_title: rules.SERVICES[key].day, included: rules.SERVICES[key].included })),
     limits: { capacity: rules.CAPACITY.max, horizon_days: rules.HORIZON_DAYS, decide_before_hours: rules.DECIDE_BEFORE_HOURS, rain_days: await days.rainDays() },
   };

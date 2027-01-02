@@ -98,7 +98,11 @@ async function whole(b, day, person, { userId, staff }) {
   await debits.mark([b]);
   const late = (await stops.lateOpen(b.id)).get(String(b.id));
   require('./people').handedOver(day, b, { userId, role: 'staff', reason: 'staff' }, { address: Boolean(b.address_line) });
-  return { ...visit(b, day, person), urgent: stops.urgent(b) || Boolean(late), hold_ends: holdEnds(b, day), payment_waits: paymentWaits(b, day), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case_no: caseFile.numberOf(b), case: b.problem_kind ? await caseWhole(b, day, userId, staff) : null, bank: await debits.forStaff(b, b.bank_debit) };
+  // Once nothing is on its way any more: what the household's bank sent back to us still hasn't reached it, and isn't given back here a second time.
+  const shown = visit(b, day, person);
+  const owed = !shown.refund_text && b.refunded_cents > 0 ? await require('./giveBack').notArrived(b).catch((err) => { logger.warn('crewDay.returned_unread', { bookingId: b.id, error: err.message }); return null; }) : 0;
+  const returned = owed === null ? 'We can\'t see right now whether the refund reached the household. Refresh before you decide anything.' : owed ? `The household's bank sent ${rules.formatReceipt(owed)} of the refund back to us, so it hasn't reached them. Don't refund it here again. Make that refund again in Stripe.` : null;
+  return { ...shown, refund_text: shown.refund_text || returned, refund_returned_cents: owed, urgent: stops.urgent(b) || Boolean(late), hold_ends: holdEnds(b, day), payment_waits: paymentWaits(b, day), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case_no: caseFile.numberOf(b), case: b.problem_kind ? await caseWhole(b, day, userId, staff) : null, bank: await debits.forStaff(b, b.bank_debit) };
 }
 
 /** GET /?tab=, and `find`: the visit with this number, with its case or none, a closed one too. */

@@ -85,6 +85,15 @@ async function paymentsOf(rows) {
   return new Map(rows.map((b) => [String(b.id), invoicesOf(b).map((id) => paymentOf.get(id)).filter(Boolean)]));
 }
 
+/** Who collects the sales tax of one payment, by what it says itself: 'pantopus' or 'crew'. One that says nothing is the crew's, as every payment was before (./reconcile.js). */
+const taxBy = (payment) => (payment.metadata?.tax_collected_by === 'pantopus' ? 'pantopus' : 'crew');
+/** The sales tax that Pantopus keeps back of one payment, of what wasn't given back of it, as refunds.visitShare works it out: no part of the crew's share, and no fee. */
+function taxKept(payment) {
+  const { tax_cents: tax, tax_rate_bp: rate } = payment.metadata || {};
+  const left = payment.amount_total - (payment.refunded_amount || 0);
+  return taxBy(payment) !== 'pantopus' ? 0 : left === payment.amount_total ? Number(tax) || 0 : left - Math.round((left * 10000) / (10000 + (Number(rate) || 0)));
+}
+
 /** Why a home pays the rate it does, for its crew. */
 const rateText = (basis, pct, cardFee) => (basis === 'own' ? `Paid you before: ${pct}%${cardFee ? ' and the card\'s fee' : ''}` : `New to you through Pantopus: ${pct}%${cardFee ? ' and the card\'s fee' : '. Pantopus pays the card\'s fee.'}`);
 /**
@@ -115,8 +124,9 @@ async function shareOfHome(day, b, paid, recoveries) {
   if (taken) {
     const kept = paid.map((payment) => keptOf(payment, recoveries.get(payment.id)));
     const sum = (key) => kept.reduce((total, one) => total + one[key], 0);
-    share = { pays_cents: sum('left'), net_cents: sum('net'), fee_cents: sum('left') - sum('net'), card_fee_cents: Math.max(0, sum('left') - sum('net') - sum('platform')), fee_pct: Number(paid[0].fee_pct) };
-  } else share = { ...await shareOf(day, b.price_cents, b.tax_cents, basis), pays_cents: b.price_cents };
+    const withheld = Math.min(paid.reduce((total, payment) => total + taxKept(payment), 0), sum('left') - sum('net'));
+    share = { pays_cents: sum('left'), net_cents: sum('net'), tax_withheld_cents: withheld, tax_by: taxBy(paid[0]), fee_cents: sum('left') - sum('net') - withheld, card_fee_cents: Math.max(0, sum('left') - sum('net') - withheld - sum('platform')), fee_pct: Number(paid[0].fee_pct) };
+  } else share = { tax_withheld_cents: 0, tax_by: null, ...await shareOf(day, b.price_cents, b.tax_cents, basis), pays_cents: b.price_cents };
   return { ...share, basis, taken, text: rateText(basis, share.fee_pct, share.card_fee_cents > 0) };
 }
 /** The same for every home of these that has a price, by booking id, with what it was read from. */
@@ -135,7 +145,7 @@ async function summary(day, rows, known = null) {
   const moved = require('./moved');
   const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents && !moved.later(b, day));
   const { payments, recoveries, shares } = known || await sharesOf(day, rows);
-  const out = { homes: homes.length, fee_pct: null, fee_mixed: false, customer_total_cents: 0, fee_cents: 0, commission_cents: 0, card_fee_cents: 0, projected_net_cents: 0, collected_cents: 0,
+  const out = { homes: homes.length, fee_pct: null, fee_mixed: false, customer_total_cents: 0, fee_cents: 0, commission_cents: 0, card_fee_cents: 0, tax_withheld_cents: 0, projected_net_cents: 0, collected_cents: 0,
     awaiting_payout_cents: 0, paid_out_cents: 0, in_review_cents: 0, paused_cents: 0, refunded_cents: 0, card_problem_cents: 0, stopped_homes: 0, rates: [] };
   for (const b of homes) {
     // Stopped work has no price until one is agreed or support decides: it is counted as a home, and in no sum.
@@ -151,6 +161,7 @@ async function summary(day, rows, known = null) {
     // What they pay now: money that went back is no part of the fee, and has its own line.
     out.customer_total_cents += share.pays_cents;
     out.fee_cents += share.fee_cents;
+    out.tax_withheld_cents += share.tax_withheld_cents;
     // The same sum, apart: what Pantopus takes, and the card's fee where the crew bears it.
     out.card_fee_cents += share.card_fee_cents;
     out.commission_cents += share.fee_cents - share.card_fee_cents;
@@ -704,7 +715,17 @@ async function allEnded(booking) {
 /** The visit without the holds whose bank has said that nothing is left of them: each stops counting at once, whatever the others do. */
 async function withoutEnded(booking, ended) {
   const proposal = lostHolds.without(booking.proposal, ended, { first: booking.hold_state !== 'placed' });
-  return (proposal !== booking.proposal && await patch(booking.id, { proposal }, asRead(booking))) || booking;
+  const free = proposal !== booking.proposal && await patch(booking.id, { proposal }, asRead(booking));
+  if (!free) return booking;
+  await tellBack(booking, free);
+  return free;
+}
+/** Of what its bank had taken and that is off the visit now, all went back: its home hears of each. Only whoever has just written that tells it, so it hears once. */
+async function tellBack(before, free) {
+  const left = new Set(lostHolds.remembered(free.proposal).map((one) => one.invoice_id));
+  for (const one of lostHolds.remembered(before.proposal).filter((hold) => hold.taken_cents && !left.has(hold.invoice_id))) {
+    await notices.gaveBack(free, one).catch((err) => logger.warn('crewDay.gave_back_untold', { bookingId: free.id, error: err.message })); // eslint-disable-line no-await-in-loop -- one, as a rule
+  }
 }
 
 /**
@@ -722,6 +743,7 @@ async function finishLost(booking, { quiet = false, told = false } = {}) {
   const needs = !told && rules.cardRefused(booking) && !booking.started_at && !booking.missed_at && !rules.asking(booking);
   const day = needs ? await store.getDay(booking.crew_day_id) : null;
   const free = await patch(booking.id, { ...(other || {}), ...(needs ? { hold_fix_by: afterSilence(booking, day, booking.hold_fix_by), ...(other ? { hold_failure: again.CONFIRM } : {}) } : {}), proposal: Object.keys(proposal).length ? proposal : null }, asRead(booking));
+  if (free) await tellBack(booking, free);
   if (!quiet && free && needs) await notices.holdFailed(day, free).catch(() => {});
   return free && { booking: free, gone };
 }
@@ -1084,8 +1106,8 @@ async function approval(current, day) {
   }
   const claimed = await claimToLetGo(current.id);
   if (!claimed) throw busyNow();
-  // As it is now: paid or cancelled meanwhile, there is nothing to approve.
-  if (claimed.status !== current.status || ![...rules.ON_ROUTE, 'payment_failed'].includes(claimed.status)) {
+  // As it is now: paid or cancelled meanwhile, there is nothing to approve. Nor for a card, a sum or a bill that another press has changed since this one read the visit.
+  if (claimed.status !== current.status || !isMeant(current, claimed) || ![...rules.ON_ROUTE, 'payment_failed'].includes(claimed.status)) {
     await unclaimQuietly(claimed);
     throw busyNow();
   }
@@ -1148,7 +1170,8 @@ async function mayCapture(invoice) {
     if (booking.invoice_id !== invoice.id || invoice.total_cents !== rules.basePart(booking).price_cents || rules.extraHolds(booking).some((h) => !h.paid)) return false;
     // While a debit of its bank account is under way, or arrived, this hold is only the cover.
     if (await require('./debits').underWay(booking.id)) return false;
-  } else if (invoice.total_cents !== extra.amount_cents) return false;
+    // Nor for extra work once the whole visit costs less than what is held for it: those holds are let go first (charge).
+  } else if (invoice.total_cents !== extra.amount_cents || rules.basePart(booking).price_cents < 0) return false;
   return reviewed(booking);
 }
 
@@ -1218,6 +1241,13 @@ async function charge(row, { reason = 'due', quiet = false, card = null } = {}) 
   const freed = () => patch(booking.id, { charge_claimed_at: null });
   // The clock read it a while ago: a problem or a later time since then goes first.
   if (booking.problem_status === 'open' || (reason === 'due' && !reviewed(booking))) return freed();
+  // The price went down below what is held for extra work, and letting that go failed: it is done now, before anything is taken. Then the charge begins anew.
+  if (rules.basePart(booking).price_cents < 0) {
+    await freed();
+    await letGo(booking);
+    const now = await readBooking(booking.id);
+    return rules.basePart(now).price_cents < 0 ? stuck(day, now, 'more is held for extra work than is due') : charge(now, { reason, quiet, card });
+  }
   // While an earlier payment is looked at no card is asked: the new one takes its place first (newCard), or its home is asked again.
   let mayAsk = !again.firstOpen(booking) && (JUST_GIVEN.includes(reason) || again.approved(booking) || (booking.status === 'done' && again.asReserved(booking) && await reservedFor(booking)));
   const held = again.heldCents(booking);
@@ -1403,12 +1433,15 @@ async function afterCharge(current, day) {
 }
 
 async function chargeFailed(day, booking, failure, { reason, quiet }) {
-  let failed = await patch(booking.id, { status: 'payment_failed', charge_failure: failure, charge_claimed_at: null, invoice_id: null,
-    hold_state: null, hold_expires_at: null }, (q) => q.in('status', ['done', 'payment_failed']));
-  // The bank has answered, so the yes is used up.
-  for (let attempt = 0; failed && again.payOf(failed)?.approved && attempt < 5; attempt += 1) {
-    // eslint-disable-next-line no-await-in-loop -- the next try only when something else changed the visit in between
-    failed = await patch(failed.id, { proposal: again.withPay(failed, { approved: null }) }, asRead(failed)) || await readBooking(failed.id);
+  const refused = { status: 'payment_failed', charge_failure: failure, charge_claimed_at: null, invoice_id: null, hold_state: null, hold_expires_at: null };
+  let failed = null;
+  for (let attempt = 0; !failed && attempt < 5; attempt += 1) {
+    /* eslint-disable no-await-in-loop -- the next try only when something else changed the visit in between */
+    const now = await readBooking(booking.id);
+    if (!['done', 'payment_failed'].includes(now?.status)) return now;
+    // The bank has answered, so the yes is used up: in the same write, or a server that stops in between leaves a refused card with a yes to ask it again.
+    failed = await patch(now.id, { ...refused, ...(again.payOf(now)?.approved ? { proposal: again.withPay(now, { approved: null }) } : {}) }, asRead(now));
+    /* eslint-enable no-await-in-loop */
   }
   // Somebody who is paying on the page reads it there; the clock's own try is told.
   if (failed && (booking.status !== 'payment_failed' || reason === 'due')) {
