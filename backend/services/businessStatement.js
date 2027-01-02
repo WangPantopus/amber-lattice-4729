@@ -29,7 +29,7 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { readAllRows, readByIds, orderFulfillment } = require('./businessMoney/shared');
+const { readAllRows, readByIds, orderFulfillment, heldOrderTax } = require('./businessMoney/shared');
 
 const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full',
   'refund_pending', 'disputed'];
@@ -143,15 +143,19 @@ function lineOf(p) {
   const refunded = p.refunded_amount || 0;
   const fee = full ? 0 : (p.amount_platform_fee || 0);
   const card = businessCardFee(p);
-  const share = full ? 0 : (p.amount_total - refunded - fee - card);
+  // Sales tax that Pantopus collects and sends in is not the business's.
+  const held = full ? null : heldOrderTax(p);
+  const taxHeld = held ? held.heldCents : 0;
+  const share = full ? 0 : (p.amount_total - refunded - fee - card - taxHeld);
   const { total: paidToSend, itemCharges } = orderFulfillment(p);
   // Refunds consume goods, delivery, large-item charges, tax and tip in order.
   const left = full ? 0 : Math.max(0, p.amount_total - refunded);
   const tip = full ? 0 : (['plan_tip', 'invoice_tip', 'booking_tip'].includes(p.sold_type) ? p.amount_total : (p.tip_cents || 0));
-  const tax = full ? 0 : Number(p.metadata?.tax_cents || 0);
+  const tax = full ? 0 : held ? taxHeld : Number(p.metadata?.tax_cents || 0);
   const fulfillment = Math.min(paidToSend, Math.max(0, left - tip - tax));
   return { full, refunded, fee, card, share, tip: paidToSend ? Math.min(tip, left) : tip,
     tax: paidToSend ? Math.min(tax, Math.max(0, left - tip)) : tax,
+    ...(taxHeld ? { taxHeld } : {}),
     ...(fulfillment ? { fulfillment, itemCharges: Math.min(itemCharges, fulfillment) } : {}), tipCard: tipCardFee(p, card), bucket: bucketOf(p) };
 }
 
@@ -373,6 +377,7 @@ async function statementFor(businessId, monthParam) {
     totals.tips_cents += l.tip;
     totals.tip_card_fee_cents += l.tipCard;
     totals.tax_cents += l.tax;
+    if (l.taxHeld) totals.tax_held_cents = (totals.tax_held_cents || 0) + l.taxHeld;
     if (l.fulfillment) {
       totals.fulfillment_cents = (totals.fulfillment_cents || 0) + l.fulfillment;
       totals.item_charges_cents = (totals.item_charges_cents || 0) + l.itemCharges;
@@ -401,7 +406,7 @@ async function statementFor(businessId, monthParam) {
   totals.customers = payers.size + guests;
 
   // The accounting identity, checked before answering, and each settled share against what is paid out for it.
-  const left = totals.paid_cents - totals.refunded_cents - totals.pantopus_fee_cents - totals.card_fee_cents;
+  const left = totals.paid_cents - totals.refunded_cents - totals.pantopus_fee_cents - totals.card_fee_cents - (totals.tax_held_cents || 0);
   const right = totals.paid_out_cents + totals.waiting_cents + totals.disputed_held_cents;
   const drift = payments.map((p) => shareDrift(p, lines.get(p.id))).filter(Boolean);
   if (left !== right || drift.length) await alertOff(businessId, range.month, totals, left - right, drift);
@@ -520,7 +525,7 @@ function statementCsv(statement) {
   rows.push([]);
   rows.push(['Totals', statement.month, `Days in ${statement.time_zone}`]);
   for (const [label, cents] of [['Paid by customers', t.paid_cents], ['Refunded', t.refunded_cents], ['Pantopus fee', t.pantopus_fee_cents],
-    ['Card fees', t.card_fee_cents], ['Yours', t.yours_cents], ['Paid out', t.paid_out_cents], ['On its way', t.waiting_cents],
+    ['Card fees', t.card_fee_cents], ...(t.tax_held_cents ? [['Sales tax Pantopus sends in', t.tax_held_cents]] : []), ['Yours', t.yours_cents], ['Paid out', t.paid_out_cents], ['On its way', t.waiting_cents],
     ['Held in disputes', t.disputed_held_cents], ['Tips', t.tips_cents], ['Card fee on tips', t.tip_card_fee_cents],
     ['Sales tax collected', t.tax_cents], ...(sent ? [['Delivery and shipping fees', sent - charges], ['Big item charges', charges]] : []), ['Deals', t.deal_cents]]) rows.push([label, dollars(cents)]);
   if (statement.gift_card_orders) {
