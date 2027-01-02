@@ -3033,6 +3033,7 @@ module.exports.personaWebhookHandlers = {
   handlePersonaInvoicePaid,
   handlePersonaInvoicePaymentFailed,
   handlePersonaChargeRefunded,
+  handlePersonaRefundFailed,
   handlePersonaChargeDisputeCreated,
   mapSubscriptionStatus,
 };
