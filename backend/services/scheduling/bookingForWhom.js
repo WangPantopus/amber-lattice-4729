@@ -241,12 +241,19 @@ async function clearOld() {
   else if (data) logger.info('bookingForWhom.cleared', { count: data });
 }
 
-/** Takes the sealed text out of whatever answer a booking's row ended up in, at any depth. The only filter there is. */
-const withoutForWhom = (text) => JSON.stringify(JSON.parse(text), (key, value) => (key === 'for_whom' && typeof value?.sealed === 'string' ? undefined : value));
+/**
+ * Takes the column out of whatever answer a booking's row ended up in, at any depth. The only filter there is. An empty one goes too, or
+ * its absence would say that something was written. What `read` answers names a role, and keeps its own.
+ */
+const withoutForWhom = (text) => JSON.stringify(JSON.parse(text), function rowsOnly(key, value) {
+  if (key !== 'for_whom') return value;
+  return typeof value?.sealed === 'string' || (value === null && !['booker', 'host'].includes(this.role)) ? undefined : value;
+});
+const HOLDS_ONE = /"for_whom":(?:null|\{"sealed")/;
 /** Every JSON answer goes through res.send as text, also one that middleware kept and gives again. */
 function hideForWhom(req, res, next) {
   const send = res.send.bind(res);
-  res.send = (body) => send(typeof body === 'string' && body.includes('"for_whom":{"sealed"') ? withoutForWhom(body) : body);
+  res.send = (body) => send(typeof body === 'string' && HOLDS_ONE.test(body) ? withoutForWhom(body) : body);
   next();
 }
 
