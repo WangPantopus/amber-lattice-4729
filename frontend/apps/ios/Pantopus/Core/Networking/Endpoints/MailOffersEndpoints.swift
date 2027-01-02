@@ -105,10 +105,10 @@ public enum MailOffersEndpoints {
         Endpoint(method: .post, path: "\(base(deliveryId))/feedback", body: OfferFeedbackRequest(what: what))
     }
 
-    /// `POST …/preview { subtotal_cents }` — route `backend/routes/mailOfferCoupons.js`. What the clipped coupon takes
-    /// off a price, for a booking's review; nothing is held.
-    public static func preview(deliveryId: String, subtotalCents: Int) -> Endpoint {
-        Endpoint(method: .post, path: "\(base(deliveryId))/preview", body: OfferPreviewRequest(subtotalCents: subtotalCents))
+    /// `POST …/preview { subtotal_cents, page_slug, event_type_slug }` — route `backend/routes/mailOfferCoupons.js`. What
+    /// the clipped coupon takes off a service's price, and what booking it then charges; nothing is held.
+    public static func preview(deliveryId: String, _ body: OfferPreviewRequest) -> Endpoint {
+        Endpoint(method: .post, path: "\(base(deliveryId))/preview", body: body)
     }
 
     /// `GET /api/homes/:homeId/mail-preferences` — route `backend/routes/homeMailPreferences.js`.

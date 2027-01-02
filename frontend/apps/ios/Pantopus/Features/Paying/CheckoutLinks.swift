@@ -131,8 +131,7 @@ enum CheckoutLinks {
                     pageSlug: slug,
                     eventTypeSlug: service,
                     redemptionId: coupon.redemptionId,
-                    deliveryId: coupon.deliveryId,
-                    label: "Coupon"
+                    deliveryId: coupon.deliveryId
                 ))
             }
             let start = ServiceBookingStart.service(BusinessServiceBooking(pageSlug: slug, eventTypeSlug: service, payText: nil))
