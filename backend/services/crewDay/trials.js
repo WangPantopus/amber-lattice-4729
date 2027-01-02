@@ -29,8 +29,8 @@ const store = require('./store');
 
 const { CrewDayError } = rules;
 const RULES = { required: true, trial_a: { capacity: 2, paid: 2 }, trial_b: { capacity: 3, min_homes: 3 }, second_crew_from: 6, review_every: 10 };
-/** The steps are the pilot's: outside of it (./switches.js) no route waits for another one. */
-const binds = () => RULES.required && require('./switches').RULES.in_pilot;
+/** The steps are the pilot's: once the founder ended its limits (./pilot.js) no route waits for another one. */
+const binds = () => RULES.required && !require('./pilot').setting.ended();
 const STAGES = ['trial_a', 'trial_b', 'routes', 'second_crew'];
 const KINDS = { route: 'pilot_route', written: 'pilot_checkpoint' };
 // A day that took its number and isn't open yet belongs to an opening under way, or to one that died.
@@ -160,7 +160,7 @@ async function mustFit(day) {
  * next route is open: during another one nobody knows yet which comes next, and opening decides.
  */
 async function offerMustFit(offer) {
-  if (!RULES.required) return;
+  if (!binds()) return;
   const where = next(...await Promise.all([routes(), written()]));
   if (where.needs.length) return;
   if (where.crew && String(offer.business_user_id) !== String(where.crew)) throw refuse('The pilot goes on with the crew it began with for now. You can offer again once it takes more crews.');

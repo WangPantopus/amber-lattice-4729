@@ -76,7 +76,7 @@ const notices = () => require('./notices');
 
 /** Staff hear once that this date is wanted. `day`: a day, or a street's request with an offer for that date. */
 async function want(day, date) {
-  if (!pilot.needsDuty(date) || pilot.dutyStands(day, date)) return day;
+  if (!pilot.needsDuty(date, day) || pilot.dutyStands(day, date)) return day;
   const { day: now, changed } = await write(day.id, date, (duty) => (duty ? null : { wanted_at: nowIso() }));
   if (changed) {
     await event(now, null, 'system', 'duty_wanted', { date });
@@ -114,7 +114,7 @@ async function act(dayId, userId, body = {}) {
   const day = await store.getDay(dayId);
   if (!day) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that Crew Day.');
   const date = String(body.date || day.service_date || '');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !pilot.needsDuty(date)) throw invalid('Pick the date.', 'date');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !pilot.needsDuty(date, day)) throw invalid('Pick the date.', 'date');
   if (date < rules.todayIn(day.timezone)) throw invalid('That date is over.', 'date');
   if (body.role !== undefined && !ROLES.includes(body.role)) throw invalid('Say whether this person is first or the backup.', 'role');
   const note = require('./bookings').text(body.note, 300) || null;
@@ -292,7 +292,7 @@ async function run(now = new Date()) {
     await endWhenEmpty(day, rows); // eslint-disable-line no-await-in-loop -- few days were ever called off
     // Also a date a home moved to and nobody was ever asked for.
     const dates = new Set([...Object.keys(day.pilot.duty || {}), ...rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.started_at && !b.missed_at).map((b) => b.service_date)]);
-    for (const date of [...dates].filter((one) => pilot.needsDuty(one))) {
+    for (const date of [...dates].filter((one) => pilot.needsDuty(one, day))) {
       const duty = dutyOf(day, date);
       if (date < rules.todayIn(day.timezone, now) || duty?.decided_at || duty?.off_at || DateTime.fromJSDate(now) < decideBy(date, day.timezone)) continue; // eslint-disable-line no-continue
       /* eslint-disable no-await-in-loop -- few dates are due */

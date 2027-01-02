@@ -4,8 +4,11 @@
  * Every switch of Crew Days in one list (docs/product/crew-day/README.md). Each advanced part has one of its own, all of them off. The
  * founder sets them on the server; nothing here can.
  *
- * `pilot: false` is a part of the full product that has no place in the pilot. It stays off while the pilot's limits hold, whatever its
- * setting says, and staff read both. There is no setting that ends the pilot: that is a change of the code.
+ * `pilot: false` is a part of the full product that has no place in the pilot. It stays off, whatever its setting says, until the founder allows
+ * such parts at all, and staff read both. Two settings, both off, so that one never does the other's:
+ *
+ *   CREW_DAY_MORE_PARTS=on       the parts outside the pilot may be switched on, each by its own setting. The pilot's limits stay
+ *   CREW_DAY_NO_PILOT_LIMITS=on  the pilot's limits end (./pilot.js says which). It switches on no part
  *
  * Code asks `on(key)` and never reads such a setting by itself.
  */
@@ -13,8 +16,15 @@
 const pilot = require('./pilot');
 
 const isOn = (name) => String(process.env[name] || '').trim() === 'on';
-// Before this ends: read what stands at `routes_at_once`.
-const RULES = { in_pilot: true };
+/** Whether the parts outside the pilot may be on. Before the founder sets it: read what stands at `routes_at_once`. */
+const MORE = 'CREW_DAY_MORE_PARTS';
+const morePartsMayBeOn = () => isOn(MORE);
+/** The two settings above the parts, as staff read them. Neither does the other's. */
+const FOUNDER = {
+  more_parts: { setting: MORE, name: 'Parts outside the pilot may be on', text: 'Each still needs its own setting. The pilot\'s limits stay.' },
+  no_pilot_limits: { setting: 'CREW_DAY_NO_PILOT_LIMITS', name: 'The pilot\'s limits end',
+    text: 'Any crew, any kind of work, any weekday from 7 AM to 8 PM, up to 1,600 meters, and as many days a week as there are. The order of the trials, the founder\'s stage and the written "Every transaction was reconciled" are no longer asked. Still asked: the daily comparison of the money, the limit on what is outstanding, the stop at the loss limit and at a dispute, two people on duty, insurance, and Washington.' },
+};
 const PARTS = {
   paid_routes: { setting: 'CREW_DAY_PAID_ROUTES', name: 'Paid Crew Days', pilot: true, text: 'Anything new that is paid. The three gates come on top.' },
   alarms: { setting: 'CREW_DAY_ALARMS', name: 'Waking somebody', pilot: true, text: 'Calls to whoever is on duty. Without it no paid day opens.' },
@@ -42,7 +52,7 @@ const PARTS = {
   sponsor: { setting: 'CREW_DAY_SPONSOR', name: 'A sponsor who pays credits', pilot: false, text: 'To end one, stop its budget: with this off, promised credits wait too.' },
   pay_wallets: { setting: 'CREW_DAY_PAY_WALLETS', name: 'Apple Pay and Google Pay', pilot: false, text: 'Only those that were seen working, by a setting of their own. Off, the card form is as it always was.' },
   pay_bank: { setting: 'CREW_DAY_PAY_BANK', name: 'Paying from a bank account', pilot: false, text: 'Returning homes on trips that go ahead in any case, with a card held as cover. Off, what is under way still goes on.' },
-  // 20261231130320 and 20261231130330 with their reader (./busy.js) are in dev before the pilot ends here in the code or any day gets a team:
+  // 20261231130320 and 20261231130330 with their reader (./busy.js) are in the database before CREW_DAY_MORE_PARTS is set there or any day gets a team:
   // without 20261231130330 the database lets a team's route grow into an appointment that is there already.
   routes_at_once: { setting: 'CREW_DAY_ROUTES_AT_ONCE', name: 'More than one route at the same time', pilot: false, text: 'Only once the database has 20261231130320 and 20261231130330, and the server reads them.' },
 };
@@ -50,17 +60,18 @@ const PARTS = {
 /** Whether a part is on: set, allowed here, and with everything it needs. A key that isn't in the list is off. */
 function on(key) {
   const part = Object.hasOwn(PARTS, key) ? PARTS[key] : null;
-  return Boolean(part) && isOn(part.setting) && (part.pilot || !RULES.in_pilot) && (part.needs || []).every(on);
+  return Boolean(part) && isOn(part.setting) && (part.pilot || morePartsMayBeOn()) && (part.needs || []).every(on);
 }
-/** GET /api/admin/street-days/switches: { parts, pilot }. Names of settings and whether they are on, never a value. */
+/** GET /api/admin/street-days/switches: { parts, pilot, founder }. Names of settings and whether they are on, never a value. */
 function page() {
   const parts = Object.entries(PARTS).map(([key, part]) => {
     const [set, works] = [isOn(part.setting), on(key)];
     const without = (part.needs || []).filter((one) => !on(one)).map((one) => PARTS[one].name);
-    const why = works || !set ? null : !part.pilot && RULES.in_pilot ? 'It is set, but the pilot doesn\'t have it.' : `It is set, but needs: ${without.join(', ')}.`;
+    const why = works || !set ? null : !part.pilot && !morePartsMayBeOn() ? 'It is set, but the pilot doesn\'t have it.' : `It is set, but needs: ${without.join(', ')}.`;
     return { key, name: part.name, setting: part.setting, set, on: works, in_pilot: part.pilot, text: part.text || null, why };
   });
-  return { parts, pilot: pilot.configured() };
+  const founder = Object.entries(FOUNDER).map(([key, one]) => ({ key, ...one, set: isOn(one.setting) }));
+  return { parts, pilot: pilot.configured(), founder };
 }
 
-module.exports = { RULES, PARTS, on, page };
+module.exports = { PARTS, on, page };
