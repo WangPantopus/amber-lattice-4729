@@ -184,6 +184,9 @@ function balanceStateOf(row, state) {
   return ['sent', 'accepted'].includes(state) && leftOf(row, state) > 0 ? 'not_billed' : 'none';
 }
 
+/** What the customer paid for the job: its deposit and its final bill, with what that bill added. One given back in full counts as none. */
+const paidCentsOf = (row) => [row.deposit, row.balance].reduce((sum, part) => sum + (part?.status === 'paid' ? Number(part.total_cents || 0) : 0), 0);
+
 const plainSpaces = (text) => text.replace(/[  ]/g, ' ');
 
 /** "Thu, Dec 10, 9:00 AM to 1:00 PM" where the business is; null without a time. */
@@ -222,7 +225,7 @@ function wordsFor(row, role, state, zone) {
   if (state === 'withdrawn') return { label: quote.accepted_at ? 'Cancelled' : 'Withdrawn', detail: null };
   if (state === 'declined') return { label: 'Declined', detail: role === 'business' ? quote.decline_reason || null : null };
   // "Paid" while the business holds money for it: a payment given back in full leaves its invoice void.
-  if (state === 'done') return { label: row.balance?.status === 'paid' || row.deposit?.status === 'paid' ? 'Paid' : 'Done', detail: null };
+  if (state === 'done') return { label: paidCentsOf(row) > 0 ? 'Paid' : 'Done', detail: null };
   if (state !== 'accepted') return { label: 'Quote', detail: null };
   const deposit = depositStateOf(row, state);
   if (balanceStateOf(row, state) === 'billed') {
@@ -270,6 +273,8 @@ function cardFromRow(row, role, now = Date.now()) {
   const deposit = quote.deposit_cents || 0;
   const left = leftOf(row, state);
   const balanceState = balanceStateOf(row, state);
+  // Beside "Paid" stands what was paid, which the final bill may have changed since the quote.
+  const total = (state === 'done' && paidCentsOf(row)) || quote.total_cents;
   const words = wordsFor(row, role, state, zone);
   const people = peopleOf(row);
   const accounts = new Map((row.users || []).map((user) => [String(user.id), user]));
@@ -295,8 +300,8 @@ function cardFromRow(row, role, now = Date.now()) {
     title: quote.title,
     lines_text: linesText(quote),
     line_count: quote.line_items.length,
-    total_cents: quote.total_cents,
-    total_text: money(quote.total_cents),
+    total_cents: total,
+    total_text: money(total),
     deposit_cents: deposit,
     deposit_text: deposit > 0 ? money(deposit) : null,
     balance_cents: left,

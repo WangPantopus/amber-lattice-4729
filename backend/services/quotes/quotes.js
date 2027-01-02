@@ -117,16 +117,18 @@ async function detail(quoteId, userId) {
   const row = await readRow(quoteId, userId);
   if (!row) throw notFound();
   const card = quoteCards.cardFromRow(row, role);
-  const { tax_cents: tax, subtotal_cents: subtotal } = row.quote;
+  const { tax_cents: tax, subtotal_cents: subtotal, total_cents: quoted } = row.quote;
   // The customer, deciding: what is due now and what later. Afterwards, and for the business, what each part is.
   const deciding = role === 'customer' && card.state === 'sent';
   // One their bank sent back is in the card's own words.
   const depositLabel = { paid: 'Deposit paid', refunded: role === 'customer' && row.deposit?.returned?.made < row.deposit?.returned?.cents ? 'Deposit' : 'Deposit refunded' }[card.deposit_state] || (deciding ? 'Deposit now' : 'Deposit');
   const rows = [
     ...(tax > 0 ? [{ key: 'subtotal', label: 'Subtotal', cents: subtotal, text: money(subtotal) }, { key: 'tax', label: 'Sales tax', cents: tax, text: money(tax) }] : []),
-    { key: 'total', label: 'Total', cents: card.total_cents, text: card.total_text },
+    { key: 'total', label: 'Total', cents: quoted, text: money(quoted) },
     ...(card.deposit_cents > 0 ? [{ key: 'deposit', label: depositLabel, cents: card.deposit_cents, text: card.deposit_text }] : []),
     ...(card.deposit_cents > 0 && card.balance_cents > 0 ? [{ key: 'balance', label: deciding ? 'Balance later' : 'Balance', cents: card.balance_cents, text: card.balance_text }] : []),
+    // The final bill changed the price: its lines above are the quote's own.
+    ...(card.total_cents === quoted ? [] : [{ key: 'paid', label: 'Paid in all', cents: card.total_cents, text: card.total_text }]),
   ];
   return {
     card,
