@@ -333,7 +333,7 @@ async function tellActor({ request: r, gig }) {
       : money === 'released' && !left ? 'Nothing is held on the card for it any more, and nothing was charged.'
         : money === 'refunded' && !left ? `${dollars(r.receipt.amountCents)} goes back to the card.` : '';
   await createNotification({ userId: r.actor_id, type: 'gig_cancelled', icon: 'ℹ️', link: `/gigs/${r.gig_id}`, metadata: { gig_id: r.gig_id },
-    title: left ? `You’re off ${title}` : r.action === 'reopen_bidding' ? `${title} is open again` : `${title} is called off`,
+    title: left ? `You’re off ${title}` : r.receipt.gigStatus === 'open' ? `${title} is open again` : `${title} is called off`,
     body: what || 'It’s done. There’s nothing more for you to do.', idempotencyKey: `gig-stop:${r.id}:actor` });
 }
 const quietly = (work, r) => work.catch(err => logger.warn('Somebody was not told how their cancellation ended', { requestId: r.id, error: err.message }));
