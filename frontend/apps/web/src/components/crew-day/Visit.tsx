@@ -103,7 +103,8 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   const setVisit = useCallback((next: SetStateAction<Visit>) => { if (mine()) keepVisit(next); }, [mine, keepVisit]);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [busy, setBusy] = useState('');
-  const typing = useTyping();
+  const [unsent, setUnsent] = useState(false);
+  const typing = useTyping(unsent);
   const [problem, setProblem] = useState('');
   /** Said to a screen reader after a tap that has no words of its own. */
   const [news, setNews] = useState('');
@@ -1135,7 +1136,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
           {settled && quiet.length > 0 && <Card title="Something wrong?" className="order-4"><p className="mb-3 text-sm leading-5 text-app-text-secondary">Tell Pantopus support about this visit. {crewName === 'the crew' ? 'The crew' : crewName} sees it too, so they can put it right.</p><div className="space-y-2">{quiet.map((action) => button({ ...action, style: 'secondary' }))}</div></Card>}
           {visit.who_sees && visit.who_sees.length > 0 && !settled && !cardAsked && <WhoSees lines={visit.who_sees} className="order-5" />}
           <div id="crew-day-thread" className="order-6 scroll-mt-4"><Card title={`Messages with ${crewName}`}>
-            <Thread items={visit.thread} plainQuotes={cardAsked || over} side="household" other={crewName} canWrite={visit.can_message} onSend={async (text) => setVisit((await ours(() => crewDays.sendMessage(id, text, who))).booking)} />
+            <Thread items={visit.thread} plainQuotes={cardAsked || over} side="household" other={crewName} canWrite={visit.can_message} onUnsent={setUnsent} onSend={async (text) => setVisit((await ours(() => crewDays.sendMessage(id, text, who))).booking)} />
             {visit.can_message && actions.some((action) => action.key === 'access') && <p className="mt-2 text-xs leading-4 text-app-text-secondary">Keep gate codes out of messages. Add them under access instructions.</p>}
           </Card></div>
           {day.crew && <Card className="order-7"><CrewLine crew={day.crew} href={day.crew.username ? `/b/${day.crew.username}` : null} /></Card>}

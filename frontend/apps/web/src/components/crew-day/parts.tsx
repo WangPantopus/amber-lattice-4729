@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { BadgeCheck, CalendarDays, Check, CircleAlert, CircleCheck, Clock, Info, Loader2, Lock, ShieldCheck, Star, X, type LucideIcon } from 'lucide-react';
 import type { crewDays } from '@pantopus/api';
 import { absoluteMediaUrl } from '@/lib/publicShare';
@@ -101,10 +101,16 @@ const typesIn = (el: Element | null) => el instanceof HTMLTextAreaElement || (el
 /**
  * Somebody types on a touch screen. A bar that pays must not stay in view then: it lands right above the keyboard, over the
  * field's own button. It is over a moment after the field was left, so the bar doesn't come back under the same tap. Looked
- * at again and again, because a field that is switched off while it sends loses the keyboard without a word.
+ * at again and again, because a field that is switched off while it sends loses the keyboard without a word. `unsent`: what
+ * was typed still waits for its own button, also after the field was left.
  */
-export function useTyping(): boolean {
+export function useTyping(unsent: boolean): boolean {
   const [typing, setTyping] = useState(false);
+  const waits = useRef(unsent);
+  useEffect(() => {
+    waits.current = unsent;
+    if (unsent && window.matchMedia('(pointer: coarse)').matches) setTyping(true);
+  }, [unsent]);
   useEffect(() => {
     const begin = () => { if (typesIn(document.activeElement) && window.matchMedia('(pointer: coarse)').matches) setTyping(true); };
     begin();
@@ -115,7 +121,7 @@ export function useTyping(): boolean {
     if (!typing) return;
     let last = Date.now();
     const timer = setInterval(() => {
-      if (typesIn(document.activeElement)) last = Date.now();
+      if (waits.current || typesIn(document.activeElement)) last = Date.now();
       else if (Date.now() - last >= 1000) setTyping(false);
     }, 200);
     return () => clearInterval(timer);
