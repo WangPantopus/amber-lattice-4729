@@ -51,6 +51,7 @@ struct VisitRequestView: View {
         .task(id: model.request?.answerBy) { await model.readWhenTimeIsUp() }
         .task(id: model.request?.state) { await model.readWhileHolding() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
+        .onChange(of: model.wentOn) { isChoosingCard = false }
         .onChange(of: over) { before, now in if before != nil, now == nil { Task { await model.read() } } }
         .sheet(isPresented: $isDeclining) { VisitDeclineSheet(model: model) { isDeclining = false } }
         .sheet(isPresented: $isChanging) {
@@ -358,6 +359,8 @@ private extension VisitRequestView {
             isBusy: model.busy == .pay,
             isOpen: model.can(.pay) || model.can(.yes),
             onUse: { card in
+                // It closes because the request went on: its button may say something else by now.
+                guard isChoosingCard else { return }
                 guard pays else {
                     model.choose(card)
                     isChoosingCard = false
