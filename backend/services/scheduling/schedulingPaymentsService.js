@@ -655,6 +655,7 @@ function backTextForBusiness(booking, refund) {
   const release = refund.operation === 'release';
   switch (refund.status) {
     case 'succeeded':
+      if (refund.from_bank) return starts(`${whose} bank gave them ${sum}back after a dispute.`);
       return release ? starts(`${whose} card wasn't charged.`) : starts(`${whose} ${sum}refund was sent. Their bank can take a few days to show it.`);
     case 'pending':
       return `${release ? `The hold on ${whose} card hasn't come off yet.` : starts(`${whose} ${sum}refund hasn't gone through yet.`)} ${refund.waits_for_person ? LOOKED_AT : `We'll keep trying${
@@ -696,7 +697,7 @@ async function cancellationPayment(booking, retry = false) {
   const unavailable = { status: 'unavailable', can_retry: false,
     message: `${ended}. We can't check its payment right now. Look again before you book another time.` };
   try {
-    const { data: payment, error } = await supabaseAdmin.from('Payment').select('id, payment_status, amount_total, refunded_amount, dispute_id, metadata')
+    const { data: payment, error } = await supabaseAdmin.from('Payment').select('*')
       .eq('id', booking.payment_id).maybeSingle();
     if (error || !payment) return unavailable;
     const decision = payment.metadata?.booking_cancellation;
@@ -722,6 +723,10 @@ async function cancellationPayment(booking, retry = false) {
     // cancellation time/amount or create another operation from today's policy.
     if (!request && payment.payment_status === 'canceled') {
       return { status: 'succeeded', operation: 'release', can_retry: false, message: `${ended}. ${CARD_NOT_CHARGED}` };
+    }
+    if (request && refunds.bankGave(request, payment)) {
+      return { status: 'succeeded', operation: 'refund', amount_cents: request.amount_cents, can_retry: false, from_bank: true,
+        message: `${ended}. Your bank gave you ${require('../businessMoney/shared').money(request.amount_cents)} back for this payment.` };
     }
     // Given back another way since (the business's own refund), where Stripe refused this one.
     const refused = request && ['failed', 'canceled'].includes(request.status);
