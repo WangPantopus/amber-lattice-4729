@@ -696,6 +696,7 @@ public struct RootTabView: View {
             .onChange(of: pendingLink) { _, pending in
                 // No guidance card over a link or notification that is opening.
                 GuidanceCenter.shared.noteLinkOpening()
+                clearCheckout(for: pending)
                 consumeInviteDeepLinkIfNeeded(pending: pending)
             }
             .modifier(MenuFollowsPages(model: model, drawer: drawerModel, openBusiness: openBusinessMode))
@@ -705,6 +706,7 @@ public struct RootTabView: View {
                 presentProfile(at: YouTabRoot.route(for: destination))
             }
             .task {
+                clearCheckout(for: pendingLink)
                 consumeInviteDeepLinkIfNeeded(pending: pendingLink)
             }
             .fullScreenCover(
@@ -1026,16 +1028,19 @@ private extension RootTabView {
     }
 
     /// First-launch scope: a link (URL, push tap, in-app) into a feature hidden for the first launch is dropped, and
-    /// the app stays where it is. A booking page while booking isn't in this build opens on the web, which has it. For any
-    /// other screen, a checkout that is open steps aside first: its window is above the tabs.
+    /// the app stays where it is. A booking page while booking isn't in this build opens on the web, which has it.
     func isInThisBuild(_ pending: DeepLinkRouter.Destination) -> Bool {
-        guard !pending.isAvailableAtLaunch else {
-            if !CheckoutLinks.isCheckout(pending) { CheckoutWindow.shared.stepAside(in: model.sceneID) }
-            return true
-        }
+        guard !pending.isAvailableAtLaunch else { return true }
         _ = router.consume()
         CheckoutLinks.openOnWeb(pending)
         return false
+    }
+
+    /// A checkout that is open steps aside for any other screen: its window is above the tabs. Also when the tab below has
+    /// taken the link by now, whose screen would open there unseen.
+    func clearCheckout(for pending: DeepLinkRouter.Destination?) {
+        guard let pending, pending.isAvailableAtLaunch, !CheckoutLinks.isCheckout(pending) else { return }
+        CheckoutWindow.shared.stepAside(in: model.sceneID)
     }
 }
 

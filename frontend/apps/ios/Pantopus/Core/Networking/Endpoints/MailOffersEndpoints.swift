@@ -58,8 +58,17 @@ public enum MailOffersEndpoints {
     /// `POST …/release { expected_reservation_version }` — route `backend/routes/mailOfferCoupons.js`. Calls off the
     /// checkout holding the coupon: the one `version` names, never a newer one (409 `COUPON_HOLD_CHANGED`). A checkout
     /// that lets go of what it held itself has none to give.
-    public static func release(deliveryId: String, version: String? = nil) -> Endpoint {
-        Endpoint(method: .post, path: "\(base(deliveryId))/release", body: OfferReleaseRequest(expectedReservationVersion: version))
+    public static func release(
+        deliveryId: String,
+        version: String? = nil,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+    ) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "\(base(deliveryId))/release",
+            body: OfferReleaseRequest(expectedReservationVersion: version),
+            dispatchGuard: dispatchGuard
+        )
     }
 
     /// `POST …/dismiss { stop_business }` — route `backend/routes/mailOffers.js`. Off the shelf; with

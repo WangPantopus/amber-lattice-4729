@@ -312,6 +312,11 @@ public struct MyBookingManageResponse: Decodable, Sendable, Hashable {
 
 /// `POST /api/public/booking/:manageToken/pay` → `{ booking, paid, clientSecret }`.
 public struct BookingPayResponse: Decodable, Sendable, Hashable {
+    public struct Booking: Decodable, Sendable, Hashable {
+        public let id: String
+    }
+
+    public let booking: Booking
     /// Already paid, or the card is held until the business says yes.
     public let paid: Bool?
     public let clientSecret: String?
@@ -350,5 +355,6 @@ public struct BookingCancellationDTO: Decodable, Sendable, Hashable {
 
 /// `POST /api/public/booking/:manageToken/confirm-payment` → `{ booking, paid }`.
 public struct BookingPaymentConfirmResponse: Decodable, Sendable, Hashable {
+    public let booking: BookingPayResponse.Booking
     public let paid: Bool?
 }

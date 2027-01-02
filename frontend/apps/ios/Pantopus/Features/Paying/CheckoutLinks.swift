@@ -65,17 +65,12 @@ enum CheckoutLinks {
         var coupon: BookingCoupon.Attached?
 
         /// The booking closed, by its own Close or to make way for a tapped notification: the coupon stops riding along,
-        /// and one a checkout still holds is let go. A used one stays used; the server knows which.
+        /// and its unpaid booking is let go. A used one stays used.
         func releaseCoupon() {
             guard let coupon else { return }
             self.coupon = nil
             BookingCoupon.shared.clear(coupon)
-            Task {
-                _ = try? await APIClient.shared.request(
-                    MailOffersEndpoints.release(deliveryId: coupon.deliveryId),
-                    as: OfferReleaseResponse.self
-                )
-            }
+            Task { await BookingCoupon.shared.letGo(coupon) }
         }
     }
 
