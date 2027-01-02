@@ -65,3 +65,29 @@ public struct SlotsResponse: Decodable, Sendable, Hashable {
         self.slots = slots
     }
 }
+
+/// The time and the person a booking showed when its change was decided. Once it has another, the server answers 409
+/// `BOOKING_CHANGED` and changes nothing.
+public struct ReviewedBooking: Encodable, Sendable, Equatable {
+    let startAt: String
+    let hostUserId: String?
+
+    /// Nil for a booking that came without its time: the server is asked as before.
+    init?(_ booking: BookingDTO) {
+        guard let startAt = booking.startAt else { return nil }
+        self.startAt = startAt
+        hostUserId = booking.hostUserId
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case startAt = "start_at"
+        case hostUserId = "host_user_id"
+    }
+
+    /// Nobody is said as null: left out, the server wouldn't compare it.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(startAt, forKey: .startAt)
+        try container.encode(hostUserId, forKey: .hostUserId)
+    }
+}

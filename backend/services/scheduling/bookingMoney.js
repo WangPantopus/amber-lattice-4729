@@ -15,6 +15,7 @@ const { businessClock, money, payerShortName, readByIds } = require('../business
 const { correctionOf } = require('../businessMoney/feeCorrection');
 const { chargeNowCents, MIN_CARD_CENTS, DECLINED, backText, cancelRefundCents, cancellationPayment, missedRefundCents, payoutAfter, supportUrl, LOOKED_AT } = require('./schedulingPaymentsService');
 const { heldForDeposit, schedulingOn } = require('./schedulingShared');
+const { isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 
 const invoicePayments = () => require('../businessMoney/invoicePayments');
 const payLinks = () => require('../businessMoney/payLinks');
@@ -24,10 +25,11 @@ const fail = (statusCode, code, message) => Object.assign(new Error(message), { 
 // Charged at some point, whatever was given back since.
 const CHARGED = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'refunded_full', 'disputed']);
 const HELD = new Set(['authorized', 'capture_pending']);
+const isCharged = (payment) => CHARGED.has(payment?.payment_status) && !isHoldGoingBack(payment);
 const UNPAID = ['sent', 'viewed', 'overdue'];
 
 /** True when a payment's card is held, or was charged. */
-const isHeldOrCharged = (payment) => HELD.has(payment?.payment_status) || CHARGED.has(payment?.payment_status);
+const isHeldOrCharged = (payment) => HELD.has(payment?.payment_status) || isCharged(payment);
 
 /** The booking's whole price, as it was when it was booked. */
 const priceOf = (booking) => booking.policy_snapshot?.total_cents ?? booking.policy_snapshot?.price_cents ?? 0;
@@ -71,7 +73,7 @@ function describe(booking, payment, invoice, viewer, viewerId = null, returned =
   if (!payment && price < MIN_CARD_CENTS) return null;
   const mine = viewer === 'business';
   const charged = payment ? payment.amount_total : 0;
-  const paid = payment && CHARGED.has(payment.payment_status) ? charged : 0;
+  const paid = isCharged(payment) ? charged : 0;
   const closed = ['cancelled', 'declined', 'no_show'].includes(booking.status);
   const bill = invoice && invoice.status !== 'void' ? invoice : null;
   const left = Math.max(0, price - charged);
@@ -82,7 +84,7 @@ function describe(booking, payment, invoice, viewer, viewerId = null, returned =
   const balance = bill ? bill.total_cents : balanceState === 'not_billed' ? left : 0;
 
   // A bill given back in full is void. On a booking that won't happen, it still says it was paid.
-  const wasPaid = closed && !bill && CHARGED.has(invoice?.payment?.payment_status);
+  const wasPaid = closed && !bill && isCharged(invoice?.payment);
   const billPaid = balanceState === 'paid' ? balance : wasPaid ? invoice.payment.amount_total : 0;
   const billBack = billPaid ? invoice.payment?.refunded_amount || 0 : 0;
   const refunded = (payment?.refunded_amount || 0) + billBack;
@@ -93,7 +95,8 @@ function describe(booking, payment, invoice, viewer, viewerId = null, returned =
   if (paid && left >= MIN_CARD_CENTS && !billPaid) parts.push(`${money(paid)} deposit paid`);
   else if (paid + billPaid > 0) parts.push(`${money(paid + billPaid)} paid`);
   else if (payment && !closed) {
-    if (HELD.has(payment.payment_status)) parts.push(mine ? `${money(charged)} held until you approve` : `${money(charged)} held on your card until they approve`);
+    if (isHoldGoingBack(payment)) parts.push('Card not charged');
+    else if (HELD.has(payment.payment_status)) parts.push(mine ? `${money(charged)} held until you approve` : `${money(charged)} held on your card until they approve`);
     else parts.push(mine ? `Waiting for ${money(charged)}` : `${money(charged)} to pay now`);
   }
   // What reached the customer, when their bank sent a refund back; the business gave it back all the same.
@@ -134,7 +137,7 @@ function describe(booking, payment, invoice, viewer, viewerId = null, returned =
 
 // Both creation and payment of the balance need the same current deposit receipt.
 // Read refund attempts with the payment. A request may already exist before its status changes.
-const DEPOSIT_FIELDS = 'id, amount_total, refunded_amount, payment_status, fee_basis, metadata, currency, '
+const DEPOSIT_FIELDS = 'id, amount_total, refunded_amount, payment_status, captured_at, fee_basis, metadata, currency, '
   + 'booking_id, sold_type, sold_id, payment_type, payer_id, is_guest, payee_id, dispute_id, dispute_status, '
   + 'requests:PaymentRefundRequest!payment_id(status), refunds:Refund!payment_id(refund_status)';
 // A deposit that was given back is settled too: the rest of the visit is still owed, on the deposit's terms.
@@ -144,11 +147,11 @@ const refundOpen = (status) => !status || ['pending', 'requires_action'].include
 const DISPUTE_OVER = new Set(['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented']);
 
 function moneyRows(rows, includeBasis = false) {
-  const fields = 'id, amount_total, refunded_amount, payment_status';
+  const fields = 'id, amount_total, refunded_amount, payment_status, captured_at';
   return Promise.all([
     readByIds(rows.map((b) => b.payment_id), (ids) => supabaseAdmin.from('Payment').select(includeBasis ? DEPOSIT_FIELDS : fields).in('id', ids)),
     readByIds(rows.map((b) => b.balance_invoice_id), (ids) => supabaseAdmin.from('BusinessInvoice')
-      .select('id, status, total_cents, pay_link_token, recipient_user_id, payment:payment_id(id, payment_status, amount_total, refunded_amount)').in('id', ids)),
+      .select('id, status, total_cents, pay_link_token, recipient_user_id, payment:payment_id(id, payment_status, captured_at, amount_total, refunded_amount)').in('id', ids)),
   ]);
 }
 
@@ -190,7 +193,7 @@ async function moneyShown(bookings, viewer, viewerId = null) {
 async function waitingToBePaid(bookings) {
   const open = (bookings || []).filter((b) => b.owner_type === 'business' && b.status === 'pending' && !b.package_credit_id && !b.cohost_of_booking_id);
   try {
-    const found = await readByIds(open.map((b) => b.payment_id), (ids) => supabaseAdmin.from('Payment').select('id, payment_status').in('id', ids));
+    const found = await readByIds(open.map((b) => b.payment_id), (ids) => supabaseAdmin.from('Payment').select('id, payment_status, captured_at').in('id', ids));
     const taken = new Set(found.filter(isHeldOrCharged).map((p) => p.id));
     return new Set(open.filter((b) => heldForDeposit(b) || (b.payment_id ? !taken.has(b.payment_id) : b.policy_snapshot?.price_cents > 0)).map((b) => b.id));
   } catch (err) {
@@ -206,17 +209,17 @@ async function waitingToBePaid(bookings) {
 async function cancelText(booking) {
   if (booking.owner_type !== 'business' || !['pending', 'confirmed'].includes(booking.status)) return null;
   const [{ data: payment }, billBack] = await Promise.all([
-    booking.payment_id ? supabaseAdmin.from('Payment').select('amount_total, refunded_amount, payment_status').eq('id', booking.payment_id).maybeSingle() : { data: null },
+    booking.payment_id ? supabaseAdmin.from('Payment').select('amount_total, refunded_amount, payment_status, captured_at').eq('id', booking.payment_id).maybeSingle() : { data: null },
     // The bill they paid, when cancelling can give it back by itself: not one that is disputed, or already paid out.
     paidBillOf(booking).then((found) => (found && businessRefunds().refundableOf(found.payment).can_refund ? found.left : 0)).catch(() => 0),
   ]);
   const who = String(booking.invitee_name || '').trim().split(/\s+/)[0] || 'The customer';
   if (booking.package_credit_id) return `${who === 'The customer' ? 'The' : `${who}'s`} session goes back to their package.`;
   // A payment its payer disputes can't be refunded here: nothing is promised for it.
-  const charged = payment && CHARGED.has(payment.payment_status) && payment.payment_status !== 'disputed';
+  const charged = isCharged(payment) && payment.payment_status !== 'disputed';
   const back = (charged ? payment.amount_total - (payment.refunded_amount || 0) : 0) + billBack;
   if (back > 0) return `${who} gets ${money(back)} back.`;
-  return payment && HELD.has(payment.payment_status) ? `${who}'s card won't be charged.` : null;
+  return HELD.has(payment?.payment_status) || isHoldGoingBack(payment) ? `${who}'s card won't be charged.` : null;
 }
 
 // ── The bill for what is left ────────────────────────────────
@@ -560,7 +563,7 @@ async function paidBillOf(booking) {
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, recipient_user_id, pay_link_token, payment:payment_id(*)')
     .eq('id', booking.balance_invoice_id).maybeSingle();
   if (error) throw error;
-  if (!CHARGED.has(data?.payment?.payment_status)) return null;
+  if (!isCharged(data?.payment)) return null;
   return { invoice: data, payment: data.payment, left: data.payment.amount_total - (data.payment.refunded_amount || 0) };
 }
 
@@ -577,15 +580,16 @@ async function ifCancelled(booking, payment, { priced = false } = {}) {
   try {
     const found = await paidBillOf(booking);
     const bill = found?.left > 0 && isTheirs(booking, found.invoice) ? found : null;
-    const taken = isHeldOrCharged(payment) ? payment : null;
+    const going = isHoldGoingBack(payment);
+    const taken = going || isHeldOrCharged(payment) ? payment : null;
     if (!taken && !bill) return priced && !booking.payment_id && !found ? { cancel_text: 'Nothing to pay if you cancel.' } : {};
-    const left = taken ? Math.max(0, taken.amount_total - (taken.refunded_amount || 0)) : 0;
-    const back = taken ? Math.max(0, cancelRefundCents(booking, taken.amount_total) - (taken.refunded_amount || 0)) : 0;
+    const left = taken && !going ? Math.max(0, taken.amount_total - (taken.refunded_amount || 0)) : 0;
+    const back = taken && !going ? Math.max(0, cancelRefundCents(booking, taken.amount_total) - (taken.refunded_amount || 0)) : 0;
     const billBack = bill && isFreeToCancel(booking, taken) && businessRefunds().refundableOf(bill.payment).can_refund ? bill.left : 0;
     const total = back + billBack;
 
     const parts = [];
-    if (HELD.has(taken?.payment_status)) parts.push("Your card won't be charged.");
+    if (going || HELD.has(taken?.payment_status)) parts.push("Your card won't be charged.");
     else if (total > 0) parts.push(total === left + (bill?.left || 0) ? `You get your ${money(total)} back.` : `You get ${money(total)} back.`);
     else if (left > 0) parts.push(`Your ${money(left)} isn't refunded.`);
     if (bill && !billBack) parts.push(billStands(bill.left));
@@ -841,7 +845,7 @@ async function refundNotMade(booking, { reason = DECLINED } = {}) {
   try {
     const { key, owed, body } = NOT_MADE[reason];
     const [{ data: payment, error }, { data: requests, error: requestsError }] = await Promise.all([
-      supabaseAdmin.from('Payment').select('amount_total, refunded_amount, payment_status').eq('id', booking.payment_id).maybeSingle(),
+      supabaseAdmin.from('Payment').select('amount_total, refunded_amount, payment_status, captured_at').eq('id', booking.payment_id).maybeSingle(),
       supabaseAdmin.from('PaymentRefundRequest').select('status, amount_cents, description').eq('payment_id', booking.payment_id)
         .in('status', ['pending', 'requires_action', 'succeeded']),
     ]);
@@ -851,7 +855,7 @@ async function refundNotMade(booking, { reason = DECLINED } = {}) {
     const onItsWay = requests.filter((request) => request.status !== 'succeeded').reduce((sum, request) => sum + request.amount_cents, 0);
     const left = owed(booking, payment.amount_total) - (payment.refunded_amount || 0) - onItsWay;
     // A card that was only held isn't money to give back, and a disputed payment is the bank's to settle.
-    if (left <= 0 || !CHARGED.has(payment.payment_status) || payment.payment_status === 'disputed') return;
+    if (left <= 0 || !isCharged(payment) || payment.payment_status === 'disputed') return;
     await tellMoneyPeople(booking, {
       key,
       title: (who) => `Give ${who} ${money(left)} back`,
