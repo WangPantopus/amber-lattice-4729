@@ -561,6 +561,8 @@ async function crewDay(dayId, userId) {
   const paid = pilot.within(routes, 'crew', day);
   const taken = committedIn(rows, day);
   const walk = await walkUp.look(day);
+  // Whoever plans the day sees when somebody is busy outside Pantopus; whoever only works it doesn't.
+  const planned = reader.canEdit ? await require('./places').withOutside(day) : day;
   const priced = await compare.forCrew(day, { seesMoney: reader.seesMoney, rows });
   const confirmWith = reader.canEdit && day.status === 'open' && !day.confirmed_at && Date.parse(day.decide_by) > Date.now() ? require('./sure').confirmWith(day, rows) : null;
   return {
@@ -571,7 +573,7 @@ async function crewDay(dayId, userId) {
     assigned_user_ids: day.assigned_user_ids, price_options: priced, add_ons: day.add_ons, repeat_of: day.repeat_of,
     money: known ? await money.summary(day, rows, known) : null,
     groups: GROUPS.map(([key, label]) => ({ key, label, homes: homes.filter((h) => (h.moved_text && h.state.label === h.moved_text ? 'moved' : h.state.group) === key) })).filter((g) => g.homes.length),
-    routes: (await Promise.all(dates.map((date) => routeOn(date, rows, homeOf, day, bookings.isTaking(day) ? null : walk && walk.open)))).filter((r, i) => r.total || r.off_route.length || (i === 0 && !answers.length)),
+    routes: (await Promise.all(dates.map((date) => routeOn(date, rows, homeOf, planned, bookings.isTaking(day) ? null : walk && walk.open)))).filter((r, i) => r.total || r.off_route.length || (i === 0 && !answers.length)),
     rain: answers.length ? { ...datesView(day.proposed_dates, day), accepted: answers.filter((b) => b.new_date_choice && b.new_date_choice.date !== 'cancel').length, waiting: answers.filter((b) => b.status === 'new_dates').length,
       declined: answers.filter((b) => b.status === 'cancelled').length } : null,
     // The homes that are sure, for going ahead early; `committed` counts the spots taken, also by one whose card was refused.

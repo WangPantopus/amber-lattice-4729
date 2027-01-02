@@ -40,6 +40,7 @@ const MINUTE = 60 * 1000;
 const EVERY_MS = 5 * MINUTE;
 const FRESH_MS = 10 * MINUTE;
 const NOW_MS = MINUTE;
+const TELL_MS = 24 * 60 * MINUTE;
 // A Crew Day is at most 30 days ahead, and its rain date or another date after that.
 const AHEAD_DAYS = 62;
 const CONNECT_MS = 10 * MINUTE;
@@ -169,15 +170,18 @@ async function read(row, zone) {
 }
 
 /**
- * The person took Pantopus off over there. Its times go as well, and they hear once that it isn't counted any more: from whoever took the times away. What fails is done by the next run,
- * which finds the mark still there.
+ * The person took Pantopus off over there. Its times go as well, and they hear once that it isn't counted any more. What fails is done by the next run, which finds the mark still there:
+ * it goes last, once the message stands. The message has a key of its own, so two servers write it once. After a day without it nobody tries any more.
  */
 async function over(row) {
   if (!row || row.link.status !== 'revoked' || (!row.finished && !row.read_at)) return;
   await holdDays(row);
-  if (!await mine(row.calendar_id, { busy: [], read_at: null, finished: null, token_expires_at: null }, same(row))) return;
+  if (!await mine(row.calendar_id, { busy: [], read_at: null, token_expires_at: null }, same(row))) return;
   await cleaned(row.business_user_id);
-  await require('./notices').calendarOver(row.business_user_id, String(row.link.user_id), { id: row.calendar_id, mark: row.finished, label: providers.label(row.link.provider) }).catch((err) => logger.warn('crewDay.calendar_over_untold', { calendarId: row.calendar_id, error: err.message }));
+  const told = await require('./notices').calendarOver(row.business_user_id, String(row.link.user_id), { id: row.calendar_id, mark: row.finished, label: providers.label(row.link.provider) }).catch((err) => { logger.warn('crewDay.calendar_over_untold', { calendarId: row.calendar_id, error: err.message }); return false; });
+  if (!told && Date.now() - Date.parse(row.link.updated_at) < TELL_MS) return;
+  if (!told) logger.error('crewDay.calendar_over_never_told', { calendarId: row.calendar_id });
+  await mine(row.calendar_id, { finished: null }, same(row));
 }
 /** Before the times of this calendar go: the open days ahead that it takes places from go on with the number they have. It never keeps a calendar from going. */
 async function holdDays(row) {
@@ -193,8 +197,21 @@ async function holdDays(row) {
     /* eslint-enable no-await-in-loop */
   }
 }
-/** Days from before kept hours, a name and an id of a calendar: they go with it. */
-const cleaned = (businessUserId = null) => require('./places').forget(businessUserId).catch((err) => { logger.warn('crewDay.calendar_days_not_cleaned', { businessUserId, error: err.message }); return null; });
+/** Days from before kept hours, a name and an id of a calendar: they go with it. When that fails, the clock goes through every day again. */
+const cleaned = (businessUserId = null) => require('./places').forget(businessUserId).catch((err) => {
+  logger.warn('crewDay.calendar_days_not_cleaned', { businessUserId, error: err.message });
+  if (businessUserId) Object.assign(cleaning, { owed: true, tries: CLEAN_TRIES });
+  return null;
+});
+// Days from before are looked through once by each server that starts, and again after an ending whose cleaning failed: once a minute, and not for ever.
+const CLEAN_TRIES = 30;
+const cleaning = { looked: false, owed: false, tries: CLEAN_TRIES };
+async function cleanAgain(some) {
+  if (!cleaning.tries || !(cleaning.owed || (some && !cleaning.looked))) return;
+  if (await cleaned() !== null) return void Object.assign(cleaning, { looked: true, owed: false, tries: CLEAN_TRIES });
+  cleaning.tries -= 1;
+  if (!cleaning.tries) logger.error('crewDay.calendar_days_never_cleaned', { tried: CLEAN_TRIES });
+}
 
 /** These rows, read anew where that is longer ago than `ms`. */
 async function lately(businessUserId, rows, ms) {
@@ -354,9 +371,6 @@ async function isOver(row) {
   if (error) throw store.unavailable('calendar_team', error);
   return !data || Boolean(data.archived_at);
 }
-// Days from before are looked through once by each server that starts.
-let looked = false;
-
 /** Once a minute (jobs/crewDayJobs.js): whatever is due is read, by one server each. While the switch is off nothing is read, and whatever has to go still goes. */
 async function run() {
   const due = new Date(Date.now() - EVERY_MS).toISOString();
@@ -377,7 +391,7 @@ async function run() {
     const now = await read(row, await days().homeZone(row.business_user_id));
     if (now && within(now, EVERY_MS)) done += 1;
   }), { atOnce: 8, ms: 40 * 1000 });
-  if (data.length && !looked) looked = (await cleaned()) !== null;
+  await cleanAgain(data.length > 0);
   let back = 0;
   if (on()) await lanes([...touched], async (id) => { back += await settled(id); }, { atOnce: 4, ms: 40 * 1000 });
   // Begun and never finished: nothing was read by it.
@@ -568,7 +582,11 @@ async function finish(userId, body = {}) {
     if (['failed', 'ours'].includes(err.kind)) throw new CrewDayError(503, 'UNAVAILABLE', `${providers.label(asked.provider)} didn't answer. Nothing was connected. Begin again in a moment.`);
     throw err;
   }
-  await read(await byId(id), await days().homeZone(asked.business));
+  // They may have left, or their team ended, while this was under way: whoever cleared their calendars then didn't see this one yet.
+  const now = await byId(id);
+  if (now && await isOver(now)) await drop(now);
+  if (!now || !await byId(id)) throw gone();
+  await read(now, await days().homeZone(asked.business));
   await settled(asked.business);
   return answer();
 }

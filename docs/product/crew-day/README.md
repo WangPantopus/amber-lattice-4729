@@ -241,6 +241,7 @@ runs on a test server), a printed card on paper, and anything in the founder's l
 - [x] Route in order, on our way, running late, can't get in, start, extra work, photos and summary
 - [x] Projected net, collected and paid out shown apart
 - [x] Repeat a day; past customers; a request from a street
+- [ ] Change a day without undoing a colleague's change: the form keeps `form_version` from `GET /:id/crew` and sends it with `PATCH /:id`. 409 `CHANGED` with `fields` means somebody changed those meanwhile: keep what was typed, show the day anew, save only on another tap. The answer's `crew_day` has the next version. Without the field a save works as before
 - [x] Streets that want a crew: a line on Business Home, how far, how many homes, set up a day or pass; with none, how one gets there
 
 **Pantopus** (web only)

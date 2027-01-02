@@ -80,6 +80,9 @@ Extra work at a visit goes by them too, when the crew offers it and again when t
 
 **Switching `CREW_DAY_CALENDAR_SYNC` off again:** open days then no longer look at the calendars and may take more homes
 within a minute. Tell the crews first. Nothing is read any more, and whoever connected a calendar can still disconnect it.
+While it is off Pantopus asks Google and Microsoft nothing. So nobody notices when somebody takes Pantopus off over there:
+the key and the times read last stay until they disconnect it here or leave, or until calendars are on again and the first
+round notices it. Before leaving calendars off for long, tell whoever connected one.
 
 ## Before it is opened for everybody
 

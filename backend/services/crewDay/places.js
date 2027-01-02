@@ -67,6 +67,13 @@ async function outsideTimes(day, within) {
   return (await calendarOf(day, { within })).jobs.filter((job) => job.calendar).map(({ start, end }) => ({ start, end }));
 }
 
+/** This day with such times beside the other work its crew typed, to show whoever plans it what is free. When they can't be read, the day as it is. */
+async function withOutside(day) {
+  if (!LIVE.includes(day.status)) return day;
+  const outside = await outsideTimes(day, day).catch((err) => { logger.warn('crewDay.outside_unread', { crewDayId: day.id, error: err.message }); return []; });
+  return outside.length ? { ...day, busy: together([...(day.busy || []), ...outside]) } : day;
+}
+
 /** One list of spans without overlaps, in order. */
 function together(spans) {
   const out = [];
@@ -290,4 +297,4 @@ async function view(day) {
 /** Whether a calendar's end keeps this day's number until the crew sets it again. */
 const isHeld = (day) => Boolean(nowOf(day).most);
 
-module.exports = { RULES, isHeld, inPilot, leftOf, jobsOf, outsideTimes, together, fitting, atOpening, mustSayMinutes, keep, holdWithout, forget, change, recount, view, withoutCalendars };
+module.exports = { RULES, isHeld, inPilot, leftOf, jobsOf, outsideTimes, withOutside, together, fitting, atOpening, mustSayMinutes, keep, holdWithout, forget, change, recount, view, withoutCalendars };

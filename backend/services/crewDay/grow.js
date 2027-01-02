@@ -137,7 +137,7 @@ async function dayOf(day, rows, reader, learnedOf) {
   const card = reads.dayCard(day, rows.filter((b) => !rules.asking(b)));
   const places = require('./lengths').leftOn(day, rows) ?? require('./places').leftOf(day, card.committed);
   const least = require('./dayTime').shortest(day);
-  const { free, longest } = reads.freeOn(day, rows);
+  const { free, longest } = reads.freeOn(await require('./places').withOutside(day), rows);
   const enough = day.minutes_per_home ? longest >= least : null;
   const fits = places > 0 && enough !== false;
   const waiting = rows.filter((b) => b.status === 'waitlisted').length;
