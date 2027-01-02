@@ -247,6 +247,8 @@ export interface GigOutreach {
   scopeVersion: number;
   updatedAt: string;
   service: string;
+  /** False once someone has offered: only the businesses already asked are listed. An older server doesn't say. */
+  asking?: boolean;
   businesses: GigBusinessChoice[];
 }
 
@@ -489,6 +491,34 @@ export async function confirmGigCompletion(
 ): Promise<{ gig: GigSchema }> {
   return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/confirm-completion`, data || {});
 }
+
+/** A home the poster may save a finished task to. */
+export interface GigSaveHome { id: string; name: string; address: string | null }
+
+/** Every field that would be saved in that home's record, and how many others can read it. `review`: the version of it. */
+export interface GigHomePreview {
+  saved: false;
+  home: GigSaveHome;
+  review: string;
+  service: string;
+  done_at: string;
+  done_by: string | null;
+  price_cents: number | null;
+  other_readers: number;
+}
+
+export type GigHomeSaved = { saved: true; home: GigSaveHome | null };
+
+/** Whether a finished task is in a home's record already, or the homes its poster may save it to. */
+export const getGigHomeSave = (gigId: string) =>
+  get<GigHomeSaved | { saved: false; homes: GigSaveHome[] }>(`/api/gigs/${gigId}/home-save`);
+
+export const previewGigHomeSave = (gigId: string, homeId: string) =>
+  get<GigHomeSaved | GigHomePreview>(`/api/gigs/${gigId}/home-save`, { home_id: homeId });
+
+/** 409 HOME_REVIEW_CHANGED: what would be saved, or who can read it, isn't what was read. The same save twice saves once. */
+export const saveGigToHome = (gigId: string, data: { home_id: string; review: string; show_price: boolean }) =>
+  post<GigHomeSaved>(`/api/gigs/${gigId}/home-save`, { save: true, ...data });
 
 /** Something is wrong with work marked done: nothing is confirmed or charged by itself any more, and the message opens a support case. `case` is missing from an older server. */
 export async function reportProblem(gigId: string, message: string): Promise<{ gig: GigSchema; case?: TaskCase | null }> {
@@ -913,6 +943,23 @@ export async function saveTaskSearch(
   },
 ): Promise<{ search: SavedTaskSearch; deduped?: boolean }> {
   return post('/api/gigs/saved-searches', params);
+}
+
+type SeveralSettings = Pick<SavedTaskSearch, 'latitude' | 'longitude' | 'radius_miles' | 'notify'>;
+/**
+ * Up to eight kinds of work (null: any task) with one area, distance and alert setting: all are saved, or none. Without
+ * `previous` nothing is written, and the answer is each kind as it is now, in the same order (null: not saved yet).
+ */
+export async function saveSeveralTaskSearches(params: SeveralSettings & {
+  categories: string[] | null;
+  previous?: (SeveralSettings & { id: string; version: string; category: string | null })[];
+}): Promise<{ searches: (SavedTaskSearch | null)[] }> {
+  return post('/api/gigs/saved-searches/several', params);
+}
+
+/** Pause an alert (`notify` false) or start it again. */
+export async function setTaskSearchNotify(id: string, notify: boolean): Promise<{ search: SavedTaskSearch }> {
+  return patch(`/api/gigs/saved-searches/${id}`, { notify });
 }
 
 export async function deleteSavedTaskSearch(id: string): Promise<{ message: string }> {

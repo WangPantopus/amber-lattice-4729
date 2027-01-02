@@ -15,7 +15,7 @@ const { posters } = require('./remindToConfirm');
 
 const GIG = 'id, title, status, user_id, accepted_by, payment_id, scheduled_start, worker_completed_at, owner_confirmed_at, completion_problem_at, ending';
 const PAYMENT = 'id, gig_id, payer_id, payee_id, payment_status, authorization_expires_at, amount_total, stripe_payment_intent_id';
-// A task that was left with an ended hold for longer than this isn't brought up again.
+// A task that was left with an ended hold for longer than this isn't brought up again, unless its work is still to come (comingUp).
 const LOOK_BACK_MS = 10 * hold.DAY_MS;
 const PAGE = 200;
 
@@ -42,6 +42,21 @@ async function each(find, act) {
     }
     if (payments.length < PAGE) return done;
   }
+}
+
+/** Payments whose hold ended longer ago, for work that starts within the days in which the amount can be held again. */
+async function comingUp(now) {
+  const { data, error } = await supabaseAdmin.from('Gig').select('payment_id').eq('status', 'assigned').eq('payment_status', 'canceled').not('payment_id', 'is', null)
+    .gt('scheduled_start', new Date(now).toISOString()).lte('scheduled_start', new Date(now + hold.AGAIN_AHEAD_MS).toISOString()).order('scheduled_start').limit(1000);
+  if (error) throw new Error(`The tasks could not be read: ${error.message}`);
+  return data.map((gig) => gig.payment_id);
+}
+
+/** Whether the poster's side has heard this about this hold. */
+async function told(payment, stage) {
+  const { data, error } = await supabaseAdmin.from('Notification').select('id').like('idempotency_key', `gig-hold:${payment.id}:${payment.stripe_payment_intent_id}:${stage}:%`.replace(/_/g, '\\_')).limit(1);
+  if (error) throw new Error(`The notices could not be read: ${error.message}`);
+  return data.length > 0;
 }
 
 /** The poster hears once for this hold: before its end, when it is gone, and on the day it can be placed again. */
@@ -76,7 +91,9 @@ async function isGone(gig, payment, now) {
   const does = gig.status === 'completed' ? `${helper} marked it done and hasn’t been paid. Open the task to hold ${amount} again, then confirm the work.`
     : gig.status === 'in_progress' ? `The work isn’t confirmed yet. Open the task to hold ${amount} again, so ${helper} can be paid.`
       : `The work is planned for ${hold.dayOf(hold.start(gig))}. Open the task to hold ${amount} again, so it can start.`;
-  await tellPoster(gig, payment, opens ? 'gone_early' : 'gone', opens
+  // Told "we remind you" before: that day has its own reminder, also when they had heard "gone" for an earlier day of the work.
+  const promised = !opens && gig.status === 'assigned' && await told(payment, 'gone_early');
+  await tellPoster(gig, payment, opens ? 'gone_early' : promised ? `gone_for_${gig.scheduled_start.slice(0, 10)}` : 'gone', opens
     ? { title: `The hold for ${title} has ended`, body: `The work is planned for ${hold.dayOf(hold.start(gig))}, and a hold lasts about a week. You can hold ${amount} again from ${hold.dayOf(opens)}; we remind you.` }
     : { title: `Hold the money for ${title} again`, body: does });
   const poster = await loadTaskPersonName(gig.user_id, 'the poster', gig.accepted_by);
@@ -97,8 +114,13 @@ async function remindAboutHolds(now = Date.now()) {
     });
   const ending = await each((query) => query.eq('payment_status', 'authorized').gt('authorization_expires_at', at(now)).lte('authorization_expires_at', at(now + hold.RENEW_BEFORE_MS)),
     (gig, payment) => endsSoon(gig, payment, now));
-  const gone = await each((query) => query.in('payment_status', hold.NOT_HELD).not('stripe_payment_intent_id', 'is', null).gte('updated_at', at(now - LOOK_BACK_MS)),
+  let gone = await each((query) => query.in('payment_status', hold.NOT_HELD).not('stripe_payment_intent_id', 'is', null).gte('updated_at', at(now - LOOK_BACK_MS)),
     (gig, payment) => isGone(gig, payment, now));
+  const later = await comingUp(now);
+  for (let i = 0; i < later.length; i += PAGE) {
+    gone += await each((query) => query.in('id', later.slice(i, i + PAGE)).not('stripe_payment_intent_id', 'is', null).lt('updated_at', at(now - LOOK_BACK_MS)),
+      (gig, payment) => isGone(gig, payment, now));
+  }
   if (read || ending || gone) logger.info('[remindAboutHolds] Holds are looked after', { read, ending, gone });
   return { read, ending, gone };
 }

@@ -32,8 +32,8 @@ const { CrewDayError } = rules;
 // `minutes`: on a pilot day they count from the start, beside its other jobs. `calendar`: other jobs take places away.
 // `asked`: a pilot crew has to say them, for a day and for an offer. An app from before the field sends none, and its crew reads the sentence below. What is open already stays as it is.
 const RULES = { minutes: true, calendar: true, asked: true };
-/** While the pilot runs, a crew that takes part in it: one team. */
-const inPilot = (businessUserId) => RULES.minutes && require('./switches').RULES.in_pilot && pilot.takesPart(businessUserId);
+/** A crew that opens paid days. Without the pilot's limits (./pilot.js) that is every crew: this is what keeps a day from taking more than fits, so it stays. */
+const inPilot = (businessUserId) => RULES.minutes && pilot.takesPart(businessUserId);
 // Homes that moved to the same hours are one job, known as long as one of those that were there stands.
 const keysOf = (job) => (job.ids || [job.id]).map((id) => `${id}:${job.start}-${job.end}`);
 const nowOf = (day) => day?.pilot?.places || {};
