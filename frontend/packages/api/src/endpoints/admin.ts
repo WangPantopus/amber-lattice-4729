@@ -1195,6 +1195,44 @@ export async function getTaskBookings(): Promise<{ bookings: TaskBookingRow[] }>
 export async function lookAtTaskBooking(id: string, note: string): Promise<{ bookings: TaskBookingRow[] }> {
   return post(`/api/admin/payment-ops/task-bookings/${encodeURIComponent(id)}`, { note });
 }
+/** Money whose owner or outcome nobody knows (backend/services/moneyCases.js). `cleared`: open, and nothing is wrong any more. `still`: resolved, and our records still say the same. */
+export interface OpenMoneyRow {
+  /** What it is about: 'payment:<id>', 'withdrawal:<id>', 'refund:<id>', 'event:<id>' or 'intent:<Stripe's id>'. */
+  subject: string;
+  kind: string;
+  state: 'open' | 'resolved';
+  title: string;
+  /** What it means, and what to look at. */
+  next: string | null;
+  cleared: boolean;
+  still: boolean;
+  /** What was sold: "An invoice". */
+  sold: string | null;
+  amount_cents: number | null;
+  currency: string;
+  since: string | null;
+  payer: string | null;
+  payee: string | null;
+  gig_id: string | null;
+  payment_id: string | null;
+  intent_id: string | null;
+  event: string | null;
+  owner: { id: string; name: string; you: boolean } | null;
+  log: { did: 'taken' | 'resolved' | 'reopened'; by: string; at: string; note: string | null }[];
+  can: ('take' | 'resolve' | 'reopen')[];
+}
+/** The open ones, the oldest first, then the resolved ones of the last two weeks and those that are still the same for us. `more`: there are more than fit. */
+export async function getOpenMoney(subject?: string | null): Promise<{ open: OpenMoneyRow[]; resolved: OpenMoneyRow[]; more: boolean }> {
+  return get('/api/admin/payment-ops/open-money', subject ? { subject } : undefined);
+}
+/** Stripe's own answer about one, asked at this moment. */
+export async function askBankAboutMoney(subject: string): Promise<{ text: string; known: boolean; until: string | null; asked_at: string }> {
+  return get('/api/admin/payment-ops/open-money/bank', { subject });
+}
+/** `from`: who had it on the page. `kind`: what was wrong on the page. No money moves. */
+export async function actOnOpenMoney(subject: string, step: { action: 'take'; from: string | null } | { action: 'resolve'; note: string; kind: string } | { action: 'reopen' }): Promise<{ item: OpenMoneyRow }> {
+  return post('/api/admin/payment-ops/open-money', { subject, ...step });
+}
 /** A request that waits for a decision: one of the two said that something is wrong. `stop`: why nothing can be decided right now. */
 export interface RequestProblemRow {
   id: string;

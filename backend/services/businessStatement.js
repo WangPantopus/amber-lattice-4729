@@ -352,27 +352,31 @@ const namesOrder = (note, number) => new RegExp(`(^|(?<![a-z])p|order|#)[\\s#-]*
 
 /**
  * Of these orders, the ones whose money a payment through Pantopus already is: the customer paid at the counter's QR code (or by a
- * payment link), and the shop marked the order paid as well. Nothing ties such a payment to an order but its note, so it has to name
- * the order's number (numbers start again each day), be for the order's exact amount before a tip, and have been taken after the order
- * was placed and no later than an hour after it was marked paid. One refunded in full is no payment. A payment is one order's: the
- * nearest in time. Without the number in the note nothing says they are the same sale, and none is guessed.
+ * payment link), and the shop marked the order paid as well. A payment that was opened from an order names it (business_order_id,
+ * businessMoney/orderPayment.js), and that decides. Nothing ties any other to an order but its note, so it has to name the order's
+ * number (numbers start again each day), be for the order's exact amount before a tip, and have been taken after the order was placed
+ * and no later than an hour after it was marked paid. One refunded in full is no payment. A payment is one order's: the nearest in time.
+ * Without the number in the note nothing says they are the same sale, and none is guessed.
  */
 async function paidThroughPantopus(businessId, orders) {
   const found = new Set();
   if (!orders.length) return found;
+  const opened = await readByIds(orders.map((o) => o.id), (ids) => supabaseAdmin.from('BusinessInvoice').select('business_order_id, payment_id')
+    .eq('business_user_id', businessId).in('business_order_id', ids).not('payment_id', 'is', null).not('paid_at', 'is', null));
   const from = Math.min(...orders.map((o) => Date.parse(o.created_at)));
   const to = Math.max(...orders.map((o) => Date.parse(o.at))) + HOUR_MS;
   const invoices = await readAllRows((a, b) => supabaseAdmin.from('BusinessInvoice')
     .select('id, memo, line_items, subtotal_cents, tax_cents, payment_id, paid_at', { count: 'exact' })
-    .eq('business_user_id', businessId).in('way_in', ['counter_qr', 'pay_link']).not('payment_id', 'is', null)
+    .eq('business_user_id', businessId).in('way_in', ['counter_qr', 'pay_link']).not('payment_id', 'is', null).is('business_order_id', null)
     .gte('paid_at', new Date(from).toISOString()).lte('paid_at', new Date(to).toISOString()).order('id').range(a, b));
-  const pairs = invoices.flatMap((i) => {
+  const noted = invoices.flatMap((i) => {
     const notes = [i.memo, ...(Array.isArray(i.line_items) ? i.line_items : []).map((line) => line?.description)];
     const paidAt = Date.parse(i.paid_at);
     return orders.filter((o) => [i.subtotal_cents, i.subtotal_cents + (i.tax_cents || 0)].includes(o.total_cents)
       && paidAt >= Date.parse(o.created_at) && paidAt <= Date.parse(o.at) + HOUR_MS && notes.some((note) => namesOrder(note, o.order_number)))
       .map((o) => ({ order: o.id, payment: i.payment_id, apart: Math.abs(Date.parse(o.at) - paidAt) }));
   }).sort((a, b) => a.apart - b.apart);
+  const pairs = [...opened.map((i) => ({ order: i.business_order_id, payment: i.payment_id })), ...noted];
   if (!pairs.length) return found;
   const payments = await readByIds([...new Set(pairs.map((one) => one.payment))], (ids) => supabaseAdmin.from('Payment')
     .select('id, amount_total, refunded_amount, payment_status').in('id', ids));
@@ -710,4 +714,4 @@ function statementCsv(statement) {
 // Insights revenue (services/businessInsights/revenue.js) adds up the same lines in SQL (linePayments), a task's late-cancel or no-show fee
 // included (asCaptured), so the two agree to the cent.
 module.exports = { statementFor, statementCsv, monthRange, marketingSpend, monthPayments, markInWallet, linePayments, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, disputeHolds,
-  csvCell, FEATURE_LABELS, CAPTURED };
+  csvCell, FEATURE_LABELS, CAPTURED, PAYMENT_COLUMNS, asCaptured, recordedSales };
