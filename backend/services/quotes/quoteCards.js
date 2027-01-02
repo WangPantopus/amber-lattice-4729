@@ -19,7 +19,7 @@ const logger = require('../../utils/logger');
 const { chatPeopleFrom } = require('../chatPeople');
 const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 const moneyCards = require('../moneyCards');
-const { money, dayText } = require('../businessMoney/shared');
+const { money, dayText, readByIds } = require('../businessMoney/shared');
 
 const CARD_KIND = 'quote';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -39,7 +39,7 @@ async function readRows(quoteIds, actorUserId) {
     if (error) throw error;
     for (const row of data || []) out.set(String(row.quote.id).toLowerCase(), row);
   }
-  await Promise.all([followVisits([...out.values()]), followRefunds([...out.values()])]);
+  await Promise.all([followVisits([...out.values()]), followRefunds([...out.values()]), followPayments([...out.values()])]);
   return out;
 }
 
@@ -48,13 +48,44 @@ async function followRefunds(rows) {
   const refunded = rows.filter((row) => row.deposit?.id && (Number(row.deposit.refunded_cents || 0) > 0 || (row.deposit.status === 'void' && row.deposit.paid_at)));
   if (!refunded.length) return;
   try {
-    const { readByIds } = require('../businessMoney/shared');
     const invoices = await readByIds(refunded.map((row) => row.deposit.id), (some) => supabaseAdmin.from('BusinessInvoice').select('id, payment_id').in('id', some));
     const returned = await returnedRefunds.shownFor(invoices.map((one) => one.payment_id));
     const paymentOf = new Map(invoices.map((one) => [one.id, one.payment_id]));
     for (const row of refunded) row.deposit.returned = returned.get(paymentOf.get(row.deposit.id)) || null;
   } catch (err) {
     logger.warn('quoteCards.refunds_unread', { error: err.message });
+  }
+}
+
+/** What was paid of these invoices, and what went back: one refunded in full is void. */
+const paidAndBack = (invoices) => ({
+  paid: invoices.reduce((sum, one) => sum + one.total_cents, 0),
+  back: invoices.reduce((sum, one) => sum + (one.status === 'void' ? one.total_cents : one.refunded_cents || 0), 0),
+});
+
+/**
+ * What was paid for a finished job: `money`, its deposit and its final bill (with what that added to the quote), and what
+ * came back, as the customer's own list counts it. Unread, the card shows the quote's total as it was.
+ */
+async function followPayments(rows) {
+  const done = rows.filter((row) => row.quote.status === 'done');
+  if (!done.length) return;
+  try {
+    const invoices = await readByIds(done.map((row) => row.quote.id), (some) => supabaseAdmin.from('BusinessInvoice')
+      .select('id, quote_id, quote_part, status, total_cents, refunded_cents, payment_id, paid_at').in('quote_id', some).not('paid_at', 'is', null));
+    const returned = await returnedRefunds.shownFor(invoices.filter((one) => one.refunded_cents > 0 || one.status === 'void').map((one) => one.payment_id));
+    for (const row of done) {
+      const own = invoices.filter((one) => same(one.quote_id, row.quote.id));
+      const reads = own.map((one) => returnedRefunds.payerReads(paidAndBack([one]).back, returned.get(one.payment_id)));
+      row.money = {
+        ...paidAndBack(own),
+        bill: own.filter((one) => one.quote_part === 'balance').sort((a, b) => Date.parse(b.paid_at) - Date.parse(a.paid_at))[0]?.total_cents,
+        reached: reads.reduce((sum, one) => sum + one.cents, 0),
+        notes: reads.map((one) => one.note).filter(Boolean),
+      };
+    }
+  } catch (err) {
+    logger.warn('quoteCards.payments_unread', { error: err.message });
   }
 }
 
@@ -173,6 +204,7 @@ function depositStateOf(row, state) {
  */
 function leftOf(row, state) {
   if (row.balance) return row.balance.total_cents;
+  if (row.money?.bill) return row.money.bill; // paid, and given back since
   const taken = ['accepted', 'done'].includes(row.quote.status);
   const counts = taken ? depositStateOf(row, state) === 'paid' : true;
   return row.quote.total_cents - (counts ? row.quote.deposit_cents : 0);
@@ -183,9 +215,6 @@ function balanceStateOf(row, state) {
   if (row.balance) return OPEN_INVOICE.has(row.balance.status) ? 'billed' : 'paid';
   return ['sent', 'accepted'].includes(state) && leftOf(row, state) > 0 ? 'not_billed' : 'none';
 }
-
-/** What the customer paid for the job: its deposit and its final bill, with what that bill added. One given back in full counts as none. */
-const paidCentsOf = (row) => [row.deposit, row.balance].reduce((sum, part) => sum + (part?.status === 'paid' ? Number(part.total_cents || 0) : 0), 0);
 
 const plainSpaces = (text) => text.replace(/[  ]/g, ' ');
 
@@ -225,7 +254,12 @@ function wordsFor(row, role, state, zone) {
   if (state === 'withdrawn') return { label: quote.accepted_at ? 'Cancelled' : 'Withdrawn', detail: null };
   if (state === 'declined') return { label: 'Declined', detail: role === 'business' ? quote.decline_reason || null : null };
   // "Paid" while the business holds money for it: a payment given back in full leaves its invoice void.
-  if (state === 'done') return { label: paidCentsOf(row) > 0 ? 'Paid' : 'Done', detail: null };
+  if (state === 'done') {
+    const held = row.balance?.status === 'paid' || row.deposit?.status === 'paid';
+    const back = role === 'customer' ? row.money?.reached : row.money?.back;
+    const notes = role === 'customer' ? row.money?.notes || [] : [];
+    return { label: held ? 'Paid' : 'Done', detail: [back > 0 ? `${money(back)} refunded` : null, ...notes].filter(Boolean).join('. ') || null };
+  }
   if (state !== 'accepted') return { label: 'Quote', detail: null };
   const deposit = depositStateOf(row, state);
   if (balanceStateOf(row, state) === 'billed') {
@@ -274,7 +308,7 @@ function cardFromRow(row, role, now = Date.now()) {
   const left = leftOf(row, state);
   const balanceState = balanceStateOf(row, state);
   // Beside "Paid" stands what was paid, which the final bill may have changed since the quote.
-  const total = (state === 'done' && paidCentsOf(row)) || quote.total_cents;
+  const total = row.money?.paid || quote.total_cents;
   const words = wordsFor(row, role, state, zone);
   const people = peopleOf(row);
   const accounts = new Map((row.users || []).map((user) => [String(user.id), user]));
@@ -396,6 +430,6 @@ function readableLine({ businessName, totalCents, title, replaces }) {
 }
 
 module.exports = {
-  BOOKING_MS, visitAddressOf, CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, whenText, cardFromRow, isCardMessage, cardsForMessages, wakeCard, readableLine,
+  BOOKING_MS, visitAddressOf, CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, whenText, cardFromRow, paidAndBack, isCardMessage, cardsForMessages, wakeCard, readableLine,
   cancelTextFor, unscheduled, heldCents, unreturnedCents, deadlineOf, refundDeadlineOf, DEADLINE_DAYS,
 };

@@ -122,13 +122,15 @@ async function detail(quoteId, userId) {
   const deciding = role === 'customer' && card.state === 'sent';
   // One their bank sent back is in the card's own words.
   const depositLabel = { paid: 'Deposit paid', refunded: role === 'customer' && row.deposit?.returned?.made < row.deposit?.returned?.cents ? 'Deposit' : 'Deposit refunded' }[card.deposit_state] || (deciding ? 'Deposit now' : 'Deposit');
+  const back = (role === 'customer' ? row.money?.reached : row.money?.back) || 0;
   const rows = [
     ...(tax > 0 ? [{ key: 'subtotal', label: 'Subtotal', cents: subtotal, text: money(subtotal) }, { key: 'tax', label: 'Sales tax', cents: tax, text: money(tax) }] : []),
     { key: 'total', label: 'Total', cents: quoted, text: money(quoted) },
     ...(card.deposit_cents > 0 ? [{ key: 'deposit', label: depositLabel, cents: card.deposit_cents, text: card.deposit_text }] : []),
     ...(card.deposit_cents > 0 && card.balance_cents > 0 ? [{ key: 'balance', label: deciding ? 'Balance later' : 'Balance', cents: card.balance_cents, text: card.balance_text }] : []),
-    // The final bill changed the price: its lines above are the quote's own.
-    ...(card.total_cents === quoted ? [] : [{ key: 'paid', label: 'Paid in all', cents: card.total_cents, text: card.total_text }]),
+    // The final bill may have changed the price (its lines above are the quote's own), and some of it may have gone back.
+    ...(card.total_cents !== quoted || back > 0 ? [{ key: 'paid', label: 'Paid in all', cents: card.total_cents, text: card.total_text }] : []),
+    ...(back > 0 ? [{ key: 'refunded', label: 'Refunded', cents: back, text: money(back) }] : []),
   ];
   return {
     card,
