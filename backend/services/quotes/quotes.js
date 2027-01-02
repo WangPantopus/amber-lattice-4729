@@ -777,17 +777,23 @@ const UNABLE_TO_ACCEPT = () => fail(422, 'UNABLE_TO_QUOTE', "You can't accept th
 
 /**
  * Whether these two may still deal with each other: no block either way, and the customer isn't on the team. A job that was
- * accepted already goes on across a block with an owner of the business; a quote isn't accepted across one.
+ * accepted already goes on across a block with an owner of the business; a quote isn't accepted across one. They said yes
+ * already, though the quote is still 'sent', when there is a deposit to pay for it, or its dispatch approved it (`agreed`).
  */
-async function checkCustomer(quote) {
+async function checkCustomer(quote, { agreed = false } = {}) {
   const { isBlocked, isBlockedWithBusiness } = require('../blockService');
+  const fresh = quote.status === 'sent' && !quote.deposit_invoice_id && !agreed;
+  // The invoice rail asks this too, and knows a refusal by its statusCode.
+  const ask = (check) => check(quote.customer_user_id, quote.business_user_id)
+    .catch((err) => { throw fail(503, err.code, "Couldn't check this right now. Please try again."); });
   const [blocked, insider] = await Promise.all([
-    // The invoice rail asks this too, and knows a refusal by its statusCode.
-    (quote.status === 'sent' ? isBlockedWithBusiness : isBlocked)(quote.customer_user_id, quote.business_user_id)
-      .catch((err) => { throw fail(503, err.code, "Couldn't check this right now. Please try again."); }),
+    ask(fresh ? isBlockedWithBusiness : isBlocked),
     shared.isBusinessInsider(quote.business_user_id, quote.customer_user_id),
   ]);
-  if (blocked || insider) throw UNABLE_TO_ACCEPT();
+  if (insider) throw UNABLE_TO_ACCEPT();
+  if (!blocked) return;
+  const link = fresh ? await dispatchLink().linkOf(quote.id, { strict: true }) : null;
+  if (!link?.live || link.invite.status !== 'accepted' || await ask(isBlocked)) throw UNABLE_TO_ACCEPT();
 }
 
 /**
@@ -797,7 +803,7 @@ async function checkCustomer(quote) {
 async function accept({ quoteId, customerId, expectedTotalCents, fromDispatch = false }) {
   const quote = await readQuote(quoteId);
   if (!quote || !same(quote.customer_user_id, customerId)) throw notFound();
-  await checkCustomer(quote);
+  await checkCustomer(quote, { agreed: fromDispatch });
   // A quote that answers a private dispatch invite is approved by its dispatch first, under the dispatch's lock: of
   // two quotes for one request only one can ever be accepted (the dispatch's own approve has done this already).
   // The pre-checks run inside beforeAccept ONLY when a live dispatch invite points at this quote, so ordinary Wave C
@@ -1542,7 +1548,8 @@ async function checkDepositPayable(invoice) {
   if (!quote) throw fail(409, 'QUOTE_CLOSED', 'This quote was withdrawn.');
   if (quote.status !== 'sent') throw closedError(quote.status, quote.id, 'customer');
   if (Date.parse(quote.expires_at) <= Date.now()) throw closedError('expired', quote.id, 'customer');
-  await checkCustomer(quote);
+  // There is a deposit to pay only because they accepted.
+  await checkCustomer(quote, { agreed: true });
   await checkVisitFree(quote);
   return quote;
 }

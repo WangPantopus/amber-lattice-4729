@@ -332,6 +332,12 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
   }
 
   await homes.requireResident(dispatch.home_id, user.id);
+  // And a block with an owner of the business, which the database doesn't know of: answered as it answers one with the
+  // business itself.
+  if (!alreadyOurs && quote.status === 'sent') {
+    const blocked = await require('../blockService').isBlockedWithBusiness(user.id, quote.business_user_id).catch(() => { throw unavailable(); });
+    if (blocked) throw store.refusalOf({ error: 'BLOCKED' }, dispatch.id);
+  }
   // Step 1: the database binds the digest, accepts this invite and closes the others, under the dispatch's lock.
   const approved = await quoteLink.approveInDatabase(dispatch, invite, termsDigest);
   dispatch = approved.dispatch;

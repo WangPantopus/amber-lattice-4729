@@ -161,6 +161,14 @@ function dayIn(timeZone) {
   }
 }
 
+/** What somebody refused here reads when they hold a gift card of the business with money on it: a sentence, or none. */
+async function heldCardWords(ctx, viewer) {
+  const { data, error } = await supabaseAdmin.from('BusinessGiftCard').select('id').eq('recipient_user_id', viewer.id)
+    .eq('business_user_id', ctx.business.id).eq('status', 'active').gt('balance_cents', 0).limit(1);
+  if (error) logger.warn('businessOrders.held_card_unread', { error: error.message });
+  return data?.length ? ` Your gift card from this business keeps its value. Write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'} and we'll help you with it.` : '';
+}
+
 /** The refusals of who is ordering: the business's own team, or a block either way, with the business or an owner of it. */
 async function buyerRefusals(ctx, viewer) {
   if (!viewer?.id) return [];
@@ -169,7 +177,7 @@ async function buyerRefusals(ctx, viewer) {
   }
   const { isBlockedWithBusiness } = require('../blockService');
   if (await isBlockedWithBusiness(viewer.id, ctx.business.id)) {
-    return [{ status: 403, code: 'BLOCKED', message: "You can't order from this business right now." }];
+    return [{ status: 403, code: 'BLOCKED', message: `You can't order from this business right now.${await heldCardWords(ctx, viewer)}` }];
   }
   return [];
 }

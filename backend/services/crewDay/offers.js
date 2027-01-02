@@ -499,7 +499,7 @@ async function choose(offerId, userId) {
   const chosen = await move(offer, ['pending'], { status: 'chosen', chosen_by: userId, chosen_at: nowIso(), confirm_by: (waits ? lastMoment(offer, request.timezone) : by).toUTC().toISO() }, (q) => q.gt('expires_at', nowIso()));
   if (!chosen) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   // A block in this very moment: nobody has heard of the choice yet, so it is as if it never was.
-  if (await streetBlocks.across(userId, offer.business_user_id)) {
+  if (await streetBlocks.across(userId, offer.business_user_id) || await blockService.isBlockedWithBusiness(userId, offer.business_user_id)) {
     await move(chosen, ['chosen'], streetBlocks.unchosen(chosen));
     throw notFound();
   }

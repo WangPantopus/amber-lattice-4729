@@ -174,6 +174,15 @@ async function sendingRule(businessId, senderId, recipient, { agreed = false, as
   return { allowed: Boolean(known || (asking && await wroteSinceHiding(businessId, recipient.id))), acrossBlock: false };
 }
 
+/** When this customer took the business on for this task; null when they didn't, or the bill names none. Throws when unread. */
+async function hiredAt(gigId, businessId, customerId) {
+  if (!gigId) return null;
+  const { data, error } = await supabaseAdmin.from('Gig').select('accepted_at')
+    .eq('id', gigId).eq('user_id', customerId).eq('accepted_by', businessId).maybeSingle();
+  if (error) throw error;
+  return data?.accepted_at || null;
+}
+
 /** When the first block, either way, between this person and any of these accounts was made; null with none. Throws when unread. */
 async function firstBlockAt(personId, otherIds) {
   const list = [...new Set(otherIds.filter(Boolean).map(String))].join(',');
@@ -299,7 +308,7 @@ async function sendInvoice({
   if (!recipient) throw fail(404, 'RECIPIENT_NOT_FOUND', 'Recipient not found');
   // 422 (not 403) so clients show this message, which doesn't say which; a failed check refuses too. `bookedAt`: when the
   // job this bills was booked or accepted, so that one from before a block can still be billed (sendingRule).
-  const { allowed, acrossBlock } = await sendingRule(businessId, userId, recipient, { agreed, bookedAt });
+  const { allowed, acrossBlock } = await sendingRule(businessId, userId, recipient, { agreed, bookedAt: bookedAt || await hiredAt(gig_id, businessId, recipient_user_id) });
   if (!allowed) throw fail(422, undefined, 'Unable to send an invoice to this person.');
 
   const subtotal_cents = subtotalOf(line_items);

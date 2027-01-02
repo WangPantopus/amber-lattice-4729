@@ -166,6 +166,24 @@ async function blockedBusinesses(personId, businessIds) {
   return out;
 }
 
+/**
+ * When the first block standing between this person and the business, or an owner of it, was made; null with none. For what
+ * was paid for before it. Same unavailable contract as isBlocked.
+ */
+async function blockedWithBusinessSince(personId, businessId) {
+  const { data: owners, error } = await supabaseAdmin.from('BusinessTeam').select('user_id')
+    .eq('business_user_id', businessId).eq('role_base', 'owner').eq('is_active', true);
+  const ids = [businessId, ...(owners || []).map((row) => row.user_id)].join(',');
+  const { data, error: unread } = error ? { error } : await supabaseAdmin.from('UserBlock').select('created_at')
+    .or(`and(blocker_user_id.eq.${personId},blocked_user_id.in.(${ids})),and(blocked_user_id.eq.${personId},blocker_user_id.in.(${ids}))`)
+    .order('created_at', { ascending: true }).limit(1);
+  if (unread) {
+    logger.warn('blockService.blockedWithBusinessSince unavailable', { error: unread.message });
+    throw blockCheckUnavailable();
+  }
+  return data?.[0]?.created_at || null;
+}
+
 /** blockedBusinesses for one business. The id of a person in its place is asked as isBlocked asks: a task's poster may be either. */
 async function isBlockedWithBusiness(personId, businessId) {
   return (await blockedBusinesses(personId, [businessId])).size > 0;
@@ -292,7 +310,7 @@ async function unblockNoteSender(userId, blockId) {
 }
 
 module.exports = {
-  isBlocked, isBlockedWithBusiness, blockedBusinesses, hasBlocked, blockedUserIds, recentBlockedUserIds, blockedIdsFromRows, notificationBlockFilter, invalidateBlockCache,
+  isBlocked, isBlockedWithBusiness, blockedBusinesses, blockedWithBusinessSince, hasBlocked, blockedUserIds, recentBlockedUserIds, blockedIdsFromRows, notificationBlockFilter, invalidateBlockCache,
   blockCheckUnavailable, removeFollowsBetween,
   NOTE_SENDER_BLOCK, noteSenderBlockers, blockNoteSender, noteSenderBlocksOf, unblockNoteSender,
 };

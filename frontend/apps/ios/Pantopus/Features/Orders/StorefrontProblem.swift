@@ -81,7 +81,7 @@ extension StorefrontProblem {
         case .ownBusiness:
             return .init(code: code, text: "You can't place an order with your own business.")
         case .blocked:
-            return .init(code: code, text: "You can't order from this business right now.")
+            return .init(code: code, text: said("You can't order from this business right now."))
         case .unpublished:
             return .init(code: code, text: "This business isn't open on Pantopus right now.")
         case .storePaused:

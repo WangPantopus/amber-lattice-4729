@@ -108,7 +108,7 @@ export const needsVerifying = (why: string | null | undefined) => why === 'PAY_A
 export function problemText(code: string | undefined, serverText: string, details?: OrderErrorDetails | null): string {
   switch (code) {
     case 'OWN_BUSINESS': return 'You can’t place an order with your own business.';
-    case 'BLOCKED': return 'You can’t order from this business right now.';
+    case 'BLOCKED': return serverText || 'You can’t order from this business right now.';
     case 'UNPUBLISHED_BUSINESS': return 'This business isn’t open on Pantopus right now.';
     case 'STORE_PAUSED': return pausedText(details?.resume_at);
     case 'PAY_AT_PICKUP_CAP_EXCEEDED': return details?.cap_text ? `Pay at pickup is up to ${details.cap_text.replace(/\.00$/, '')}. Pay by card or trim your bag.` : serverText;
