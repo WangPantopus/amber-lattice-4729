@@ -20,6 +20,7 @@ import { useHydrated } from '@/hooks/useHydrated';
 
 const SEARCHES_KEY = ['task-searches'] as const;
 const CARD = 'rounded-2xl border border-app-border bg-app-surface p-4 sm:p-5';
+const ASKS = 'rounded-2xl border border-app-warning-light bg-app-warning-bg p-4 sm:p-5';
 const PRIMARY = 'min-h-12 w-full rounded-xl bg-primary-600 px-4 text-base font-semibold text-white hover:bg-primary-700 disabled:opacity-50';
 const LINK = 'inline-flex min-h-11 items-center text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50';
 const MILES = [5, 10, 25, 50];
@@ -36,6 +37,8 @@ const near = (one: { latitude: number; longitude: number }, other: { latitude: n
 const together = (one: SavedTaskSearch, other: SavedTaskSearch) =>
   near(one, other) && Number(one.radius_miles) === Number(other.radius_miles) && one.notify === other.notify;
 const nameOf = (one: { category: string | null }) => one.category || 'Any task';
+/** In the order the kinds are offered. */
+const rank = (one: SavedTaskSearch) => (GIG_BROWSE_CATEGORIES as readonly string[]).indexOf(one.category ?? '');
 const list = (words: string[]) => new Intl.ListFormat('en-US', { type: 'conjunction' }).format(words);
 
 /** One alert is every kind saved with the same area, distance and setting. */
@@ -46,7 +49,7 @@ function groupsOf(searches: SavedTaskSearch[]): SavedTaskSearch[][] {
     if (group) group.push(one);
     else groups.push([one]);
   }
-  return groups;
+  return groups.map((group) => group.sort((a, b) => rank(a) - rank(b)));
 }
 
 function Chip({ chosen, disabled, onClick, children }: { chosen: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
@@ -207,7 +210,7 @@ function Alerts({ searches, alertId, reading }: { searches: SavedTaskSearch[]; a
       <div className="space-y-4">
         <section className={CARD}><h2 className="mb-2 font-semibold text-app-text">How we tell you</h2>{switchRow}</section>
         {asking && (
-          <section className={`${CARD} border-amber-300 dark:border-amber-700`} role="status" data-testid="task-alerts-asking">
+          <section className={ASKS} role="status" data-testid="task-alerts-asking">
             <h2 className="font-semibold text-app-text">You have {asking.kept.length === 1 ? 'an alert' : 'alerts'} for this already</h2>
             <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-app-text">
               {asking.kept.map((one) => (
