@@ -72,7 +72,7 @@ const rankingService = require('../services/gig/rankingService');
 const optionalAuth = require('../middleware/optionalAuth');
 const homeTaskGigService = require('../services/homeTaskGigService');
 const gigPricingService = require('../services/gig/gigPricingService');
-const { canonicalGigCategory } = require('../services/magicTaskService');
+const { canonicalGigCategory, VALID_CATEGORIES } = require('../services/magicTaskService');
 const liveCards = require('../services/liveCards');
 const { hasOrdinaryTiming } = require('../services/urgentFanoutService');
 const { alertMatchingSavedSearches } = require('../services/savedSearchAlertService');
@@ -2831,6 +2831,35 @@ router.get('/', optionalAuth, async (req, res) => {
   }
 });
 
+const MAP_ROWS = 100; // the most tasks one look at the map answers
+const MAP_SEARCH_ROWS = 5000; // how many the database goes through for the ones of a kind it can't name
+// How far to look and at how many: more each time, because the nearest may all be from people who are blocked.
+const NEAREST = [[50000, 20], [500000, 200], [20100000, 500]];
+// "Other" is also every task with no category, or with one that isn't on the list.
+const OTHER_CATEGORY = `category.is.null,category.eq.Other,category.not.in.(${VALID_CATEGORIES.map((name) => `"${name}"`).join(',')})`;
+/** A map function's question for one kind (or all), at most `rows` answers. */
+const mapQuery = (name, args, category, rows) => (category === 'Other'
+  ? supabaseAdmin.rpc(name, { ...args, p_category: null, p_limit: MAP_SEARCH_ROWS }).or(OTHER_CATEGORY).limit(rows)
+  : supabaseAdmin.rpc(name, { ...args, p_category: category, p_limit: rows }));
+
+/** The nearest place with a task the map would show this viewer, of the chosen kind; null when there is none. */
+async function nearestTaskPlace({ latitude, longitude, category, status, viewerId }) {
+  for (const [radius, rows] of NEAREST) {
+    const { data, error } = await mapQuery('find_gigs_nearby_v2', {
+      user_lat: latitude,
+      user_lon: longitude,
+      p_radius_meters: radius,
+      p_sort: 'distance',
+      p_include_remote: false,
+      gig_status: status,
+    }, category, rows);
+    if (error) throw error;
+    const [nearest] = await excludeBlockedPosters((data || []).filter((gig) => gig.approx_latitude != null), viewerId);
+    if (nearest) return { latitude: nearest.approx_latitude, longitude: nearest.approx_longitude };
+  }
+  return null;
+}
+
 /**
  * GET /api/gigs/in-bounds
  * Return gig “pins” for the current map viewport using privacy-safe approx_location.
@@ -2869,15 +2898,22 @@ router.get('/in-bounds', optionalAuth, async (req, res) => {
     });
 
     // Use v2 RPC with remote gig support and enriched columns
-    const { data, error } = await supabaseAdmin.rpc('find_gigs_in_bounds_v2', {
+    const find = (withRemote) => mapQuery('find_gigs_in_bounds_v2', {
       min_lat,
       min_lon,
       max_lat,
       max_lon,
       gig_status: status,
-      p_include_remote: includeRemote,
-      p_category: category,
-    });
+      p_include_remote: withRemote,
+    }, category, MAP_ROWS);
+    let { data, error } = await find(includeRemote);
+    // Tasks without a place come from everywhere and count in the same newest 100. When that is full, they
+    // push tasks out of the area being looked at: those come first then.
+    if (!error && data?.length >= MAP_ROWS && data.some((gig) => gig.is_remote)) {
+      const placed = await find(false);
+      error = placed.error;
+      data = [...(placed.data || []), ...data.filter((gig) => gig.is_remote)];
+    }
 
     if (error) {
       logger.error('Error fetching gigs in bounds', { error: error.message });
@@ -2940,22 +2976,19 @@ router.get('/in-bounds', optionalAuth, async (req, res) => {
       zoom_level: zoomLevel,
     });
 
-    // When viewport is empty, find the nearest activity center
+    // When nothing in the viewport can be pinned, say where the nearest task of this kind is
     let nearest_activity_center = null;
-    if (enriched.length === 0) {
-      const centerLat = (min_lat + max_lat) / 2;
-      const centerLon = (min_lon + max_lon) / 2;
-      const { data: nearestRows } = await supabaseAdmin.rpc('find_nearest_activity_center', {
-        p_center_lat: centerLat,
-        p_center_lon: centerLon,
-        p_content_type: 'gig',
+    if (!enriched.some((gig) => gig.latitude != null)) {
+      nearest_activity_center = await nearestTaskPlace({
+        latitude: (min_lat + max_lat) / 2,
+        longitude: (min_lon + max_lon) / 2,
+        category,
+        status,
+        viewerId: currentUserId,
+      }).catch((err) => {
+        logger.warn('Nearest task not found', { error: err.message });
+        return null;
       });
-      if (nearestRows && nearestRows.length > 0) {
-        nearest_activity_center = {
-          latitude: nearestRows[0].latitude,
-          longitude: nearestRows[0].longitude,
-        };
-      }
     }
 
     // Response is pin-shaped + poster display fields.
@@ -6148,6 +6181,10 @@ router.post('/:gigId/confirm-completion', verifyToken, samePress, async (req, re
     return res.status(err.statusCode || 500).json({ ...(err.code === 'HOLD_ENDED' ? { code: err.code } : {}), error: err.statusCode ? err.message : 'Failed to confirm completion' });
   }
 });
+
+// A finished task into the poster's home record, only when they ask (services/gigHomeSave.js).
+router.get('/:gigId/home-save', verifyToken, require('../services/gigHomeSave').getRoute);
+router.post('/:gigId/home-save', verifyToken, require('../services/gigHomeSave').postRoute);
 
 /**
  * POST /api/gigs/:gigId/problem

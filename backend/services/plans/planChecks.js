@@ -712,6 +712,7 @@ async function refund(user, postId, checkId, body = {}) {
     ...(amount === null ? { requestId: planPaid().uuidFrom(`plan-check-refund:${check.id}:${before}:${back}`) } : { refundedBefore: body.already_refunded_cents === undefined ? null : before }),
   }).catch((err) => {
     if (err.code === 'REFUND_ACTIVE') return fail(409, 'refund_active', err.message.replace('this payment', 'this check'));
+    if (['refund_refused', 'refund_reconciliation_required'].includes(err.code)) return fail(409, err.code, err.message);
     if (err.code !== 'ALREADY_REFUNDED') throw err;
     if (amount === null) return fail(409, 'already_refunded', 'Everything on this check was already given back. Nothing more was refunded now.');
     return fail(409, 'already_refunded', `${money(err.refundedCents)} of this check was already refunded, and nothing more was refunded now. ${body.already_refunded_cents === undefined
