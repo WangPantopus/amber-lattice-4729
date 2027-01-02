@@ -34,6 +34,15 @@ data class StorefrontCommerceDto(
     @Json(name = "car_side_instructions") val carSideInstructions: String? = null,
     /** What counts at each location, only where one has words of its own; the shop's above are its main location's. */
     @Json(name = "location_words") val locationWords: List<LocationWordsDto>? = null,
+    /** A line for each way beside pickup, in the server's words, while something on the page goes that way. */
+    val ways: List<ShopWayDto>? = null,
+)
+
+/** `delivery` or `shipping`, and what it costs there. */
+@JsonClass(generateAdapter = true)
+data class ShopWayDto(
+    val kind: String = "",
+    val text: String = "",
 )
 
 /** One pickup window a customer can order for (`GET /api/businesses/:businessId/pickup-slots`). */

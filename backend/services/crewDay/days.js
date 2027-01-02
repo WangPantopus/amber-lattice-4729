@@ -467,10 +467,11 @@ async function update(day, fields, statuses = [day.status], { asRead = Boolean(f
 
 const week = () => require('./pilotWeek');
 /** Opens a day for booking, or sends it to Pantopus first when the crew's documents haven't been checked. */
-async function open(day, userId, { reviewed = false, asSent = false, checked = false } = {}) {
+async function open(day, userId, { reviewed = false, asSent = false, checked = false, homes = null } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
-  await paidRoutes.mustBeOpen('crew', { about: { day } });
+  // With room for its least number of homes: a day that can't get them together is promised to nobody.
+  await paidRoutes.mustHoldLeast('crew', day, { homes, about: { day } });
   // Before anybody is looked for to be on duty. Without the pilot's limits that includes whether this kind of work may open at all.
   const free = pilot.setting.ended();
   if (free) await packages.mayBeSeen(day);
@@ -553,6 +554,8 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
   const waits = wants && pilot.onlyDuty({ ...form, business_user_id: businessUserId });
   const opens = wants && !waits;
   const free = pilot.setting.ended();
+  // As opening asks first, and before it is saved: else every press would leave another draft.
+  if (wants) await paidRoutes.mustHoldLeast('crew', form, { business: businessUserId });
   if (wants && free) await packages.mayBeSeen(form);
   if (opens) {
     await require('./alarms').mustBeTested();
@@ -653,12 +656,13 @@ async function saveForm(dayId, userId, body) {
   }
   // On a day that takes homes: no more than fit beside what came onto the calendar since. The number that stands already is no change.
   const relength = Boolean(lengths.kept(day)) && lengths.changed(day, { ...day, ...changes });
-  // The apps send the whole form with any change: the number that stands says nothing among other fields.
-  const said = changes.capacity !== undefined && (changes.capacity !== day.capacity || asked.length === 1);
+  // The apps send the whole form with any change: the number that stands says nothing among other fields, unless the app says that the crew picked it (`capacity_picked`).
+  const picked = changes.capacity !== undefined && body.capacity_picked === true;
+  const said = picked || (changes.capacity !== undefined && (changes.capacity !== day.capacity || asked.length === 1));
   if ((changes.capacity !== undefined || changes.minutes_per_home > (day.minutes_per_home || 0) || relength) && ['open', 'in_progress'].includes(day.status)) {
     // A number goes by the crew's calendars as they are now.
     if (changes.capacity !== undefined) await calendars.look(day);
-    const { capacity, pilot: kept } = await places.change(day, changes.capacity ?? day.capacity, changes.minutes_per_home, changes.price_options, { said });
+    const { capacity, pilot: kept } = await places.change(day, changes.capacity ?? day.capacity, changes.minutes_per_home, changes.price_options, { said, picked });
     if (changes.capacity !== undefined) changes = { ...changes, capacity, ...(kept ? { pilot: { ...kept, ...(changes.pilot || {}), places: kept.places } } : {}) };
   }
   // Its kinds or their minutes changed: which mixes fit is worked out anew, in the same save.
@@ -691,13 +695,13 @@ async function saveForm(dayId, userId, body) {
 }
 
 /** POST /:id/open { not_taxed? }: a draft, a declined day put right, or the one Pantopus prepared, opened by the crew itself. `asSent`: from an offer that homes chose. */
-async function openDay(dayId, userId, body = {}, { asSent = false } = {}) {
+async function openDay(dayId, userId, body = {}, { asSent = false, homes = null } = {}) {
   let day = await store.getDay(dayId);
   await requireCrew(day, userId, 'profile.edit');
   if (['open', 'pending_review'].includes(day.status)) return day;
   if (!['draft', 'declined', 'awaiting_crew'].includes(day.status)) throw new CrewDayError(409, 'DAY_NOT_DRAFT', "This Crew Day can't be opened now.");
   if (body.not_taxed === true && !taxSaid(day)) day = await update(day, { pilot: { ...day.pilot, not_taxed: true } });
-  return open(day, userId, { asSent, checked: body.calendar_checked });
+  return open(day, userId, { asSent, homes, checked: body.calendar_checked });
 }
 
 /** Every reserved home hears that a conditional day goes ahead, once. */

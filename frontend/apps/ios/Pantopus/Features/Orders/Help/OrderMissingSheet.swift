@@ -40,7 +40,7 @@ private struct OrderMissingSheet: View {
 
     /// What was left out was never brought, and its money went back already.
     private func brought(_ line: StorefrontOrderLineDTO) -> Int {
-        order.delivery?.left(of: line) ?? line.quantity
+        order.core.left(of: line)
     }
 
     var body: some View {

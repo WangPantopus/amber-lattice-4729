@@ -94,6 +94,22 @@ fun PendingReleaseCard(
                 amountColor = PantopusColors.warning,
             )
         }
+        if (breakdown.waitingForTaxId != null) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(PantopusColors.successLight),
+            )
+            BreakdownLine(
+                label = "Mail rewards",
+                caption = "Waiting for your tax ID on your payout account",
+                amount = breakdown.waitingForTaxId,
+                tag = "walletPendingTaxId",
+                amountColor = PantopusColors.warning,
+            )
+        }
     }
 }
 

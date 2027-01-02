@@ -123,7 +123,7 @@ struct StorefrontCheckoutSheet: View {
                                 VStack(alignment: .leading, spacing: Spacing.s4) {
                                     payment
                                     giftCard(bag)
-                                    if model.mode == .prepaid { tips }
+                                    if model.mode == .prepaid, !model.isShipping { tips }
                                     messages
                                     summary
                                     punchCardLine
@@ -394,6 +394,13 @@ extension StorefrontCheckoutSheet {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let big = bigItemWords(line) {
+                    Text(big)
+                        .scaledFont(12.5)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("checkout.line.bigItem")
+                }
                 if let notHere = model.notHereWords(line) {
                     Text(notHere)
                         .scaledFont(12.5, weight: .semibold)
@@ -447,6 +454,16 @@ extension StorefrontCheckoutSheet {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("checkout.line")
+    }
+}
+
+private extension StorefrontCheckoutSheet {
+    /// Under a line that costs more to ship, while the bag is to be shipped.
+    func bigItemWords(_ line: StorefrontBagLine) -> String? {
+        guard model.isShipping, let big = model.preview?.fulfillment?.bigItems.first(where: { $0.itemId == line.itemId })
+        else { return nil }
+        return "\(big.chargeText) more to ship this. \(model.businessName) charges it even when shipping is free. "
+            + "Picking it up costs nothing extra."
     }
 }
 
