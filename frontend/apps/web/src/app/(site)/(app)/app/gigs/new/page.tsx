@@ -683,7 +683,8 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
       setUploadProgress('');
 
       if (scope && !isEditMode) {
-        dropDraft(DRAFT);
+        // Only the draft this page holds: another one may be waiting, or may be a post that was never confirmed.
+        if (me && knownDraft.current !== null && draftStamp(DRAFT, me) === knownDraft.current) dropDraft(DRAFT);
         setSheet(null);
         if (said) setBefore({ gigId: targetGigId, said });
         // The task is up. When the instructions couldn't be saved, that is said here first, with "Try again".
