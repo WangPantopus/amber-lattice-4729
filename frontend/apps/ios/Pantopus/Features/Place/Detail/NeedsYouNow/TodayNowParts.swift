@@ -100,8 +100,7 @@ struct TodayCouldNotLoad: View {
         ScrollView {
             PlaceColumns(groupsOnPhones: true) {
                 VStack(spacing: Spacing.s4) {
-                    // A read that failed doesn't take a link away: its page says what is missing.
-                    TodayAsk(hasHome: TodayAsk.hasHome ?? true, onAsk: onAsk)
+                    TodayAsk(onAsk: onAsk)
                     PlaceGroupSurface(horizontalPadding: 18) {
                         VStack(alignment: .leading, spacing: Spacing.s2) {
                             Text(NeedsYouSentences.dayTitle)

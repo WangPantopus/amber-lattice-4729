@@ -31,7 +31,7 @@ extension HubTabRoot {
         switch key {
         case "bookings", "booking_page", "session_packages": LaunchFeatures.publicScheduling
         case "sell", "my_listings", "marketplace": LaunchFeatures.marketplace
-        case "post_task", "my_tasks": LaunchFeatures.openGigs
+        case "post_task", "my_tasks", "tasks": LaunchFeatures.openGigs
         case "mail_search", "hold_mail", "stamps", "stamp_book", "mail_tasks", "mail_records": LaunchFeatures.mailbox
         case "write_letter", "mail_community": LaunchFeatures.mailbox && LaunchFeatures.mailExtras
         case "home_calendar", "home_bills", "home_packages", "home_pets", "home_polls": LaunchFeatures.householdExtras
@@ -93,6 +93,7 @@ extension HubTabRoot {
         "sell": .composeListing,
         "my_listings": .myListings,
         "marketplace": .marketplace,
+        "tasks": .gigsFeed,
         "post_task": .quickPostGig(category: GigsCategory.all.rawValue),
         "my_tasks": .myTasks,
         "connections": .connections(initialTab: nil),
@@ -151,6 +152,9 @@ extension HubTabRoot {
         case "saved": "/saved"
         case "saved_posts": "/saved?category=posts"
         case "assistant": "/assistant"
+        // Pages over Today, as from its "Needs you".
+        case "your_week": "/app/today/week"
+        case "home_away": "/app/at-home"
         default: place.businessId == nil ? nil : place.path
         }
     }

@@ -442,13 +442,13 @@ public struct GigsFeedView: View {
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("gigsBackButton")
             }
-            Text("Gigs")
+            Text("Tasks")
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
-            Spacer()
+            Spacer(minLength: Spacing.s0)
             if barsInRows {
-                quickLinks
+                HStack(spacing: Spacing.s2) { quickLinks }
                     .padding(.trailing, Spacing.s3)
             }
             GigsViewModeToggle { onOpenMap(viewModel.activeCategory) }
@@ -466,7 +466,7 @@ public struct GigsFeedView: View {
         Button(action: onOpenSearch) {
             HStack(spacing: 10) {
                 Icon(.search, size: 17, color: Theme.Color.appTextSecondary)
-                Text("Search gigs, skills, areas…")
+                Text("Search tasks, skills, areas…")
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 Spacer()
@@ -1174,6 +1174,8 @@ private struct GigsViewModeToggle: View {
                 Text(label)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(active ? Theme.Color.appTextInverse : Theme.Color.appTextSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
             }
             .padding(.horizontal, Spacing.s3)
             .frame(height: 32)

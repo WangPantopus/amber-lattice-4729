@@ -57,7 +57,7 @@ public struct GigSearchView: View {
         // on the field, so it doesn't cover them.
         let listsNewest = WideLayout.isBigScreen
         let search = SearchListShell(
-            placeholder: "Search gigs, skills, areas…",
+            placeholder: "Search tasks, skills, areas…",
             query: Binding(
                 get: { viewModel.query },
                 set: { newValue in
