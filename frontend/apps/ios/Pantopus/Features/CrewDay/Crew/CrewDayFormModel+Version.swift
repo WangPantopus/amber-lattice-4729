@@ -93,11 +93,12 @@ extension CrewDayFormModel {
     }
 
     /// Nobody set anything of it anew. The server's version decides: what moves by itself, like the places beside a calendar, isn't
-    /// in it. An older server has none, and there the values are compared without those places, unless they were changed here.
+    /// in it. An older server has none, and there the values are compared. Only an open day's places move by themselves, so there
+    /// they are left out, unless they were changed here.
     private func isSameForm(_ fresh: CrewDayFormModel, _ day: CrewDayDetailDTO, _ saved: CrewDayDetailDTO) -> Bool {
         if let then = saved.form.version, let now = day.form.version { return then == now }
         guard var now = fresh.began, var then = began else { return false }
-        if draft.capacity == original.capacity {
+        if isOpenDay, draft.capacity == original.capacity {
             for name in ["capacity", "min_homes"] {
                 (now[name], then[name]) = (nil, nil)
             }
@@ -111,6 +112,9 @@ extension CrewDayFormModel {
         var names = changedNames(mine)
         if draft.decideBy == original.decideBy { names.remove("decide_by") }
         if draft.minHomes == original.minHomes, draft.isConditional == original.isConditional { names.remove("min_homes") }
+        // What a price was worked out from never comes back, so a change of that alone can't be seen there.
+        let rows = names.intersection(["price_options", "add_ons"])
+        if rows.contains(where: { Self.readBack($0, mine[$0]) == Self.readBack($0, began?[$0]) }) { return false }
         return !(names.isEmpty && teamToSend == nil) && names.allSatisfy { Self.readBack($0, mine[$0]) == Self.readBack($0, now[$0]) }
     }
 
