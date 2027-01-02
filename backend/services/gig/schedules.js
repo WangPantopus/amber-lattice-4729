@@ -162,6 +162,8 @@ async function view(series, readerId) {
   const fee = series.fee;
   const endedOn = `ended on ${shortDay(series.updated_at, series.timezone)}`;
   const why = series.state === 'paused' && !series.paused_by ? whyPaused(series.pause_reason, helper, apart) : null;
+  // Whether the page leads to the other one, by a message or by their name. Not across a block, nor in a pause that nobody explains, so that its absence says nothing.
+  const reachable = !apart && (series.state === 'active' || Boolean(series.paused_by || why));
   return {
     id: series.id, version: series.terms_version, role: helper ? 'helper' : 'poster', state: series.state, title: series.service_title,
     every: series.cadence, minutes: series.duration_minutes, time_zone: series.timezone, each: Number(series.price),
@@ -173,7 +175,7 @@ async function view(series, readerId) {
           : `It ${endedOn}: the money for two visits in a row couldn’t be held.`}${stays(waiting(tasks), series.timezone)}`,
     other, card: card ? cardView(card) : null, card_needed: needed,
     next: ended ? null : ahead.find((visit) => series.state === 'active' || visit.state !== 'planned') || null, list, left,
-    can: ended ? [] : ['end', ...(!helper && Number(series.price) > 0 && unmade ? ['card'] : [])],
+    can: ended ? [] : ['end', ...(!helper && Number(series.price) > 0 && unmade ? ['card'] : []), ...(reachable ? ['message'] : [])],
     paused: series.state !== 'paused' ? null : { by: !series.paused_by ? 'pantopus' : same(series.paused_by, readerId) ? 'you' : 'other',
       line: !series.paused_by && !why ? `It can’t go on, and no more visits are booked from it. You can end it.${stays(waiting(tasks), series.timezone)}`
         : `${why || (same(series.paused_by, readerId) ? 'You paused it.' : `${other?.name || 'The other person'} paused it.`)} `
