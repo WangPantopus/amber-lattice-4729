@@ -155,7 +155,7 @@ function matchPaymentSnapshot(query, payment) {
  * @returns {object} Updated payment record
  * @throws {Error} If transition is invalid or payment not found
  */
-async function transitionPaymentStatus(paymentId, newStatus, extraUpdates = {}, expectedPayment = null) {
+async function transitionPaymentStatus(paymentId, newStatus, extraUpdates = {}, expectedPayment = null, { unchangedSince = null } = {}) {
   if (expectedPayment && expectedPayment.id !== paymentId) throw new Error('Payment identity changed');
   // Fetch current payment
   const { data: payment, error: fetchErr } = await supabaseAdmin
@@ -190,6 +190,8 @@ async function transitionPaymentStatus(paymentId, newStatus, extraUpdates = {}, 
     .eq('id', paymentId)
     .eq('payment_status', currentStatus);
   if (expectedPayment) updateQuery = matchPaymentSnapshot(updateQuery, expectedPayment);
+  // `unchangedSince`: its updated_at when the caller looked. One that was changed and changed back since isn't what was looked at.
+  if (unchangedSince) updateQuery = updateQuery.eq('updated_at', unchangedSince);
   const { data: updated, error: updateErr } = await updateQuery.select().single();
 
   if (updateErr || !updated) {

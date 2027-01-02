@@ -418,7 +418,7 @@ class ItemViewModel
 
         fun takeDown() = itemCall("Taken down.", "Couldn't take it down. Try again.") { goods.unpublish(itemId) }
 
-        fun refund() = itemCall("Refunded in full.", "Couldn't refund. Try again.") { goods.refund(itemId) }
+        fun refund() = itemCall("The refund was sent to the bank.", "Couldn't refund. Try again.") { goods.refund(itemId) }
 
         fun cancel(relist: Boolean) =
             itemCall("Called off.", "Couldn't call it off. Try again.") { goods.cancel(itemId, relist.takeIf { it }) }
