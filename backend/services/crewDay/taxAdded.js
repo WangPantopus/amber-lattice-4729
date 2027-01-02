@@ -75,6 +75,16 @@ function mustNameIt(day, booking, body) {
   if (body?.package_revision == null && (has(day.price_options) || itemOf(booking))) throw tooOld('Update the app to reserve this visit: its total has the sales tax of your address, and this version can\'t show it. Nothing was charged.');
 }
 
+/**
+ * The same before the card form opens, so that nobody gives a card first and reads this after: a visit that isn't reserved yet needs its exact total, and an app that names it. One that is
+ * reserved has agreed to its total, and may change its card with any app.
+ */
+function mayOpenCard(day, booking, body) {
+  if (!['price_pending', 'price_offered'].includes(booking.status)) return;
+  mustNameIt(day, booking, body);
+  if (waits(booking)) throw notKnown(itemOf(booking).tax_state?.code);
+}
+
 // ── A home's own price ─────────────────────────────────────────
 
 /** What a home picked, before its address was looked up: its total is missing, and nothing takes its place. */
@@ -144,4 +154,4 @@ async function mustStillBe(day, booking) {
   return { quote_no: booking.quote_no, location_revision: said.location_revision, terms_ref: said.terms_ref, tax: said.terms };
 }
 
-module.exports = { rateOf, lineOf, itemOf, waits, stateOf, notKnown, partsOf, price, mayAsk, mustStillBe, KIND, isAdded, has, on, taxOn, totalOf, parse, mustStandAlone, estimated, shown, mustNameIt };
+module.exports = { mayOpenCard, rateOf, lineOf, itemOf, waits, stateOf, notKnown, partsOf, price, mayAsk, mustStillBe, KIND, isAdded, has, on, taxOn, totalOf, parse, mustStandAlone, estimated, shown, mustNameIt };

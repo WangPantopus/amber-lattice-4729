@@ -118,6 +118,7 @@ async function formMetadata(booking, day, pay, customer) {
 
 /** POST /visits/:id/card-setup: the card form as ever, and which wallets may be in it. What was offered stands at the payment company, so nothing else can be saved with this form. */
 async function setup(booking, day, body = {}) {
+  require('./taxAdded').mayOpenCard(day, booking, body);
   const form = await require('./cards').setup(booking);
   const pay = await offered(booking, day, body);
   if (!pay) return form;
