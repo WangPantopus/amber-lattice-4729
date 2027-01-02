@@ -334,7 +334,8 @@ class BookerLandingViewModel
                 slug = slug,
                 oneOffToken = null,
                 eventTypeSlug = row.slug,
-                waitlistService = publicPage?.eventTypes?.singleOrNull { !landing.isPaused && it.slug == row.slug && it.canBeBooked(flags) },
+                waitlistService =
+                    publicPage?.eventTypes?.singleOrNull { !landing.isPaused && it.slug == row.slug && it.canBeBooked(flags) },
                 eventTypeName = row.name,
                 hostName = landing.hostName,
                 durationMin = opening?.takeIf { row.slug == service }?.minutes ?: row.durationMin,
