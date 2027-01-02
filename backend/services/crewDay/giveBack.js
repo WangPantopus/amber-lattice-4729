@@ -46,13 +46,19 @@ function decided(booking, amount, fields) {
   return { id: require('../businessMoney/invoicePayments').uuidFrom(`crew-day-refund-decided:${booking.id}:${from}:${to}`), from_cents: from, to_cents: to, at: nowIso(), tries: 0, done_at: null, ...fields };
 }
 
-/** One request for this decision on this payment, the same on every try. One that a lost dispute ended stays the one: if we win later, a person gives it back. */
-async function requestId(refundId, paymentId) {
+// The decision has the server's time and its request the database's: so far apart they may be.
+const CLOCKS_MS = 60 * 1000;
+/**
+ * One request for this decision on this payment, the same on every try. One that a lost dispute ended stays the one: if we win later, a person gives it back. But only for the decision it was made for: the same
+ * sum, decided again since (`at`) with nothing back once more, has the same id, and takes the next one.
+ */
+async function requestId(refundId, paymentId, at) {
   const { uuidFrom } = require('../businessMoney/invoicePayments');
   const ids = Array.from({ length: REQUESTS }, (_, n) => uuidFrom(`crew-day-refund:v2:${refundId}:${paymentId}:${n}`));
-  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status, provider_status').in('id', ids);
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status, provider_status, created_at').in('id', ids);
   if (error) throw store.unavailable('refund_requests', error);
-  const refused = new Set(data.filter((r) => ['failed', 'canceled'].includes(r.status) && !require('../paymentRefundService').endedByBank(r)).map((r) => r.id));
+  const stays = (r) => require('../paymentRefundService').endedByBank(r) && !(Date.parse(r.created_at) < Date.parse(at) - CLOCKS_MS);
+  const refused = new Set(data.filter((r) => ['failed', 'canceled'].includes(r.status) && !stays(r)).map((r) => r.id));
   const id = ids.find((one) => !refused.has(one));
   if (!id) throw new CrewDayError(409, 'REFUND_REFUSED', 'The bank refused this refund several times.');
   return id;
@@ -77,7 +83,7 @@ async function notArrived(booking) {
 
 /** Asks for the rest, the latest extra first and the visit's own payment last. Answers whether all of it is back. */
 async function push(booking) {
-  const { id, to_cents: target, by, operator_id: operatorId = null } = refundOf(booking);
+  const { id, at, to_cents: target, by, operator_id: operatorId = null } = refundOf(booking);
   const payments = [...await paymentsNow(booking)].reverse();
   if (!payments.length) throw new CrewDayError(409, 'NO_PAYMENT', "We couldn't find this visit's payment.");
   let left = target - backSoFar(payments);
@@ -91,7 +97,7 @@ async function push(booking) {
     const part = Math.min(left, goal - back);
     if (part <= 0) continue;
     const result = await require('../paymentRefundService').create({ paymentId: payment.id, amount: part === payment.amount_total - back ? null : part, reason: 'other', actorId: operatorId, actorMode: 'policy', businessPartial: true,
-      requestId: await requestId(id, payment.id), description: by === 'offer' ? 'Crew Day price lowered by agreement' : 'Crew Day support refund' });
+      requestId: await requestId(id, payment.id, at), description: by === 'offer' ? 'Crew Day price lowered by agreement' : 'Crew Day support refund' });
     if (!result?.success) return false;
     left -= part;
     /* eslint-enable no-await-in-loop */
