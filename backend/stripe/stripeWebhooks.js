@@ -2868,7 +2868,7 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
   if (stripeAccountId && ['expired', 'canceled', 'removed', 'blocked'].includes(membership.status)) {
     const subscription = await stripe.subscriptions.retrieve(subscriptionId, stripeAccountOpts(stripeAccountId));
     if (['canceled', 'incomplete_expired'].includes(subscription.status)) {
-      await givePaidAfterEndBack(invoice, stripeAccountId, subscription.ended_at * 1000, { subscriptionId, membershipId: membership.id });
+      await givePaidAfterEndBack(invoice, stripeAccountId, (subscription.ended_at || NaN) * 1000, { subscriptionId, membershipId: membership.id });
       return;
     }
   }

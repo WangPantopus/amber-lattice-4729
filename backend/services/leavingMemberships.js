@@ -34,10 +34,10 @@ const readOne = async (table, columns, key, value) => {
 const nothingToGiveBack = (err) => ['NOTHING_PAID', 'charge_already_refunded', 'charge_disputed'].includes(err?.code);
 
 /** What is stopped when a subscription can't be ended: `reply` is the answer, true only before the deletion changes anything. */
-const notEnded = (whose, cause) => Object.assign(new Error('A membership could not be ended'), {
+const notEnded = (whose, cause, did = 'end') => Object.assign(new Error('A membership could not be ended'), {
   cause,
   reply: {
-    error: `We couldn't end ${whose} yet. Nothing was deleted. Please try again.`,
+    error: `We couldn't ${did} ${whose} yet. Nothing was deleted. Please try again.`,
     code: 'MEMBERSHIP_NOT_ENDED',
   },
 });
@@ -86,8 +86,14 @@ async function endMember(membership, persona, accountId) {
     const tier = membership.tier_id ? await readOne('PersonaTier', 'id, price_cents', 'id', membership.tier_id) : null;
     // The moment it ended, so that every try asks for the same sum. (canceled_at may be older: the day a member set theirs to run out.)
     const ended = (subscription.ended_at || subscription.canceled_at) * 1000;
+    if (!ended) throw new Error('When the membership ended is unknown');
     const refund = await lifecycle.issueRefund({ ...membership, persona, tier }, { sum: (m) => computeProratedRefund(m, ended), reason: REASON })
-      .catch((err) => { if (!nothingToGiveBack(err)) throw err; });
+      .catch(async (err) => {
+        if (nothingToGiveBack(err)) return;
+        // Stripe's own no stays one however often they try: staff hear of it, once.
+        if (lifecycle.refused(err)) await lifecycle.tellStaffRefundNotMade(membership, REASON, err);
+        throw Object.assign(err, { overButUnpaid: true });
+      });
     await tell(membership, persona, refund);
   }
   await close(membership);
@@ -147,7 +153,7 @@ async function endAll(userId) {
       }
     }
   } catch (err) {
-    throw notEnded("one of your members' memberships", err);
+    throw err?.overButUnpaid ? notEnded("one of your members' unused days", err, 'give back') : notEnded("one of your members' memberships", err);
   }
   return count;
 }
