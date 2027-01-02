@@ -25,6 +25,9 @@ import app.pantopus.android.data.api.services.HomesApi
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.files.FilesRepository
 import app.pantopus.android.data.gigs.GigDraftQueue
+import app.pantopus.android.data.gigs.GigFormReply
+import app.pantopus.android.data.gigs.GigFound
+import app.pantopus.android.data.gigs.GigPostedCheck
 import app.pantopus.android.data.gigs.GigQueuedDraft
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.network.NetworkMonitor
@@ -116,6 +119,7 @@ class GigComposeViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        coEvery { repo.askPosted(any(), any()) } returns GigPostedCheck(GigFound.Unknown, GigFormReply.Unknowable)
     }
 
     @After

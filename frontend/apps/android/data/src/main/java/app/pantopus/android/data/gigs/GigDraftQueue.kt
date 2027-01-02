@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -45,6 +46,9 @@ interface GigDraftQueue {
     /** Append (or replace by id). Capped at [MAX_DRAFTS], oldest dropped. */
     fun enqueue(draft: GigQueuedDraft)
 
+    /** Changes one where it stands. */
+    fun update(draft: GigQueuedDraft) = enqueue(draft)
+
     /** Drop a draft (posted successfully or discarded by the user). */
     fun remove(id: String)
 
@@ -53,6 +57,12 @@ interface GigDraftQueue {
 
         /** A draft goes after a month, as the privacy page says: thirty days from when it was last saved. */
         const val KEPT_FOR_MS: Long = 30L * 24 * 60 * 60 * 1000
+
+        /** The form's own id in [GigQueuedDraft.form]: sent with every try, so posted twice it is one task. */
+        const val REQUEST_ID = "composeGig2.requestId"
+
+        /** The name of its [GigFormReply] while it is one that was sent and got no answer. */
+        const val REPLY = "composeGig2.reply"
     }
 }
 
@@ -74,6 +84,10 @@ class GigDraftQueueImpl
             update { current ->
                 (current.filterNot { it.id == draft.id } + draft).takeLast(GigDraftQueue.MAX_DRAFTS)
             }
+        }
+
+        override fun update(draft: GigQueuedDraft) {
+            update { current -> current.map { if (it.id == draft.id) draft else it } }
         }
 
         override fun remove(id: String) {
@@ -106,8 +120,16 @@ class GigDraftQueueImpl
         private fun loadKept(): List<GigQueuedDraft> {
             val all = load()
             val oldest = System.currentTimeMillis() - GigDraftQueue.KEPT_FOR_MS
-            return all.filter { it.createdAtEpochMs >= oldest }.also { if (it.size < all.size) persist(it) }
+            return all.filter { it.createdAtEpochMs >= oldest }.map(::withRequestId).also { if (it != all) persist(it) }
         }
+
+        /** One from before forms had an id of their own gets it now, before it can be sent. */
+        private fun withRequestId(draft: GigQueuedDraft): GigQueuedDraft =
+            if (draft.form[GigDraftQueue.REQUEST_ID] != null) {
+                draft
+            } else {
+                draft.copy(form = draft.form + (GigDraftQueue.REQUEST_ID to UUID.randomUUID().toString()))
+            }
 
         private fun load(): List<GigQueuedDraft> {
             val raw = prefs.getString(KEY_QUEUE, null) ?: return emptyList()

@@ -35,6 +35,15 @@ sealed interface DealSaved {
     ) : DealSaved
 }
 
+/** Whether a task has instructions. */
+sealed interface LiveDeal {
+    data class On(val id: String) : LiveDeal
+
+    data object None : LiveDeal
+
+    data object Unread : LiveDeal
+}
+
 /**
  * Reads the terms back from the server and turns on exactly what came back (contract sections 8.1 and 8.2). When no answer
  * comes, the same card is sent on the next try, so two taps can never make two.
@@ -80,6 +89,13 @@ class DealSaver(
         val card = read.cardId ?: return save(role, terms, gigId, ruleId, revision, agreed = read.permission, repeat = repeat)
         return turnOn(card, terms, repeat)
     }
+
+    /** The instructions a task has now; ones that are over are given anew. */
+    suspend fun liveOn(gigId: String): LiveDeal =
+        when (val page = deals.compare(gigId)) {
+            is NetworkResult.Failure -> LiveDeal.Unread
+            is NetworkResult.Success -> page.data.deal?.takeUnless { it.state == "over" }?.let { LiveDeal.On(it.id) } ?: LiveDeal.None
+        }
 
     suspend fun turnOn(
         card: String,

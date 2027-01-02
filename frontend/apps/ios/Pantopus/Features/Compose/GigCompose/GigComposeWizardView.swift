@@ -82,6 +82,8 @@ public struct GigComposeWizardView: View {
     @State private var viewModel: GigComposeViewModel
     private var unfinished = UnfinishedTask()
     @State private var openingSession: Int?
+    /// The task this form was posted as before, in its editor over the last step.
+    @State private var isEditing = false
     @Environment(\.dismiss) private var dismiss
 
     private let preselectedCategory: GigComposeCategory?
@@ -156,6 +158,9 @@ public struct GigComposeWizardView: View {
         .sheet(item: $bindable.activePickerSheet) { sheet in
             GigPickerSheetHost(sheet: sheet, viewModel: viewModel)
         }
+        .changesTask($isEditing, gigId: viewModel.createdGigId) {
+            if let gigId = viewModel.createdGigId { viewModel.pendingEvent = .openGigDetail(gigId: gigId) }
+        }
         .sheet(item: $bindable.instructing) { model in
             LetPantopusSheet(
                 model: model,
@@ -182,7 +187,8 @@ public struct GigComposeWizardView: View {
             form: viewModel.form,
             isDescribing: isDescribing,
             readTitle: isDescribing ? viewModel.magicDraft?.title : nil,
-            isPosted: viewModel.currentStep == .success
+            isPosted: viewModel.currentStep == .success,
+            wasPostedBefore: viewModel.alreadyPosted != nil
         )
     }
 
@@ -261,6 +267,11 @@ public struct GigComposeWizardView: View {
 
     private func handle(_ event: GigComposeOutboundEvent?) {
         guard let event, stillEditing else { return }
+        if case .editGig = event {
+            viewModel.pendingEvent = nil
+            isEditing = true
+            return
+        }
         openingSession = nil
         unfinished.forget()
         switch event {
@@ -268,6 +279,8 @@ public struct GigComposeWizardView: View {
             dismiss()
         case let .openGigDetail(gigId):
             onOpenGigDetail(gigId)
+        case .editGig:
+            break
         }
         viewModel.pendingEvent = nil
     }
@@ -1657,12 +1670,17 @@ private struct SuccessStep: View {
             // A restored form has no receipt. We cannot tell whether Undo went through.
             HeadlineBlock("Check My Tasks", subtitle: "Look for this task before posting again.")
         } else {
+            if let before = viewModel.alreadyPosted {
+                SuccessHeroBlock(headline: "Already posted", subcopy: before.notice)
+                    .accessibilityIdentifier("gigCompose.success.alreadyPosted")
+            }
             if viewModel.undoSecondsRemaining > 0 {
                 countdown(seconds: viewModel.undoSecondsRemaining)
-            } else {
+            } else if viewModel.alreadyPosted == nil {
                 SuccessHeroBlock(headline: "Task received", subcopy: "Open your task to check its status.")
             }
-            if !showsPreviewBeside {
+            // What stands here may not be what was posted then.
+            if !showsPreviewBeside, viewModel.alreadyPosted == nil {
                 ReviewSummaryBlock([
                     ReviewSummaryRow(label: "Your task", value: viewModel.form.title),
                     ReviewSummaryRow(label: "Schedule", value: viewModel.whenSummary ?? "—"),

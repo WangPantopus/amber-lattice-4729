@@ -34,6 +34,8 @@ data class MagicPostBody(
     @Json(name = "ai_confidence") val aiConfidence: Double? = null,
     /** Last raw backend draft, echoed for analytics (any object passes the Joi schema). */
     @Json(name = "ai_draft_json") val aiDraftJson: MagicDraftDto? = null,
+    /** One for each form: sent again, however late, it is the same task. An older server leaves it aside. */
+    @Json(name = "client_request_id") val clientRequestId: String? = null,
 )
 
 /** Location block on the magic-post body. `place_id` stays snake_case (backend Joi). */
@@ -58,6 +60,23 @@ data class MagicPostResponse(
     val gig: MagicPostGigDto,
     @Json(name = "nearby_helpers") val nearbyHelpers: Int? = null,
     @Json(name = "notified_count") val notifiedCount: Int? = null,
+    /** This form was posted before: [gig] is the task it made then, as it stands now. */
+    @Json(name = "already_posted") val alreadyPosted: AlreadyPostedDto? = null,
+)
+
+/** Whether a form was posted, and the task it made. */
+@JsonClass(generateAdapter = true)
+data class GigPostedResponse(
+    val posted: Boolean = false,
+    val gig: MagicPostGigDto? = null,
+    @Json(name = "already_posted") val alreadyPosted: AlreadyPostedDto? = null,
+)
+
+/** What a person reads instead of a second task, and whether they can still change the first. */
+@JsonClass(generateAdapter = true)
+data class AlreadyPostedDto(
+    val notice: String = "",
+    @Json(name = "can_edit") val canEdit: Boolean = false,
 )
 
 /** The created gig + undo metadata riding the magic-post response. */
@@ -65,6 +84,7 @@ data class MagicPostResponse(
 data class MagicPostGigDto(
     val id: String,
     val title: String? = null,
+    val status: String? = null,
     @Json(name = "undo_window_ms") val reportedUndoWindowMs: Long? = null,
     @Json(name = "can_undo") val canUndo: Boolean? = null,
     @Json(name = "undo_expires_at") val undoExpiresAt: String? = null,

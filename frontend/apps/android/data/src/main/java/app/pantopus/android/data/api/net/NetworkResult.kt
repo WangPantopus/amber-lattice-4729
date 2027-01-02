@@ -157,3 +157,10 @@ internal fun readableForbiddenMessage(body: String?): String? {
                 !MACHINE_TOKEN.containsMatchIn(text)
         }
 }
+
+/** Anything but a plain no: no answer, or a fault of the server's own. What was sent may have gone through all the same. */
+val NetworkError.mayHaveArrived: Boolean
+    get() = code.let { it == null || it == REQUEST_TIMEOUT || it >= SERVER_FAULT }
+
+private const val REQUEST_TIMEOUT = 408
+private const val SERVER_FAULT = 500
