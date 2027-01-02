@@ -102,6 +102,7 @@ async function entriesOf(businessId, from, to) {
   const { keptOf, positionsOf } = require('./money');
   const positions = await positionsOf(payments);
   const working = new Set();
+  const waits = { homes: new Set(), cents: 0 };
   const where = (bookingId, dayId) => { const day = days.get(String(dayId)); const index = (rowsOf.get(String(dayId)) || []).findIndex((b) => String(b.id) === String(bookingId)); return { crew_day_id: day?.id || null, day_title: day?.title || null, service_date: day?.service_date || null, home: index < 0 ? null : `Home ${letter(index)}` }; };
   const inside = (at) => Date.parse(at) >= Date.parse(from) && Date.parse(at) < Date.parse(to);
   const out = [];
@@ -113,18 +114,21 @@ async function entriesOf(businessId, from, to) {
     const [kept, invoice] = [keptOf(payment, positions.get(payment.id)), invoiceOf.get(payment.metadata.invoice_id) || null];
     // Nobody can say yet what its crew gets after what went back: its payment stands as it was made, and the refund in no sum until it is known.
     if (kept.unknown && [payment.captured_at, ...got.map((r) => r.provider_created_at), recovery?.updated_at].some((at) => at && inside(at))) working.add(payment.id);
+    // A bank still decides about it: none of it is in a sum until then, and what there is of it is said beside.
+    if (kept.disputed && kept.unknown) { if (inside(payment.captured_at)) working.add(payment.id); continue; }
     const moves = kept.unknown ? movesOf({ payment: { ...payment, refunded_amount: 0 }, invoice, kept }) : movesOf({ payment: { ...payment, back_at: recovery?.updated_at }, invoice, receipts: got, kept });
+    if (kept.disputed) { const cents = moves.filter((one) => inside(one.at)).reduce((sum, one) => sum + one.cents, 0); if (cents > 0) { waits.homes.add(String(payment.metadata.crew_day_booking_id)); waits.cents += cents; } continue; }
     out.push(...moves.map((one) => ({ ...one, ref: payment.id, ...where(visit?.id, visit?.crew_day_id) })));
   }
   for (const c of credits.data.filter((one) => one.crew_sent_at && one.crew_cents)) out.push({ at: c.crew_sent_at, kind: 'bonus', cents: c.crew_cents, ref: c.id, ...where(c.booking_id, c.crew_day_id), payer_name: c.fund.payer_name });
   const given = credits.data.filter((c) => c.home_sent_at && inside(c.home_sent_at));
-  return { entries: out.filter((one) => inside(one.at)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), given: { homes: given.length, cents: given.reduce((sum, c) => sum + c.home_cents, 0) }, working: working.size };
+  return { entries: out.filter((one) => inside(one.at)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), given: { homes: given.length, cents: given.reduce((sum, c) => sum + c.home_cents, 0) }, working: working.size, waiting: require('./money').waitingFor(waits.homes.size, waits.cents) };
 }
 
 /** One cycle's statement. `cycle`: a row of "CrewDaySeasonCycle". */
 async function of(cycle, { now = Date.now() } = {}) {
   const [from, to] = [cycle.starts_at, cycle.ends_at];
-  const { entries, given, working } = await entriesOf(cycle.business_user_id, from, to);
+  const { entries, given, working, waiting } = await entriesOf(cycle.business_user_id, from, to);
   const plan = [{ at: cycle.paid_at, kind: 'plan', cents: -cycle.price_cents, ref: cycle.id }, ...(cycle.refunded_cents ? [{ at: cycle.refunded_at, kind: 'plan_refund', cents: cycle.refunded_cents, ref: cycle.id }] : [])];
   // The plan's own money belongs to its month, whenever it was paid or came back.
   const all = [...plan, ...entries];
@@ -134,7 +138,8 @@ async function of(cycle, { now = Date.now() } = {}) {
   const over = Date.parse(to) <= now;
   return {
     id: cycle.id, label: `${rules.formatDay(dateOf(from), { long: true })} to ${rules.formatDay(last, { long: true })}`, starts_on: dateOf(from), ends_on: last, over, tier: cycle.tier, net_cents: net, net_text: signed(net), lines,
-    text: `${over ? 'What happened in this month, on the date it happened. A refund that comes later stands in its own month.' : 'This month isn\'t over: more can come.'}${working ? ` Money went back to ${working === 1 ? '1 home' : `${working} homes`}, and what that leaves you is still being worked out. It isn't counted here yet.` : ''}`,
+    text: `${over ? 'What happened in this month, on the date it happened. A refund that comes later stands in its own month.' : 'This month isn\'t over: more can come.'}${working ? ` Money went back to ${working === 1 ? '1 home' : `${working} homes`}, and what that leaves you is still being worked out. It isn't counted here yet.` : ''}${waiting ? ` ${waiting.text} It isn't counted here.` : ''}`,
+    waiting,
     credits: given.homes ? { ...given, text: `${m(given.cents)} went back to ${given.homes === 1 ? '1 home' : `${given.homes} homes`} as credits. It isn't your money, so it is in no sum here.` } : null,
     entries: all.map((one) => ({ date: dateOf(one.at), date_text: rules.formatDay(dateOf(one.at)), kind: one.kind, label: KINDS[one.kind][1], crew_day_id: one.crew_day_id || null, day_title: one.day_title || null, home: one.home || null, amount_cents: one.cents, ref: one.ref })),
   };
