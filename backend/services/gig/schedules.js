@@ -255,17 +255,19 @@ function noticeFor(series, side, event, name, { kept = [], date = null, after = 
     finished: [`Your schedule is finished: ${title}`, 'That was the last visit. To go on, start a new one from your finished visits.'],
   }[event];
 }
-/** `key`: what it is about, so that the same thing is never said twice. */
+/** `about.n`: the visit it is about, so that the same thing is never said twice. Answers whether they know it. */
 async function tell(series, side, event, about = {}) {
   try {
     const [userId, otherId] = side === 'helper' ? [series.helper_id, series.poster_id] : [series.poster_id, series.helper_id];
-    if (await isBlocked(userId, otherId)) return;
+    if (await isBlocked(userId, otherId)) return true;
     const name = await loadTaskPersonName(otherId, side === 'helper' ? 'The poster' : 'Your helper', userId);
     const [title, body] = noticeFor(series, side, event, name, about);
     await require('../notificationService').createNotification({ userId, type: 'gig_schedule', icon: '🗓️', title, body, link: `/gigs/schedules/${series.id}`,
-      metadata: { gig_schedule_id: series.id, event }, idempotencyKey: `gig-schedule:${series.id}:${event}:${about.n || 0}:${userId}` });
+      metadata: { gig_schedule_id: series.id, event }, idempotencyKey: `gig-schedule:${series.id}:${event}:${about.n || 0}:${userId}`, orThrow: true });
+    return true;
   } catch (err) {
     logger.warn('Somebody was not told about a schedule', { scheduleId: series.id, event, error: err.message });
+    return false;
   }
 }
 
