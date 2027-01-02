@@ -166,7 +166,9 @@ export interface CrewDayPackage {
 export type CrewDayPriceConvention = 'tax_inside' | 'tax_added';
 /** What a `tax_added` price has beside its total. Null: not known, and never the same as 0. All left out by an older server. */
 export interface CrewDayPriceParts { price_convention?: CrewDayPriceConvention; price_before_tax_cents?: number | null }
+/** On a `tax_added` day `price_cents` is an estimate: nobody has looked up the address yet. */
 export interface CrewDayQuoteAnswer {
+  price_convention?: CrewDayPriceConvention; pretax_cents?: number | null;
   fit?: CrewDayPackageFit & { option_id: string | null; text: string | null };
   in_area: boolean; price_cents: number | null; tax_cents: number; needs_look: boolean; line_items?: (Omit<CrewDayLine, 'price_cents'> & { price_cents: number | null })[]; message: string | null }
 /** Whether anybody can reserve just now. Closed: `text` says so in words, and asking still works. Left out by an older server: open. */

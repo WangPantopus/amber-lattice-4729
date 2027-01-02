@@ -7,7 +7,7 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { Card, Fact, When, dollars, primaryButton, secondaryButton, aboutPrice, isEstimate } from './parts';
 import { copyInvitation, shareInvitation } from './share';
 
-type Shared = Pick<crewDays.CrewDayOffer, 'title' | 'service_label' | 'street_label' | 'date_text' | 'window_text' | 'price_from' | 'tax_included'> & { share_url: string; crew: crewDays.CrewDayCrew | null };
+type Shared = Pick<crewDays.CrewDayOffer, 'title' | 'service_label' | 'street_label' | 'date_text' | 'window_text' | 'price_from' | 'price_options' | 'tax_included'> & { share_url: string; crew: crewDays.CrewDayCrew | null };
 
 /** What a neighbor will see, before the link leaves: the public offer and nothing of whoever shares it. */
 export default function ShareSheet({ day, open, onClose }: { day: Shared; open: boolean; onClose: () => void }) {
@@ -21,7 +21,7 @@ export default function ShareSheet({ day, open, onClose }: { day: Shared; open: 
         <Card title="What they'll see">
           <p className="text-base font-bold leading-6 text-app-text">{day.service_label} on {day.street_label}</p>
           <div className="mt-1"><When>{day.date_text}, {day.window_text}</When></div>
-          <p className="mt-2 text-sm leading-5 text-app-text-strong">{day.crew?.name}{day.crew && price?.price_cents ? (isEstimate(price) ? '. ' : ', ') : ''}{price?.price_cents ? isEstimate(price) ? aboutPrice(price.price_cents) : `from ${dollars(price.price_cents)}${day.tax_included ? ' including tax' : ''}` : ''}</p>
+          <p className="mt-2 text-sm leading-5 text-app-text-strong">{day.crew?.name}{day.crew && price?.price_cents ? (isEstimate(price) ? '. ' : ', ') : ''}{price?.price_cents ? isEstimate(price) ? aboutPrice(price.price_cents, day.price_options.length > 1) : `from ${dollars(price.price_cents)}${day.tax_included ? ' including tax' : ''}` : ''}</p>
           <p className="mt-2 break-all text-[0.8125rem] leading-5 text-app-text-secondary">{day.share_url.replace(/^https?:\/\//, '')}</p>
         </Card>
         <ul className="space-y-2">

@@ -16,7 +16,7 @@ import PublicFrame from './PublicFrame';
 import ShareSheet from './ShareSheet';
 import StreetPicture from './StreetPicture';
 import { useShown } from './newest';
-import { Busy, Card, Checks, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing, CreditLine, aboutPrice, isEstimate } from './parts';
+import { Busy, Card, Checks, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing, CreditLine, TAX_BY_ADDRESS, aboutPrice, isEstimate } from './parts';
 import { dropDraft, keepDraft, readDraft, rememberVia, viaOf } from './visitExtras';
 
 /** On the day itself an opening is offered this long after the last answer, and no longer. */
@@ -228,10 +228,10 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
               </div>
               <div className="space-y-1.5 empty:hidden">
                 {!calledOff && !reserved && price?.price_cents ? (
-                  <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span className="text-[2rem] font-bold leading-9 tracking-tight tabular-nums">{estimate ? aboutPrice(price.price_cents) : <>{several && 'From '}{dollars(price.price_cents)}</>}</span>
+                  <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span className="text-[2rem] font-bold leading-9 tracking-tight tabular-nums">{estimate ? aboutPrice(price.price_cents, several) : <>{several && 'From '}{dollars(price.price_cents)}</>}</span>
                     {withTax && <span className="text-base text-app-text-secondary">{withTax}</span>}</p>
                 ) : isOpen && !reserved && <p className="text-xl font-bold leading-8">The crew prices each home</p>}
-                {estimate && !calledOff && !reserved && <p className="text-sm leading-5 text-app-text-strong">Sales tax depends on your address. You see your exact total before you reserve.</p>}
+                {estimate && !calledOff && !reserved && <p className="text-sm leading-5 text-app-text-strong">{TAX_BY_ADDRESS}</p>}
                 {isOpen && !reserved && <BothWays price={price} of={several ? price?.label : null} />}
                 {!reserved && day.credit && <CreditLine credit={day.credit} />}
                 {plain && <p className="text-[0.9375rem] font-medium leading-6">{card.title}. {card.body}</p>}
@@ -281,7 +281,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
                 <div className={`${footBar} space-y-2`}>
                   <Problem>{problem}</Problem>
                   <div className="flex items-center gap-4">
-                    {ready.total !== null && !ready.missing && <p className="flex-none text-xl font-bold leading-6 tabular-nums">{dollars(ready.total)}{withTax && <span className="block text-[0.8125rem] font-normal leading-4 text-app-text-secondary">{withTax}</span>}</p>}
+                    {ready.total !== null && !ready.missing && <p className="flex-none text-xl font-bold leading-6 tabular-nums">{estimate ? aboutPrice(ready.total) : dollars(ready.total)}{withTax && <span className="block text-[0.8125rem] font-normal leading-4 text-app-text-secondary">{withTax}</span>}</p>}
                     <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>{signedIn && waitlist ? 'Join the waitlist' : signedIn && ready.answer?.needs_look ? 'Request my quote' : 'Continue'}</Busy></button>
                   </div>
                   <p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">No card needed yet. This doesn&apos;t reserve a spot.</p>

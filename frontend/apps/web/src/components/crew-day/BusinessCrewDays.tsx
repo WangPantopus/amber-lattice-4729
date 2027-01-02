@@ -52,7 +52,7 @@ export default function BusinessCrewDays({ businessId, canAsk }: { businessId: s
     <div className="mt-3 space-y-1.5" data-testid="business-crew-days">
       {days.map((day) => (
         <Link key={day.code} href={`/crew-day/${day.code}`} className="flex items-center gap-2 rounded-lg bg-app-surface-sunken px-3 py-2 text-sm text-app-text hover:bg-app-hover"><CalendarDays className="h-4 w-4 flex-none text-app-business" aria-hidden />
-          <span className="min-w-0"><span className="font-semibold">{day.title}, {day.city}</span> <span className="text-app-text-secondary">{day.date_text}{day.price_from?.price_cents ? (isEstimate(day.price_from) ? `. ${aboutPrice(day.price_from.price_cents)}` : `, from ${dollars(day.price_from.price_cents)}`) : ''}</span></span></Link>
+          <span className="min-w-0"><span className="font-semibold">{day.title}, {day.city}</span> <span className="text-app-text-secondary">{day.date_text}{day.price_from?.price_cents ? (isEstimate(day.price_from) ? `. ${aboutPrice(day.price_from.price_cents, true)}` : `, from ${dollars(day.price_from.price_cents)}`) : ''}</span></span></Link>
       ))}
       {canAsk && <Link href={`/app/crew-days/ask?crew=${businessId}`} className="inline-block text-sm font-semibold text-app-link">Ask for a Crew Day on your street</Link>}
     </div>

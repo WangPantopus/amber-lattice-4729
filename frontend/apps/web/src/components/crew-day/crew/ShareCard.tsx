@@ -19,7 +19,7 @@ export default function ShareCard({ day, choose, board, refresh }: { board: Crew
   const going = day.confirmed ? `${crewName} is coming that day.` : `It goes ahead with ${day.min_homes} homes by ${day.decide_by_text}. No charge if it falls through.`;
   const link = day.share_url.replace(/^https?:\/\//, '');
   const above = [`${day.service_label} on ${day.street_label}, ${day.city}`, `${day.date_text}, ${day.window_text}`,
-    ...(lowest ? [prices.some(isEstimate) ? aboutPrice(lowest) : `${day.price_options.length > 1 ? 'From ' : ''}${dollars(lowest)}${day.tax_included ? ' including tax' : ''}`] : [])];
+    ...(lowest ? [prices.some(isEstimate) ? aboutPrice(lowest, day.price_options.length > 1) : `${day.price_options.length > 1 ? 'From ' : ''}${dollars(lowest)}${day.tax_included ? ' including tax' : ''}`] : [])];
   const below = ['Scan to check your price. No account needed.', link, going, 'Booked and paid through Pantopus'];
   const full = day.committed >= day.capacity;
   const copy = async () => {

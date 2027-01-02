@@ -6,7 +6,7 @@ import { crewDays } from '@pantopus/api';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { apiError } from '@/components/money/money';
 import PackageAnswers from './PackageAnswers';
-import { Card, Choice, Field, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, secondaryButton, totalLabel } from './parts';
+import { Card, Choice, Field, Problem, Rows, StateCard, TextArea, TextInput, TAX_BY_ADDRESS, aboutPrice, dollars, inputClass, isEstimate, secondaryButton, totalLabel } from './parts';
 
 export interface HomeDraft { answers?: crewDays.CrewDayAnswers; homeId: string | null; typed: string; unit: string; address: crewDays.CrewDayAddress | null; optionId: string; addOnIds: string[]; note: string;
   /** The crew may see the address while it works out a private price. */
@@ -33,7 +33,9 @@ export function PriceCard({ answer }: { answer: crewDays.CrewDayQuoteAnswer }) {
     <Card title="Your price">
       <div aria-live="polite">
         {answer.fit?.outcome === 'estimate' && answer.fit.reasons.map((reason) => <p key={reason} className="mb-2 text-sm leading-5 text-app-text-strong">{reason}</p>)}
-        {total === null ? <p className="text-sm leading-5 text-app-text-strong">{answer.message}</p> : (
+        {total === null ? <p className="text-sm leading-5 text-app-text-strong">{answer.message}</p> : isEstimate(answer) ? (
+          <><p className="text-xl font-bold leading-7 tabular-nums">{aboutPrice(total)}</p><p className="mt-1 text-sm leading-5 text-app-text-strong">{TAX_BY_ADDRESS}</p></>
+        ) : (
           <Rows rows={[...(answer.line_items ?? []).map((item) => ({ label: item.label, value: item.price_cents === null ? 'Private quote' : dollars(item.price_cents) })),
             { label: totalLabel(answer.tax_cents), value: dollars(total), strong: true }]} />
         )}
