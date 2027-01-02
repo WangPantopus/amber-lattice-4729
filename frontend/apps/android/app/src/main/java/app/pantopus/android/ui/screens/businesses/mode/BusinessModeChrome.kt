@@ -54,6 +54,7 @@ import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.staysInSight
+import app.pantopus.android.ui.screens.place.today.TodayAskBar
 import app.pantopus.android.ui.screens.root.tabLabelFontScale
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -323,21 +324,23 @@ data class BusinessQuickAction(
 )
 
 /**
- * Home's command center (spec 3.2 tab 1), first on the business's dashboard: a line for each thing that waits, the most
- * urgent first, then the four quick actions, with room before the cover picture. The dashboard below keeps every card it
+ * Home's command center (spec 3.2 tab 1), first on the business's dashboard: what needs this member ([needs]), then the
+ * four quick actions, with room before the cover picture. The dashboard below keeps every card it
  * had (this week's numbers, setup steps, every section).
  */
 @Composable
 fun BusinessHomeTop(
-    waiting: List<BusinessWaitingLine>,
     quick: List<BusinessQuickAction>,
     modifier: Modifier = Modifier,
+    onAsk: (() -> Unit)? = null,
+    needs: @Composable () -> Unit = {},
 ) {
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s3, bottom = Spacing.s4),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        waiting.forEach { line -> WaitingRow(line) }
+        onAsk?.let { TodayAskBar(onAsk = it, words = "Ask about this business") }
+        needs()
         quick.chunked(2).forEach { row ->
             // Two beside each other are equally high, also where large text wraps in one of them.
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
@@ -349,7 +352,7 @@ fun BusinessHomeTop(
 }
 
 @Composable
-private fun WaitingRow(line: BusinessWaitingLine) {
+internal fun WaitingRow(line: BusinessWaitingLine) {
     val ink = if (line.urgent) PantopusColors.error else PantopusColors.warningStrong
     Row(
         modifier =

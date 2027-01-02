@@ -31,6 +31,7 @@ public struct EditBusinessPageView: View {
     /// The page as it will be stands beside the fields.
     @State private var isPageBeside = false
     @State private var ownerLetter: OwnerLetterModel
+    @State private var assistantPause: AssistantPauseModel
     private let businessId: String
 
     private enum EditorExit {
@@ -56,6 +57,7 @@ public struct EditBusinessPageView: View {
             preview: preview
         ))
         _ownerLetter = State(initialValue: OwnerLetterModel(businessId: businessId))
+        _assistantPause = State(initialValue: AssistantPauseModel(businessId: businessId))
         self.onBack = onBack
         self.onPreview = onPreview
         self.onClosed = onClosed ?? onBack
@@ -66,6 +68,8 @@ public struct EditBusinessPageView: View {
             content
                 .environment(\.ownerLetter, ownerLetter)
                 .task { await ownerLetter.load() }
+                .environment(\.assistantPause, assistantPause)
+                .task { await assistantPause.load() }
             if let toast = viewModel.toastMessage, viewModel.accessError == nil {
                 ToastView(message: ToastMessage(text: toast, kind: .neutral))
                     .allowsHitTesting(false)
@@ -390,6 +394,7 @@ public struct EditBusinessPageLoadedView: View {
     /// The page stands beside the fields.
     @Binding private var isPageBeside: Bool
     @Environment(\.ownerLetter) private var ownerLetter
+    @Environment(\.assistantPause) private var assistantPause
 
     public init(
         content: EditBusinessPageContent,
@@ -634,9 +639,13 @@ extension EditBusinessPageLoadedView {
                     OwnerLetterSection(model: ownerLetter)
                         .sectionGap(.trailing, order: 8)
                 }
+                if let assistantPause, assistantPause.setting != nil || assistantPause.isUnread {
+                    AssistantPauseSection(model: assistantPause)
+                        .sectionGap(.trailing, order: 9)
+                }
                 if let onCloseBusiness {
                     closeBusinessSection(onCloseBusiness)
-                        .sectionGap(.trailing, order: 9)
+                        .sectionGap(.trailing, order: 10)
                 }
             }
         }

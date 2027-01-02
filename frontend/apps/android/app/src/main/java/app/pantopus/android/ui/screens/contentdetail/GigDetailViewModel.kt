@@ -2783,6 +2783,29 @@ class GigDetailViewModel
             onResult: (Boolean) -> Unit,
         ) = taskStep(onFailure, onResult, { "We have your message and answer by email." }) { extrasRepo.reportProblem(gigId, message) }
 
+        /** "Something went wrong": a person at Pantopus reads it. Sent again with the same [requestId], it stays one case. */
+        fun openCase(
+            message: String,
+            leg: String?,
+            requestId: String,
+            onFailure: (String) -> Unit,
+            onResult: (Boolean) -> Unit,
+        ) {
+            viewModelScope.launch {
+                when (val result = extrasRepo.openCase(gigId, message, leg, requestId)) {
+                    is NetworkResult.Success -> {
+                        onResult(true)
+                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(caseOpenedWords(result.data.now, message)))
+                    }
+                    is NetworkResult.Failure -> {
+                        onFailure(caseFailedWords(result.error))
+                        onResult(false)
+                    }
+                }
+                silentRefetch()
+            }
+        }
+
         /** A suggestion belongs to the helper and booking shown when the poster opened the sheet. */
         data class NewTimeTarget(
             val assignment: Long,

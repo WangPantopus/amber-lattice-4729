@@ -656,8 +656,15 @@ public struct RootTabView: View {
                 if model.showsSidebar { readSidebar() }
                 // So may an order's or a task's last word, on its card on the Lock Screen.
                 ActiveNowStore.shared.cameBack()
-                // Business Mode entered without a signal: what the person may open is read now.
-                if model.businessMode != nil, model.businessMode?.access == nil { readBusinessAccessAgain() }
+                // In Business Mode what the person may open may have changed while the app was away: its tabs follow the
+                // read, on every width (the wide side menu above reads it itself). Entered without a signal, it is read now.
+                if model.businessMode != nil {
+                    if model.businessMode?.access == nil {
+                        readBusinessAccessAgain()
+                    } else if !model.showsSidebar {
+                        Task { await drawerModel.loadAccess() }
+                    }
+                }
             }
             .onChange(of: plansFlags.plans) { _, isOn in
                 // The Plans tab goes with the switch; a reader on it lands on Pulse

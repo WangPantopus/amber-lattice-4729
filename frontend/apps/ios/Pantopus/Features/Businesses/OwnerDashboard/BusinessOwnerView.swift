@@ -585,6 +585,8 @@ struct OwnerEditFrame: View {
     /// Business Mode's Home: the command center over the dashboard's cards (spec 3.2 tab 1).
     var home: BusinessHomeActions?
     @State private var width: CGFloat = 0
+    /// Ask Pantopus about this business, over its Home.
+    @State private var asking: AIAskTopic?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var profile: BusinessProfileContent {
@@ -647,7 +649,9 @@ struct OwnerEditFrame: View {
                                 crewDayRequests: content.crewDayRequests,
                                 actions: home,
                                 onPostMoment: onShareMoment
-                            )
+                            ) {
+                                asking = .business(id: content.businessId, name: profile.header.displayName)
+                            }
                             .wideColumnsMargins(Spacing.s4)
                             // With the 14 over the columns' first cards: 20 between.
                             .padding(.bottom, coverIsInColumn ? 6 : 14)
@@ -675,6 +679,9 @@ struct OwnerEditFrame: View {
             OwnerDock(onPreview: onPreview, onEditPage: onEditPage, canEdit: content.allows("profile.edit"))
         }
         .accessibilityIdentifier("businessOwner.edit")
+        .askPantopus($asking)
+        // Beside an open panel another business can be picked: what was asked for this one goes with it.
+        .onChange(of: content.businessId) { asking = nil }
     }
 
     private var bannerStatus: BizStatusBadge? {

@@ -38,9 +38,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.gigs.GigBlockedDto
+import app.pantopus.android.data.api.models.gigs.GigCaseDto
 import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.gigs.GigEndingDto
 import app.pantopus.android.data.api.models.gigs.GigNewTimeDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.wallet.components.PayoutSetupCard
@@ -50,6 +52,7 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import java.util.UUID
 
 /*
  * What the server says about work that has started, in its own words and the same as on the website: when silence counts
@@ -256,6 +259,98 @@ internal fun GigEndingCard(
     }
 }
 
+/** What they read once it is sent. What they wrote isn't in a case that was open already. */
+internal fun caseOpenedWords(
+    now: GigCaseDto?,
+    said: String,
+): String =
+    when {
+        now == null -> "We have it."
+        now.said != null && now.said != said ->
+            "Case ${now.caseNo} is open already, and what you wrote now isn’t in it. Tell support when they write to you."
+        else -> "We have it. Your case is ${now.caseNo}."
+    }
+
+/** The server's own no, or that nobody knows whether it arrived. */
+internal fun caseFailedWords(error: NetworkError): String {
+    val no =
+        when (error) {
+            is NetworkError.Unauthorized, is NetworkError.Forbidden, is NetworkError.NotFound -> true
+            is NetworkError.ClientError -> error.code != 408
+            else -> false
+        }
+    return if (no) error.message else "We couldn’t tell if that arrived. Send it again: it stays one case."
+}
+
+/** The support cases of this task, and "Something went wrong" to open one. The same rows as on the website. */
+@Composable
+internal fun GigCases(viewModel: GigDetailViewModel) {
+    val read by viewModel.gig.collectAsStateWithLifecycle()
+    val gig = read ?: return
+    var opening by rememberSaveable { mutableStateOf(false) }
+    // What was sent last: the same words again, after an answer that was lost, are the same case.
+    var pressed by rememberSaveable { mutableStateOf("") }
+    var requestId by rememberSaveable { mutableStateOf("") }
+    gig.supportCases?.items.orEmpty().forEach { GigCaseCard(it) }
+    // Where "Report a problem" stands for the same moment, it opens the same case.
+    val reports = gig.status?.lowercase() == "completed" && gig.ownerConfirmedAt == null && viewModel.viewerIsOwner()
+    if (gig.supportCases?.takesAnother == true && !reports) {
+        SheetGhostButton(
+            label = "Something went wrong",
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.s5, vertical = Spacing.s2)
+                    .testTag("gigDetail.case.open"),
+            onClick = { opening = true },
+        )
+    }
+    if (opening) {
+        GigProblemSheet(
+            title = "Something went wrong",
+            text = "A person at Pantopus reads this and answers. The other side doesn’t see what you write.",
+            asksForStop =
+                gig.taskArchetype == "delivery_errand" ||
+                    !(gig.pickupAddress.isNullOrEmpty() || gig.dropoffAddress.isNullOrEmpty()),
+            onSubmit = { message, leg, submit ->
+                if (submit.begin()) {
+                    val press = "${leg.orEmpty()}:$message"
+                    if (pressed != press) requestId = UUID.randomUUID().toString()
+                    pressed = press
+                    viewModel.openCase(message, leg, requestId, onFailure = submit::fail) { ok ->
+                        submit.end()
+                        if (ok) {
+                            pressed = ""
+                            opening = false
+                        }
+                    }
+                }
+            },
+            onDismiss = { opening = false },
+        )
+    }
+}
+
+@Composable
+private fun GigCaseCard(case: GigCaseDto) {
+    Column(
+        modifier = Modifier.padding(horizontal = Spacing.s5, vertical = Spacing.s2).testTag("gigDetail.case"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        Text(
+            text = listOfNotNull("Support case ${case.caseNo}", case.legText, case.stateText).joinToString(" · "),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = PantopusColors.appText,
+        )
+        val line = case.line.orEmpty()
+        if (case.state == "open") GigNoteBox(line) else Text(line, fontSize = 14.sp, color = PantopusColors.appText)
+        case.said?.takeIf { case.mine == true && it.isNotBlank() }?.let {
+            Text("You wrote: “$it”", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
+        }
+    }
+}
+
 /** "End this task": how it works, why, and anything to add. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -298,23 +393,53 @@ internal fun GigEndSheet(
 }
 
 /** "Report a problem" with work marked done: nothing is confirmed or charged by itself from then on, and support answers. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GigProblemSheet(
     again: Boolean,
     paid: Boolean,
     onSubmit: (message: String, submit: SheetSubmit) -> Unit,
     onDismiss: () -> Unit,
+) = GigProblemSheet(
+    title = if (again) "Write to support" else "Report a problem",
+    text =
+        "Your message goes to support with the task in it, and they answer by email. Nothing is " +
+            "${if (paid) "charged" else "confirmed"} by itself until it’s settled.",
+    asksForStop = false,
+    onSubmit = { message, _, submit -> onSubmit(message, submit) },
+    onDismiss = onDismiss,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GigProblemSheet(
+    title: String,
+    text: String,
+    /** A pickup and a drop-off: it can be about one of them. */
+    asksForStop: Boolean,
+    onSubmit: (message: String, leg: String?, submit: SheetSubmit) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val submit = remember { SheetSubmit() }
     var message by rememberSaveable { mutableStateOf("") }
-    TaskSheet(title = if (again) "Write to support" else "Report a problem", testTag = "gigDetail.problemSheet", onDismiss = onDismiss) {
-        Text(
-            "Your message goes to support with the task in it, and they answer by email. Nothing is " +
-                "${if (paid) "charged" else "confirmed"} by itself until it’s settled.",
-            fontSize = 14.sp,
-            color = PantopusColors.appTextSecondary,
-        )
+    var leg by rememberSaveable { mutableStateOf<String?>(null) }
+    TaskSheet(title = title, testTag = "gigDetail.problemSheet", onDismiss = onDismiss) {
+        Text(text, fontSize = 14.sp, color = PantopusColors.appTextSecondary)
+        if (asksForStop) {
+            Text("What is it about?", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                STOPS.forEach { (key, label) ->
+                    ReasonRadioRow(
+                        label = label,
+                        selected = leg == key,
+                        testTag = "gigDetail.problemSheet.${key ?: "whole"}",
+                        onClick = {
+                            leg = key
+                            submit.error = null
+                        },
+                    )
+                }
+            }
+        }
         TaskTextField(message, "What went wrong?", 3000, "gigDetail.problemSheet.message") {
             message = it
             submit.error = null
@@ -328,12 +453,14 @@ internal fun GigProblemSheet(
                 modifier = Modifier.weight(1f).testTag("gigDetail.problemSheet.submit"),
                 onClick = {
                     val said = message.trim()
-                    if (said.length < 5) submit.fail("Tell us in a few words what went wrong.") else onSubmit(said, submit)
+                    if (said.length < 5) submit.fail("Tell us in a few words what went wrong.") else onSubmit(said, leg, submit)
                 },
             )
         }
     }
 }
+
+private val STOPS = listOf(null to "The whole task", "pickup" to "The pickup", "dropoff" to "The drop-off")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
