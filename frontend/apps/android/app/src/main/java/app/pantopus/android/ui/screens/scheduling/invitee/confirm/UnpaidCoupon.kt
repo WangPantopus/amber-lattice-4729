@@ -31,7 +31,6 @@ internal class UnpaidCoupon(private val offers: MailOffersRepository?) {
     private var tried: String? = null
     private var userId: String? = null
     private var paying = false
-    private var checking = false
 
     /** Whether the server's "not paid" would give the name back. */
     val mayComeBack: Boolean get() = paying && tried != null
@@ -58,17 +57,11 @@ internal class UnpaidCoupon(private val offers: MailOffersRepository?) {
         paying = true
     }
 
-    /** The card form was closed, and the server is asked whether anything was paid. */
-    fun check() {
-        checking = true
-    }
-
     /** The card form is gone. [notPaid]: they closed it, and the server says nothing was paid. */
     fun stopPaying(notPaid: Boolean) {
         version = tried.takeIf { notPaid }
         tried = null
         paying = false
-        checking = false
     }
 
     /** It is paid, closed by the server, or somebody else's: nothing here is left to let go of. */
@@ -78,15 +71,14 @@ internal class UnpaidCoupon(private val offers: MailOffersRepository?) {
         tried = null
         userId = null
         paying = false
-        checking = false
     }
 
     /**
-     * They left it unpaid. Asked once; when that can't be, or the server's word about the closed card form is still missing,
-     * they are told where the booking is. Nothing is said over an open card form.
+     * They left it unpaid. Asked once; when that can't be, or a payment was started and the server hasn't said "not paid",
+     * they are told where the booking is.
      */
     fun letGo() {
-        val offer = deliveryId.takeIf { !paying || checking }
+        val offer = deliveryId
         val name = version
         val whose = userId
         forget()
@@ -102,10 +94,12 @@ class HeldBookingViewModel
         private val offers: MailOffersRepository,
         auth: AuthRepository,
     ) : ViewModel() {
-        /** Only for the person whose booking it is. */
+        /** Only for the person whose booking it is, and gone for good once they sign out. */
         val held =
             combine(offers.bookingHeld, auth.state) { whose, state ->
-                whose != null && whose == (state as? AuthRepository.State.SignedIn)?.user?.id
+                val theirs = whose == (state as? AuthRepository.State.SignedIn)?.user?.id
+                if (!theirs) offers.bookingHeldSeen()
+                whose != null && theirs
             }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
         fun seen() = offers.bookingHeldSeen()

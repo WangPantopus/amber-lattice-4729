@@ -652,7 +652,6 @@ class InviteeConfirmViewModel
         /** The card form was closed: only the server's "not paid" lets leaving free the time and the coupon. */
         private fun checkNotPaid(review: InviteeConfirmArgs) {
             val token = _state.value.manageToken ?: return unpaidCoupon.stopPaying(notPaid = false)
-            unpaidCoupon.check()
             _state.update { it.copy(submitting = true, errorMessage = null) }
             viewModelScope.launch {
                 // Back waits for this: a slow line ends in an error, not in a screen that never lets go.
