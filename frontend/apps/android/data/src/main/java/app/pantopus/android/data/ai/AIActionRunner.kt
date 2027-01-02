@@ -274,7 +274,8 @@ class AIActionRunner
 
             data class Refused(
                 val outcome: Outcome,
-                val code: String? = null,
+                /** The server's, when it answered. */
+                val status: Int? = null,
             ) : Sent
         }
 
@@ -324,7 +325,7 @@ class AIActionRunner
             val sure =
                 when (sent) {
                     is Sent.Ok -> AIConfirmation.holds(request, sent.json)
-                    is Sent.Refused -> sent.outcome is Outcome.SessionChanged || sent.code in PLAIN_REFUSALS
+                    is Sent.Refused -> sent.status in CLIENT_ERRORS && sent.status != HTTP_TIMEOUT
                 }
             return if (sure) sent else Sent.Refused(Outcome.Failed(AIConfirmation.unconfirmed(request.path)))
         }
@@ -346,7 +347,7 @@ class AIActionRunner
                     if (response.isSuccessful) {
                         Sent.Ok(json ?: JSONObject())
                     } else {
-                        Sent.Refused(refusal(response.code, json), json?.text("code") ?: json?.text("error"))
+                        Sent.Refused(refusal(response.code, json), response.code)
                     }
                 }
             } catch (_: IOException) {
@@ -377,8 +378,9 @@ class AIActionRunner
             const val SESSION_SCOPE_CHANGED = "SESSION_SCOPE_CHANGED"
             val OVER = setOf("CARD_EXPIRED", "TERMS_CHANGED", "DEAL_CHANGED")
 
-            /** Refusals of an ask or a watch that say for certain that nothing went out. */
-            val PLAIN_REFUSALS = setOf("WATCH_LIMIT", "INVALID_STATE", "USE_CREW_DAYS")
+            /** The server's refusal: nothing went out, and its words say why. A timeout, a 5xx or no answer isn't known. */
+            val CLIENT_ERRORS = 400..499
+            const val HTTP_TIMEOUT = 408
             const val HTTP_NOT_FOUND = 404
             const val HTTP_GONE = 410
             const val REPEAT_NOT_SET = "The repeat wasn't set."

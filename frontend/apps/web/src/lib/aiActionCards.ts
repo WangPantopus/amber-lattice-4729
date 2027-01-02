@@ -208,7 +208,9 @@ async function send(request: AIActionCardRequest): Promise<Sent> {
     const failure = err as { statusCode?: number; code?: string; message?: string; data?: { code?: string; error?: string } } | null;
     const code = failure?.code || failure?.data?.code || failure?.data?.error;
     if (failure?.statusCode === 409 && code === 'SESSION_SCOPE_CHANGED') return { ok: false, outcome: { kind: 'session_changed' } };
-    if (target && code !== 'WATCH_LIMIT' && code !== 'INVALID_STATE' && code !== 'USE_CREW_DAYS') {
+    // A 4xx is the server's refusal: nothing went out, and its words say why. A timeout (408), a 5xx or no answer isn't known.
+    const status = failure?.statusCode ?? 0;
+    if (target && (status < 400 || status >= 500 || status === 408)) {
       return { ok: false, outcome: unconfirmed(!!watchId) };
     }
     const message = failure?.message && !/^[A-Z][A-Z0-9_]*$/.test(failure.message) ? failure.message : "That didn't work. Try again.";

@@ -1548,6 +1548,17 @@ async function askToJoin(user, postId, body, { io = null } = {}) {
     const [status, message] = REASON_ERRORS[eligibility.cannot_ask_reason] || [403, "You can't ask to join this plan."];
     fail(status, eligibility.cannot_ask_reason || 'cannot_ask', message);
   }
+  // Asked from an assistant's card, which sends the time and place it showed: never for others than those. An app that sends none asks as before.
+  if (body.shown && typeof body.shown === 'object') {
+    const now = planService.buildCard(plan, viewer, ctx);
+    const changed = planService.changedTerms(body.shown, now);
+    if (changed.when || changed.place) {
+      const { whenLabel, dayPartLabel } = require('../ai/assistantKit');
+      const when = now.starts_at ? whenLabel(now.starts_at, now.ends_at, now.timezone) : dayPartLabel(now.starts_on, now.day_part);
+      const where = changed.place && now.area.label ? `near ${now.area.label}` : null;
+      fail(409, 'TERMS_CHANGED', `This plan changed after you saw it. It's now ${[when, where].filter(Boolean).join(', ')}. Nothing was sent. Ask again if that works for you.`);
+    }
+  }
 
   // The host's invitation is their yes: in at once (the waitlist when it's full), or, for an email invite opened by
   // an account the address isn't verified for, an ordinary ask the host answers.
@@ -1819,6 +1830,13 @@ async function decide(user, postId, requestId, action, body = {}, { io = null } 
       fail(409, 'not_waiting', 'This person is no longer waiting.');
     }
     if (state === 'ended' || state === 'cancelled') fail(409, 'ended', 'This plan is over.');
+    // Accepted from an assistant's card, which sends who it said is coming: they may have changed that while they waited.
+    const shown = body.shown && typeof body.shown === 'object' ? body.shown : {};
+    if (['party_size', 'kids_count'].some((key) => shown[key] !== undefined && Number(shown[key]) !== (request[key] || (key === 'kids_count' && plan.kind === 'playdate' ? 1 : 0)))) {
+      const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+      const who = plan.kind === 'playdate' ? many(request.kids_count || 1, 'kid', 'kids') : many(request.party_size, 'person', 'people');
+      fail(409, 'TERMS_CHANGED', `Who's coming changed after you saw this: it's ${who} now. Nobody was let in. Look at the requests again.`);
+    }
     if (plan.place_kind === 'home' && body.confirm_shares_address !== true) {
       const { count } = await supabaseAdmin.from('PlanRequest').select('id', { count: 'exact', head: true })
         .eq('post_id', postId).eq('decided_by', 'host').in('status', ['accepted', 'left', 'removed']);

@@ -398,12 +398,12 @@ const DEAL_LEASE_MS = 15 * 60 * 1000;
 
 /**
  * The last look that went well and the last one that didn't, as a line: "Checked at 7:00 PM.", or "We couldn't check at 7:00 PM. We'll
- * try again." with the last good one after it. Only a row that is on says it, and one that nobody checks says nothing. New fields, which an
- * older app leaves alone.
+ * try again." with the last good one after it. Paused with everything else, a row keeps its last good look: none is tried meanwhile. One
+ * that is off or that nobody checks says nothing. New fields, which an older app leaves alone.
  */
 function withCheck(one, { ok = null, failed = null } = {}, now, { what = '' } = {}) {
-  const [good, bad] = [ok, failed].map((at) => (typeof at === 'number' ? at : Date.parse(at)) || null);
-  if (one.state !== 'on' || (!good && !bad)) return one;
+  const [good, bad] = [ok, one.state === 'on' ? failed : null].map((at) => (typeof at === 'number' ? at : Date.parse(at)) || null);
+  if (!['on', 'paused'].includes(one.state) || (!good && !bad)) return one;
   const at = (ms) => { const then = inZone(ms, now.zoneName); return daysFrom(then, now) === 0 ? `at ${fullClock(then)}` : dayAndTime(then, now); };
   const didNot = Boolean(bad) && !(good >= bad);
   return {
@@ -423,7 +423,7 @@ const looksOf = (rule, now) => {
 
 /** The deals' looks, from what their job keeps: Map(rule id → { ok, failed }). Unread, their rows say nothing of it. */
 async function dealLooks(deals, userId, now) {
-  const rows = deals.filter((one) => one.deal_id && one.state === 'on');
+  const rows = deals.filter((one) => one.deal_id && ['on', 'paused'].includes(one.state));
   if (!rows.length) return new Map();
   try {
     return new Map((await dealStore.mine(userId)).map((rule) => {

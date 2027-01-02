@@ -12,7 +12,8 @@ const verifyToken = require('../../middleware/verifyToken');
 const optionalAuth = require('../../middleware/optionalAuth');
 const flag = require('./flag');
 
-const NOT_FOUND = { error: 'Not found', code: 'NOT_FOUND' };
+// The same words for an address that was never there: they tell nobody that the switch is off.
+const NOT_FOUND = { error: "This isn't available right now.", code: 'NOT_FOUND' };
 
 function privateAnswer(req, res, next) {
   res.set('X-Robots-Tag', 'noindex, nofollow');

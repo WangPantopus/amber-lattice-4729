@@ -970,6 +970,8 @@ async function showPlanRequests(args, ctx) {
   const base = `/api/plans/${plan.id}/requests`;
   const items = waiting.slice(0, 10).map((r) => {
     const party = r.party_size > 1 ? ` + ${r.party_size - 1}` : '';
+    // Who is said to be coming: changed before the host taps, nobody is let in (planActions.decide).
+    const shown = plan.kind === 'playdate' ? { kids_count: r.kids_count || 1 } : { party_size: r.party_size };
     return {
       id: r.id,
       title: `${r.user.display_name}${party}`,
@@ -988,7 +990,7 @@ async function showPlanRequests(args, ctx) {
         requests.waitlisted.includes(r) ? line('Status', 'On the waitlist') : null,
       ].filter(Boolean),
       actions: [
-        action('accept', 'Accept', { method: 'POST', path: `${base}/${r.id}/accept`, body: sharesAddress ? { confirm_shares_address: true } : {} }, { label: 'Accepted' }),
+        action('accept', 'Accept', { method: 'POST', path: `${base}/${r.id}/accept`, body: { shown, ...(sharesAddress ? { confirm_shares_address: true } : {}) } }, { label: 'Accepted' }),
         action('decline', 'Decline', { method: 'POST', path: `${base}/${r.id}/decline`, body: {} }, { label: 'Declined' }, { style: 'secondary' }),
       ],
     };
@@ -1022,9 +1024,11 @@ async function draftPlanAsk(args, ctx) {
     return { error: 'Asking to join a playdate needs how many of their kids are coming (1 to 8) and their ages. Ask them in one short question.' };
   }
   const partySize = playdate ? 1 : Math.min(Math.max(Number(args.party_size) || 1, 1), 4);
+  // `shown`: the time and place below. Moved before they tap, the ask is refused with the new ones (planActions.askToJoin).
+  const shown = require('../plans/planService').shownTerms(plan);
   const body = playdate
-    ? { party_size: 1, kids_count: kids, kids_age_bands: ages, stays_with_kids: true, ...(askNote ? { note: askNote } : {}) }
-    : { party_size: partySize, ...(askNote ? { note: askNote } : {}) };
+    ? { party_size: 1, kids_count: kids, kids_age_bands: ages, stays_with_kids: true, shown, ...(askNote ? { note: askNote } : {}) }
+    : { party_size: partySize, shown, ...(askNote ? { note: askNote } : {}) };
   const zone = plan.timezone || ctx.timeZone;
   const draft = card('plan_ask', {
     title: `Ask to join "${clip(plan.title, 60)}"`,

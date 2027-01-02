@@ -13,8 +13,10 @@ enum AIActionConfirmation {
     enum Kind { case ask, watch }
 
     static let draftPaths: Set<String> = ["/api/dispatch/draft", "/api/dispatch/goods/wants"]
-    /// Refusals of these two requests that say for certain that nothing went out.
-    static let plainRefusals: Set<String> = ["WATCH_LIMIT", "INVALID_STATE", "USE_CREW_DAYS", "SESSION_SCOPE_CHANGED"]
+    /// A 4xx is the server's refusal: nothing went out, and its words say why. A timeout (408), a 5xx or no answer isn't known.
+    static func isRefusal(_ status: Int?) -> Bool {
+        status.map { (400..<500).contains($0) && $0 != 408 } ?? false
+    }
 
     /// What a request promises, and the dispatch it is for; nil for every other card.
     static func target(of path: String) -> (kind: Kind, id: String)? {
