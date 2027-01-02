@@ -38,6 +38,7 @@ import type {
   AvailabilityOverride,
   AvailabilityBlock,
   NotificationPreferences,
+  AskedNewTime,
   Booking,
   BookingDetail,
   BookingManageView,
@@ -647,6 +648,46 @@ export function cancelBooking(
 
 /** The time and the person the booking showed when its change was decided: another one by now answers 409 BOOKING_CHANGED. */
 export type ReviewedBooking = { start_at: string; host_user_id?: string | null };
+
+/** One visit of a day, for whoever runs the business's bookings. `can_ask`: its customer can be asked about another time. */
+export interface DayVisit {
+  id: string;
+  /** When it is, or was, that day. */
+  day_start_at: string;
+  name: string | null;
+  phone: string | null;
+  service_name: string | null;
+  price_text: string | null;
+  status: Booking["status"];
+  start_at: string;
+  end_at: string;
+  host_user_id: string | null;
+  asked: AskedNewTime | null;
+  can_ask: boolean;
+}
+/** That day's visits, and those whose customers were asked to leave it. */
+export function getBookingDay(businessId: string, date: string, tz: string) {
+  const owner: SchedulingOwnerRef = { ownerType: "business", ownerId: businessId };
+  return get<{ visits: DayVisit[] }>(`${ownerBase(owner)}/bookings/day`, { ...ownerParams(owner), date, tz });
+}
+
+/** A new time for one of several visits, or why it has none. `can_ask`: another one can still be picked for it. */
+export interface SuggestedTime {
+  id: string;
+  start_at: string;
+  new_start_at: string | null;
+  new_end_at: string | null;
+  reason: string | null;
+  can_ask: boolean;
+}
+/** The nearest free times after that day. Nothing moves and nobody is asked: that is proposeReschedule, one visit at a time. */
+export function suggestNewTimes(
+  businessId: string,
+  data: { date: string; tz: string; visits: { id: string; start_at: string; host_user_id: string | null }[] },
+) {
+  const owner: SchedulingOwnerRef = { ownerType: "business", ownerId: businessId };
+  return post<{ visits: SuggestedTime[] }>(`${ownerBase(owner)}/bookings/new-times`, { ...data, ...ownerParams(owner) });
+}
 
 export function rescheduleBooking(
   id: string,

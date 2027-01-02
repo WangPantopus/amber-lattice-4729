@@ -1701,9 +1701,12 @@ async function isUnanswered(row) {
   return wasRequested(row.id);
 }
 
-/** A booking nobody paid for in time gives its time back, quietly unless the business had heard of it. */
+/**
+ * A booking nobody paid for in time gives its time back, quietly unless the business had heard of it. Throws BAD_STATE when
+ * it was paid for this moment: the business may have been told it's booked, so it stays.
+ */
 async function letGoUnpaid(bookingId) {
-  await cancelBooking(bookingId, null, NOT_PAID_IN_TIME, 'system', { quiet: !(await wasRequested(bookingId)) });
+  await cancelBooking(bookingId, null, NOT_PAID_IN_TIME, 'system', { quiet: !(await wasRequested(bookingId)), unpaidOnly: true });
 }
 
 /**
@@ -1830,11 +1833,12 @@ async function declineBooking(bookingId, actorUserId, reason, { reviewed = null 
  * Cancel a booking. One already cancelled, or turned down after a payment, stays as it is: a refund still owed for it is
  * tried again, and the answer says where that stands.
  * @param {string} actorRole  'host' | 'invitee' | 'system' — gates invitee-side rules, and what a business gives back.
- * @param {{ quiet?: boolean, reviewed?: object, leaving?: boolean }} [options]  quiet: tells nobody (a checkout nobody finished).
+ * @param {{ quiet?: boolean, reviewed?: object, leaving?: boolean, unpaidOnly?: boolean }} [options]  quiet: tells nobody (a checkout nobody finished).
  *   reviewed: what the booking showed (versionReviewed). Checked before any refund starts.
  *   leaving: its customer deletes their account, so it ends whatever the service allows, and only the business is told
+ *   unpaidOnly: only while nobody has paid for it, which the save itself checks; else BAD_STATE
  */
-async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host', { quiet = false, reviewed = null, leaving = false } = {}) {
+async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host', { quiet = false, reviewed = null, leaving = false, unpaidOnly = false } = {}) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   const { status } = ctx.booking;
@@ -1842,21 +1846,22 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
     if (status === 'cancelled' && schedulingOn()) await bookingMoney.settleBillOnCancel(ctx.booking); // as it may not have been with the cancel
     return { ...ctx.booking, cancellation_payment: (await bookingMoney.cancelOutcome(ctx.booking, { retry: true })).answer };
   }
-  assertTransition(ctx.booking, ['pending', 'confirmed'], 'cancel');
+  const from = unpaidOnly ? ['pending'] : ['pending', 'confirmed'];
+  assertTransition(ctx.booking, from, 'cancel');
   if (actorRole === 'invitee' && !leaving && !guestMayCancel(ctx.booking, ctx.eventType)) {
     throw new BookingError('This booking cannot be cancelled by the guest.', 403, 'INVITEE_CANCEL_DISABLED');
   }
   if (actorRole === 'invitee') assertNotStarted(ctx.booking, 'cancel');
   const expectedVersion = versionReviewed(ctx.booking, reviewed);
   await joinLostPayment(ctx.booking, 'cancelled');
-  const ended = ctx.booking.payment_id ? null : await transitionBooking(bookingId, ['pending', 'confirmed'], {
+  const ended = ctx.booking.payment_id ? null : await transitionBooking(bookingId, from, {
     status: 'cancelled', cancel_reason: reason || null, cancelled_by: actorUserId || null,
     ics_sequence: (ctx.booking.ics_sequence || 0) + 1, // iTIP CANCEL must outrank prior REQUESTs
   }, expectedVersion, { unpaid: true });
   // Not ended, and its checkout joined its payment since it was read: it ends as a paid one does.
   if (!ctx.booking.payment_id && !ended) ctx.booking.payment_id = await readPaymentId(bookingId, 'cancelled');
   const result = ctx.booking.payment_id
-    ? await payments.cancelPaidBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason, byOwner: actorRole !== 'invitee' })
+    ? await payments.cancelPaidBooking({ booking: ctx.booking, initiatedBy: actorUserId, reason, byOwner: actorRole !== 'invitee', unpaidOnly })
     : { booking: ended, transitioned: true };
   const updated = result.booking;
   if (!updated && reviewed) throw changedSince();
@@ -2251,6 +2256,10 @@ async function createRecurringBookings({ eventType, page, sessions, invitee = {}
   return { recurrenceGroupId, created, failed };
 }
 
+/** Whether this visit's customer was asked about another time than this one before: an answer that names none could be to that. */
+const askedBefore = ({ new_time_asked: asked, proposed_start_at: proposed }, startIso) => Boolean(asked?.again)
+  || [asked?.to, proposed].some((at) => at && Date.parse(at) !== Date.parse(startIso));
+
 /** Host proposes a new time (invitee must accept). Stores the proposal without moving the booking. */
 async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId, { reviewed = null } = {}) {
   const ctx = await getBookingContext(bookingId);
@@ -2278,18 +2287,34 @@ async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId, { 
     await assertBookingLimits(eventType, start, {}, { excludeBookingId: booking.id });
     // A retry after losing the response must not send a second notification.
     if (start === Date.parse(booking.proposed_start_at) && (hostId || null) === booking.proposed_host_id
-      && actorUserId === booking.proposed_by) return booking;
+      && actorUserId === booking.proposed_by) {
+      // Unless the first one is known not to have gone out.
+      return booking.new_time_asked?.told === false ? tellOfNewTime(booking, ctx) : booking;
+    }
   }
   const { data: updated, error } = await updateWithChoice(booking, {
     proposed_start_at: newStartIso, proposed_host_id: hostId || null, proposed_by: actorUserId || null, updated_at: new Date().toISOString(),
+    ...(business ? { new_time_asked: { at: new Date().toISOString(), from: new Date(booking.start_at).toISOString(), to: new Date(newStartIso).toISOString(), told: null,
+      ...(askedBefore(booking, newStartIso) ? { again: true } : {}) } } : {}),
   }, expectedVersion || (business ? booking.updated_at : undefined)).in('status', ['pending', 'confirmed']).select('*').maybeSingle();
   if (error) throw new BookingError('Could not suggest this time.', 500, 'RESCHEDULE_FAILED');
   if (!updated) throw new BookingError('The booking has changed. Please check it again.', 409, 'BAD_STATE');
+  return tellOfNewTime(updated, ctx);
+}
+
+/** Tells the customer of the suggested time, and keeps on a business's booking whether that went out. */
+async function tellOfNewTime(booking, { eventType, page }) {
   // Where it can be answered on the booking's own page, a guest without an account gets the way there, and what no answer means.
-  const nothing = await require('./newTime').nothingLine(updated, ctx.page);
-  await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'reschedule_proposed',
-    ...(nothing ? { nothing, manageToken: await emailManageToken(updated) } : {}) });
-  return updated;
+  const nothing = await require('./newTime').nothingLine(booking, page);
+  const told = await notify.notifyBookingEvent({ booking, eventType, page, kind: 'reschedule_proposed',
+    ...(nothing ? { nothing, manageToken: await emailManageToken(booking) } : {}) });
+  if (booking.owner_type !== 'business' || !booking.new_time_asked) return booking;
+  const asked = { ...booking.new_time_asked, told: Boolean(told) };
+  // Only on this very suggestion: an answer may have come already.
+  const { error } = await supabaseAdmin.from('Booking').update({ new_time_asked: asked })
+    .eq('id', booking.id).eq('updated_at', booking.updated_at);
+  if (error) logger.warn('[bookingService] whether a suggested time was told is not kept', { bookingId: booking.id, error: error.message });
+  return { ...booking, new_time_asked: asked };
 }
 
 /** Invitee accepts a pending proposal — applies it as a reschedule and clears the proposal. */

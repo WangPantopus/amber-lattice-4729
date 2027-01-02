@@ -12,7 +12,7 @@ const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const { businessClock, money, payerShortName, readByIds } = require('../businessMoney/shared');
-const { chargeNowCents, MIN_CARD_CENTS, DECLINED, backText, cancelRefundCents, cancellationPayment, missedRefundCents, payoutAfter, supportUrl } = require('./schedulingPaymentsService');
+const { chargeNowCents, MIN_CARD_CENTS, DECLINED, backText, cancelRefundCents, cancellationPayment, missedRefundCents, payoutAfter, supportUrl, LOOKED_AT } = require('./schedulingPaymentsService');
 const { heldForDeposit, schedulingOn } = require('./schedulingShared');
 
 const invoicePayments = () => require('../businessMoney/invoicePayments');
@@ -498,7 +498,7 @@ async function payLinkBill({ businessId, bookingId, lineItems }) {
   const { id, standing } = await billIdFor(booking);
   if (!standing) {
     if (billed) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
-    return { id, bookingId: booking.id, onMade, ...balanceTerms(described, basis, lineItems) };
+    return { id, bookingId: booking.id, guestName: booking.invitee_name || 'Booking', onMade, ...balanceTerms(described, basis, lineItems) };
   }
   // One another tap made, or a try that was cut short before it was on its booking.
   if (!standing.pay_link_token) throw fail(409, 'ALREADY_BILLED', 'This booking already has a bill.');
@@ -583,7 +583,8 @@ async function ifCancelled(booking, payment, { priced = false } = {}) {
 /**
  * What a cancelled booking's bill gives its customer back. Null when there is nothing to say: no bill, one nobody paid,
  * one that someone else paid.
- * @returns {Promise<{ cents: number, state: 'sent'|'sending'|'stands' }|null>} stands: it is the business's to settle
+ * @returns {Promise<{ cents: number, state: 'sent'|'sending'|'stands', looked?: boolean }|null>} stands: it is the business's to settle; looked:
+ *   nothing more is sent by itself, and somebody at Pantopus looks at it
  */
 async function billAfterCancel(booking) {
   if (booking.owner_type !== 'business' || booking.status !== 'cancelled') return null;
@@ -591,10 +592,10 @@ async function billAfterCancel(booking) {
     const bill = await paidBillOf(booking);
     if (!bill || !isTheirs(booking, bill.invoice)) return null;
     const id = businessRefunds().requestIdFor(bill.payment.id, cancelRequestId(booking));
-    const { data: request, error } = await supabaseAdmin.from('PaymentRefundRequest').select('status, amount_cents').eq('id', id).maybeSingle();
+    const { data: request, error } = await supabaseAdmin.from('PaymentRefundRequest').select('status, amount_cents, provider_status').eq('id', id).maybeSingle();
     if (error) throw error;
     if (request?.status === 'succeeded') return { cents: request.amount_cents, state: 'sent' };
-    if (['pending', 'requires_action'].includes(request?.status)) return { cents: request.amount_cents, state: 'sending' };
+    if (['pending', 'requires_action'].includes(request?.status)) return { cents: request.amount_cents, state: 'sending', looked: require('../paymentRefundService').waitsForPerson(request) };
     if (bill.left <= 0) return null;
     const onItsWay = !request && businessRefunds().refundableOf(bill.payment).can_refund && await givesBillBack(booking);
     return { cents: bill.left, state: onItsWay ? 'sending' : 'stands' };
@@ -652,9 +653,10 @@ async function outcomeOfCancel(booking, retry) {
   }
   const cents = bill.cents + (taken?.operation === 'refund' ? taken.amount_cents || 0 : 0);
   const sending = bill.state === 'sending' || taken?.status === 'pending';
+  const looked = Boolean(bill.looked || taken?.waits_for_person);
   return { back, answer: {
-    status: sending ? 'pending' : 'succeeded', operation: 'refund', amount_cents: cents, can_retry: sending,
-    message: sending ? `Your booking is cancelled. We're still sending your ${money(cents)} refund. We'll keep trying, and you can try again here.`
+    status: sending ? 'pending' : 'succeeded', operation: 'refund', amount_cents: cents, can_retry: sending && !looked, ...(looked ? { waits_for_person: true } : {}),
+    message: looked ? `Your booking is cancelled. Your ${money(cents)} refund hasn't gone through yet. ${LOOKED_AT}` : sending ? `Your booking is cancelled. We're still sending your ${money(cents)} refund. We'll keep trying, and you can try again here.`
       : `Your booking is cancelled. We sent ${money(cents)} back to your card. Your bank can take a few days to show it.`,
   } };
 }

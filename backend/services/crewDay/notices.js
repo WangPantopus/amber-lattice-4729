@@ -127,9 +127,24 @@ async function crew(day, { plain = null, ...notice }) {
   return undefined;
 }
 
+/** Of these people the ones who open none of the day's homes, for example whoever set it up and may no longer edit it. Who can't be looked up counts as one of them. */
+async function withoutHomes(day, people) {
+  const inside = new Set([await getBusinessPrimaryOwnerId(day.business_user_id).catch(() => null), ...(day.assigned_user_ids || [])].filter(Boolean).map(String));
+  const closed = [];
+  for (const id of people.map(String)) {
+    if (!inside.has(id) && !await require('./days').opensHomes(day, id).catch(() => false)) closed.push(id); // eslint-disable-line no-await-in-loop -- one person, seldom two
+  }
+  return closed;
+}
+
+/** What is about one home (`booking`) is told only to who may open it. The others hear that the day changed: once a day, and neither what nor which home. */
 async function tellCrew(day, { type, title, body: said = null, booking = null, mail = false, push = true, button = 'Open the Crew Day', link = null, key = null, to = null }) {
   const body = again.truly(booking, said, 'crew', [day.title]);
-  const people = to || await crewPeople(day);
+  const all = to || await crewPeople(day);
+  const closed = booking ? await withoutHomes(day, all) : [];
+  if (closed.length) await notify(closed, { type: visit('changed'), title: `${day.title} changed`, body: 'Open it to see where it stands now.', link: links.crewDay(day), push: false, key: `crew-day-changed:${day.id}:${rules.todayIn(day.timezone)}`, metadata: { crew_day_id: day.id, business_id: day.business_user_id } });
+  const people = closed.length ? all.filter((id) => !closed.includes(String(id))) : all;
+  if (!people.length) return;
   const where = link || (booking ? links.crewHome(day, booking) : links.crewDay(day));
   const told = await notify(people, { type, title, body, link: where, push, key, metadata: { crew_day_id: day.id, business_id: day.business_user_id, ...(booking ? { booking_id: booking.id } : {}) } });
   if (mail && told.length) {
@@ -413,7 +428,7 @@ async function reportDue(day, booking) {
 }
 /** The itemized receipt goes from the payment rail's own email (receipts/receiptEmails); this is the notice in the app. */
 async function charged(day, booking) {
-  if (booking.household_user_id) await household(day, booking, { type: visit('charged'), title: `Paid ${rules.formatReceipt(booking.price_cents)} to ${await crewName(day)}`, body: [await require('./cards').partsText(booking), 'Your receipt is ready.'].filter(Boolean).join(' '), mail: false, push: false });
+  if (booking.household_user_id && booking.status === 'paid') await household(day, booking, { type: visit('charged'), title: `Paid ${rules.formatReceipt(booking.price_cents - (booking.refunded_cents || 0))} to ${await crewName(day)}`, body: [booking.refunded_cents ? await require('./cards').chargedText(booking) : await require('./cards').partsText(booking), 'Your receipt is ready.'].filter(Boolean).join(' '), mail: false, push: false });
 }
 /** All of a crew's new payments wait, or go on again (./payouts.js). To the people who see its money, without the reason Pantopus wrote down. */
 async function payoutHold(day, { on, next_review: next, at }) {
@@ -476,6 +491,10 @@ async function chargeFailed(day, booking, gone = false) {
 }
 async function refundStuck(day, booking, line) {
   await team('A Crew Day refund keeps failing', day, { type: visit('problem_opened'), body: `${line} Look at the payment, and tell the household when it will be there.` });
+}
+/** Money that its bank took too early is back, and the bank says so: once for each payment, with the sum that went back (./money.js, finishLost). */
+async function gaveBack(booking, { invoice_id: id, taken_cents: cents }) {
+  await household(await store.getDay(booking.crew_day_id), booking, { type: visit('problem_update'), title: 'Your money is on its way back', body: `We gave back the ${rules.formatReceipt(cents)} for this visit. Your bank can take a few days to show it.`, key: `crew-day-gave-back:${id}` });
 }
 async function problemUpdate(day, booking, body) {
   await household(day, booking, { type: visit('problem_update'), title: 'Update from Pantopus support', body });
@@ -636,10 +655,18 @@ async function dayConfirmedForCrew(day, homes) {
 async function demandShort(day, homes) {
   await crew(day, { type: visit('demand_short'), title: `${homes} of ${day.min_homes} homes so far`, body: `${day.title}: nothing is held yet. It's decided ${by(day.decide_by, day)}, by cards that hold. Share your link, or go anyway.`, mail: true, key: `crew-day-demand:${day.id}` });
 }
-/** Whether a crew may read that nobody was charged: not once a bank has taken the money of one home too early, nor while that can't be looked up. */
-const nobodyCharged = async (day) => !((await store.bookingsByDay([day.id]).catch(() => null))?.get(String(day.id)) || [{ proposal: { letting_go: { taken_cents: 1 } } }]).some(again.bankTook);
+/** Whether a crew may read that nobody was charged: only where no money of any home was taken, went back or is still being asked about, and not while that can't be looked up. */
+const nobodyCharged = async (day) => ((await store.bookingsByDay([day.id]).catch(() => null))?.get(String(day.id)) || [{ proposal: { letting_go: { taken_cents: 1 } } }]).every(again.untouched);
+/** What became of the whole day. Whoever opens none of its homes reads nothing about money, whether some of it is stuck or not: also a sentence that is missing would tell them. */
+async function dayOver(day, notice, body) {
+  const all = await crewPeople(day);
+  const closed = await withoutHomes(day, all);
+  const open = all.filter((id) => !closed.includes(String(id)));
+  if (open.length) await crew(day, { ...notice, body: body(await nobodyCharged(day)), to: open });
+  if (closed.length) await crew(day, { ...notice, body: body(false), to: closed });
+}
 async function dayFellThrough(day) {
-  await crew(day, { type: visit('fell_through'), title: `${day.title} isn't going ahead`, body: `The minimum wasn't reached. We told every home${await nobodyCharged(day) ? ', and nobody was charged' : ''}.`, mail: true });
+  await dayOver(day, { type: visit('fell_through'), title: `${day.title} isn't going ahead`, mail: true }, (nobody) => `The minimum wasn't reached. We told every home${nobody ? ', and nobody was charged' : ''}.`);
 }
 async function dayApproved(day) {
   await crew(day, { type: visit('approved'), title: 'Your Crew Day is open', body: 'Share the link or print the card.', mail: true, button: 'Share it' });
@@ -653,7 +680,7 @@ async function dayPrepared(day) {
   await crew(day, { type: visit('prepared'), title: 'Pantopus set up a Crew Day for you', body: 'Check the date, homes, scope, price and fee. Nobody can open the link until you approve it.', mail: true, button: 'Check and approve', to: to?.length ? to : null });
 }
 async function dayCancelledForCrew(day) {
-  await crew(day, { type: visit('day_cancelled'), title: `Pantopus called off ${day.title}`, body: `${day.cancel_reason}${await nobodyCharged(day) ? ' Nobody was charged.' : ''}`, mail: true });
+  await dayOver(day, { type: visit('day_cancelled'), title: `Pantopus called off ${day.title}`, mail: true }, (nobody) => `${day.cancel_reason}${nobody ? ' Nobody was charged.' : ''}`);
 }
 /** The reminder a home asked for (./season.js). Answers whether it went out. `day`: the crew's next one near that home, or null. */
 async function season(booking, { crew: by, day, stopToken }) {
@@ -912,7 +939,7 @@ async function requestNew(request, told) {
 async function holdUnknown(day, booking, taken, key, { first = false } = {}) {
   const where = `The visit on ${onDate(booking.service_date)}, ${day.title}, for ${rules.formatReceipt(booking.price_cents)} (visit ${booking.id})`;
   const subject = taken ? 'A Crew Day card was charged, and our record says it wasn\'t' : 'A bank doesn\'t answer about a Crew Day hold';
-  const body = taken ? `${where}: the bank has taken ${rules.formatReceipt(taken)}. Our own record says that the hold ended. Nothing goes back by itself, and no other card is asked. Look at the payment and decide.${again.offItsDay(booking) ? ` ${require('./lostHolds').GIVES_BACK}` : ''}`
+  const body = taken ? `${where}: the bank has taken ${rules.formatReceipt(taken)}. Our own record says that the hold ended. Nothing goes back by itself, and no other card is asked. Look at the payment and decide. ${require('./lostHolds').PROMISED}${again.offItsDay(booking) ? ` ${require('./lostHolds').GIVES_BACK}` : ''}`
     : `${where}: its hold is lost, and for half an hour the bank hasn't said whether anything of it stands. No crew sets off to it. It is asked again every ten minutes.`;
   const { data, error } = await supabaseAdmin.from('User').select('id').eq('role', 'admin');
   if (error) throw error;
@@ -931,6 +958,11 @@ async function holdUnknown(day, booking, taken, key, { first = false } = {}) {
 async function chargeStuck(day, booking, why) {
   await team('Crew Day charge stuck', day, { type: visit('charge_stuck'), body: `A finished home on ${day.title} couldn't be charged after three tries, and not because of its card (${String(why).slice(0, 160)}). It is tried again every half hour.` });
 }
+/** What was paid for extra work is more than the visit costs by now, and its bank didn't take it back; or a few cents less, which no card can be asked for. */
+async function paidByExtra(day, paid, price, short) {
+  await team(short ? 'A few cents of a Crew Day weren\'t charged' : 'A Crew Day home paid too much', day, { type: visit('charge_stuck'), body: short ? `A home on ${day.title} paid ${rules.formatReceipt(paid)} for extra work, and the price went down to ${rules.formatReceipt(price)}. The rest is less than a card can be charged, so it was taken off.`
+    : `A home on ${day.title} paid ${rules.formatReceipt(paid)} for extra work, and the price is ${rules.formatReceipt(price)} now. Its bank didn't take the money back. The crew's share waits until somebody gives back what is too much.` });
+}
 async function problemOpened(day, booking) {
   await team('Crew Day problem to answer', day, { type: visit('problem_opened'), body: `${require('./problems').KINDS[booking.problem_kind]} on ${day.title}. Payment is paused for that home. Answer by ${by(booking.problem_due_at, day)}.` });
 }
@@ -940,7 +972,7 @@ module.exports = {
   yesOpened, yesEnding, holdUnknown, dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
   extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyShort, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,
   walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, payoutRefused, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
-  backInLine, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
+  paidByExtra, backInLine, refundStuck, gaveBack, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
   dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn,
   dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck,
   problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion, demandShort, cardStill,
@@ -959,11 +991,14 @@ async function bankWaits(day, booking, debit, { canSwitch }) {
   if (canSwitch) await household(day, booking, { type: visit('card_problem'), title: 'Your bank account can\'t pay this visit', body: `Nothing was charged. Go back to your card on your visit's page, and it pays the ${sum} for ${day.title}.`, button: 'Go back to your card', key: `bank-waits:${debit.id}` })
     .catch((err) => logger.warn('crewDay.bank_waits_home', { bookingId: booking.id, error: err.message }));
 }
-/** To whoever connected a calendar, once: it isn't counted any more. */
+/** To whoever connected a calendar, once: it isn't counted any more. Answers whether that stands now, written here or before. */
 async function calendarOver(businessUserId, userId, { id, mark, label }) {
   await people([userId], { type: visit('problem'), title: `Your ${label} calendar isn't connected any more`, link: links.crewList({ business_user_id: businessUserId }), button: 'Open your Crew Days', mail: true,
     body: `${label} doesn't let Pantopus read it now. We deleted its busy times, so new visits can land on them. Open Calendars under your Crew Days to connect it again.`,
     key: `crew-day-calendar-over:${id}:${mark}`, why: 'You got this because you connected a calendar to Pantopus.' });
+  const { count, error } = await supabaseAdmin.from('Notification').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('idempotency_key', `crew-day-calendar-over:${id}:${mark}:${userId}`);
+  if (error) throw new Error(error.message);
+  return count > 0;
 }
 /** To staff, once a day: a calendar can't be read because of something of ours. */
 async function calendarKeys(provider, label) {

@@ -86,11 +86,13 @@ async function unsettled(now = Date.now()) {
 
 /** Beside money that was taken for a visit that ended or moved: staff read what its home was promised. */
 const GIVES_BACK = 'The visit was cancelled, missed or moved, and its home reads that we give back what it doesn\'t owe.';
+/** Beside all money that was taken and that nobody has decided about: its home waits for a word (./again.js, tookText). */
+const PROMISED = 'The home was told that we\'ll write.';
 /** For staff's list, in the shape its other waiting payments have. */
 function line({ booking, holds, since }, day) {
   const untold = ({ told, nobody }) => (told ? '' : nobody ? ' Nobody on staff was told: somebody needs a staff account.' : ' Nobody on staff was told yet.');
   return { unanswered: true, since_text: `Since ${rules.formatDeadline(since, day?.timezone)}`,
-    text: holds.map((one) => (one.taken_cents ? `The bank has taken ${rules.formatReceipt(one.taken_cents)}, and our record says that this hold ended. Nothing goes back by itself. Look at the payment and decide.${require('./again').offItsDay(booking) ? ` ${GIVES_BACK}` : ''}${untold(one)}`
+    text: holds.map((one) => (one.taken_cents ? `The bank has taken ${rules.formatReceipt(one.taken_cents)}, and our record says that this hold ended. Nothing goes back by itself. Look at the payment and decide. ${PROMISED}${require('./again').offItsDay(booking) ? ` ${GIVES_BACK}` : ''}${untold(one)}`
       : `The hold of ${rules.formatReceipt(one.cents ?? booking.price_cents)} is lost or was let go, and the bank hasn't said whether anything of it stands. It is asked again every ten minutes.${untold(one)}`)).join(' ') };
 }
 /** The reason that closes the people's gate, or null. */
@@ -100,4 +102,4 @@ function reason(list) {
   return n ? `Nobody on staff could be told about ${n === 1 ? 'a card hold' : `${n} card holds`} that ${n === 1 ? 'needs' : 'need'} a decision. ${late.some((one) => one.nobody) ? 'Give somebody a staff account.' : 'It is tried again every ten minutes.'}` : null;
 }
 
-module.exports = { GIVES_BACK, SILENT_MS, TELLING_MS, remembered, backOf, wordOf, withWord, without, takenBy, takenBills, unsettled, line, reason };
+module.exports = { PROMISED, GIVES_BACK, SILENT_MS, TELLING_MS, remembered, backOf, wordOf, withWord, without, takenBy, takenBills, unsettled, line, reason };
