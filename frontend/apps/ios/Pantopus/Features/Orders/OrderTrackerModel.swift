@@ -24,6 +24,8 @@ final class OrderTrackerModel {
     private(set) var isCancelling = false
     private(set) var isOpeningChat = false
     private(set) var isRenewingCode = false
+    /// "Yes, it arrived" is on its way.
+    private(set) var isSayingArrived = false
     /// "I'm here" is on its way, and why it wasn't taken (`OrderCarSide`).
     private(set) var isSayingHere = false
     var hereProblem: String?
@@ -32,7 +34,7 @@ final class OrderTrackerModel {
     var review: BusinessReviewModel?
     /// "Something was wrong".
     let help: OrderHelpModel
-    /// Where it goes, for one the shop brings.
+    /// Where it goes, for one the shop brings or ships.
     let address: OrderAddressModel
     /// It was reviewed here: the question isn't asked again.
     private(set) var reviewed = false
@@ -114,7 +116,8 @@ final class OrderTrackerModel {
             return answer.order
         } catch let failure as StorefrontFailure {
             guard !Task.isCancelled, mine == reads else { return nil }
-            if failure.refusal?.status == 404 {
+            if let status = failure.refusal?.status, status == 404 || status == 403 {
+                // Not theirs to see any more: its address and tracking number leave the screen too.
                 state = .gone
             } else if order == nil {
                 // One already on screen stays there.
@@ -230,6 +233,32 @@ final class OrderTrackerModel {
         } catch {
             toast = ToastMessage(text: MoneyErrorBody.message(for: error, fallback: "Couldn't open the chat. Try again."), kind: .error)
         }
+    }
+
+    /// The parcel came: the shop's payout starts to count.
+    func sayArrived() async {
+        guard !isSayingArrived else { return }
+        isSayingArrived = true
+        defer { isSayingArrived = false }
+        do {
+            let answer: StorefrontOrderResponse = try await StorefrontAPI.send(
+                StorefrontEndpoints.orderArrived(orderId: orderId), api: api
+            )
+            answered(answer.order)
+            toast = ToastMessage(text: "Thanks. Your order is finished.", kind: .success)
+        } catch let failure as StorefrontFailure {
+            // It came back, or somebody called it off, a moment ago: the page shows how it stands.
+            let movedOn = failure.refusal?.status == 409
+            toast = ToastMessage(
+                text: failure.message(or: "That didn\u{2019}t go through. Try again."),
+                kind: movedOn ? .neutral : .error
+            )
+            await read()
+        } catch {}
+    }
+
+    func numberCopied() {
+        toast = ToastMessage(text: "Tracking number copied.", kind: .success)
     }
 
     func addressSaved() {

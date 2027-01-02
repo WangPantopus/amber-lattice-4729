@@ -193,9 +193,14 @@ internal fun OrderSettingsSheet(
     onSave: (Map<String, Any?>) -> Unit,
     onDismiss: () -> Unit,
     deliverySettings: DeliverySettingsViewModel = hiltViewModel(),
+    shippingSettings: ShippingSettingsViewModel = hiltViewModel(),
 ) {
     val delivery by deliverySettings.ui.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { deliverySettings.look() }
+    val shipping by shippingSettings.ui.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        deliverySettings.look()
+        shippingSettings.look()
+    }
     var form by remember(saved) { mutableStateOf(OrderSettingsForm(saved)) }
     val canEdit = saved.canEdit == true
     val canEditMoney = canEdit && saved.canEditMoney == true
@@ -329,6 +334,7 @@ internal fun OrderSettingsSheet(
         }
         if (saved.carSideEnabled != null) CarSideSetting(form, canEdit) { form = it }
         DeliverySettingsWayIn(delivery, onOpen = deliverySettings::open)
+        ShippingSettingsWayIn(shipping, onOpen = shippingSettings::open)
         // Here once somebody has turned them off (contract 15, section 6.4).
         if (saved.tableRequestsOff != null) {
             CommerceCard {
@@ -375,6 +381,7 @@ internal fun OrderSettingsSheet(
         }
     }
     if (delivery.open) DeliverySettingsSheet(delivery, deliverySettings)
+    if (shipping.open) ShippingSettingsSheet(shipping, shippingSettings)
 }
 
 /** Pickup on a later day: how far ahead, how much notice, how long each window is and how many orders it takes. */

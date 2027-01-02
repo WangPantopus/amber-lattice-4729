@@ -127,9 +127,24 @@ async function crew(day, { plain = null, ...notice }) {
   return undefined;
 }
 
+/** Of these people the ones who open none of the day's homes, for example whoever set it up and may no longer edit it. Who can't be looked up counts as one of them. */
+async function withoutHomes(day, people) {
+  const inside = new Set([await getBusinessPrimaryOwnerId(day.business_user_id).catch(() => null), ...(day.assigned_user_ids || [])].filter(Boolean).map(String));
+  const closed = [];
+  for (const id of people.map(String)) {
+    if (!inside.has(id) && !await require('./days').opensHomes(day, id).catch(() => false)) closed.push(id); // eslint-disable-line no-await-in-loop -- one person, seldom two
+  }
+  return closed;
+}
+
+/** What is about one home (`booking`) is told only to who may open it. The others hear that the day changed: once a day, and neither what nor which home. */
 async function tellCrew(day, { type, title, body: said = null, booking = null, mail = false, push = true, button = 'Open the Crew Day', link = null, key = null, to = null }) {
   const body = again.truly(booking, said, 'crew', [day.title]);
-  const people = to || await crewPeople(day);
+  const all = to || await crewPeople(day);
+  const closed = booking ? await withoutHomes(day, all) : [];
+  if (closed.length) await notify(closed, { type: visit('changed'), title: `${day.title} changed`, body: 'Open it to see where it stands now.', link: links.crewDay(day), push: false, key: `crew-day-changed:${day.id}:${rules.todayIn(day.timezone)}`, metadata: { crew_day_id: day.id, business_id: day.business_user_id } });
+  const people = closed.length ? all.filter((id) => !closed.includes(String(id))) : all;
+  if (!people.length) return;
   const where = link || (booking ? links.crewHome(day, booking) : links.crewDay(day));
   const told = await notify(people, { type, title, body, link: where, push, key, metadata: { crew_day_id: day.id, business_id: day.business_user_id, ...(booking ? { booking_id: booking.id } : {}) } });
   if (mail && told.length) {
@@ -237,7 +252,7 @@ async function dayConfirmed(day, booking) {
     return;
   }
   if (rules.waitsForBank(booking)) {
-    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. Your bank hasn't answered about your change of cards yet, so we can't say that your visit is held. Your spot waits for your bank until ${by(rules.bankUntil(booking, day), day)}, and we go on asking. Nothing was charged.`, button: 'See your visit' });
+    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. Your bank hasn't answered about your change of cards yet, so we can't say that your visit is held. Your spot waits for your bank until ${by(rules.bankUntil(booking, day), day)}, and we go on asking.${rules.unknownCard(booking) ? ' Please don\'t try again yet.' : ' Nothing was charged.'}`, button: 'See your visit' });
     return;
   }
   // It goes ahead, but not yet for a home whose card was refused.
@@ -541,15 +556,19 @@ async function walkUpOver(day, booking) {
 async function homeLeft(day, booking, wasReserved) {
   await crew(day, { type: visit('booking_cancelled'), title: wasReserved ? 'A home cancelled' : 'A home withdrew its request', body: `${day.title}.${wasReserved ? ' Every other price stays the same.' : ''}`, booking, push: wasReserved });
 }
-async function homeNeedsCard(day, booking) {
-  if (rules.waitsForBank(booking)) {
-    await crew(day, { type: visit('home_card'), title: 'A home\'s card is being checked', body: `${day.title}: ${again.bankTook(booking) ? 'Pantopus is looking into it. It keeps its spot meanwhile' : `its bank hasn't answered about a change of cards. It keeps its spot until ${by(rules.bankUntil(booking, day), day)}`}, and doesn't count until its card holds.`, booking, push: false });
-    return;
-  }
-  await crew(day, { type: visit('home_card'), title: 'A home\'s card needs attention', body: `${day.title}: it's off the route until the household fixes it${Date.parse(booking.hold_fix_by) > Date.now() ? `, by ${by(booking.hold_fix_by, day)}` : ''}.`, booking, push: false });
+/** Of the people a day is told to, those who plan it. Nobody when the team can't be read: then it stands on the day's page alone. */
+async function planners(day) {
+  const may = new Set((await getTeamMembersWithPermissions(day.business_user_id, ['profile.edit']).catch(() => [])).map(String));
+  const owner = String(await getBusinessPrimaryOwnerId(day.business_user_id).catch(() => null));
+  return (await crewPeople(day)).filter((id) => may.has(id) || id === owner);
 }
-async function homeReleasedForCard(day, booking, { silent = false } = {}) {
-  await crew(day, { type: visit('home_released'), title: 'A spot opened', body: `${day.title}: a home's ${silent ? 'bank didn\'t answer about its card' : 'card wasn\'t fixed'} in time, so it was released.`, booking });
+/** A home isn't on the route yet: until when it can come back, and never why (./sure.js). The people who only work the route hear nothing. */
+async function homeNeedsCard(day, booking) {
+  const until = require('./sure').backUntil(booking, day);
+  await crew(day, { type: visit('home_not_yet'), title: 'A home isn\'t on the route yet', body: `${day.title}: ${until ? `it can come back until ${by(until, day)}.` : 'it keeps its spot meanwhile.'}`, booking, push: false, to: await planners(day) });
+}
+async function homeReleasedForCard(day, booking) {
+  await crew(day, { type: visit('home_released'), title: 'A spot opened', body: `${day.title}: a home that wasn't on the route yet didn't come back in time.`, booking, to: await planners(day) });
 }
 async function extraAnswered(day, booking) {
   const yes = booking.extra.status === 'approved';
@@ -642,8 +661,16 @@ async function demandShort(day, homes) {
 }
 /** Whether a crew may read that nobody was charged: only where no money of any home was taken, went back or is still being asked about, and not while that can't be looked up. */
 const nobodyCharged = async (day) => ((await store.bookingsByDay([day.id]).catch(() => null))?.get(String(day.id)) || [{ proposal: { letting_go: { taken_cents: 1 } } }]).every(again.untouched);
+/** What became of the whole day. Whoever opens none of its homes reads nothing about money, whether some of it is stuck or not: also a sentence that is missing would tell them. */
+async function dayOver(day, notice, body) {
+  const all = await crewPeople(day);
+  const closed = await withoutHomes(day, all);
+  const open = all.filter((id) => !closed.includes(String(id)));
+  if (open.length) await crew(day, { ...notice, body: body(await nobodyCharged(day)), to: open });
+  if (closed.length) await crew(day, { ...notice, body: body(false), to: closed });
+}
 async function dayFellThrough(day) {
-  await crew(day, { type: visit('fell_through'), title: `${day.title} isn't going ahead`, body: `The minimum wasn't reached. We told every home${await nobodyCharged(day) ? ', and nobody was charged' : ''}.`, mail: true });
+  await dayOver(day, { type: visit('fell_through'), title: `${day.title} isn't going ahead`, mail: true }, (nobody) => `The minimum wasn't reached. We told every home${nobody ? ', and nobody was charged' : ''}.`);
 }
 async function dayApproved(day) {
   await crew(day, { type: visit('approved'), title: 'Your Crew Day is open', body: 'Share the link or print the card.', mail: true, button: 'Share it' });
@@ -657,7 +684,7 @@ async function dayPrepared(day) {
   await crew(day, { type: visit('prepared'), title: 'Pantopus set up a Crew Day for you', body: 'Check the date, homes, scope, price and fee. Nobody can open the link until you approve it.', mail: true, button: 'Check and approve', to: to?.length ? to : null });
 }
 async function dayCancelledForCrew(day) {
-  await crew(day, { type: visit('day_cancelled'), title: `Pantopus called off ${day.title}`, body: `${day.cancel_reason}${await nobodyCharged(day) ? ' Nobody was charged.' : ''}`, mail: true });
+  await dayOver(day, { type: visit('day_cancelled'), title: `Pantopus called off ${day.title}`, mail: true }, (nobody) => `${day.cancel_reason}${nobody ? ' Nobody was charged.' : ''}`);
 }
 /** The reminder a home asked for (./season.js). Answers whether it went out. `day`: the crew's next one near that home, or null. */
 async function season(booking, { crew: by, day, stopToken }) {
@@ -968,11 +995,14 @@ async function bankWaits(day, booking, debit, { canSwitch }) {
   if (canSwitch) await household(day, booking, { type: visit('card_problem'), title: 'Your bank account can\'t pay this visit', body: `Nothing was charged. Go back to your card on your visit's page, and it pays the ${sum} for ${day.title}.`, button: 'Go back to your card', key: `bank-waits:${debit.id}` })
     .catch((err) => logger.warn('crewDay.bank_waits_home', { bookingId: booking.id, error: err.message }));
 }
-/** To whoever connected a calendar, once: it isn't counted any more. */
+/** To whoever connected a calendar, once: it isn't counted any more. Answers whether that stands now, written here or before. */
 async function calendarOver(businessUserId, userId, { id, mark, label }) {
   await people([userId], { type: visit('problem'), title: `Your ${label} calendar isn't connected any more`, link: links.crewList({ business_user_id: businessUserId }), button: 'Open your Crew Days', mail: true,
     body: `${label} doesn't let Pantopus read it now. We deleted its busy times, so new visits can land on them. Open Calendars under your Crew Days to connect it again.`,
     key: `crew-day-calendar-over:${id}:${mark}`, why: 'You got this because you connected a calendar to Pantopus.' });
+  const { count, error } = await supabaseAdmin.from('Notification').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('idempotency_key', `crew-day-calendar-over:${id}:${mark}:${userId}`);
+  if (error) throw new Error(error.message);
+  return count > 0;
 }
 /** To staff, once a day: a calendar can't be read because of something of ours. */
 async function calendarKeys(provider, label) {

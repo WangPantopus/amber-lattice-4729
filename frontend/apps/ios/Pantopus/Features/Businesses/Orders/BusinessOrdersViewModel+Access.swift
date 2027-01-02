@@ -60,7 +60,7 @@ extension BusinessOrdersViewModel {
 
     /// Not an answer that was asked for before the step this screen shows. What is news was heard now.
     func isNews(_ order: BusinessOrderDTO) -> Bool {
-        guard order.delivery?.rev ?? 0 >= shown(order).delivery?.rev ?? 0 else { return false }
+        guard order.core.stepRev ?? 0 >= shown(order).core.stepRev ?? 0 else { return false }
         heardCount += 1
         heardAt[order.id] = heardCount
         return true

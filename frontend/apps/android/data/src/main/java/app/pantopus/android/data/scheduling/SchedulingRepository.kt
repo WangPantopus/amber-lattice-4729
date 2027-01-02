@@ -94,6 +94,7 @@ import app.pantopus.android.data.api.models.scheduling.ReviewedBooking
 import app.pantopus.android.data.api.models.scheduling.RsvpRequest
 import app.pantopus.android.data.api.models.scheduling.RulesRequest
 import app.pantopus.android.data.api.models.scheduling.RulesResponse
+import app.pantopus.android.data.api.models.scheduling.SameProviderResponse
 import app.pantopus.android.data.api.models.scheduling.ScheduleResponse
 import app.pantopus.android.data.api.models.scheduling.SchedulingOkResponse
 import app.pantopus.android.data.api.models.scheduling.TeamPerformanceResponse
@@ -538,6 +539,8 @@ open class SchedulingRepository
         open suspend fun getMyPackages(): NetworkResult<MyPackagesResponse> = safeApiCall { api.getMyPackages() }
 
         open suspend fun getMyBookings(): NetworkResult<GetBookingsResponse> = safeApiCall { api.getMyBookings() }
+
+        open suspend fun sameProviderFor(id: String): NetworkResult<SameProviderResponse> = safeApiCall { api.sameProviderFor(id) }
 
         open suspend fun getMyWaitlist(): NetworkResult<MyWaitlistResponse> = safeApiCall { api.getMyWaitlist() }
 

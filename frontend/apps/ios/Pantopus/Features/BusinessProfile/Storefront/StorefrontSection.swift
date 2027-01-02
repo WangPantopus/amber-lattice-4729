@@ -64,10 +64,11 @@ struct StorefrontSection: View {
         let hidesSome = !isNarrowed && found.count > shownFirst
         return VStack(alignment: .leading, spacing: Spacing.s0) {
             BizSectionHeader(
-                title: "Order for pickup",
+                title: storefront.commerce.ways.isEmpty ? "Order for pickup" : "Order",
                 seeAll: hidesSome ? (showsAll ? "Show fewer" : "See all \(found.count)") : nil
             ) { withAnimation(.easeInOut(duration: 0.2)) { showsAll.toggle() } }
             notice
+            if !storefront.commerce.ways.isEmpty { ways.padding(.bottom, Spacing.s2) }
             if storefront.isLong { searchBox.id(MenuSearch.mark).padding(.bottom, Spacing.s2) }
             if storefront.categories.count > 1 { pills.padding(.bottom, Spacing.s2) }
             let shown = hidesSome && !showsAll ? Array(found.prefix(shownFirst)) : found
@@ -124,6 +125,29 @@ struct StorefrontSection: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, Spacing.s2)
         }
+    }
+
+    /// The ways beside pickup: what each costs, from when it is free and the smallest order.
+    private var ways: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            ForEach(storefront.commerce.ways, id: \.kind) { way in
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                    Icon(way.kind == "delivery" ? .truck : .package, size: 16, color: Theme.Color.business)
+                        .accessibilityHidden(true)
+                    Text(way.text)
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("storefront.ways")
     }
 
     private var searchBox: some View {
@@ -297,6 +321,13 @@ struct StorefrontItemWords: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("storefront.item.onlyAt")
+            }
+            if let ways = item.waysText {
+                Text(ways)
+                    .scaledFont(12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("storefront.item.ways")
             }
             let line = isStacked
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
