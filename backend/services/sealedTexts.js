@@ -2,7 +2,9 @@
 
 /**
  * Everything that is stored sealed for a home's sake, looked at as a whole (P35): the address of an order, the place a delivery photo was
- * taken, the note on how to get in that a request on Dispatch has, and who a booking is for (a child, a pet). What seals them is dispatch/sealing.js, one key for each purpose.
+ * taken, and the note on how to get in that a request on Dispatch has. What seals them is dispatch/sealing.js, one key for each purpose.
+ *
+ * Who a booking is for (a child, a pet) is kept the same way, and is one of them.
  *
  * For changing a key, and for the staff page that says how it stands. Counts and record ids come out of here, never what a text says.
  */

@@ -14,12 +14,13 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 
--- reseal_private_text is replaced below by the body of 20261231130662 with one kind added. On a newer one that body would be lost.
+-- reseal_private_text is replaced below by the body of 20261231130755 with one kind added. On any other, that one's kinds would be lost.
 DO $guard$
 DECLARE live text := pg_get_functiondef('public.reseal_private_text(text,uuid,text,text)'::regprocedure);
 BEGIN
-  IF (length(live) - length(replace(live, 'p_kind = ''', ''))) / length('p_kind = ''') <> 3 OR position('''delivery_place''' IN live) = 0 THEN
-    RAISE EXCEPTION 'reseal_private_text isn''t that of 20261231130662 any more: start from its newest body and add booking_for_whom to it';
+  IF (length(live) - length(replace(live, 'p_kind = ''', ''))) / length('p_kind = ''') <> 4
+    OR position('''delivery_place''' IN live) = 0 OR position('''crew_day_access''' IN live) = 0 THEN
+    RAISE EXCEPTION 'reseal_private_text isn''t that of 20261231130755: start from its newest body and add booking_for_whom to it';
   END IF;
 END $guard$;
 
@@ -80,7 +81,7 @@ BEGIN
   RETURN v_gone;
 END $function$;
 
--- That of 20261231130662, with booking_for_whom.
+-- That of 20261231130755, with booking_for_whom.
 CREATE OR REPLACE FUNCTION public.reseal_private_text(p_kind text, p_id uuid, p_before text, p_after text)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -97,6 +98,8 @@ BEGIN
      WHERE id = p_id AND delivery_proof->>'place' = p_before AND address_cleared_at IS NULL;
   ELSIF p_kind = 'access_note' THEN
     UPDATE "Dispatch" SET access_grant_encrypted = p_after WHERE id = p_id AND access_grant_encrypted = p_before;
+  ELSIF p_kind = 'crew_day_access' THEN
+    UPDATE "CrewDayBooking" SET access_note_sealed = p_after WHERE id = p_id AND access_note_sealed = p_before;
   ELSIF p_kind = 'booking_for_whom' THEN
     UPDATE "Booking" SET for_whom = jsonb_build_object('sealed', p_after) WHERE id = p_id AND for_whom->>'sealed' = p_before;
   ELSE RAISE EXCEPTION 'reseal_private_text: % is not kept here', p_kind; END IF;
