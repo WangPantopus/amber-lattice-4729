@@ -16,10 +16,10 @@ const REASONS: { key: DeclineReason; label: string }[] = [
 ];
 
 /** Where the money of an order paid ahead goes: each part to where it came from. What a card paid is less than the total where a gift card paid all of it or a part. */
-function moneyWords({ total_cents: total, total_text: text, amount_due_cents: byCard = total, payment_state: state, refunded_cents: back, delivery, gift_card: giftCard }: QueueOrder, accepted: boolean): string {
+function moneyWords({ total_cents: total, total_text: text, amount_due_cents: byCard = total, payment_state: state, refunded_cents: back, delivery, shipping, gift_card: giftCard }: QueueOrder, accepted: boolean): string {
   if (!total) return 'Nothing was charged.';
   // With a gift card in it, the server knows which part of it went back already.
-  if (accepted && state === 'partially_refunded') return delivery && !giftCard ? `The rest, ${formatCents(total - (back ?? 0))}, goes back to their card.` : 'The rest of the money goes back to them.';
+  if (accepted && state === 'partially_refunded') return (delivery || shipping) && !giftCard ? `The rest, ${formatCents(total - (back ?? 0))}, goes back to their card.` : 'The rest of the money goes back to them.';
   if (byCard === total) return accepted ? `${text} goes back to their card.` : 'The hold on their card is released.';
   if (!byCard) return accepted ? `${text} goes back to their gift card.` : 'Nothing is taken from their gift card.';
   return accepted ? `${formatCents(total - byCard)} goes back to their gift card and ${formatCents(byCard)} to their card.` : 'The hold on their card is released, and nothing is taken from their gift card.';
