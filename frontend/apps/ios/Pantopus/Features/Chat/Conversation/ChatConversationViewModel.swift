@@ -2410,10 +2410,21 @@ public final class ChatConversationViewModel {
         return false
     }
 
+    /// Somebody in danger: the answer stands below their words at once, and nothing leaves the phone (`AIUrgentWords`).
+    private func answeredUrgent(_ text: String) -> Bool {
+        guard let answer = AIUrgentWords.answer(to: text) else { return false }
+        sendLimitNotice = nil
+        messages.append(localMessage(id: "ai_user_\(UUID().uuidString)", text: text, userId: currentUserId, type: "text"))
+        messages.append(localMessage(id: "ai_assistant_\(UUID().uuidString)", text: answer, userId: "ai", type: "ai_reply"))
+        rebuild()
+        return true
+    }
+
     /// `sentAgain`: the question a reply couldn't answer before the identity
     /// check, sent once the check passed. It is already in the thread, so it
     /// isn't shown a second time, and it carries no files.
     private func sendAIMessage(_ text: String, sentAgain: Bool = false) async {
+        if answeredUrgent(text) { return }
         guard await mayAskAI(text, sentAgain: sentAgain) else { return }
         let outgoing: AIOutgoing? = sentAgain ? nil : await outgoingAIMessage(text)
         guard sentAgain || outgoing != nil else { return }

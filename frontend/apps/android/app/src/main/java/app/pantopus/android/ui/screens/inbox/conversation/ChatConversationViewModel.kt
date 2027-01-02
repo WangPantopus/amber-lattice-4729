@@ -14,6 +14,7 @@ import app.pantopus.android.data.ai.AIChatStreamEvent
 import app.pantopus.android.data.ai.AIConversationSession
 import app.pantopus.android.data.ai.AIPdfCheck
 import app.pantopus.android.data.ai.AIScreenContext
+import app.pantopus.android.data.ai.AIUrgentWords
 import app.pantopus.android.data.ai.AiNotice
 import app.pantopus.android.data.api.models.ai.AICardStateDto
 import app.pantopus.android.data.api.models.chats.ChatAskKindDto
@@ -2041,6 +2042,7 @@ class ChatConversationViewModel
             text: String,
             sentAgain: Boolean = false,
         ) {
+            if (answeredUrgent(text)) return
             _isAiStreaming.value = true
             aiStreamJob =
                 viewModelScope.launch {
@@ -2240,6 +2242,16 @@ class ChatConversationViewModel
         ): Boolean {
             if (aiNotice?.allows() != false) return false
             if (!sentAgain && _composerText.value.isBlank()) _composerText.value = text
+            return true
+        }
+
+        /** Somebody in danger: the answer stands below their words at once, and nothing leaves the phone ([AIUrgentWords]). */
+        private fun answeredUrgent(text: String): Boolean {
+            val answer = AIUrgentWords.answer(text) ?: return false
+            _sendLimitNotice.value = null
+            messages.add(localMessage("ai_user_${UUID.randomUUID()}", text, currentUserId, "text"))
+            messages.add(localMessage("ai_assistant_${UUID.randomUUID()}", answer, "ai", "ai_reply"))
+            rebuild()
             return true
         }
 
