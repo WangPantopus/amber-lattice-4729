@@ -166,8 +166,9 @@ struct BookingDetailView: View {
                         requesterCard(booking).schedulingSection(.leading, order: 4, spacing: Spacing.s3)
                         Group { locationCard }.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
                         Group { assignedMemberCard(booking) }.schedulingSection(.trailing, order: 6, spacing: Spacing.s3)
-                        Group { intakeCard(booking) }.schedulingSection(.trailing, order: 7, spacing: Spacing.s3)
-                        timelineCard.schedulingSection(.trailing, order: 8, spacing: Spacing.s3)
+                        Group { reservedCard }.schedulingSection(.trailing, order: 7, spacing: Spacing.s3)
+                        Group { intakeCard(booking) }.schedulingSection(.trailing, order: 8, spacing: Spacing.s3)
+                        timelineCard.schedulingSection(.trailing, order: 9, spacing: Spacing.s3)
                     }
                 }
                 .wideColumnsMargins()

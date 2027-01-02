@@ -144,6 +144,8 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
     public var cancelText: String?
     /// Where it happens, in the server's words.
     public var whereText: String?
+    /// "Room 2 and Chair 1": what a business's booking holds, for its own team.
+    public var reservedText: String?
     /// A business's cancelled or declined booking that took a payment: how giving it back stands now, with the
     /// business's sentence (`business_message`) and whether Try again is offered.
     public var cancellationPayment: BookingCancellationDTO?
@@ -156,6 +158,7 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
         case reassignCandidates = "reassign_candidates"
         case payLink = "pay_link"
         case whereText = "where_text"
+        case reservedText = "reserved_text"
         case cancelText = "cancel_text"
         case cancellationPayment = "cancellation_payment"
         case quoteVisit = "quote_visit"

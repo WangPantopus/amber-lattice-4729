@@ -216,6 +216,17 @@ extension BookingDetailView {
         }
     }
 
+    /// What of the business's this visit holds. The customer's booking never says.
+    @ViewBuilder
+    var reservedCard: some View {
+        if let reserved = viewModel.detail?.reservedText, !reserved.isEmpty, viewModel.businessId != nil {
+            detailCard(overline: "Reserved", icon: .doorOpen) {
+                infoRow(icon: .doorOpen, value: reserved, sub: "Held for this visit")
+            }
+            .accessibilityIdentifier("scheduling.bookingDetail.reserved")
+        }
+    }
+
     @ViewBuilder
     func intakeCard(_ booking: BookingDTO) -> some View {
         if booking.intakeAnswers?.dictValue?.isEmpty == false {

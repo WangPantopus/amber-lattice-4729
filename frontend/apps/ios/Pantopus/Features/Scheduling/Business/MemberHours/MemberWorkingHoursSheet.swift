@@ -109,8 +109,7 @@ struct MemberWorkingHoursSheet: View {
                     BizNote(
                         tone: .info,
                         icon: .info,
-                        text: "You haven't set hours of your own yet, so you're booked whenever the business is open. "
-                            + "These are a start: they count once you save them."
+                        text: "You haven't set hours of your own yet. These are a start: they count once you save them."
                     )
                     .accessibilityIdentifier("memberHoursNeverSet")
                     .schedulingSection(.leading, order: -1, isFirst: true)

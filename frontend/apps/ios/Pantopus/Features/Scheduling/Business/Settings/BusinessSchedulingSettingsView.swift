@@ -13,6 +13,7 @@ import SwiftUI
 // swiftlint:disable file_length
 struct BusinessSchedulingSettingsView: View {
     @State private var model: BusinessSchedulingSettingsViewModel
+    @State private var resources: BusinessResourcesViewModel?
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -21,6 +22,7 @@ struct BusinessSchedulingSettingsView: View {
         client: SchedulingClient = .shared
     ) {
         _model = State(wrappedValue: BusinessSchedulingSettingsViewModel(owner: owner, push: push, client: client))
+        _resources = State(wrappedValue: owner.businessIdValue.map { BusinessResourcesViewModel(businessId: $0) })
     }
 
     var body: some View {
@@ -33,6 +35,7 @@ struct BusinessSchedulingSettingsView: View {
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .top) { savedToast.besideFold() }
         .task { await model.load() }
+        .task { await resources?.load() }
         .sheet(isPresented: $model.showTimezoneSheet) {
             TimezoneSelectorSheet(
                 selectedIdentifier: model.timezone,
@@ -72,9 +75,14 @@ struct BusinessSchedulingSettingsView: View {
                 WideColumns {
                     confirmationCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
                     schedulingGroup.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
-                    notificationsGroup.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
-                    if !model.isGated { paymentsGroup.schedulingSection(.trailing, order: 3, spacing: Spacing.s3) }
-                    if model.isGated { gatedNote.schedulingSection(.trailing, order: 4, spacing: Spacing.s3) }
+                    // The whole team reads these, so they aren't dimmed with the rest.
+                    if let list = resources?.list {
+                        BusinessResourcesGroup(list: list) { model.push(.businessResources(owner: model.owner)) }
+                            .schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                    }
+                    notificationsGroup.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                    if !model.isGated { paymentsGroup.schedulingSection(.trailing, order: 4, spacing: Spacing.s3) }
+                    if model.isGated { gatedNote.schedulingSection(.trailing, order: 5, spacing: Spacing.s3) }
                 }
 
                 Color.clear.frame(height: Spacing.s8)

@@ -183,6 +183,8 @@ enum SchedulingRouter {
             TeamBookingAvailabilityStubView(viewModel: TeamBookingAvailabilityStubViewModel(owner: owner, tz: tz, push: push))
         case let .businessSchedulingSettings(owner):
             BusinessSchedulingSettingsStubView(viewModel: BusinessSchedulingSettingsStubViewModel(owner: owner, push: push))
+        case let .businessResources(owner):
+            BusinessResourcesView(businessId: owner.businessIdValue ?? "")
         // I14 — Payments & Payouts
         case let .paymentsSetup(owner):
             if case let .business(id) = owner {
