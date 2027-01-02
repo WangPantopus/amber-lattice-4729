@@ -101,6 +101,9 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   // A "What do you need?" request (Track A): the person's own page for it.
   m = path.match(one(`dispatch/(${UUID})`));
   if (m) return `/app/dispatch/${m[1]}`;
+  // A street's Crew Day, by its share code.
+  m = path.match(one('crew-day/([a-hjkmnp-z2-9]{8})'));
+  if (m) return `/crew-day/${m[1]}`;
   // A business's private quote request, or the job it became (Track A).
   m = path.match(one(`business/(${UUID})/dispatch/(${UUID})`));
   if (m) return `/app/businesses/${m[1]}/dispatch/${m[2]}`;
