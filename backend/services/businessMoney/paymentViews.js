@@ -141,7 +141,7 @@ async function detail(payment) {
     payout_text: payoutText(payment, await shared.businessTimeZone(refunds.businessOf(payment))),
     method_text: payment.metadata?.method_text || 'Card',
     receipt_mail_id: payment.metadata?.receipt_mail_id || null,
-    refundable: refunds.refundableOf(payment, credit),
+    refundable: await refunds.withWhoLooks(payment, refunds.refundableOf(payment, credit)),
     tip_note: payment.tip_cents ? 'A partial refund leaves the tip with you; a full refund returns it.' : null,
   };
 }
