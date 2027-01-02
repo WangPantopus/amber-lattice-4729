@@ -611,8 +611,9 @@ async function onRefundRecorded(payment) {
   }
   // A home on a street day shows its refund, whoever made it.
   if (payment?.metadata?.crew_day_booking_id) await require('../crewDay/money').onRefundRecorded(payment);
-  // A task's payment is priced and paid out by the wallet: only what its customer paid in all is counted again.
-  if (payment?.gig_id && payment.payer_id) await require('../businessCustomers').recountBusinessCustomer(businessOf(payment), payment.payer_id);
+  // A task's payment is priced and paid out by the wallet: only what its customer paid in all is counted again. Not while a refund is on its way:
+  // the payment counts for nothing then, and a customer of one task would read as never having paid. This runs again once it is done, or has failed.
+  if (payment?.gig_id && payment.payer_id && payment.payment_status !== 'refund_pending') await require('../businessCustomers').recountBusinessCustomer(businessOf(payment), payment.payer_id);
   if (!payment || payment.gig_id || !REPRICEABLE.includes(kindOf(payment))) return;
   // A hold with no refund request yet may be the one about to be reserved: only one left behind is given back here.
   if (kindOf(payment) === 'package') await settlePackageHolds(payment, { orphanMinutes: LEFT_BEHIND_MINUTES });
