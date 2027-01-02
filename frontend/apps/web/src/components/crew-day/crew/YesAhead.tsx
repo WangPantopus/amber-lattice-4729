@@ -41,7 +41,7 @@ export default function YesAhead({ businessId, ahead, busy, onSay, onBack }: { b
           <button type="submit" className={secondaryButton} disabled={Boolean(busy)}><Busy on={busy === 'ahead'}>Say yes now</Busy></button>
         </form>
       )}
-      {can.take_back && <button type="button" className={`${secondaryButton} mt-4`} disabled={Boolean(busy)} onClick={() => { clear(); onBack(refused); }}><Busy on={busy === 'ahead-back'}>Take it back</Busy></button>}
+      {can.take_back && <button type="button" className={`${secondaryButton} mt-4`} disabled={Boolean(busy)} onClick={() => { clear(); onBack(refused); }}><Busy on={busy === 'ahead-back'}>Take my yes back</Busy></button>}
       {problem && <div className="mt-3 space-y-2"><Problem>{problem.text}</Problem>{problem.calendar && <Link href={`/app/businesses/${businessId}/crew-days/calendar`} className={secondaryButton}>Your calendar</Link>}</div>}
     </Card>
   );
