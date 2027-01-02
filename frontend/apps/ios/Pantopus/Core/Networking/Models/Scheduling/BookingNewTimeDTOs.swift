@@ -42,7 +42,7 @@ public struct BookingNewTimeDTO: Decodable, Sendable, Hashable {
     }
 }
 
-/// `POST /api/scheduling/my-bookings/:bookingId/new-time`.
+/// `POST /api/scheduling/my-bookings/:bookingId/new-time`, and `POST /api/public/booking/:token/new-time`.
 public struct BookingNewTimeBody: Encodable, Sendable {
     public let startAt: String
     public let accept: Bool
@@ -56,4 +56,23 @@ public struct BookingNewTimeBody: Encodable, Sendable {
         case accept
         case startAt = "start_at"
     }
+}
+
+/// What `POST /api/public/booking/:token/new-time` answers: the booking as it stands.
+struct LinkNewTimeResponse: Decodable {
+    struct Booking: Decodable {
+        let status: String
+        let startAt: String?
+        let endAt: String?
+        let newTime: BookingNewTimeDTO?
+
+        private enum CodingKeys: String, CodingKey {
+            case status
+            case startAt = "start_at"
+            case endAt = "end_at"
+            case newTime = "new_time"
+        }
+    }
+
+    let booking: Booking
 }

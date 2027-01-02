@@ -200,8 +200,7 @@ extension CustomerHubViewModel {
         return switch row.status {
         case "to_pay": waitsToBePaid
         case "requested": page.booking.status == "pending" && !waitsToBePaid
-        // A new time is suggested: the page doesn't say so.
-        case "new_time": ["pending", "confirmed"].contains(page.booking.status)
+        case "new_time": page.booking.newTime != nil
         default: row.status == page.booking.status
         }
     }
