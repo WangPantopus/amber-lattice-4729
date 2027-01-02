@@ -203,6 +203,7 @@ import app.pantopus.android.ui.screens.businesses.mode.subs
 import app.pantopus.android.ui.screens.businesses.money.BUSINESS_CUSTOMERS_FILTER_KEY
 import app.pantopus.android.ui.screens.businesses.money.BusinessCustomersScreen
 import app.pantopus.android.ui.screens.businesses.money.BusinessMoneyScreen
+import app.pantopus.android.ui.screens.businesses.money.BusinessPaymentWanted
 import app.pantopus.android.ui.screens.businesses.money.BusinessStatementScreen
 import app.pantopus.android.ui.screens.businesses.orders.BUSINESS_ORDERS_ID_KEY
 import app.pantopus.android.ui.screens.businesses.orders.BUSINESS_ORDERS_ORDER_KEY
@@ -4426,6 +4427,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessOwner -> {
+                // `?tab=money&payment=`: Money opens that payment once it has loaded.
+                if (pending.section == "money") pending.opens?.let { BusinessPaymentWanted.want(pending.businessId, it) }
                 // Business Mode (NAV-6): a business the person works in opens in its mode, on the tab and sub-tab the
                 // link's section names; anything else opens as it always has.
                 // Tapped on Today: only that page, over Today, so the first Back returns there.
@@ -4873,6 +4876,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // again once the phone is back online if that read failed.
     LaunchedEffect(bizContext?.id) { if (bizContext != null) switcher.loadAccess() }
     LaunchedEffect(online) { if (online && bizContext != null && switcherState.contextAccessFailed) switcher.loadAccess() }
+    // It may have changed while the app was away: the tabs follow the read.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (bizContext != null) switcher.loadAccess() }
     // That later read brings the tabs up to date; it never opens the business over what the person does by then.
     LaunchedEffect(switcherState.contextAccessFailed) { if (bizContext != null && switcherState.contextAccessFailed) bizReopened = true }
     // No longer on that business's team: back to Personal.
@@ -11032,6 +11037,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         refusal = "You don't have permission to see this business's money.",
                         allows = { access -> access.canOpenMoney },
                         onBack = { navController.popBackStack() },
+                        onRefused = BusinessPaymentWanted::clear,
                     ) { access ->
                         BusinessMoneyScreen(
                             canOpenPayouts = access.canOpenPayments,
@@ -12834,6 +12840,7 @@ private fun BusinessModeTab(
                     refusal = "You don't have permission to see this business's money.",
                     allows = { it.canOpenMoney },
                     onBack = home,
+                    onRefused = BusinessPaymentWanted::clear,
                 ) { gate ->
                     BusinessMoneyScreen(
                         canOpenPayouts = gate.canOpenPayments,

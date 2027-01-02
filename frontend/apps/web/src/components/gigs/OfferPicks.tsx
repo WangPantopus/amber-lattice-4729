@@ -40,7 +40,7 @@ interface Offer {
 
 const WAITING = ['pending', 'countered', 'pending_payment'];
 
-export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = false, asked = null, actorId = null }: { /** Whose Task this is: with a quote from a business there, "nobody has offered" would be wrong. */ actorId?: string | null; /** The one Pantopus asks the poster's bank for by itself: there is no payment of theirs to finish. */ asked?: api.deals.ComparedBid | null; gigId: string; gigStatus: string; refreshKey?: number; /** Compare bids is there: an offer opens on it, with what it includes, before it can be booked. */ compare?: boolean }) {
+export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = false, asked = null, actorId = null, onWaiting }: { /** Whether an offer is there for the poster, once they are read. */ onWaiting?: (waiting: boolean) => void; /** Whose Task this is: with a quote from a business there, "nobody has offered" would be wrong. */ actorId?: string | null; /** The one Pantopus asks the poster's bank for by itself: there is no payment of theirs to finish. */ asked?: api.deals.ComparedBid | null; gigId: string; gigStatus: string; refreshKey?: number; /** Compare bids is there: an offer opens on it, with what it includes, before it can be booked. */ compare?: boolean }) {
   const router = useRouter();
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -82,6 +82,8 @@ export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = fal
 
   const quoted = useSeenQuotes(actorId, gigId);
   const shown = (offers || []).filter((offer) => offer.being_booked || [...WAITING, 'accepted'].includes(offer.status));
+  const waiting = shown.some((offer) => offer.status !== 'accepted');
+  useEffect(() => { onWaiting?.(waiting); }, [onWaiting, waiting]);
   const lapses = shown.filter((offer) => offer.status === 'pending' && offer.expires_at).map((offer) => String(offer.expires_at)).sort()[0];
 
   return (

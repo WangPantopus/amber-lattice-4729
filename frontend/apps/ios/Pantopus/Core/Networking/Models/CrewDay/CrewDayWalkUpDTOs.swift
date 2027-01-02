@@ -27,6 +27,8 @@ struct CrewDayTodayDTO: Decodable, Hashable {
 struct CrewDayWalkUpDTO: Decodable, Hashable {
     /// `price`, `asking` while the card is asked, `joined` or `closed`.
     @Kept var state: String
+    @KeptPart var totalCents: Int?
+    @KeptPart var cardText: String?
     @KeptPart var title: String?
     @KeptPart var arrivesText: String?
     @KeptPart var doneByText: String?
@@ -36,6 +38,8 @@ struct CrewDayWalkUpDTO: Decodable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case state, title, text
+        case totalCents = "total_cents"
+        case cardText = "card_text"
         case arrivesText = "arrives_text"
         case doneByText = "done_by_text"
         case consentText = "consent_text"

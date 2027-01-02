@@ -72,14 +72,14 @@ const itemsOf = (b) => crypto.createHash('sha256').update(JSON.stringify((b.line
 /** Whether this visit can ask to move now. */
 function mayAsk(b, day, now = DateTime.now()) {
   return b.status === 'booked' && Boolean(day.confirmed_at) && !b.started_at && !b.missed_at && !b.cant_get_in_at && b.hold_state !== 'failed' && b.problem_status !== 'open' && !rules.extraOpen(b)
-    && !rules.stopped(b) && !live(b) && !moving(b) && !b.proposal?.letting_go && !b.proposal?.late_holds && (askOf(b)?.count || 0) < TIMES && now < lastMoment(b, day);
+    && !rules.stopped(b) && !live(b) && !moving(b) && !b.proposal?.letting_go && !b.proposal?.late_holds && !rules.betweenCards(b) && (askOf(b)?.count || 0) < TIMES && now < lastMoment(b, day);
 }
 /** What the page needs to ask: { until_text, first_date, last_date, card_text, total_cents, card_last4 } or null. */
 function canAsk(b, day) {
   if (!mayAsk(b, day)) return null;
   const today = DateTime.fromISO(rules.todayIn(day.timezone));
   return { until_text: rules.formatDeadline(lastMoment(b, day).toUTC().toISO(), day.timezone), first_date: today.plus({ days: 1 }).toISODate(), last_date: today.plus({ days: AHEAD_DAYS }).toISODate(),
-    ...(pilot.binds(day) ? { days: pilot.RULES.days, days_text: pilot.view(day.business_user_id).days_text, hours_text: pilot.hoursText(today.toISODate()), hours: pilot.hours() } : {}), card_text: cardText(b), total_cents: b.price_cents, card_last4: b.card_last4 };
+    ...(pilot.binds(day) ? { days: pilot.limitsOf(day).days, days_text: pilot.daysText(pilot.limitsOf(day)), hours_text: pilot.hoursText(today.toISODate(), day), hours: pilot.hours(day) } : {}), card_text: cardText(b), total_cents: b.price_cents, card_last4: b.card_last4 };
 }
 
 /** Why the home has to say yes again before its visit moves to `to`, or null. Never told to the crew. */

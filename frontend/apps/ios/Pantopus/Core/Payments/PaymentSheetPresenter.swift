@@ -88,18 +88,23 @@ public final class StripePaymentSheetPresenter: PaymentSheetPresenting {
         return await present(sheet)
     }
 
-    /// Saving a card with the sheet's button in the asker's own words, where Stripe's would say more than what happens:
-    /// a card kept for one visit.
+    /// For one Crew Day visit. Only enable the wallet when this visit permits it. A bank-only setup intent
+    /// supplies its own payment method and takes Stripe's mandate in addition to the household's permission.
     func presentAddCard(
         setupIntentClientSecret: String,
-        customer: String,
-        ephemeralKey: String,
         publishableKey: String?,
-        buttonLabel: String
+        buttonLabel: String,
+        useApplePay: Bool,
+        bankAccount: Bool = false
     ) async -> PaymentSheetOutcome {
         StripeBootstrap.configure(publishableKey: publishableKey ?? "")
-        var configuration = makeConfiguration(customer: customer, ephemeralKey: ephemeralKey)
-        configuration.primaryButtonLabel = buttonLabel
+        var configuration = makeConfiguration(customer: "", ephemeralKey: "")
+        if bankAccount || !useApplePay { configuration.applePay = nil }
+        if bankAccount {
+            configuration.allowsDelayedPaymentMethods = true
+        } else {
+            configuration.primaryButtonLabel = buttonLabel
+        }
         return await present(PaymentSheet(setupIntentClientSecret: setupIntentClientSecret, configuration: configuration))
     }
 

@@ -20,11 +20,16 @@ struct CrewDayThread: View {
     var hint: String?
     /// Answers what went wrong, or nil once it is sent.
     let onSend: @MainActor (String) async -> String?
-    @State private var text = ""
-    @State private var isSending = false
-    @State private var problem: String?
+    @State private var own = CrewDayUnsent()
+    @State private var box = UUID()
     @State private var showsAll = false
     @FocusState private var isTyping: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Of a page whose bar pays or approves.
+    @Environment(CrewDayUnsent.self) private var ofPage: CrewDayUnsent?
+
+    /// Where "Send" stands, for a page that keeps it in sight.
+    static let send = "crewDay.thread.sendRow"
 
     /// The last ones; the earlier are a tap away.
     private static let recent = 8
@@ -41,9 +46,14 @@ struct CrewDayThread: View {
         }
     }
 
+    private var unsent: CrewDayUnsent {
+        ofPage ?? own
+    }
+
     private var composer: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            TextField("Message \(other)", text: $text, axis: .vertical)
+        @Bindable var unsent = unsent
+        return VStack(alignment: .leading, spacing: Spacing.s2) {
+            TextField("Message \(other)", text: $unsent.text, axis: .vertical)
                 .scaledFont(16)
                 .foregroundStyle(Theme.Color.appText)
                 .lineLimit(1...6)
@@ -51,35 +61,31 @@ struct CrewDayThread: View {
                 .accessibilityLabel("Message \(other)")
                 .accessibilityIdentifier("crewDay.thread.field")
                 .crewDayBox(isTyping: $isTyping)
-                .onChange(of: text) { _, now in if now.count > 1000 { text = String(now.prefix(1000)) } }
-            CrewDayProblemNote(text: problem)
-            HStack(alignment: .center, spacing: Spacing.s3) {
+                .onChange(of: unsent.text) { _, now in if now.count > 1000 { unsent.text = String(now.prefix(1000)) } }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in unsent.grew() }
+            CrewDayProblemNote(text: unsent.problem)
+            // At the accessibility text sizes "Send" needs a line of its own: beside the words it broke in two.
+            CrewDayBeside(spacing: Spacing.s3, alignment: .center) {
                 Text("Private. Only an approved quote can change the price.")
                     .scaledFont(12.5)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                PrimaryButton(title: "Send", isLoading: isSending, isEnabled: !words.isEmpty) { await send() }
-                    .frame(maxWidth: 110)
+                PrimaryButton(title: "Send", isLoading: unsent.isSending, isEnabled: !unsent.words.isEmpty) { await unsent.send(onSend) }
+                    .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 110)
                     .accessibilityIdentifier("crewDay.thread.send")
             }
+            // What is brought into sight has room under it: the keyboard, or whatever stands there, never touches the button.
+            .padding(.bottom, Spacing.s3)
+            .id(Self.send)
+            .padding(.bottom, -Spacing.s3)
             if let hint { CrewDayQuietLine(icon: .keyRound, text: hint) }
         }
-        .sendsOnCommandReturn(enabled: isTyping && !words.isEmpty, isSending: isSending) { Task { await send() } }
-    }
-
-    private var words: String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func send() async {
-        guard !words.isEmpty, !isSending else { return }
-        isSending = true
-        let sent = text
-        problem = await onSend(words)
-        // What was typed meanwhile stays.
-        if problem == nil, text == sent { text = "" }
-        isSending = false
+        .sendsOnCommandReturn(enabled: isTyping && !unsent.words.isEmpty, isSending: unsent.isSending) {
+            Task { await unsent.send(onSend) }
+        }
+        .onChange(of: isTyping) { _, now in unsent.types(now, in: box) }
+        .onDisappear { unsent.types(false, in: box) }
     }
 
     @ViewBuilder
