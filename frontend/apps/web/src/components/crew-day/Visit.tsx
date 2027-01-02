@@ -33,7 +33,7 @@ import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
 import OtherDays, { MoveQuestion, otherDaysOf } from './OtherDays';
-import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, answeredTap, approvedTap, arrived, asShown, askedSum, asksBank, askingAs, beforeAgain, canFinish, cardOn, cardStatusOnly, closedTap, dropTap, endOf, endedTap, isPerson, keepReadFirst, lostTap, mustReadFirst, noteTap, pendingCard, personOf, rereadTap, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
+import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, answeredTap, approvedTap, arrived, asShownForCard, askedSum, asksBank, askingAs, beforeAgain, canFinish, cardOn, cardStatusOnly, closedTap, dropTap, endOf, endedTap, isPerson, keepReadFirst, lostTap, mustReadFirst, noteTap, pendingCard, personOf, rereadTap, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, footBarAtRest, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, useTyping, whenIn, CreditLine } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
@@ -210,7 +210,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       if (doubt.current?.tap.id === tap.id) setDoubt(null);
       // Nothing is open at the bank: said as it is, and "again" only while the visit still asks for it.
       const { booking } = heard;
-      const lost = heard.byPage && tap.about === 'pay' && !tap.numbered && !tap.ended && booking.no_payment_open === true && booking.status !== 'paid' ? `That payment didn't go through.${booking.status === 'payment_failed' ? ' You can try again.' : ''}` : '';
+      const lost = heard.byPage && tap.about === 'pay' && !tap.numbered && !tap.ended && booking.no_payment_open === true && booking.status !== 'paid' ? `We see no open payment for this visit.${booking.status === 'payment_failed' ? ' You can try again.' : ''}` : '';
       // What was said while it waited is over with it. A decline's own sentence stays, and so do the words about a card change nobody can confirm.
       setProblem((now) => neutral || lost || (heard.booking.status === 'paid' || (now && now === waitingWords.current) ? '' : now));
       return true;
@@ -527,7 +527,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     try {
       if (first) {
         const { booking } = await readForBank().catch((error) => { throw error instanceof NotKnown ? error : new NotStarted("We couldn't read your visit, so nothing was sent. Please try again."); });
-        if (!asShown(cardFor, booking) || lostTap(id, who)) {
+        if (!asShownForCard(cardFor, booking) || lostTap(id, who)) {
           setVisit(booking);
           setSheet(null);
           setProblem(booking.status === 'paid' ? '' : LOOK_FIRST);
@@ -536,7 +536,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
         }
       }
       // A hold at a server that knows no numbers can be asked for once more as it is: the sheet says so.
-      if (!alone) return await tapped('card', about, send, undefined, before);
+      if (!alone) return await tapped('card', about, send, about === 'pay' ? cardOn(visit)?.shown : undefined, before);
       keepReadFirst(id, who, true);
       const answer = await send();
       answered();
@@ -1143,7 +1143,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
               </Card>
             ) : held && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} visit={visit} busy={Boolean(busy)} onCheck={(finish) => void checkPayment(finish)} onOther={cardInstead} /> : reconciling ? (
               <StateCard tone="info" title="Waiting for payment confirmation" body="Your bank payment needs to be checked. No new payment is needed here. You can still report a problem with the work." />
-            ) : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : repriced ? <StateCard tone="warn" title="The crew changed its price" body="The price you had can't be reserved anymore. Nothing was reserved or charged. See today's price before you decide." /> : <StateCard tone={state.tone} title={visit.payment_approved && payWaits ? "Your payment isn't taken yet" : state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
+            ) : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : repriced ? <StateCard tone="warn" title="The crew changed its price" body="The price you had can't be reserved anymore. Nothing was reserved or charged. See today's price before you decide." /> : <StateCard tone={state.tone} title={visit.payment_approved && payWaits ? 'Your bank gave its approval' : state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
             {!who && !visit.is_guest && debit && <Card title="Bank payment">
               <p className="text-sm leading-5 text-app-text-strong">{debit.state === 'settled' && !['paid', 'refunded'].includes(visit.status)
                 ? 'Waiting for the visit to confirm payment.' : debit.text}</p>

@@ -25,8 +25,8 @@ export const ON_ITS_WAY = "This is still on its way to us. You don't have to do 
 const checking = (about: SentTap['about']) => `Your ${about === 'pay' ? 'payment' : 'card'} is being checked. This can take a few minutes.`;
 /** The server answered, and the visit still asks for a card. */
 const NOT_THROUGH = ({ about, approved }: SentTap) => (about === 'pay'
-  ? `${approved === undefined ? "This payment isn't through yet." : "Your bank approved this payment, but it isn't through yet."} Finish it, or use another card.`
-  : `${approved === undefined ? "The hold on this card isn't there yet." : "Your bank approved this card, but the hold isn't there yet."} Finish approving it, or use another card.`);
+  ? `${approved === undefined ? "This payment isn't through yet." : "Your bank gave its approval, but this payment isn't through yet."} Finish it, or use another card.`
+  : `${approved === undefined ? "The hold on this card isn't there yet." : "Your bank gave its approval, but the hold isn't there yet."} Finish approving it, or use another card.`);
 /** What the press to finish may do. Without a sum on the note this page never learned what the bank said. */
 const mayTake = ({ about, approved }: SentTap, sum: string) => (about === 'pay'
   ? `Your bank ${approved === undefined ? 'may have said' : 'said'} yes. This may take your payment of ${sum} now.`

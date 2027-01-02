@@ -12,7 +12,7 @@ export interface SentTap {
   was: string; session: string;
   /** A duplicate cannot establish the original card change. A numbered read may also temporarily bar another tap. */
   statusOnly?: 'duplicate' | 'read';
-  /** For the bank's own approval: the code of the card it was about, which says nothing by itself. */ shown?: string;
+  /** For the bank's own approval: the code of the card it was about, which says nothing by itself. For another card after a failed payment: the code of the one before. */ shown?: string;
   /** The bank's page closed with a yes to this sum, in cents. Missing where this page never learned of one. */ approved?: number;
   /** The server closed this number before the bank's word reached it. Only a press that names the sum tells it, under a new number. */ closed?: boolean;
   /** The server answered the latest press to finish it, and the visit still asked for a card. Another one may be used then. */ answered?: boolean;
@@ -160,9 +160,13 @@ export function endOf(tap: SentTap, visit: crewDays.CrewDayVisit, became: crewDa
   // The bank's yes can still be told: that stays open, also where the page calls the visit something else by now.
   if (tap.approved !== undefined && canFinish(tap, visit)) return 'open';
   // "Pay" without a number, and no answer: it comes back only once no payment can be open, or the bank waits for its approval of that very one or has given it. That the visit asks for the payment says neither.
-  // A visit that was canceled meanwhile asks for no payment, and has none of these marks.
-  if (tap.way === 'pay' && !tap.numbered && !tap.ended) return byPage && (visit.status === 'cancelled' || visit.no_payment_open === true || visit.payment_needs_approval === true || visit.payment_approved === true) ? 'over' : 'open';
+  // A visit that isn't waiting for a payment any more, canceled or its charge taken off, has none of these marks.
+  if (tap.way === 'pay' && !tap.numbered && !tap.ended) return byPage && (visit.status !== 'payment_failed' || visit.no_payment_open === true || visit.payment_needs_approval === true || visit.payment_approved === true) ? 'over' : 'open';
   if (byPage && tap.about === 'pay' && tap.way === 'card' && !tap.numbered && visit.no_payment_open === true) return 'over';
+  // Another card arrived, and its bank waits for a yes: the button names that card and the sum, as they were just read. Where the old one still stands, nobody knows yet.
+  if (byPage && tap.about === 'pay' && tap.way === 'card' && !tap.numbered && visit.payment_needs_approval === true && tap.shown && cardOn(visit) && cardOn(visit)?.shown !== tap.shown) return 'over';
+  // The page was left while the bank was asked, and nobody heard a yes: the bank still waits, or nothing is open there. Then there is nothing to finish, and the payment is asked for as before.
+  if (byPage && tap.about === 'pay' && tap.way === 'card-check' && !tap.numbered && tap.approved === undefined && (visit.payment_needs_approval === true || visit.no_payment_open === true)) return 'over';
   // A tap without a number that was refused waits only for the page to be read.
   return byPage && ((tap.ended && !tap.numbered) || standing(visit) !== tap.was) ? 'over' : 'open';
 }
@@ -188,20 +192,22 @@ export const canFinish = (tap: SentTap, visit: crewDays.CrewDayVisit) => tap.raw
   && Boolean(tap.shown) && cardOn(visit)?.shown === tap.shown && !['paid', 'refunded'].includes(visit.status) && asksBank(visit);
 /** The bank's word was for a card, a sum or a hold that is another one by now, or that is held or paid already: it isn't sent, and the visit as it stands is all there is to show. */
 export class Elsewhere extends Error { constructor(readonly visit: crewDays.CrewDayVisit) { super(); } }
+/** A payment failed, its card can't be asked again, and nothing is open at the bank: only another card helps. */
+const wantsCard = (visit: crewDays.CrewDayVisit) => visit.no_payment_open === true && visit.actions.some((action) => action.key === 'fix_card');
+const standsAs = (before: crewDays.CrewDayVisit, now: crewDays.CrewDayVisit) => standing(before) === standing(now) && (before.agreement?.card_status ?? null) === (now.agreement?.card_status ?? null);
 /** Everything a yes at the bank is about, as it stands on the visit. Null where a part of it is missing: that never counts as the same. */
-const termsOf = (visit: crewDays.CrewDayVisit) => {
+const termsOf = (visit: crewDays.CrewDayVisit, /** For another card, not for an approval from before. */ another = false) => {
   const { card, date, new_date: dates } = visit.yes ?? {};
   const { pay, agreement, extra } = visit;
-  if (!card?.shown || !agreement || (visit.status === 'payment_failed' && !pay)) return null;
+  if (!card?.shown || !agreement || (visit.status === 'payment_failed' && !pay && !(another && wantsCard(visit)))) return null;
   return JSON.stringify([visit.bank?.state, visit.bank?.account, visit.bank?.text, visit.bank?.shown, visit.bank?.total_cents, card.shown, card.total_cents, card.text, agreement.card_text, agreement.total_cents, pay ? [pay.with, pay.total_cents, pay.card_last4, pay.card_text, pay.text] : null, extra ? [extra.id, extra.total_cents, extra.additional_cents] : null,
     // Another date that is offered or asked for, with its own terms.
     date ? [date.shown, date.total_cents] : null, dates ? Object.entries(dates).map(([day, one]) => [day, one.shown, one.total_cents]) : null]);
 };
 /** Whether an approval that came with the visit `before` is still for exactly what stands on it `now`. */
 export const sameTerms = (before: crewDays.CrewDayVisit, now: crewDays.CrewDayVisit) => { const terms = termsOf(before); return terms !== null && terms === termsOf(now); };
-/** Whether a yes given to `before` may go out once more: the same terms, and neither paid, held nor changed since. */
-export const asShown = (before: crewDays.CrewDayVisit, now: crewDays.CrewDayVisit) => sameTerms(before, now) && standing(before) === standing(now)
-  && (before.agreement?.card_status ?? null) === (now.agreement?.card_status ?? null);
+/** Whether another card may be asked for, seen from the visit as the form showed it: the same terms, and neither paid, held nor changed since. A declined card can't be asked again, so no payment stands there to compare: then the server has to say that none is open. */
+export const asShownForCard = (before: crewDays.CrewDayVisit, now: crewDays.CrewDayVisit) => { const terms = termsOf(before, true); return terms !== null && terms === termsOf(now, true) && standsAs(before, now); };
 /**
  * Before the bank is asked once more with an approval from before: the visit is read anew, and card, sum, terms and the note that stands here (`own`: the one of this very press, null for none)
  * have to be the same. Else the bank isn't asked: `Elsewhere` brings the visit as it stands now, for a yes of its own.
