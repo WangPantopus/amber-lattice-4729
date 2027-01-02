@@ -1679,6 +1679,24 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
 
 
 /**
+ * GET /:businessId/needs-you — what waits for this member at this business, the nearest deadline first
+ * (services/businessNeedsYou.js). Each row by their permissions as they are now.
+ */
+router.get('/:businessId/needs-you', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const { businessId } = req.params;
+    const access = await getUserAccess(businessId, req.user.id);
+    if (!access.hasAccess) return res.status(403).json({ error: 'No access to this business' });
+    return res.json(await require('../services/businessNeedsYou').needsYou({ businessId, user: req.user, access }));
+  } catch (err) {
+    logger.error('Business needs-you error', { error: err.message, businessId: req.params.businessId });
+    return res.status(503).json({ error: 'We couldn’t check what needs you just now. Try again.' });
+  }
+});
+
+
+/**
  * PATCH /:businessId — Update business profile
  */
 router.patch('/:businessId', verifyToken, validate(updateBusinessSchema), async (req, res) => {

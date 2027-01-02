@@ -22,6 +22,7 @@ const { canonicalGigCategory } = require('./magicTaskService');
 const { accountOf, isRejected, REFUSED } = require('./payoutSetup');
 
 const refuse = (status, code, error) => ({ status, body: { error, code } });
+const TOO_YOUNG = refuse(403, 'AGE_NOT_ELIGIBLE', 'Tasks are for people 18 and older.');
 const UNAVAILABLE = refuse(503, 'ELIGIBILITY_UNAVAILABLE', "We couldn't check this right now. Please try again.");
 
 // The task categories that name a kind of work in dispatch/trades.js. No registry we read lists home inspectors, so
@@ -91,11 +92,25 @@ function licencesNeeded(gig) {
   return named.size ? [...named] : null;
 }
 
+/**
+ * For what needs no confirmation (a question about a task, a new conversation about one): the refusal when we know this
+ * person is younger, else null. Somebody whose age we don't know isn't asked anything.
+ */
+async function minorRefusal(userId) {
+  try {
+    const [status, young] = await Promise.all([adultStatus(userId), listedAsMinor(userId)]);
+    return status.ineligible || young ? TOO_YOUNG : null;
+  } catch (err) {
+    logger.warn('gig.adult_check_failed', { userId, error: err.message });
+    return UNAVAILABLE;
+  }
+}
+
 /** Null when this person is an adult, else the refusal. `doing` finishes "Confirm you're 18 or older to …". */
 async function adultRefusal(userId, doing) {
   try {
     const [status, young] = await Promise.all([adultStatus(userId), listedAsMinor(userId)]);
-    if (status.ineligible || young) return refuse(403, 'AGE_NOT_ELIGIBLE', 'Tasks are for people 18 and older.');
+    if (status.ineligible || young) return TOO_YOUNG;
     if (status.attestedAt) return null;
     const { data: user, error } = await supabaseAdmin.from('User').select('date_of_birth').eq('id', userId).maybeSingle();
     if (error) throw error;
@@ -156,4 +171,4 @@ async function payeeRefusal(userId) {
 /** The columns of a Gig that licenceRefusal reads. */
 const LICENCE_COLUMNS = 'category, description, scope_description, requires_license, license_type';
 
-module.exports = { adultRefusal, licenceRefusal, takeRefusal, payeeRefusal, licencesNeeded, LICENCE_COLUMNS };
+module.exports = { adultRefusal, minorRefusal, licenceRefusal, takeRefusal, payeeRefusal, licencesNeeded, LICENCE_COLUMNS };

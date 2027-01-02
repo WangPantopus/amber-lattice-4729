@@ -32,7 +32,7 @@ const { validTimezone } = require('../utils/timezone');
 const { homeTimezone } = require('../services/supportTrainZone');
 const { householdHomeIdsOrThrow, onlyHousehold } = require('../utils/homeMailAccess');
 const { isBookedOnline } = require('../services/scheduling/serviceBooking');
-const { businessNameOf, hostBookingLink, waitlistNotice } = require('../services/scheduling/bookingNotifyService');
+const { waitlistNotice, sendNote, claimNote, noteSent, letNoteGo } = require('../services/scheduling/bookingNotifyService');
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
 const myBookings = require('../services/scheduling/myBookings');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
@@ -2115,26 +2115,42 @@ const loadBookingToEdit = asyncHandler(async (req, _res, next) => {
   req.booking = await loadOwnedBooking(req, 'edit');
   next();
 });
-// Who may send one is checked before it is counted: a refused try never uses up the booking's notes.
-router.post('/bookings/:id/nudge', requireSchedulingOn, validate(Joi.object({ message: Joi.string().max(1000).allow('', null) })), loadBookingToEdit, bookingNudgeLimiter, asyncHandler(async (req, res) => {
+// Who may send one is checked before it is counted: a refused try never uses up the booking's notes, and neither does the same
+// request again. Optional, so older apps are served as before: `client_request_id` (the same one sends nothing twice) and
+// `reviewed`, what the sender's screen showed (moved, handed over or called off since: 409 BOOKING_CHANGED, nothing sent).
+const noteSchema = Joi.object({
+  message: Joi.string().max(1000).allow('', null),
+  client_request_id: Joi.string().uuid(),
+  reviewed: reviewedSchema,
+});
+/** Counts a note. False when the day's are used up, which the limiter has answered by then. */
+const countNote = (req, res) => new Promise((resolve, reject) => {
+  res.once('close', () => resolve(false));
+  bookingNudgeLimiter(req, res, (err) => (err ? reject(err) : resolve(true)));
+});
+router.post('/bookings/:id/nudge', requireSchedulingOn, validate(noteSchema), loadBookingToEdit, asyncHandler(async (req, res) => {
   const { booking } = req;
-  const fixed = 'A reminder about your upcoming booking.';
+  const { message, client_request_id: key, reviewed } = req.body;
+  const note = key ? await claimNote(booking, key, message) : {};
+  if (note.sent) return res.json({ ok: true });
+  if (note.different) return res.status(409).json({ error: 'REQUEST_REUSED', message: 'This note was already sent with other words. Close it and write a new one.' });
+  if (note.busy) return res.status(409).json({ error: 'NOTE_ON_ITS_WAY', message: 'This note is still being sent. Try again in a moment.' });
+  let done = false;
   try {
+    bookingService.assertReviewed(booking, reviewed);
     await bookingService.assertNoBlock(booking, booking.invitee_user_id, "You can't message this person.", req.user.id);
+    if (!(await countNote(req, res))) return undefined;
+    await sendNote(booking, message, key);
+    done = true;
   } catch (err) {
-    if (!err.statusCode) throw err;
-    return res.status(err.statusCode).json({ error: err.code, message: err.message });
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code, message: err.message });
+    if (!key) throw err;
+    logger.error('[scheduling] a note was not sent', { bookingId: booking.id, error: err.message });
+    return res.status(503).json({ error: 'NOTE_NOT_SENT', message: 'Your note wasn’t sent. Please try again.' });
+  } finally {
+    if (note.claimed) await (done ? noteSent : letNoteGo)(note.claimed);
   }
-  if (booking.invitee_user_id) {
-    // The host detail is owner-only; the invitee's destination is My bookings.
-    const link = booking.invitee_user_id === booking.host_user_id
-      ? hostBookingLink(booking) : '/app/scheduling/my-bookings';
-    const from = await businessNameOf(booking);
-    await notificationService.createNotification({ userId: booking.invitee_user_id, type: 'booking_nudge', title: from ? `A note from ${from} about your booking` : 'A note about your booking', body: req.body.message || fixed, icon: '📅', link, metadata: { booking_id: booking.id }, context: 'personal' });
-  } else if (booking.invitee_email) {
-    await emailService.sendEmail({ to: booking.invitee_email, subject: 'A note about your booking', html: `<p>${fixed}</p>` });
-  }
-  res.json({ ok: true });
+  return res.json({ ok: true });
 }));
 router.post('/bookings/:id/propose-reschedule', validate(Joi.object({ start_at: Joi.string().isoDate().required(), host_user_id: Joi.string().uuid(), reviewed: reviewedSchema })), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.proposeReschedule(b.id, req.user.id, req.body.start_at, req.body.host_user_id, { reviewed: req.body.reviewed }))));
 // Customer applies a package credit to their own booking (not owner-gated).

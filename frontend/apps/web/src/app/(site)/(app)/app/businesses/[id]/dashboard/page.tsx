@@ -25,6 +25,7 @@ import {
   QuotesTab,
 } from '@/components/business/tabs';
 import BusinessCommandCenter from '@/components/business/home/BusinessCommandCenter';
+import { useBusinessNeedsYou } from '@/components/business/home/useBusinessNeedsYou';
 import { useBusinessWaiting } from '@/components/business/home/useBusinessWaiting';
 import { useKeepBusinessState } from '@/components/nav/BusinessState';
 import MoneyTab from '@/components/business/tabs/MoneyTab';
@@ -160,8 +161,10 @@ export default function BusinessDashboardPage() {
   const orders = useBusinessOrdersLive(businessId, access.hasAccess && access.permissions.includes('orders.manage'), pendingOrders, orderArrived, refresh);
   // What else waits, on Home's lines and Orders & Work's sub-tabs: only for someone who may open that list.
   const opens = (key: BusinessTabKey) => tabs.some((t) => t.key === key);
+  const needs = useBusinessNeedsYou(businessId, { drawn: !loading && access.hasAccess && section.key === 'home', orders: orders.pending });
+  // Home has its own list now; the counts are for the sub-tabs, and for Home while that list can't be read.
   const asked = useBusinessWaiting(businessId, {
-    drawn: !loading && access.hasAccess && (section.key === 'home' || section.key === 'work'), bookings: opens('bookings'), quotes: opens('quotes') && can('quotes.manage'),
+    drawn: !loading && access.hasAccess && ((section.key === 'home' && needs.missing) || section.key === 'work'), bookings: opens('bookings'), quotes: opens('quotes') && can('quotes.manage'),
   });
   const waiting = { ...asked, orders: orders.pending, pickups: pickupWaiting, refunds: refundAsks, tables: tableRequests, crewDays: crewDayRequests };
   // Catalog links: an import to start (?import=url), and the way back from a register's own page (?pos=connected&ticket=…),
@@ -433,7 +436,7 @@ export default function BusinessDashboardPage() {
         )}
         {!tabAllowed && tab === 'payments' && can('finance.view') && <PayoutHelpForTeam />}
         {tabAllowed && tab === 'overview' && business && (
-          <BusinessCommandCenter businessId={businessId} businessName={business.name || 'your business'} waiting={waiting} opens={opens} can={can} isOwner={access.isOwner}
+          <BusinessCommandCenter businessId={businessId} businessName={business.name || 'your business'} waiting={waiting} needs={needs} opens={opens} can={can} isOwner={access.isOwner}
             hub={moneyHub.data ?? null} moneyOn={money} moneyKnown={!moneyHub.isPending} />
         )}
         {tabAllowed && tab === 'overview' && business && profile && (
