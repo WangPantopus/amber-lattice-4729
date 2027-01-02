@@ -372,3 +372,24 @@ struct BookingOverline: View {
         }
     }
 }
+
+/// A problem in a booking's sheet, by its button or in place of its times.
+struct BookingSheetError: View {
+    let text: String
+    var body: some View {
+        HStack(spacing: Spacing.s2) {
+            Icon(.alertCircle, size: 16, color: Theme.Color.error)
+            Text(text)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(Theme.Color.error)
+            Spacer(minLength: Spacing.s0)
+        }
+        .padding(Spacing.s3)
+        .background(Theme.Color.errorBg)
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .strokeBorder(Theme.Color.errorLight, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+    }
+}

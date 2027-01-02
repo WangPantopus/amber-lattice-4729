@@ -125,7 +125,7 @@ struct RescheduleReassignSheet: View {
 
     private func loadError(_ message: String) -> some View {
         VStack(spacing: Spacing.s2) {
-            inlineError(message)
+            BookingSheetError(text: message)
             Button { Task { await viewModel.refresh() } } label: {
                 Text("Try again")
                     .pointerHighlightsWords()
@@ -450,7 +450,7 @@ struct RescheduleReassignSheet: View {
     private var footer: some View {
         VStack(spacing: Spacing.s2) {
             // By the button, so it shows wherever the times are scrolled to.
-            if let error = viewModel.error { inlineError(error) }
+            if let error = viewModel.error { BookingSheetError(text: error) }
             SheetCTAButton(
                 title: viewModel.ctaTitle,
                 icon: viewModel.ctaIcon,
@@ -470,23 +470,6 @@ struct RescheduleReassignSheet: View {
 
     private func close(_ moved: Bool) async {
         if let said = viewModel.said { await onSaid(said) } else if moved { await onCompleted() }
-    }
-
-    private func inlineError(_ message: String) -> some View {
-        HStack(spacing: Spacing.s2) {
-            Icon(.alertCircle, size: 16, color: Theme.Color.error)
-            Text(message)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(Theme.Color.error)
-            Spacer(minLength: Spacing.s0)
-        }
-        .padding(Spacing.s3)
-        .background(Theme.Color.errorBg)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.errorLight, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
 }
 
