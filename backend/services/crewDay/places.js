@@ -180,7 +180,7 @@ async function worked(day, how) {
   const none = capacity > Math.max(room, rows.length);
   // Nobody comes to a team that can't go, of whatever length: not somebody new, nor a home that moved away.
   const keeps = why && kept ? lengths.asTheyAre(kept, day, rows) : lengths.noMoreThan(kept, most?.mixes);
-  return { capacity, room, byHours, wanted, later, mixes: kept, places: { known, ...(zone ? { zone } : {}), ...(was.most ? { most: was.most } : {}), ...withMixes(keeps), ...(capacity !== wanted || none ? { wanted, room, ...(none ? { none } : {}), ...(why ? { why } : {}), jobs: seen(inside(later)) } : {}) } };
+  return { capacity, room, byHours, wanted, later, rows, mixes: kept, places: { known, ...(zone ? { zone } : {}), ...(was.most ? { most: was.most } : {}), ...withMixes(keeps), ...(capacity !== wanted || none ? { wanted, room, ...(none ? { none } : {}), ...(why ? { why } : {}), jobs: seen(inside(later)) } : {}) } };
 }
 
 // The database hands an object back with its keys in another order.
@@ -210,6 +210,50 @@ async function keep(given, how) {
     /* eslint-enable no-await-in-loop */
   }
   throw store.unavailable('places', new Error('it kept changing'));
+}
+
+const LOOKS = 10;
+const TURNS = 4;
+const TURN_MS = 250;
+/** How long a note that a home is going back counts. It goes within a moment of writing it: one that is still there later was left by a server that stopped in between, and keeps its place. */
+const NOTE_MS = 60 * 1000;
+/**
+ * Whether a home that was written as reserved a moment ago still fits: a job can have come onto the crew's calendar between the number that let it in (keep) and that write, and
+ * nothing in the database ties the two together. Asked before its card or anybody is told (./bookings.js, place).
+ *
+ *  - Only this home can be the one that goes. Whoever reserved before it counts first, and a job that comes after this look takes nobody's place, as ever.
+ *  - Two that were written at once see each other. Who goes writes that on the day first (`pilot.stepping_back`), and only over what it read: so for one place too few, one goes. The
+ *    one that said yes later has the first turn at it; the other waits a moment. A home that said yes before its day was open counts from that yes.
+ *  - Places kept for homes of the day's group that have no visit yet are taken, as the database counts them (./moved.js, kept), by their number and not by their lengths. Not against
+ *    one of that group: each of them had a place kept, and whoever gets its visit first stays.
+ *  - A calendar outside Pantopus counts with what was read of it last, as in the first number. What can't be read at all sends nobody away: then the number that let it in holds.
+ */
+async function stillFits(dayId, home) {
+  try {
+    for (let look = 1; look <= LOOKS; look += 1) {
+      /* eslint-disable no-await-in-loop -- again only while another home is deciding, or when somebody changed the day */
+      const day = await store.getDay(dayId);
+      if (!day.minutes_per_home || !LIVE.includes(day.status)) return true;
+      const [now, kept] = await Promise.all([worked(day), home.reservation_id ? 0 : moved.kept(day.id)]);
+      const at = (b) => Date.parse(b.quote_accepted_at);
+      const said = (b) => Date.parse(b.consent_at || b.quote_accepted_at);
+      const open = (b) => b.status === 'booked' && !b.hold_state && !b.hold_claimed_at && !b.invoice_id;
+      const leaving = (day.pilot?.stepping_back || []).filter((one) => Date.now() - (one.noted || 0) < NOTE_MS && now.rows.some((b) => b.id === one.id && at(b) === one.at && open(b)));
+      const others = now.rows.filter((b) => b.id !== home.id && !leaving.some((one) => one.id === b.id));
+      const fits = (beside) => beside.length + kept < now.room && lengths.beside(now.places.mixes, day, beside, home);
+      if (fits(others)) return true;
+      if (look <= TURNS && fits(others.filter((b) => !(open(b) && said(b) > said(home))))) {
+        await new Promise((resolve) => { setTimeout(resolve, TURN_MS); });
+      } else {
+        const wrote = await days().update(day, { pilot: { ...(day.pilot || {}), stepping_back: [...leaving, { id: home.id, at: at(home), noted: Date.now() }] } }).catch((err) => { if (err.code !== 'CHANGED') throw err; return null; });
+        if (wrote) return false;
+      }
+      /* eslint-enable no-await-in-loop */
+    }
+  } catch (err) {
+    logger.warn('crewDay.second_look_unread', { crewDayId: dayId, error: err.message });
+  }
+  return true;
 }
 
 /**
@@ -306,4 +350,4 @@ async function view(day) {
 /** Whether a calendar's end keeps this day's number until the crew sets it again. */
 const isHeld = (day) => Boolean(nowOf(day).most);
 
-module.exports = { RULES, isHeld, inPilot, leftOf, jobsOf, outsideTimes, withOutside, together, fitting, atOpening, mustSayMinutes, keep, holdWithout, forget, change, recount, view, withoutCalendars };
+module.exports = { RULES, isHeld, inPilot, leftOf, jobsOf, outsideTimes, withOutside, together, fitting, atOpening, mustSayMinutes, keep, stillFits, holdWithout, forget, change, recount, view, withoutCalendars };

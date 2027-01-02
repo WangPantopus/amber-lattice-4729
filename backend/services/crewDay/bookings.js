@@ -630,6 +630,22 @@ async function asAgreed(given) {
   return read();
 }
 
+// What a home loses that goes back to its price before anything was held.
+const NOT_RESERVED = { status: 'price_offered', quote_accepted_at: null, consent_at: null, hold_state: null, hold_failure: null, hold_fix_by: null, payment_method_id: null, card_brand: null, card_last4: null };
+/** The same for a home that lost its place the moment it got it: false where a card is being asked already, and then it keeps its place. */
+async function placeLost(reserved) {
+  try {
+    await transition(reserved, ['booked'], NOT_RESERVED, (q) => q.eq('quote_accepted_at', reserved.quote_accepted_at).is('hold_state', null).is('hold_claimed_at', null).is('invoice_id', null).is('started_at', null));
+  } catch (err) {
+    // Its card is being asked, or only the answer to this write is lost: the visit says it.
+    if ((await loadBooking(reserved.id))?.status !== 'price_offered') return false;
+    if (err.code !== 'CHANGED') logger.warn('crewDay.place_lost_answer', { bookingId: reserved.id, error: err.message });
+  }
+  // The day's number is right again at once, not at the clock's next run.
+  await store.getDay(reserved.crew_day_id).then((day) => require('./places').keep(day)).catch((err) => logger.warn('crewDay.places_later', { crewDayId: reserved.crew_day_id, error: err.message }));
+  return true;
+}
+
 /**
  * A home whose price is settled takes its place: { booking, approve }. Its package, address and tax are looked at again before any card. `agreed`: { consent_text, consent_at } of a
  * home that said yes to exactly this before its day was open (./reservations.js), with the `card` it chose then. It hears so in its own words, and is never put on a waitlist. Such a
@@ -660,6 +676,8 @@ async function place(given, day, { card: savedCard, body = {}, who, walking = fa
     const fresh = checked !== booking ? await packages.current(checked, day, { claimed: true }) : await loadBooking(booking.id);
     reserved = await transition(fresh, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(fresh) : fresh.proposal?.walk_unsure ? { walk_unsure: fresh.proposal.walk_unsure } : null, consent_at: agreed?.consent_at || nowIso(),
       consent_text: agreed ? agreed.consent_text : walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => claims().stands('home', mark)((checked !== booking ? q.eq('updated_at', fresh.updated_at) : q).eq('quote_no', booking.quote_no)));
+    // Once more now that it stands, before any card or anybody is told: a job can have come in between. A walk-up is looked at again once its card holds (./walkUp.js, keep).
+    if (!walking && !await require('./places').stillFits(day.id, reserved) && await placeLost(reserved)) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
   } catch (err) {
     if (err.code !== 'DAY_FULL' || agreed) {
       await letGo(mark);
@@ -687,8 +705,7 @@ async function place(given, day, { card: savedCard, body = {}, who, walking = fa
     if (held.hold_state === 'failed' && held.hold_failure === 'authentication_required') {
       ({ booking: reserved, approve } = await money.approval(held, today));
     } else if (held.hold_state === 'failed') {
-      await transition(held, ['booked'], { status: 'price_offered', quote_accepted_at: null, consent_at: null, hold_state: null, hold_failure: null, hold_fix_by: null,
-        payment_method_id: null, card_brand: null, card_last4: null });
+      await transition(held, ['booked'], NOT_RESERVED);
       throw new CrewDayError(402, 'CARD_DECLINED', `${cards.label(reserved)} was declined. Nothing was charged and your price still stands. Try another card.`);
     } else if (!held.unread) reserved = held;
   }
