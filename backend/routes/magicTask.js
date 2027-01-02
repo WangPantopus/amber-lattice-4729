@@ -24,6 +24,7 @@ const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
 const { addOnce } = require('../utils/sentTwice');
+const { postedOnce } = require('../services/gig/postedOnce');
 const { generateMagicDraft, generateBasicDraft, VALID_CATEGORIES, canonicalGigCategory } = require('../services/magicTaskService');
 const { aiDraftLimiter } = require('../middleware/rateLimiter');
 const { withoutAi, mayStartByItself } = require('../services/pulse/aiSetting');
@@ -118,6 +119,8 @@ const magicDraftSchema = Joi.object({
 });
 
 const magicPostSchema = Joi.object({
+  // One for each form: the same one again is the same task (services/gig/postedOnce.js).
+  client_request_id: Joi.string().uuid().allow(null).optional(),
   text: Joi.string().min(3).max(2000).required(),
   draft: Joi.object({
     title: Joi.string().max(255).required(),
@@ -468,13 +471,31 @@ router.post('/basic-draft', verifyToken, ordinaryTaskOnly, validate(magicDraftSc
   }
 });
 
+// What is read of a task for its answer, and that answer.
+const POSTED = 'id, title, description, price, category, status, created_at, user_id, created_by, undo_expires_at, schedule_type, pay_type, requirements, scope_version';
+/** What the job includes, only for a task that says so: installed apps get the answer they know. */
+function postedView(gig) {
+  const { requirements: _stored, scope_version: scopeVersion, ...postedGig } = gig;
+  const rows = jobScope.requirementRows(gig);
+  return rows ? { ...postedGig, requirements: rows, scope_version: scopeVersion } : postedGig;
+}
+const magicPostedOnce = postedOnce({
+  columns: POSTED,
+  answer: (gig) => ({
+    gig: { ...postedView(gig), undo_window_ms: UNDO_WINDOW_MS, can_undo: gig.status === 'open' && Date.parse(gig.undo_expires_at) > Date.now() },
+    nearby_helpers: null,
+    notified_count: 0,
+  }),
+});
+
 /**
  * POST /api/gigs/magic-post
  * Create a gig from a magic task draft with an undo window.
  * The gig is inserted immediately but with undo_expires_at set.
  * During the undo window, the gig won't appear in search/feed.
+ * With `client_request_id`, the same one again answers 200 with the task that was made and `already_posted`.
  */
-router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSchema, { hide: ['draft', 'text', 'location', 'ai_draft_json'] }), async (req, res) => {
+router.post('/magic-post', verifyToken, magicPostedOnce, ordinaryTaskOnly, validate(magicPostSchema, { hide: ['draft', 'text', 'location', 'ai_draft_json'] }), async (req, res) => {
   const { text, draft, location, beneficiary_user_id, source_flow, engagement_mode, task_format, ai_confidence, ai_draft_json } = req.body;
   const userId = req.user.id;
 
@@ -657,25 +678,27 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
     if (draft.time_window_end) {
       gigData.deadline = draft.time_window_end;
     }
+    // (People see it once the time to undo it is over.)
+    gigData.deadline = require('../services/needNow').closesAt(gigData, Date.parse(undoExpiresAt));
 
-    const posted = 'id, title, description, price, category, status, created_at, user_id, created_by, undo_expires_at, schedule_type, pay_type, requirements, scope_version';
     // Sent twice, it is one task: the alerts went out with the first, and it was counted once.
-    const { data: gig, error, repeated = false } = await addOnce(['gig', userId, req.body], {
-      add: (id) => supabaseAdmin.from('Gig').insert({ id, ...gigData }).select(posted).single(),
-      read: (ids) => supabaseAdmin.from('Gig').select(posted).in('id', ids),
-      // A helper can have taken it meanwhile. Only a task that was called off makes room for the same one.
-      same: (row) => row.status !== 'cancelled',
-    });
+    const { data: gig, error, repeated = false } = req.postedOnce
+      ? await supabaseAdmin.from('Gig').insert({ id: req.postedOnce.id, ...gigData }).select(POSTED).single()
+      : await addOnce(['gig', userId, req.body], {
+        add: (id) => supabaseAdmin.from('Gig').insert({ id, ...gigData }).select(POSTED).single(),
+        read: (ids) => supabaseAdmin.from('Gig').select(POSTED).in('id', ids),
+        // A helper can have taken it meanwhile. Only a task that was called off makes room for the same one.
+        same: (row) => row.status !== 'cancelled',
+      });
 
+    // The same form, sent twice at once: the other one was faster.
+    if (error?.code === '23505' && req.postedOnce && await req.postedOnce.answered()) return;
     if (error) {
       logger.error('Magic post insert error', { error: error.message, userId });
       return res.status(500).json({ error: 'Failed to create task' });
     }
 
-    // What the job includes, only for a task that says so: installed apps get the answer they know.
-    const { requirements: _stored, scope_version: scopeVersion, ...postedGig } = gig;
-    const rows = jobScope.requirementRows(gig);
-    if (rows) Object.assign(postedGig, { requirements: rows, scope_version: scopeVersion });
+    const postedGig = postedView(gig);
 
     // Proximity cannot establish who is available for an urgent request.
     const locationCoords = normalizedLocation && hasOrdinaryTiming(gigData)

@@ -29,6 +29,7 @@ const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const { smallOnes } = require('../marketplace/listingPhotos');
 const { loadChatPeople } = require('../chatPeople');
 const { onlyReleasedGigs, openToAll, withoutRequests } = require('../gigSides');
+const needNow = require('../needNow');
 const { holdingWords, holdsWord, namesHold } = require('../../utils/typedWords');
 const { ilikeContains, quoteFilterValue } = require('../../utils/escapeIlike');
 const { wantedText } = require('../../utils/wantedBudget');
@@ -314,14 +315,14 @@ const task = {
   on: () => isLaunchFeatureEnabled('open_gigs'),
   async read(ids, viewer) {
     const [rows, blocked] = await Promise.all([
-      rowsBy('Gig', 'id, user_id, accepted_by, title, category, price, status', ids), viewer.blocked(),
+      rowsBy('Gig', 'id, user_id, accepted_by, title, category, price, status, deadline, engagement_mode', ids), viewer.blocked(),
     ]);
     const open = await tasksToRead([...rows.values()].filter((row) => String(row.user_id) !== viewer.id && !blocked.has(String(row.user_id))).map((row) => row.id), viewer.id);
     return new Map([...rows].filter(([id, row]) => String(row.user_id) === viewer.id || open.has(id)).map(([id, row]) => [id, card({
       title: line(row.title, 90),
       detail: join(words(row.category), Number(row.price) > 0 ? dollars(row.price) : null) || null,
-      note: TASK_NOTES[row.status] || 'Open',
-      tone: row.status === 'open' ? 'good' : 'neutral',
+      note: TASK_NOTES[needNow.isOver(row) ? 'cancelled' : row.status] || 'Open',
+      tone: row.status === 'open' && !needNow.isOver(row) ? 'good' : 'neutral',
       href: `/gigs/${id}`,
     })]));
   },

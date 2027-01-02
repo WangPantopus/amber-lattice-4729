@@ -548,7 +548,7 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   /** The button to go ahead early, its sheet, and the number that goes back with the tap: the homes that are sure. Null when none is; left out by an older server. */
   confirm_with?: { homes: number; button: string; title: string; fixing: number; fixing_text: string | null } | null;
   /** False: this reader opens no home of this day. Left out by an older server. */ homes_open?: boolean;
-  business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
+  business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; /** For whoever may edit: sent back with a save, so that it never writes over somebody else's change (409 CHANGED, `fields`). */ form_version?: string; center: { latitude: number; longitude: number }; radius_m: number;
   mix?: { text: string } | null;
   team?: { id: string; name: string; equipment: CrewNamedResource[]; needs: string[] } | null;
   /** What a home reads of this day right now, for the crew to see. */ public_standing?: CrewDayStanding | null;
@@ -582,7 +582,7 @@ export interface CrewDayList {
   requests_note: string | null;
   /** The same for the form, by how the day goes ahead; only for who may set one up. */
   hold_texts?: { guaranteed: string; conditional: string } | null;
-  usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; day_title: string; included: string[] }[];
+  usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; /** Why no day of it can open now. */ closed_text?: string; day_title: string; included: string[] }[];
   limits: { capacity: number; horizon_days: number; decide_before_hours: number };
   paid_routes?: CrewDayPaidRoutes;
 }
@@ -719,6 +719,8 @@ export const crewJobs = (businessId: string, date: string, about: CrewJobQuery =
   const { day, rainFor, start, end, assigned_user_ids: people, equipment_ids: equipment, ...place } = about;
   return get<{
     date: string; timezone: string; jobs: CrewJob[];
+    /** Only while outside calendars are on. To show, never to save in `busy`: the server counts them live. */
+    calendar_times?: Omit<CrewJob, 'id' | 'calendar'>[];
     pilot_day?: CrewDayPilotDate | null;
     daylight?: { fits: boolean | null; text: string } | null;
     team?: { free: boolean; text: string; code?: string; user_ids?: string[] } | null;

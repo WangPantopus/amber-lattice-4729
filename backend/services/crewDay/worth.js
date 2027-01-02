@@ -75,8 +75,10 @@ function tries(rows, events, timezone) {
 function given(rows) {
   const off = (b) => (b.line_items || []).filter((item) => item.kind === 'credit').reduce((sum, item) => sum - item.price_cents, 0);
   const lowered = worked(rows).filter((b) => off(b) > 0);
-  const back = rows.filter((b) => b.refunded_cents > 0);
-  return [{ key: 'discount', cents: lowered.reduce((sum, b) => sum + off(b), 0), homes: lowered.length }, { key: 'refund', cents: back.reduce((sum, b) => sum + b.refunded_cents, 0), homes: back.length }].filter((one) => one.cents > 0);
+  // What had gone back before the visit was paid is the price that was taken off, above.
+  const went = (b) => (b.refunded_cents || 0) - rules.givenBackBefore(b);
+  const back = rows.filter((b) => went(b) > 0);
+  return [{ key: 'discount', cents: lowered.reduce((sum, b) => sum + off(b), 0), homes: lowered.length }, { key: 'refund', cents: back.reduce((sum, b) => sum + went(b), 0), homes: back.length }].filter((one) => one.cents > 0);
 }
 
 /**

@@ -23,7 +23,7 @@ const morePartsMayBeOn = () => isOn(MORE);
 const FOUNDER = {
   more_parts: { setting: MORE, name: 'Parts outside the pilot may be on', text: 'Each still needs its own setting. The pilot\'s limits stay.' },
   no_pilot_limits: { setting: 'CREW_DAY_NO_PILOT_LIMITS', name: 'The pilot\'s limits end',
-    text: 'Any crew, any kind of work, any weekday from 7 AM to 8 PM, up to 1,600 meters, and as many days a week as there are. The order of the trials, the founder\'s stage and the written "Every transaction was reconciled" are no longer asked. Still asked: the daily comparison of the money, the limit on what is outstanding, the stop at the loss limit and at a dispute, two people on duty, insurance, Washington, and the sales tax lookup for driveways, windows and yard work.' },
+    text: 'Any crew, more kinds of work (which ones stand below), any weekday from 7 AM to 8 PM, up to 1,600 meters, and as many days a week as there are. The order of the trials, the founder\'s stage and the written "Every transaction was reconciled" are no longer asked. Still asked: the daily comparison of the money, the limit on what is outstanding, the stop at the loss limit and at a dispute, two people on duty, insurance, Washington, and the sales tax lookup for everything but gutter cleaning.' },
 };
 const PARTS = {
   paid_routes: { setting: 'CREW_DAY_PAID_ROUTES', name: 'Paid Crew Days', pilot: true, text: 'Anything new that is paid. The three gates come on top.' },
@@ -33,6 +33,7 @@ const PARTS = {
   season: { setting: 'CREW_DAY_SEASON_REMINDERS', name: 'Reminders for the next season', pilot: true, text: 'Only to homes that asked for one.' },
   pool: { setting: 'CREW_DAY_POOL', name: 'A street\'s shared pool and "Works for me"', pilot: true, text: 'Free. Its areas and crews are settings of their own.' },
   offer_reasons: { setting: 'CREW_DAY_OFFER_REASONS', name: 'Why an offer fits, and orders to choose', pilot: true, text: 'Words and orders for a home that compares. It changes no offer.' },
+  next_word: { setting: 'CREW_DAY_NEXT_WORD', name: 'Saying by when homes hear from us', pilot: true, text: 'Homes whose street has no offer yet read a time, and the clock keeps it when nobody here did. Off, only staff read one.' },
   match_watch: { setting: 'CREW_DAY_MATCH_WATCH', name: 'The matcher watching', pilot: true, text: 'Made-up or approved past examples only. It changes nothing, and never runs in production.' },
   another_day: { setting: 'CREW_DAY_ANOTHER_DAY', name: 'Another open day of the same crew', pilot: false, paid: true, text: 'Only with the home\'s own yes, and at the same total.' },
   reserve_first: { setting: 'CREW_DAY_RESERVE_FIRST', name: 'Reserving before the crew\'s yes', pilot: false, along: ['pool', 'paid_routes'] },
@@ -46,7 +47,7 @@ const PARTS = {
   package_yards: { setting: 'CREW_DAY_PACKAGE_YARDS', name: 'Packages for yard work', pilot: false, needs: ['packages'], text: 'Only once every app in use can say which photo shows what: one that can\'t is refused its report. No day opens before its sales tax is looked up.' },
   least_proceeds: { setting: 'CREW_DAY_LEAST_PROCEEDS', name: 'A trip that needs a sum instead of a number of homes', pilot: false, built: false, held: true },
   accepts_itself: { setting: 'CREW_DAY_ACCEPTS_ITSELF', name: 'A crew\'s yes given beforehand', pilot: false, built: false, held: true },
-  calendar_sync: { setting: 'CREW_DAY_CALENDAR_SYNC', name: 'Calendars that keep themselves up to date', pilot: false, along: ['routes_at_once'] },
+  calendar_sync: { setting: 'CREW_DAY_CALENDAR_SYNC', name: 'Calendars that keep themselves up to date', pilot: false, text: 'Switched off again, open days no longer look at anybody\'s calendar and may take more homes within a minute. Tell the crews first.', along: ['routes_at_once'] },
   instant: { setting: 'CREW_DAY_INSTANT', name: 'Reserving without asking the crew again', pilot: false, needs: ['calendar_sync'], built: false, held: true },
   season_plan: { setting: 'CREW_DAY_SEASON_PLAN', name: 'A crew\'s plan for the season', pilot: false, text: 'Its months, statements and credits for homes. To end credits, stop their budget: with this off, promised ones wait too.' },
   sponsor: { setting: 'CREW_DAY_SPONSOR', name: 'A sponsor who pays credits', pilot: false, paid: true, text: 'To end one, stop its budget: with this off, promised credits wait too.' },

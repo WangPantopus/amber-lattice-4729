@@ -24,7 +24,7 @@ import { chatFromHere } from '@/lib/chatReturn';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { BusinessUser, BusinessProfile, BusinessLocation, BusinessHours, BusinessPage, CatalogItem, PageBlock } from '@pantopus/types';
-import { compareHoursRows, formatHoursInterval, PublicBlock } from './PublicBlockRenderer';
+import { PublicBlock } from './PublicBlockRenderer';
 import { EndorsementSummary, EndorsementButton } from '@/components/endorsement';
 import { categoryLabel } from '@/components/discover/constants';
 import { formatCents } from '@/components/money/money';
@@ -32,13 +32,14 @@ import { priceLine } from '@/components/businessMap/format';
 import { toast } from '@/components/ui/toast-store';
 import { authPageHref } from '@/lib/auth-utils';
 import ErrorState from '@/components/ui/ErrorState';
-import { streetLine } from './shared/streetLine';
-import HolidayHours, { HolidayHoursList, type SpecialDay } from './public/HolidayHours';
+import { HolidayHoursList, type SpecialDay } from './public/HolidayHours';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { BriefcaseBusiness, Package, ShieldCheck, Utensils } from 'lucide-react';
 import TrustLinesList from './claim/TrustLines';
 import BusinessCrewDays from '@/components/crew-day/BusinessCrewDays';
-import { AskForQuoteButton, ServiceAction, businessBookPath } from './public/AskForQuote';
+import { AskForQuoteButton, businessBookPath } from './public/AskForQuote';
+import LocationsHours from './public/LocationsHours';
+import { ServiceAction } from './public/ServiceAction';
 import BusinessReviews from './reviews/BusinessReviews';
 import type { TrustLine } from './claim/claimApi';
 import { ctaEventOf, takePageSource, tapSourceOf, trackBusinessTap } from './public/publicEvents';
@@ -790,12 +791,12 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Locations & Hours */}
         {activeTab === 'locations' && (
-          <LocationsHoursTab businessName={business.name} locations={locations} hours={hours} specialHours={specialHours} />
+          <LocationsHours businessName={business.name} locations={locations} hours={hours} specialHours={specialHours} />
         )}
 
         {/* Catalog */}
         {activeTab === 'catalog' && (
-          <CatalogTab catalog={shownCatalog} locations={locations} left={Math.max(0, catalogTotal - catalog.length)} onMore={readMore} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} getSource={inquirySource} />
+          <CatalogTab catalog={shownCatalog} businessName={business.name} locations={locations} hours={hours} specialHours={specialHours} left={Math.max(0, catalogTotal - catalog.length)} onMore={readMore} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} getSource={inquirySource} />
         )}
 
         {/* Reviews */}
@@ -879,75 +880,6 @@ function InfoCard({ icon, label, wide = false, children }: { icon: string; label
 }
 
 
-/* ─── Locations & Hours Tab ────────────────── */
-
-function LocationsHoursTab({ businessName, locations, hours, specialHours }: { businessName: string; locations: BusinessLocation[]; hours: BusinessHours[]; specialHours: SpecialDay[] }) {
-  const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-  const hoursByLocation: Record<string, BusinessHours[]> = {};
-  for (const h of hours) {
-    if (!hoursByLocation[h.location_id]) hoursByLocation[h.location_id] = [];
-    hoursByLocation[h.location_id].push(h);
-  }
-
-  return (
-    <div className="space-y-4">
-      {locations.map((loc) => {
-        const locHours = (hoursByLocation[loc.id] || []).sort(compareHoursRows);
-        return (
-          <div key={loc.id} className="rounded-xl border border-app-border bg-app-surface p-6">
-            <div className="flex items-start justify-between gap-4 mb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-lg font-semibold text-app-text">{loc.label}</h3>
-                  {loc.is_primary && (
-                    <span className="text-[10px] font-semibold text-violet-700 bg-violet-50 border border-violet-200 rounded-full px-2 py-0.5">
-                      Primary
-                    </span>
-                  )}
-                </div>
-                <div className="text-sm text-app-text-secondary mt-0.5">{streetLine(loc)}</div>
-                <div className="text-sm text-app-text-secondary">
-                  {[loc.city, loc.state, loc.zipcode].filter(Boolean).join(', ')}
-                </div>
-                {loc.phone && (
-                  <a href={`tel:${loc.phone}`} className="text-sm text-violet-600 hover:underline mt-1 inline-block">{loc.phone}</a>
-                )}
-              </div>
-              {loc.location && !loc.is_home_based && (
-                <MapsButton
-                  place={{ latitude: loc.location.latitude, longitude: loc.location.longitude, name: businessName }}
-                  className="px-3 py-1.5 rounded-lg border border-app-border text-xs font-medium text-app-text-secondary hover:bg-app-hover transition flex-shrink-0"
-                >
-                  Directions
-                </MapsButton>
-              )}
-            </div>
-
-            {locHours.length > 0 && (
-              <div className="border-t border-app-border-subtle pt-4">
-                <h4 className="text-xs font-semibold text-app-text-secondary uppercase tracking-wider mb-2">Hours</h4>
-                <div className="space-y-1.5">
-                  {locHours.map((h: BusinessHours) => (
-                    <div key={h.id} className="flex justify-between text-sm">
-                      <span className="text-app-text-strong font-medium">{DAY_NAMES[h.day_of_week]}</span>
-                      <span className={h.is_closed ? 'text-red-500' : 'text-app-text-secondary'}>
-                        {h.is_closed ? 'Closed' : formatHoursInterval(h.open_time, h.close_time)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            <HolidayHours days={specialHours.filter((day) => day.location_id === loc.id)} />
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-
 /* ─── Catalog Tab ──────────────────────────── */
 
 // The phone drawing puts the first item above the filters. Move the actual
@@ -959,7 +891,7 @@ function watchPhoneMenu(change: () => void) {
   return () => query.removeEventListener('change', change);
 }
 
-function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk, getSource }: { catalog: PublicCatalogItem[]; locations: BusinessLocation[]; left?: number; onMore?: () => Promise<void>; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean>; getSource?: () => api.InquirySource }) {
+function CatalogTab({ catalog, businessName, locations, hours, specialHours, left = 0, onMore, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk, getSource }: { catalog: PublicCatalogItem[]; businessName: string; locations: BusinessLocation[]; hours: BusinessHours[]; specialHours: SpecialDay[]; left?: number; onMore?: () => Promise<void>; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean>; getSource?: () => api.InquirySource }) {
   const linkedItem = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     linkedItem.current?.scrollIntoView({ block: 'center' });
@@ -1064,7 +996,8 @@ function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null,
           <div className={shop ? 'mt-auto [&>div]:flex-wrap [&>button]:min-h-11' : 'contents'}>
             <OrderButton item={item} />
           </div>
-          <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} getSource={getSource} />
+          <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} getSource={getSource}
+            place={{ name: businessName, locations, hours, specialHours }} />
         </div>
       </div>
     );

@@ -64,6 +64,8 @@ data class BusinessHomeRoutes(
     val onOpenOrder: (orderId: String?) -> Unit = {},
     /** Tables asked for: the one there is, or the list. */
     val onOpenTables: (requestId: String?) -> Unit = {},
+    /** Ask Pantopus about this business; null while the server can't keep that apart. */
+    val onAsk: (() -> Unit)? = null,
 )
 
 /** How often what needs the business is read again while its Home stays open, as on the web. */
@@ -142,7 +144,7 @@ fun BusinessHome(
                         )
                     }
                 }
-            BusinessHomeTop(quick = quickActions(current, routes, openSheet)) {
+            BusinessHomeTop(quick = quickActions(current, routes, openSheet), onAsk = routes.onAsk) {
                 if (dashboard.hasAccess) {
                     BusinessNeedsYou(
                         businessId = businessId,

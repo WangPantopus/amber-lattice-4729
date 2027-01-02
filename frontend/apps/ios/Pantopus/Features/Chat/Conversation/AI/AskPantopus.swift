@@ -406,17 +406,27 @@ struct AskPantopusRow: View {
     }
 }
 
-/// "About: Pickup game", above a thread opened from a screen.
+/// "About: Pickup game", above a thread opened from a screen. Inside a business: "Asking for: Practice Garden", which
+/// stays in view for as long as the thread does.
 struct AIAboutStrip: View {
     let about: String
+    var isBusiness = false
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
             AskPantopusGlyph(size: 13)
-            (Text("About: ").foregroundColor(Theme.Color.appTextSecondary) + Text(about).foregroundColor(Theme.Color.appText))
+            (Text(isBusiness ? "Asking for: " : "About: ").foregroundColor(Theme.Color.appTextSecondary)
+                + Text(about).foregroundColor(Theme.Color.appText))
                 .font(.system(size: 12.5, weight: .medium))
                 .lineLimit(1)
             Spacer(minLength: Spacing.s0)
+            if isBusiness {
+                Text("Only this business")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+            }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s2)

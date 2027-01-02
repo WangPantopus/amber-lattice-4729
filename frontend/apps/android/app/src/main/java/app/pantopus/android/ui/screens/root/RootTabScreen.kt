@@ -185,6 +185,7 @@ import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersAccess
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailTotalsScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.ScanCouponSheet
+import app.pantopus.android.ui.screens.businesses.mode.BusinessAskViewModel
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHeaderAction
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHome
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHomeRoutes
@@ -784,6 +785,16 @@ internal fun takenCareLinkRoute(to: DeepLinkRouter.Destination): String? =
         DeepLinkRouter.Destination.VacationHold -> ChildRoutes.MAILBOX_VACATION_AWAY
         else -> null
     }
+
+/** An incomplete named opening must never turn into a request for anyone available. */
+private fun DeepLinkRouter.Destination.BookPage.bookingRoute(): String? {
+    val host = openingHost ?: return SchedulingRoutes.publicBooking(slug, service, slot, minutes, preferredDay = preferredDay)
+    val serviceSlug = service
+    val start = slot
+    val length = minutes
+    if (serviceSlug == null || start == null || length == null) return null
+    return SchedulingRoutes.namedOpening(slug, serviceSlug, start, length, host)
+}
 
 /** A task's own page, for the deal agent's pages that lead back to it. */
 internal fun gigDetailPattern(): String = ChildRoutes.GIG_DETAIL
@@ -4477,15 +4488,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookPage -> {
-                navController.navigate(
-                    SchedulingRoutes.publicBooking(
-                        pending.slug,
-                        pending.service,
-                        pending.slot,
-                        pending.minutes,
-                        preferredDay = pending.preferredDay,
-                    ),
-                )
+                pending.bookingRoute()?.let { navController.navigate(it) }
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookOneOff -> {
@@ -6698,6 +6701,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 type = NavType.StringType
                                 defaultValue = ""
                             },
+                            optionalStringNavArg(SchedulingRoutes.ARG_OPENING_HOST),
                             optionalStringNavArg(SchedulingRoutes.ARG_SLOT),
                             optionalStringNavArg(SchedulingRoutes.ARG_MINUTES),
                             optionalStringNavArg(SchedulingRoutes.ARG_PREFERRED_DAY),
@@ -12752,7 +12756,7 @@ private fun BusinessModeTab(
         if (tab == BusinessTab.Home) {
             Column {
                 kept()
-                BusinessModeHome(navController, businessId, access, pending, waiting, moments, onOpenTab)
+                BusinessModeHome(navController, businessId, business?.title, access, pending, waiting, moments, onOpenTab)
             }
             return@BusinessTabScaffold
         }
@@ -12945,12 +12949,15 @@ private fun BusinessModeTab(
 private fun BusinessModeHome(
     navController: NavHostController,
     businessId: String,
+    businessName: String?,
     access: NavigationDrawerAccess?,
     pending: Int,
     waiting: BusinessWaiting,
     moments: Boolean,
     onOpenTab: (BusinessTab, BusinessSub?) -> Unit,
 ) {
+    val asks: BusinessAskViewModel = hiltViewModel()
+    val canAsk by asks.canAsk.collectAsStateWithLifecycle()
     // "Post a Moment" shows where the dashboard's own "Share a Business Moment" does: a storefront the person may post for.
     val momentOptions: app.pantopus.android.ui.screens.businesses.owner_dashboard.OwnerMomentEntryViewModel = hiltViewModel()
     val storefronts by momentOptions.storefronts.collectAsStateWithLifecycle()
@@ -12966,6 +12973,10 @@ private fun BusinessModeHome(
             onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
             onOpenOrder = { navController.openBizTab(businessId, BusinessTab.Orders, BusinessSub.Orders, orderId = it) },
             onOpenTables = { navController.navigate(TablePages.cafe(businessId, it)) },
+            onAsk =
+                businessName?.takeIf { canAsk }?.let { name ->
+                    { navController.navigate(ChildRoutes.askPantopus(AIScreenContext.business(businessId, name))) }
+                },
         )
     BusinessHome(businessId = businessId, access = access, newOrders = pending, waiting = waiting, routes = routes) {
         BusinessOwnerRoute(navController, businessId, onBack = {}, tabs = onOpenTab)
