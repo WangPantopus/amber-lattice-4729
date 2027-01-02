@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { CalendarPlus, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
@@ -10,9 +10,13 @@ import { useMe } from "@/lib/me";
 import ErrorState from "@/components/ui/ErrorState";
 import { useBookingNews } from "@/components/scheduling/useBookingNews";
 import { useBusinessOwner } from "@/components/scheduling/business/owner";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
+import { toast } from "@/components/ui/toast-store";
+import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { toISODate } from "@/components/scheduling/availability/format";
 import { durationLabel, viewerTz } from "./format";
 import { ownerQueryString } from "./owners";
+import VisitTimeSheet from "./VisitTimeSheet";
 
 // Dates are local calendar days. Noon keeps the day stable across clock changes.
 function localDay(day: string, delta = 0) {
@@ -64,6 +68,23 @@ function WorkerDay({ workerId, businessId, session }: { workerId: string; busine
   const [now, setNow] = useState<Date | null>(null);
   const [stop, openStop] = useState<{ opening: string; id: string; start: string; end: string } | null>(null);
   const [selected, select] = useState<string | null>(null);
+  // Another time for one visit: only for someone who may run this business's bookings. Closes when that stops being true.
+  const [asking, ask] = useState<{ id: string; service_name: string; start_at: string; end_at: string } | null>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const askOn = useFeatureFlag("business_ask_actions");
+  const access = useQuery({
+    ...businessAccessQuery(businessId),
+    enabled: askOn && business.active?.id === businessId,
+    refetchInterval: asking ? 15_000 : 60_000,
+  });
+  const mayMove = askOn && (access.error as { statusCode?: number } | null)?.statusCode !== 403 &&
+    Boolean(access.data?.hasAccess && (access.data.isOwner || access.data.permissions?.includes("bookings.manage")));
+  useEffect(() => { if (!mayMove) ask(null); }, [mayMove]);
+  const stopAsking = () => {
+    ask(null);
+    // The list was read again meanwhile, so the button that opened this can be gone.
+    window.setTimeout(() => { if (document.activeElement === document.body) title.current?.focus(); });
+  };
   useEffect(() => {
     const tick = () => setNow(new Date());
     tick();
@@ -210,7 +231,7 @@ function WorkerDay({ workerId, businessId, session }: { workerId: string; busine
         className="inline-flex items-center gap-1 py-2 text-sm font-semibold text-primary-600">
         <ChevronLeft className="h-4 w-4" aria-hidden /> Bookings
       </Link>
-      <h1 className="text-xl font-bold text-app-text">My day</h1>
+      <h1 ref={title} tabIndex={-1} className="text-xl font-bold text-app-text outline-none">My day</h1>
       <p className="mt-2 break-words font-semibold text-app-text">{business.active.name}</p>
       <p className="mt-1 text-sm text-app-text-secondary">
         {showBrief ? (
@@ -258,6 +279,13 @@ function WorkerDay({ workerId, businessId, session }: { workerId: string; busine
                 <div className="min-w-0 flex-1">
                   <p className="break-words text-sm font-semibold text-app-text">{row.kind === "visit" ? row.service_name || "Visit" : "Busy"}</p>
                   <p className="mt-1 text-xs text-app-text-secondary">Until <time dateTime={row.end_at}>{clock(row.end_at, date)}</time></p>
+                  {row.kind === "visit" && mayMove && Date.parse(row.start_at) > (now?.getTime() ?? Infinity) && (
+                    <button type="button" className="relative z-10 inline-flex min-h-11 items-center text-left text-sm font-semibold text-primary-600 hover:underline"
+                      aria-label={`Suggest another time for ${row.service_name || "visit"} at ${clock(row.start_at, date)}`}
+                      onClick={() => ask({ id: row.id, service_name: row.service_name, start_at: row.start_at, end_at: row.end_at })}>
+                      Suggest another time
+                    </button>
+                  )}
                 </div>
                 {row.kind === "visit" && (
                   <button type="button" className="order-last flex h-11 items-center text-app-text-secondary after:absolute after:inset-0 hover:text-primary-600"
@@ -291,6 +319,11 @@ function WorkerDay({ workerId, businessId, session }: { workerId: string; busine
             </Link>
           </aside>
         </div>
+      )}
+      {asking && mayMove && (
+        <VisitTimeSheet key={asking.id} businessId={businessId} visit={asking} tz={tz} onClose={stopAsking}
+          onRefused={message => { stopAsking(); toast.error(message); void access.refetch(); void day.refetch(); }}
+          onChanged={() => void day.refetch()} />
       )}
     </div>
   );

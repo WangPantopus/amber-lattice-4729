@@ -13,14 +13,14 @@ import { toast } from '@/components/ui/toast-store';
 import { useDebouncedText } from '@/hooks/useDebouncedText';
 import BroughtItems from './BroughtItems';
 
-const CARD = 'rounded-2xl border border-app-border bg-app-surface p-4';
-const FIELD = 'h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text disabled:opacity-60';
-const LABEL = 'mb-1.5 block text-sm font-semibold text-app-text';
+export const CARD = 'rounded-2xl border border-app-border bg-app-surface p-4';
+export const FIELD = 'h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text disabled:opacity-60';
+export const LABEL = 'mb-1.5 block text-sm font-semibold text-app-text';
 /** Monday first, as the shop plans its week. 0 is Sunday. */
 const WEEK: [number, string][] = [[1, 'Monday'], [2, 'Tuesday'], [3, 'Wednesday'], [4, 'Thursday'], [5, 'Friday'], [6, 'Saturday'], [0, 'Sunday']];
 /** How long before its time an order has to be in, in minutes: an hour to a week. */
 const NOTICES = [60, 120, 240, 720, 1440, 2880, 4320, 5760, 7200, 10080];
-const LINES = [3500, 5000, 7500];
+export const LINES = [3500, 5000, 7500];
 
 /** "11", "1:30 PM". */
 const clock = (time: string, half: boolean) => {
@@ -42,10 +42,10 @@ const daysText = (times: DeliveryTime[]) => {
   return `${all.map(({ name }) => name.slice(0, 3)).join(', ')}${same ? `, ${span(all[0].one)}` : ''}`;
 };
 
-const dollars = (cents: number | null) => (cents === null ? '' : formatCents(cents));
-type Problem = { field: string; text: string };
+export const dollars = (cents: number | null) => (cents === null ? '' : formatCents(cents));
+export type Problem = { field: string; text: string };
 
-function Toggle({ label, checked, disabled, describedBy, field, onChange }: { label: string; checked: boolean; disabled?: boolean; describedBy?: string; field?: string; onChange: (on: boolean) => void }) {
+export function Toggle({ label, checked, disabled, describedBy, field, onChange }: { label: string; checked: boolean; disabled?: boolean; describedBy?: string; field?: string; onChange: (on: boolean) => void }) {
   return (
     <button type="button" role="switch" aria-checked={checked} aria-label={label} aria-describedby={describedBy} data-field={field} disabled={disabled} onClick={() => onChange(!checked)}
       className={`relative h-[30px] w-[50px] shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${checked ? 'bg-green-700' : 'bg-gray-400 dark:bg-gray-600'}`}>
@@ -59,15 +59,15 @@ function Row({ label, value, tone = 'text-app-text-secondary', strong }: { label
 }
 
 /** "Try it on an order": one example order with what is typed now. The server works out every amount. */
-function Example({ businessId, fee, line, least, taxed, mine }: { businessId: string; /** May change the amounts. */ mine: boolean; fee: number | null; line: number | null | undefined; least: number | null | undefined; taxed: boolean }) {
+export function Example({ way = 'delivery', businessId, fee, line, least, taxed, mine }: { way?: 'delivery' | 'shipping'; businessId: string; /** May change the amounts. */ mine: boolean; fee: number | null; line: number | null | undefined; least: number | null | undefined; taxed: boolean }) {
   const id = useId();
   const [withOffer, setWithOffer] = useState(true);
   const usable = fee !== null && line !== undefined && least !== undefined;
   const now = usable ? JSON.stringify({ fee_cents: fee, free_from_cents: line, min_order_cents: least }) : '';
   const asked = useDebouncedText(now, 250);
   const example = useQuery({
-    queryKey: ['delivery-example', businessId, asked, withOffer],
-    queryFn: async () => (await storefrontOrders.getDeliveryExample(businessId, { ...JSON.parse(asked), with_offer: withOffer })).example,
+    queryKey: [`${way}-example`, businessId, asked, withOffer],
+    queryFn: async () => (await (way === 'shipping' ? storefrontOrders.getShippingExample : storefrontOrders.getDeliveryExample)(businessId, { ...JSON.parse(asked), with_offer: withOffer })).example,
     enabled: asked !== '',
     placeholderData: keepPreviousData,
     retry: 1,
@@ -75,7 +75,7 @@ function Example({ businessId, fee, line, least, taxed, mine }: { businessId: st
   const told = usable && !example.isError ? example.data : undefined;
   const settling = asked !== now || example.isPlaceholderData;
   return (
-    <section aria-labelledby={`${id}-title`} className={CARD} data-testid="delivery-example">
+    <section aria-labelledby={`${id}-title`} className={CARD} data-testid={`${way}-example`}>
       <div className="mb-3 flex items-baseline justify-between gap-4">
         <h3 id={`${id}-title`} className="text-lg font-bold text-app-text">Try it on an order</h3>
         <span className="text-sm text-app-text-secondary">Example</span>
@@ -104,7 +104,7 @@ function Example({ businessId, fee, line, least, taxed, mine }: { businessId: st
                   <dl className="space-y-2.5">
                     <Row label="Items after specials" value={told.rows.items_text} />
                     {told.rows.offer_text && <Row label="Local Offer" value={told.rows.offer_text} tone="text-green-700 dark:text-green-400" />}
-                    <Row label="Delivery" value={told.rows.delivery_text} />
+                    <Row label={way === 'shipping' ? 'Shipping' : 'Delivery'} value={told.rows.shipping_text ?? told.rows.delivery_text ?? ''} />
                     <Row label={taxed ? 'Customer pays, before tax' : 'Customer pays'} value={told.rows.customer_pays_text} strong />
                   </dl>
                 )}
@@ -115,7 +115,7 @@ function Example({ businessId, fee, line, least, taxed, mine }: { businessId: st
                       <Row label="Card processing" value={told.keeps.card_text} />
                       <div className="flex items-baseline justify-between gap-4 text-lg font-bold text-app-text"><dt>You keep</dt><dd data-testid="delivery-you-keep">{told.keeps.you_keep_text}</dd></div>
                     </dl>
-                    <p className="mt-2 text-sm text-app-text-secondary">{told.keeps.delivery_note}</p>
+                    <p className="mt-2 text-sm text-app-text-secondary">{told.keeps.shipping_note ?? told.keeps.delivery_note}</p>
                     <p className="mt-2 text-sm text-app-text-secondary">{told.keeps.brought_note}</p>
                   </>
                 )}
@@ -154,10 +154,10 @@ function Days({ times, disabled, onChange }: { times: DeliveryTime[]; disabled: 
   );
 }
 
-const COUNTS: { yes?: boolean; text: ReactNode }[] = [
+export const COUNTS: { yes?: boolean; text: ReactNode }[] = [
   { yes: true, text: <><strong className="font-semibold">Your items at the price people see,</strong> after your specials</> },
   { text: 'Coupons and rewards never take it away' },
-  { text: 'Tax, tips and the delivery fee don’t count' },
+  { text: 'Tax, tips, delivery and shipping fees don’t count' },
   { text: 'A gift card is a way to pay, so it changes nothing' },
 ];
 
@@ -251,7 +251,7 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
 
   return (
     <div ref={root}>
-      {itemsOpen && <BroughtItems businessId={businessId} onClose={() => setItemsOpen(false)} onSaved={itemsSaved} />}
+      {itemsOpen && <BroughtItems businessId={businessId} onClose={() => setItemsOpen(false)} onSaved={(now) => itemsSaved(now as Delivery['items'] | null)} />}
       <div className="grid items-start gap-4 lg:grid-cols-2 lg:gap-6">
         <section aria-labelledby={`${id}-own`} className={CARD}>
           <div className="flex items-center justify-between gap-4 border-b border-app-border pb-4">

@@ -66,7 +66,9 @@ const DELIVERY_REASONS = [
   { key: 'missing', label: 'Something was missing', words: 'Something was missing from my order.', question: 'What was missing?', answer_starts: 'Missing:' },
   ...REASONS.filter((one) => one.key !== 'not_ready'),
 ];
-const reasonsFor = (order) => (delivery().isSent(order) ? DELIVERY_REASONS : REASONS);
+/** A parcel can also be damaged by whoever carried it. */
+const SHIPPING_REASONS = [...DELIVERY_REASONS.slice(0, 2), { key: 'damaged', label: 'It was damaged', words: 'My order was damaged when it came.' }, ...DELIVERY_REASONS.slice(2)];
+const reasonsFor = (order) => (delivery().isBrought(order) ? DELIVERY_REASONS : delivery().isSent(order) ? SHIPPING_REASONS : REASONS);
 /** As a screen gets them. For a day after a sealed order was delivered, what was missing is chosen from its items
  * (deliverySeal.js); an app that doesn't know that yet asks its question, as before. */
 const reasonsShown = (order, now) => reasonsFor(order).map((one) => (one.key === 'missing' && seal().reportUntil(order, now) ? { ...one, choose_items: true } : one));
