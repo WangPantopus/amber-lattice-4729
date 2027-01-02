@@ -1083,6 +1083,39 @@ export async function getTaskEndings(taskId?: string | null): Promise<{ tasks: T
 export async function decideTaskEnding(id: string, what: 'end' | 'confirm' | 'go_on', note: string): Promise<{ id: string; over: boolean }> {
   return post(`/api/admin/payment-ops/task-endings/${encodeURIComponent(id)}`, { what, note });
 }
+/** A support case for a task (backend/services/gigCases.js), for staff. Closing one moves no money: `money` says where that is decided. */
+export interface TaskCaseRow {
+  id: string;
+  case_no: string;
+  gig_id: string;
+  title: string;
+  leg_text: string | null;
+  state: 'open' | 'closed';
+  opened_at: string;
+  due_at: string | null;
+  late: boolean;
+  said: string | null;
+  photos: string[];
+  reporter: TaskCasePerson;
+  other: TaskCasePerson;
+  money: { text: string; steps: { text: string; label: string | null; href: string | null }[] };
+  owner: { id: string; name: string; you: boolean } | null;
+  /** `other_words` null: the other side wasn't told of the case. */
+  outcome: { what: string; text: string; words: string; other_words: string | null } | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  can: ('take' | 'hand_over' | 'deadline' | 'resolve')[];
+  /** `not_yet`: why it can't be closed so right now. */
+  outcomes: { key: string; label: string; not_yet: string | null }[];
+}
+export interface TaskCasePerson { id: string | null; side: 'owner' | 'worker'; name: string; email: string | null }
+/** The open ones first, the nearest deadline before the others, then those closed in the last two weeks. `find`: one of them, by its id or its number. */
+export async function getTaskCases(find?: string | null): Promise<{ cases: TaskCaseRow[]; staff: { id: string; name: string }[] }> {
+  return get('/api/admin/task-cases', find ? { case: find } : undefined);
+}
+export async function actOnTaskCase(id: string, step: { action: 'take' } | { action: 'hand_over'; to: string } | { action: 'deadline'; due_at: string } | { action: 'resolve'; outcome: string; words: string; other_words?: string }): Promise<{ case: TaskCaseRow }> {
+  return post(`/api/admin/task-cases/${encodeURIComponent(id)}`, step);
+}
 /** A helper that Pantopus booked and nobody had allowed, on work that has begun (docs/product/deal-agent/21-hiring-hold-contract.md, section 11). */
 export interface TaskBookingRow { id: string; gig_id: string; title: string; poster: string; helper: string; amount_cents: number; payment_status: string | null; task_status: string | null; hold_ends_at: string | null; /** What wasn't as it was allowed. */ why: string[]; found_at: string }
 export async function getTaskBookings(): Promise<{ bookings: TaskBookingRow[] }> {

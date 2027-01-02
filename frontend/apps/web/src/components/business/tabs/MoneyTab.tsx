@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { businessMoney, InvoiceRecipient } from '@pantopus/api';
 import InvoicesTab from './InvoicesTab';
@@ -46,11 +46,22 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
   const go = (key: MoneySection) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set('tab', 'money');
+    params.delete('payment');
     if (key === 'overview') params.delete('section'); else params.set('section', key);
     router.push(`${window.location.pathname}?${params.toString()}`);
   };
   const strip = useChosenInSight<HTMLElement>(section);
   const [paymentId, setPaymentId] = useState<string | null>(null);
+  // A link to one payment (`&payment=`, from Home's list) opens it over this page.
+  const linked = searchParams.get('payment');
+  useEffect(() => { if (linked) setPaymentId(linked); }, [linked]);
+  const closePayment = () => {
+    setPaymentId(null);
+    if (!linked) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('payment');
+    router.replace(`${window.location.pathname}?${params.toString()}`, { scroll: false });
+  };
   const [counterOpen, setCounterOpen] = useState(false);
   // Pay link and Send invoice from the overview: the same form the invoices list opens, over the page it was asked from.
   const [form, setForm] = useState<InvoiceStart | null>(null);
@@ -95,7 +106,7 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
           } : undefined} />
       )}
       {section === 'payouts' && <PaymentsTab businessId={businessId} />}
-      <PaymentPanel businessId={businessId} paymentId={paymentId} canRefund={canRefund} onClose={() => setPaymentId(null)}
+      <PaymentPanel businessId={businessId} paymentId={paymentId} canRefund={canRefund} onClose={closePayment}
         onChanged={() => setVersion((v) => v + 1)} />
       <CounterQrPanel businessId={businessId} businessName={businessName} open={counterOpen} canManage={hub.can_manage} onClose={() => setCounterOpen(false)}
         onPayLink={hub.can_manage && hub.switches.pay_links ? () => { setCounterOpen(false); setForm({ mode: 'link' }); } : undefined}

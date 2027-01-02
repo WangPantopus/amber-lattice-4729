@@ -71,9 +71,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.time.Duration
@@ -399,6 +403,16 @@ class GigDetailViewModel
 
         private val _openChatEvents = MutableSharedFlow<GigOpenChatEvent>(extraBufferCapacity = 1)
         val openChatEvents: SharedFlow<GigOpenChatEvent> = _openChatEvents.asSharedFlow()
+
+        // A new sign-in as the same person must also discard a draft. Keep the
+        // session marker inside this flow and expose only an opaque UI key.
+        internal val visitDraftSession: StateFlow<Any?> by lazy {
+            checkoutIdentities.changes
+                .map { checkoutIdentities.scopeMarker() }
+                .distinctUntilChanged()
+                .map { Any() }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        }
 
         private val _gig = MutableStateFlow<GigDto?>(null)
 
