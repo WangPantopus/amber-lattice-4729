@@ -713,6 +713,7 @@ async function refund(user, postId, checkId, body = {}) {
   }).catch((err) => {
     if (err.code === 'REFUND_ACTIVE') return fail(409, 'refund_active', err.message.replace('this payment', 'this check'));
     if (err.code !== 'ALREADY_REFUNDED') throw err;
+    if (amount === null) return fail(409, 'already_refunded', 'Everything on this check was already given back. Nothing more was refunded now.');
     return fail(409, 'already_refunded', `${money(err.refundedCents)} of this check was already refunded, and nothing more was refunded now. ${body.already_refunded_cents === undefined
       ? 'To refund more, update the app or open this plan on pantopus.com.' : 'Look at it again before you refund more.'}`);
   });

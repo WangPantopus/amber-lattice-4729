@@ -636,7 +636,7 @@ function staffId(base, requests) {
 const staffPartId = (paymentId, before, requests) => staffId(n => legacyRequestId(paymentId, before, `staff-part:${n}`, null, 'admin'), requests);
 const staffRestId = (paymentId, first, requests) => staffId(n => (n ? legacyRequestId(paymentId, null, `staff-rest:${first}:${n}`, null, 'admin') : first), requests);
 // How long the same part, from somebody who doesn't say what went before, can be the first press arriving again.
-const SAME_PRESS_MS = 5 * 60 * 1000;
+const SAME_PRESS_MS = 60 * 1000;
 // Stripe keeps its answer to an idempotency key for a day, a refusal and its own 500 included, so a request that got one
 // would hear it again on every press. A try that ended for certain without a refund is counted on the request (in
 // provider_status, which is otherwise empty until there is a refund), and the next one has the next key:
