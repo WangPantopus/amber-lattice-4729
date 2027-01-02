@@ -1583,9 +1583,9 @@ async function tellLateWin(payment) {
   const closed = payment.dispute_status === 'won' && ({ gift_card: 'gift card', dispatch: 'dispatch' }[payment.metadata?.type] || (payment.metadata?.crew_day_booking_id && 'street day visit')
     || (payment.metadata?.type === 'invoice_payment' && 'invoice'));
   const refunds = await require('../services/paymentRefundService').missingAfterWin(payment);
-  // A visit that was called off isn't opened again: its home is owed this money, and where it goes out by itself that is all of it.
+  // A visit isn't opened again for this money: its home is owed it, or it counts toward the visit. Where that says all, the refunds that the loss ended aren't named beside it.
   const owed = payment.dispute_status === 'won' && payment.metadata?.crew_day_booking_id ? await require('../services/crewDay/money').owedAfterWin(payment) : null;
-  await disputeDesk.noteLateWin(payment.id, closed || refunds.length ? { closed: owed ? null : closed || null, refunds: owed?.how ? [] : refunds, ...(owed ? { owed } : {}) } : null);
+  await disputeDesk.noteLateWin(payment.id, closed || refunds.length ? { closed: owed ? null : closed || null, refunds: owed?.how || owed?.payment ? [] : refunds, ...(owed ? { owed } : {}) } : null);
 }
 
 /**

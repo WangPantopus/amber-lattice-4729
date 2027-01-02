@@ -296,10 +296,19 @@ const goesOutWords = (how, task) => ({
   soon: `Pantopus sends it by itself, usually within minutes${task ? ', and the task ends with it' : ''}.`,
   daily: `it didn’t go through several times, so Pantopus tries it once a day by itself.${task ? ' The task ends with it.' : ''}`,
   unknown: 'Stripe didn’t say what became of an earlier try. Pantopus looks there before it sends anything, and you hear from us if a person has to finish it.',
-}[how]);
-/** What is owed to the home of a street day visit that was called off (crewDay/money.js, owedAfterWin). `named`: one of its refunds ended with the loss, and its own line says what to do. */
-const owedWords = (owed, named) => `${require('./businessMoney/shared').money(owed.cents)} that a home paid for extra work is with us again. Its visit was called off, so the home must get this money back. ${owed.how ? `Please don’t give it back at Stripe: ${goesOutWords(owed.how)}`
-  : named ? '' : owed.person ? 'Its refund waits for a person: open it in the money cases and do what it says there.' : 'Nothing goes out by itself: give it back once at Stripe, on that payment.'}`.trim();
+}[how === true ? 'soon' : how]); // `true`: kept so by a server from before it said how
+/** What is owed to the home of a street day visit (crewDay/money.js, owedAfterWin). `named`: one of its refunds ended with the loss, and its own line says what to do. */
+function owedWords(owed, named = false) {
+  const cents = require('./businessMoney/shared').money(owed.cents);
+  const first = `${cents} that a home paid for ${owed.payment ? 'its visit' : 'extra work'} is with us again.`;
+  if (owed.counts) return `${first} It counts toward its visit, which isn’t paid yet. If the home pays for the whole visit before that, you find it under Payments of the street days.`;
+  const why = `${first} ${owed.paid ? 'The home has paid for the whole visit without it' : 'Its visit was called off'}, so the home must get this money back.`;
+  if (owed.how) return `${why} Please don’t give it back at Stripe: ${goesOutWords(owed.how)}`;
+  if (named && !owed.payment) return why;
+  if (owed.person) return `${why} Its refund waits for a person: open it in the money cases and do what it says there.`;
+  if (owed.payment) return `${why} Nothing goes out by itself: give ${cents} back once at Stripe, on payment ${owed.payment}, never as a new payment.`;
+  return `${why} Nothing goes out by itself: give it back once at Stripe, on that payment.`;
+}
 
 /** By email and by the payment alerts. True when at least one of them was taken. No names and nothing of the sale: the page has that. */
 async function send({ note, kind, id, again, owed, lateWin = null, part = null }) {
@@ -741,4 +750,4 @@ async function submit({ id, version, include = [], adminId }) {
   return { sent: true, already: false, dispute: shown, disputeId: note.id };
 }
 
-module.exports = { merged, look, entriesOf, focus, wonLate, noteLateWin, notePart, givenBack, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };
+module.exports = { owedWords, merged, look, entriesOf, focus, wonLate, noteLateWin, notePart, givenBack, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };

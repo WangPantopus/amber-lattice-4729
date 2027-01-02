@@ -168,6 +168,8 @@ async function list(tab, { userId, find = null } = {}) {
     // Paid more for extra work than the visit costs by now, or called off with that money not back yet: it waits for somebody here, whatever became of its card.
     read(supabaseAdmin.from('CrewDayBooking').select('*').or('and(status.in.(done,payment_failed),proposal->pay->>over_told.not.is.null),and(status.eq.cancelled,extra->holds->0->>id.not.is.null)').or('problem_status.is.null,problem_status.neq.open').order('updated_at').limit(200), 'admin_paid_more'),
   ]);
+  // Won back after a dispute, and only a person can give it to its home: its visit was paid without it.
+  lost.push(...await money.wonForStaff());
   const over = paidMore.filter((b) => (b.status === 'cancelled' ? again.owesBack(b) : again.dueNow(b).over_cents > 0));
   unpaid.unshift(...over.filter((b) => !unpaid.some((one) => one.id === b.id)));
   // Urgent stops that arrived when their visit couldn't be stopped any more wait here too, whatever became of the visit.
@@ -196,7 +198,7 @@ async function list(tab, { userId, find = null } = {}) {
       // Money the bank took, or doesn't speak about, before all the rest; each visit once.
       const first = new Set(lost.map((one) => String(one.booking.id)));
       const rest = (b) => !first.has(String(b.id));
-      return Promise.all([...lost.map(async (one) => { const day = dayOf.get(String(one.booking.crew_day_id)); return { ...await item(one.booking, day, null), payment_waits: lostHolds.line(one, day) }; }),
+      return Promise.all([...lost.map(async (one) => { const day = dayOf.get(String(one.booking.crew_day_id)); return { ...await item(one.booking, day, null), payment_waits: one.owed ? { unanswered: true, since_text: null, text: disputeDesk.owedWords(one.owed) } : lostHolds.line(one, day) }; }),
         ...risky.filter((one) => rest(one.booking)).map((one) => item(one.booking, one.day, one.proof)), ...unpaid.filter(rest).map((b) => item(b, dayOf.get(String(b.crew_day_id)), null))]);
     },
     requests: async () => {

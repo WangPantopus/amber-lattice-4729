@@ -98,7 +98,8 @@ async function push(booking) {
     const part = Math.min(left, goal - back);
     if (part <= 0) continue;
     const { requestId: request, byHand } = await requestId(id, payment.id, at);
-    if (byHand) throw Object.assign(new CrewDayError(409, BY_HAND, 'A lost dispute ended this refund, and we won later: a person gives it back.'), { by_hand: { payment: payment.stripe_payment_intent_id, cents: part } });
+    // What a person does about it is said only while it is won: not while its bank looks at it again.
+    if (byHand) throw Object.assign(new CrewDayError(409, BY_HAND, 'A lost dispute ended this refund: a person looks at it.'), payment.dispute_status !== 'won' ? {} : { by_hand: { payment: payment.stripe_payment_intent_id, cents: part } });
     const result = await require('../paymentRefundService').create({ paymentId: payment.id, amount: part === payment.amount_total - back ? null : part, reason: 'other', actorId: operatorId, actorMode: 'policy', businessPartial: true,
       requestId: request, description: by === 'offer' ? 'Crew Day price lowered by agreement' : 'Crew Day support refund' });
     if (!result?.success) return false;
