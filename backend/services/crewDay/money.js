@@ -286,7 +286,7 @@ const claimLive = (at) => Boolean(at) && Date.parse(at) >= Date.parse(staleBefor
 /** No other card while nobody knows whether the earlier hold stands or was even taken: never two for one visit. */
 const holdStays = (b) => new CrewDayError(409, 'HOLD_STAYS', `The crew is on its way, so the hold on ${cards.label(b)} stays as it is. You can change your card for the payment after the work if this one doesn't go through.`);
 const asksBank = (b) => new CrewDayError(409, 'HOLD_CHANGING', again.lookedInto(b) ? 'Pantopus is looking into the earlier hold on your card, so we didn\'t ask another one. You don\'t have to do anything. This page says when it\'s settled.'
-  : `We're still asking your bank ${rules.betweenCards(b) ? 'about your new card' : 'about the earlier hold on your card'}, so we didn't ask another one. Please try again in a few minutes.`);
+  : `We're still asking your bank ${rules.betweenCards(b) || rules.unknownCard(b) ? 'about your new card' : 'about the earlier hold on your card'}, so we didn't ask another one. Please try again in a few minutes.`);
 const busyNow = () => new CrewDayError(409, 'CHANGED', 'Your card is being checked right now. Refresh in a moment to see where it stands.');
 
 /**
@@ -516,15 +516,16 @@ const besides = (booking, one) => [...(booking.proposal?.late_holds || []).filte
 
 /**
  * Writes on the visit that the bank is asked to let go of these holds, before anybody asks it: the row then, or null when it kept changing. While another one is being let go they
- * stand beside that, in `proposal.late_holds`: a server from before this knows only the mark, and leaves the rest where it is. `claim`: the claim that ends with it.
+ * stand beside that, in `proposal.late_holds`: a server from before this knows only the mark, and leaves the rest where it is. `claim`: the claim that ends with it. `silent`: a new card was
+ * asked with it, and its bank hasn't said whether it holds (rules.unknownCard).
  */
-async function remember(bookingId, invoices, claim = {}) {
+async function remember(bookingId, invoices, claim = {}, { silent = false } = {}) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     /* eslint-disable no-await-in-loop -- the next try only when this one lost a race */
     const now = await readBooking(bookingId);
     if (!now) return null;
     const known = [now.proposal?.letting_go?.invoice_id, ...(now.proposal?.late_holds || []).map((one) => one.invoice_id)];
-    const late = invoices.filter((invoice) => !known.includes(invoice.id)).map((invoice) => ({ invoice_id: invoice.id, since: nowIso(), cents: invoice.total_cents }));
+    const late = invoices.filter((invoice) => !known.includes(invoice.id)).map((invoice) => ({ invoice_id: invoice.id, since: nowIso(), cents: invoice.total_cents, ...(silent ? { silent } : {}) }));
     const [first, ...rest] = now.proposal?.letting_go ? [null, ...late] : late;
     const beside = [...(now.proposal?.late_holds || []), ...rest];
     const marks = { ...(first ? { letting_go: { ...first, lost: true } } : {}), ...(beside.length ? { late_holds: beside } : {}) };
@@ -557,7 +558,7 @@ async function cameTooLate(booking, invoice) {
  * So the visit remembers this bill like any hold that is being let go: its page says so from this moment, no other card is asked, and the clock goes on asking. Gone at once: the home may try again.
  */
 async function afterSilentCard(booking, invoice, { aloud = false } = {}) {
-  const kept = await remember(booking.id, [invoice], { hold_claimed_at: booking.hold_claimed_at });
+  const kept = await remember(booking.id, [invoice], { hold_claimed_at: booking.hold_claimed_at }, { silent: true });
   // It can't be written: the claim stays, and with it nobody asks a second card (as in cameTooLate).
   if (!kept) throw store.unavailable('hold_silent', new Error('its visit kept changing'));
   const over = await finishLost(kept, { quiet: true, told: true });
@@ -594,7 +595,7 @@ async function takeUpClaims() {
     const left = invoices.filter((one) => one.status !== 'paid' && !named.includes(one.id) && !isClosed(one, written));
     const claim = { hold_claimed_at: booking.hold_claimed_at, charge_claimed_at: booking.charge_claimed_at };
     // It stays claimed when this can't be written either: the next run comes back to it.
-    const kept = left.length ? await remember(booking.id, left, claim) : null;
+    const kept = left.length ? await remember(booking.id, left, claim, { silent: rules.cardRefused(booking) && Boolean(booking.hold_claimed_at) }) : null;
     if (kept) await finishLost(kept);
     else if (!left.length) {
       await quietPatch(booking.id, { hold_claimed_at: null, charge_claimed_at: null }, own(booking));
