@@ -675,7 +675,9 @@ async function sayYes(offerId, userId, body, { ahead = null, tapped = null, nigh
   await require('./insured').must(offer.business_user_id, offer.service_date, 'offer');
   if (pilot.takesPart(offer.business_user_id)) await require('./duty').must(request, offer.service_date, 'crew', 'offer');
   // A yes from beforehand has to be there still, in this very step: whoever took it back is first. What opened by it says so from here on.
-  const taken = await move(offer, [from], { status: 'opened', ...(ahead ? { worth: { ...offer.worth, yes_ahead: { ...ahead, opened: nowIso(), ...(night ? { night: true } : {}) } } } : {}) }, (q) => {
+  // A server that stopped in the middle of such an opening leaves its marks behind: a tap after that isn't told as one by itself, and nobody waits for the morning.
+  const { opened: stale, night: _gone, ...kept } = offer.worth?.yes_ahead || {};
+  const taken = await move(offer, [from], { status: 'opened', ...(ahead ? { worth: { ...offer.worth, yes_ahead: { ...ahead, opened: nowIso(), ...(night ? { night: true } : {}) } } } : stale ? { worth: { ...offer.worth, yes_ahead: kept } } : {}) }, (q) => {
     const open = q.gt(from === 'pending' ? 'expires_at' : 'confirm_by', nowIso());
     return ahead ? open.eq('worth->yes_ahead->>id', ahead.id).eq('worth->yes_ahead->>used', ahead.used) : open;
   });

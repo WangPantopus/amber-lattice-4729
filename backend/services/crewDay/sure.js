@@ -18,7 +18,8 @@ function lookAgain(date, day, now = new Date()) {
   if (date < rules.todayIn(day.timezone, now)) return '';
   return ` Look again ${now < require('./access').eveningBefore(date, day.timezone) ? 'the evening before' : 'before you go there'}.`;
 }
-const keepsText = (b, day) => `It keeps its spot for now.${lookAgain(b.service_date, day)}`;
+/** `reach` false: whoever drives said that they can't come there today, so nobody is told to look again before they go. */
+const keepsText = (b, day, { reach = true } = {}) => (reach ? `It keeps its spot for now.${lookAgain(b.service_date, day)}` : 'You can\'t reach it today. Offer another time. It keeps its spot for now.');
 /** The same of several at once, by the first of their dates that is still to come. */
 function offText(homes, day) {
   if (!homes.length) return null;

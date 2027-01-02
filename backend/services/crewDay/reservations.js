@@ -92,11 +92,11 @@ function onceEach(homes) {
   }
   return [...each.values()];
 }
-/** Places left on each offer that is with its crew as a group. */
+/** Places left on each offer that is with its crew as a group. While a yes from beforehand opens it, as many as that yes named. */
 async function placesOf(list) {
   const checking = list.filter((offer) => tripGroups().isGroup(offer));
   const taken = await Promise.all(checking.map(async (offer) => (await waitingFor(offer.id)).filter(({ reservation }) => reservation.status === 'assigned').length));
-  return new Map(checking.map((offer, i) => [String(offer.id), offer.capacity - taken[i]]));
+  return new Map(checking.map((offer, i) => [String(offer.id), (require('./yesAhead').pressingFor(offer) || offer.capacity) - taken[i]]));
 }
 /** This person's homes on the street, and every offer to it: { request, homes, list: [{ offer, asked }], facts, paid }. */
 async function about(requestId, userId) {
