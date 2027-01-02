@@ -29,6 +29,9 @@ type Card = gigRequests.GigRequestCard;
 type Paying = { card: Card | null; choose: () => void };
 type Send = (answer: gigRequests.GigRequestAnswer, extra?: Extra) => Promise<void>;
 
+/** Where the request stands, and whether a card pays at once there. */
+const stepOf = (request: GigRequest): string => `${request.version} ${request.state} ${request.can.includes('pay')}`;
+
 const back = (role?: GigRequest['role']) => (role === 'helper' ? '/app/my-bids' : '/app/my-gigs');
 
 export default function RequestPage({ requestId }: { requestId: string }) {
@@ -53,7 +56,8 @@ export default function RequestPage({ requestId }: { requestId: string }) {
   const [problem, setProblem] = useState('');
   /** Another card than the one it was asked with. */
   const [chosen, setChosen] = useState<Card | null>(null);
-  const [choosing, setChoosing] = useState(false);
+  /** The cards are open, for what stood on the page then (`stepOf`). When the request goes on by itself they close: their button would lead elsewhere. */
+  const [choosing, setChoosing] = useState<string | null>(null);
   const pressed = useRef(false);
   const { isOnline: online } = useOnlineStatus();
   /** Something is typed into the open form. */
@@ -81,13 +85,15 @@ export default function RequestPage({ requestId }: { requestId: string }) {
       await queryClient.cancelQueries({ queryKey: key });
       queryClient.setQueryData(key, now);
       setChosen(null);
-      setChoosing(false);
+      setChoosing(null);
       shut();
       window.scrollTo({ top: 0 });
     } catch (error) {
       if (!session.isCurrent()) return;
       const refused = refusalOf(error);
+      let newest = request;
       if (refused.newest) {
+        newest = refused.newest;
         queryClient.setQueryData(key, refused.newest);
         // What they typed stays, unless there is nothing left to send it for.
         if (form && !refused.newest.can.includes(form)) { await leave(); setForm(null); setTyped(false); }
@@ -95,10 +101,11 @@ export default function RequestPage({ requestId }: { requestId: string }) {
         // The bank may have been asked, and only the answer got lost: what stands now says it.
         const { data: now } = await read.refetch();
         if (!session.isCurrent()) return;
-        if (now && now.version !== request.version) { setChosen(null); setChoosing(false); shut(); return; }
+        if (now && now.version !== request.version) { setChosen(null); setChoosing(null); shut(); return; }
+        newest = now ?? request;
       }
       setProblem(refused.line);
-      if (request.role === 'poster' && isAboutCard(refused.code)) setChoosing(true);
+      if (request.role === 'poster' && isAboutCard(refused.code)) setChoosing(stepOf(newest));
     } finally {
       pressed.current = false;
       setSending(null);
@@ -129,9 +136,9 @@ export default function RequestPage({ requestId }: { requestId: string }) {
   const pays = request.can.includes('pay');
   // Another card counts only until the yes it is chosen for. From then on, also when that yes came from another tab, it is the one that pays.
   const card = (!pays && request.can.includes('yes') ? chosen : null) ?? request.card ?? null;
-  const picking = choosing && !helper && terms.price > 0 && (pays || request.can.includes('yes'));
+  const picking = choosing === stepOf(request) && !helper && terms.price > 0 && (pays || request.can.includes('yes'));
   const wrong = request.unpaid?.line ?? (!card ? null : card.expired ? `${card.name} has expired` : lasts(card, terms) ? null : ENDS_FIRST);
-  const paying = { card, choose: () => { setProblem(''); setChoosing(true); } };
+  const paying = { card, choose: () => { setProblem(''); setChoosing(stepOf(request)); } };
   return (
     <PageFrame title={title} back={back(request.role)} onBack={open ? () => void closeForm() : undefined} testId="gig-request" width={answering ? 'max-w-5xl' : 'max-w-2xl'}>
       {open === 'suggest' ? <Suggest request={request} name={name} off={off} sending={sending !== null} problem={shown} onProblem={setProblem} onTyped={setTyped} send={send} />
@@ -141,8 +148,8 @@ export default function RequestPage({ requestId }: { requestId: string }) {
       {picking && (
         <CardSheet reason={wrong} problem={shown} without={needsAnother(request) ? request.card?.id : null} chosen={card?.id ?? null} known={request.card ? [request.card] : []}
           button={(one) => (pays ? bookWords(name, terms, one) : 'Use this card')} held={pays ? (one) => heldWords(terms, one, null) : undefined} busy={sending !== null} online={online}
-          onUse={(one) => { if (pays) { void send('pay', { card_id: one.id }); return; } setChosen(one); setProblem(''); setChoosing(false); }}
-          onClose={() => setChoosing(false)} />
+          onUse={(one) => { if (pays) { void send('pay', { card_id: one.id }); return; } setChosen(one); setProblem(''); setChoosing(null); }}
+          onClose={() => setChoosing(null)} />
       )}
     </PageFrame>
   );
@@ -343,7 +350,9 @@ function Standing({ request, name, off, sending, problem, send, paying }: { requ
   const another = needsAnother(request);
   /** A yes to a price needs a card that is good until the visit is over. */
   const wantsCard = Boolean(choosing) && terms.price > 0 && !cardFits(paying.card, terms);
+  // Nothing is promised of a card that has expired, ends before the visit is over, or is gone.
   const held = helper ? (unheld ? null : SET_OFF_LATER)
+    : !cardFits(paying.card, terms) ? null
     : state === 'asked' ? heldWords(terms, paying.card, `${name} says yes`)
     : state === 'suggested' ? heldWords(terms, paying.card, 'you say yes')
     : state === 'unpaid' && !another ? heldWords(terms, paying.card, null) : null;
