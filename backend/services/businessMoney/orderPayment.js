@@ -111,7 +111,7 @@ async function unsent(own, states = ['going_back']) {
   const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('PaymentRefundRequest').select('payment_id, provider_status, provider_started_at')
     .in('payment_id', some).eq('operation', 'refund').eq('status', 'pending').is('provider_refund_id', null));
   for (const row of rows) {
-    if (Date.parse(row.provider_started_at) < Date.now() - SENT_WITHIN_MS) out.set(row.payment_id, 'support');
+    if (/(^| )person$/.test(row.provider_status || '') || Date.parse(row.provider_started_at) < Date.now() - SENT_WITHIN_MS) out.set(row.payment_id, 'support');
     else if (/^(refused|unknown):/.test(row.provider_status || '')) out.set(row.payment_id, 'again');
   }
   return out;

@@ -10,6 +10,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { payeeKeeps, KEPT_COLUMNS } = require('../walletSettlementService');
 const { canonicalGigCategory } = require('../magicTaskService');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -104,8 +105,8 @@ async function measure({ days = 30, now = Date.now() } = {}) {
     allIn(alone.filter(wasHired).map((gig) => gig.id), (ids) => supabaseAdmin.from('GigBid').select('gig_id, created_at').in('gig_id', ids), 'Bids by hand'), allIn(aloneItems.map((item) => item.id), (ids) => supabaseAdmin.from('ListingOffer').select(OFFER).in('listing_id', ids), 'Offers by hand'),
   ]);
   // The payment a task names, not one that was let go before it.
-  const paid = new Map((await allIn([...gigs, ...jobs, ...alone].map((gig) => gig.payment_id), (ids) => supabaseAdmin.from('Payment').select('id, payment_status, amount_to_payee').in('id', ids), 'Payments')).map((row) => [row.id, row]));
-  const receivedFor = (gig) => (gig.status === 'completed' && paid.get(gig.payment_id)?.payment_status === 'transferred' ? Number(paid.get(gig.payment_id).amount_to_payee) : null);
+  const paid = new Map((await allIn([...gigs, ...jobs, ...alone].map((gig) => gig.payment_id), (ids) => supabaseAdmin.from('Payment').select(`id, ${KEPT_COLUMNS}`).in('id', ids), 'Payments')).map((row) => [row.id, row]));
+  const receivedFor = (gig) => (gig.status === 'completed' && paid.get(gig.payment_id)?.payment_status === 'transferred' ? payeeKeeps(paid.get(gig.payment_id)) : null);
   const troubleOf = (gig) => (gig ? PAID_BACK[paid.get(gig.payment_id)?.payment_status] || (gig.status === 'cancelled' ? 'cancelled' : null) : null);
   const [gigOf, bidsOf, jobsOf, offersOf, boughtBy] = [new Map(gigs.map((gig) => [gig.id, gig])), by(bids, 'gig_id'), by(jobs, 'accepted_by'), by(listings, 'listing_id'), by(bought, 'buyer_id')];
   const made = (row, more) => ({ since: Date.parse(row.created_at), negotiates: row.level === 'negotiate', repeats: Boolean(row.repeat_id), ...more });
@@ -164,7 +165,7 @@ async function byItself(since, { paid, troubleOf }) {
     all(() => supabaseAdmin.from('DealClaim').select('id, state, released_reason').eq('subject_kind', 'gig').not('reserved_until', 'is', null).gte('created_at', since).order('id', { ascending: true }), 'Reservations'),
   ]);
   const sold = await allIn(said.map((one) => one.offer_id), (ids) => supabaseAdmin.from('ListingOffer').select('id, status, reversal').in('id', ids), 'Sales');
-  const more = (await allIn(bids.map((bid) => bid.gig?.payment_id).filter((id) => !paid.has(id)), (ids) => supabaseAdmin.from('Payment').select('id, payment_status, amount_to_payee').in('id', ids), 'Payments of yeses'));
+  const more = (await allIn(bids.map((bid) => bid.gig?.payment_id).filter((id) => !paid.has(id)), (ids) => supabaseAdmin.from('Payment').select(`id, ${KEPT_COLUMNS}`).in('id', ids), 'Payments of yeses'));
   more.forEach((row) => paid.set(row.id, row));
   const picked = bids.filter((bid) => bid.gig?.accepted_by === bid.user_id && wasHired(bid.gig));
   const went = (list, reason) => list.filter((one) => one.released_reason === reason).length;

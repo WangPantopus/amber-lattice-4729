@@ -242,7 +242,7 @@ async function act(bookingId, operatorId, body) {
       if (giveBack().pending(after)) throw new CrewDayError(409, 'REFUND_PENDING', `You already decided this at ${rules.formatTime(at, day.timezone)}. ${giveBack().text(after, 'operator')}`);
       return saidAlready(after, day, { amount_cents: to - from, at, refund_id: true });
     }
-    throw new CrewDayError(409, 'REFUND_PENDING', `A refund is still on its way. ${giveBack().text(booking, 'operator')}`);
+    throw new CrewDayError(409, 'REFUND_PENDING', `${giveBack().looked(booking) ? '' : 'A refund is still on its way. '}${giveBack().text(booking, 'operator')}`);
   }
   if (body.action === 'release' || body.action === 'resolve') {
     if (!note) throw invalid('Write a note for the household and the crew.', 'note');
@@ -252,7 +252,7 @@ async function act(bookingId, operatorId, body) {
       body.action === 'release' && booking.status === 'done' && !looking ? { charge_due_at: nowIso() } : {});
     if (settled.status === 'paid') await money.resumePayout(settled);
     const after = body.action === 'release' && settled.status === 'done' && !looking ? await money.charge(settled, { reason: 'released' }) : settled;
-    await tell(after, after.status === 'paid' && settled.status === 'done' ? await cards.chargedText(after) : looking ? `We checked the crew's late report. We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : 'Your case is closed.');
+    await tell(after, after.status === 'paid' && settled.status === 'done' ? await cards.chargedText(after) : looking ? `We checked the crew's late report. ${again.chargesItself(after) ? `We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : again.LOOK}` : 'Your case is closed.');
     return after;
   }
   if (body.action !== 'refund') throw invalid('Pick note, clear, release, refund or resolve.', 'action');

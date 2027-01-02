@@ -4,7 +4,7 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, MapPin, Tag } from 'lucide-react';
+import { CalendarDays, MapPin, Store, Tag } from 'lucide-react';
 import { localRequests } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import BottomSheet from '@/components/ui/BottomSheet';
@@ -76,7 +76,7 @@ function Lead({ lead, businessId }: { lead: localRequests.LocalRequest; business
     }
   };
   const facts = [
-    lead.distance_text && { icon: MapPin, text: lead.distance_text }, lead.when_text && { icon: CalendarDays, text: lead.when_text }, { icon: Tag, text: lead.price_text },
+    lead.distance_text && { icon: MapPin, text: lead.distance_text }, lead.place_text && { icon: Store, text: lead.place_text }, lead.when_text && { icon: CalendarDays, text: lead.when_text }, { icon: Tag, text: lead.price_text },
   ].filter(Boolean) as { icon: typeof MapPin; text: string }[];
   return (
     <li data-testid={`local-request-${lead.id}`} className="overflow-hidden rounded-xl border border-violet-200 bg-app-surface dark:border-violet-800">

@@ -9,6 +9,11 @@ module.exports = async function reconcilePaymentRefunds() {
     try { await refunds.recoverRequest(request); }
     catch (err) { logger.warn('Refund still awaiting confirmation', { requestId: request.id, errorCode: err.code || 'refund_pending' }); }
   }
+  // One that staff settled at Stripe and closed, whose last step was cut off.
+  for (const request of await refunds.halfClosed()) {
+    try { await refunds.finishClosing(request); }
+    catch (err) { logger.warn('A closed refund is not recorded yet', { requestId: request.id, error: err.message }); }
+  }
   // A refund the customer's bank sent back: the admins hear of it, and of what changed since, once each.
   for (const paymentId of await refunds.returnedUntold()) {
     try { await refunds.tellReturned(paymentId); }

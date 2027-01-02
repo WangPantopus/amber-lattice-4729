@@ -61,6 +61,12 @@ struct DeliveryExampleCard: View {
     let isTaxed: Bool
     /// May change the amounts.
     let isMine: Bool
+    /// The page it stands on: delivery's, or shipping's.
+    var way = FulfillmentWay.delivery
+
+    private var page: String {
+        way == .shipping ? "shippingSettings" : "deliverySettings"
+    }
 
     private struct Key: Hashable {
         let ask: DeliveryExampleAsk?
@@ -84,7 +90,7 @@ struct DeliveryExampleCard: View {
         }
         .deliverySettingsCard()
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("deliverySettings.example")
+        .accessibilityIdentifier("\(page).example")
         .task(id: Key(ask: ask, withOffer: model.withOffer, tries: model.tries)) { await model.work(out: ask) }
     }
 
@@ -98,7 +104,7 @@ struct DeliveryExampleCard: View {
             }
             .scaledFont(14, weight: .semibold)
             .foregroundStyle(Theme.Color.business)
-            .accessibilityIdentifier("deliverySettings.example.again")
+            .accessibilityIdentifier("\(page).example.again")
         } else if let told = model.told {
             Toggle(isOn: $model.withOffer) {
                 Text("With a \(told.offerText) Local Offer")
@@ -106,7 +112,7 @@ struct DeliveryExampleCard: View {
                     .foregroundStyle(Theme.Color.appText)
             }
             .tint(Theme.Color.successSolid)
-            .accessibilityIdentifier("deliverySettings.example.offer")
+            .accessibilityIdentifier("\(page).example.offer")
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 verdict(told)
                 if let rows = told.rows {
@@ -152,7 +158,7 @@ struct DeliveryExampleCard: View {
             in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
         )
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("deliverySettings.example.verdict")
+        .accessibilityIdentifier("\(page).example.verdict")
     }
 
     private func counts(_ told: DeliveryExampleDTO) -> some View {
@@ -167,7 +173,7 @@ struct DeliveryExampleCard: View {
         VStack(spacing: 10) {
             row("Items after specials", rows.itemsText)
             if let offer = rows.offerText { row("Local Offer", offer, ink: Theme.Color.success) }
-            row("Delivery", rows.deliveryText)
+            row(way == .shipping ? "Shipping" : "Delivery", rows.deliveryText)
             strong(isTaxed ? "Customer pays, before tax" : "Customer pays", rows.customerPaysText, size: 15)
         }
     }

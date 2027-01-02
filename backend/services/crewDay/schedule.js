@@ -134,7 +134,8 @@ async function runDeadlines({ now = new Date() } = {}) {
       // The bank may have said yes with nobody told.
       const after = await money.checkCard(b.id);
       if (!after || !rules.cardRefused(after) || rules.waitsForBank(after)) return false;
-      await endFor('card_not_fixed', (q) => q.eq('hold_state', 'failed').is('started_at', null))(after, day);
+      // Not where another card is asked at this moment, or its time was set anew.
+      await endFor('card_not_fixed', (q) => q.eq('hold_state', 'failed').is('started_at', null).is('hold_claimed_at', null).lte('hold_fix_by', at))(after, day);
       await notices.homeReleasedForCard(day, after).catch(() => {});
       return true;
     });
@@ -149,12 +150,13 @@ async function runDeadlines({ now = new Date() } = {}) {
     }
     if (Date.parse(rules.bankUntil(b, day)) > now.getTime()) return false;
     // Asked a last time before its place goes.
-    await (rules.betweenCards(b) ? money.placeHold(b, day) : money.letGoForSure(b)).catch(() => null);
+    if (!rules.betweenCards(b) || b.proposal?.letting_go) await money.letGoForSure(b).catch(() => null);
+    if (rules.betweenCards(b)) await money.readBooking(b.id).then((now) => (rules.betweenCards(now) ? money.placeHold(now, day) : null)).catch(() => null);
     const after = await money.readBooking(b.id);
     // One whose bank has taken the money isn't silent: its visit waits for somebody at Pantopus.
     if (!after || !rules.waitsForBank(after) || require('./again').bankTook(after) || money.claimLive(after.hold_claimed_at)) return false;
     await endFor('card_not_fixed', (q) => money.asRead(after)(q.is('started_at', null)), 'Your bank hadn\'t answered by then. If it still allows a hold, we let that go and never charge it.')(after, day);
-    await notices.homeReleasedForCard(day, after, { silent: true }).catch(() => {});
+    await notices.homeReleasedForCard(day, after).catch(() => {});
     // What the bank has by now goes at once, and what it allows later within about half an hour (money.releaseStrays).
     await money.allKnown(await money.readBooking(b.id)).catch(() => false);
     return true;

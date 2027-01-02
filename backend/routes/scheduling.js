@@ -53,6 +53,7 @@ const { findPage, ensurePage, uniqueViolation } = require('../services/schedulin
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
 const { samePress, sameMoment, forgetPresses } = require('../middleware/samePress');
 const { ilikeContains } = require('../utils/escapeIlike');
+const { userFacing } = require('../utils/userFacingError');
 const guestCheckout = require('../services/guestCheckout');
 
 // Buying a business's package can be done without an account (services/guestCheckout.js); everything else here is signed in.
@@ -972,7 +973,12 @@ router.get('/bookings/summary', withOwner('view'), asyncHandler(async (req, res)
 
 // One access check per request: a route that changes the booking asks for 'edit' here.
 async function loadOwnedBooking(req, level = 'view') {
-  const { data } = await supabaseAdmin.from('Booking').select('*').eq('id', req.params.id).maybeSingle();
+  const { data, error } = Joi.string().uuid().validate(req.params.id).error ? { data: null }
+    : await supabaseAdmin.from('Booking').select('*').eq('id', req.params.id).maybeSingle();
+  if (error) {
+    logger.error('[scheduling] booking unread', { bookingId: req.params.id, error: error.message });
+    throw userFacing(Object.assign(new Error("We couldn't load this booking. Please try again in a moment."), { statusCode: 503, code: 'UNAVAILABLE' }));
+  }
   if (!data) {
     const err = new Error('Booking not found.');
     err.statusCode = 404;
@@ -1288,11 +1294,12 @@ router.post('/bookings/:id/decline', samePress, forgetPresses, validate(actionSc
 /**
  * What came of a business's cancelled booking's payment, as the business reads it: the customer's answer (`message`) with
  * `business_message` (backTextForBusiness, the one wording the apps draw) and, where either says "Contact Pantopus
- * support", what that opens (`support_url`). As it was without words of its own for a person's or a home's.
+ * support", what that opens (`support_url`). As it was without words of its own for a person's or a home's, unless somebody at
+ * Pantopus looks at the refund: the apps' own words for those say that it is tried again.
  * `canChange`: the reader may change its bookings, which trying a refund again asks for.
  */
 function paymentForBusiness(booking, outcome, canChange = true) {
-  if (!outcome || booking.owner_type !== 'business' || !schedulingOn()) return outcome;
+  if (!outcome || (booking.owner_type !== 'business' && !outcome.waits_for_person) || !schedulingOn()) return outcome;
   const payments = require('../services/scheduling/schedulingPaymentsService');
   // `refund_note` is the customer's: it speaks of their bank.
   const { refund_note: sentBack, ...rest } = outcome;

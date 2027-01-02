@@ -446,7 +446,7 @@ class BusinessOrdersViewModel
                     is OrdersSheet.Refund -> sheet.orderId.takeIf { now.refund == null }
                     else -> null
                 } ?: return
-            val gone = before.active.firstOrNull { it.id == id && it.delivery != null } ?: return
+            val gone = before.active.firstOrNull { it.id == id && it.isSent } ?: return
             if (id !in now.working && now.order(id) == null) movedMeanwhile(gone)
         }
 
@@ -562,8 +562,8 @@ class BusinessOrdersViewModel
         /** Puts the server's newest [order] where it now stands; the tab's badge, the menu and Today follow. */
         private fun put(order: BusinessOrderDto) {
             // An answer that was asked for before the step this screen shows.
-            val shown = _ui.value.order(order.id)?.delivery?.rev ?: 0
-            if ((order.delivery?.rev ?: 0) < shown) return
+            val shown = _ui.value.order(order.id)?.sentRev ?: 0
+            if ((order.sentRev ?: 0) < shown) return
             heardCount += 1
             heardAt[order.id] = heardCount
             _ui.update { ui ->
@@ -627,7 +627,7 @@ class BusinessOrdersViewModel
             val done =
                 when (status) {
                     OrderStatus.READY ->
-                        "${order.orderNumber} is " + if (order.delivery == null) "ready. We told the customer." else "packed"
+                        "${order.orderNumber} is " + if (order.isSent) "packed" else "ready. We told the customer."
                     OrderStatus.COMPLETED -> "${order.orderNumber} picked up"
                     OrderStatus.NO_SHOW -> "${order.orderNumber} marked not collected"
                     else -> null
@@ -636,7 +636,7 @@ class BusinessOrdersViewModel
         }
 
         /**
-         * An order that is brought, as the server answered its step. It left from here, or never did after all: the screen goes with it to the
+         * An order that is brought or shipped, as the server answered its step. It left from here, or never did after all: the screen goes to the
          * list it is in now.
          */
         fun took(order: BusinessOrderDto) {

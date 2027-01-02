@@ -355,13 +355,14 @@ struct MyOrdersView: View {
 
     /// When it was asked for, while the business hasn't answered; from then on `words` says it.
     private static func pickup(_ order: StorefrontOrderDTO) -> String? {
-        order.status == .placed ? order.scheduledPickupText.map { "\(order.delivery == nil ? "Pickup" : "Delivery") \($0)" } : nil
+        order.status == .placed ? order.scheduledPickupText.map { "\(order.isPickup ? "Pickup" : "Delivery") \($0)" } : nil
     }
 
     /// Where an order stands, in the words its row shows (the Active segment's pickup rows say the same).
     static func words(_ order: StorefrontOrderDTO) -> String {
         if order.isUnconfirmed { return "Closed" }
         if let delivery = order.delivery, let words = OrderDeliveryWords.headline(order, delivery) { return words }
+        if let shipping = order.shipping, let words = OrderShippingWords.headline(order, shipping) { return words }
         return switch order.status {
         case .pendingPayment: "Checking your card"
         case .placed: "Sent"
@@ -380,9 +381,12 @@ struct MyOrdersView: View {
 
     static func variant(_ order: StorefrontOrderDTO) -> StatusChipVariant {
         if order.isUnconfirmed { return .neutral }
-        // One the shop brings isn't waiting for them once it is packed.
+        // One the shop brings or ships isn't waiting for them once it is packed.
         if let delivery = order.delivery, order.status == .ready || delivery.isCalledOff {
             return delivery.state == .back || delivery.isCalledOff ? .warning : .business
+        }
+        if let shipping = order.shipping, order.status == .ready || shipping.isCalledOff {
+            return shipping.state == .back || shipping.state == .lost || shipping.isCalledOff ? .warning : .business
         }
         return variant(order.status)
     }

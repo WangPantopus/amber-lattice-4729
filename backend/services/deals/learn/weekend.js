@@ -13,6 +13,7 @@ const Joi = require('joi');
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const taskFee = require('../../taskFee');
+const { payeeKeeps, KEPT_COLUMNS } = require('../../walletSettlementService');
 const { extrasFor } = require('../../../config/gigRequirements');
 const gigPriceRules = require('../../gigPriceRules');
 const words = require('../words');
@@ -113,7 +114,7 @@ async function ownJobs(row, terms, { home, now }) {
   const waits = sent.filter((bid) => bid.gig?.status === 'open' && (bid.status === 'pending_payment' || !(Date.parse(bid.expires_at) <= now))).map((bid) => ({ gig: bid.gig, bid, at: places.interval(bid.gig, bid) })).filter((one) => inside(one.at, one.bid.created_at) && (!one.at || one.at[1] > now));
   // The payment a job names. An earlier one that was let go for a new price says nothing.
   const ids = jobs.map((one) => one.gig.payment_id).filter(Boolean);
-  const { data: payments, error } = ids.length ? await supabaseAdmin.from('Payment').select('id, payment_status, amount_total, amount_platform_fee, amount_to_payee').in('id', ids) : { data: [] };
+  const { data: payments, error } = ids.length ? await supabaseAdmin.from('Payment').select(`id, amount_platform_fee, ${KEPT_COLUMNS}`).in('id', ids) : { data: [] };
   if (error) throw new Error(`Payments of a weekend read failed: ${error.message}`);
   const rateOf = await taskFee.ratesFor(userId, [...jobs, ...waits].map((one) => one.gig.user_id));
   const view = ({ gig, bid, at }, state, payment = null) => {
@@ -128,8 +129,10 @@ async function ownJobs(row, terms, { home, now }) {
       if (one.gig.status !== 'completed') return view(one, 'booked', payment);
       const settled = payment?.payment_status === 'transferred' ? payment : null;
       const job = view(one, settled ? 'paid' : 'done', payment);
-      // What arrived, not what was expected.
-      return settled ? { ...job, fee: job.total - Number(settled.amount_to_payee), net: Number(settled.amount_to_payee) - job.travel - job.costs } : job;
+      if (!settled) return job;
+      // What arrived, not what was expected, and without what went back to the poster.
+      const [kept, total] = [payeeKeeps(settled), job.total - (settled.refunded_amount || 0)];
+      return { ...job, total, fee: total - kept, net: kept - job.travel - job.costs };
     }),
     ...waits.map((one) => view(one, 'waiting')),
   ].sort(soonest);

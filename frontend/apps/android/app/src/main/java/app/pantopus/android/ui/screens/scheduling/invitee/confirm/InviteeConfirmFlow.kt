@@ -77,10 +77,12 @@ fun InviteeConfirmFlow(
     args: InviteeConfirmArgs,
     onClose: () -> Unit,
     onManage: (String) -> Unit,
+    onReviewTerms: () -> Unit,
     modifier: Modifier = Modifier,
     /** Leaving once it's booked; before that [onClose] goes back to the times. */
     onDone: () -> Unit = onClose,
     onMessage: (BookedBusiness) -> Unit = {},
+    onMyBookings: () -> Unit = {},
     /** The booking being paid for, by its manage token; null when none is. */
     onPaying: (manageToken: String?) -> Unit = {},
     viewModel: InviteeConfirmViewModel = hiltViewModel(),
@@ -93,7 +95,7 @@ fun InviteeConfirmFlow(
     val checkout by viewModel.checkout.collectAsStateWithLifecycle()
     LaunchedEffect(checkout) {
         checkout?.let { clientSecret ->
-            viewModel.checkoutShown()
+            if (!viewModel.takeCheckout(clientSecret)) return@let
             paymentSheet.presentWithPaymentIntent(
                 paymentIntentClientSecret = clientSecret,
                 configuration = StripePaymentSheets.paymentConfiguration(context = context, customerId = null, ephemeralKey = null),
@@ -103,6 +105,7 @@ fun InviteeConfirmFlow(
 
     LaunchedEffect(state.openBooking) {
         state.openBooking?.let {
+            if (!viewModel.canOpen(it)) return@let
             viewModel.bookingOpened()
             onManage(it)
         }
@@ -124,9 +127,11 @@ fun InviteeConfirmFlow(
         when {
             // It's being booked: what comes back is about this time, so nobody leaves to pick another.
             state.submitting -> Unit
+            state.accountChanged -> onDone()
+            state.changedTerms != null -> onReviewTerms()
             state.step == ConfirmStep.Confirmed -> onDone()
             // The card was charged, and only the server's word is missing: its own page has it.
-            paidFor != null -> onManage(paidFor)
+            paidFor != null -> paidFor.takeIf(viewModel::canOpen)?.let(onManage) ?: Unit
             state.step == ConfirmStep.Details -> onClose()
             else -> viewModel.back()
         }
@@ -135,6 +140,23 @@ fun InviteeConfirmFlow(
 
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg).testTag(INVITEE_CONFIRM_FLOW_TAG)) {
         ConfirmTopBar(step = state.step, onBack = goBack)
+        val changedTerms = state.changedTerms
+        if (changedTerms != null) {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Spacing.s3),
+                verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+            ) {
+                ConfirmBanner(tone = BannerTone.Warning, icon = PantopusIcon.AlertCircle, title = changedTerms)
+                FilledCta(
+                    label = if (state.accountChanged) "Close" else "Review service and times",
+                    icon = PantopusIcon.CalendarClock,
+                    accent = pillar.accent,
+                    enabled = true,
+                    onClick = if (state.accountChanged) onDone else onReviewTerms,
+                )
+            }
+            return@Column
+        }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             Column(
@@ -146,7 +168,14 @@ fun InviteeConfirmFlow(
                 verticalArrangement = Arrangement.spacedBy(Spacing.s3),
             ) {
                 state.errorMessage?.let { message ->
-                    ConfirmBanner(tone = BannerTone.Error, icon = PantopusIcon.AlertCircle, title = message)
+                    val earlier = message == state.earlierBooking
+                    ConfirmBanner(
+                        tone = BannerTone.Error,
+                        icon = PantopusIcon.AlertCircle,
+                        title = message,
+                        actionLabel = "My bookings".takeIf { earlier },
+                        onAction = onMyBookings.takeIf { earlier },
+                    )
                 }
                 when (state.step) {
                     ConfirmStep.Details ->
@@ -184,7 +213,7 @@ fun InviteeConfirmFlow(
                                 tzLabel = ConfirmUtils.tzChipLabel(state.tz, state.slotStartUtc),
                                 onAddToCalendar = { addToCalendar(context, args, state) },
                                 onDownloadIcs = { addToCalendar(context, args, state) },
-                                onManage = { confirmed.manageToken?.let(onManage) },
+                                onManage = { confirmed.manageToken?.takeIf(viewModel::canOpen)?.let(onManage) },
                             )
                         }
                 }
@@ -391,7 +420,12 @@ private fun ConfirmFooter(
                     ) {
                         Shimmer(width = 320.dp, height = 46.dp, cornerRadius = Radii.lg)
                         Text(
-                            text = if (state.step == ConfirmStep.Details) "Submitting your booking" else "Confirming your booking",
+                            text =
+                                when (state.step) {
+                                    ConfirmStep.Details -> "Submitting your booking"
+                                    ConfirmStep.Payment -> "Checking your payment"
+                                    else -> "Confirming your booking"
+                                },
                             style = PantopusTextStyle.caption,
                             fontWeight = FontWeight.SemiBold,
                             color = PantopusColors.appTextMuted,

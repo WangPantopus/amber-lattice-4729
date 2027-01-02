@@ -18,6 +18,7 @@ const tender = require('./orderTender');
 const views = require('./orderViews');
 const { readAllRows, readByIds } = require('../businessMoney/shared');
 const { lineOf } = require('../businessStatement');
+const { walletCents, correctedCents } = require('../businessMoney/feeCorrection');
 const { words, line, RULE } = require('../campaignMoney/resultsPage');
 
 const { num, cash, plural } = words;
@@ -75,7 +76,9 @@ function moneyByLine(order, payment, giftBack) {
   const gone = tender.backOf(order, settled);
   const [sent, stayed] = [feeCents + chargesCents - gone.fee - gone.charges, settled ? settled.amount_total - (settled.refunded_amount || 0) : 0];
   const onWay = sent > 0 && stayed > 0 ? Math.min(cardFee, Math.round((part.card * sent) / stayed)) : 0;
-  const fees = part ? tender.shareOut(part.fee + cardFee - onWay, onCard.map((cents, i) => cents - back[i])) : none;
+  // Less what a fee that was corrected after the payout gave back (businessMoney/feeCorrection.js).
+  const given = settled ? walletCents(settled) && correctedCents(settled) : 0;
+  const fees = part ? tender.shareOut(Math.max(0, part.fee + cardFee - onWay - given), onCard.map((cents, i) => cents - back[i])) : none;
   const giftLeft = order.gift_card_id && order.accepted_at && fate !== 'called_off' ? tender.shareOut(gift.left, onGift) : none;
   const atPickup = order.payment_mode === 'pay_at_pickup';
   // Paid by card at the counter or by its link (businessMoney/orderPayment.js): on the card, with its own fees.
@@ -159,7 +162,7 @@ async function read(businessUserId, itemId, { finance = false } = {}) {
     // The sheet's own count of this batch, so the two can't differ.
     batches.ordersOf(item, batch),
     finance ? readByIds(rows.flatMap((row) => [row.order.payment_id, appIn(row.order)?.payment_id]), (ids) => supabaseAdmin.from('Payment')
-      .select('id, amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, dispute_id, dispute_status, metadata').in('id', ids)) : [],
+      .select('id, gig_id, amount_total, refunded_amount, amount_platform_fee, amount_to_payee, amount_processing_fee, fee_pct, tip_cents, payment_status, sold_type, transfer_completed_at, stripe_transfer_id, dispute_id, dispute_status, metadata').in('id', ids)) : [],
     finance ? tender.refundedOf(rows.map((row) => row.order)) : new Map(),
     finance ? Promise.all(rounds.map((round) => mailOf(item, round))) : rounds.map(() => 0),
   ]);

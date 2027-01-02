@@ -2,8 +2,8 @@
 //  BagDeliverTo.swift
 //  Pantopus
 //
-//  Which of their homes a bag goes to, who it is for, how to find the door, and when. No street is typed: it is the home's own. What is
-//  typed goes to the server with this bag and is gone when the bag closes.
+//  Which of their homes a bag goes to, who it is for, how to find the door, and when the shop brings it, or by when a parcel
+//  leaves. No street is typed: it is the home's own. What is typed goes to the server with this bag and is gone when the bag closes.
 //
 
 import SwiftUI
@@ -26,7 +26,11 @@ struct BagDeliverTo: View {
             } else {
                 homes
             }
-            if !delivery.isTyping { time }
+            if model.isShipping {
+                leaves
+            } else if !delivery.isTyping {
+                time
+            }
             Text("Only staff filling this order see the address. It\u{2019}s erased 30 days after delivery.")
                 .scaledFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -50,7 +54,7 @@ struct BagDeliverTo: View {
             Icon(.truck, size: 20, color: Theme.Color.business)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Deliver to \(home.title)")
+                Text("\(model.isShipping ? "Ship" : "Deliver") to \(home.title)")
                     .scaledFont(15, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
                 Text(home.line)
@@ -95,7 +99,7 @@ struct BagDeliverTo: View {
 
     private var homes: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text("Where to deliver")
+            Text(model.isShipping ? "Where to ship" : "Where to deliver")
                 .scaledFont(15, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
@@ -127,12 +131,15 @@ struct BagDeliverTo: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("checkout.delivery.home")
             }
-            Text("They bring orders to homes you\u{2019}ve added in Pantopus."
-                + (delivery.hasWaitingHome ? " One of yours isn\u{2019}t confirmed yet." : ""))
+            Text(verbatim: theyCome + (delivery.hasWaitingHome ? " One of yours isn\u{2019}t confirmed yet." : ""))
                 .scaledFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var theyCome: String {
+        "They \(model.isShipping ? "ship" : "bring") orders to homes you\u{2019}ve added in Pantopus."
     }
 
     // MARK: - Who it is for
@@ -175,6 +182,22 @@ struct BagDeliverTo: View {
     }
 
     // MARK: - When
+
+    /// When a parcel leaves. No day of arrival: nobody has promised one.
+    private var leaves: some View {
+        let said = model.preview?.fulfillment?.leavesText ?? delivery.way(.shipping)?.leavesText
+        let words = [said.map { "\($0)." }, "You\u{2019}ll get tracking if the shop adds it."].compactMap(\.self).joined(separator: " ")
+        return HStack(alignment: .top, spacing: Spacing.s2) {
+            Icon(.clock, size: 15, color: Theme.Color.business)
+                .accessibilityHidden(true)
+            Text(verbatim: words)
+                .scaledFont(13)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("checkout.delivery.leaves")
+    }
 
     @ViewBuilder private var time: some View {
         if let problem = delivery.timeProblem {

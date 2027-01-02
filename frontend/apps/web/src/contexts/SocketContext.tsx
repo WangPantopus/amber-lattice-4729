@@ -12,8 +12,8 @@ import {
   type ReactNode,
 } from 'react';
 import type { Socket, io as connectSocketIo } from 'socket.io-client';
-import { clearAuthSession, getAuthToken, onTokenChange, refreshAuthSession } from '@pantopus/api';
-import { SESSION_ENDED_NOTICE_KEY, accountDeletion, hardNavigate } from '@/lib/session-refresh';
+import { accountDeletion, clearAuthSession, getAuthToken, onTokenChange, refreshAuthSession } from '@pantopus/api';
+import { SESSION_ENDED_NOTICE_KEY, hardNavigate } from '@/lib/session-refresh';
 import { ROOM_EVENTS, noteRoomEvent } from '@/lib/chatEcho';
 import { directAddress, firstRoute, noteDirectFailed, requestLivePass, type LiveRoute } from '@/lib/liveConnection';
 
@@ -204,6 +204,8 @@ export function SocketProvider({ children }: { children: ReactNode }) {
         setTimeout(() => {
           if (!idle()) return;
           if (!renewSignIn) { nextSocket.connect(); return; }
+          // The answer to deleting the account says what became of this session.
+          if (accountDeletion.pending) { tryAgain(wait, true); return; }
           void refreshAuthSession({ trigger: 'session_revoked' }).then((result) => {
             // A sign-in that really ended is noticed by the page's next request, which leaves for sign-in.
             if (idle() && result.status !== 'invalid') nextSocket.connect();

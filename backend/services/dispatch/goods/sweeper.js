@@ -17,6 +17,7 @@
  *   no-shows    a booked pickup nobody touched for a day after its access window closed is called off: every card
  *               hold released in full, both told
  *   recording   a confirmed item whose money is settled is recorded
+ *   given back  an item whose refund the bank has answered since ends, or opens again; one given back in part is staff's
  *   lapsed      an item up for 60 days with no taker, and a watch that ran its 30 days, end (`unfilled`)
  *
  * Each step stands alone and may run twice at once: every move is the database's, under the row's lock, and answers
@@ -396,6 +397,23 @@ async function sweepRecording() {
 }
 
 /**
+ * Items whose owner (or support) gave everything back, where Stripe's answer came and the step after it did not finish: a paused one
+ * that waits for its refund, and a confirmed one whose refund went through. Also one that an older server gave back in part, with
+ * the rest paid out: staff hear of it (money.afterGiveBack).
+ */
+async function sweepGivenBack() {
+  const rows = await itemsIn(['needs_attention'], (query) => query.not('completion_proof->giving_back', 'is', null).lt('updated_at', ago(2 * 60 * 1000)));
+  // eslint-disable-next-line global-require
+  const { readAllRows } = require('../../businessMoney/shared');
+  // eslint-disable-next-line global-require
+  const given = await readAllRows((from, to) => supabaseAdmin.from('PaymentRefundRequest').select('id, payment:payment_id(sold_id)', { count: 'exact' })
+    .eq('description', require('../payments').BY_PAYEE).eq('status', 'succeeded').gt('updated_at', ago(90 * 24 * HOUR)).lt('updated_at', ago(2 * 60 * 1000)).order('id').range(from, to));
+  const ids = [...new Set(given.map((request) => request.payment?.sold_id).filter(Boolean))];
+  for (let i = 0; i < ids.length; i += 100) rows.push(...await itemsIn(['confirmed', 'recorded'], (query) => query.in('id', ids.slice(i, i + 100))));
+  return each(rows.filter(scope.isOffer), 'given_back', async (row) => (await money().afterGiveBack(row, { late: true })).status !== row.status);
+}
+
+/**
  * Items nobody took in 60 days, and watches that ran their 30 days. An item that something else ended as unfilled
  * first (the engine's own sweep reads every routing row past its time) still has its floor ended here and its owner
  * told in an item's words: a floor is never left standing for an item that is down.
@@ -449,7 +467,7 @@ async function sweepWatchers() {
 }
 
 const STEPS = [['offers', sweepOffers], ['deals', sweepDeals], ['bookings', sweepBookings], ['broken', sweepBrokenBookings], ['holds', sweepHolds], ['handoffs', sweepHandoffs], ['no_shows', sweepNoShows],
-  ['blocked', sweepBlocked], ['recording', sweepRecording], ['lapsed', sweepLapsed], ['watchers', sweepWatchers]];
+  ['blocked', sweepBlocked], ['recording', sweepRecording], ['given_back', sweepGivenBack], ['lapsed', sweepLapsed], ['watchers', sweepWatchers]];
 
 /** Every step once; one that fails is logged and the others still run. → { step: count } */
 async function sweep() {
@@ -465,4 +483,4 @@ async function sweep() {
   return done;
 }
 
-module.exports = { sweep, sweepWatchers, sweepOffers, sweepDeals, sweepHolds, sweepBrokenBookings, sweepBookings, sweepHandoffs, sweepNoShows, sweepBlocked, sweepRecording, sweepLapsed, items };
+module.exports = { sweep, sweepWatchers, sweepOffers, sweepDeals, sweepHolds, sweepBrokenBookings, sweepBookings, sweepHandoffs, sweepNoShows, sweepBlocked, sweepRecording, sweepGivenBack, sweepLapsed, items };

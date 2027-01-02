@@ -2,8 +2,8 @@
 //  OrderDelivery.swift
 //  Pantopus
 //
-//  An order the shop brings, on its buyer's page: where it goes, which they can put right until it is on its way, and what was left out of
-//  it.
+//  An order the shop brings or ships, on its buyer's page: where it goes, which they can put right until it is on its way, and what was
+//  left out of it.
 //  The address is read for this page alone and goes with it.
 //
 
@@ -114,10 +114,10 @@ final class OrderAddressModel {
 }
 
 extension OrderTrackerModel {
-    /// The shop doesn't bring it (any more).
+    /// The shop doesn't bring or ship it (any more).
     var goesNowhere: Bool {
-        guard let order, let delivery = order.delivery else { return true }
-        return OrderDeliveryCard.goesNowhere(order, delivery)
+        guard let order, !order.isPickup else { return true }
+        return OrderDeliveryCard.goesNowhere(order)
     }
 
     /// Pulled down: the address, too, may have been put right on another device.
@@ -137,17 +137,17 @@ extension View {
                 OrderAddressSheet(
                     shop: model.order?.business.name ?? "The shop",
                     orderNumber: model.order?.orderNumber ?? "",
+                    isShipped: model.order?.shipping != nil,
                     model: model.address
                 ) { model.addressSaved() }
             }
     }
 }
 
-/// "Goes to 2417 Cedar Hollow Lane", and what isn't in the order.
+/// "Goes to 2417 Cedar Hollow Lane", or "Ships to", and what isn't in the order.
 @MainActor
 struct OrderDeliveryCard: View {
     let order: StorefrontOrderDTO
-    let delivery: OrderDeliveryDTO
     let model: OrderTrackerModel
     @Environment(\.scenePhase) private var scenePhase
 
@@ -155,33 +155,33 @@ struct OrderDeliveryCard: View {
         model.address
     }
 
-    /// It ended without being brought, or they came for it: where it was to go says nothing any more.
-    static func goesNowhere(_ order: StorefrontOrderDTO, _ delivery: OrderDeliveryDTO) -> Bool {
-        delivery.isCollected || [.declined, .expired, .cancelled].contains(order.status)
+    /// It ended without being brought or shipped, or they came for it: where it was to go says nothing any more.
+    static func goesNowhere(_ order: StorefrontOrderDTO) -> Bool {
+        order.delivery?.isCollected == true || [.declined, .expired, .cancelled].contains(order.status)
     }
 
     private var hidesAddress: Bool {
-        Self.goesNowhere(order, delivery)
+        Self.goesNowhere(order)
     }
 
     var body: some View {
-        if !hidesAddress || !delivery.leftOut.isEmpty {
+        if !hidesAddress || !order.leftOut.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if !hidesAddress { place }
-                if !hidesAddress, order.status == .completed, let proof = delivery.proof {
+                if !hidesAddress, order.status == .completed, let proof = order.delivery?.proof {
                     Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
                     OrderDeliveryPhotoRow(proof: proof, identifier: "orderTracker.delivery.photo") { try await model.deliveryPhoto() }
                 }
                 if !hidesAddress, order.status == .completed { sealed }
-                if !hidesAddress, !delivery.leftOut.isEmpty { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
-                if !delivery.leftOut.isEmpty { leftOut }
+                if !hidesAddress, !order.leftOut.isEmpty { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
+                if !order.leftOut.isEmpty { leftOut }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             // Its state is part of the key: changed elsewhere, or erased, it is read again.
-            .task(id: "\(order.status.rawValue)-\(delivery.state.rawValue)-\(hidesAddress)") {
+            .task(id: "\(order.status.rawValue)-\(order.sentState ?? "")-\(hidesAddress)") {
                 if hidesAddress { address.forget() } else { await address.read() }
             }
             // It doesn't wait on a phone that was put away: read again when they are back. What they are typing stays.
@@ -201,7 +201,7 @@ struct OrderDeliveryCard: View {
             Icon(.house, size: 18, color: Theme.Color.business)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                quiet(order.status == .completed ? "Delivered to" : "Goes to", size: 13)
+                quiet(order.status == .completed ? "Delivered to" : order.shipping == nil ? "Goes to" : "Ships to", size: 13)
                 switch address.state {
                 case .loading:
                     Shimmer(width: 200, height: 18)
@@ -235,14 +235,14 @@ struct OrderDeliveryCard: View {
         quiet(order.status == .completed
             ? "The shop doesn\u{2019}t see it any more. It\u{2019}s erased 30 days after delivery, or later while a refund is open."
             : "Only staff filling this order see it.")
-        if delivery.canChangeAddress {
+        if order.delivery?.canChangeAddress == true || order.shipping?.canChangeAddress == true {
             link(address.isOpening ? "Opening\u{2026}" : "Change the address or note", id: "change") { Task { await address.change() } }
         }
     }
 
     /// What was packed and its seal, and for a day what was missing.
     @ViewBuilder private var sealed: some View {
-        if let seal = delivery.seal {
+        if let seal = order.delivery?.seal {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
             OrderSealRow(seal: seal, identifier: "orderTracker.delivery.seal") { try await model.deliverySeal() }
         }
@@ -257,7 +257,7 @@ struct OrderDeliveryCard: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 strong("Not in this order", size: 14)
-                ForEach(Array(delivery.leftOut.enumerated()), id: \.offset) { _, entry in
+                ForEach(Array(order.leftOut.enumerated()), id: \.offset) { _, entry in
                     plain(entry.words)
                     if let text = entry.text { quiet(text) }
                 }
@@ -315,6 +315,7 @@ struct OrderAddressSheet: View {
 
     let shop: String
     let orderNumber: String
+    let isShipped: Bool
     @Bindable var model: OrderAddressModel
     let onSaved: @MainActor () -> Void
     @FocusState private var focus: Field?
@@ -324,7 +325,7 @@ struct OrderAddressSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    words("\(shop) brings order \(orderNumber) here. The price stays the same.")
+                    words("\(shop) \(isShipped ? "ships" : "brings") order \(orderNumber) here. The price stays the same.")
                     FittingColumns(minimum: 240, most: 2, spacing: Spacing.s3) {
                         ForEach(Field.allCases, id: \.self) { field($0) }
                     }

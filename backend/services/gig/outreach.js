@@ -63,37 +63,46 @@ async function shortlist(gigId, actorId, scopeVersion, question, access) {
   if (question && trades.regulatedTradesNamed(question).some(key =>
     key !== kind.category && !task.licences?.includes(key))) return null;
   const licensed = Boolean(task.licences?.length || trades.licenseRequiredFor(kind.category, task.work));
+  // Which of its locations each was found by, for the record alone.
+  const locations = new Map();
   // The nearest few, or exactly these by the same rules.
   const suggest = async (only = null) => {
-    const { candidates } = await poolC({
+    const { candidates, locations: found } = await poolC({
       userId: actorId, home: { lat: task.point.latitude, lon: task.point.longitude },
       category: kind.category, licenseRequired: licensed, words: [task.work], only,
       // An edited message still counts for licence checks, but cannot widen the original cleaning search.
       cleaningPrompt: [task.title, task.description].join(' '),
     });
+    for (const [id, location] of found || []) locations.set(id, location);
     return (await Promise.all(candidates.map(entry => eligibleBusiness(task, actorId, entry, licensed)))).filter(Boolean);
   };
-  return { task, service: kind.categoryLabel, businesses: await suggest(), suggest };
+  return { task, service: kind.categoryLabel, businesses: await suggest(), suggest, locations };
 }
 
-// Who has an open quote with this person, for any work. The receipts say which of them were asked about this Task.
-async function quotedBy(actorId) {
-  const { data, error } = await db.from('BusinessQuote').select('business_user_id')
-    .eq('customer_user_id', actorId).eq('status', 'sent').order('created_at', { ascending: false }).limit(200);
+// The businesses this person has a chat with. Everybody they asked is one of them: the question is a message there. Whom
+// they asked about this Task, the receipts alone say.
+async function chatsWith(actorId) {
+  const { data, error } = await db.from('ChatRoom')
+    .select('mine:ChatParticipant!inner(user_id), other:ChatParticipant!inner(user_id, user:user_id!inner(account_type))')
+    .eq('type', 'direct').eq('mine.user_id', actorId).eq('other.user.account_type', 'business')
+    .order('created_at', { ascending: false }).limit(1000);
   if (error) throw error;
-  return data.map(row => row.business_user_id);
+  return [...new Set(data.flatMap(room => room.other.map(person => person.user_id)))];
 }
 
-// Once someone has offered, nobody new is suggested. A business already asked stays, and with it the quote it sent, also
-// when others have come before it in the list. None asked: an empty list with `asking` false, which the route answers as
+// Once someone has offered, nobody new is suggested. A business already asked stays, with or without a quote from it,
+// also when others have come before it in the list. None asked: an empty list with `asking` false, which the route answers as
 // nothing to show, with the reason.
 async function businessChoices(gigId, actorId) {
   const state = await shortlist(gigId, actorId, undefined, undefined, { toRead: true });
   if (!state) return null;
   const { task, service, suggest } = state;
   const listed = new Set(state.businesses.map(entry => entry.businessId));
-  const quoted = (await quotedBy(actorId)).filter(id => !listed.has(id));
-  const sent = await sentTimes(gigId, actorId, task.scopeVersion, [...listed, ...new Set(quoted)]);
+  const ids = [...new Set([...listed, ...await chatsWith(actorId)])];
+  const sent = new Map();
+  for (let at = 0; at < ids.length; at += 100) {
+    for (const [id, time] of await sentTimes(gigId, actorId, task.scopeVersion, ids.slice(at, at + 100))) sent.set(id, time);
+  }
   const left = [...sent.keys()].filter(id => !listed.has(id));
   const businesses = [...state.businesses, ...(left.length ? await suggest(left) : [])]
     .filter(entry => task.asking || sent.has(entry.businessId));
@@ -106,11 +115,13 @@ async function businessChoices(gigId, actorId) {
 
 // Repeat the same list at send time, never the wider named rebooking search.
 // The chat service owns proof that a particular message was actually sent.
+// Answers null, or the business's own location that is near the Task: for its record, never for the person who asks.
 async function mayAskBusiness({ gigId, scopeVersion, businessUserId }, actorId, question) {
   if (!Number.isSafeInteger(scopeVersion) || !isUuid(businessUserId)
-    || typeof question !== 'string' || !question.trim()) return false;
+    || typeof question !== 'string' || !question.trim()) return null;
   const state = await shortlist(gigId, actorId, scopeVersion, question);
-  return state?.businesses.some(entry => entry.businessId === businessUserId) === true && await state.task.current();
+  const allowed = state?.businesses.some(entry => entry.businessId === businessUserId) === true && await state.task.current();
+  return allowed ? { locationId: state.locations?.get(businessUserId) || null } : null;
 }
 
 module.exports = { businessChoices, mayAskBusiness };
