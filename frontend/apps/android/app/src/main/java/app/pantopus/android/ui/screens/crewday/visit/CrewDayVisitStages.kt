@@ -33,6 +33,9 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
+/** A receipt whose paper also says what went back. */
+private const val WITH_MEMOS = "Receipt and credit memos"
+
 /** What a visit's page is about: the visit to come, the work to look at, or what was paid. */
 enum class CrewDayVisitStage(
     val title: String,
@@ -169,14 +172,16 @@ internal fun Receipt(
         if (receipts.size > 1) {
             receipts.forEach { one ->
                 CrewDayButton(
-                    "Receipt: ${one.label}, ${crewDollars(one.amountCents)}",
+                    "${if (one.creditMemos) WITH_MEMOS else "Receipt"}: ${one.label}, ${crewDollars(one.amountCents)}",
                     { onReceipt(one.invoiceId) },
                     Modifier.testTag("crewDay.receipt.${one.invoiceId}"),
                     CrewDayButtonStyle.Secondary,
                 )
             }
         } else {
-            Steps(visit, steps.filter { it.key == "receipt" }, busy, onStep)
+            val memos = receipts.singleOrNull()?.creditMemos == true
+            val step = steps.filter { it.key == "receipt" }
+            Steps(visit, if (memos) step.map { it.copy(label = WITH_MEMOS) } else step, busy, onStep)
         }
     }
     Private("Private to you. Other people in your home can't see it.")

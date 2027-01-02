@@ -665,6 +665,8 @@ data class CrewDayOneReceiptDto(
     val label: String = "",
     @Json(name = "amount_cents") val amountCents: Int = 0,
     @Json(name = "invoice_id") val invoiceId: String = "",
+    /** Its paper has the credit memos for what went back, too. */
+    @Json(name = "credit_memos") val creditMemos: Boolean = false,
     /** Where this person reads it; null while the visit isn't in an account. */
     val path: String? = null,
 )

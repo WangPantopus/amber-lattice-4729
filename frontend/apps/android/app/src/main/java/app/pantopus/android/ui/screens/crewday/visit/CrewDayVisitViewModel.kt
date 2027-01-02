@@ -1286,7 +1286,7 @@ class CrewDayVisitViewModel
         private fun cardTaken(result: CrewDayCardResult) {
             if (result == CrewDayCardResult.Done) cardTerms.taken() else cardTerms.formLeft()
             working(null)
-            if (result is CrewDayCardResult.Refused) say(result.message ?: "Your card couldn't be saved. Try another card.")
+            if (result is CrewDayCardResult.Refused) say(result.message ?: CrewDayStripeErrors.CARD_NOT_SAVED)
         }
 
         /** Writing the new number can suspend while the person leaves or another read closes the review. */
@@ -1720,7 +1720,7 @@ class CrewDayVisitViewModel
                 CrewDayCardResult.Left -> working(null)
                 is CrewDayCardResult.Refused -> {
                     working(null)
-                    say(result.message ?: "Your card couldn't be saved. Try another card.")
+                    say(result.message ?: CrewDayStripeErrors.CARD_NOT_SAVED)
                 }
             }
         }
@@ -1728,7 +1728,7 @@ class CrewDayVisitViewModel
         /** Android ended the app behind Stripe's form: the card that was typed stays. Nothing goes out without a new press. */
         private fun restoredForm(result: CrewDayCardResult) {
             if (cardTerms.formOpen) return cardTaken(result)
-            if (result is CrewDayCardResult.Refused) say(result.message ?: "Your card couldn't be saved. Try another card.")
+            if (result is CrewDayCardResult.Refused) say(result.message ?: CrewDayStripeErrors.CARD_NOT_SAVED)
             if (result == CrewDayCardResult.Done && kept.get<String>(SETUP) != null && kept.get<String>(EXTRA) == null) kept[SAVED] = true
         }
 
@@ -1906,12 +1906,24 @@ class CrewDayVisitViewModel
                 // A press on another phone ends the payment this page was open for. That isn't the bank's no.
                 val cut = asked != null && withTimeoutOrNull(CLOSED_MS) { isClosed(asked) } == true
                 if (free) working(null)
-                val no = (result as? CrewDayCardResult.Refused)?.message ?: "Your bank didn't approve this. Try another card."
+                // Who closed the bank's page themselves got no answer from it: then nothing is said of the bank.
+                val no = result as? CrewDayCardResult.Refused
                 // That nothing was taken, or that another card may follow, is only said once the visit was asked.
-                if (!cut) sayOf(null, NO_AND_CHECKING)
+                if (!cut) sayOf(null, CHECKING_VISIT)
                 val known = knownWithoutYes(own) ?: return@launch
-                val said = if (cut) CLOSED_BEFORE else no.takeIf { known } ?: NO_AND_UNKNOWN
-                if (visit?.isPaid != true && own.isLast()) sayOf(null, said)
+                sayEnd(own, if (cut) CLOSED_BEFORE else no?.let { if (known) it.message else CrewDayStripeErrors.UNSEEN })
+            }
+        }
+
+        /** Null: the visit itself says enough. */
+        private fun sayEnd(
+            own: CrewDayPayNote?,
+            said: String?,
+        ) {
+            if (said == null) {
+                if (problem.value == CHECKING_VISIT) clearProblem()
+            } else if (visit?.isPaid != true && own.isLast()) {
+                sayOf(null, said)
             }
         }
 
@@ -2118,9 +2130,7 @@ class CrewDayVisitViewModel
             private const val CHANGED_SINCE = "Your visit changed since you looked, so nothing was sent. Look at it before you pay."
             private const val CLOSED_BEFORE = "That approval was closed before it was finished, so nothing was taken with it."
             private const val CLOSED_MS = 5_000L
-            private const val NO_AND_CHECKING = "Your bank didn't approve this. We're checking your visit."
-            private const val NO_AND_UNKNOWN =
-                "Your bank didn't approve this, but we couldn't check your visit. Check it before you use another card."
+            private const val CHECKING_VISIT = "We're checking your visit."
             private const val NOT_SENT = "We couldn't read your visit, so nothing was sent. Please try again."
 
             /** The website's words for the same. */

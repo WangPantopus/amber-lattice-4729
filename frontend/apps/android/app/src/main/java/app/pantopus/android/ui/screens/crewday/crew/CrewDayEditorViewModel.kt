@@ -222,7 +222,7 @@ data class CrewDayEditorUi(
     /** Whether a sentence about this field can stand at it. */
     fun shows(field: String): Boolean =
         when (field) {
-            CrewDayEditorViewModel.CAPACITY_FIELD -> can(field)
+            CrewDayEditorViewModel.CAPACITY_FIELD, CrewDayEditorViewModel.OPTIONS_FIELD -> can(field)
             CrewDayEditorViewModel.TEAM_FIELD -> asksTeam
             CrewDayEditorViewModel.MINUTES_FIELD -> asksMinutes || (otherWork && can("service_date"))
             else -> false
@@ -493,7 +493,7 @@ class CrewDayEditorViewModel
             _problem.value = text
             val at = field?.takeIf { text != null && _state.value.loaded?.shows(it) == true }
             _refusedAt.value = at?.let { CrewDayRefusedField(it, text.orEmpty(), (_refusedAt.value?.press ?: 0) + 1) }
-            if (at != null) kept[STEP_KEY] = WORK
+            if (at != null) kept[STEP_KEY] = if (at == OPTIONS_FIELD) PRICES else WORK
         }
 
         /** As of the last time the editor was read. */
@@ -1176,6 +1176,7 @@ class CrewDayEditorViewModel
             const val MINUTES_WANTED =
                 "Say how many minutes one home takes, your way there included: 10 to 600. A day never takes more homes than fit."
             const val CAPACITY_FIELD = "capacity"
+            const val OPTIONS_FIELD = "price_options"
             const val TEAM_FIELD = "team_id"
             private val ACCESS_LOST = setOf(NetworkError.Forbidden.code, NetworkError.NotFound.code, NetworkError.Unauthorized.code)
             private const val TEAMS = "teams"

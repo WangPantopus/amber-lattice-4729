@@ -532,6 +532,9 @@ private fun Prices(
                 multiple = true,
             )
         }
+        // The sentence names the option: one that was taken off the form isn't there to stand at.
+        val refused = viewModel.refusedHere(CrewDayEditorViewModel.OPTIONS_FIELD)
+        Column(Modifier.bringIntoViewRequester(rememberPlace(refused))) { CrewDayProblem(refused?.text) }
         val packs = ui.packs
         if (packs != null) {
             CrewDayPackageRows(packs, ui.packNames, viewModel::setPacks)
