@@ -35,12 +35,13 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { readAllRows, readByIds, orderFulfillment, taxHeld: taxHeldOf, feesNow } = require('./businessMoney/shared');
 const { capturedFeeCents, feeWorkerShare } = require('../stripe/gigPaymentProof');
+const { refundedAtShare, keptBy } = require('./walletSettlementService');
 
 const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full',
   'refund_pending', 'disputed'];
 const PAYMENT_COLUMNS = 'id, payer_id, payee_id, gig_id, amount_total, refunded_amount, amount_platform_fee, amount_to_payee, amount_processing_fee, '
   + 'tip_cents, payment_status, payment_type, sold_type, sold_id, fee_basis, fee_pct, captured_at, transfer_completed_at, '
-  + 'dispute_id, dispute_status, booking_id, metadata';
+  + 'stripe_transfer_id, dispute_id, dispute_status, booking_id, metadata';
 
 // What each sale is called on the statement (M1's "What you sold").
 const FEATURE_LABELS = {
@@ -145,15 +146,36 @@ function bucketOf(p) {
   return 'waiting';
 }
 
+/**
+ * Whether money went back that the stored share doesn't leave out, and never will: after the payout, or where the payout itself takes its part (a task, a tip, a
+ * Marketplace item, a request). Any other share is worked out anew before it is paid out, and then these are its figures.
+ */
+function wentBackSince(p) {
+  return p.payment_status !== 'refunded_full' && capturedFeeCents(p) === null && (p.refunded_amount || 0) > refundedAtShare(p)
+    && Number.isSafeInteger(p.amount_to_payee) && Boolean(p.gig_id || p.transfer_completed_at || p.stripe_transfer_id || ['listing_offer_checkout', 'dispatch'].includes(p.metadata?.type));
+}
+
+/**
+ * The fees on what is left after such a refund, so that the share is what the wallet keeps (walletSettlementService.keptBy). Both shrink with the payment.
+ * Pantopus's is rounded down, and a part cent goes to the payee; where the business pays the card fee too, that is the rest, so the line adds up.
+ */
+function feesAfterRefund(p, kept, { fee, card, taxHeld }) {
+  const [left, then] = [p.amount_total - p.refunded_amount, p.amount_total - refundedAtShare(p)];
+  const both = Math.max(0, left - taxHeld - kept.cents);
+  const pantopus = Math.min(both, kept.priced ? kept.priced.platformFeeCents : card ? Math.floor((fee * left) / then) : both);
+  return { fee: pantopus, card: both - pantopus };
+}
+
 /** One payment's figures for the statement. Pure. */
 function lineOf(payment) {
   const p = feesNow(payment);
   const full = p.payment_status === 'refunded_full';
   const refunded = p.refunded_amount || 0;
-  const fee = full ? 0 : (p.amount_platform_fee || 0);
-  const card = businessCardFee(p);
+  const stored = { fee: full ? 0 : (p.amount_platform_fee || 0), card: businessCardFee(p) };
   // Sales tax that Pantopus collects and sends in is not the business's.
   const taxHeld = taxHeldOf(p);
+  const { fee, card } = wentBackSince(p) ? feesAfterRefund(p, keptBy(payment), { ...stored, taxHeld }) : stored;
+  const tipCard = tipCardFee(p, stored.card);
   const share = full ? 0 : (p.amount_total - refunded - fee - card - taxHeld);
   const { total: paidToSend, itemCharges } = orderFulfillment(p);
   // Refunds consume goods, delivery, large-item charges, tax and tip in order.
@@ -164,7 +186,7 @@ function lineOf(payment) {
   return { full, refunded, fee, card, share, tip: paidToSend ? Math.min(tip, left) : tip,
     tax: paidToSend ? Math.min(tax, Math.max(0, left - tip)) : tax,
     ...(taxHeld ? { taxHeld } : {}),
-    ...(fulfillment ? { fulfillment, itemCharges: Math.min(itemCharges, fulfillment) } : {}), tipCard: tipCardFee(p, card), bucket: bucketOf(p) };
+    ...(fulfillment ? { fulfillment, itemCharges: Math.min(itemCharges, fulfillment) } : {}), tipCard: tipCard === stored.card ? card : stored.card > card ? Math.min(card, Math.floor((tipCard * card) / stored.card)) : tipCard, bucket: bucketOf(p) };
 }
 
 /**
