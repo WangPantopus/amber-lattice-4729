@@ -10,8 +10,9 @@ const { canRenew, dollars, AGAIN_AHEAD_MS, DAY_MS } = require('./gigHold');
 const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
 const stripe = getStripeClient();
 const RETRY_WINDOW_MS = 10 * 60 * 1000;
-// Nobody asks later than ten minutes after the first time, with the same key each time (Stripe keeps one for a day at least, so it is one payment), and one ask is over within a minute (three tries of fifteen seconds,
-// getStripeClient). After that nothing is on its way any more. The database has a quarter of an hour (fail_legacy_gig_authorization); a minute more for its clock.
+// Nobody asks later than ten minutes after the first time, and always with the same key. Stripe keeps a key for a day at least, so all of it is one payment.
+// One ask is over within a minute (three tries of fifteen seconds, getStripeClient), so after that nothing is on its way any more. The database waits a quarter
+// of an hour (fail_legacy_gig_authorization); a minute more here, for its clock.
 const SILENCE_MS = 16 * 60 * 1000;
 // An attempt that ended without a payment at Stripe: the request was refused, or never arrived.
 const REFUSED = 'refused';
@@ -178,7 +179,8 @@ async function tellRefused(now = Date.now()) {
 /**
  * The hold of a task's assigned payment: how it stands, and the next step. `mode`: 'check' makes no hold, 'resume' makes or continues one, 'cancel' calls the
  * task off two hours before its start. Answers `recoveryState`: 'ready' (held), 'action_required' (the payer finishes it with `clientSecret`), 'pending',
- * 'failed' (Stripe made no payment: nothing is held, both people were told, and the payer's next 'resume' holds it with any card), or 'needs_review'.
+ * 'failed' (Stripe made no payment: nothing is held, and the payer's next 'resume' holds it with any card; both people are told, by the next run of the hourly
+ * job when the payer was at the page), or 'needs_review'.
  * Throws `authorization_unknown` while Stripe's answer isn't known.
  */
 async function recover({ gigId, actorId, mode = 'check', scheduler = false, expectedPaymentId, expectedTerms }) {
@@ -193,7 +195,8 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
     }
   };
   checkExpected();
-  let intent = await discover(data.payment, data.attempt);
+  // (Nothing is expected for an attempt that has ended. What a full list doesn't show, Stripe's own message brings: turnedUp.)
+  let intent = await discover(data.payment, data.attempt).catch((err) => { if (isEnded(data.attempt) && err.statusCode === 409) return null; throw err; });
   let ownedLease = null;
   let paymentChanged = false;
   const record = async () => {
