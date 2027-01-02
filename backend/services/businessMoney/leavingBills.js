@@ -13,7 +13,7 @@ const UNPAID = ['sent', 'viewed', 'overdue'];
 
 /**
  * Which bills stay with whoever sent them, and of which that sender hears. One rule in two places: here, and
- * keep_unpaid_bills_of_deleted_user (migration 20261231130743), which keeps them. Change both.
+ * keep_unpaid_bills_of_deleted_user (migration 20261231130748), which keeps them. Change both.
  *   Unpaid (sent, viewed, overdue), and
  *   sent by a business (an invoice, a payment link, a check it sent for a plan) or asked for by a person;
  *   never a quote's deposit, a street day's card hold, a counter payment or a Pay the person started themselves.
