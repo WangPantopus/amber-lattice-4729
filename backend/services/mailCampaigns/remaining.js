@@ -22,7 +22,6 @@ const money = require('../businessMoney/shared');
 const storefront = require('../businessCommerce/storefront');
 const batches = require('../businessCommerce/batch');
 const shared = require('../campaignMoney/shared');
-const { IN_STORE_TYPES } = require('./constants');
 const { words, line, RULE } = require('../campaignMoney/resultsPage');
 
 const { num, cash, short, plural } = words;
@@ -47,7 +46,6 @@ function shown(item) {
   return {
     id: item.id, name: item.name, price_cents: item.price_cents, created_at: item.created_at,
     left: counted(item) ? Math.max(0, item.stock_quantity) : null, sold_out: soldOut(item), off_sale: offSale(item), old_count: storefront.oldCount(item), count_note: storefront.oldCountNote(item), batch_over: batches.isOver(item),
-    for_later: batches.stateOf(item) === 'open' && Date.parse(batches.batchOf(item).from) > Date.now(),
   };
 }
 
@@ -144,15 +142,12 @@ function coverFor(item, offer, margin, highCost) {
   };
 }
 
-/** What to know about the item first, in the words of forecast.js's checks. `offer`: the coupon's terms, or null. */
-function checksFor(item, pauses, offer = null) {
+/** What to know about the item first, in the words of forecast.js's checks. */
+function checksFor(item, pauses) {
   const mind = (title, body) => ({ ok: false, title, body, action: null });
   if (!item) return [mind('This item isn’t in your storefront any more', 'Choose another one, or write this mail without an item.')];
   if (item.sold_out) return [mind(`${item.name} ${gone(item).why}`, `${gone(item).todo} before you send this.`)];
   return [
-    // A coupon isn't taken for a later pickup (businessCommerce/pricing.couponFor).
-    item.for_later && offer && offer.redemption_mode !== 'instore' && !IN_STORE_TYPES.includes(offer.discount_type) ? mind(`This coupon won’t come off ${item.name} in the app`,
-      `Coupons can’t be used on orders for a later pickup yet, and this batch is one. ${offer.redemption_mode === 'online' ? 'Let people use it in store, or send a postcard.' : 'People can only use it in store.'}`) : null,
     item.old_count ? mind(`Do you still have ${num(item.left)} of ${item.name}?`, item.count_note.replace('Check it first.', 'Check it before you pay.')) : null,
     pauses ? { ok: true, title: `Pauses by itself when ${item.name} sells out`, body: null, action: null }
       : mind('Reads are still charged after it sells out', 'Choose “Pause when it’s sold out” to stop that.'),

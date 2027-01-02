@@ -221,27 +221,24 @@ function orderKeys(bring) {
  * Null while the shop neither brings nor ships orders: then there is nothing to choose, and nothing says that there could be. A total whose tax isn't
  * known is without it (tax_known false). An address or a time that is still missing is no reason. For delivery also what hangs on the bag alone:
  * what is missing to the smallest order, and what in it can't be brought.
- * A coupon comes off a pickup alone (pricing.couponFor), whichever way is asked for. `pickupCouponCents`: what it takes off the pickup, where
- * another way is asked for.
+ * A coupon or a reward comes off whichever way is chosen, and never changes what a way costs (docs/product/buying-journey/pricing.md).
  */
-function options({ ctx, priced, pickupCouponCents = 0 }) {
+function options({ ctx, priced }) {
   const [brings, shipped] = [isOpen(ctx), ships().isOpen(ctx)];
   if (!brings && !shipped) return null;
   const { lines, saleCents, tipCents, bring = null } = priced;
-  const pickupSale = saleCents - (bring ? pickupCouponCents : 0);
-  const broughtSale = saleCents + (!bring && priced.coupon?.applied ? priced.coupon.discountCents : 0);
   const one = (mode, reason, total, taxKnown) => ({ mode, available: reason === null, total_cents: total, total_text: shared.money(total), tax_known: taxKnown, reason });
   const delivered = () => {
     const way = wayOf(ctx);
     const asks = bring?.mode === MODE ? bring : null;
-    const price = asks?.price || fulfillment.priceWay({ mode: MODE, way, lines, saleCents: broughtSale, taxCents: 0, tipCents });
+    const price = asks?.price || fulfillment.priceWay({ mode: MODE, way, lines, saleCents, taxCents: 0, tipCents });
     return { ...one(MODE, asks ? (asks.refusal && asks.refusal.details.reason !== 'later' ? asks.refusal.details.reason : null) : price.reason, price.total_cents + (asks?.taxCents || 0), Boolean(asks?.taxKnown)),
       min_order_cents: way.minOrderCents, to_minimum_cents: price.to_minimum_cents, blocked_item_ids: price.blocked_item_ids };
   };
   return [
-    one('pickup', lines.every((line) => line.picks) ? null : 'item_not_pickup', pickupSale + Math.round((pickupSale * ctx.settings.tax_rate_bps) / 10000) + tipCents, true),
+    one('pickup', lines.every((line) => line.picks) ? null : 'item_not_pickup', saleCents + Math.round((saleCents * ctx.settings.tax_rate_bps) / 10000) + tipCents, true),
     ...(brings ? [delivered()] : []),
-    ...(shipped ? [ships().option({ ctx, lines, saleCents: broughtSale, tipCents, bring: bring?.mode === ships().MODE ? bring : null })] : []),
+    ...(shipped ? [ships().option({ ctx, lines, saleCents, tipCents, bring: bring?.mode === ships().MODE ? bring : null })] : []),
   ];
 }
 

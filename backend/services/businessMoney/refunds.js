@@ -396,7 +396,7 @@ const refundedSince = () => fail(409, 'REFUND_STATE_CHANGED', 'This payment chan
  * refundable }. Throws errors with statusCode/code/message safe to show.
  */
 async function refundBusinessPayment({ businessId, paymentId, amountCents = null, reason = 'requested_by_customer', note = null,
-  clientRequestId, actorId, expectedRefundedCents = null, rewardBack = false, small = false }) {
+  clientRequestId, actorId, expectedRefundedCents = null, rewardBack = false, small = false, pressed = null }) {
   let payment = await readPayment(paymentId);
   if (!payment || String(businessOf(payment)).toLowerCase() !== String(businessId).toLowerCase()) {
     throw fail(404, 'NOT_FOUND', 'Payment not found.');
@@ -462,7 +462,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
       reason: priorRequest ? priorRequest.reason : (['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer'),
       description: priorRequest ? priorRequest.description : (note ? `${words}: ${String(note).slice(0, 200)}` : words),
       // The same refund is finished as it was started, also when a colleague sends it again: it stays the first person's.
-      actorId: priorRequest ? priorRequest.actor_id : actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true, refundedBefore,
+      actorId: priorRequest ? priorRequest.actor_id : actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true, refundedBefore, pressed,
     });
   } catch (err) {
     // The held sessions follow this request's own row: given back when it failed, kept held while it is still going
@@ -481,9 +481,10 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
         REFUNDED_SINCE: [409, refundedSince().code, refundedSince().message],
         PAYMENT_CHANGED: [409, 'payment_changed', 'This payment just changed. Open it again.'] };
       const [status, code, message] = map[err.code] || [err.statusCode, err.code, err.message];
-      throw fail(status, code, message);
+      throw fail(status, code, message, { refundRequest: err.refundRequest });
     }
-    throw fail(503, 'refund_pending', "The refund hasn't gone through yet. Try again in a moment; it won't be refunded twice.");
+    throw fail(503, 'refund_pending', err.code === 'refund_refused' ? "Stripe refused it for now. Nothing went back yet. We'll try again, and you can too."
+      : "The refund hasn't gone through yet. Try again in a moment; it won't be refunded twice.", { refundRequest: err.refundRequest });
   }
   if (!result?.success) {
     // Stripe refused it for good: nothing came back, so neither do the sessions stay taken. Still with Stripe: held.

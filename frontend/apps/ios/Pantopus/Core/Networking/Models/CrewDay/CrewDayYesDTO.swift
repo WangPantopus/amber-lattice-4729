@@ -49,11 +49,12 @@ struct CrewDayYesTerms: Decodable, Hashable {
     /// A code of the server's. It never goes back unless `text` was shown.
     let shown: String
     let totalCents: Int
+    @KeptPart var currency: String?
     /// "Hold $217.60 on this card. The hold on Visa ending 4242 is let go first."
     let text: String
 
     private enum CodingKeys: String, CodingKey {
-        case shown, text
+        case shown, text, currency
         case totalCents = "total_cents"
     }
 }

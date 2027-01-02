@@ -71,7 +71,7 @@ struct CrewDayPageView: View {
         .onAppear { model.workStart.show() }
         .onDisappear { model.workStart.leave() }
         .onChange(of: model.opened) { _, _ in model.workStart.moved() }
-        .readsAgain(every: .seconds(30)) { if model.sheet == nil { await model.load() } }
+        .readsAgain(every: .seconds(30)) { if model.sheet == nil { await model.load() } else { await model.check() } }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .onReceive(NotificationCenter.default.publisher(for: CrewDayAccessLoss.notification)) { note in
             if let refusal = note.object as? CrewDayAccessLoss { model.closeIfAffected(refusal) }
@@ -287,7 +287,10 @@ struct CrewDayPageView: View {
                         CrewDayChip(text: "\(rain.declined) declined")
                     }
                     CrewDayWords(text: "Homes answer by \(rain.deadlineText). No answer releases that spot, free.", isQuiet: true)
+                    if let go = day.couldGo, !go.text.isEmpty { CrewDayQuietLine(icon: .calendar, text: go.text) }
                 }
+            } else if let go = day.couldGo, !go.text.isEmpty {
+                CrewDayPanel(title: "Homes that need another day", identifier: "crewDay.day.couldGo") { CrewDayWords(text: go.text) }
             }
         }
     }
