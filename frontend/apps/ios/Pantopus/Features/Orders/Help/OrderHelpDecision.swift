@@ -59,7 +59,7 @@ extension OrderHelpModel {
         }
         let isToday = Calendar.current.isDateInToday(at)
         let day = isToday ? "" : "\(at.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())), "
-        let how = order.delivery.map(\.isCollected) ?? true ? "Picked up" : "Delivered"
+        let how = order.isPickup || order.delivery?.isCollected == true ? "Picked up" : "Delivered"
         return "\(how) \(isToday ? "at " : "")\(day)\(StorefrontTime.clock(at)) \u{00B7} \(order.totalText)"
     }
 

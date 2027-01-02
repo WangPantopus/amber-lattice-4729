@@ -13,7 +13,6 @@
 
 const logger = require('../../utils/logger');
 const { assertAuthorizedIntent } = require('../../stripe/gigPaymentProof');
-const again = require('./again');
 const rules = require('./rules');
 const money = require('./money');
 
@@ -22,7 +21,8 @@ const GOOD_FOR_MS = 2 * 60 * 60 * 1000;
 // Somebody stands at the truck and waits for the answer. The bank's own client would try for most of a minute.
 const PATIENCE_MS = 8000;
 
-const waits = () => new CrewDayError(409, 'HOLD_CHANGING', 'This home\'s bank hasn\'t answered yet. Go on to the next home, or try again in a minute.');
+// The same words as for a card that was refused: which of them it is stays between the home and Pantopus.
+const waits = () => require('./sure').notOnRouteYet();
 const holdsOf = (b) => [b.invoice_id, ...rules.extraHolds(b).filter((hold) => !hold.paid).map((hold) => hold.invoice_id)];
 const same = (a, b) => a.length === b.length && a.every((id) => b.includes(id));
 /** The bank said, not long ago, that these very holds stand. */
@@ -82,8 +82,8 @@ async function mustStand(booking) {
   const free = await money.unclaimQuietly(claimed);
   // Extra work held apart that isn't there any more: all of it is let go, and the household confirms the whole at once.
   const after = await money.endLost(free || claimed, { all: answers.slice(1).some((stands) => !stands) });
-  if (after.proposal?.letting_go) throw again.lookedInto(after) ? new CrewDayError(409, 'HOLD_CHANGING', 'Pantopus is looking into this home\'s payment. Go on to the next home.') : waits();
-  throw new CrewDayError(409, 'CARD_NEEDS_ATTENTION', "This home's card needs attention, so it's off the route. We've asked the household to fix it.");
+  logger.warn('crewDay.hold_gone', { bookingId: after.id, waits: Boolean(after.proposal?.letting_go) });
+  throw waits();
 }
 
 module.exports = { mustStand, GOOD_FOR_MS, PATIENCE_MS };

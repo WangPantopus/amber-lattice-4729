@@ -4,7 +4,7 @@ const logger = require('../utils/logger');
 const stripeService = require('../stripe/stripeService');
 const { agreedFee, rateFor } = require('./taskFee');
 const { getStripeClient } = require('../stripe/getStripeClient');
-const { conflict, assertPaymentTerms } = require('../stripe/gigPaymentProof');
+const { conflict, assertPaymentTerms, NEVER_PAID } = require('../stripe/gigPaymentProof');
 
 async function rpc(name, args, key) {
   const { data, error } = await db.rpc(name, args);
@@ -119,7 +119,7 @@ async function finalize(gig, bid, actorId = gig.user_id) {
   }
   // A private visit stays a draft until its money is held (services/gig/bookAgain.js).
   if ((gig.status !== 'open' && !(gig.status === 'draft' && gig.direct_invite_status === 'holding')) || bid.status !== 'pending_payment' || !bid.pending_payment_intent_id) {
-    throw conflict('The bid has no pending payment to authorize');
+    throw conflict(bid.status === 'pending' ? 'Nobody is booked, and nothing is held on your card. You can pick them again.' : 'The bid has no pending payment to authorize');
   }
   const paymentId = bid.pending_payment_intent_id;
   // The old ten-minute UI expiry must not discard a completed provider hold.
@@ -130,7 +130,8 @@ async function finalize(gig, bid, actorId = gig.user_id) {
     p_gig_id: gig.id, p_bid_id: bid.id, p_payer_id: gig.user_id, p_actor_id: actorId, p_payment_id: paymentId,
   }, 'gig');
 }
-async function abort(gig, bid, actorId = gig.user_id) {
+/** `left`: not its poster's word but the clock's (endLeft), so only while Stripe says that nobody paid. `again`: the clock finishes its poster's own word, which a hold doesn't stop. */
+async function abort(gig, bid, actorId = gig.user_id, { left = false, again = false } = {}) {
   const args = { p_gig_id: gig.id, p_bid_id: bid.id, p_payer_id: gig.user_id, p_actor_id: actorId };
   const { data: active, error: activeError } = await db.from('GigPaymentAcceptance').select('*')
     .eq('gig_id', gig.id).eq('bid_id', bid.id).eq('payer_id', gig.user_id)
@@ -150,13 +151,113 @@ async function abort(gig, bid, actorId = gig.user_id) {
     if (!recovered) throw conflict('The previous provider outcome is still unknown. The same checkout has been retained.');
     await rpc('bind_paid_gig_acceptance_as_actor', { p_attempt_id: active.id, p_payment_id: recovered.id, p_actor_id: actorId }, 'attempt');
   }
+  // Its poster cancels what the clock had begun to end: that stands, whatever the bank says meanwhile (endLeft).
+  const theirs = async () => {
+    if (left || !active) return;
+    const { error } = await db.from('GigPaymentAcceptance').update({ recovery_error: null }).eq('id', active.id).eq('recovery_error', BY_CLOCK);
+    if (error) throw Object.assign(new Error('Payment recovery is unavailable. Please retry.'), { statusCode: 503 });
+  };
+  await theirs();
   const result = await rpc('cancel_paid_gig_acceptance_as_actor', args);
+  // Once more: the clock may have begun in between, and it begins nothing once this is marked.
+  if (!result.reused) await theirs();
   if (result.reused) return result;
   if (!result.attempt?.payment_id) throw conflict('Cancellation could not be prepared');
   // The cancellation fence blocks finalization until provider cancellation is
   // confirmed. An unknown provider outcome retains the same durable identity.
-  await stripeService.cancelAuthorization(result.attempt.payment_id);
+  await stripeService.cancelAuthorization(result.attempt.payment_id, ...(left || again ? [{ askStripe: true, neverPaid: left, newAnswer: true }] : []));
   return rpc('cancel_paid_gig_acceptance_as_actor', { ...args, p_complete: true }, 'bid');
+}
+
+// ─── A checkout that its payer left ────────────────────────────────────────
+
+// How long they have: what begin_paid_gig_acceptance gives the bid (pending_payment_expires_at), and as long again from the bank's own question.
+const PAY_MS = 10 * 60 * 1000;
+// Longer than everything Stripe is asked here can take, and as long as reconcileGigAcceptance.js keeps one to itself.
+const LEASE_MS = 15 * 60 * 1000;
+// On an attempt that the clock is ending, and not its poster (recovery_error).
+const BY_CLOCK = 'ended_by_clock';
+// The same once both people heard that it ended (jobs/expirePendingPaymentBids.js).
+const BY_CLOCK_TOLD = 'ended_by_clock_told';
+const unread = () => Object.assign(new Error('Payment recovery is unavailable. Please retry.'), { statusCode: 503 });
+
+/** The bank asked its question at `at`: the payer's time begins again there. Never shorter than it was, and nothing once the checkout is being ended. */
+async function questionShown(paymentId, at) {
+  const { data: open, error } = await db.from('GigPaymentAcceptance').select('bid_id').eq('payment_id', paymentId).eq('state', 'pending').maybeSingle();
+  if (error) throw unread();
+  if (!open) return;
+  const until = new Date(at + PAY_MS).toISOString();
+  const { error: saveError } = await db.from('GigBid').update({ pending_payment_expires_at: until })
+    .eq('id', open.bid_id).eq('status', 'pending_payment').eq('pending_payment_intent_id', paymentId).lt('pending_payment_expires_at', until);
+  if (saveError) throw unread();
+}
+async function bankSays(paymentId) {
+  const { data: payment, error } = await db.from('Payment').select('stripe_payment_intent_id').eq('id', paymentId).maybeSingle();
+  if (error || !payment?.stripe_payment_intent_id) throw unread();
+  return (await stripeService.retrievePaymentIntent(payment.stripe_payment_intent_id)).status;
+}
+/**
+ * The payer's time is over. It ends the way abort ends it: marked under the task's lock, so that nobody can be booked from it any more; canceled at Stripe; and only
+ * with Stripe's own "canceled" the offer, the hours and the task are let go. Paid, being paid, or no answer: nothing is let go, and the next round asks again.
+ * A payment that came in between goes on like any other: the mark is taken back, and its payer hears once that it waits for them. What its poster canceled themself
+ * and Stripe didn't confirm is finished here too, a hold included: that was their word. One server at a time has an attempt (recovery_after), or one could take the
+ * mark back while the other's cancel is still on its way. Answers the attempt that it ended, or null.
+ * An attempt that knows no payment yet isn't for the clock: reconcileGigAcceptance.js looks for it.
+ */
+async function endLeft(gig, bid) {
+  const { data: open, error } = await db.from('GigPaymentAcceptance').select('*').eq('gig_id', gig.id).eq('bid_id', bid.id)
+    .in('state', ['pending', 'canceling']).not('payment_id', 'is', null).maybeSingle();
+  if (error) throw unread();
+  if (!open || Date.parse(open.recovery_after) > Date.now()) return null;
+  const lease = new Date(Date.now() + LEASE_MS).toISOString();
+  const { data: mine, error: claimError } = await db.from('GigPaymentAcceptance').update({ recovery_after: lease, ...(open.state === 'pending' ? { recovery_error: BY_CLOCK } : {}) })
+    .eq('id', open.id).eq('state', open.state).eq('recovery_after', open.recovery_after).select('id').maybeSingle();
+  if (claimError) throw unread();
+  if (!mine) return null;
+  const goesOn = async (held = false) => {
+    const { data: back, error: backError } = await db.from('GigPaymentAcceptance').update({ state: 'pending', recovery_error: null, updated_at: new Date().toISOString() })
+      .eq('id', open.id).in('state', ['pending', 'canceling']).eq('recovery_error', BY_CLOCK).select('id');
+    if (backError) throw unread();
+    // Not where its poster has canceled it meanwhile.
+    if (held && back.length) await require('./deals/reserve').tellHeld(open).catch((err) => logger.warn('gig_acceptance.payer_not_told', { acceptanceId: open.id, error: err.message }));
+    return null;
+  };
+  const own = open.state === 'canceling' && open.recovery_error !== BY_CLOCK;
+  try {
+    const before = await bankSays(open.payment_id);
+    if (own) {
+      if (!LEFT.has(before)) return null;
+      return (await abort(gig, bid, gig.user_id, { again: true })).reused ? null : open;
+    }
+    if (!NEVER_PAID.has(before)) return await goesOn(before === 'requires_capture');
+    // The bank is asking and nobody told us when it began: their time begins now, once.
+    if (before === 'requires_action' && open.state === 'pending' && bid.pending_payment_expires_at
+      && Date.parse(bid.pending_payment_expires_at) - Date.parse(open.created_at) < PAY_MS + 15 * 1000) {
+      await goesOn();
+      await questionShown(open.payment_id, Date.now());
+      return null;
+    }
+    const ended = await abort(gig, bid, gig.user_id, { left: true });
+    return ended.reused ? null : open;
+  } catch (err) {
+    const now = await bankSays(open.payment_id).catch(() => null);
+    if (!own && now && !NEVER_PAID.has(now)) return await goesOn(now === 'requires_capture');
+    throw err;
+  } finally {
+    await db.from('GigPaymentAcceptance').update({ recovery_after: new Date().toISOString() }).eq('id', open.id).eq('recovery_after', lease);
+  }
+}
+
+/** Those that the clock ended and of which nobody was told yet: the server may have stopped right after. */
+async function endedUntold() {
+  const { data, error } = await db.from('GigPaymentAcceptance').select('id, gig_id, bid_id, payee_id, created_at').eq('state', 'canceled').eq('recovery_error', BY_CLOCK)
+    .gte('updated_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).order('updated_at').limit(50);
+  if (error) throw unread();
+  return data;
+}
+async function markTold(id) {
+  const { error } = await db.from('GigPaymentAcceptance').update({ recovery_error: BY_CLOCK_TOLD }).eq('id', id).eq('state', 'canceled').eq('recovery_error', BY_CLOCK);
+  if (error) throw unread();
 }
 
 // What a checkout can be let go from: nothing is on its way at the bank, whether the card is held already or was never typed in.
@@ -198,4 +299,4 @@ async function turnedUp(intent) {
   logger.error('gig_acceptance.hold_turned_up_late', { gigId: checkout.gig_id, acceptanceId: checkout.id });
   await require('../stripe/itemHold').cancel(intent.id);
 }
-module.exports = { begin, finalize, abort, turnedUp, openCheckout, letGoOpenCheckout, terms, rpc, completionReview, completionExpected };
+module.exports = { begin, finalize, abort, endLeft, endedUntold, markTold, questionShown, turnedUp, openCheckout, letGoOpenCheckout, terms, rpc, completionReview, completionExpected };

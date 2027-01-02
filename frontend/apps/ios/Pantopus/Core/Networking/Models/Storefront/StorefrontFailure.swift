@@ -57,6 +57,8 @@ public enum StorefrontRefusalCode: String, Sendable, Hashable {
     case deliveryTimeNeeded = "TIME_NEEDED"
     /// It can't be brought; `details.reason` says why.
     case deliveryUnavailable = "DELIVERY_UNAVAILABLE"
+    /// It can't be shipped; `details.reason` says why.
+    case shippingUnavailable = "SHIPPING_UNAVAILABLE"
     case rewardUnavailable = "LOYALTY_REWARD_UNAVAILABLE"
     case giftCardInvalid = "GIFT_CARD_INVALID"
     case giftCardBalanceChanged = "GIFT_CARD_BALANCE_CHANGED"
