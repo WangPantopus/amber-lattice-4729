@@ -505,8 +505,12 @@ function createQueryBuilder(tableName) {
     },
     is(field, value) {
       const f = fieldFor(field);
-      const nullable = tableName === 'Gig' && NULLABLE_GIG_INVITE_FIELDS.has(f);
-      filters.push((row) => (nullable && !Object.hasOwn(row, f) ? null : row[f]) === value);
+      const nullable = (tableName === 'Gig' && NULLABLE_GIG_INVITE_FIELDS.has(f))
+        || (tableName === 'PersonaMembership' && f === 'stripe_subscription_id') || f.includes('->>');
+      filters.push((row) => {
+        const actual = f.includes('->>') ? embeddedValue(row, f) : row[f];
+        return (nullable && actual === undefined ? null : actual) === value;
+      });
       return builder;
     },
     contains(field, values) {

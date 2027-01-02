@@ -275,6 +275,9 @@ router.post('/offers/:id/change-mind', verifyToken, chooses('change_mind', offer
 router.post('/offers/:id/works', verifyToken, chooses('works', offers.works));
 router.post('/offers/:id/recommend', verifyToken, chooses('recommend', offers.recommend));
 router.post('/offers/:id/ask-again', verifyToken, chooses('ask_again', offers.askAgain));
+// A yes given beforehand: 404 while it is off, and it can be taken back all the same (services/crewDay/yesAhead.js).
+router.post('/offers/:id/yes-ahead', verifyToken, answer('offer_yes_ahead', async (req) => ({ offer: await require('../services/crewDay/yesAhead').say(req.params.id, req.user.id, req.body || {}) })));
+router.post('/offers/:id/yes-ahead/take-back', verifyToken, answer('offer_yes_back', async (req) => ({ offer: await require('../services/crewDay/yesAhead').takeBack(req.params.id, req.user.id) })));
 router.get('/offers/:id/calendar', verifyToken, answer('offer_calendar', (req) => offers.calendar(req.params.id, req.user.id)));
 router.post('/offers/:id/withdraw', verifyToken, answer('offer_withdraw', async (req) => ({ offer: await offers.withdraw(req.params.id, req.user.id) })));
 router.post('/offers/:id/decline', verifyToken, answer('offer_decline', async (req) => ({ offer: await offers.decline(req.params.id, req.user.id, req.body || {}) })));

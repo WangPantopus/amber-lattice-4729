@@ -1001,7 +1001,7 @@ export async function settleReturnedRefund(id: string, settled: { settled: true;
   return post(`/api/admin/payment-ops/returned-refunds/${encodeURIComponent(id)}/settled`, settled);
 }
 
-/** A paid membership that couldn't be ended at Stripe and so keeps somebody from deleting their account. Never who the member is. */
+/** A paid membership that couldn't be ended at Stripe. It keeps somebody from deleting their account, or may still charge somebody who left it. Never who the member is. */
 export interface UnendedMembership {
   id: string;
   /** The Beacon's name. */
@@ -1015,6 +1015,8 @@ export interface UnendedMembership {
   account_id: string | null;
   /** The creator's account is closed to us: nothing on it can be ended or paid back through Pantopus. */
   no_access: boolean;
+  /** Nobody is deleting an account: they left it earlier, and it may still run at Stripe. */
+  stays: boolean;
   over: boolean;
   /** The member has heard that it has ended. */
   told: boolean;
@@ -1250,8 +1252,38 @@ export interface OpenMoneyRow {
   log: { did: 'taken' | 'resolved' | 'reopened' | 'closed'; by: string; at: string; note: string | null }[];
   can: ('take' | 'close' | 'resolve' | 'reopen')[];
 }
-/** The open ones, the oldest first, then the resolved ones of the last two weeks and those that are still the same for us. `more`: there are more than fit. */
-export async function getOpenMoney(subject?: string | null): Promise<{ open: OpenMoneyRow[]; resolved: OpenMoneyRow[]; more: boolean }> {
+/** A business says that a sale's customer was its own already (backend/services/businessMoney/feeCases.js). Only staff read `evidence`. */
+export interface FeeCaseRow {
+  /** 'fee:<payment id>' */
+  subject: string;
+  /** "FC-1F2E-3D4C" */
+  number: string;
+  /** Which of its questions this is: 1, or 2 after a no. */
+  round: number;
+  state: 'open' | 'answered';
+  payment_id: string;
+  sold: string;
+  on: string | null;
+  business: string | null;
+  customer: string | null;
+  paid_text: string;
+  refunded_text: string | null;
+  /** What a yes gives back now, and the fee both ways; or why there is nothing to correct right now. Null once it is answered. */
+  stake: { cents: number; text: string | null; why: string | null; paid?: 'payment' | 'wallet'; was?: string; own?: string } | null;
+  way_text: string;
+  reason: string;
+  asked_at: string;
+  due_at: string | null;
+  due_text: string | null;
+  late: boolean;
+  before: { reason: string; note: string | null } | null;
+  evidence: { key: string; text: string }[];
+  owner: { id: string; name: string; you: boolean } | null;
+  answer: { yes: boolean; note: string; by: string; at: string; cents_text: string | null } | null;
+  can: ('take' | 'decide')[];
+}
+/** The open ones, the oldest first, then the resolved ones of the last two weeks and those that are still the same for us. `more`: there are more than fit. `fees`: absent from older servers. */
+export async function getOpenMoney(subject?: string | null): Promise<{ open: OpenMoneyRow[]; resolved: OpenMoneyRow[]; more: boolean; fees?: FeeCaseRow[] }> {
   return get('/api/admin/payment-ops/open-money', subject ? { subject } : undefined);
 }
 /** Stripe's own answer about one, asked at this moment. */
@@ -1260,6 +1292,10 @@ export async function askBankAboutMoney(subject: string): Promise<{ text: string
 }
 /** `from`: who had it on the page. `kind`: what was wrong on the page. No money moves. `close`: staff gave it back at Stripe, so our own refund isn't sent any more; Stripe's own list decides. */
 export async function actOnOpenMoney(subject: string, step: { action: 'take'; from: string | null } | { action: 'resolve'; note: string; kind: string } | { action: 'close' } | { action: 'reopen' }): Promise<{ item: OpenMoneyRow }> {
+  return post('/api/admin/payment-ops/open-money', { subject, ...step });
+}
+/** A yes corrects the fee, once; a no changes nothing. The business reads `note`. */
+export async function actOnFeeCase(subject: string, step: { action: 'take'; from: string | null } | { action: 'decide'; round: number; yes: boolean; note: string }): Promise<{ fee: FeeCaseRow }> {
   return post('/api/admin/payment-ops/open-money', { subject, ...step });
 }
 /** A request that waits for a decision: one of the two said that something is wrong. `stop`: why nothing can be decided right now. */

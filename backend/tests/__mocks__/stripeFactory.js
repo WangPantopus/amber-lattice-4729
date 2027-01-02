@@ -43,6 +43,7 @@ function makeStripeMock() {
       },
     },
     subscriptions: {
+      search: jest.fn().mockResolvedValue({ data: [] }),
       create: jest.fn(),
       update: jest.fn(),
       retrieve: jest.fn(),

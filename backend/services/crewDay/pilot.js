@@ -111,6 +111,8 @@ const decidedAt = (date, timezone) => DateTime.fromISO(String(date), { zone: tim
 const mayMoveTo = (day, date) => (DateTime.fromISO(String(date)).weekday < 6 && DateTime.now() < decidedAt(date, day.timezone)) || dutyStands(day, date);
 /** Whether anybody at all is there. Without it no visit that hasn't begun may begin. */
 const somebodyThere = (day, date) => !needsDuty(date, day) || accepted(dutyOn(day, date)) || accepted(dutyOn(day, date)?.backup);
+/** Whether the pilot's very first visit may be on this date (./pilotWeek.js). */
+const isFirstWeekday = (date) => DateTime.fromISO(date).weekday === RULES.first_weekday;
 /** Whether Pantopus called this date of the day off, since nobody was on duty. That is final: the day doesn't run then any more, and takes no week (./pilotWeek.js). */
 const calledOff = (day, date = day?.service_date) => Boolean(dutyOn(day, date)?.off_at);
 const NOT_THIS_CREW = 'This crew doesn\'t take paid reservations yet. You can check your price and ask questions. No card is needed.';
@@ -225,4 +227,4 @@ function configured() {
   return { crews, services, extras: setting.extras(), missing: [...(crews.length ? [] : ['No crew is named.']), ...(services.length ? [] : ['No kind of work is named.'])] };
 }
 
-module.exports = { RULES, FULL, NOT_THIS_CREW, setting, binds, mark, limitsOf, daysText, withinHours, dayEnds, whyNot, mustTake, within, mayOpen, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyUntil, tooShort, dutyStands, mayMoveTo, decidedAt, mayBegin, somebodyThere, calledOff, onlyDuty, unsure, unsureTitle, unsureText, noonBefore, weekday, dutyText, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured, TAKES_NONE, takesNone };
+module.exports = { RULES, FULL, isFirstWeekday, NOT_THIS_CREW, setting, binds, mark, limitsOf, daysText, withinHours, dayEnds, whyNot, mustTake, within, mayOpen, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyUntil, tooShort, dutyStands, mayMoveTo, decidedAt, mayBegin, somebodyThere, calledOff, onlyDuty, unsure, unsureTitle, unsureText, noonBefore, weekday, dutyText, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured, TAKES_NONE, takesNone };

@@ -83,8 +83,9 @@ async function taken() {
     const back = p.refunded_amount || 0;
     const sent = p.payment_status === 'transferred' || Boolean(p.transfer_completed_at);
     // What the crew has of it and hasn't given back, or will get.
-    const gaveBack = sent ? Math.min(p.amount_to_payee, recovery?.recovered_amount || 0) : 0;
-    const crew = sent ? p.amount_to_payee - gaveBack : p.payment_status === 'refunded_full' ? 0 : money().keptOf(p).net;
+    const got = p.amount_to_payee + require('../businessMoney/feeCorrection').walletCents(p);
+    const gaveBack = sent ? Math.min(got, recovery?.recovered_amount || 0) : 0;
+    const crew = sent ? got - gaveBack : p.payment_status === 'refunded_full' ? 0 : money().keptOf(p).net;
     const request = byRequest.has(p.id);
     return { key: request ? `dispatch:${p.sold_id}` : `payment:${p.id}`, kind: request ? 'dispatch' : home ? 'visit' : 'link', payment_id: p.id, business_user_id: p.payee_id, booking_id: home?.id || null, day_id: home?.crew_day_id || null, cents: p.amount_total, back_cents: back, captured_at: p.captured_at,
       service_ends_at: home ? rules.windowEndsAt(home.service_date, home.window_end, home.day?.timezone) : null, open_case: Boolean(home) && openCase(home), disputed,
@@ -176,7 +177,11 @@ async function reviews() {
   return (data || []).filter((e) => !commitment.missingIn(e.data).length).map((e) => ({ ...e.data, at: e.created_at, by: e.actor_user_id }));
 }
 
-/** Everything as it is this moment. Throws when any of it can't be read. */
+/**
+ * Everything as it is this moment. Throws when any of it can't be read.
+ * The database checks every new commitment against a list of its own of the tables read here (businessMoney/crewDayCommitment.js, and its migrations). Whoever adds a read that changes a
+ * sum tells whoever keeps that list first: what it doesn't name can change between the count and the claim without anybody noticing.
+ */
 async function standing(now = Date.now()) {
   const config = commitment.configured(process.env, now);
   // In this order: a home paid between the two reads is then in both, and never in neither.
@@ -279,10 +284,12 @@ function mustHavePrice(offer) {
 }
 /**
  * Refuses a day, or an offer of one, whose least number of homes finds no room now. It keeps no room: each home asks for its own when it reserves. `homes`: { cents, charges } of a
- * group whose homes and prices are known already (./tripGroups.js), instead of the least number at the dearest price.
+ * group whose homes and prices are known already (./tripGroups.js): these count at their own prices, and what is missing to the least number at the dearest one.
  */
 async function mustHoldLeast(reader, day, { homes = null, sent = false, ...how } = {}) {
-  const least = homes || leastOf(day, day.commitment === 'conditional' ? 1 : await require('./trials').visitsToHold());
+  const alone = leastOf(day, day.commitment === 'conditional' ? 1 : await require('./trials').visitsToHold());
+  const missing = homes ? Math.max(0, alone.charges - homes.charges) : 0;
+  const least = homes ? { cents: homes.cents + (missing && missing * (alone.cents / alone.charges)), charges: homes.charges + missing } : alone;
   const known = Number.isFinite(least.cents);
   await mustBeOpen(reader, { ...(known ? least : {}), ...how });
   // Prices before tax that have no estimate lack the tax, not the price.
@@ -348,7 +355,11 @@ async function take({ kind, visit, extraId = null, cents, reader = 'household', 
       // Used up to the last cent, the money's gate is closed by that alone, and the check says `standing`.
       const full = now.outstanding_cents >= now.ceiling_cents && !moneyShut(now) && now.gates.every((gate) => gate.open || gate.key === 'money');
       const wantsRoom = ['room', 'business'].includes(err.reason) || (err.reason === 'standing' && full);
+      // There is room by now, only no try is left: others kept coming between. Nothing is paused, and nobody is told so.
+      if (wantsRoom && room && left <= 1) throw UNREAD();
       if (!wantsRoom || !(room || rival) || left <= 1) {
+        // For staff the gate says "money" for several causes. The log has the check's own word.
+        logger.info('crewDay.commitment_refused', { kind, reason: err.reason || null, gate: gateOf(now, room) });
         checks.refused({ ...about, gate: gateOf(now, room) });
         throw refusal(now.state, reader);
       }
