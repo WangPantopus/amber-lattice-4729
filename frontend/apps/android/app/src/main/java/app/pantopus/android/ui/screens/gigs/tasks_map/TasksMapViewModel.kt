@@ -183,9 +183,13 @@ class TasksMapViewModel
             refilter()
         }
 
-        /** The one category on screen: the chip, or else the filter sheet's when it has a single one. */
+        /**
+         * The one category to ask for: the chip, or else the filter sheet's when it has a single one. Not "Other",
+         * which also shows the tasks without a category or with one the app doesn't know: those are picked here.
+         */
         private fun chosenCategory(): GigsCategory? =
-            _activeCategory.value.takeIf { it != GigsCategory.All } ?: _filterCriteria.value.categories.singleOrNull()
+            (_activeCategory.value.takeIf { it != GigsCategory.All } ?: _filterCriteria.value.categories.singleOrNull())
+                ?.takeIf { it != GigsCategory.Other }
 
         /**
          * Filter what is loaded at once, and ask again for the area on screen when another category is chosen: the
