@@ -291,8 +291,9 @@ async function cancel(userId, id) {
     .eq('id', isUuid(id) ? id : '00000000-0000-0000-0000-000000000000').eq('user_id', userId).eq('origin', 'follow_up').eq('status', 'waiting')
     .select(FIELDS);
   if (error) throw new Error(`Follow-up cancel failed: ${error.message}`);
-  // Taken care of ends a reminder to order again the same way, also from installed apps.
-  const row = (data && data[0]) || await ownFollowUp(userId, id) || (isUuid(id) && await require('./orderReminders').endById(userId, id));
+  // Taken care of ends a reminder to order again the same way, also from installed apps, and one of a pickup by somebody at home.
+  const row = (data && data[0]) || await ownFollowUp(userId, id)
+    || (isUuid(id) && (await require('./orderReminders').endById(userId, id) || await require('./pickupPartner').endById(userId, id)));
   if (!row) throw new FollowUpError(404, 'FOLLOW_UP_NOT_FOUND', 'That check-back is not one of yours.');
   return { follow_up: { ...view(row), status: row.status } };
 }
@@ -403,6 +404,7 @@ async function close(row, status, outcome) {
 async function runFollowUps({ now = Date.now() } = {}) {
   // Reminders to order again (orderReminders.js) use no model, and neither they nor the check-backs wait for the other.
   await require('./orderReminders').run({ now }).catch((err) => logger.error('order_reminder.run_failed', { error: err.message }));
+  await require('./pickupPartner').run({ now }).catch((err) => logger.error('pickup_partner.run_failed', { error: err.message }));
   // While the assistant is off nothing is claimed; follow-ups keep waiting.
   if (isAssistantOff()) return { claimed: 0, sent: 0 };
   await takeUpLeft(now);

@@ -365,6 +365,8 @@ public struct BusinessPaymentDetailDTO: Decodable, Sendable, Hashable, Identifia
     public let receiptMailId: String?
     public let tipNote: String?
     public let refundable: BusinessRefundableDTO?
+    /// "This was already my customer": nil where there is nothing to ask and nothing was asked.
+    public let feeQuestion: BusinessFeeQuestionDTO?
 
     public var id: String {
         summary.id
@@ -377,6 +379,7 @@ public struct BusinessPaymentDetailDTO: Decodable, Sendable, Hashable, Identifia
         case receiptMailId = "receipt_mail_id"
         case tipNote = "tip_note"
         case refundable
+        case feeQuestion = "fee_question"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -388,6 +391,7 @@ public struct BusinessPaymentDetailDTO: Decodable, Sendable, Hashable, Identifia
         receiptMailId = try? container.decodeIfPresent(String.self, forKey: .receiptMailId)
         tipNote = try? container.decodeIfPresent(String.self, forKey: .tipNote)
         refundable = try container.decodeIfPresent(BusinessRefundableDTO.self, forKey: .refundable)
+        feeQuestion = container.lenient(BusinessFeeQuestionDTO.self, forKey: .feeQuestion)
     }
 }
 

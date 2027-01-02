@@ -14,6 +14,11 @@ private func money(_ cents: Int) -> String {
     BusinessMoneyFormat.money(cents)
 }
 
+/// "+ $9.80"; after a later refund a corrected fee can be "− $0.67".
+func signedMoney(_ cents: Int) -> String {
+    "\(cents < 0 ? "−" : "+") \(money(abs(cents)))"
+}
+
 @MainActor
 func statementCard(@ViewBuilder _ content: () -> some View) -> some View {
     VStack(spacing: Spacing.s0, content: content)
@@ -224,6 +229,9 @@ struct StatementAddsUpSection: View {
         if let held = totals.taxHeldCents, held > 0 {
             lines.append(Line(id: "taxHeld", label: "Sales tax Pantopus sends in", value: "− \(money(held))"))
         }
+        if let corrected = totals.feeCorrectedCents, corrected != 0 {
+            lines.append(Line(id: "feeCorrected", label: "Fees corrected", value: signedMoney(corrected)))
+        }
         lines += [
             Line(id: "yours", label: "Yours", value: money(totals.yoursCents), bold: true),
             Line(id: "paidOut", label: "Paid out", value: money(totals.paidOutCents)),
@@ -273,6 +281,52 @@ struct StatementAddsUpSection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("statement.addsUp")
+    }
+}
+
+/// The fees corrected in the month: their sales stay as they were, in the month they were made.
+@MainActor
+struct StatementFeeCorrectionsSection: View {
+    let corrections: [BusinessStatementDTO.FeeCorrection]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            statementOverline("Fees corrected")
+            Text("These sales were to customers of your own. The sales themselves stay as they were.")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            statementCard {
+                ForEach(Array(corrections.enumerated()), id: \.element.id) { index, correction in
+                    if index > 0 {
+                        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
+                    }
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(correction.what)
+                                .font(.system(size: 16))
+                                .foregroundStyle(Theme.Color.appText)
+                            Text("Sold \(day(correction.soldOn)), corrected \(day(correction.on))")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                        Spacer(minLength: Spacing.s2)
+                        Text(signedMoney(correction.cents))
+                            .font(.system(size: 16))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.Color.appText)
+                    }
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.vertical, 14)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("statement.feeCorrections")
+    }
+
+    private func day(_ date: String) -> String {
+        BusinessMoneyFormat.shortDay(date) ?? date
     }
 }
 

@@ -137,10 +137,13 @@ async function takeForRain(day) {
   if (rain && pilot.calledOff(day) && await takeOne(day, weekOf(rain.date)) === false) throw full(weekOf(rain.date), true);
 }
 
-/** The pilot's very first day is on a Wednesday. Answers why this date can't be it, or null. */
+/**
+ * The pilot's very first day is on a Wednesday. Answers why this date can't be it, or null. Only a day on this date or before it counts as the first: once a Wednesday is open, an earlier
+ * Thursday would still be the pilot's first visit. Asked when a date is picked and when a day opens, never of one that is open already.
+ */
 async function whyNotFirst(date, except = null) {
   if (pilot.setting.ended() || !pilot.RULES.first_weekday || DateTime.fromISO(date).weekday === pilot.RULES.first_weekday) return null;
-  let query = supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').eq('pilot->>payout_rules', '1').is('pilot->>no_limits', null).in('status', ['open', 'in_progress', 'done']).limit(1);
+  let query = supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').eq('pilot->>payout_rules', '1').is('pilot->>no_limits', null).in('status', ['open', 'in_progress', 'done']).lte('service_date', date).limit(1);
   if (except) query = query.neq('id', except);
   const { data, error } = await query;
   if (error) throw store.unavailable('pilot_first', error);

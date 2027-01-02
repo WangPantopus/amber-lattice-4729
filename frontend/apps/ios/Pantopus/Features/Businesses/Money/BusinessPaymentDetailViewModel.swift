@@ -46,6 +46,14 @@ public final class BusinessPaymentDetailViewModel {
     public private(set) var attemptedRefund = false
     /// Set once a refund went through; the view toasts it.
     public var refundDone: String?
+    /// "This was already my customer": how they knew them and why, as picked and typed.
+    public var feeWay: String?
+    public var feeReason: String = ""
+    public var isWritingFeeQuestion = false
+    public private(set) var isAskingFee = false
+    public private(set) var feeError: String?
+    /// Set once the question is sent; the view toasts it.
+    public var feeAsked: String?
     /// Whether this member may refund here (finance.manage + refunds switch).
     public private(set) var canRefund = false
     private let allowsRefund: Bool
@@ -211,6 +219,44 @@ public final class BusinessPaymentDetailViewModel {
             // disputed): re-read it, keeping the server's message.
             if visible { await load() }
             return false
+        }
+    }
+
+    /// A way is picked and the reason has the five characters the server asks for.
+    public var canAskFee: Bool {
+        currentAccount && !isAskingFee && feeWay != nil && payment?.feeQuestion?.canAsk == true
+            && feeReason.trimmingCharacters(in: .whitespacesAndNewlines).count >= 5
+    }
+
+    /// `POST …/fee-question`. A lost reply can be sent again: the server reads the first question back.
+    public func askAboutFee() async {
+        guard canAskFee, let way = feeWay else { return }
+        feeError = nil
+        isAskingFee = true
+        defer { isAskingFee = false }
+        do {
+            let _: BusinessPaymentDetailResponse = try await api.request(
+                BusinessMoneyEndpoints.askAboutFee(
+                    businessId: businessId,
+                    paymentId: paymentId,
+                    body: BusinessFeeQuestionRequest(
+                        reason: String(feeReason.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500)),
+                        way: way
+                    )
+                )
+            )
+            guard currentAccount else { return }
+            feeReason = ""
+            feeWay = nil
+            isWritingFeeQuestion = false
+            if visible { await load() }
+            guard currentAccount else { return }
+            feeAsked = "Sent. Pantopus support looks at it."
+        } catch {
+            guard currentAccount else { return }
+            feeError = MoneyErrorBody.message(for: error, fallback: "Couldn't send this. Please try again.")
+            // Something changed meanwhile: the payment as it is now, under the server's words.
+            if visible { await load() }
         }
     }
 
