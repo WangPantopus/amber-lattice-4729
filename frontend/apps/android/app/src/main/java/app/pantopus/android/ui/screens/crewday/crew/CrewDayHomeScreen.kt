@@ -302,22 +302,20 @@ private fun HomePrice(home: CrewDayHomeDto) {
     // An older server sends a worker the price too; there is no net then, and neither is shown.
     home.priceCents?.takeIf { home.seesMoney ?: (home.netCents != null || home.state.group == "ended") }?.let { price ->
         val back = home.refundedCents?.takeIf { it > 0 }
+        val note = home.feeNote?.takeIf(String::isNotBlank)
         CrewDayCard(title = "Price") {
-            home.feeNote?.takeIf(String::isNotBlank)?.let {
-                CrewDayQuiet(it, Modifier.testTag("crewDay.home.feeNote"))
-                return@CrewDayCard
-            }
             CrewDayRows(
                 listOfNotNull(
                     CrewDayRowText(home.scope?.takeIf(String::isNotBlank) ?: home.details ?: "Total", crewDollars(price)),
                     back?.let { CrewDayRowText("Given back", crewDollars(-it)) },
                     home.fee?.taxWithheldCents?.takeIf { it > 0 && back == null }?.let { CrewDayRowText(TAX_WITHHELD, crewDollars(-it)) },
                     // The server's share is of the whole price.
-                    home.netCents?.takeIf { back == null }?.let { CrewDayRowText("You keep", crewDollars(it), strong = true) },
+                    home.netCents?.takeIf { back == null && note == null }?.let { CrewDayRowText("You keep", crewDollars(it), strong = true) },
                 ),
             )
             if (home.fee?.taxInside == true && home.netCents != null && back == null) CrewDayQuiet("Sales tax is still inside.")
             home.fee?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
+            note?.let { CrewDayQuiet(it, Modifier.testTag("crewDay.home.feeNote")) }
         }
     }
 }

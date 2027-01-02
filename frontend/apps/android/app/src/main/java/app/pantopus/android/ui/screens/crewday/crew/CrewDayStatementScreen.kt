@@ -136,7 +136,7 @@ private fun Payout(page: CrewDayStatementDto) {
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
         Text(page.state.title, style = smallBold, color = ink)
-        if (page.known) Text(exactDollars(page.state.amountCents), style = PantopusTextStyle.h1, color = ink)
+        page.state.amountCents?.takeIf { page.known }?.let { Text(exactDollars(it), style = PantopusTextStyle.h1, color = ink) }
         Text(page.state.text, style = PantopusTextStyle.small, color = ink)
         page.payoutNote?.let { Text(it, style = smallBold, color = ink) }
     }
@@ -144,8 +144,9 @@ private fun Payout(page: CrewDayStatementDto) {
 
 private val HELD = setOf("paused", "disputed")
 
-/** False once homes paid and nobody can say yet what the crew gets of any: the sums are then 0, and no "$0.00" is shown for them. */
-private val CrewDayStatementDto.known: Boolean get() = state.key == "estimate" || homes.any { it.counted }
+/** False while nobody can say yet what the crew gets of any home: no "$0.00" is shown for it. */
+private val CrewDayStatementDto.known: Boolean
+    get() = state.amountCents != null && working?.all != true && (state.key == "estimate" || homes.any { it.counted })
 
 /** One home's amounts as they come. What waits for a case or a bank isn't "You get": it can still go back. */
 @Composable
@@ -177,7 +178,7 @@ private fun HomeAmounts(
             )
             home.basisText?.let { CrewDayQuiet(it) }
         }
-        CrewDayQuiet("Payout: ${home.payout.text}")
+        if (!home.working) CrewDayQuiet("Payout: ${home.payout.text}")
         CrewDayButton("Open ${home.label}", onOpen, style = CrewDayButtonStyle.Quiet)
     }
 }
