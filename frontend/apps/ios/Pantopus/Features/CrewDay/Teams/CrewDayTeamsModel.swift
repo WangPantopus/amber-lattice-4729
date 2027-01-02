@@ -68,6 +68,7 @@ final class CrewDayTeamsModel {
     /// A save or a delete. The sheet closes on success; a refusal stays on it, in the server's words.
     func write(_ key: String, _ endpoint: Endpoint, done: String) async {
         guard busy == nil else { return }
+        let before = phase.value
         busy = key
         turn += 1
         problem = nil
@@ -85,8 +86,17 @@ final class CrewDayTeamsModel {
         } catch {
             // Read again first: the sheet's words stay, and the page behind them is as it is now.
             if CrewDayErrors.deniesAccess(error) { isDoubted = true }
-            if isDoubted || CrewDayErrors.code(error) == "CHANGED" { await load() }
-            guard phase.value != nil else { return }
+            let isLost = CrewDayErrors.leavesOpen(error)
+            if isDoubted || isLost || CrewDayErrors.code(error) == "CHANGED" { await load() }
+            guard let now = phase.value else { return }
+            // It most likely arrived, and only its answer was lost: pressed again it would be there twice. Somebody else may have
+            // changed the teams in the same moment, so nothing claims that it was saved.
+            if isLost, now != before {
+                sheet = nil
+                toast = ToastMessage(text: "We didn't hear back. Here's how your teams stand now.", kind: .neutral)
+                NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+                return
+            }
             problem = CrewDayErrors.message(error)
             inUse = Self.days(in: error)
         }

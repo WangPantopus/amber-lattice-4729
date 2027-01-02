@@ -67,6 +67,12 @@ enum CrewDayErrors {
         return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }?.next
     }
 
+    /// Whether a refusal lists what somebody else changed.
+    static func namesFields(_ error: any Error) -> Bool {
+        struct Body: Decodable { let fields: [String] }
+        return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) } != nil
+    }
+
     /// Whether the charge may still happen: the server couldn't say, or its answer never came.
     static func leavesOpen(_ error: any Error) -> Bool {
         // An answer that came and couldn't be read is none either.

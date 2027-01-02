@@ -109,11 +109,13 @@ final class CrewDaysTabModel {
             return true
         } catch {
             problem = CrewDayErrors.message(error)
-            if CrewDayErrors.deniesAccess(error) {
-                isDoubted = true
-                await load()
-            }
-            return false
+            if CrewDayErrors.deniesAccess(error) { isDoubted = true }
+            let isLost = CrewDayErrors.leavesOpen(error)
+            if isDoubted || isLost { await load() }
+            // It arrived, and only its answer was lost: the street is off the list.
+            guard isLost, let list = phase.value, !list.requests.contains(where: { $0.id == street.id }) else { return false }
+            problem = nil
+            return true
         }
     }
 }

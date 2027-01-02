@@ -80,6 +80,7 @@ struct CrewDayResultsView: View {
     private func made(of day: CrewDayResultDTO) -> some View {
         CrewDayPanel(title: "What it is made of", identifier: "crewDay.results.made") {
             CrewDayRows(rows: Self.rows(day))
+            if let tax = day.taxNote, !tax.isEmpty { CrewDayWords(text: tax, isQuiet: true) }
             if let note = day.ownCosts.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             ForEach(day.notes, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
             CrewDayProblemNote(text: model.problem)
@@ -100,7 +101,7 @@ struct CrewDayResultsView: View {
     private static func rows(_ day: CrewDayResultDTO) -> [CrewDayRows.Row] {
         let costs = day.ownCosts
         var rows: [CrewDayRows.Row] = [.init(label: day.estimate ? "You'd get" : "You get", value: CrewDayMoney.text(day.netCents))]
-        if day.taxCents != 0 { rows.append(.init(label: "Sales tax you report and pay", value: CrewDayMoney.text(-day.taxCents))) }
+        if day.taxCents != 0 { rows.append(.init(label: "Sales tax", value: CrewDayMoney.text(-day.taxCents))) }
         if let work = costs.workCents { rows.append(.init(label: "Your work", value: CrewDayMoney.text(-work))) }
         if let trip = costs.tripCents { rows.append(.init(label: "Your trip", value: CrewDayMoney.text(-trip))) }
         let kept = day.leftCents.map { $0 < 0 ? "Less than it cost you" : day.estimate ? "You'd keep" : "Left for you" }

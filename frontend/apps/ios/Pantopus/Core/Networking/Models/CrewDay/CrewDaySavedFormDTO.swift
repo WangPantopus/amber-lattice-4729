@@ -28,6 +28,8 @@ extension CrewDayDetailDTO {
         @KeptPart var notTaxed: Bool?
         /// What stands about the tax, or that it is still to be said.
         @KeptPart var taxText: String?
+        /// Goes back with a change, so that it never undoes somebody else's. Nil from a server without it.
+        @KeptPart var version: String?
 
         private enum CodingKeys: String, CodingKey {
             case center, commitment, busy, places, mix
@@ -41,6 +43,7 @@ extension CrewDayDetailDTO {
             case taxRateBp = "tax_rate_bp"
             case notTaxed = "not_taxed"
             case taxText = "tax_text"
+            case version = "form_version"
         }
 
         struct Places: Decodable, Hashable {

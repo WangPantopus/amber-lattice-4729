@@ -35,7 +35,9 @@ extension CrewDayFormModel {
         let until = CrewDayClock.minutes(draft.until)
         var (homes, at) = (0, CrewDayClock.minutes(draft.from))
         // In the pilot the jobs on the calendar count too, whether or not the crew names them here.
-        let jobs = asksMinutes ? (jobs ?? []).map { (start: CrewDayClock.time($0.start), end: CrewDayClock.time($0.end)) } : []
+        // The times from a calendar always do: the server counts them, and the form keeps none.
+        let jobs = ((asksMinutes ? jobs ?? [] : []) + calendarTimes)
+            .map { (start: CrewDayClock.time($0.start), end: CrewDayClock.time($0.end)) }
         let spans = (draft.busy.map { (start: $0.from, end: $0.until) } + jobs)
             .map { (start: CrewDayClock.minutes($0.start), end: CrewDayClock.minutes($0.end)) }
             .sorted { $0.start < $1.start }

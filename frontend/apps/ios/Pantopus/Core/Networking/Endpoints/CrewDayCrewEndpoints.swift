@@ -120,8 +120,8 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `PATCH /:id`. Route `backend/routes/crewDays.js:142`.
-    static func edit(day id: String, _ fields: CrewDayFormBody.Fields) -> Endpoint {
-        Endpoint(method: .patch, path: "\(base)/\(id)", body: fields)
+    static func edit(day id: String, _ body: CrewDayEditBody) -> Endpoint {
+        Endpoint(method: .patch, path: "\(base)/\(id)", body: body)
     }
 
     /// `POST /:id/open` and `/confirm`. Routes `backend/routes/crewDays.js:143` and `:144`.
@@ -144,9 +144,9 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .post, path: "\(base)/\(id)/propose-dates", body: body, timeout: 45)
     }
 
-    /// `POST /:id/message-all`. Route `backend/routes/crewDays.js:147`.
-    static func messageAll(day id: String, text: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/\(id)/message-all", body: ["text": text])
+    /// `POST /:id/message-all`. The same `number` again is the same message. Route `backend/routes/crewDays.js:147`.
+    static func messageAll(day id: String, text: String, number: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/\(id)/message-all", body: ["text": text, "client_request_id": number])
     }
 
     /// `GET /business/:id/grow`: the coming days that still take homes. A server from before it doesn't know the address.
@@ -216,14 +216,24 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .post, path: "\(base)/\(id)/route/order", body: ["booking_ids": homeIds])
     }
 
-    /// `POST /:id/running-late`. Route `backend/routes/crewDays.js:150`.
-    static func runningLate(day id: String, minutes: Int, date: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/\(id)/running-late", body: Late(minutes: minutes, date: date))
+    /// `POST /:id/running-late`. The same `number` again is the same word. Route `backend/routes/crewDays.js:150`.
+    static func runningLate(day id: String, minutes: Int, date: String, number: String) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "\(base)/\(id)/running-late",
+            body: Late(minutes: minutes, date: date, clientRequestId: number)
+        )
     }
 
     private struct Late: Encodable {
         let minutes: Int
         let date: String
+        let clientRequestId: String
+
+        private enum CodingKeys: String, CodingKey {
+            case minutes, date
+            case clientRequestId = "client_request_id"
+        }
     }
 
     // MARK: One home

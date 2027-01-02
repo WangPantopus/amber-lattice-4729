@@ -67,6 +67,7 @@ final class CrewDayRequestModel {
     @discardableResult
     func run(_ key: String, _ endpoint: Endpoint, done: String? = nil) async -> Bool {
         guard busy == nil else { return false }
+        let before = request
         busy = key
         problem = nil
         do {
@@ -80,8 +81,20 @@ final class CrewDayRequestModel {
             problem = CrewDayErrors.message(error)
             // Somebody else moved first: what is true now shows under the reason.
             await load()
-            return false
+            // It arrived, and only its answer was lost: the page says it.
+            guard CrewDayErrors.leavesOpen(error), let before, let request, CrewDayArrived.request(key, before, request) else {
+                return false
+            }
+            problem = nil
+            changed()
+            return true
         }
+    }
+
+    /// A step at one offer, far down a long page: what went wrong is said at the press too. The reason stays at the top.
+    func press(_ key: String, _ endpoint: Endpoint, done: String? = nil) async {
+        guard busy == nil, await !run(key, endpoint, done: done), let problem else { return }
+        toast = ToastMessage(text: problem, kind: .error)
     }
 
     func change(_ key: String, _ change: CrewDayRequestChange, done: String? = nil) async {
@@ -93,13 +106,21 @@ final class CrewDayRequestModel {
         guard busy == nil else { return }
         busy = key
         problem = nil
-        defer { busy = nil }
         do {
             _ = try await APIClient.shared.request(endpoint, as: EmptyResponse.self)
+            busy = nil
             changed()
             isOver = true
         } catch {
+            busy = nil
             problem = CrewDayErrors.message(error)
+            guard CrewDayErrors.leavesOpen(error) else { return }
+            // It may have gone through all the same: then it isn't theirs to open any more.
+            await load()
+            guard phase.value == nil ? phase.isRefused : request == nil else { return }
+            problem = nil
+            changed()
+            isOver = true
         }
     }
 

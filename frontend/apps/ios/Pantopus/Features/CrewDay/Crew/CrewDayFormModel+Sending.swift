@@ -67,7 +67,8 @@ extension CrewDayFormModel {
     var taxWords: String? {
         if draft.isNotTaxed { return "You said that this work isn't taxed." }
         guard let rate = taxRateBp, rate > 0 else { return nil }
-        return "Sales tax of \((Double(rate) / 100).formatted())% is inside your prices. You report and pay it."
+        let said = "Sales tax of \((Double(rate) / 100).formatted())% is inside your prices."
+        return [said, list?.taxNote].compactMap { $0 }.joined(separator: " ")
     }
 
     /// A rate takes the word back, and the word clears the rate.
@@ -105,15 +106,10 @@ extension CrewDayFormModel {
     }
 
     private func mayStillSend() async throws -> Bool {
-        let session = CrewDayReports.shared.asked.session
+        if editing != nil { return try await !isSavedAlready() }
         let list: CrewDayListDTO = try await APIClient.shared.request(
-            CrewDayCrewEndpoints.list(businessId: businessId), expectedSessionGeneration: session
+            CrewDayCrewEndpoints.list(businessId: businessId), expectedSessionGeneration: CrewDayReports.shared.asked.session
         )
-        guard list.canEdit else { return false }
-        guard let editing, let saved else { return true }
-        let day: CrewDayDetailDTO = try await APIClient.shared.request(
-            CrewDayCrewEndpoints.day(editing), expectedSessionGeneration: session
-        )
-        return day.canEdit && day.status == saved.status && day.offer == saved.offer && day.form == saved.form
+        return list.canEdit
     }
 }

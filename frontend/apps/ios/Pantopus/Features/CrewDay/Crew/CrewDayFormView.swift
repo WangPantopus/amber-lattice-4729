@@ -12,6 +12,7 @@ struct CrewDayFormView: View {
     @State private var model: CrewDayFormModel
     /// The invitation stands beside the fields already, so the last step doesn't show it twice.
     @State private var isPreviewBeside = false
+    @State private var isLoadingNew = false
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
 
@@ -66,6 +67,8 @@ struct CrewDayFormView: View {
         Group {
             if let list = model.list {
                 form(list).task(id: model.draft.service) { await model.readPackageChoices() }
+                    // The new version of the day is another form: it starts at its top and reads what belongs to it.
+                    .id(ObjectIdentifier(model))
             } else {
                 VStack(spacing: Spacing.s0) {
                     ContentDetailTopBar(title: title, onBack: onBack, action: nil, scalesType: true)
@@ -74,7 +77,9 @@ struct CrewDayFormView: View {
             }
         }
         .task { await model.load() }
-        .readsAgain(every: .seconds(60)) { await model.askAccess() }
+        .readsAgain(every: .seconds(60)) {
+            if let anew = await model.openedAgain() { model = anew } else { await model.askAccess() }
+        }
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.denyTeamAccess() }
         // Back leads to the step before, never out of the form with everything in it.
         .swipeBackDisabled(model.step != .work)
@@ -181,11 +186,29 @@ struct CrewDayFormView: View {
         if model.editing == nil { open(.replacing(.crewDay(businessId: model.businessId, dayId: id))) } else { onBack() }
     }
 
+    /// Somebody else changed the day. What is typed stands until the person asks for the day as it is now.
+    private var newVersion: some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            CrewDayQuietButton(title: "Load the new version", isBusy: isLoadingNew) {
+                Task {
+                    isLoadingNew = true
+                    if let fresh = await model.newVersion() { model = fresh }
+                    isLoadingNew = false
+                }
+            }
+            .disabled(model.busy != nil || isLoadingNew)
+            .accessibilityIdentifier("crewDay.form.newVersion")
+            CrewDayWords(text: "It replaces what you typed here. Until then, changes can't be saved.", isQuiet: true)
+        }
+    }
+
     private var buttons: some View {
         CrewDayDock {
             CrewDayProblemNote(text: model.problem)
+            if model.problem == nil { CrewDayProblemNote(text: model.news, isNews: true) }
+            if model.isBehind { newVersion }
             if model.editing != nil {
-                PrimaryButton(title: "Save changes", isLoading: model.busy != nil) { await send(opens: false) }
+                PrimaryButton(title: "Save changes", isLoading: model.busy != nil, isEnabled: !isLoadingNew) { await send(opens: false) }
                     .accessibilityIdentifier("crewDay.form.save")
             } else if model.step == .preview, model.offered != nil {
                 PrimaryButton(title: "Send this offer", isLoading: model.busy == "open", isEnabled: model.busy == nil) {

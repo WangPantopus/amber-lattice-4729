@@ -18,7 +18,11 @@ final class CrewDayTeamRead {
     var denied = false
 
     var current: Bool {
-        !denied && session == AuthManager.shared.requestSessionGeneration
+        !denied && isSameReader
+    }
+
+    var isSameReader: Bool {
+        session == AuthManager.shared.requestSessionGeneration
     }
 
     func read(_ businessId: String) async throws -> CrewDayTeamsDTO {
@@ -77,6 +81,15 @@ extension CrewDayFormModel {
         case .unauthorized, .forbidden: lostTeamAccess(error)
         default: false
         }
+    }
+
+    /// The form was closed to this reader. Once they may plan days here again it is read anew, as if it had just been opened:
+    /// nothing typed before comes back. Nil while it stays closed.
+    func openedAgain() async -> CrewDayFormModel? {
+        guard phase.isRefused, teamRead.isSameReader else { return nil }
+        let anew = CrewDayFormModel(businessId: businessId, start: start, editing: editing)
+        await anew.load()
+        return anew.list?.canEdit == true && !Task.isCancelled && teamRead.isSameReader ? anew : nil
     }
 
     /// Asked again while the form is open: whoever may not plan days here any more loses it. Nothing of the answer goes into

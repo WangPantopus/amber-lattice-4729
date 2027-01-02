@@ -69,7 +69,7 @@ struct CrewDayNextStop: View {
                 .accessibilityIdentifier("crewDay.next.here")
             }
             CrewDayBeside(alignment: .center) {
-                if let address = home.address {
+                if let address = home.openAddress {
                     MapsAsk { ask in
                         CrewDayIconButton(title: "Directions", icon: .navigation) {
                             if model.nextStop == home { ask(.words(address.whole, byCar: true)) }
@@ -149,12 +149,13 @@ struct CrewDayRouteSection: View {
                 ) { onOpen(home) }
             }
             if !route.offRoute.isEmpty {
-                CrewDayWords(text: "Off the route until their card is fixed", isQuiet: true).padding(.top, Spacing.s2)
+                CrewDayWords(text: "Not on the route yet", isQuiet: true).padding(.top, Spacing.s2)
                 ForEach(route.offRoute) { home in CrewDayHomeRow(home: home, isChosen: home.id == chosen) { onOpen(home) } }
             }
             if route.done < route.total {
                 CrewDayIconButton(title: "Running late", icon: .clock) { model.open(.late) }
                     .accessibilityIdentifier("crewDay.day.late")
+                CrewDayLateUnheard(model: model)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -229,8 +230,9 @@ struct CrewDayHomeRow: View {
                         if !facts.isEmpty { Text(facts).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
                         if let movedText { Text(movedText).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
                         if let about = home.aboutWhen { Text(about).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
-                        if let line = home.state.line,
-                           !(hidesMoney && line.contains("$")) { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
+                        if let line = hidesMoney ? home.state.line?.forWorker : home.state.line {
+                            Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong)
+                        }
                     }
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -340,8 +342,8 @@ struct CrewDayMoneyCard: View {
     private var real: [CrewDayRows.Row] {
         [
             ("Collected from homes", money.collectedCents), ("On its way to you", money.awaitingPayoutCents),
-            ("Paid out to you", money.paidOutCents), ("In review, not charged yet", money.inReviewCents),
-            ("Paused with support", money.pausedCents), ("Card needs attention", money.cardProblemCents),
+            ("Paid out to you", money.paidOutCents), ("In review", money.inReviewCents),
+            ("Paused with support", money.pausedCents), ("Not on the route yet", money.cardProblemCents),
             ("Refunded", money.refundedCents)
         ]
         .filter { $0.1 > 0 }
@@ -372,12 +374,20 @@ struct CrewDayMoneyCard: View {
             if let moved = money.moved?.text { CrewDayWords(text: moved, isQuiet: true) }
             Divider().overlay(Theme.Color.appBorder)
             if real.isEmpty {
-                CrewDayWords(text: "Nothing is collected until the work is done and reviewed.", isQuiet: true)
+                CrewDayWords(text: "Homes pay after the work is done and reviewed.", isQuiet: true)
             } else {
                 CrewDayRows(rows: real)
             }
             CrewDayQuietButton(title: "See every dollar", perform: onStatement).accessibilityIdentifier("crewDay.money.statement")
         }
+    }
+}
+
+extension CrewDayMoneyDTO {
+    /// A called-off day still shows what was paid, paused or given back on it.
+    var hasMoved: Bool {
+        projectedNetCents != 0 || [collectedCents, awaitingPayoutCents, paidOutCents, inReviewCents, pausedCents, refundedCents]
+            .contains { $0 > 0 }
     }
 }
 

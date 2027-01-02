@@ -19,6 +19,13 @@ struct CrewDayTryDTO: Decodable, Hashable {
     @KeptPart var outcome: String?
     /// The server's sentence for the home; nil where the page says it all.
     @KeptPart var text: String?
+    /// True only where the bank has said since that this tap took nothing, while its end isn't told yet. Missing otherwise.
+    @KeptPart var bankAnswered: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, known, again, outcome, text
+        case bankAnswered = "bank_answered"
+    }
 
     /// The one that came with a refusal.
     static func from(_ error: any Error) -> CrewDayTryDTO? {
