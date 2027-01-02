@@ -87,8 +87,11 @@ const countText = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const costText = ({ work_cents: work, trip_cents: trip }) => [work ? `${m(work)} of work` : null, trip ? `${m(trip)} for the trip` : null].filter(Boolean).join(' and ');
 const lineOf = (left, costs) => (costText(costs) ? `${left < 0 ? 'less than it cost you' : 'left for you'}, after ${costText(costs)}` : 'left for you, with no costs of your own');
 
-/** Pure: one day's result from its statement, its homes, its costs and the records of ./worth.js. */
-function resultOf(day, rows, statement, costs, events = []) {
+/**
+ * Pure: one day's result from its statement, its homes, its costs and the records of ./worth.js. `opens`: whether the reader may open the day's
+ * homes. Without it, what waits is said as in their statement, and never what for.
+ */
+function resultOf(day, rows, statement, costs, events = [], opens = false) {
   const estimate = statement.state.key === 'estimate';
   const net = statement.state.amount_cents;
   // Of the homes whose money is in that sum: none that waits, and none that got a part back, whose tax isn't worked out anew.
@@ -104,7 +107,7 @@ function resultOf(day, rows, statement, costs, events = []) {
   const homes = statement.homes.filter((h) => h.counted).length || statement.homes.filter((h) => !h.moved_text && !h.card_refused).length;
   const notes = [
     estimate ? 'Nothing is paid yet. These are estimates.' : statement.open?.text,
-    statement.delayed?.text,
+    statement.delayed && (opens ? statement.delayed.text : require('./statement').waitsOnly(statement.delayed)),
     !estimate && statement.homes.some((h) => h.counted && h.refunded_cents > 0 && h.net_cents > 0) ? 'Homes that got part of their money back have sales tax inside that isn\'t taken off here.' : null,
     gone ? `${countText(gone, 'home', 'homes')} canceled after you confirmed.` : null,
   ].filter(Boolean);
@@ -129,8 +132,10 @@ async function recordsOf(dayIds) {
   for (const e of data || []) map.get(String(e.crew_day_id)).push(e);
   return map;
 }
-/** Results of these days that are over, in their order. */
-async function resultsOf(days) {
+/** Only the sentence of what waits depends on it, so it isn't looked up for a day where nothing does. */
+const opensFor = async (day, statement, userId) => Boolean(statement.delayed && userId) && require('./days').opensHomes(day, userId);
+/** Results of these days that are over, in their order, as `userId` may read them. Without one: for their sums alone. */
+async function resultsOf(days, userId = null) {
   const statement = require('./statement');
   const ids = days.map((day) => day.id);
   const [rowsOf, costs, records] = await Promise.all([store.bookingsByDay(ids), costsOf(ids), recordsOf(ids)]);
@@ -139,7 +144,7 @@ async function resultsOf(days) {
   const out = [];
   for (let i = 0; i < over.length; i += READ_AT_ONCE) {
     // eslint-disable-next-line no-await-in-loop -- a few at once
-    out.push(...await Promise.all(over.slice(i, i + READ_AT_ONCE).map(async (day) => { const id = String(day.id); const rows = rowsOf.get(id); return resultOf(day, rows, await statement.of(day, rows), costs.get(id) || null, records.get(id)); })));
+    out.push(...await Promise.all(over.slice(i, i + READ_AT_ONCE).map(async (day) => { const id = String(day.id); const rows = rowsOf.get(id); const whole = await statement.of(day, rows); return resultOf(day, rows, whole, costs.get(id) || null, records.get(id), await opensFor(day, whole, userId)); })));
   }
   return out;
 }
@@ -156,7 +161,7 @@ async function list(businessId, userId, before = null) {
   const found = (data || []).map(({ work: _work, ...day }) => day);
   const more = found.length > DAYS_AT_ONCE;
   const whole = found.slice(0, DAYS_AT_ONCE);
-  const days = await resultsOf(whole);
+  const days = await resultsOf(whole, userId);
   return { days, next_before: more ? `${whole[whole.length - 1].service_date}_${whole[whole.length - 1].id}` : null, empty_text: days.length || more ? null : 'Your finished Crew Days show up here.', text: 'Estimates turn into real amounts when payments settle.' };
 }
 
@@ -175,7 +180,7 @@ async function ofDay(dayId, userId) {
   const day = await open(dayId, userId);
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
   const [statement, costs, records] = await Promise.all([require('./statement').of(day, rows), costsOf([day.id]), recordsOf([day.id])]);
-  return { result: resultOf(day, rows, statement, costs.get(String(day.id)) || null, records.get(String(day.id))) };
+  return { result: resultOf(day, rows, statement, costs.get(String(day.id)) || null, records.get(String(day.id)), await opensFor(day, statement, userId)) };
 }
 
 /** Winter is December to February, and has both years in its name. */

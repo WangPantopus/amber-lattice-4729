@@ -151,6 +151,9 @@ async function of(day, rows) {
   return { ...statementOf(day, homes), payout_note: await require('./payouts').noteFor(day, [...payments.values()].flat()) };
 }
 
+/** What waits, for somebody who sees the day's money and can't open its homes: how much, never what for. Their results (./results.js) say the same. */
+const waitsOnly = (delayed) => `${m(delayed.amount_cents)} waits.`;
+
 /**
  * Pure: the statement for somebody who sees the day's money and can't open its homes (days.opensHomes). What may be in it is named here, so a
  * field that is added above stays out until it is named too. Of how a visit goes it says only whether it is paid, and of money that waits or went
@@ -162,7 +165,7 @@ const SAID = ['Paid', 'Refunded', NO_PRICE];
 const only = (keys, from) => from && Object.fromEntries(keys.map((key) => [key, from[key]]));
 function sumsOnly(statement) {
   const { state, delayed } = statement;
-  const waits = delayed && `${m(delayed.amount_cents)} waits.`;
+  const waits = delayed && waitsOnly(delayed);
   // Where nothing else is sent or due, the day's own sentence (untilSettled) says what it waits for.
   const alone = delayed && !statement.homes.some((one) => one.counted && one.net_cents > 0 && ['sent', 'waiting'].includes(one.payout.key));
   return {
@@ -202,4 +205,4 @@ function csvOf({ day, statement, whole, opens }) {
   return { name: `crew-day-${day.service_date}.csv`, text: `${rows.map((row) => (opens ? row : row.toSpliced(1, 1)).map(cell).join(',')).join('\r\n')}\r\n` };
 }
 
-module.exports = { read, of, mustSeeMoney, statementOf, sumsOnly, csvOf, inSums };
+module.exports = { read, of, mustSeeMoney, statementOf, sumsOnly, waitsOnly, csvOf, inSums };
