@@ -476,6 +476,19 @@ describe('handlePersonaChargeRefunded', () => {
     expect(stored.status).toBe('expired');
     // Stripe stops billing it too.
     expect(mockStripe.subscriptions.cancel).toHaveBeenCalledWith('sub_test_123', {}, { stripeAccount: 'acct_mock' });
+
+    // An earlier month given back leaves the one that runs.
+    stored.status = 'active';
+    mockStripe.subscriptions.cancel.mockClear();
+    mockStripe.invoicePayments.list.mockResolvedValueOnce({ data: [{ invoice: 'in_x' }] });
+    mockStripe.invoices.retrieve.mockResolvedValueOnce({ id: 'in_x', parent: { subscription_details: { subscription: 'sub_test_123' } } });
+    mockStripe.subscriptions.retrieve.mockResolvedValueOnce(fakeSubscription());
+    await personaWebhookHandlers.handlePersonaChargeRefunded({
+      id: 'ch_old', payment_intent: 'pi_old', created: periodStartSec() - 30 * 86400,
+      amount_refunded: 500, amount: 500, refunded: true,
+    }, 'acct_mock');
+    expect(getTable('PersonaMembership').find((m) => m.id === 'mem-1').status).toBe('active');
+    expect(mockStripe.subscriptions.cancel).not.toHaveBeenCalled();
   });
 
   test('is a no-op when the subscription has no persona metadata', async () => {
