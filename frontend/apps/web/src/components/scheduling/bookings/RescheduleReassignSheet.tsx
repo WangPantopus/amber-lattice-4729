@@ -197,9 +197,9 @@ export default function RescheduleReassignSheet({
 
   // In a class, each person has a booking of their own: this moves one of them, and the class stays for the others.
   const [others, setOthers] = useState(0);
+  const { id: bookingId, event_type_id, start_at } = booking;
   useEffect(() => {
     setOthers(0);
-    const { event_type_id, start_at } = booking;
     if (!open || seats <= 1 || !event_type_id) return;
     let alive = true;
     api.scheduling
@@ -208,7 +208,7 @@ export default function RescheduleReassignSheet({
         if (alive)
           setOthers(
             classPeople(res.bookings).filter(
-              (one) => one.id !== booking.id && one.rsvp_status !== "declined",
+              (one) => one.id !== bookingId && one.rsvp_status !== "declined",
             ).length,
           );
       })
@@ -217,7 +217,7 @@ export default function RescheduleReassignSheet({
     return () => {
       alive = false;
     };
-  }, [open, owner, seats, booking]);
+  }, [open, owner, seats, bookingId, event_type_id, start_at]);
 
   const hostChanged = !!host && host !== (booking.host_user_id ?? null);
   const canSubmit = !!selected || hostChanged;
