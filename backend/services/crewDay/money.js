@@ -397,6 +397,9 @@ function fixBy(booking, day, now = new Date()) {
   return DateTime.max(at, DateTime.fromJSDate(now).plus({ hours: 1 })).toUTC().toISO();
 }
 
+/** The same once its bank has said that a lost hold is gone: until the end of the time that its day's decision waits for it (days.decide), also shortly before that decision, so that half an hour is the least it has. */
+const confirmBy = (booking, day, now = Date.now()) => (rules.waitsForLost(day) && now >= 2 * Date.parse(day.decide_by) - rules.decideEnd(day) && now < rules.decideEnd(day) ? new Date(rules.decideEnd(day)).toISOString() : fixBy(booking, day));
+
 /**
  * The same for a visit that gives up a hold that stood, for another card: never lost at once because of that, however close its day's decision is. That hour is given once for a visit and its date
  * (`proposal.swap`, one time for each date, so away and back gives no second one): a later change keeps the first one's time, and once that is over only the time by which any card is needed counts.
@@ -873,7 +876,7 @@ async function letGoForSure(given, { card = null, lost = false, all = false, qui
   const until = between || (confirms && other ? afterSilence(now, day, swapped(now, day)) : null);
   if (until) Object.assign(proposal, swapMark(now, until));
   // One that was let go leaves its place to the next. One that was lost leads to its household, which confirms its card again.
-  const then = confirms ? { hold_state: 'failed', hold_failure: other ? again.CONFIRM : again.LOST, hold_fix_by: until || fixBy(now, day),
+  const then = confirms ? { hold_state: 'failed', hold_failure: other ? again.CONFIRM : again.LOST, hold_fix_by: until || (wasLost ? confirmBy(now, day) : fixBy(now, day)),
     ...(also.length ? { extra: { ...now.extra, holds: rules.extraHolds(now).filter((hold) => !also.includes(hold.invoice_id)) } } : {}) } : { hold_state: null, hold_failure: null, hold_fix_by: between };
   const free = await patch(now.id, { ...(other || {}), invoice_id: null, hold_expires_at: null, ...then, proposal: Object.keys(proposal).length ? proposal : null }, (q) => asRead(now)(invoice ? q.eq('invoice_id', invoice) : q.is('invoice_id', null)));
   if (free) await tellBack(now, free);
@@ -2019,7 +2022,8 @@ async function endedAtBank(invoiceId, booking) {
       throw new Error(`taking it had begun, and it is ${now}`);
     }
     // Throws when the bank doesn't say that it is gone.
-    await stripeService().cancelAuthorization(id, { askStripe: true });
+    // The clock comes back to it: each time a question of its own, or Stripe repeats its first refusal for a day.
+    await stripeService().cancelAuthorization(id, { askStripe: true, newAnswer: true });
     /* eslint-enable no-await-in-loop */
   }
   // Paid in the meantime isn't gone; one that was paid and given back stays as it is.
@@ -2408,7 +2412,7 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
-  extrasGone, openPayment, notCounted, goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, leftAsking, takeUp, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
+  extrasGone, openPayment, notCounted, fixBy, goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, leftAsking, takeUp, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };
 // For ./debitBank.js and ./debits.js.

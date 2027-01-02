@@ -352,6 +352,8 @@ function cardForStaff(b, day, state) {
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
   const checked = (looked) => state('waiting', 'Card is being checked', 'warn', `${looked ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
   if (b.proposal?.letting_go?.lost) return checked(again.lookedInto(b));
+  // A new card was asked after the one that was refused, and nobody knows how that ended.
+  if (rules.unknownCard(b)) return checked(again.lookedInto(b));
   if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', b.status === 'booked' ? `Off the route. Fixes its card by ${at(b.hold_fix_by)}` : 'Off the route until it is fixed.', b.hold_fix_by);
   return b.status === 'booked' && (rules.changingCard(b) || (rules.betweenCards(b) && !again.asking(b))) ? checked(again.bankTook(b)) : null;
 }
@@ -535,7 +537,7 @@ function crewDay(day, rows, { onRoute = false, opens = true, canEdit = false, se
     const bar = fixing ? { progress: { done: Math.min(sure, day.min_homes), of: day.min_homes } } : {};
     if (pilot.takesNone(day) && more) return { ...state('forming', 'Forming', 'warn', `${sure} of ${day.min_homes} homes committed`, `${beside}It takes no new homes. Go anyway at the same prices by ${at(day.decide_by)}, or it ends and nobody pays.`), ...bar };
     if (rules.byHeldCards(day)) {
-      const held = rows.filter((b) => b.status === 'booked' && b.hold_state === 'placed' && !rules.changingCard(b)).length;
+      const held = rows.filter((b) => b.status === 'booked' && b.hold_state === 'placed' && !rules.notHeld(b)).length;
       const near = rules.hoursUntil(day.service_date, day.window_start, day.timezone) <= rules.holdHours(day);
       // What the bar under it counts: the same as its title.
       const progress = { done: Math.min(near && cards ? held : sure, day.min_homes), of: day.min_homes };
