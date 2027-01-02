@@ -198,8 +198,8 @@ private fun LazyListScope.choiceRows(
             itemsIndexed(rows, key = { _, row -> "item.${row.id}" }) { index, row ->
                 if (index > 0) HorizontalDivider(color = commercePalette.borderSubtle)
                 BroughtLine(row, state.ticked(row), "${words.tag}.${row.id}", enabled = !state.saving) { actions.tick(row) }
-                if (charge != null && state.ticked(row) && (charge.mayPrice || row.bigItemCents != null)) {
-                    ChargeLine(row, state, charge, "${words.tag}.${row.id}.bigItem")
+                charge?.takeIf { state.ticked(row) && (it.mayPrice || row.bigItemCents != null) }?.let {
+                    ChargeLine(row, state, it, "${words.tag}.${row.id}.bigItem")
                 }
             }
         }

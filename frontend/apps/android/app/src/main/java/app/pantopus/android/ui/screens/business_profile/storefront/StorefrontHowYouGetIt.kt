@@ -204,7 +204,8 @@ private fun WhyNotDelivered(
         }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             // One that can't be shipped may still be brought.
-            ui.delivery.way(BY_DELIVERY)?.takeIf { not.how == BY_SHIPPING && not.reason != NotBroughtFor.NeedsHome && it.reason == null }?.let {
+            val brought = ui.delivery.way(BY_DELIVERY).takeIf { not.how == BY_SHIPPING && not.reason != NotBroughtFor.NeedsHome }
+            brought?.takeIf { it.reason == null }?.let {
                 val total = if (it.taxKnown) it.totalText else "${it.totalText} + tax"
                 WayRow("Get it delivered", enabled = !ui.placing, tag = "deliver", end = total) { delivery.getBy(BY_DELIVERY) }
             }
@@ -265,18 +266,23 @@ private fun StorefrontCheckoutUi.whyNot(not: NotBrought): Pair<String, String?> 
         NotBroughtFor.NotShippable -> notShipped(shop)
         NotBroughtFor.OtherState -> "$shop ships only within its own state" to null
         NotBroughtFor.StateUnknown -> "We can’t tell whether $shop ships to this home" to null
-        NotBroughtFor.NeedsHome ->
-            "$shop ${if (ships) "ships" else "brings"} orders to a home you’ve added in Pantopus" to
-                if (delivery.hasWaitingHome) {
-                    "Your home isn’t confirmed yet. You can choose it once it is."
-                } else {
-                    "Add yours, then come back to this bag."
-                }
+        NotBroughtFor.NeedsHome -> needsHome(shop, ships)
         NotBroughtFor.NoTime -> "$shop has no delivery time left" to "They bring orders on set days."
         NotBroughtFor.Closed -> "$shop isn’t ${if (ships) "shipping" else "delivering"} right now" to "Your bag is as you left it."
         NotBroughtFor.NotPickup, null -> (not.words ?: "$shop can’t $send this") to null
     }
 }
+
+private fun StorefrontCheckoutUi.needsHome(
+    shop: String,
+    ships: Boolean,
+): Pair<String, String?> =
+    "$shop ${if (ships) "ships" else "brings"} orders to a home you’ve added in Pantopus" to
+        if (delivery.hasWaitingHome) {
+            "Your home isn’t confirmed yet. You can choose it once it is."
+        } else {
+            "Add yours, then come back to this bag."
+        }
 
 private fun StorefrontCheckoutUi.notDelivered(shop: String): Pair<String, String?> {
     val names = notBrought.map { it.name }

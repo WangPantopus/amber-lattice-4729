@@ -663,10 +663,7 @@ private fun TotalsRows(preview: OrderPreviewDto) {
                 good = true,
             )
         }
-        preview.fulfillment?.let { sent ->
-            sent.feeText?.let { CommerceAmountRow(if (sent.mode == BY_SHIPPING) "Shipping" else "Delivery", it) }
-            sent.bigItems.orEmpty().forEach { CommerceAmountRow(it.label ?: "Big item: ${it.name.orEmpty()}", it.chargeText) }
-        }
+        BroughtRows(preview)
         // A tax that isn't known yet is never shown as nothing.
         val taxOpen = preview.fulfillment?.taxKnown == false
         val tax = preview.taxCents ?: 0
@@ -686,6 +683,14 @@ private fun TotalsRows(preview: OrderPreviewDto) {
         )
         preview.giftCard?.takeIf { it.applied }?.let { GiftCardTender(it, preview) }
     }
+}
+
+/** What bringing or sending it costs, and each big item's own charge. */
+@Composable
+private fun BroughtRows(preview: OrderPreviewDto) {
+    val sent = preview.fulfillment ?: return
+    sent.feeText?.let { CommerceAmountRow(if (sent.mode == BY_SHIPPING) "Shipping" else "Delivery", it) }
+    sent.bigItems.orEmpty().forEach { CommerceAmountRow(it.label ?: "Big item: ${it.name.orEmpty()}", it.chargeText) }
 }
 
 /** What a gift card pays of the total, and what is left for the buyer's card. */

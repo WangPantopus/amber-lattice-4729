@@ -179,8 +179,7 @@ class ShippingSettingsViewModel
             }
         }
 
-        private fun show(found: List<ShippingProblem>) =
-            _ui.update { it.copy(problems = found, refusals = it.refusals + 1, done = null) }
+        private fun show(found: List<ShippingProblem>) = _ui.update { it.copy(problems = found, refusals = it.refusals + 1, done = null) }
 
         // ---- the items it ships ----
 
