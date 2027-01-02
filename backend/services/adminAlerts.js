@@ -767,6 +767,17 @@ async function notifyBankDispute({ id, kind, amount, reason, due, again, inquiry
     label: 'bank-dispute', meta: { id, again: Boolean(again) } });
 }
 
+/** A dispute was won after we had lost it, and something that ended with the loss needs a look (`words`, services/disputeDesk.js). Never who it was. */
+async function notifyLateWin({ id, kind, words }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/disputes?dispute=${encodeURIComponent(id)}`;
+  const facts = [['What was sold', kind], ['Payment in Pantopus', id]];
+  return deliver({ to, subject: '[Pantopus] Won after a loss: look at what ended with it', text: [...words, facts.map(([name, value]) => `${name}: ${value}`).join('\n'), url].join('\n\n'),
+    html: `${words.map((one) => `<p>${escapeHtml(one)}</p>`).join('')}<ul>${facts.map(([name, value]) => `<li>${escapeHtml(name)}: ${escapeHtml(value)}</li>`).join('')}</ul><p><a href="${escapeHtml(url)}">Open it</a></p>`,
+    label: 'late-win', meta: { id } });
+}
+
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
 let guestCardReportToldAt = 0;
 /**
@@ -1122,6 +1133,7 @@ module.exports = {
   notifyTaskFee,
   notifyTaskCase,
   notifyBankDispute,
+  notifyLateWin,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,

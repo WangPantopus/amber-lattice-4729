@@ -54,6 +54,7 @@ import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.staysInSight
+import app.pantopus.android.ui.screens.place.today.TodayAskBar
 import app.pantopus.android.ui.screens.root.tabLabelFontScale
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -331,12 +332,14 @@ data class BusinessQuickAction(
 fun BusinessHomeTop(
     quick: List<BusinessQuickAction>,
     modifier: Modifier = Modifier,
+    onAsk: (() -> Unit)? = null,
     needs: @Composable () -> Unit = {},
 ) {
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s3, bottom = Spacing.s4),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
+        onAsk?.let { TodayAskBar(onAsk = it, words = "Ask about this business") }
         needs()
         quick.chunked(2).forEach { row ->
             // Two beside each other are equally high, also where large text wraps in one of them.

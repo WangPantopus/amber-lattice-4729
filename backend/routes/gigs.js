@@ -25,6 +25,7 @@ const {
 } = require('../utils/businessPermissions');
 const { GIG_LIST } = require('../utils/columns');
 const { addOnce, idFrom } = require('../utils/sentTwice');
+const { postedOnce, wasPosted } = require('../services/gig/postedOnce');
 const gigAnswers = require('../services/gigAnswers');
 const {
   careDetailsSchema,
@@ -431,6 +432,8 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   // The helper sees only the area until the agreed time (services/deals/spend/taskBooking.js).
   delete safe.address_from;
   if (taskAddress.isHeldBack(gig, viewerId)) taskAddress.holdBack(safe);
+  // Whoever took the task doesn't read that the poster had somebody else in mind for it.
+  if (viewerId && String(gig.accepted_by) === String(viewerId) && String(gig.preferred_helper_id) !== String(viewerId)) delete safe.preferred_helper_id;
   // A task posted for a business (created_by is the team member who posted it) names the business, never the person
   // behind it: who posted or cancelled it reads as the business, except to that person themselves.
   if (safe.created_by && safe.user_id && String(safe.created_by) !== String(safe.user_id)) {
@@ -840,6 +843,8 @@ const GIG_CREATED = `
       scope_version
 `;
 const createGigSchema = Joi.object({
+  // One for each form: the same one again is the same task (services/gig/postedOnce.js).
+  client_request_id: Joi.string().uuid().allow(null).optional(),
   home_task_source: Joi.object({
     home_id: Joi.string().uuid().required(), task_id: Joi.string().uuid().required(),
     request_id: Joi.string().uuid().required(), expected_updated_at: Joi.string().isoDate().raw().required(),
@@ -1227,11 +1232,27 @@ router.get('/cancellation-policies', (req, res) => {
 
 // -------------------- CREATE --------------------
 
+/** A new task as its poster is answered: its place as numbers, never as the database keeps it. */
+function createdGig(gig, location) {
+  const { exact_location: _exact, approx_location: _approx, ...shown } = withoutInviteAndSeries(gig);
+  const response = { ...shown, location };
+  response.price_style = gigPriceRules.priceStyle(response);
+  withRequirements(response);
+  return response;
+}
+const gigPostedOnce = postedOnce({ columns: GIG_CREATED, answer: (gig) => ({ gig: createdGig(gig, parsePostGISPoint(gig.exact_location)) }) });
+
+/**
+ * GET /api/gigs/posted/:clientRequestId
+ * Whether this person's form with that id was posted: { posted: false }, or { posted: true, gig: { id, status }, already_posted }.
+ */
+router.get('/posted/:clientRequestId', verifyToken, wasPosted);
+
 /**
  * POST /api/gigs
- * Create a new gig
+ * Create a new gig. With `client_request_id`, the same one again answers 200 with the task that was made and `already_posted`.
  */
-router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
+router.post('/', verifyToken, gigPostedOnce, validate(createGigSchema), async (req, res) => {
   // Home-task publication has its own frozen command and replay validation;
   // an original retry must not start failing merely because time has passed.
   const scheduleError = !req.body.home_task_source && gigScheduleError(req.body);
@@ -1294,6 +1315,8 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
 
   const homeTaskSource = req.body.home_task_source;
   if (homeTaskSource) {
+    // It has its own request, whose words are compared whole.
+    delete req.body.client_request_id;
     res.set('Cache-Control', 'private, no-store');
     if (!requireExpectedSessionScope(req, res, { required: true })) return;
     if (beneficiary_user_id || source_type || source_id || ref_listing_id || location.homeId || location.mode === 'home'
@@ -1445,6 +1468,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
     const created = homeTaskSource
       ? await homeTaskGigService.publish({ actorId: userId, source: homeTaskSource, command: req.body, gigData })
         .then(result => { conversion = result; return { data: result.gig, error: null }; })
+      : req.postedOnce ? await supabaseAdmin.from('Gig').insert({ id: req.postedOnce.id, ...gigData }).select(GIG_CREATED).single()
       : await addOnce(['gig', userId, req.body], {
         add: (id) => supabaseAdmin.from('Gig').insert({ id, ...gigData }).select(GIG_CREATED).single(),
         read: (ids) => supabaseAdmin.from('Gig').select(GIG_CREATED).in('id', ids),
@@ -1453,6 +1477,8 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
       });
 
     const { data: gig, error } = created;
+    // The same form, sent twice at once: the other one was faster.
+    if (error?.code === '23505' && req.postedOnce && await req.postedOnce.answered()) return;
     // Sent twice: the task is there, and everybody has been told.
     const replayed = Boolean(conversion?.replayed || created.repeated);
     if (error) {
@@ -1460,18 +1486,8 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
       return res.status(500).json({ error: 'Failed to create gig' });
     }
 
-    // Parse location back to coordinates
-    const response = {
-      ...withoutInviteAndSeries(gig),
-      location: conversion ? parsePostGISPoint(gig.exact_location)
-        : location ? { latitude: location.latitude, longitude: location.longitude } : null,
-    };
-
-    // Remove PostGIS raw strings from response
-    delete response.exact_location;
-    delete response.approx_location;
-    response.price_style = gigPriceRules.priceStyle(response);
-    withRequirements(response);
+    const response = createdGig(gig, conversion ? parsePostGISPoint(gig.exact_location)
+      : location ? { latitude: location.latitude, longitude: location.longitude } : null);
 
     logger.info('Gig created', { gigId: gig.id, userId });
 

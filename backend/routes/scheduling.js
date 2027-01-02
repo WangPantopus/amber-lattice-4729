@@ -370,7 +370,7 @@ router.get('/event-types/:id', asyncHandler(async (req, res) => {
   ]);
   // What a business's service needs of its rooms and equipment (businessResources.js); left out when it can't be read.
   const needs = et.owner_type === 'business' && schedulingOn() && !isVisitType(et)
-    ? await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id, seats: et.assignment_mode === 'group' })
+    ? await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id })
       .catch((err) => { logger.warn('scheduling: what a service needs unread', { eventTypeId: et.id, error: err.message }); return null; })
     : null;
   res.json({ eventType: et, assignees: assignees || [], questions: questions || [], ...(needs ? { needs } : {}) });
@@ -433,9 +433,6 @@ router.put('/event-types/:id', validate(eventTypePatchSchema), asyncHandler(asyn
     if (!isBookedOnline(item)) {
       return res.status(409).json({ error: 'SERVICE_NOT_ACTIVE', message: item && item.status === 'active' ? 'Only a service, class or rental can be booked online.' : 'Publish this service first.' });
     }
-  }
-  if (et.owner_type === 'business' && body.assignment_mode === 'group' && et.assignment_mode !== 'group' && await businessResources.hasNeeds(et.owner_id, et.id)) {
-    return res.status(409).json({ error: 'NEEDS_A_RESOURCE', message: 'This service reserves a room or equipment, and a class with several places can’t yet. Take that off first.' });
   }
   if (body.durations && body.default_duration && !body.durations.includes(body.default_duration)) {
     body.durations.unshift(body.default_duration);
@@ -567,7 +564,7 @@ router.put('/event-types/:id/needs', requireSchedulingOn, validate(Joi.object({ 
   const et = await loadOwnedEventType(req, 'catalog');
   if (et.owner_type !== 'business' || isVisitType(et)) throw Object.assign(new Error('Only a business’s service needs these.'), { statusCode: 400 });
   await businessResources.setNeeds({ businessId: et.owner_id, actorUserId: req.user.id, service: et, needs: req.body.needs });
-  return { needs: await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id, seats: et.assignment_mode === 'group' }) };
+  return { needs: await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id }) };
 }));
 
 const questionsSchema = Joi.object({
@@ -1045,7 +1042,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
 }));
 
 /** The rooms and equipment a business's booking holds, in words for its team; null for none, and when it can't be read. */
-const heldBy = (booking) => businessResources.heldText(booking.owner_id, booking.id).catch((err) => {
+const heldBy = (booking) => businessResources.heldText(booking).catch((err) => {
   logger.warn('scheduling: what a booking holds unread', { bookingId: booking.id, error: err.message });
   return null;
 });
@@ -1822,16 +1819,22 @@ router.post('/invoices/:id/send', validate(invoiceSendSchema), withOwner('financ
   if (inv.recipient_user_id) {
     const currency = String(inv.currency || 'USD').toUpperCase();
     const amount = (inv.total_cents / 100).toFixed(2);
-    await notificationService.createNotification({
-      userId: inv.recipient_user_id, type: 'invoice_sent', title: 'You have a new invoice',
-      body: currency === 'USD' ? `Invoice for $${amount}` : `Invoice for ${amount} ${currency}`, icon: '🧾',
-      link: `/app/invoice/${inv.id}`, metadata: { invoice_id: inv.id }, context: 'personal',
-      // A retry of this send preserves the notice and its read state. A later
-      // deliberate Resend has a fresh key; older clients retain their behavior.
-      ...(req.body?.client_request_id ? {
-        idempotencyKey: `invoice-send:${inv.id}:${inv.recipient_user_id}:${req.body.client_request_id.toLowerCase()}`,
-      } : {}),
-    });
+    // Nobody is told "sent" when the notice wasn't stored: pressing again sends it, once.
+    try {
+      await notificationService.createNotification({
+        userId: inv.recipient_user_id, type: 'invoice_sent', title: 'You have a new invoice',
+        body: currency === 'USD' ? `Invoice for $${amount}` : `Invoice for ${amount} ${currency}`, icon: '🧾',
+        link: `/app/invoice/${inv.id}`, metadata: { invoice_id: inv.id }, context: 'personal', orThrow: true,
+        // A retry of this send preserves the notice and its read state. A later
+        // deliberate Resend has a fresh key; older clients retain their behavior.
+        ...(req.body?.client_request_id ? {
+          idempotencyKey: `invoice-send:${inv.id}:${inv.recipient_user_id}:${req.body.client_request_id.toLowerCase()}`,
+        } : {}),
+      });
+    } catch (err) {
+      logger.error('invoice_send.notice_not_stored', { invoiceId: inv.id, error: err.message });
+      return res.status(503).json({ error: "The invoice wasn't sent. Please try again.", message: "The invoice wasn't sent. Please try again.", code: 'NOT_SENT' });
+    }
     // The payer's bill in their Mail: one per invoice, so sending it again never delivers a second (SRV-7).
     // eslint-disable-next-line global-require
     await require('../services/invoiceBills').deliverBillSafe(inv);

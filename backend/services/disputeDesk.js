@@ -53,7 +53,7 @@ const fail = (statusCode, code, message) => Object.assign(new Error(message), { 
 
 // A charge can be disputed more than once. The note is the dispute that staff look at now, and `earlier` has the others the same way, by their id.
 // These fields are of the charge, whichever dispute is in front. What a look finds out anew each time (`on_way`, `stuck`) isn't among them.
-const OF_CHARGE = ['rev', 'owed_cents', 'owed_at', 'paid_back', 'frozen_from', 'refunded_before'];
+const OF_CHARGE = ['rev', 'owed_cents', 'owed_at', 'paid_back', 'frozen_from', 'refunded_before', 'late_win'];
 const entriesOf = (note) => {
   if (!note?.id) return [];
   const { earlier, on_way: onWay, stuck, ...own } = note;
@@ -217,13 +217,19 @@ async function freezeWithoutNote(table, id, said) {
   if (error) logger.error('disputeDesk.freeze_failed', { id, error: error.message });
 }
 
-const givenIn = (note) => (note?.paid_back || []).reduce((sum, one) => sum + one.cents, 0);
+/** What was given back since the payee last read that all of it is there (`all`: a line that left nothing owed). */
+function lastRound(note) {
+  const lines = note?.paid_back || [];
+  const ends = lines.flatMap((line, i) => (line.all ? [i] : []));
+  return lines.slice((ends.at(-2) ?? -1) + 1);
+}
 // ─── Telling the admins ────────────────────────────────────────────────────
 
-/** The notice that is due, as { id, due }: 'told' (the first), 'reminded' (the deadline is near and nothing was sent), 'owed' (won after a loss). Null for none. */
+/** The notice that is due, as { id, due }: 'told' (the first), 'reminded' (the deadline is near and nothing was sent), 'owed' (won after a loss), 'late_win' (what
+ * a person should look at after that: noteLateWin). Null for none. */
 function nextNotice(note, now = Date.now()) {
   const all = entriesOf(note);
-  if (all.length && all.every((one) => isClosed(one.status))) return note.owed_cents && !note.owed_at ? { id: note.id, due: 'owed' } : null;
+  if (all.length && all.every((one) => isClosed(one.status))) return note.owed_cents && !note.owed_at ? { id: note.id, due: 'owed' } : note.late_win?.due ? { id: note.id, due: 'late_win' } : null;
   for (const one of all.filter((each) => !isClosed(each.status))) {
     if (!one.told_at) return { id: one.id, due: 'told' };
     const left = Date.parse(one.due_by) - now;
@@ -246,13 +252,14 @@ async function tell(table, id) {
     });
     if (!claim.changed) return false;
     const { kind } = await rowOf(table, id);
-    const told = await send({ note: focus(claim.note, next.id), kind, id, again: next.due === 'reminded', owed: next.due === 'owed' }).catch((err) => {
+    const told = await send({ note: focus(claim.note, next.id), kind, id, again: next.due === 'reminded', owed: next.due === 'owed', lateWin: next.due === 'late_win' && claim.note.late_win.due }).catch((err) => {
       logger.error('disputeDesk.notice_failed', { id, error: err.message });
       return false;
     });
     await change(table, id, (now) => (entryOf(now, next.id)?.telling_at === began
-      ? { ...withEntry(now, next.id, { telling_at: null, ...(told && next.due !== 'owed' ? { [`${next.due}_at`]: new Date().toISOString() } : {}) }),
-        ...(told && next.due === 'owed' ? { owed_at: new Date().toISOString() } : {}) } : null));
+      ? { ...withEntry(now, next.id, { telling_at: null, ...(told && ['told', 'reminded'].includes(next.due) ? { [`${next.due}_at`]: new Date().toISOString() } : {}) }),
+        ...(told && next.due === 'owed' ? { owed_at: new Date().toISOString() } : {}),
+        ...(told && next.due === 'late_win' && now.late_win?.key === claim.note.late_win.key ? { late_win: { key: now.late_win.key } } : {}) } : null));
     return told;
   } catch (err) {
     logger.error('disputeDesk.tell_failed', { id, error: err.message });
@@ -260,8 +267,21 @@ async function tell(table, id) {
   }
 }
 
+/**
+ * A dispute that we had lost was won, and `about` needs a look: { closed: what the loss closed, or null, refunds: paymentRefundService.missingAfterWin }.
+ * Kept in the note until an admin was told, once for each win, however often Stripe's message comes. Null: nothing to look at.
+ */
+async function noteLateWin(id, about) {
+  const { changed } = await change('Payment', id, (note) => {
+    const key = entriesOf(note).filter((one) => one.lost_cents && one.status !== 'lost').map((one) => `${one.id}:${one.closed_at}`).sort().join(' ');
+    if (!key || !about) return note?.late_win?.due ? { ...note, late_win: { key: note.late_win.key } } : null;
+    return note.late_win?.key === key ? null : { ...note, late_win: { key, due: about } };
+  });
+  if (changed && about) await tell('Payment', id);
+}
+
 /** By email and by the payment alerts. True when at least one of them was taken. No names and nothing of the sale: the page has that. */
-async function send({ note, kind, id, again, owed }) {
+async function send({ note, kind, id, again, owed, lateWin = null }) {
   const { sendAlert, SEVERITY } = require('./alertingService');
   const { money } = require('./businessMoney/shared');
   if (owed) {
@@ -273,6 +293,18 @@ async function send({ note, kind, id, again, owed }) {
         message: `${kind}. ${kind === CAMPAIGN ? 'The business' : 'The helper or shop'} must get ${amount} back. A person has to do that. Open it under Disputes in the admin pages.`,
         metadata: { id, disputeId: note.id }, dedup_key: `bank-dispute-owed:${note.id}:${note.event_at}`, report: true,
       }),
+    ]);
+    return heard(mail, alert);
+  }
+  if (lateWin) {
+    const words = [
+      ...(lateWin.closed ? [`The ${lateWin.closed} was closed or changed when the bank took the money. The money is back now. Look if it has to be opened again.`] : []),
+      ...lateWin.refunds.map((one) => `A refund of ${money(one.amountCents)} ${one.open ? 'is still open and isn’t sent by itself' : 'ended when the bank took the money'}. The bank gave that money back to us, so the customer ${one.hasCents ? `has only ${money(one.hasCents)} of this refund now` : 'has nothing of this refund now'}. ${one.open ? 'Give back what is missing at Stripe, and then close the refund on the list.' : 'If they must still get it, give it back at Stripe.'}`),
+    ];
+    const [mail, alert] = await Promise.all([
+      require('./adminAlerts').notifyLateWin({ id, kind, words }),
+      sendAlert({ severity: SEVERITY.WARNING, title: 'A dispute was won after a loss: look at what ended with the loss', message: `${kind}. ${words.join(' ')}`,
+        metadata: { paymentId: id, disputeId: note.id }, dedup_key: `dispute-late-win:${id}:${note.late_win.key}`, report: true }),
     ]);
     return heard(mail, alert);
   }
@@ -363,7 +395,7 @@ async function openRows() {
 
 /** What needs a person, or Stripe's word, once the bank is done: money owed after a late win, a refund on its way, and what our books refused. */
 const needRows = async () => (await Promise.all(TABLES.map(async (table) => (await rows(supabaseAdmin.from(table).select('*')
-  .or('dispute->>owed_cents.not.is.null,dispute->>on_way.not.is.null,dispute->>stuck.not.is.null')
+  .or('dispute->>owed_cents.not.is.null,dispute->>on_way.not.is.null,dispute->>stuck.not.is.null,dispute->late_win->>due.not.is.null')
   .order('updated_at', { ascending: false }).limit(100)) || []).map((row) => ({ table, row }))))).flat();
 
 async function closedRows(limit = 20) {
@@ -567,7 +599,7 @@ async function givenBack({ id, how, reference, cents, left, adminId }) {
     if (note.owed_cents !== left) throw fail(409, 'OWED_CHANGED', `What is owed has changed: it is ${money(note.owed_cents)} now. Look at it again.`);
     if (amount > note.owed_cents) throw fail(409, 'TOO_MUCH', `That is more than is owed. ${money(note.owed_cents)} is owed.`);
     const { owed_cents: owed, owed_at: toldAt, ...rest } = note;
-    const line = { how, reference, cents: amount, by: adminId, at: new Date().toISOString() };
+    const line = { how, reference, cents: amount, by: adminId, at: new Date().toISOString(), ...(owed > amount ? {} : { all: true }) };
     return { ...rest, ...(owed > amount ? { owed_cents: owed - amount, owed_at: toldAt } : {}), paid_back: [...(note.paid_back || []), line] };
   });
   // Written down for another dispute at the same moment: it can't be both.
@@ -580,7 +612,7 @@ async function givenBack({ id, how, reference, cents, left, adminId }) {
   const rest = out.note.owed_cents || 0;
   // The payee reads it once all of it is there. The same press again makes up for a notice that failed.
   if (!rest && found.table === 'Payment') {
-    await require('./notificationService').notifyDisputePaidBack({ paymentId: id, cents: givenIn(out.note), inWallet: out.note.paid_back.every((one) => one.how === 'wallet'), key: `${out.note.id}:${out.note.paid_back.length}` });
+    await require('./notificationService').notifyDisputePaidBack({ paymentId: id, cents: lastRound(out.note).reduce((sum, one) => sum + one.cents, 0), inWallet: lastRound(out.note).every((one) => one.how === 'wallet'), key: `${out.note.id}:${out.note.paid_back.length}` });
   }
   return { already: !out.changed, left: rest, cents: out.note.paid_back.find(same)?.cents };
 }
@@ -675,4 +707,4 @@ async function submit({ id, version, include = [], adminId }) {
   return { sent: true, already: false, dispute: shown, disputeId: note.id };
 }
 
-module.exports = { merged, look, entriesOf, focus, wonLate, givenBack, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };
+module.exports = { merged, look, entriesOf, focus, wonLate, noteLateWin, givenBack, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };
