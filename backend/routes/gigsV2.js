@@ -26,6 +26,7 @@ const taskAddress = require('../services/taskAddress');
 const gigEligibility = require('../services/gigEligibility');
 const { REFUSED } = require('../services/payoutSetup');
 const gigPriceRules = require('../services/gigPriceRules');
+const taskFee = require('../services/taskFee');
 const { recover } = require('../services/legacyGigAuthorization');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { emitPrivateGigUpdate } = require('../socket/chatSocketio');
@@ -122,7 +123,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
 
     const gigPrice = Number(gig.price);
     let customerId = null;
-    let platformFee = null;
+    let fee = null;
     if (!replay && gig.deadline && Date.parse(gig.deadline) <= Date.now()) {
       return res.status(409).json({ code: 'expired', error: 'This task is no longer accepting helpers' });
     }
@@ -131,8 +132,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
       if (unpayable) return res.status(unpayable.status).json(unpayable.body);
       try {
         customerId = await stripeService.getOrCreateCustomer(gig.user_id);
-        const rate = await stripeService.getEffectiveFeeRate(helperId);
-        platformFee = stripeService.calculateFees(Math.round(gigPrice * 100), rate).platformFee;
+        fee = await taskFee.taskFee({ posterId: gig.user_id, helperId, gigId, amountCents: Math.round(gigPrice * 100) });
       } catch (paymentErr) {
         logger.error('Instant accept: payer setup unavailable', { gigId, error: paymentErr.message });
         return res.status(503).json({ code: 'payer_payment_required', error: 'The task owner’s payment setup is unavailable. Please try again later.' });
@@ -141,9 +141,10 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
 
     // Reserve the payment and assignment in one transaction before any intent, on the card the owner chose for this
     // task while posting. Without one, only the owner may start checkout through assigned authorization recovery.
-    const { data: reservation, error: reserveError } = await supabaseAdmin.rpc('reserve_instant_gig', {
+    const { data: reservation, error: reserveError } = await supabaseAdmin.rpc(fee?.version ? 'reserve_instant_gig_with_basis' : 'reserve_instant_gig', {
       p_gig_id: gigId, p_helper_id: helperId, p_updated_at: gig.updated_at,
-      p_customer_id: customerId, p_platform_fee: platformFee,
+      p_customer_id: customerId, p_platform_fee: fee?.platformFee ?? null,
+      ...(fee?.version ? { p_fee_basis: fee.basis, p_fee_version: fee.version } : {}),
     });
     if (reserveError || !reservation) {
       logger.error('Instant accept reservation failed', { gigId, error: reserveError?.message });

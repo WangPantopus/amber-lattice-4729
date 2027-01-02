@@ -78,6 +78,24 @@ function heldOrderTax(payment, refundedCents = payment.refunded_amount || 0) {
   return { goodsBack, sentBack, taxBack: tax - taxLeft + rest, tipBack: left - rest, heldCents: taxLeft - rest };
 }
 
+/**
+ * The sales tax Pantopus holds of any payment, in cents: what it collects and sends in, and so in nobody's share. One rule for every reader (the
+ * payment page, the statement and its file, Insights, which counts it in SQL). Only where the sale's own stored terms say that Pantopus
+ * collects: a shop order (heldOrderTax) or a Crew Day visit, whose tax is what its price that is left holds (refunds.visitShare). Zero for every other
+ * payment, and once all of it went back.
+ */
+function taxHeld(payment) {
+  const meta = payment.metadata || {};
+  if (meta.tax_collected_by !== 'pantopus' || payment.payment_status === 'refunded_full') return 0;
+  if (payment.sold_type === 'catalog_order') return heldOrderTax(payment).heldCents;
+  if (!meta.crew_day_booking_id) return 0;
+  const rate = meta.tax_rate_bp;
+  const left = payment.amount_total - (payment.refunded_amount || 0);
+  const pretax = Math.round((left * 10000) / (10000 + rate));
+  if (!Number.isInteger(rate) || rate < 0 || !Number.isSafeInteger(left) || left < 0) throw new Error('Inconsistent visit tax terms');
+  return left === payment.amount_total ? meta.tax_cents : Math.floor((pretax * rate + 5000) / 10000);
+}
+
 function money(cents) {
   const n = Number(cents || 0);
   const sign = n < 0 ? '−' : '';
@@ -372,5 +390,5 @@ function orderTaxTerms(order, decision) {
 module.exports = {
   orderTaxTerms,
   money, dayText, businessTimeZone, businessClock, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment, heldOrderTax, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
+  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment, heldOrderTax, taxHeld, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
 };

@@ -65,7 +65,7 @@ function figures(p) {
   const pantopusFee = full ? 0 : (p.amount_platform_fee || 0);
   const cardFee = businessCardFee(p);
   // Sales tax that Pantopus collects and sends in is not the business's.
-  const taxHeld = full ? 0 : shared.heldOrderTax(p)?.heldCents || 0;
+  const taxHeld = shared.taxHeld(p);
   const share = full ? 0 : p.amount_total - refunded - pantopusFee - cardFee - taxHeld;
   return { subtotal: p.amount_total - tip - tax - sent, ...(sent ? { sentFee: sent - charges, charges } : {}), tax, tip, paid: p.amount_total, refunded, pantopusFee, cardFee, taxHeld, share };
 }

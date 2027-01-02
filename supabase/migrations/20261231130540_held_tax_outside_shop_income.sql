@@ -1,4 +1,4 @@
--- A business's Insights count what it earned. Where Pantopus collects a shop order's sales tax and sends it in, that tax is no income of the
+-- A business's Insights count what it earned. Where Pantopus collects the sales tax of a shop order or a Crew Day visit and sends it in, that tax is no income of the
 -- business, so it comes out of `net_cents`, as on its payment page and its statement. Every other payment counts as before: this is the
 -- function of 20261214020000 with one more amount, `held`. A part refund that hasn't been priced again yet counts the whole tax for that hour.
 -- No table and no row changes.
@@ -54,10 +54,10 @@ RETURNS json LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
         WHEN p.sold_type IN ('plan_tip', 'invoice_tip', 'booking_tip') THEN COALESCE(p.amount_total, 0)::bigint
         ELSE COALESCE(p.tip_cents, 0)::bigint
       END AS tip,
-      -- Sales tax that Pantopus collects on a shop order and sends in (businessMoney/shared.heldOrderTax): not the business's.
+      -- Sales tax that Pantopus collects on a shop order or a Crew Day visit and sends in (businessMoney/shared.taxHeld): not the business's.
       CASE
-        WHEN p.payment_status = 'refunded_full' OR p.sold_type IS DISTINCT FROM 'catalog_order'
-             OR p.metadata->>'tax_collected_by' IS DISTINCT FROM 'pantopus' THEN 0::bigint
+        WHEN p.payment_status = 'refunded_full' OR p.metadata->>'tax_collected_by' IS DISTINCT FROM 'pantopus'
+             OR (p.sold_type IS DISTINCT FROM 'catalog_order' AND p.metadata->>'crew_day_booking_id' IS NULL) THEN 0::bigint
         WHEN p.refunded_amount > 0 AND p.metadata->>'repriced_refunded_amount' = p.refunded_amount::text
              AND (p.metadata->>'repriced_withheld_tax_cents') ~ '^[0-9]{1,9}$'
           THEN (p.metadata->>'repriced_withheld_tax_cents')::bigint
