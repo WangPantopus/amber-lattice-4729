@@ -32,12 +32,16 @@ function withoutPrivateVisits(query) {
     .is('direct_invite_counter', null).is('series_id', null).is('series_occurrence_index', null);
 }
 
+// The poster's own tasks: a request to one helper is no task before they said yes. It has its own list (gig/bookAgain.js).
+const withoutRequests = (query) => query.or('direct_invite_status.is.null,status.neq.draft');
+
 // What anybody may be shown of somebody's tasks: posted, its undo time over, not meant for one helper.
 const openToAll = (query) => withoutPrivateVisits(onlyReleasedGigs(query));
 
 // Who else was asked to do a task, what was offered back, and the repeat it belongs to. Nobody reads these from the task
 // itself: a page that shows one of them to the poster or to the invited helper asks for it by name and says who may.
 const INVITE_AND_SERIES_FIELDS = ['direct_invite_status', 'direct_invite_expires_at', 'direct_invite_counter',
+  'direct_invite_version', 'direct_invite_source_id', 'direct_invite_details',
   'series_id', 'series_occurrence_index', 'wants_recurring'];
 /** A task as it leaves the server, without them. A database that has no such columns yet reads the same. */
 function withoutInviteAndSeries(gig) {
@@ -163,4 +167,4 @@ async function tellPoster(gig, notice, { actorId = null, ringsAll = false } = {}
   }
 }
 
-module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs, openToAll, withoutPrivateVisits, gigForViewer, withoutInviteAndSeries };
+module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs, openToAll, withoutPrivateVisits, gigForViewer, withoutInviteAndSeries, withoutRequests };
