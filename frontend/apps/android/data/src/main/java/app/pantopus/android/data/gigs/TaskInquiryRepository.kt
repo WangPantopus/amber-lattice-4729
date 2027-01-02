@@ -19,7 +19,9 @@ open class TaskInquiryRepository
     constructor(
         private val api: TaskInquiryApi,
     ) {
-        open suspend fun businesses(gigId: String): NetworkResult<TaskBusinessChoicesDto> = safeApiCall { api.businesses(gigId) }
+        /** A 404 keeps its body: its code can say that somebody has offered (`TASK_NOT_ASKING`). */
+        open suspend fun businesses(gigId: String): NetworkResult<TaskBusinessChoicesDto> =
+            safeApiCall(surfaceNotFoundBody = true) { api.businesses(gigId) }
 
         open suspend fun room(businessId: String): NetworkResult<TaskInquiryRoomDto> =
             safeApiCall { api.room(businessId, TaskInquiryRoomBody()) }

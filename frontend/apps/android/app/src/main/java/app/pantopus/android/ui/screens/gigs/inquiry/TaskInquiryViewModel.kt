@@ -9,7 +9,6 @@ import app.pantopus.android.data.api.models.gigs.TaskBusinessChoicesDto
 import app.pantopus.android.data.api.models.gigs.TaskBusinessDto
 import app.pantopus.android.data.api.models.gigs.TaskInquiryMessageBody
 import app.pantopus.android.data.api.models.gigs.TaskInquiryReference
-import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.refusalCode
@@ -32,6 +31,9 @@ import javax.inject.Inject
 internal const val MAX_QUESTION = 1000
 internal const val SOMEBODY_OFFERED =
     "Someone has offered to do this task, so you can’t ask more businesses here. Quotes from the ones you asked stay."
+
+/** The same, when nobody had been asked. */
+private const val SOMEBODY_OFFERED_FIRST = "Someone has offered to do this task, so you can’t ask businesses here."
 
 /** One's own open task at one version: another person or a changed task is another source. */
 data class TaskInquirySource(
@@ -172,7 +174,7 @@ class TaskInquiryViewModel
                         _ui.update { it.copy(choices = choices, drafts = drafts, isNobody = false, reads = it.reads + 1) }
                     } else {
                         // A 404: nobody can be asked about this task, so there is no panel.
-                        val isNobody = (answer as? NetworkResult.Failure)?.error == NetworkError.NotFound
+                        val isNobody = (answer as? NetworkResult.Failure)?.error?.code == NOT_FOUND
                         _ui.update { it.copy(choices = null, selectedId = null, failed = !isNobody, isNobody = isNobody) }
                     }
                 }
@@ -296,16 +298,23 @@ class TaskInquiryViewModel
             }
         }
 
-        /** Nothing was sent. An offer that came meanwhile is the reason, when the list says so now; else [words]. */
+        /** Nothing was sent. An offer that came meanwhile is the reason, when the server says so now; else [words]. */
         private suspend fun explain(
             asked: TaskInquirySource,
             words: String,
             changed: Boolean = false,
         ) {
-            val list = (repo.businesses(asked.gigId) as? NetworkResult.Success)?.data?.takeIf { asked.matches(it, sessionScope) }
-            val isClosed = list?.asking == false
-            say(asked, if (isClosed) SOMEBODY_OFFERED else words, changed || isClosed)
-            if (isClosed && isCurrent(asked)) _ui.update { it.copy(offered = true) }
+            val reason =
+                when (val answer = repo.businesses(asked.gigId)) {
+                    is NetworkResult.Success ->
+                        SOMEBODY_OFFERED.takeIf { asked.matches(answer.data, sessionScope) && answer.data.asking == false }
+                    is NetworkResult.Failure ->
+                        SOMEBODY_OFFERED_FIRST.takeIf {
+                            answer.error.code == NOT_FOUND && answer.error.refusalCode() == "TASK_NOT_ASKING"
+                        }
+                }
+            say(asked, reason ?: words, changed || reason != null)
+            if (reason != null && isCurrent(asked)) _ui.update { it.copy(offered = true) }
         }
 
         private fun say(
@@ -377,6 +386,7 @@ class TaskInquiryViewModel
 
         private companion object {
             const val CONFLICT = 409
+            const val NOT_FOUND = 404
             const val UNCONFIRMED = "Delivery is unconfirmed. Check again without sending another message."
         }
     }
